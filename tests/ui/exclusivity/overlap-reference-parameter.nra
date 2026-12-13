@@ -1,0 +1,5 @@
+// E0599: an '&int' parameter passed on twice borrows the storage it borrows, twice.
+const add = func(total: &int, amount: &int) { total += amount; };
+const f = func(p: &int) {
+    add(&p, &p);
+};

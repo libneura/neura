@@ -4,7 +4,7 @@ A `css` form is a module-level constant that holds a stylesheet. The build write
 
 <!-- example: check -->
 ```neura
-let ui = import:Std.Ui;
+import Std.Ui as ui;
 
 const PartStyles = css {
     .part-list { display: grid; gap: 0.5rem; }

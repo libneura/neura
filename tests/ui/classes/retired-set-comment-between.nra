@@ -1,0 +1,22 @@
+// The fix for '=> set' (E0296) writes the explicit constructor where a
+// header would move a comment that stands between the fields, and writes
+// the block on the constructor's line where the class is on one line.
+let Documented = class (
+    /// The value.
+    export last value: int;
+    // a plain comment on its own line
+    let count: int;
+
+    export let init = func(value: int, count: int) => set;
+
+    export let show = func -> string => $"{count}";
+);
+
+let OneLine = class ( export last a: int; export let init = func(a: int) => set; export let b: int = 2; );
+
+let Overloaded = class (
+    export last a: int;
+    export let init = func(a: int) => set or func() {
+        instance.a = 0;
+    };
+);

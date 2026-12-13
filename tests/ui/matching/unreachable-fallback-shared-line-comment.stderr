@@ -1,0 +1,10 @@
+error[E0491]: unreachable match arm
+ --> $DIR/unreachable-fallback-shared-line-comment.nra:7:75
+  |
+7 | const classify = func(shape: Shape) -> int => match (shape) { Shape => 2, _ => -1, // never
+  |                                                                           ^ no value reaches this arm
+  |                                                               ----- this earlier arm covers every value it matches
+  |
+  = help: remove the arm, or move it before the arms that cover it
+
+For more information about this error, try `neura explain E0491`.

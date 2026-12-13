@@ -1,0 +1,133 @@
+error[E0582]: a function at file level must be declared 'const'
+ --> $DIR/closed-declared-let.nra:5:1
+  |
+5 | let helper = func(x: int) -> int => x + 1;
+  | ^^^ 'let' would leave it open
+  |
+  = note: a function at file level is never overridden
+help: declare it 'const'
+  |
+5 | const helper = func(x: int) -> int => x + 1;
+  | ~~~~~
+
+error[E0582]: an extension function must be declared 'const'
+ --> $DIR/closed-declared-let.nra:7:11
+  |
+7 | extension let shout = func(text: string) -> string => text + "!";
+  |           ^^^ 'let' would leave it open
+  |
+  = note: it is called by its receiver's type, never overridden
+help: declare it 'const'
+  |
+7 | extension const shout = func(text: string) -> string => text + "!";
+  |           ~~~~~
+
+error[E0582]: an enum must be declared 'const'
+ --> $DIR/closed-declared-let.nra:9:1
+  |
+9 | let Color = enum (Red, Green);
+  | ^^^ 'let' would leave it open
+  |
+  = note: an enum is closed: nothing extends or overrides it
+help: declare it 'const'
+  |
+9 | const Color = enum (Red, Green);
+  | ~~~~~
+
+error[E0582]: a record must be declared 'const'
+  --> $DIR/closed-declared-let.nra:11:1
+   |
+11 | let Pair = record (left: int, right: int);
+   | ^^^ 'let' would leave it open
+   |
+   = note: a record is closed: nothing extends or overrides it
+help: declare it 'const'
+   |
+11 | const Pair = record (left: int, right: int);
+   | ~~~~~
+
+error[E0582]: a singleton must be declared 'const'
+  --> $DIR/closed-declared-let.nra:13:1
+   |
+13 | let Config = singleton (
+   | ^^^ 'let' would leave it open
+   |
+   = note: a singleton is closed: nothing extends or overrides it
+help: declare it 'const'
+   |
+13 | const Config = singleton (
+   | ~~~~~
+
+error[E0582]: a method of a singleton must be declared 'const'
+  --> $DIR/closed-declared-let.nra:14:12
+   |
+14 |     export let name = func -> string => "config";
+   |            ^^^ 'let' would leave it open
+   |
+   = note: a singleton is never extended, so nothing overrides its methods
+help: declare it 'const'
+   |
+14 |     export const name = func -> string => "config";
+   |            ~~~~~
+
+error[E0582]: a static function must be declared 'const'
+  --> $DIR/closed-declared-let.nra:18:12
+   |
+18 |     static let zero = func -> int => 0;
+   |            ^^^ 'let' would leave it open
+   |
+   = note: a static function is never overridden
+help: declare it 'const'
+   |
+18 |     static const zero = func -> int => 0;
+   |            ~~~~~
+
+error[E0582]: a constructor or destructor of a 'const' class must be declared 'const'
+  --> $DIR/closed-declared-let.nra:24:12
+   |
+24 |     export let init = func(level: int) {
+   |            ^^^ 'let' would leave it open
+   |
+   = note: no class extends a 'const' class
+help: declare it 'const'
+   |
+24 |     export const init = func(level: int) {
+   |            ~~~~~
+
+error[E0582]: a constructor or destructor of a 'const' class must be declared 'const'
+  --> $DIR/closed-declared-let.nra:27:12
+   |
+27 |     export let deinit = func {
+   |            ^^^ 'let' would leave it open
+   |
+   = note: no class extends a 'const' class
+help: declare it 'const'
+   |
+27 |     export const deinit = func {
+   |            ~~~~~
+
+error[E0582]: a method of a 'const' class must be declared 'const'
+  --> $DIR/closed-declared-let.nra:29:12
+   |
+29 |     export let read = func -> int => level;
+   |            ^^^ 'let' would leave it open
+   |
+   = note: no class extends a 'const' class
+help: declare it 'const'
+   |
+29 |     export const read = func -> int => level;
+   |            ~~~~~
+
+error[E0582]: a function of a 'const' module must be declared 'const'
+  --> $DIR/closed-declared-let.nra:33:12
+   |
+33 |     export let answer = func -> int => 42;
+   |            ^^^ 'let' would leave it open
+   |
+   = note: no module extends a 'const' module
+help: declare it 'const'
+   |
+33 |     export const answer = func -> int => 42;
+   |            ~~~~~
+
+For more information about this error, try `neura explain E0582`.

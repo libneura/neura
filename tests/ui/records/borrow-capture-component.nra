@@ -1,0 +1,7 @@
+// A lambda that assigns a component through a captured record borrow is refused.
+const P = record (let x: int, let y: int);
+const bump = func(p: &P) -> int {
+    const step = func() { p.x += 1; };
+    step();
+    return p.x;
+};

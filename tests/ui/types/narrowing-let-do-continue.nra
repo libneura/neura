@@ -1,0 +1,13 @@
+// An assignment on a path that continues a do loop ends the narrowing at its next iteration.
+let Box = class (export let v: int = 1;);
+
+const f = func(b: Box?) -> int {
+    let x: Box? = b;
+    let total = 0;
+    if (x == nil) { return 0; }
+    do {
+        total += x.v;
+        if (total > 1) { x = nil; continue; }
+    } while (total < 3);
+    return total;
+};

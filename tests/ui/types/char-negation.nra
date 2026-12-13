@@ -1,0 +1,2 @@
+// A char is no integer and no string (Types.md, Characters).
+let negated = -'a';

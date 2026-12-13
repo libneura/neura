@@ -1,0 +1,7 @@
+error[E0274]: 'mut' does not apply to this declaration
+ --> $DIR/mut-class.nra:7:12
+  |
+7 |     export mut const m = func() { };
+  |            ^^^ 'mut' marks a method of a record
+
+For more information about this error, try `neura explain E0274`.

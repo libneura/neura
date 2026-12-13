@@ -1,0 +1,86 @@
+// The same exits written with a return in each arm.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Io.Closeable as closeable;
+import Std.Core.Error as error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+const note = func(text: string, value: int) -> int {
+    console.print_line(text);
+    return value;
+};
+
+let Resource = class implements closeable.Closeable (
+    let name: string;
+    export let init = func(label: string) -> void { name = label; };
+    export let close = func -> Result<Unit> {
+        console.print_line("close " + name);
+        return Result<Unit>.Ok(Unit.Value);
+    };
+);
+
+const parse = func(text: string) -> Result<int> {
+    console.print_line("parse " + text);
+    if (text == "bad") {
+        return Result<int>.Err(error.custom("E1", "bad"));
+    }
+    return Result<int>.Ok(5);
+};
+
+const deferred = func(n: int) -> int {
+    defer console.print_line("defer one");
+    defer console.print_line("defer two");
+    if (n > 0) {
+        return note("yes", 1);
+    } else {
+        return note("no", 2);
+    }
+};
+
+const used = func(flag: bool, text: string) -> Result<int> {
+    defer console.print_line("outer defer");
+    using (const outer = new Resource("outer")) {
+        defer console.print_line("inner defer");
+        using (const inner = new Resource("inner")) {
+            if (flag) {
+                return Result<int>.Ok(parse(text)? + 1);
+            } else {
+                return Result<int>.Ok(note("plain", 0));
+            }
+        }
+    }
+};
+
+const work = func(n: int) -> int => n * 2;
+
+const scoped = func(n: int) -> int {
+    scope {
+        let task = spawn work(n);
+        if (n > 0) {
+            return note("yes", n);
+        } else {
+            return note("no", 0);
+        }
+    }
+};
+
+const show = func(result: Result<int>) -> void {
+    match (result) {
+        Result.Ok(value) => { console.print_line("ok " + value.to_string()); },
+        Result.Err(failure) => { console.print_line("error"); },
+    }
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(deferred(1).to_string());
+        console.print_line(deferred(0).to_string());
+        show(used(true, "good"));
+        show(used(true, "bad"));
+        show(used(false, "good"));
+        console.print_line(scoped(3).to_string());
+        console.print_line(scoped(0).to_string());
+        return program.ExitCode.Ok;
+    };
+);

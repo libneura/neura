@@ -1,5 +1,7 @@
 #include "refactor.hpp"
 
+#include "neura-ir/value_record.hpp"
+
 #include <algorithm>
 #include <functional>
 #include <map>
@@ -40,6 +42,16 @@ std::string indentation(const EditorDocument& document, std::size_t offset) {
 std::string type_source(const TypeSyntax& type, const std::map<std::string, std::string>& substitutions = {}) {
     if (type.anonymous) return {};
     std::string result = type.reference ? "&" : "";
+    if (type.record_fields) {
+        // An anonymous record as it is written (Types.md, Anonymous records).
+        result += "record (";
+        for (std::size_t i = 0; i < type.record_fields->size() && i < type.arguments.size(); ++i)
+            result += (i ? ", " : "") + (*type.record_fields)[i].name + ": " +
+                      type_source(type.arguments[i], substitutions);
+        result += ')';
+        for (const auto suffix : type.suffixes) result += suffix_text(suffix);
+        return result;
+    }
     if (auto found = substitutions.find(type.name); found != substitutions.end()) result += found->second;
     else result += type.name;
     if (type.name == "[function]") {
@@ -52,12 +64,13 @@ std::string type_source(const TypeSyntax& type, const std::map<std::string, std:
     } else if (type.name == "[generator]") {
         result = "Sequence<" + (type.arguments.empty() ? std::string() : type_source(type.arguments.front(), substitutions)) + ">";
     } else if (type.name == "[tuple]") {
-        result = "[";
+        // Types.md, Tuples: `(A, B)`, or `(A,)` for one element.
+        result = "(";
         for (std::size_t i = 0; i < type.arguments.size(); ++i) {
             if (i) result += ", ";
             result += type_source(type.arguments[i], substitutions);
         }
-        result += ']';
+        result += type.arguments.size() == 1 ? ",)" : ")";
     } else if (!type.arguments.empty()) {
         result += '<';
         for (std::size_t i = 0; i < type.arguments.size(); ++i) {
@@ -66,18 +79,18 @@ std::string type_source(const TypeSyntax& type, const std::map<std::string, std:
         }
         result += '>';
     }
-    for (const auto kind : type.collections) result += kind == CollectionKind::Array ? "[]" : "[list]";
-    return result;
+    return with_suffixes(type, std::move(result));
 }
 
 std::string ir_type_source(const IrType& type) {
     if (type.kind == TypeKind::Array || type.kind == TypeKind::List) {
-        return type.arguments.empty() ? std::string{} : ir_type_source(type.arguments.front()) +
-            (type.kind == TypeKind::Array ? "[]" : "[list]");
+        if (type.arguments.empty()) return {};
+        return type.kind == TypeKind::Array ? ir_type_source(type.arguments.front()) + "[]"
+                                            : "List<" + ir_type_source(type.arguments.front()) + ">";
     }
     if (type.kind == TypeKind::Callable || type.kind == TypeKind::Tuple) {
         if (type.arguments.empty()) return {};
-        std::string result = type.kind == TypeKind::Callable ? "func(" : "[";
+        std::string result = type.kind == TypeKind::Callable ? "func(" : "(";
         const auto count = type.kind == TypeKind::Callable ? type.arguments.size() - 1 : type.arguments.size();
         for (std::size_t i = 0; i < count; ++i) {
             if (i) result += ", ";
@@ -86,8 +99,16 @@ std::string ir_type_source(const IrType& type) {
             result += name;
         }
         if (type.kind == TypeKind::Callable) result += ") -> " + ir_type_source(type.arguments.back());
-        else result += ']';
+        else result += count == 1 ? ",)" : ")";
         return result;
+    }
+    if (type.kind == TypeKind::Record && anonymous_record_name(type.name)) {
+        std::vector<std::string> arguments;
+        for (const auto& argument : type.arguments) {
+            arguments.push_back(ir_type_source(argument));
+            if (arguments.back().empty()) return {};
+        }
+        return anonymous_record_text(type.name, arguments);
     }
     std::string result = type.name;
     if (result.empty()) {
@@ -325,10 +346,12 @@ void missing_members(Json::Array& actions, AnalysisSession& session, const Edito
         for (const auto& member : owner.members) {
             if (member.kind != Declaration::Kind::Function || !member.exported || member.static_member ||
                 implemented.contains(member.name) || !member.overloads.empty() ||
-                member.name == "init" || member.name == "destroy" || member.name == "deinit" || member.cast_target ||
+                member.name == "init" || member.name == "destroy" || member.name == "deinit" ||
                 std::any_of(member.parameters.begin(), member.parameters.end(), [](const auto& p) { return p.variadic; })) continue;
             if (!overriding && member.has_body) continue;
-            std::string signature = indent + "export let" + (overriding ? std::string(".override ") : std::string(" ")) + member.name + " = func";
+            // A method of a `const` class or of a singleton is closed (E0582).
+            const std::string introducer = (target.constant && !target.last) || target.singleton ? "const " : "let ";
+            std::string signature = indent + (overriding ? "export override " : "export ") + introducer + member.name + " = func";
             if (!member.generics.empty()) {
                 signature += '<';
                 for (std::size_t i = 0; i < member.generics.size(); ++i) {
@@ -387,8 +410,9 @@ void missing_members(Json::Array& actions, AnalysisSession& session, const Edito
 
 void constructor(Json::Array& actions, AnalysisSession& session, const EditorDocument& document,
                  const Declaration& target) {
-    if (target.singleton || target.base || std::any_of(target.members.begin(), target.members.end(),
-        [](const auto& member) { return member.name == "init"; })) return;
+    // A class header declares the class's one constructor.
+    if (target.singleton || target.base || target.header_open || std::any_of(target.members.begin(),
+        target.members.end(), [](const auto& member) { return member.name == "init"; })) return;
     std::vector<const Declaration*> fields;
     std::set<std::string> names;
     for (const auto& member : target.members) {
@@ -399,7 +423,9 @@ void constructor(Json::Array& actions, AnalysisSession& session, const EditorDoc
     if (fields.empty()) return;
     const auto newline = eol(document);
     const auto indent = indentation(document, target.span.offset) + "    ";
-    std::string generated = indent + "export let init = func(";
+    // The constructor of a `const` class or of a singleton is closed (E0582).
+    std::string generated = indent + ((target.constant && !target.last) || target.singleton ? "export const" : "export let") +
+                            " init = func(";
     std::vector<std::string> parameters;
     for (const auto* field : fields) {
         auto name = "initial_" + field->name;
@@ -530,6 +556,8 @@ SymbolId hierarchy_target(const AnalysisSession& session, const EditorDocument& 
         return no_symbol;
     }
     const auto* symbol = session.symbol_at(document, source_offset(document.source, params["position"]));
+    // An import alias stands for the export it names.
+    if (symbol && symbol->imported < session.symbols.size()) symbol = &session.symbols[symbol->imported];
     return symbol ? symbol->compiler_id : no_symbol;
 }
 

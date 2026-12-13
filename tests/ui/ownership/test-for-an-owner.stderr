@@ -1,0 +1,10 @@
+error[E0466]: a value of type class cannot become a UniquePointer<Point>
+  --> $DIR/test-for-an-owner.nra:14:43
+   |
+14 | const run = func(value: class) -> bool => value is UniquePointer<Point>;
+   |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a cast or type test for an owner type would make a second owner
+   |
+   = note: a UniquePointer is never erased, so a value of another type that is one would be a copy
+   = help: keep the UniquePointer itself where the value comes from
+
+For more information about this error, try `neura explain E0466`.

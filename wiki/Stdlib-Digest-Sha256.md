@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Digest.Sha256`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/sha256.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Digest.Sha256`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,20 +17,20 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Sha256** · [`export let Sha256 = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/sha256.nra#L14)
-  A running digest. `finish` ends it: a later update or finish traps with "invalid state: digest finished". Tagged `#Final`.
-- **Sha256.Sha256** · [`export let init = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/sha256.nra#L20)
+- **Sha256** · [`export const Sha256 = class`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L13)
+  A running digest. `finish` ends it: a later update or finish traps with "invalid state: digest finished".
+- **Sha256.Sha256** · [`export const init = func`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L19)
   Initializes the state of a fresh digest.
-- **Sha256.Sha256** · [`export let update = func(bytes: uint8[list])`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/sha256.nra#L28)
+- **Sha256.Sha256** · [`export const update = func(bytes: List<uint8>)`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L27)
   Adds the bytes to the message.
-- **Sha256.Sha256** · [`export let finish = func -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/sha256.nra#L33)
+- **Sha256.Sha256** · [`export const finish = func -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L32)
   Pads the message, ends the digest, and returns the 32 bytes of the hash.
-- **Sha256.Sha256** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/sha256.nra#L36)
+- **Sha256.Sha256** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L35)
   Names the hasher.
-- **Sha256** · [`export let create = func -> Sha256`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/sha256.nra#L41)
-  A new digest with no bytes added. Tagged `#Pure`, `#ThreadSafe`.
-- **Sha256** · [`export let of = func(bytes: uint8[list]) -> uint8[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/digest/sha256.nra#L45)
-  The 32-byte hash of the bytes. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+- **Sha256** · [`export let create = func -> Sha256`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L40)
+  A new digest with no bytes added. Tagged `.Pure`, `.ThreadSafe`.
+- **Sha256** · [`export let of = func(bytes: List<uint8>) -> List<uint8>`](https://github.com/libneura/neura/blob/main/stdlib/std/digest/sha256.nra#L44)
+  The 32-byte hash of the bytes. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
@@ -82,4 +82,4 @@ These are for integrity checks and content addressing. The library makes no clai
 
 ### Task safety
 
-A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). Every function of this module is task-safe: the digest runs on built-in kernels and keeps no module state, so a spawned task or a parallel item can compute one. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.
+A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). Every function of this module is task-safe: the digest runs on built-in kernels and keeps no module state, so a spawned task or a parallel item can compute one. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.

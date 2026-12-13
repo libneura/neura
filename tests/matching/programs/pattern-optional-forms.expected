@@ -1,0 +1,13 @@
+nil box 1 crate true
+none some 1
+nil size 1
+nil box 1
+nil int 4 string s box 1 other
+nil any int any
+nil square 4 shape 27
+-1 4 27
+nil t 1 nil present
+nil zero negative int 7
+-1 5
+outer nil inner nil box 1
+outer nil inner nil inner box

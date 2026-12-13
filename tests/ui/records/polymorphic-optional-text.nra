@@ -1,0 +1,3 @@
+// 'to_string' on a generic record that holds itself inline with larger type arguments ends, at its declaration (E0448).
+const R = record <T> (v: T, r: R<(T, T)>?);
+const text = func(a: R<int>) -> string => a.to_string();

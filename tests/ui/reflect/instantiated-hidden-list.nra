@@ -1,0 +1,22 @@
+// An error raised while Std.Reflect is specialized for a program's type is labelled at the program's
+// call that instantiated it, with the type arguments (E1301). The Variant a cursor gives is
+// library-internal here, since the program links no public name for it, so a tuple that holds one
+// is not in the reflection universe and cannot be boxed. The note writes a list as `List<T>`.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Core.Reflectable as reflectables;
+import Std.Reflect.Type.TypeDescriptor as types;
+
+const listed = func<T>(item: T) -> List<T> {
+    let items: List<T> = new;
+    items.append(item);
+    return items;
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last held = reflectables.cursor(5).value();
+        console.print_line(types.of_value(listed((held, 1))).name);
+        return program.ExitCode.Ok;
+    };
+);

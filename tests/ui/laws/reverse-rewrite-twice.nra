@@ -1,0 +1,11 @@
+// 'reverse' and the retiring '.rev' together write the modifier twice.
+let Example = module (
+    export let Flipped = law (
+        given identity: { true == true : bool };
+        claim: { true == true : bool };
+    );
+        | proof: {
+            reverse rewrite.rev identity in { true == _ : bool };
+            {==}
+        };
+);

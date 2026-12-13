@@ -1,0 +1,3 @@
+// 'const' closes a class and 'sealed' opens it to its module: the two do
+// not combine (E0907).
+sealed const Shape = class ();

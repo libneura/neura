@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+  --> $DIR/field-narrowing-ends-assigned.nra:21:21
+   |
+21 |         return take(other.owner.move());
+   |                     ^^^^^^^^^^^^^^^^
+   |                     ----------- this has type UniquePointer<Point>?, which may be absent
+   |
+   = help: '?.' in place of '.' would read it only when present, but the result becomes optional, which is not what is expected here: give a value for absence after it with '??'
+help: unwrap it, which traps when it is absent
+   |
+21 |         return take((other.owner as UniquePointer<Point>).move());
+   |                     +           +++++++++++++++++++++++++
+
+For more information about this error, try `neura explain E0592`.

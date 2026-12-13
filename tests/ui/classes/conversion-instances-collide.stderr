@@ -1,0 +1,9 @@
+error[E0503]: 'Box<int64>' conforms to Convertible<int64> more than once
+  --> $DIR/conversion-instances-collide.nra:17:1
+   |
+17 | let numbers = new Box<int64>(9);
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ its type arguments make two of its Convertible<T> conformances one
+   |
+   = note: a class conforms to each Convertible<T> once, with one 'convert' alternative for it
+
+For more information about this error, try `neura explain E0503`.

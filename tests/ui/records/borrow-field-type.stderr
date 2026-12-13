@@ -1,0 +1,9 @@
+error[E0428]: a record is borrowed only by a parameter, and '&P' is the type of a field
+ --> $DIR/borrow-field-type.nra:6:32
+  |
+6 | const H = class (export let b: &P);
+  |                                ^^ a stored record borrow
+  |
+  = help: take '&P' as a parameter, or hold a copy of the record
+
+For more information about this error, try `neura explain E0428`.

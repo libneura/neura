@@ -4,17 +4,17 @@
 // yields in a match arm and in both branches of an if, a capture, an
 // assigned parameter, and a deferred call or an array in a block that ends
 // before the next yield.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let say = func(text: string) -> void {
+const say = func(text: string) -> void {
     console.print_line(text);
 };
 
-let Shape = enum (Dot, Line(int));
+const Shape = enum (Dot, Line(int));
 
 let Inventory = class (
-    let items: string[list] = new;
+    let items: List<string> = new;
     let label: string;
     export let init = func(name: string) -> void {
         label = name;
@@ -33,7 +33,7 @@ let Inventory = class (
 );
 
 let GeneratorForms = module:program.Entry (
-    let all = iterator < T >(values: T[list]) -> T {
+    let all = iterator < T >(values: List<T>) -> T {
         for (let value: T in values) {
             yield value;
         }
@@ -54,7 +54,7 @@ let GeneratorForms = module:program.Entry (
         }
     };
 
-    let shapes = iterator(items: Shape[list]) -> string {
+    let shapes = iterator(items: List<Shape>) -> string {
         for (let shape: Shape in items) {
             match (shape) {
                 Shape.Dot => {
@@ -86,8 +86,8 @@ let GeneratorForms = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        let words: string[list] = new(["a", "b", "c"]);
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let words: List<string> = new(["a", "b", "c"]);
         for (let word: string in all<string>(words)) {
             say("word " + word);
         }
@@ -100,7 +100,7 @@ let GeneratorForms = module:program.Entry (
         for (let value: int in doubled(3)) {
             say("doubled " + value.to_string());
         }
-        let items: Shape[list] = new([Shape.Dot, Shape.Line(1), Shape.Line(5)]);
+        let items: List<Shape> = new([Shape.Dot, Shape.Line(1), Shape.Line(5)]);
         for (let text: string in shapes(items)) {
             say(text);
         }

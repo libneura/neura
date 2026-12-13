@@ -1,0 +1,23 @@
+// Managed list runs long enough that a step or heap limit lands inside a
+// batch (docs/runtime/NVM.md, "Managed list runs"; the vm test
+// append_runs_stop_where_the_element_wise_loop_stops): a repeat of a scalar
+// and of a reference (Lists.filled), a text range (StringBuilder.append) and
+// a byte range of four-byte groups (Strings.join).
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+
+let AppendRunClamps = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let numbers = lists.filled<int64>(120, 5);
+        let words = lists.filled<string>(40, "word");
+        let b = builders.create();
+        b.append("a text range of some length, appended byte by byte to the builder's list");
+        b.append(args.length.to_string());
+        let joined = strings.join(words, "-");
+        console.print_line(b.to_string() + " " + numbers.length.to_string() + " " + joined.byte_length.to_string());
+        return program.ExitCode.Ok;
+    };
+);

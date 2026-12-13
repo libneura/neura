@@ -1,0 +1,10 @@
+error[E0298]: the anonymous class is retired
+ --> $DIR/retired-anonymous-untyped-field.nra:3:12
+  |
+3 | let point: class (export let x = 0;) = new;
+  |            ^^^^^ an anonymous class
+  |
+  = note: an anonymous class with methods, accessors, tags, a base, interfaces or fields that are not exported 'let' fields is a class of its own
+  = help: declare a named class, a record or a closure in its place
+
+For more information about this error, try `neura explain E0298`.

@@ -1,0 +1,29 @@
+// Port to the collections of 0.3.1 (List<P>): a list element's borrow is
+// taken when its argument is evaluated, before a later argument runs. A later
+// argument that removes the element changes the list's version, so the
+// callee's first access through the borrow traps with reason 5 (not a bounds
+// trap, which a borrow taken at the call's start would give), and one that
+// only assigns an element leaves the borrow valid.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (let x: int, let y: int);
+const look = func(p: &P, seen: int) -> string => p.to_string() + " after " + seen.to_string();
+const assign = func(all: List<P>) -> int {
+    all[0] = P(7, 7);
+    return all.length;
+};
+const shrink = func(all: List<P>) -> int {
+    all.remove_at(0);
+    return all.length;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let xs: List<P> = new([P(1, 2), P(3, 4)]);
+        console.print_line("assigned " + look(&xs[0], assign(xs)));
+        console.print_line("removed " + look(&xs[1], shrink(xs)));
+        console.print_line("not reached");
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,0 +1,4 @@
+User(id: 7, name: Ada, score: 1.5, pair: (3, true), owner: Node(value: 1, children: [Node(value: 2, children: [])]))
+2561204378
+true false
+User(id: 7, name: Ada, score: 1.5, pair: (3, true), owner: nil)

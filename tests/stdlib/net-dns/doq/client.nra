@@ -1,0 +1,35 @@
+// One DNS-over-QUIC exchange with Std.Net.Dns.DoqTransport (doq-loopback.py):
+// an A query for www.example.com with ID 4660 to 127.0.0.1 at the port of the
+// first argument, verifying the server name of the second, with the CA file of
+// the optional third (otherwise the system trust, which SSL_CERT_FILE sets on
+// POSIX systems).
+// Prints the decoded reply, or the error with its kind.
+import Std.Io.Console as console;
+import Std.Net.Dns.DoqTransport as doq;
+import Std.Core.Error as errors;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let port = result.expect<int>(int.parse(args[0]), "port");
+        let ca_file = if (args.length > 2) args[2] else "";
+        let transport = new doq.DoqTransport(socket_addr.of_v4(ipv4.localhost(), port), args[1], ca_file);
+        let name = result.expect<names.DnsName>(names.parse("www.example.com"), "name");
+        match (transport.exchange(messages.query(4660, name, messages.TypeA))) {
+            result.Result.Ok(reply) => {
+                console.print_line("reply id " + reply.header.id.to_string() + ", response "
+                    + reply.header.is_response.to_string() + ", questions " + reply.questions.length.to_string()
+                    + ", answers " + reply.answers.length.to_string() + ", rcode " + reply.rcode().to_string());
+            },
+            result.Result.Err(failure) => {
+                console.print_line("error " + errors.message(failure));
+            },
+        }
+        return program.ExitCode.Ok;
+    };
+);

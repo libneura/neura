@@ -1,16 +1,16 @@
 // run-options: --replay @AREA_DIR@/programs/input-source.trace
-let console = import:Std.Io.Console;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 // read_line reads ahead in chunks; the input() source returns those bytes
 // first, then reads the host again.
 export let InputSource = module:program.Entry (
-    let show = func(read: result.Result<uint8[list]>) -> void {
+    let show = func(read: result.Result<List<uint8>>) -> void {
         match (read) {
             result.Result.Ok(chunk) => {
-                let [valid, text] = string.from_utf8(chunk);
+                let (valid, text) = string.from_utf8(chunk);
                 console.print_line(chunk.length.to_string() + " <" + text + ">");
             },
             result.Result.Err(_) => {
@@ -19,7 +19,7 @@ export let InputSource = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (console.read_line()) {
             result.Result.Ok(line) => {
                 console.print_line(optional.value_or<string>(line, "none"));

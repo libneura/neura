@@ -1,0 +1,3 @@
+// '_' binds nothing, so it is no name of an import list, written for a
+// listed export or after 'as'.
+import { Zero as _ } from Std.Time.Duration;

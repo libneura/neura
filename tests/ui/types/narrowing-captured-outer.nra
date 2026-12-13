@@ -1,0 +1,14 @@
+// A test inside a lambda narrows only the lambda's copy of a captured
+// binding, never the enclosing function's local.
+let Box = class (export let v: int = 1;);
+
+const f = func(b: Box?) -> int {
+    let x: Box? = b;
+    let g = func() -> int {
+        if (x == nil) {
+            return 0;
+        }
+        return x.v;
+    };
+    return g() + x.v;
+};

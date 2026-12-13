@@ -1,0 +1,4 @@
+// A generic class is not an enum: its type arguments are written where a type is
+// expected, and only a generic enum's instance is named in a value position.
+const Box = class<T> (let value: T);
+const IntBox = Box<int>;

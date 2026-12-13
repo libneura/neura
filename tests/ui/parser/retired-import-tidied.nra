@@ -1,0 +1,6 @@
+// E0275's fix writes the statement from the declaration's tokens, so blank
+// space after 'import:' or before ';' and a path over two lines are tidied.
+let console = import: Std.Io.Console;
+let.promote errors = import:Std.Core
+    .Error;
+let spaced = import:Std.Program ;

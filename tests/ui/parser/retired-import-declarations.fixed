@@ -1,0 +1,19 @@
+// The retired 'import:' expression (E0275): a declaration whose whole value
+// is 'import:', at file level or in a module body, becomes the import
+// statement of the rewrite table (Modules.md, Imports). A named promotion
+// and an extension set each become two statements, on two lines.
+import Std.Io.Console as console;
+import Std.Time.Duration;
+import Std.Core.Result as _;
+import Std.Core.Optional as optional;
+import * from Std.Time.*;
+import Std.Core.Error as errors;
+import * from Std.Core.Error;
+let Greeting = module (
+    import App.Words as words;
+    import extensions from App.Words;
+    export let text = func -> string => "ready".shout() + words.shout("set");
+);
+const show = func {
+    console.print_line(Greeting.text());
+};

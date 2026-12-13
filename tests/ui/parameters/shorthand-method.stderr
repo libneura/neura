@@ -1,13 +1,10 @@
-error[E0537]: 'grow' is not an instance field of class 'Box'
- --> $DIR/shorthand-method.nra:5:39
+error[E0296]: the constructor shorthand '=> set' is retired
+ --> $DIR/shorthand-method.nra:5:53
   |
-3 |     export let grow = func() {};
-  |                ---- 'grow' is declared here as a method
-4 |
 5 |     export let init = func(size: int, grow: int) => set;
-  |                                       ^^^^
-  |                                                     --- '=> set' stores each parameter in the field of the same name
+  |                                                     ^^^ retired shorthand
   |
-  = help: name the parameter after an instance field of this class, or write the constructor with a block
+  = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
+  = note: no fix: 'grow' is not an instance field that the class declares
 
-For more information about this error, try `neura explain E0537`.
+For more information about this error, try `neura explain E0296`.

@@ -11,9 +11,9 @@
 // into it, or reads back, pass through the NVM heap as ordinary copies.
 //
 // neura.memory.lock.create(int32 size) -> int64 handle
-// neura.memory.lock.write(int64 handle, int32 offset, uint8[list] bytes) -> void
-// neura.memory.lock.read(int64 handle, int32 offset, int32 count) -> uint8[list]
-// neura.memory.lock.equal(int64 handle, uint8[list] bytes) -> bool
+// neura.memory.lock.write(int64 handle, int32 offset, List<uint8> bytes) -> void
+// neura.memory.lock.read(int64 handle, int32 offset, int32 count) -> List<uint8>
+// neura.memory.lock.equal(int64 handle, List<uint8> bytes) -> bool
 // neura.memory.lock.release(int64 handle) -> void
 //
 // All version 1 with a uint32 error, in the entropy group (14 without it).

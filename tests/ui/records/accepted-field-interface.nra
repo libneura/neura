@@ -1,0 +1,9 @@
+// A component may hold an interface; the implementations need not be records.
+let Named = interface (
+    export let name = func() -> string;
+);
+let Plain = class implements Named (
+    export let name = func() -> string => "plain";
+);
+const P = record (n: Named);
+let p = P(new Plain());

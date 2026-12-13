@@ -1,0 +1,13 @@
+// An anonymous record type is its set of fields: the order they are written
+// in does not matter. A documentation tag may be written on a field and is
+// kept nowhere.
+const sum = func(point: record (.Note("across") x: int, y: int)) -> int => point.x + point.y;
+
+const call = func() -> int {
+    let point: record (y: int, x: int) = record { x: 1, y: 2 };
+    let total = sum(point);
+    let copy = with(point) { y: total };
+    let items: int[] = [1, 2];
+    let local = record { items: items, count: 2 };
+    return copy.y + local.items[0] + local.count;
+};

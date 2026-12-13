@@ -29,7 +29,7 @@ void Lowering::check_static_requirement_syntax(const Declaration& decl) const {
         return Diagnostic(at, "invalid static requirement").with_code("E0576")
             .label(label)
             .note("a static requirement is a plain signature that each implementing class declares")
-            .help("write it as 'static let " + decl.name + " = func(parameters) -> T;'");
+            .help("write it as 'static const " + decl.name + " = func(parameters) -> T;'");
     };
     const auto name = decl.name_span.value_or(decl.span);
     if (!decl.generics.empty()) throw reject(decl.generics.front().span, "a static requirement is not generic");
@@ -66,7 +66,7 @@ void Lowering::check_static_requirements(SymbolId id) {
                     required.push_back(substitute(symbol(parameter).type, replacements));
                 const auto result = substitute(symbol(requirement).type, replacements);
                 const auto signature = [&] {
-                    std::string text = "static let " + name + " = func(";
+                    std::string text = "static const " + name + " = func(";
                     for (std::size_t i = 0; i < required.size(); ++i)
                         text += (i ? ", " : "") + symbol(symbol(requirement).parameters[i]).name + ": " +
                                 describe(required[i]);
@@ -198,7 +198,7 @@ std::optional<IrType> Lowering::companion_primitive(SymbolId module) const {
     const auto file = source_file(program_, module);
     if (file == no_symbol || symbol(file).library_path.empty()) return std::nullopt;
     for (const auto* name : {"bool", "string", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32",
-                             "uint64", "float16", "bfloat16", "float32", "float64"}) {
+                             "uint64", "float16", "bfloat16", "float32", "float64", "char"}) {
         const auto type = primitive(name);
         if (!type) continue;
         const auto wrapper = primitive_wrapper(*type);
@@ -231,12 +231,9 @@ void Lowering::check_module_conformance(SymbolId id) {
     if (decl) {
         for (const auto& syntax : decl->interfaces) contracts.emplace_back(syntax, syntax.span);
     } else {
-        std::vector<std::string> names;
-        if (primitive->kind == TypeKind::Integer) names = {"Additive", "Multiplicative", "Ordered", "Parseable"};
-        else if (primitive->kind == TypeKind::Float) names = {"Additive", "Multiplicative", "Parseable"};
-        else if (primitive->kind == TypeKind::Bool) names = {"Ordered", "Parseable"};
-        for (const auto& name : names) {
-            TypeSyntax syntax{at, name, {}, {}};
+        // The list the linker shares (conformance.hpp, companion_contract_names).
+        for (const auto name : companion_contract_names(*primitive)) {
+            TypeSyntax syntax{at, std::string(name), {}, {}};
             syntax.arguments.push_back(TypeSyntax{at, primitive->name, {}, {}});
             contracts.emplace_back(std::move(syntax), at);
         }

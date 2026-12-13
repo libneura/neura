@@ -1,0 +1,10 @@
+// A comment between the value and the guard of a retired `return v unless
+// g;` (E0280) has no place in `return unless (g) v;`, so the fix declines
+// there and the statement is written by hand.
+let pick = func(a: bool) -> int {
+    return 1 // the usual answer
+        unless a;
+    return 2 unless // the guard
+        !a;
+    return 0;
+};

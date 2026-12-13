@@ -1,0 +1,5 @@
+// An integer literal never matches a `char`: write the character.
+const kind = func(c: char) -> int => match (c) {
+    65 => 1,
+    _ => 0,
+};

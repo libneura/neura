@@ -1,0 +1,13 @@
+// Tasks share a channel handle, but a parallel item receives copies in a
+// heap of its own, so a record holding a handle is no item.
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Parallel as parallel;
+
+const Job = record (x: int, out: channels.Sender<int>);
+
+const size = func(job: Job) -> int => job.x;
+
+const run = func(out: channels.Sender<int>) -> int[] {
+    let jobs: Job[] = [Job(1, out)];
+    return parallel.map<Job, int>(jobs, size, parallel.limits(1000, 1000));
+};

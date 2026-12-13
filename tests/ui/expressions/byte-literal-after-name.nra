@@ -1,0 +1,7 @@
+// A byte literal begins with a `b` that touches its quote and begins a token
+// (docs/lang/CoreLanguage.md, Byte literals): `ab'A'` is the name `ab`
+// followed by a character literal, and so is `b 'A'` with the name `b`.
+let ab = 1;
+let first = ab'A';
+let b = 2;
+let second = b 'A';

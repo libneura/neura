@@ -1,0 +1,9 @@
+error[E0202]: an anonymous record type lists its fields in parentheses
+ --> $DIR/anonymous-braces-in-type.nra:1:33
+  |
+1 | const origin = func() -> record { x: int } => record { x: 0 };
+  |                                 ^ '{' begins a record value, not a type
+  |
+  = help: write the type as 'record (x: int, y: int)'; 'record { x: 1, y: 2 }' is a value of it
+
+For more information about this error, try `neura explain E0202`.

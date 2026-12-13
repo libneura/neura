@@ -1,0 +1,27 @@
+error[E0279]: 'return if' with '->' arms is retired; write 'return if (c) a else b;'
+ --> $DIR/retired-return-if-braced-arm.nra:5:19
+  |
+5 |     return if (c) -> {0 .. 3}; else -> {1 .. 4};
+  |                   ^^ retired '->' arm
+  |
+help: write an 'if' expression
+  |
+5 |     return if (c) ({0 .. 3}) else ({1 .. 4});
+  |                   +        ~      +        +
+
+error[E0279]: 'return if' with '->' arms is retired; write 'return if (c) a else b;'
+  --> $DIR/retired-return-if-braced-arm.nra:8:19
+   |
+ 8 |     return if (c) -> {0 .. 3} ; else if (d) -> // a comment after the arrow
+   |                   ^^ retired '->' arm
+   |
+help: write an 'if' expression
+   |
+ 8 |     return if (c) ({0 .. 3})  else if (d) // a comment after the arrow
+   |                   +        +             ~
+ 9 |         ({1 .. 4}) else ({2
+   |         +        ~      +
+10 |         .. 5});
+   |              +
+
+For more information about this error, try `neura explain E0279`.

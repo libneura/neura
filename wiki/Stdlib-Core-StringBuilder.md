@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Core.StringBuilder`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Core.StringBuilder`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,44 +17,44 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **StringBuilder** · [`export let StringBuilder = class`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L20)
-  Accumulates mutable UTF-8 bytes and produces immutable string snapshots. Tagged `#Final`, `#NotThreadSafe`. Since 0.1.0.
-- **StringBuilder.StringBuilder** · [`export let init = func(seal: Seal, owner: Cell<StringBuilder>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L27)
-  Initializes a builder with the supplied backing bytes and construction token.
-- **StringBuilder.StringBuilder** · [`export let append = func(s: string) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L32)
+- **StringBuilder** · [`export const StringBuilder = class`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L18)
+  Accumulates mutable UTF-8 bytes and produces immutable string snapshots. Tagged `.NotThreadSafe`. Since 0.1.0.
+- **StringBuilder.StringBuilder** · [`export const init = func(seal: Seal)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L23)
+  Initializes a builder with the construction token.
+- **StringBuilder.StringBuilder** · [`export const append = func(s: string) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L26)
   Appends the bytes of `s` and returns this builder.
-- **StringBuilder.StringBuilder** · [`export let append_scalar = func(scalar: uint32) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L42)
+- **StringBuilder.StringBuilder** · [`export const append_scalar = func(scalar: uint32) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L36)
   Appends the UTF-8 encoding of a Unicode scalar value. Traps for a surrogate or a value above 0x10FFFF.
-- **StringBuilder.StringBuilder** · [`export let append_line = func(s: string) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L68)
+- **StringBuilder.StringBuilder** · [`export const append_line = func(s: string) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L62)
   Appends `s` and one LF.
-- **StringBuilder.StringBuilder** · [`export let append_repeated = func(s: string, count: int) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L75)
+- **StringBuilder.StringBuilder** · [`export const append_repeated = func(s: string, count: int) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L69)
   Appends `count` copies of `s`. A negative count traps.
-- **StringBuilder.StringBuilder** · [`export let append_int = func(v: int64) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L86)
+- **StringBuilder.StringBuilder** · [`export const append_int = func(v: int64) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L80)
   The scalar appends use the built-in decimal and float text (Stdlib.md sections 5.2 and 7.5).
-- **StringBuilder.StringBuilder** · [`export let append_uint = func(v: uint64) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L89)
+- **StringBuilder.StringBuilder** · [`export const append_uint = func(v: uint64) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L83)
   Appends the decimal text of an unsigned integer.
-- **StringBuilder.StringBuilder** · [`export let append_float = func(v: float64) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L92)
+- **StringBuilder.StringBuilder** · [`export const append_float = func(v: float64) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L86)
   Appends the primitive text representation of a floating-point value.
-- **StringBuilder.StringBuilder** · [`export let append_bool = func(v: bool) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L95)
+- **StringBuilder.StringBuilder** · [`export const append_bool = func(v: bool) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L89)
   Appends lowercase Boolean text.
-- **StringBuilder.StringBuilder** · [`export let append_value = func<T>(value: T) -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L100)
+- **StringBuilder.StringBuilder** · [`export const append_value = func<T>(value: T) -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L94)
   Appends `value.to_string()`.
-- **StringBuilder.StringBuilder** · [`export let byte_length: int { get }`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L105)
+- **StringBuilder.StringBuilder** · [`export let byte_length: int { get }`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L99)
   The number of accumulated UTF-8 bytes. The getter reads the byte list, so the field itself holds nothing. Since 0.2.0.
-- **StringBuilder.StringBuilder** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L110)
-  Reports whether there are any accumulated bytes. Tagged `#Pure`.
-- **StringBuilder.StringBuilder** · [`export let truncate = func(new_length: int)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L114)
+- **StringBuilder.StringBuilder** · [`export const is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L104)
+  Reports whether there are any accumulated bytes. Tagged `.Pure`.
+- **StringBuilder.StringBuilder** · [`export const truncate = func(new_length: int)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L108)
   Keeps the first `new_length` bytes. The length must be between 0 and the current byte length and fall on a character boundary.
-- **StringBuilder.StringBuilder** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L135)
+- **StringBuilder.StringBuilder** · [`export const clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L129)
   Removes all accumulated bytes.
-- **StringBuilder.StringBuilder** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L141)
+- **StringBuilder.StringBuilder** · [`export override const equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L135)
   The current UTF-8 bytes determine equality and hashing. Reading the argument can run its class hook.
-- **StringBuilder.StringBuilder** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L150)
-  Hashes the current text contents. Tagged `#Pure`.
-- **StringBuilder.StringBuilder** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L154)
-  The accumulated text. The builder stays usable. Tagged `#Pure`.
-- **StringBuilder** · [`export let create = func -> StringBuilder`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/string-builder.nra#L174)
-  A new, empty builder. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`. Since 0.1.0.
+- **StringBuilder.StringBuilder** · [`export override const hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L144)
+  Hashes the current text contents. Tagged `.Pure`.
+- **StringBuilder.StringBuilder** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L148)
+  The accumulated text. The builder stays usable. Tagged `.Pure`.
+- **StringBuilder** · [`export let create = func -> StringBuilder`](https://github.com/libneura/neura/blob/main/stdlib/std/core/string-builder.nra#L168)
+  A new, empty builder. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`. Since 0.1.0.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
@@ -69,11 +69,11 @@ These are the intended source-module contracts. Compiler support for the operati
 | --- | --- | --- | --- | --- |
 | Integers, floats, `bool`, fieldless enums, `string`, tuples | Built in (G3a) | Companion `compare` functions | No (`Strings.scalars` gives a list) | |
 | Array, list | Built in, structural (G3a) | No | Built-in for-each | |
-| `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Module functions; payload enums have no built-in equality | No | No | |
+| `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `[K, V]` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -99,7 +99,7 @@ A class in `Std.Core` that accumulates text. Needs T1. The module function `crea
 
 ### 8.3 `Scalars`
 
-**There is no `char` type.** A code point is a `uint32` holding a Unicode scalar value. `StringBuilder.append_scalar` and `Strings.from_scalars` print a code point as its character explicitly.
+**Code points and `char`.** `Scalars` works on a code point as a `uint32`. A [`char`](Types#characters) holds one Unicode scalar value, and `c as uint32` and `u as char` convert between the two. `StringBuilder.append_scalar` and `Strings.from_scalars` print a code point as its character explicitly.
 
 `Scalars` is a module of functions on `uint32`: `is_valid` (at most 0x10FFFF and not a surrogate), `utf8_length` (1 through 4), `is_ascii`, `is_ascii_digit`, `is_ascii_hex_digit`, `is_ascii_alphabetic`, `is_ascii_alphanumeric`, `is_ascii_uppercase`, `is_ascii_lowercase`, `is_ascii_whitespace`, `is_ascii_punctuation`, `is_ascii_control`, `to_ascii_upper`, `to_ascii_lower`, `digit_value(scalar, radix: int) → int` (-1 when it is not a digit of the radix), and `from_digit(value: int, radix: int) → uint32` (lowercase; traps when out of range). Each is a range comparison; none uses a table. The constant `Replacement` is 0xFFFD. [`Character`](Stdlib-Design#85-character) classifies and maps every code point with the Unicode data.
 

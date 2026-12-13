@@ -1,0 +1,9 @@
+error[E0272]: '#' is not a token of the language
+ --> $DIR/stray-hash.nra:2:15
+  |
+2 | let value = 1 # 2;
+  |               ^ '#' is the retired tag sigil
+  |
+  = help: a tag is written '.Name', before a declaration, a parameter, a variant or a field
+
+For more information about this error, try `neura explain E0272`.

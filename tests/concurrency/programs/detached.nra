@@ -1,16 +1,16 @@
 // Tasks whose handle is discarded are released as they finish, so one
 // long-lived scope can start any number of them. The scope still waits.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let note = func(index: int) {
+const note = func(index: int) {
     if (index % 5000 == 0) {
         console.print_line("task " + index.to_string());
     }
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         scope {
             for (let i: int = 0; i < 20000; i++) {
                 spawn note(i);

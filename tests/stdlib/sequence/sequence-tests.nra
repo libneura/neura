@@ -1,14 +1,14 @@
-let array_list = import:Std.Collections.ArrayList;
-let cell = import:Std.Core.Cell;
-let int32 = import:Std.Core.Int32;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let sequence = import:Std.Collections.Sequence;
-let test = import:Std.Test;
-let tree_map = import:Std.Collections.TreeMap;
+import Std.Collections.ArrayList as array_list;
+import Std.Core.Cell as cell;
+import Std.Core.Int32 as int32;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Collections.Sequence as sequence;
+import Std.Test as test;
+import Std.Collections.TreeMap as tree_map;
 
 let SequenceTests = module (
-    let list = func(items: int[list]) -> sequence.Sequence<int> {
+    let list = func(items: List<int>) -> sequence.Sequence<int> {
         return sequence.from_list<int>(items);
     };
 
@@ -16,7 +16,7 @@ let SequenceTests = module (
         return v % 2 == 0;
     };
 
-    let text = func(o: optional.Optional<int>) -> string {
+    let text = func(o: int?) -> string {
         return optional.to_string<int>(o);
     };
 
@@ -52,8 +52,8 @@ let SequenceTests = module (
         test.assert_equal_string("[1, 4, 9, 16]", squares.to_string());
         test.assert_equal_string("[2, 4, 6]", sequence.range(1, 7).filter(even).to_list().to_string());
         test.assert_equal_string("[]", list(new([1, 3])).filter(even).to_list().to_string());
-        let spread = list(new([0, 2, 1])).flat_map<string>(func(v: int) -> string[list] {
-            let result: string[list] = new;
+        let spread = list(new([0, 2, 1])).flat_map<string>(func(v: int) -> List<string> {
+            let result: List<string> = new;
             let i = 0;
             while (i < v) {
                 result.append(v.to_string());
@@ -90,11 +90,11 @@ let SequenceTests = module (
 
     export let test_enumerate_zip_chain = func() -> void {
         let numbered = sequence.from_list<string>(new(["a", "b"])).enumerate().to_list();
-        test.assert_equal_string("[[0, a], [1, b]]", numbered.to_string());
+        test.assert_equal_string("[(0, a), (1, b)]", numbered.to_string());
         let pairs = sequence.range(0, 5).zip<string>(sequence.from_list<string>(new(["x", "y"]))).to_list();
-        test.assert_equal_string("[[0, x], [1, y]]", pairs.to_string());
+        test.assert_equal_string("[(0, x), (1, y)]", pairs.to_string());
         let shorter = sequence.range(0, 1).zip<string>(sequence.from_list<string>(new(["x", "y"]))).to_list();
-        test.assert_equal_string("[[0, x]]", shorter.to_string());
+        test.assert_equal_string("[(0, x)]", shorter.to_string());
         test.assert_equal_string("[1, 2, 3]", list(new([1])).chain(list(new([2, 3]))).to_list().to_string());
         test.assert_equal_string("[2]", sequence.empty<int>().chain(list(new([2]))).to_list().to_string());
     };
@@ -115,11 +115,11 @@ let SequenceTests = module (
     export let test_sorted_reversed_distinct = func() -> void {
         test.assert_equal_string("[1, 2, 3, 5]", list(new([3, 5, 1, 2])).sorted(int32.compare).to_list().to_string());
         // Stable: equal keys keep their order.
-        let pairs = sequence.from_list<[int, string]>(new([[2, "a"], [1, "b"], [2, "c"], [1, "d"]])).sorted(
-            func(x: [int, string], y: [int, string]) -> ordering.Ordering {
+        let pairs = sequence.from_list<(int, string)>(new([(2, "a"), (1, "b"), (2, "c"), (1, "d")])).sorted(
+            func(x: (int, string), y: (int, string)) -> ordering.Ordering {
                 return int32.compare(x[0], y[0]);
             }).to_list();
-        test.assert_equal_string("[[1, b], [1, d], [2, a], [2, c]]", pairs.to_string());
+        test.assert_equal_string("[(1, b), (1, d), (2, a), (2, c)]", pairs.to_string());
         test.assert_equal_string("[3, 2, 1]", list(new([1, 2, 3])).reversed().to_list().to_string());
         test.assert_equal_string("[]", sequence.empty<int>().reversed().to_list().to_string());
         test.assert_equal_string("[]", sequence.empty<int>().sorted(int32.compare).to_list().to_string());
@@ -172,7 +172,7 @@ let SequenceTests = module (
     // any, all, and none stop at the first deciding element.
     export let test_any_all_none = func() -> void {
         let pulled = cell.of<int>(0);
-        let counted = func(items: int[list]) -> sequence.Sequence<int> {
+        let counted = func(items: List<int>) -> sequence.Sequence<int> {
             return sequence.from_list<int>(items).peek(new func(v: int) -> void {
                 pulled.value = pulled.value + 1;
             });
@@ -197,27 +197,27 @@ let SequenceTests = module (
         let plus = func(a: int, b: int) -> int {
             return a * 10 + b;
         };
-        test.assert_equal_string("Some(123)", text(list(new([1, 2, 3])).reduce(plus)));
-        test.assert_equal_string("Some(7)", text(list(new([7])).reduce(plus)));
-        test.assert_equal_string("None", text(sequence.empty<int>().reduce(plus)));
-        test.assert_equal_string("Some(4)", text(list(new([4, 5])).first()));
-        test.assert_equal_string("None", text(sequence.empty<int>().first()));
-        test.assert_equal_string("Some(5)", text(list(new([4, 5])).last()));
-        test.assert_equal_string("None", text(sequence.empty<int>().last()));
-        test.assert_equal_string("Some(4)", text(list(new([3, 4, 6])).find(even)));
-        test.assert_equal_string("None", text(list(new([3, 5])).find(even)));
-        test.assert_equal_string("Some(1)", text(list(new([3, 1, 4, 1])).min(int32.compare)));
-        test.assert_equal_string("Some(4)", text(list(new([3, 1, 4, 1])).max(int32.compare)));
-        test.assert_equal_string("None", text(sequence.empty<int>().max(int32.compare)));
+        test.assert_equal_string("123", text(list(new([1, 2, 3])).reduce(plus)));
+        test.assert_equal_string("7", text(list(new([7])).reduce(plus)));
+        test.assert_equal_string("nil", text(sequence.empty<int>().reduce(plus)));
+        test.assert_equal_string("4", text(list(new([4, 5])).first()));
+        test.assert_equal_string("nil", text(sequence.empty<int>().first()));
+        test.assert_equal_string("5", text(list(new([4, 5])).last()));
+        test.assert_equal_string("nil", text(sequence.empty<int>().last()));
+        test.assert_equal_string("4", text(list(new([3, 4, 6])).find(even)));
+        test.assert_equal_string("nil", text(list(new([3, 5])).find(even)));
+        test.assert_equal_string("1", text(list(new([3, 1, 4, 1])).min(int32.compare)));
+        test.assert_equal_string("4", text(list(new([3, 1, 4, 1])).max(int32.compare)));
+        test.assert_equal_string("nil", text(sequence.empty<int>().max(int32.compare)));
         // The first of several equal extremes.
-        let by_first = func(x: [int, string], y: [int, string]) -> ordering.Ordering {
+        let by_first = func(x: (int, string), y: (int, string)) -> ordering.Ordering {
             return int32.compare(x[0], y[0]);
         };
-        let items: [int, string][list] = new([[2, "a"], [1, "b"], [2, "c"], [1, "d"]]);
-        let low = test.assert_some<[int, string]>(sequence.from_list<[int, string]>(items).min(by_first));
-        let high = test.assert_some<[int, string]>(sequence.from_list<[int, string]>(items).max(by_first));
-        test.assert_equal_string("[1, b]", low.to_string());
-        test.assert_equal_string("[2, a]", high.to_string());
+        let items: List<(int, string)> = new([(2, "a"), (1, "b"), (2, "c"), (1, "d")]);
+        let low = test.assert_some<(int, string)>(sequence.from_list<(int, string)>(items).min(by_first));
+        let high = test.assert_some<(int, string)>(sequence.from_list<(int, string)>(items).max(by_first));
+        test.assert_equal_string("(1, b)", low.to_string());
+        test.assert_equal_string("(2, a)", high.to_string());
     };
 
     export let test_collections = func() -> void {
@@ -242,12 +242,12 @@ let SequenceTests = module (
         test.assert_equal_string("x", sequence.join(sequence.from_list<string>(new(["x"])), "-"));
         test.assert_equal_int32(5050, sequence.sum_int32(sequence.range(1, 101)));
         test.assert_equal_int32(0, sequence.sum_int32(sequence.empty<int>()));
-        let big: int64[list] = new([9000000000, 1, -2]);
+        let big: List<int64> = new([9000000000, 1, -2]);
         test.assert_equal_int64(8999999999, sequence.sum_int64(sequence.from_list<int64>(big)));
-        let floats: float64[list] = new([0.1, 0.2, 0.3]);
+        let floats: List<float64> = new([0.1, 0.2, 0.3]);
         // Left to right: (0.1 + 0.2) + 0.3.
         test.assert_equal_float64((0.1 + 0.2) + 0.3, sequence.sum_float64(sequence.from_list<float64>(floats)));
-        let negative_zero: float64[list] = new([-0.0]);
+        let negative_zero: List<float64> = new([-0.0]);
         test.assert_equal_float64(-0.0, sequence.sum_float64(sequence.from_list<float64>(negative_zero)));
         test.assert_equal_float64(0.0, sequence.sum_float64(sequence.empty<float64>()));
     };
@@ -267,8 +267,8 @@ let SequenceTests = module (
         let s = sequence.range(0, 2);
         let t = sequence.range(0, 2);
         test.assert_equal_string("Sequence", s.to_string());
-        test.assert(s === s);
-        test.assert(!(s === t));
+        test.assert(s == s);
+        test.assert(!(s == t));
         let hash = s.hash_code();
         test.assert_equal_int32(2, s.count());
         test.assert(hash == s.hash_code());

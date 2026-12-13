@@ -1,0 +1,33 @@
+error[E0294]: the tag '.Sealed' is retired; write the word 'sealed'
+ --> $DIR/retired-modifier-tags.nra:4:2
+  |
+4 | .Sealed
+  |  ^^^^^^ retired tag
+  |
+  = note: 'sealed' and 'synchronized' are modifiers, written before 'let', 'const' or 'last'
+help: write 'sealed' before the declaration
+
+error[E0294]: the tag '.Synchronized' is retired; write the word 'synchronized'
+ --> $DIR/retired-modifier-tags.nra:7:17
+  |
+7 | .[Experimental, Synchronized]
+  |                 ^^^^^^^^^^^^ retired tag
+  |
+  = note: 'sealed' and 'synchronized' are modifiers, written before 'let', 'const' or 'last'
+help: write 'synchronized' before the declaration
+  |
+7 | .[Experimental, Synchronized]
+  |               --------------
+8 | export synchronized let Counter = class (
+  |        +++++++++++++
+
+error[E0294]: the tag '.Synchronized' is retired; write the word 'synchronized'
+  --> $DIR/retired-modifier-tags.nra:18:6
+   |
+18 |     .Synchronized
+   |      ^^^^^^^^^^^^ retired tag
+   |
+   = note: 'sealed' and 'synchronized' are modifiers, written before 'let', 'const' or 'last'
+help: write 'synchronized' before the declaration
+
+For more information about this error, try `neura explain E0294`.

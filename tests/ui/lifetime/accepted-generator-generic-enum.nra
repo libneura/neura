@@ -1,0 +1,9 @@
+// A generic enum instance whose payloads hold no frame storage may be a generator's parameter and live across a
+// `yield`.
+const Gen = enum<T> (A(int), B(T), C(List<Gen<T>>));
+
+const numbers = iterator(chain: Gen<int>) -> int {
+    let copy = chain;
+    yield 1;
+    yield 2;
+};

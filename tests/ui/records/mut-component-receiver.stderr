@@ -1,0 +1,12 @@
+error[E0402]: a 'last' component of a record cannot be borrowed
+  --> $DIR/mut-component-receiver.nra:11:5
+   |
+ 7 | const R = record (p: P, let q: P);
+   |                   - declared here
+...
+11 |     r.p.bump();
+   |     ^^^
+   |
+   = help: build a changed copy with 'with(r) { p: ... }'
+
+For more information about this error, try `neura explain E0402`.

@@ -9,7 +9,7 @@ This directory holds material that teaches AI coding agents to work with Neura.
 
 ## Installing the skill
 
-The [README](../README.md#write-neura-with-an-ai-agent) and the front page of the [website](https://kayyo321.github.io/neura/) carry the prompt that installs the skill: paste it into an agent and the agent downloads this directory and installs it where it loads skills. To install it by hand for Claude Code, copy `prompts/neura` to `~/.claude/skills/neura` (every project) or to `.claude/skills/neura` in a project. Other agents take the same directory in their own skills or rules location; an agent without one can be pointed at `SKILL.md` from its `AGENTS.md`.
+The [README](../README.md#write-neura-with-an-ai-agent) and the front page of the [website](https://libneura.github.io/neura/) carry the prompt that installs the skill: paste it into an agent and the agent downloads this directory and installs it where it loads skills. To install it by hand for Claude Code, copy `prompts/neura` to `~/.claude/skills/neura` (every project) or to `.claude/skills/neura` in a project. Other agents take the same directory in their own skills or rules location; an agent without one can be pointed at `SKILL.md` from its `AGENTS.md`.
 
 ## Keeping the skill correct
 

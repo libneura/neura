@@ -1,0 +1,10 @@
+error[E0402]: a record's component is borrowed through a writable place, and a test narrows reads of 'o', and a read of the optional's record is a copy, not a place
+ --> $DIR/component-optional.nra:9:15
+  |
+9 |         bump(&o.x);
+  |               ^^^
+  |               - a copy of the payload
+  |
+  = help: copy the record into a 'let' binding, as in 'let copy = o;', borrow the component of the copy, and assign the copy back to 'o'
+
+For more information about this error, try `neura explain E0402`.

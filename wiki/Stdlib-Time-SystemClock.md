@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Time.SystemClock`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/system-clock.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Time.SystemClock`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/time/system-clock.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,18 +17,18 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **SystemClock** · [`export let SystemClock = class implements Clock`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/system-clock.nra#L34)
+- **SystemClock** · [`export let SystemClock = class implements Clock`](https://github.com/libneura/neura/blob/main/stdlib/std/time/system-clock.nra#L34)
   A clock whose operations use the runtime's clock capability.
-- **SystemClock.SystemClock** · [`export let now = func -> result.Result<instant.Instant>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/system-clock.nra#L37)
-  The host's wall clock as an instant. Tagged `#NoDiscard`.
-- **SystemClock.SystemClock** · [`export let monotonic = func -> result.Result<Duration>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/system-clock.nra#L46)
-  The host's monotonic clock, from an origin fixed for the run. Tagged `#NoDiscard`.
-- **SystemClock.SystemClock** · [`export let sleep = func(span: Duration) -> result.Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/system-clock.nra#L55)
+- **SystemClock.SystemClock** · [`export let now = func -> result.Result<instant.Instant>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/system-clock.nra#L37)
+  The host's wall clock as an instant. Tagged `.NoDiscard`.
+- **SystemClock.SystemClock** · [`export let monotonic = func -> result.Result<Duration>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/system-clock.nra#L46)
+  The host's monotonic clock, from an origin fixed for the run. Tagged `.NoDiscard`.
+- **SystemClock.SystemClock** · [`export let sleep = func(span: Duration) -> result.Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/time/system-clock.nra#L55)
   Waits for the duration; a zero or negative duration asks the host to wait for zero nanoseconds. Fails with Cancelled when the task's scope is cancelled first.
-- **SystemClock.SystemClock** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/system-clock.nra#L64)
+- **SystemClock.SystemClock** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/time/system-clock.nra#L64)
   Names the clock.
-- **SystemClock** · [`export let create = func -> SystemClock`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/time/system-clock.nra#L69)
-  Creates a clock backed by the host's wall and monotonic clocks. Tagged `#Pure`, `#ThreadSafe`.
+- **SystemClock** · [`export let create = func -> SystemClock`](https://github.com/libneura/neura/blob/main/stdlib/std/time/system-clock.nra#L69)
+  Creates a clock backed by the host's wall and monotonic clocks. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
@@ -37,17 +37,19 @@ The following sections are taken from the [standard library specification](Stdli
 
 ### 12.1 `Std.Time`
 
-The value types are immutable classes with `compare_to`, `equals`, `hash_code`, and `to_string`. Their arithmetic is checked integer arithmetic and their text is digits and punctuation joined by concatenation. Each `parse` needs T1.
+The value types are `.Immutable` classes with `compare_to`, `equals`, `hash_code`, and `to_string`. Their arithmetic is checked integer arithmetic and their text is digits and punctuation joined by concatenation. Each `parse` needs T1.
 
 **`Duration`** is a signed count of nanoseconds in one `int64` (about ±292 years).
 
 - Module functions: `of_nanos`, `of_micros`, `of_millis`, `of_seconds`, `of_minutes`, `of_hours`, `of_days` (24 hours), each taking `int64`; the constant `Zero`; `parse(text) → Result<Duration>`. Overflow traps (reason 1), here and in every member below.
 - Members: `plus`, `minus`, `multiplied_by(int64)`, `divided_by(int64)` (truncating), `negated`, `abs`, `is_zero`, `is_negative`, `to_nanos`, `to_micros`, `to_millis`, `to_seconds` (each truncating toward zero), and `to_seconds_float64`.
+- For amounts a program does not control, such as a timeout or a count of seconds a peer sent, `checked_plus`, `checked_minus` and `checked_multiplied_by` return `Optional<Duration>`, `None` where the operator would trap, and `saturating_plus`, `saturating_minus`, `saturating_multiplied_by`, and the module functions `saturating_of_seconds` and `saturating_of_millis` clamp to the constants `Min` (-2^63 ns) and `Max` (2^63 - 1 ns).
 - `to_string` is ISO 8601: `PT`, then hours, minutes, and seconds with their unit letters, omitting zero units, with a fractional second trimmed of trailing zeros (`PT1H30M`, `PT0.5S`). Zero is `PT0S`. A negative duration is `-` followed by the text of its absolute value.
 
 **`Instant`** is a point on the UTC time line: `int64` seconds since 1970-01-01T00:00:00Z and an `int` nanosecond adjustment from 0 through 999,999,999. Leap seconds are ignored, as in POSIX time.
 
 - Module functions `of_epoch_seconds(seconds, nanos)`, `of_epoch_millis`, the constant `Epoch`, and `parse`. The read-only fields `epoch_seconds` and `nanos`, and the members `plus(Duration)`, `minus(Duration)`, `duration_since(other) → Duration`, `to_epoch_millis()`, `to_local(offset: ZoneOffset) → LocalDateTime`.
+- `checked_plus`, `checked_minus` and `checked_duration_since` return `None` where `plus`, `minus` and `duration_since` would trap. `saturating_plus` and `saturating_minus` clamp to the constants `Min` (the most negative `int64` second, 0 ns) and `Max` (the largest `int64` second, 999,999,999 ns); `saturating_duration_since` clamps to `Duration.Min` or `Duration.Max`. Use them for a time a peer sent: an HTTP-date in year 9999 is more than 292 years from now, past what a `Duration` holds.
 - `to_string` is `YYYY-MM-DDTHH:MM:SS` with a fraction of 3, 6, or 9 digits when the nanoseconds are not zero (the shortest of those that is exact), then `Z`. `parse` accepts that form and a numeric offset in place of `Z`.
 
 **`Clock`** is an interface with `now() → Result<Instant>`, `monotonic() → Result<Duration>` (elapsed time from an arbitrary fixed origin, never decreasing), and `sleep(duration) → Result<Unit>`.
@@ -58,11 +60,11 @@ The value types are immutable classes with `compare_to`, `equals`, `hash_code`, 
 
 **Calendar types** use the proleptic Gregorian calendar.
 
-- `LocalDate` stores `year` (-999,999 through 999,999), `month` (1 through 12), and `day`, read-only fields. The module function `of(year, month, day)` traps for an invalid date. `try_of(year, month, day) → LocalDate` returns `nil` for invalid components. Conversion to and from a day count since 1970-01-01 (`to_epoch_day`, `of_epoch_day`) uses the 400-year cycle of 146,097 days. Shift the year so that it starts in March, split it into the cycle and the year within the cycle, and compute the day of the cycle using floor division so that negative years work. Members include `plus_days`, `plus_months`, `plus_years`, `days_until(other) → int64`, `day_of_week() → DayOfWeek`, `day_of_year()`, `is_leap_year()`, and `length_of_month()`. Month and year changes clamp the day to the end of the target month. `DayOfWeek` runs from `Monday` through `Sunday`, with epoch day 0 on Thursday. Text uses `YYYY-MM-DD`. Years outside 0000 through 9999 have a sign and at least four digits.
+- `LocalDate` stores `year` (-999,999 through 999,999), `month` (1 through 12), and `day`, read-only fields. The module function `of(year, month, day)` traps for an invalid date. `try_of(year, month, day) → LocalDate?` returns `nil` for invalid components. Conversion to and from a day count since 1970-01-01 (`to_epoch_day`, `of_epoch_day`) uses the 400-year cycle of 146,097 days. Shift the year so that it starts in March, split it into the cycle and the year within the cycle, and compute the day of the cycle using floor division so that negative years work. Members include `plus_days`, `plus_months`, `plus_years`, `days_until(other) → int64`, `day_of_week() → DayOfWeek`, `day_of_year()`, `is_leap_year()`, and `length_of_month()`. Month and year changes clamp the day to the end of the target month. `DayOfWeek` runs from `Monday` through `Sunday`, with epoch day 0 on Thursday. Text uses `YYYY-MM-DD`. Years outside 0000 through 9999 have a sign and at least four digits.
 - `LocalTime`: `hour()`, `minute()`, `second()`, `nano()`, computed from the nanoseconds of the day that it stores (`to_nano_of_day()`). `plus(Duration)` wraps around midnight. Text form `HH:MM:SS` with the same fraction rule as `Instant`.
 - `LocalDateTime`: a `LocalDate` and a `LocalTime`, the read-only fields `date` and `time`. `plus(Duration)` carries into the date. `at_offset(offset) → Instant`. Text form: the date, `T`, the time.
 - `ZoneOffset`: total seconds from -64,800 through 64,800, the read-only field `total_seconds`. The constant `Utc`, `of_hours_minutes`, text form `Z` or `±HH:MM`.
 
-A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `#Final`, and `#NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
+A read-only field is an exported `last` field (an `is_running` with a get-only [accessor](Types#accessors)): code outside the class reads it as `date.year` and cannot assign it. The value classes are `const`, and `.NoDiscard`, so a call whose result is dropped, such as `instant.plus(span);`, warns ([Tags](Tags)).
 
 There is no time zone database, no named zones, and no daylight-saving rules. Conversions between instants and local times take an explicit `ZoneOffset`. The ISO forms above are the only text forms.

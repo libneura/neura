@@ -1,58 +1,58 @@
-let client = import:Std.Net.Realtime.Sse.Client;
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let int32s = import:Std.Core.Int32;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let sse_event = import:Std.Net.Realtime.Sse.SseEvent;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Net.Realtime.Sse.Client as client;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Core.Int32 as int32s;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Net.Realtime.Sse.SseEvent as sse_event;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // The reconnecting client against a scripted fake server and a FixedClock.
 let ClientTests = module (
     // A response body that hands out its chunks in order.
     let Body = class (
-        last chunks: string[list];
+        last chunks: List<string>;
         let index: int = 0;
 
-        export let init = func(parts: string[list]) {
+        export let init = func(parts: List<string>) {
             chunks = parts;
         };
 
-        export let read = func -> result.Result<optional.Optional<uint8[list]>> {
+        export let read = func -> result.Result<List<uint8>?> {
             if (index >= chunks.length) {
-                return result.Result<optional.Optional<uint8[list]>>.Ok(optional.Optional<uint8[list]>.None);
+                return result.Result<List<uint8>?>.Ok(optional.Optional<List<uint8>>.None);
             }
             last chunk = strings.to_bytes(chunks[index]);
             index = index + 1;
-            return result.Result<optional.Optional<uint8[list]>>.Ok(optional.Optional<uint8[list]>.Some(chunk));
+            return result.Result<List<uint8>?>.Ok(optional.Optional<List<uint8>>.Some(chunk));
         };
 
-        export let.override to_string = func -> string => "Body";
+        export override let to_string = func -> string => "Body";
     );
 
     // One scripted answer: a network error (status 0) or a status, media type and body chunks.
     let Step = class (
         export last status: int;
         export last media: string;
-        export last chunks: string[list];
+        export last chunks: List<string>;
 
-        export let init = func(code: int, media_type: string, parts: string[list]) {
+        export let init = func(code: int, media_type: string, parts: List<string>) {
             status = code;
             media = media_type;
             chunks = parts;
         };
 
-        export let.override to_string = func -> string => "Step";
+        export override let to_string = func -> string => "Step";
     );
 
     // Answers the attempts from its script and records the requests.
     let FakeServer = class (
-        last steps: Step[list] = new;
-        export last requests: client.SseRequest[list] = new;
+        last steps: List<Step> = new;
+        export last requests: List<client.SseRequest> = new;
 
         export let add = func(step: Step) {
             steps.append(step);
@@ -71,10 +71,10 @@ let ClientTests = module (
             return result.Result<client.SseResponse>.Ok(new client.SseResponse(step.status, step.media, new bound(body.read)));
         };
 
-        export let.override to_string = func -> string => "FakeServer";
+        export override let to_string = func -> string => "FakeServer";
     );
 
-    let ok = func(parts: string[list]) -> Step => new Step(200, "text/event-stream", parts);
+    let ok = func(parts: List<string>) -> Step => new Step(200, "text/event-stream", parts);
 
     let network_error = func -> Step => new Step(0, "", new);
 
@@ -86,10 +86,10 @@ let ClientTests = module (
         test.assert_ok<duration.Duration>(clock.monotonic()).to_millis();
 
     let next_event = func(source: client.EventSourceClient) -> sse_event.SseEvent =>
-        test.assert_some<sse_event.SseEvent>(test.assert_ok<optional.Optional<sse_event.SseEvent>>(source.next()));
+        test.assert_some<sse_event.SseEvent>(test.assert_ok<sse_event.SseEvent?>(source.next()));
 
     let expect_end = func(source: client.EventSourceClient) {
-        test.assert_none<sse_event.SseEvent>(test.assert_ok<optional.Optional<sse_event.SseEvent>>(source.next()));
+        test.assert_none<sse_event.SseEvent>(test.assert_ok<sse_event.SseEvent?>(source.next()));
     };
 
     export let test_reconnects_with_last_event_id_and_retry = func {
@@ -160,7 +160,7 @@ let ClientTests = module (
         server.add(network_error());
         last source = client.connect("u", new bound(server.fetch), new_clock());
         source.max_attempts = 2;
-        last problem = test.assert_err<optional.Optional<sse_event.SseEvent>>(source.next());
+        last problem = test.assert_err<sse_event.SseEvent?>(source.next());
         test.assert(strings.contains(errors.message(problem), "gave up after 2 failed attempts"));
         test.assert(source.state == client.ReadyState.Closed);
         expect_end(source);
@@ -170,14 +170,14 @@ let ClientTests = module (
         last wrong_type = new FakeServer();
         wrong_type.add(new Step(200, "text/plain", new(["data: x\n\n"])));
         last first = client.connect("u", new bound(wrong_type.fetch), new_clock());
-        last problem = test.assert_err<optional.Optional<sse_event.SseEvent>>(first.next());
+        last problem = test.assert_err<sse_event.SseEvent?>(first.next());
         test.assert(strings.contains(errors.message(problem), "text/plain"));
         expect_end(first);
         test.assert_equal<int>(1, wrong_type.requests.length);
         last server_error = new FakeServer();
         server_error.add(new Step(500, "text/event-stream", new));
         last second = client.connect("u", new bound(server_error.fetch), new_clock());
-        last status = test.assert_err<optional.Optional<sse_event.SseEvent>>(second.next());
+        last status = test.assert_err<sse_event.SseEvent?>(second.next());
         test.assert(strings.contains(errors.message(status), "500"));
         test.assert(second.state == client.ReadyState.Closed);
     };
@@ -208,10 +208,49 @@ let ClientTests = module (
         server.add(ok(new(["data: 1\n\ndata: x\n\ndata: 3\n\n"])));
         server.add(no_content());
         last typed = new client.TypedEventSource<int>(client.connect("u", new bound(server.fetch), new_clock()), decode_number);
-        test.assert_equal<int>(1, test.assert_some<int>(test.assert_ok<optional.Optional<int>>(typed.next())));
-        test.assert_err<optional.Optional<int>>(typed.next());
-        test.assert_equal<int>(3, test.assert_some<int>(test.assert_ok<optional.Optional<int>>(typed.next())));
-        test.assert_none<int>(test.assert_ok<optional.Optional<int>>(typed.next()));
+        test.assert_equal<int>(1, test.assert_some<int>(test.assert_ok<int?>(typed.next())));
+        test.assert_err<int?>(typed.next());
+        test.assert_equal<int>(3, test.assert_some<int>(test.assert_ok<int?>(typed.next())));
+        test.assert_none<int>(test.assert_ok<int?>(typed.next()));
         test.assert_equal_string("TypedEventSource(u)", typed.to_string());
+    };
+
+    // A server that sets `retry: 0` and then answers 200 with no event and closes: backoff still waits, from
+    // `MinBackoffBaseMillis` up, and each empty stream counts as a failed attempt, so `max_attempts` ends it.
+    export let test_empty_streams_after_retry_zero_back_off_and_give_up = func {
+        last server = new FakeServer();
+        server.add(ok(new(["retry: 0\n\n"])));
+        for (let i = 0; i < 10; i++) {
+            server.add(ok(new));
+        }
+        last clock = new_clock();
+        last source = client.connect("https://example.test/stream", new bound(server.fetch), clock);
+        source.max_backoff_millis = 60000;
+        source.max_attempts = 3;
+        last problem = test.assert_err<sse_event.SseEvent?>(source.next());
+        test.assert(strings.contains(errors.message(problem), "gave up after 3 failed attempts"));
+        // Three attempts that gave no event: the first, then two more after 100 and 200 ms.
+        test.assert_equal<int>(3, server.requests.length);
+        test.assert_equal<int64>(300, elapsed_millis(clock));
+        test.assert_equal<int>(3, source.failures);
+    };
+
+    // A `retry` past `max_retry_millis` sets the maximum: 5 minutes unless changed.
+    export let test_retry_is_clamped = func {
+        last server = new FakeServer();
+        server.add(ok(new(["retry: 999999999999\ndata: a\n\n"])));
+        server.add(ok(new(["data: b\n\n"])));
+        last clock = new_clock();
+        last source = client.connect("https://example.test/stream", new bound(server.fetch), clock);
+        test.assert_equal_string("a", next_event(source).data);
+        test.assert_equal<int64>(300000, source.reconnection_millis);
+        test.assert_equal_string("b", next_event(source).data);
+        test.assert_equal<int64>(300000, elapsed_millis(clock));
+        last set = new FakeServer();
+        set.add(ok(new(["retry: 2500\ndata: a\n\n"])));
+        last limited = client.connect("https://example.test/stream", new bound(set.fetch), new_clock());
+        limited.max_retry_millis = 1000;
+        test.assert_equal_string("a", next_event(limited).data);
+        test.assert_equal<int64>(1000, limited.reconnection_millis);
     };
 );

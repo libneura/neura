@@ -1,0 +1,12 @@
+error[E0597]: '===' is not defined for int32?
+ --> $DIR/value-identity-nil.nra:3:44
+  |
+3 | const missing = func(a: int?) -> bool => a === nil;
+  |                                            ^^^ int32? is a value and has no identity
+  |
+help: test absence with '=='
+  |
+3 | const missing = func(a: int?) -> bool => a == nil;
+  |                                            ~~
+
+For more information about this error, try `neura explain E0597`.

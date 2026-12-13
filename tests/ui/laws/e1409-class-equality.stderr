@@ -1,0 +1,7 @@
+error[E1409]: expression is unavailable in Phase 1 law propositions
+ --> $DIR/e1409-class-equality.nra:8:18
+  |
+8 |         claim: { (key == key) == true : bool };
+  |                  ^^^^^^^^^^^^
+
+For more information about this error, try `neura explain E1409`.

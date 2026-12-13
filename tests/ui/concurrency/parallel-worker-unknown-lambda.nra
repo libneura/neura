@@ -1,0 +1,22 @@
+// A lambda given as a function value of unknown origin is checked by its
+// type, and the label at the lambda says that it fails (E0601).
+import Std.Concurrent.Parallel as parallel;
+
+let Named = class (
+    export override let to_string = func -> string => "named";
+);
+
+let Plain = class (
+    export let size: int = 1;
+);
+
+const named = func(n: int) -> int => new Named().to_string().byte_length + n;
+
+const plain = func(n: int) -> int => new Plain().to_string().byte_length + n;
+
+let limits = parallel.limits(100000000, 100000);
+
+const map_with = func(starts: int[], worker: func(int) -> int) -> int[] => parallel.map<int, int>(starts, worker, limits);
+
+const run = func(starts: int[]) -> int =>
+    map_with(starts, named).length + map_with(starts, func(n: int) -> int => new Plain().to_string().byte_length + n * 2).length;

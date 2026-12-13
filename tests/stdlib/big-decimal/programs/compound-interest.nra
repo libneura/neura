@@ -1,7 +1,7 @@
-let console = import:Std.Io.Console;
-let decimals = import:Std.Math.BigDecimal;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Math.BigDecimal as decimals;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 // BigDecimal end to end: monthly compound interest rounded to cents each
 // month, a ratio at fixed scale, and conversions to float64 and back.
@@ -10,7 +10,7 @@ export let CompoundInterest = module:program.Entry (
         return result.expect<decimals.BigDecimal>(decimals.parse(text), text);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let balance = of("1000.00");
         let monthly = of("0.05").divide(of("12"), 10, decimals.RoundingMode.HalfEven);
         console.print_line(monthly.to_string());

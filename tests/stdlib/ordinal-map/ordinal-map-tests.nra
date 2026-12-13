@@ -1,12 +1,12 @@
-let cell = import:Std.Core.Cell;
-let map = import:Std.Collections.Map;
-let mutable_map = import:Std.Collections.MutableMap;
-let optional = import:Std.Core.Optional;
-let ordinal_map = import:Std.Collections.OrdinalMap;
-let test = import:Std.Test;
+import Std.Core.Cell as cell;
+import Std.Collections.MapView as map;
+import Std.Collections.MutableMap as mutable_map;
+import Std.Core.Optional as optional;
+import Std.Collections.OrdinalMap as ordinal_map;
+import Std.Test as test;
 
 let OrdinalMapTests = module (
-    let Light = enum (Red, Yellow, Green);
+    const Light = enum (Red, Yellow, Green);
 
     export let test_basic_members = func() -> void {
         let items = ordinal_map.create<string>(5);
@@ -29,7 +29,7 @@ let OrdinalMapTests = module (
         test.assert(!items.delete(0));
         test.assert_equal_string("[3, 4]", items.keys().to_string());
         test.assert_equal_string("[C, d]", items.values().to_string());
-        test.assert_equal_string("[[3, C], [4, d]]", items.entries().to_string());
+        test.assert_equal_string("[(3, C), (4, d)]", items.entries().to_string());
         test.assert(items.contains_value("d"));
         test.assert(!items.contains_value("a"));
         items.clear();
@@ -68,7 +68,7 @@ let OrdinalMapTests = module (
     // unaffected.
     export let test_swap_removal = func() -> void {
         let items = ordinal_map.create<int>(10);
-        let keys: int[list] = new([7, 2, 9, 0, 5]);
+        let keys: List<int> = new([7, 2, 9, 0, 5]);
         for (let key in keys) {
             items.set(key, key * 10);
         }
@@ -96,27 +96,27 @@ let OrdinalMapTests = module (
         };
         test.assert_equal_int32(3, items.merge(2, 3, add));
         test.assert_equal_int32(8, items.merge(2, 5, add));
-        let doubled = items.compute(2, func(key: int, current: optional.Optional<int>) -> optional.Optional<int> {
+        let doubled = items.compute(2, func(key: int, current: int?) -> int? {
             return optional.Optional<int>.Some(optional.value_or<int>(current, 0) * 2);
         });
         test.assert_equal_int32(16, test.assert_some<int>(doubled));
-        let dropped = items.compute(2, func(key: int, current: optional.Optional<int>) -> optional.Optional<int> {
+        let dropped = items.compute(2, func(key: int, current: int?) -> int? {
             return optional.Optional<int>.None;
         });
         test.assert_none<int>(dropped);
         test.assert(!items.contains_key(2));
-        let absent = items.compute(3, func(key: int, current: optional.Optional<int>) -> optional.Optional<int> {
+        let absent = items.compute(3, func(key: int, current: int?) -> int? {
             test.assert_none<int>(current);
             return optional.Optional<int>.None;
         });
         test.assert_none<int>(absent);
         items.set(4, 40);
         items.set(5, 50);
-        let seen: [int, int][list] = new;
+        let seen: List<(int, int)> = new;
         items.for_each(func(key: int, value: int) -> void {
-            seen.append([key, value]);
+            seen.append((key, value));
         });
-        test.assert_equal_string("[[1, 7], [4, 40], [5, 50]]", seen.to_string());
+        test.assert_equal_string("[(1, 7), (4, 40), (5, 50)]", seen.to_string());
         test.assert_equal_int32(2, items.remove_if(func(key: int, value: int) -> bool {
             return key > 3;
         }));
@@ -135,7 +135,7 @@ let OrdinalMapTests = module (
         test.assert_equal_string("y", first[1]);
         test.assert_equal_int32(6, walk.next()[0]);
         test.assert(!walk.has_next());
-        let keys: int[list] = new;
+        let keys: List<int> = new;
         for (let entry in items) {
             keys.append(entry[0]);
             // Replacing the value of an existing key is not structural.
@@ -167,11 +167,10 @@ let OrdinalMapTests = module (
         b.set(1, "other");
         test.assert(!a.equals(b));
         test.assert(!a.equals(ordinal_map.create<int>(4)));
-        test.assert(!a.equals(nil));
         let expected: uint32 = (1 ^ "p".hash_code()) + (3 ^ "q".hash_code());
         test.assert_equal_int64(expected as int64, a.hash_code() as int64);
         test.assert_equal_int64(0, ordinal_map.create<int>(2).hash_code() as int64);
-        let objects = ordinal_map.create<class>(3);
+        let objects = ordinal_map.create<class?>(3);
         objects.set(2, objects);
         objects.set(0, nil);
         objects.set(1, a);
@@ -182,7 +181,7 @@ let OrdinalMapTests = module (
         let items: mutable_map.MutableMap<int, int> = ordinal_map.create<int>(3);
         items.set(2, 4);
         test.assert_none<int>(items.put(0, 1));
-        let view: map.Map<int, int> = items;
+        let view: map.MapView<int, int> = items;
         test.assert_equal_int32(2, view.size());
         test.assert(!view.is_empty());
         test.assert_equal_int32(4, view.require(2));

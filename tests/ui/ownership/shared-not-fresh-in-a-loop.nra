@@ -1,0 +1,18 @@
+// E0465: a SharedPointer constructed inside a loop from a target defined
+// outside it would make one group per iteration over the same target.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const run = func -> int64 {
+    let target = new Point();
+    let total: int64 = 0;
+    for (let i: int = 0; i < 2; i++) {
+        let shared: SharedPointer<Point> = new(target);
+        total += shared.read().x;
+        shared.release();
+    }
+    return total;
+};

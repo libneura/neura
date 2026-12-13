@@ -1,14 +1,14 @@
 // run-options: --replay @AREA_DIR@/programs/replayed-entropy.trace
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let program = import:Std.Program;
-let randoms = import:Std.Random.Random;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Program as program;
+import Std.Random.Random as randoms;
+import Std.Core.Result as result;
 
 // from_entropy answered from a recorded trace: the 8 bytes are read as a
 // little-endian seed, so the output equals seeded() with that seed.
 export let ReplayedEntropy = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (randoms.from_entropy()) {
             result.Result.Ok(r) => {
                 console.print_line(r.next_uint64().to_string());

@@ -1,0 +1,12 @@
+error[E0913]: method 'sides' overrides a method declared 'const'
+  --> $DIR/const-method-overridden.nra:10:25
+   |
+ 5 |     export const sides = func -> int => 0;
+   |            ----- 'sides' is declared 'const' here
+...
+10 |     export override let sides = func -> int => 4;
+   |                         ^^^^^ overrides a method declared 'const'
+   |
+   = help: give the method another name, or declare the base method with 'let'
+
+For more information about this error, try `neura explain E0913`.

@@ -1,11 +1,11 @@
 // test-options: --gpu=off --max-steps 5000000000
 // host-dependent-counts: OS bytes determine RSA blinding rejection sampling
-let hex = import:Std.Encoding.Hex;
-let jwk = import:Std.Crypto.Token.Jwk;
-let jws = import:Std.Crypto.Token.Jws;
-let test = import:Std.Test;
-let cases = import:JwsSigningTestCases;
-let vectors = import:JwsSigningVectors;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Jwk as jwk;
+import Std.Crypto.Token.Jws as jws;
+import Std.Test as test;
+import JwsSigningTestCases as cases;
+import JwsSigningVectors as vectors;
 
 let JwsRsaEntropyTests = module (
     export let test_os_blinding_and_pss_salt = func {

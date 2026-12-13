@@ -1,0 +1,21 @@
+// An #Immutable resource whose own method stores `instance` in a global may not call it in the block.
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let kept: any? = nil;
+.[Immutable]
+const Resource = class implements closeable.Closeable (
+    export last id: int64;
+    export const init = func(value: int64) { id = value; };
+    export const remember = func -> void {
+        kept = instance;
+    };
+    export const close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+const work = func() -> Result<int> {
+    using (const source = new Resource(1)) {
+        source.remember();
+    }
+    return Result<int>.Ok(0);
+};

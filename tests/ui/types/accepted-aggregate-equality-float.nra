@@ -1,0 +1,5 @@
+// '==' on a payload enum with a float compares the float by IEEE 754;
+// '.equals()' compares it by its bits.
+const Sample = enum ( Reading(float64), Empty );
+const same = func(a: Sample, b: Sample) -> bool => a == b;
+const same_bits = func(a: Sample, b: Sample) -> bool => a.equals(b);

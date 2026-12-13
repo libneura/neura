@@ -1,0 +1,11 @@
+error[E0407]: expected 1 argument(s)
+ --> $DIR/equals-without-other.nra:7:42
+  |
+7 | const same = func(item: Item) -> bool => item.equals();
+  |                                          ^^^^^^^^^^^^^ expected 1 argument, found 0
+ ::: <class>:1:1
+  = <class>:1:1: 'equals' takes 1 parameter
+  |
+  = note: parameter 'other' is not given a value
+
+For more information about this error, try `neura explain E0407`.

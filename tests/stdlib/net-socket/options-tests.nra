@@ -1,8 +1,8 @@
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let options = import:Std.Net.Socket.SocketOptions;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Net.Socket.SocketOptions as options;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // Std.Net.Socket.SocketOptions: building and validating option sets. Applying them needs the host's option
 // service and is not exercised here.
@@ -41,12 +41,12 @@ let OptionsTests = module (
         last set = built(builder, options.SocketKind.TcpStream);
         test.assert(!set.is_empty());
         last pairs = set.settings();
-        last expected_numbers: int[list] = new([3, 5, 6, 7, 8, 9, 10, 11]);
-        last expected_values: int64[list] = new([1, 30000, 1, 60, 10, 5, 131072, 65536]);
+        last expected_numbers: List<int> = new([3, 5, 6, 7, 8, 9, 10, 11]);
+        last expected_values: List<int64> = new([1, 30000, 1, 60, 10, 5, 131072, 65536]);
         test.assert_equal<int>(8, pairs.length);
         let i = 0;
         while (i < pairs.length) {
-            let [number, value] = pairs[i];
+            let (number, value) = pairs[i];
             test.assert_equal<int>(expected_numbers[i], number);
             test.assert_equal_int64(expected_values[i], value);
             i++;

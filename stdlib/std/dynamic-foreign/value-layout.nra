@@ -1,12 +1,12 @@
-let.promote _ = import:Std.DynamicForeign.MemoryLayout;
+import * from Std.DynamicForeign.MemoryLayout;
 
 /// @brief The scalar layouts of fixed width (ForeignInterop.md), the counterparts of Java's ValueLayout
 /// constants such as JAVA_INT.
 ///
 /// Platform-sized C types (int, long, size_t, and the rest) come from Linker.canonical_layout, which asks the
 /// runner for their sizes.
-/// @see [Std.DynamicForeign.ValueLayout](https://github.com/Kayyo321/neura/wiki/Stdlib-DynamicForeign-ValueLayout)
-#Since("0.1.0")
+/// @see [Std.DynamicForeign.ValueLayout](https://github.com/libneura/neura/wiki/Stdlib-DynamicForeign-ValueLayout)
+.Since("0.1.0")
 export let ValueLayout = module (
     /// @brief A C `_Bool`, one byte that is 0 or 1, carried as bool.
     export const Bool = value(Carrier.Bool);

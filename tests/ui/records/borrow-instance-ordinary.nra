@@ -1,0 +1,5 @@
+// An ordinary method's receiver is a copy of the record, which '&' does not borrow.
+const P = record (let x: int) (
+    export const read = func() -> int { one(&instance); return x; };
+);
+const one = func(a: &P) { a.x = 1; };

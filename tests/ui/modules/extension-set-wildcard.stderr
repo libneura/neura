@@ -1,7 +1,0 @@
-error[E0228]: malformed extension declaration
- --> $DIR/extension-set-wildcard.nra:2:5
-  |
-2 | let.extensions words = import:App.*;
-  |     ^^^^^^^^^^ an extension set names one module, not a wildcard
-
-For more information about this error, try `neura explain E0228`.

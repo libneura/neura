@@ -1,0 +1,6 @@
+// A class does not convert to itself.
+import { Convertible } from Std.Core.Convertible;
+
+let Counter = class implements Convertible<Counter> (
+    export let convert = func() -> Counter => new Counter();
+);

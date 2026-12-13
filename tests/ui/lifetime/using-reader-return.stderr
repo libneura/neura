@@ -1,7 +1,7 @@
 error[E0475]: 'source' is closed at the end of its 'using' block and cannot be returned
   --> $DIR/using-reader-return.nra:19:16
    |
-17 |     using (source = open()) {
+17 |     using (const source = open()) {
    |     ----- 'source' is bound here, and closed when this block is left
 18 |         last reader = new Reader(source);
 19 |         return Result<Reader>.Ok(reader);

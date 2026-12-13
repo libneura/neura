@@ -1,0 +1,40 @@
+// `e as T` and `e is T` with an optional on either side (Types.md, Casts
+// and optionals): one layer is removed or added per cast, and `e is T` is
+// true exactly when `e as T` would not trap.
+let Shape = class ( export let sides: int = 0; );
+let Circle = class : Shape ( export let radius: int = 1; );
+
+// Unwrap, unwrap then downcast, downcast keeping absence, upcast then lift.
+const unwrap = func(s: Shape?) -> Shape => s as Shape;
+const down = func(s: Shape?) -> Circle => s as Circle;
+const keep = func(s: Shape?) -> Circle? => s as Circle?;
+const lifted = func(c: Circle) -> Shape? => c as Shape?;
+const same = func(s: Shape?) -> Shape? => s as Shape?;
+
+// The outer layer of a nested optional, a value optional, a generic one.
+const outer = func(o: Shape??) -> Shape? => o as Shape?;
+const number = func(o: int?) -> int => o as int;
+const converted = func(n: int) -> int64? => n as int64?;
+const generic = func<T>(o: T?) -> T => o as T;
+let nothing = nil as Shape?;
+
+// Tests: present and of the class; absent or of the class; outer present.
+const present = func(s: Shape?) -> bool => s is Circle;
+const either = func(s: Shape?) -> bool => s is Circle?;
+const outer_present = func(o: Shape??) -> bool => o is Shape?;
+const some = func(o: int?) -> bool => o is int;
+
+// A binding of an optional type is absent or of the class.
+const radius = func(s: Shape?) -> int {
+    if (s is c: Circle?) {
+        return if (c == nil) 0 else 1;
+    }
+    return -1;
+};
+
+// `match` on an optional reference: `nil` is its absence.
+const describe = func(s: Shape?) -> string => match (s) {
+    c: Circle => "circle " + c.radius.to_string(),
+    nil => "nothing",
+    _ => "shape",
+};

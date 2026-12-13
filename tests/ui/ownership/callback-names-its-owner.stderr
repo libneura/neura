@@ -1,0 +1,11 @@
+error[E0463]: 'owner' is used in its own with_mut callback, while it is borrowed
+  --> $DIR/callback-names-its-owner.nra:19:19
+   |
+18 |     owner.with_mut(func(point: Point) {
+   |     ----- borrowed here
+19 |         point.x = owner.with_read<int64>(func(again: Point) -> int64 => again.x);
+   |                   ^^^^^ 'owner' is borrowed until this callback returns
+   |
+   = help: use the value the callback receives instead
+
+For more information about this error, try `neura explain E0463`.

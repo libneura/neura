@@ -1,0 +1,24 @@
+neura-trace 1
+request neura.net.quic.connect 2 ["127.0.0.1", 4433, 0, "localhost", ["probe"], 0, 30000000000, 1200, 0, 0, 0, 1, 100000]
+ok [16777217, "probe", 0, "127.0.0.1", 4433]
+request neura.net.quic.open_stream 2 [16777217, 1]
+ok [0, 0, 18446744073709551615]
+request neura.console.write_line 1 ["first: stream 0"]
+ok 0
+request neura.net.quic.open_stream 2 [16777217, 1]
+error 26
+request neura.console.write_line 1 ["second: quic.stream_limit: QUIC stream open failed: the connection holds 1 open streams, its limit; close streams or raise the limit"]
+ok 0
+request neura.net.quic.accept_stream 1 [16777217, 0]
+error 26
+request neura.console.write_line 1 ["accept: quic.stream_limit: QUIC stream accept failed: the connection holds 1 open streams, its limit; close streams or raise the limit"]
+ok 0
+request neura.net.quic.close 1 [16777217, 0, 0, 0]
+ok 1
+request neura.net.quic.listen 3 ["127.0.0.1", 4433, "server.pem", "server.key", ["probe"], 30000000000, 1200, 0, 0, 4, 2, 2, 50]
+ok [33554433, 4433]
+request neura.console.write_line 1 ["bound: QuicEndpoint(127.0.0.1:4433)"]
+ok 0
+request neura.net.quic.close 1 [33554433, 0, 0, 0]
+ok 1
+outcome completed 0

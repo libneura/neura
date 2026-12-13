@@ -1,4 +1,4 @@
-// A character literal takes the expected integer type, and a value it cannot
-// hold is the literal range error E0424 (docs/design/Expressions030.md, edge
-// case 28).
-let small: int8 = '\xFF';
+// A byte literal is a `byte` whatever the expected type, so a byte literal
+// where an int8 is expected is E0403, with the conversion as help
+// (DESIGN-surface 12).
+let small: int8 = b'\xFF';

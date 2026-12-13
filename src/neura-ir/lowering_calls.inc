@@ -160,7 +160,8 @@ void Lowering::named_arguments(IrNode& call, const Expr& expr, std::size_t first
         auto expected = substitute(parameter.type, replacements);
         if (!parameter.span.file.empty()) {
             expected_origin_ = ExpectedOrigin{parameter.span, "parameter '" + parameter.name + "' is declared here",
-                function && index < function->parameters.size() ? &function->parameters[index].type : nullptr};
+                function && index < function->parameters.size() ? &function->parameters[index].type : nullptr,
+                false, native_declaration(program_, target)};
         }
         admitted.push_back(argument_value(expr, first + i, expected, context));
     }
@@ -180,6 +181,11 @@ void Lowering::assemble_arguments(IrNode& call, const Expr& expr, std::size_t fi
         // A primitive reference is bound in place; a hidden local would copy
         // the binding, which the storage rules do not yet describe
         // (Calls030.md, Lowering and artifacts). Such a call is rejected.
+        if (mut_method(target))
+            throw Diagnostic(expr.span, "labels are not available out of parameter order in a call of a 'mut' method")
+                .with_code("E0484")
+                .label("'" + symbol(target).name + "' borrows its receiver in place")
+                .help("pass the arguments in parameter order");
         for (std::size_t i = 0; i < map.parameter.size(); ++i) {
             const auto p = map.parameter[i];
             if (!is_primitive_reference(symbol(params[p + leading]).type)) continue;
@@ -214,6 +220,7 @@ void Lowering::assemble_arguments(IrNode& call, const Expr& expr, std::size_t fi
 }
 
 IrNode Lowering::finish_call(IrNode call) {
+    check_exclusive_borrows(call);
     if (named_prelude_.empty()) return call;
     auto result = node(IrOp::ScopedValue, call.span, call.type);
     result.body = std::exchange(named_prelude_, {});
@@ -247,10 +254,6 @@ std::vector<IrNode> Lowering::named_call_prelude(IrNode& invocation) {
 
 namespace {
 
-bool mentions_type_parameter(const IrType& type) {
-    return type.kind == TypeKind::TypeParameter || std::ranges::any_of(type.arguments, mentions_type_parameter);
-}
-
 // A literal, a negated numeric literal, nil, or a qualified name that may
 // name a variant; lowering decides the last.
 bool default_shape(const Expr& expr) {
@@ -262,7 +265,8 @@ bool default_shape(const Expr& expr) {
     case ExprKind::Nil:
         return true;
     case ExprKind::Unary:
-        return expr.text == "-" && (expr.operands.front().kind == ExprKind::Integer ||
+        return expr.text == "-" && ((expr.operands.front().kind == ExprKind::Integer &&
+                                     !expr.operands.front().character) ||
                                     expr.operands.front().kind == ExprKind::Float);
     case ExprKind::Member: {
         const auto* prefix = &expr.operands.front();
@@ -274,30 +278,6 @@ bool default_shape(const Expr& expr) {
     default:
         return false;
     }
-}
-
-// The shortest decimal that reads back as `value`. Every float16, bfloat16
-// and float32 value is a double, and the decimal nearest a double is nearer
-// to it than to any other value of the narrower format.
-std::string float_text(double value) {
-    std::array<char, 64> buffer{};
-    const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value);
-    std::string text(buffer.data(), error == std::errc{} ? end : buffer.data());
-    if (text.find_first_of(".e") == std::string::npos) text += ".0";
-    return text;
-}
-
-double float_value(std::uint64_t bits, const FloatFormat& format) {
-    const auto fraction = bits & ((std::uint64_t{1} << format.fraction_bits) - 1);
-    const auto exponent = (bits >> format.fraction_bits) & ((std::uint64_t{1} << format.exponent_bits) - 1);
-    const bool negative = ((bits >> (format.width() - 1)) & 1) != 0;
-    const auto bias = static_cast<int>(format.bias());
-    const auto fraction_bits = static_cast<int>(format.fraction_bits);
-    const double magnitude = exponent == 0
-        ? std::ldexp(static_cast<double>(fraction), 1 - bias - fraction_bits)
-        : std::ldexp(static_cast<double>(fraction | (std::uint64_t{1} << format.fraction_bits)),
-                     static_cast<int>(exponent) - bias - fraction_bits);
-    return negative ? -magnitude : magnitude;
 }
 
 } // namespace
@@ -320,16 +300,74 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
         if (decl.host_binding || decl.kernel_binding || decl.scheduler_binding || decl.host_callback)
             reject("a host, kernel, scheduler or callback binding takes no default");
         if (is_primitive_reference(type)) reject("a primitive reference parameter is bound to a caller's place");
-        if (mentions_type_parameter(type)) reject("its type mentions a type parameter");
         const auto& written = *parameter.default_value;
+        // Nil is the absent value of every instantiation of an optional
+        // type; any other default of a type that mentions a type parameter
+        // could fail to fit some instantiation.
+        if (mentions_type_parameter(type) && !(optional_payload(type) && written.kind == ExprKind::Nil))
+            reject("only an optional type takes a default, nil, when its type mentions a type parameter");
         const auto not_constant = [&] {
-            return Diagnostic(written.span, "a default is a literal, nil, or a variant without payload")
+            auto error = Diagnostic(written.span, "a default is a literal, nil, or a variant without payload")
                 .with_code("E0485")
-                .label("not a constant")
-                .help("use an overload, or test for a marker value in the body");
+                .label("not a constant");
+            // A class header's component (Types.md, Class headers) whose
+            // default constructs a value, or whose type is a class or a list,
+            // can be a field of the class body instead: its initializer runs
+            // in each construction, after the components are stored.
+            const bool constructs = written.kind == ExprKind::New || written.kind == ExprKind::Call;
+            const bool reference = type.kind == TypeKind::Object || type.kind == TypeKind::List;
+            if (decl.header && (constructs || reference)) {
+                const Declaration* field = nullptr;
+                if (const auto owner = symbol(function).owner; owner < entries_.size() && entries_[owner].declaration)
+                    for (const auto& member : entries_[owner].declaration->members)
+                        if (member.component && member.name == parameter.name) field = &member;
+                const auto type_text = source_text(parameter.type.span);
+                auto value_text = source_text(written.span);
+                // A class is constructed with 'new' until value records
+                // (step 4) make 'C(...)' a construction: suggest the form
+                // that compiles in the body.
+                if (value_text && written.kind == ExprKind::Call && !written.operands.empty()) {
+                    try {
+                        const auto callee = expression(written.operands.front(), context);
+                        if (callee.symbol != no_symbol && symbol(callee.symbol).kind == SymbolKind::Class)
+                            value_text = "new " + *value_text;
+                    } catch (const Diagnostic&) {
+                    }
+                }
+                if (field && type_text && value_text) {
+                    error.help("declare it in the class body instead of the header: '" +
+                               std::string(field->exported ? "export " : "") + (field->last ? "last " : "let ") +
+                               parameter.name + ": " + *type_text + " = " + *value_text + ";'");
+                    return error;
+                }
+            }
+            return error.help("use an overload, or test for a marker value in the body");
         };
         if (!default_shape(written)) throw not_constant();
         auto lowered = value(written, context, &type);
+        // The default of a header's or record's component is its field's
+        // value at its declaration: field.default's bool says whether it is
+        // other than the library optional's absent value.
+        if (const auto owner = symbol(function).owner;
+            header_constructors_.contains(owner) && header_constructors_.at(owner) == function)
+            if (const auto field = own_member(owner, parameter.name);
+                field != no_symbol && has_attribute(symbol(field), AttributeId::FieldDefault))
+                set_attribute(symbol(field), AttributeId::FieldDefault,
+                              attribute_bool(!absent_default(lowered, type)));
+        // A literal or a variant where `T?` is expected is lifted (Types.md,
+        // Optional types): the default records the payload's constant, and
+        // a call lifts it again (default_value). Where `T??` is expected the
+        // lifted value would be a present absent value, which the record of
+        // a variant cannot tell from the absent one: it stays no constant.
+        auto literal_type = type;
+        if (const auto* payload = optional_payload(type);
+            payload && !optional_payload(*payload) && lowered.op == IrOp::EnumConstruct &&
+            lowered.operands.size() == 1 &&
+            lowered.symbol == library_variant(type.symbol, "Some", span)) {
+            literal_type = *payload;
+            auto inner = std::move(lowered.operands.front());
+            lowered = std::move(inner);
+        }
         auto& target = symbol(params[i]);
         std::uint64_t kind = 0;
         IrAttributeValue literal;
@@ -342,7 +380,7 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
             std::uint64_t magnitude = 0;
             const auto digits = std::string_view(lowered.text).substr(negative ? 1 : 0);
             std::from_chars(digits.data(), digits.data() + digits.size(), magnitude);
-            if (type.name.starts_with("int")) {
+            if (literal_type.name.starts_with("int")) {
                 kind = 1;
                 literal = attribute_signed(negative ? static_cast<std::int64_t>(0 - magnitude)
                                                     : static_cast<std::int64_t>(magnitude));
@@ -354,7 +392,7 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
         }
         case IrOp::Float:
             kind = 3;
-            literal = attribute_unsigned(parse_float_literal(lowered.text, *float_format(type)).bits);
+            literal = attribute_unsigned(parse_float_literal(lowered.text, *float_format(literal_type)).bits);
             break;
         case IrOp::String:
             kind = 4;
@@ -378,24 +416,46 @@ void Lowering::record_defaults(SymbolId function, const Declaration& decl, Conte
     }
 }
 
+// A nil default (kind 5 of parameter.default) is no default: it was the
+// default of a class parameter while a class type held nil, and nothing
+// typed by a class, an interface or a type parameter is absent now. Source
+// writes `= nil` only on an optional parameter, where it is the None
+// variant (parameter.default.variant); a nil default that an artifact
+// records or a base passes on leaves the argument to the call, so
+// default_value never makes a nil.
 bool Lowering::has_default(SymbolId parameter) const {
     const auto& item = symbol(parameter);
-    return has_attribute(item, AttributeId::ParameterDefault) || has_attribute(item, AttributeId::ParameterDefaultVariant);
+    return (literal_parameter_default(program_, parameter) && !has_nil_parameter_default(program_, parameter)) ||
+           has_attribute(item, AttributeId::ParameterDefaultVariant);
 }
 
 IrNode Lowering::default_value(SymbolId parameter, const IrType& type, const Span& span) {
-    const auto& item = symbol(parameter);
-    if (const auto* variant = find_attribute(item, AttributeId::ParameterDefaultVariant)) {
-        auto result = node(IrOp::Reference, span, type);
-        result.symbol = variant->value.symbol;
-        if (has_enum_payload(program_, symbol(result.symbol).owner)) result.op = IrOp::EnumConstruct;
-        return result;
+    // A copy: `type` may name a symbol's type, and the lift below looks up
+    // the variant Some.
+    const IrType optional = type;
+    // A default of an optional parameter other than its `nil` records the
+    // payload's constant, and the call lifts it (record_defaults).
+    const auto* payload = optional_payload(optional);
+    if (const auto* variant = find_attribute(symbol(parameter), AttributeId::ParameterDefaultVariant)) {
+        const auto id = variant->value.symbol;
+        const bool lifted = payload && symbol(id).owner != optional.symbol;
+        auto result = node(IrOp::Reference, span, lifted ? *payload : optional);
+        result.symbol = id;
+        if (has_enum_payload(program_, symbol(id).owner)) result.op = IrOp::EnumConstruct;
+        return lifted ? lift(std::move(result), optional, span) : result;
     }
-    const auto* recorded = find_attribute(item, AttributeId::ParameterDefault);
-    if (!recorded || recorded->value.items.size() != 2)
-        throw Diagnostic(span, "parameter '" + item.name + "' has no default").with_code("E0899");
-    const auto& literal = recorded->value.items[1];
-    switch (recorded->value.items[0].integer) {
+    const auto* recorded = literal_parameter_default(program_, parameter);
+    // A nil default (kind 5) is no default (has_default).
+    if (!recorded || recorded->items.size() != 2 || recorded->items[0].integer > 4)
+        throw Diagnostic(span, "parameter '" + symbol(parameter).name + "' has no default").with_code("E0899");
+    const auto constant = *recorded;
+    if (payload) return lift(literal_default(constant, *payload, span), optional, span);
+    return literal_default(constant, optional, span);
+}
+
+IrNode Lowering::literal_default(const IrAttributeValue& recorded, const IrType& type, const Span& span) {
+    const auto& literal = recorded.items[1];
+    switch (recorded.items[0].integer) {
     case 0: {
         auto result = node(IrOp::Boolean, span, type);
         result.text = literal.integer != 0 ? "true" : "false";
@@ -404,23 +464,18 @@ IrNode Lowering::default_value(SymbolId parameter, const IrType& type, const Spa
     case 1:
     case 2: {
         auto result = node(IrOp::Integer, span, type);
-        result.text = recorded->value.items[0].integer == 1 ? std::to_string(attribute_signed_value(literal))
+        result.text = recorded.items[0].integer == 1 ? std::to_string(attribute_signed_value(literal))
                                                             : std::to_string(literal.integer);
         return result;
     }
     case 3: {
         auto result = node(IrOp::Float, span, type);
-        result.text = float_text(float_value(literal.integer, *float_format(type)));
-        return result;
-    }
-    case 4: {
-        auto result = node(IrOp::String, span, type);
-        result.text = literal.text;
+        result.text = float_literal_text(literal.integer, *float_format(type));
         return result;
     }
     default: {
-        auto result = node(IrOp::Nil, span, type);
-        result.text = default_argument_nil;
+        auto result = node(IrOp::String, span, type);
+        result.text = literal.text;
         return result;
     }
     }
@@ -454,6 +509,77 @@ Diagnostic Lowering::ambiguous_overload(const Expr& expr, std::size_t first, Sym
     return error;
 }
 
+// A parameter that can take an inherited nil default: an optional one,
+// whose `nil` is its None, or, for an artifact's nil default, a class one.
+bool Lowering::inherits_nil_default(SymbolId parameter) const {
+    const auto& type = symbol(parameter).type;
+    return !has_default(parameter) && (optional_payload(type) || class_reference(type));
+}
+
+// An override or an implementation that omits a base parameter's literal
+// nil default takes it (CoreLanguage.md, Default values): the None variant of an
+// optional parameter of the same optional type, or a recorded nil default.
+void Lowering::inherit_nil_defaults(SymbolId method, SymbolId base) {
+    if (symbol(base).kind != SymbolKind::Function) return;
+    const auto& ours = symbol(method).parameters;
+    const auto& theirs = symbol(base).parameters;
+    if (ours.size() != theirs.size()) return;
+    for (std::size_t i = 0; i < ours.size(); ++i) {
+        if (!inherits_nil_default(ours[i])) continue;
+        const auto& type = symbol(ours[i]).type;
+        if (const auto* variant = find_attribute(symbol(theirs[i]), AttributeId::ParameterDefaultVariant)) {
+            const auto none = variant->value.symbol;
+            if (optional_payload(type) && none < program_.symbols.size() && symbol(none).name == "None" &&
+                symbol(none).owner == type.symbol && !find_attribute(symbol(ours[i]), AttributeId::ParameterDefault))
+                set_attribute(symbol(ours[i]), AttributeId::ParameterDefaultVariant, variant->value);
+        } else if (class_reference(type) && has_nil_parameter_default(program_, theirs[i]) &&
+                   !find_attribute(symbol(ours[i]), AttributeId::ParameterDefault)) {
+            set_nil_parameter_default(symbol(ours[i]));
+        }
+    }
+}
+
+void Lowering::prepare_nil_defaults(SymbolId method) {
+    const auto& decl = *entries_[method].declaration;
+    const auto owner = symbol(method).owner;
+    const auto kind = symbol(owner).kind;
+    if (decl.static_member || decl.name == "init" || decl.name == "deinit" ||
+        (!class_or_interface(kind) && kind != SymbolKind::Module) ||
+        std::ranges::none_of(symbol(method).parameters, [&](SymbolId parameter) {
+            return inherits_nil_default(parameter);
+        })) return;
+
+    // Calls can resolve a method before its declaration's body is lowered.
+    // Prepare inherited nil defaults at signature resolution for those calls.
+    if (entries_[owner].resolution == Resolution::Resolving) return;
+    resolve(owner);
+    if (decl.override_member && symbol(owner).base != no_symbol) {
+        const auto base = member(symbol(owner).base, decl.name, true);
+        if (base != no_symbol && !static_member(base) && entries_[base].resolution != Resolution::Resolving) {
+            resolve(base);
+            inherit_nil_defaults(method, base);
+        }
+    }
+    if (class_or_interface(kind)) inherit_interface_nil_defaults(method, symbol(owner).type);
+}
+
+void Lowering::inherit_interface_nil_defaults(SymbolId method, const IrType& receiver) {
+    if (receiver.kind != TypeKind::Object || static_member(method) ||
+        std::ranges::none_of(symbol(method).parameters, [&](SymbolId parameter) {
+            return inherits_nil_default(parameter);
+        })) return;
+    const auto name = symbol(method).name;
+    for (const auto& view : nominal_views(program_, receiver)) {
+        if (view.symbol == receiver.symbol || symbol(view.symbol).kind != SymbolKind::Interface) continue;
+        const auto required = own_member(view.symbol, name);
+        if (required == method) continue;
+        if (required == no_symbol || static_member(required) ||
+            entries_[required].resolution == Resolution::Resolving) continue;
+        resolve(required);
+        inherit_nil_defaults(method, required);
+    }
+}
+
 // The parameter names of an override, or of an implementation of an
 // interface method, are those of the method it replaces, position by
 // position: a label means one parameter whatever the receiver's static type.
@@ -478,15 +604,15 @@ void Lowering::check_parameter_names(SymbolId method, SymbolId base) {
             error.help("rename it to '" + expected + "'");
         throw error;
     }
-    // The defaults too: a caller inserts the default of the method it names,
-    // so an override that changed one would mean a different call through a
-    // base reference.
+    // A missing literal nil default is inherited. Every other written
+    // default still has to match the one selected through the base type.
+    inherit_nil_defaults(method, base);
     for (std::size_t i = 0; i < ours.size() && i < theirs.size(); ++i) {
         const auto describe_default = [&](SymbolId parameter) -> std::optional<IrAttributeValue> {
             if (const auto* variant = find_attribute(symbol(parameter), AttributeId::ParameterDefaultVariant))
                 return variant->value;
-            if (const auto* literal = find_attribute(symbol(parameter), AttributeId::ParameterDefault))
-                return literal->value;
+            if (const auto* literal = literal_parameter_default(program_, parameter))
+                return *literal;
             return std::nullopt;
         };
         const auto mine = describe_default(ours[i]);
@@ -524,27 +650,9 @@ void Lowering::check_parameter_names(SymbolId method, SymbolId base) {
 namespace {
 
 bool contextual_argument(const Expr& input) {
-    if (input.kind == ExprKind::Integer || input.kind == ExprKind::Float || input.kind == ExprKind::Nil) return true;
-    if (input.kind == ExprKind::Unary && input.text == "-" &&
-        (input.operands.front().kind == ExprKind::Integer || input.operands.front().kind == ExprKind::Float))
-        return true;
+    if (contextual_number(input) || input.kind == ExprKind::Nil) return true;
     if (input.kind == ExprKind::Collection && input.operands.empty()) return true;
     return input.kind == ExprKind::New && !input.type;
-}
-
-bool numeric_argument(const Expr& input) {
-    return input.kind == ExprKind::Integer || input.kind == ExprKind::Float ||
-           (input.kind == ExprKind::Unary && input.text == "-" &&
-            (input.operands.front().kind == ExprKind::Integer || input.operands.front().kind == ExprKind::Float));
-}
-
-// A character literal, whose default type is `byte`.
-bool character_argument(const Expr& input) {
-    return input.kind == ExprKind::Integer && input.character;
-}
-
-bool float_argument(const Expr& input) {
-    return input.kind == ExprKind::Float || (input.kind == ExprKind::Unary && input.operands.front().kind == ExprKind::Float);
 }
 
 } // namespace
@@ -563,12 +671,26 @@ void Lowering::unify(const IrType& parameter, const IrType& argument, const std:
             return;
         }
         if (solution->type == argument) return;
+        // `C` and `C?` join at `C?`, the one each lifts into (Types.md,
+        // Optional types); no other common type is computed.
+        if (const auto* payload = optional_payload(argument); payload && *payload == solution->type) {
+            solution = Inference::Solution{argument, source};
+            return;
+        }
+        if (const auto* payload = optional_payload(solution->type); payload && *payload == argument) return;
         throw Diagnostic(source, "type parameter '" + symbol(parameter.symbol).name + "' is " + describe(argument) +
                                      " from this argument and " + describe(solution->type) + " from that one")
             .with_code("E0480")
             .label("gives " + describe(argument))
             .label(solution->source, "gives " + describe(solution->type))
             .help("write the type arguments; no common type is computed");
+    }
+    // `&T` takes the place of a T, or another borrow of one.
+    if (is_primitive_reference(parameter) && parameter.arguments.size() == 1 &&
+        !(is_primitive_reference(argument) && argument.arguments.size() == 1)) {
+        unify(parameter.arguments.front(), is_primitive_reference(argument) ? borrowed_type(argument) : argument,
+              generics, inference, source);
+        return;
     }
     if (parameter.arguments.empty()) return;
     const auto pairwise = [&](const IrType& actual) {
@@ -578,6 +700,13 @@ void Lowering::unify(const IrType& parameter, const IrType& argument, const std:
     if (argument.kind == parameter.kind && argument.symbol == parameter.symbol &&
         argument.arguments.size() == parameter.arguments.size()) {
         pairwise(argument);
+        return;
+    }
+    // A parameter `T?` takes an argument that is not optional as its
+    // payload, which the call lifts: `T` is inferred from the argument, never
+    // as an optional the argument is not (Types.md, Optional types).
+    if (const auto* payload = optional_payload(parameter); payload && !optional_payload(argument)) {
+        unify(*payload, argument, generics, inference, source);
         return;
     }
     if (parameter.kind != TypeKind::Object || argument.kind != TypeKind::Object) return;
@@ -642,10 +771,8 @@ Substitution Lowering::infer_type_arguments(SymbolId target, const Expr& expr, s
         }
         if (untyped_lambda_expr(input)) continue;
         if (contextual_argument(input)) {
-            if (numeric_argument(input) && declared.kind == TypeKind::TypeParameter)
-                literals.emplace_back(first + i, float_argument(input)   ? float64_type
-                                                 : character_argument(input) ? uint8_type
-                                                                             : int32_type);
+            if (const auto* literal = numeric_literal(input); literal && declared.kind == TypeKind::TypeParameter)
+                literals.emplace_back(first + i, literal->kind == ExprKind::Float ? float64_type : int32_type);
             continue;
         }
         if (input.kind == ExprKind::Lambda && input.lambda) {
@@ -763,7 +890,8 @@ Substitution Lowering::infer_type_arguments(SymbolId target, const Expr& expr, s
         if (symbol(generic).bound) bounds.insert(bounds.begin(), *symbol(generic).bound);
         const auto check = [&](const IrType& declared) {
             const auto bound = substitute(declared, result);
-            if (!assignable(actual, bound) && !satisfies_by_conformance(actual, bound, solution.source, context))
+            if (!satisfies_bound(program_, actual, bound) &&
+                !satisfies_by_conformance(actual, bound, solution.source, context))
                 throw Diagnostic(solution.source, "type argument " + describe(actual) + " does not satisfy the bound " +
                                                       describe(bound) + " of type parameter '" + parameter_name + "'")
                     .with_code("E0418")
@@ -781,17 +909,29 @@ Substitution Lowering::infer_type_arguments(SymbolId target, const Expr& expr, s
 IrNode Lowering::argument_value(const Expr& expr, std::size_t index, const IrType& expected, Context& context) {
     const auto found = inferred_.find(&expr);
     if (found != inferred_.end() && index < found->second.size() && found->second[index]) {
-        expected_origin_.reset();
+        const auto origin = std::exchange(expected_origin_, std::nullopt);
         auto lowered = std::move(*found->second[index]);
+        if (origin && origin->native_boundary && contains_pointer_type(program_, lowered.type))
+            throw Diagnostic(expr.operands[index].span, "a managed pointer is not a native value in Std.DynamicForeign")
+                .with_code("E0403");
         found->second[index].reset();
         if (std::ranges::none_of(found->second, [](const auto& item) { return item.has_value(); }))
             inferred_.erase(found);
-        if (is_primitive_reference(expected)) return bind_reference(std::move(lowered), expected);
+        if (is_primitive_reference(expected))
+            return bind_written_reference(expr.operands[index], std::move(lowered), expected, &context);
+        // Lowered without the parameter's type, such as an extension call's
+        // receiver: the conversion to it is checked here (E0466, E0605).
+        reject_erasure(lowered.type, expected, expr.operands[index].span);
         if (!assignable(lowered.type, expected)) {
-            if (const auto method = cast_method(lowered.type, expected, context); method != no_symbol)
-                return cast_call(method, std::move(lowered), expected, expr.operands[index].span);
+            if (const auto [method, converted] = argument_conversion(lowered.type, expected); method != no_symbol) {
+                auto argument = implicit_conversion(method, std::move(lowered), expr.operands[index], converted,
+                                                    context, converted == expected && origin ? origin->syntax : nullptr);
+                return fit_optional(std::move(argument), expected, expr.operands[index].span, context);
+            }
         }
         if (expected.kind == TypeKind::Any) return pack_any(std::move(lowered), expr.operands[index].span);
+        // Lowered before inference chose `T`: a parameter `T?` lifts it now.
+        lowered = fit_optional(std::move(lowered), expected, expr.operands[index].span, context);
         require_type(lowered.type, expected, expr.operands[index].span);
         return lowered;
     }
@@ -873,7 +1013,7 @@ IrNode Lowering::untyped_lambda(const Declaration& declaration, Context& context
     const auto method = closure_method(environment.layout, callable_type(provisional, span), span, names);
     if (declaration.result_written) result_spans_.emplace(method, declaration.type->span);
     Context inner{method, method, context.receiver, 0, {entries_[method].names}, &environment};
-    check_definite_assignment(declaration, no_symbol);
+    check_definite_assignment(declaration, no_symbol, inner);
     std::vector<IrNode> instructions;
     const auto& only = declaration.body.front();
     if (!result) {
@@ -976,6 +1116,23 @@ std::vector<std::pair<SymbolId, SymbolId>> Lowering::enabled_extension_sets(cons
             resolve(alias);
             if (symbol(alias).type.kind == TypeKind::Module) result.emplace_back(symbol(alias).type.symbol, alias);
         }
+        // `import extensions from M;` names its set by the alias that an
+        // import of M beside it binds, or else by the module.
+        const auto statements = entries_[scope].extension_modules;
+        for (const auto& [module, at] : statements) {
+            auto alias = module;
+            for (const auto& [name, id] : names) {
+                const auto* declaration = id < entries_.size() ? entries_[id].declaration : nullptr;
+                if (!declaration || !declaration->initializer || declaration->initializer->kind != ExprKind::Import)
+                    continue;
+                resolve(id);
+                if (symbol(id).kind == SymbolKind::Import && symbol(id).type.symbol == module) {
+                    alias = id;
+                    break;
+                }
+            }
+            result.emplace_back(module, alias);
+        }
     }
     return result;
 }
@@ -985,7 +1142,10 @@ std::vector<std::pair<SymbolId, SymbolId>> Lowering::enabled_extension_sets(cons
 bool Lowering::finds_member(const IrNode& receiver, std::string_view name, const Context& context,
                             const Span& span) const {
     const auto nominal = receiver_type(receiver.type);
-    if (nominal.kind != TypeKind::Object && intrinsic_value_member(name) && supports_value_members(program_, nominal))
+    // A record's components may not be resolved yet; its value members are
+    // checked where they are called.
+    if (nominal.kind != TypeKind::Object && intrinsic_value_member(name) &&
+        (nominal.kind == TypeKind::Record || supports_value_members(program_, nominal)))
         return true;
     if (nominal.kind == TypeKind::String && (name == "byte_length" || name == "byte_at" || name == "slice"))
         return true;
@@ -1027,7 +1187,7 @@ bool Lowering::accepts_receiver(SymbolId function, const IrType& type) {
     if (params.empty()) return false;
     auto expected = symbol(params.front()).type;
     if (is_primitive_reference(expected)) return reference_field(expected) != no_symbol &&
-        symbol(reference_field(expected)).type == type;
+        borrowed_type(expected) == type;
     const auto& generics = symbol(function).generics;
     if (mentions(expected, generics)) {
         Inference inference;
@@ -1106,9 +1266,9 @@ std::optional<IrNode> Lowering::extension_member(const Expr& expr, const IrNode&
         const auto help = path.empty()
             ? "'" + expr.text + "' is an extension function of the module " +
                   symbol(symbol(elsewhere.front()).owner).name +
-                  ", whose set this file or module does not enable; a set is enabled with 'let.extensions'"
+                  ", whose set this file or module does not enable; a set is enabled with 'import extensions from'"
             : "'" + expr.text + "' is an extension function of " + path +
-                  "; enable its set in this file or module with 'let.extensions <alias> = import:" + path + ";'";
+                  "; enable its set in this file or module with 'import extensions from " + path + ";'";
         auto error = Diagnostic(expr.span, "unknown or inaccessible member '" + expr.text + "' of " +
                                                describe(receiver_type(receiver.type)))
             .with_code("E0305")
@@ -1126,10 +1286,18 @@ std::optional<IrNode> Lowering::extension_member(const Expr& expr, const IrNode&
             error.label(name_span(candidate.group), "'" + expr.text + "' " + from);
         }
         const auto& first = candidates.front();
-        error.help(first.alias == no_symbol
-                       ? std::string("call one of them as an ordinary function, with the receiver first")
-                       : "call one through its set's alias, as in '" + symbol(first.alias).name + "." + expr.text +
-                             "(receiver, ...)'");
+        // A set that `import extensions from M;` enables has an alias only
+        // when an import of M beside it binds one; otherwise its entry
+        // names the module, which is no name the program can write.
+        if (first.alias == no_symbol)
+            error.help("call one of them as an ordinary function, with the receiver first");
+        else if (symbol(first.alias).kind == SymbolKind::Module)
+            error.help("give the module '" + symbol(first.alias).name + "' a name with an import beside its set, "
+                       "'import <its path> as name;', and call the function through it: 'name." + expr.text +
+                       "(receiver, ...)'");
+        else
+            error.help("call one through its set's alias, as in '" + symbol(first.alias).name + "." + expr.text +
+                       "(receiver, ...)'");
         throw error;
     }
     if (!for_call)
@@ -1150,6 +1318,11 @@ IrNode Lowering::extension_call(const Expr& expr, IrNode callee, Context& contex
     const auto target = callee.symbol;
     Expr call = expr;
     call.operands.insert(call.operands.begin() + 1, expr.operands.front().operands.front());
+    PresentMirror mirror(*this);
+    mirror_present_reads(expr.operands.front(), call.operands.front(), mirror);
+    mirror_present_reads(expr.operands.front().operands.front(), call.operands[1], mirror);
+    for (std::size_t i = 1; i < expr.operands.size(); ++i)
+        mirror_present_reads(expr.operands[i], call.operands[i + 1], mirror);
     if (!call.labels.empty()) {
         call.labels.insert(call.labels.begin() + 1, std::string{});
         call.label_spans.insert(call.label_spans.begin() + 1, Span{});
@@ -1376,13 +1549,16 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
         throw Diagnostic(expr.span, "Std.Io.Console must export vformat").with_code("E0899");
     resolve(vformat);
 
-    // Each hole in written order: lowered, packed, and its kind noted.
+    // Each hole in written order: lowered, packed, and its kind noted, and
+    // its value as it is before packing widens it.
     std::vector<IrNode> packed;
+    std::vector<IrNode> unpacked;
     std::vector<std::optional<FormatKind>> kinds;
     std::vector<IrType> types;
     for (std::size_t i = 0; i < expr.operands.size(); ++i) {
         const auto& hole = expr.operands[i];
         auto input = expression(hole, context);
+        std::optional<IrNode> direct;
         if (input.type.kind == TypeKind::Void)
             throw Diagnostic(hole.span, "a hole of type void has no value to format").with_code("E0416");
         if (input.op == IrOp::Reference && input.symbol != no_symbol &&
@@ -1400,7 +1576,23 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
         }
         if (input.type.kind == TypeKind::Any)
             throw any_operation(hole.span, "formatting").note("an any is not formatted; match it first");
+        if (const auto* payload = optional_payload(input.type); payload && payload->kind == TypeKind::Any)
+            throw Diagnostic(hole.span, "operation is not defined for any").with_code("E0493")
+                .label("formatting is not defined for any?")
+                .note("an any? is not formatted; match it first")
+                .help("match the value first, with 'match.is'");
         types.push_back(input.type);
+        // A hole of a class or interface reference, `C` or `C?`, is turned
+        // into text after every hole is evaluated, as the formatter's Object
+        // argument is, and as `nil` when absent: direct_interpolation uses
+        // the static type's to_string, so it keeps the value, and packing
+        // widens it to the Object payload below.
+        const auto* optional = optional_payload(input.type);
+        const bool reference = class_reference(input.type) ||
+                               (optional && optional->kind == TypeKind::Object && !is_primitive_reference(*optional));
+        if (reference) unpacked.push_back(input);
+        // Any other optional hole is formatted as the optional's text: nil
+        // when absent (Types.md, Optional types).
         std::string variant = "Text";
         std::optional<FormatKind> kind = FormatKind::Text;
         const IrType* widened = nullptr;
@@ -1415,10 +1607,16 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
         } else if (input.type.kind == TypeKind::Bool) {
             variant = "Boolean";
             kind = FormatKind::Boolean;
-        } else if (class_reference(input.type)) {
+        } else if (reference) {
             variant = "Object";
+            // The direct form keeps the hole's own class, whose to_string
+            // it calls; the formatter's argument is the root class.
+            direct = input;
+            const auto payload = symbol(own_member(argument, "Object")).payload_types;
+            if (!payload.empty() && optional_payload(payload.front()))
+                input = fit_optional(std::move(input), IrType(payload.front()), hole.span, context);
         } else if (input.type != string_type) {
-            if (!supports_value_members(program_, input.type))
+            if (!value_members_supported(input.type))
                 throw Diagnostic(hole.span, "cannot pack " + describe(input.type) +
                                                 " as a variadic argument; pass its text representation explicitly")
                     .with_code("E0403");
@@ -1426,6 +1624,7 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
             text.operands.push_back(std::move(input));
             input = std::move(text);
         }
+        if (unpacked.size() < types.size()) unpacked.push_back(direct ? std::move(*direct) : input);
         if (widened && *widened != input.type) {
             auto converted = node(IrOp::Convert, hole.span, *widened);
             converted.operands.push_back(std::move(input));
@@ -1461,6 +1660,7 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
             .label(expr.operands[hole.operand].span,
                    "this hole is " + describe(types[hole.operand]));
     }
+    if (auto text = direct_interpolation(expr, std::move(unpacked), context)) return std::move(*text);
     auto pattern = node(IrOp::String, expr.span, string_type);
     pattern.text = syntax.pattern;
     auto values = node(IrOp::Collection, expr.span, collection_type(TypeKind::Array, argument_type));
@@ -1470,6 +1670,119 @@ IrNode Lowering::interpolation(const Expr& expr, Context& context) {
     result.operands.push_back(reference(console, expr.span, context, false));
     result.operands.push_back(std::move(pattern));
     result.operands.push_back(std::move(values));
+    return result;
+}
+
+// An interpolation whose holes have no format specification is the text of
+// its pieces joined (docs/lang/CoreLanguage.md, Interpolated strings): every
+// hole is evaluated into a constant local, once and in written order, and
+// then each is turned into text in written order, a string as it is, a
+// class or interface reference by its own to_string, which dispatches on
+// the hole's static type, an optional one, `C?`, as `nil` when absent and
+// otherwise as C's, and any other value by its value text. A value type's hole already holds its text, made when the hole is
+// evaluated, as the formatter's argument held it. The result is what
+// Std.Io.Console.vformat writes for the same holes, without a call that can
+// reach every class's to_string, so an interpolation is as pure and as
+// isolated as the to_string calls its holes make. A hole with a
+// specification or a nested hole keeps vformat: nothing is returned. A hole
+// of a type parameter arrives as its value's text, which each specialization
+// makes with its type's own to_string.
+std::optional<IrNode> Lowering::direct_interpolation(const Expr& expr, std::vector<IrNode> holes, Context& context) {
+    const auto& syntax = *expr.interpolation;
+    for (const auto& hole : syntax.holes) {
+        if (!hole.specification.empty() || hole.specification_span || !hole.nested.empty()) return std::nullopt;
+    }
+    // The pattern's pieces: text with its doubled braces made single, and
+    // `{index}` for a hole.
+    std::vector<std::variant<std::string, std::size_t>> pieces;
+    const auto& pattern = syntax.pattern;
+    std::string text;
+    for (std::size_t i = 0; i < pattern.size(); ++i) {
+        const char c = pattern[i];
+        if ((c == '{' || c == '}') && i + 1 < pattern.size() && pattern[i + 1] == c) {
+            text += c;
+            ++i;
+        } else if (c == '{') {
+            const auto close = pattern.find('}', i);
+            if (close == std::string::npos) return std::nullopt;
+            std::size_t index = 0;
+            for (std::size_t j = i + 1; j < close; ++j) {
+                if (pattern[j] < '0' || pattern[j] > '9') return std::nullopt;
+                index = index * 10 + static_cast<std::size_t>(pattern[j] - '0');
+            }
+            if (index >= holes.size()) return std::nullopt;
+            if (!text.empty()) pieces.emplace_back(std::exchange(text, {}));
+            pieces.emplace_back(index);
+            i = close;
+        } else {
+            text += c;
+        }
+    }
+    if (!text.empty()) pieces.emplace_back(std::move(text));
+
+    auto result = node(IrOp::ScopedValue, expr.span, string_type);
+    std::vector<SymbolId> locals;
+    for (std::size_t i = 0; i < holes.size(); ++i) {
+        const auto& span = expr.operands[i].span;
+        const auto local = hidden_local("$hole", holes[i].type, span, context);
+        auto save = node(IrOp::Initialize, span);
+        save.symbol = local;
+        save.operands.push_back(std::move(holes[i]));
+        result.body.push_back(std::move(save));
+        locals.push_back(local);
+    }
+    const auto load = [&](std::size_t index) {
+        auto value = node(IrOp::Load, expr.operands[index].span, symbol(locals[index]).type);
+        value.symbol = locals[index];
+        return value;
+    };
+    // The to_string of a reference of type `type`, dispatched on the object.
+    const auto to_string_of = [&](const IrType& type, IrNode reference, const Span& span) {
+        auto to_string = value_member(type, "to_string", true);
+        if (to_string == no_symbol) to_string = member(root_class(), "to_string", true);
+        auto call = node(IrOp::VirtualCall, span, string_type);
+        call.symbol = to_string;
+        call.operands.push_back(std::move(reference));
+        return call;
+    };
+    const auto text_of = [&](std::size_t index) -> IrNode {
+        const auto& span = expr.operands[index].span;
+        const auto type = symbol(locals[index]).type;
+        if (type == string_type) return load(index);
+        // A class or interface reference is never absent.
+        if (class_reference(type)) return to_string_of(type, load(index), span);
+        if (const auto* payload = optional_payload(type);
+            payload && payload->kind == TypeKind::Object && !is_primitive_reference(*payload)) {
+            auto absent = node(IrOp::String, span, string_type);
+            absent.text = "nil";
+            const auto present = *payload;
+            return on_present(load(index), span, context, string_type, std::move(absent),
+                              [&](IrNode value) { return to_string_of(present, std::move(value), span); });
+        }
+        auto value_text = node(IrOp::ValueText, span, string_type);
+        value_text.operands.push_back(load(index));
+        return value_text;
+    };
+    std::vector<IrNode> parts;
+    for (const auto& piece : pieces) {
+        if (const auto* literal = std::get_if<std::string>(&piece)) {
+            auto part = node(IrOp::String, expr.span, string_type);
+            part.text = *literal;
+            parts.push_back(std::move(part));
+        } else {
+            parts.push_back(text_of(std::get<std::size_t>(piece)));
+        }
+    }
+    if (parts.empty()) {
+        parts.push_back(node(IrOp::String, expr.span, string_type));
+    }
+    if (parts.size() == 1) {
+        result.body.push_back(std::move(parts.front()));
+    } else {
+        auto joined = node(IrOp::ConcatText, expr.span, string_type);
+        joined.operands = std::move(parts);
+        result.body.push_back(std::move(joined));
+    }
     return result;
 }
 
@@ -1544,6 +1857,7 @@ IrNode Lowering::name_of(const Expr& expr, Context& context) {
             .help("write a name or a dotted path, such as 'nameof(Invoice.total)'");
     const auto target = name_of_target(expr.operands.front(), context);
     program_.name_uses.emplace_back(expr.operands.front().span, target);
+    if (expr.operands.front().kind == ExprKind::Name) qualify_bare_name_of(target, context, expr.operands.front().span);
     auto result = node(IrOp::String, expr.span, string_type);
     result.text = symbol(target).name;
     return result;
@@ -1627,6 +1941,9 @@ IrNode Lowering::type_of(const Expr& expr, Context& context) {
         parts.type_arguments.push_back(type(*expr.type, context));
     }
     if (type_operand) {
+        // The parser kept the value reading, so what the type reading
+        // recorded is reported only now that lowering takes the type.
+        for (const auto& retired : expr.type_reading_retired) report_retired_form(retired);
         described = std::move(parts);
     } else {
         const auto& operand = expr.operands.front();

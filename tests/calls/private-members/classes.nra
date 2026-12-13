@@ -1,0 +1,68 @@
+// A member that is not exported is private to the class that declares it: a
+// call written in the class runs that member, whatever the receiver's class,
+// and a subclass's member of the same name is another member.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Base = class (
+    export let init = func() {};
+    let helper = func() -> int => 1;
+    export let run = func() -> int => helper();
+    export let other_run = func(other: Base) -> int => other.helper();
+);
+
+// A private namesake: Derived's own calls run it, Base's calls do not.
+let Derived = class : Base (
+    export let init = func() { super.init(); };
+    let helper = func() -> int => 2;
+    export let own = func() -> int => helper();
+);
+
+// An exported namesake needs no `override`: it is a new member, and its own
+// subclasses override it.
+let Exported = class : Base (
+    export let init = func() { super.init(); };
+    export let helper = func() -> int => 3;
+);
+
+let Further = class : Exported (
+    export let init = func() { super.init(); };
+    export override let helper = func() -> int => 4;
+);
+
+// An interface default is not replaced by a base's private namesake.
+let Sized = interface (
+    let size = func() -> int => 10;
+);
+
+let Small = class (
+    export let init = func() {};
+    let size = func() -> int => 1;
+    export let small_size = func() -> int => size();
+);
+
+let Measured = class : Small implements Sized (
+    export let init = func() { super.init(); };
+);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last derived = new Derived();
+        console.print_line("derived: run " + derived.run().to_string() + ", own " + derived.own().to_string());
+        last base_typed: Base = new Derived();
+        console.print_line("through Base: run " + base_typed.run().to_string());
+        last base = new Base();
+        console.print_line("other_run: " + base.other_run(new Derived()).to_string());
+        last exported = new Exported();
+        console.print_line("exported: run " + exported.run().to_string() + ", helper " +
+                           exported.helper().to_string());
+        last further: Exported = new Further();
+        console.print_line("further: run " + further.run().to_string() + ", helper " +
+                           further.helper().to_string());
+        last measured = new Measured();
+        last sized: Sized = measured;
+        console.print_line("measured: size " + sized.size().to_string() + ", small_size " +
+                           measured.small_size().to_string());
+        return program.ExitCode.Ok;
+    };
+);

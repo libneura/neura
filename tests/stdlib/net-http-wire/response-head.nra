@@ -1,8 +1,8 @@
-let http_headers = import:Std.Net.Http.Headers;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let wire = import:Std.Net.Http.Wire;
+import Std.Net.Http.Headers as http_headers;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Http.Wire as wire;
 
 // Response heads, response body framing (RFC 9112 section 6.3) and head
 // serialization of Std.Net.Http.Wire.
@@ -75,6 +75,9 @@ let ResponseHeadTests = module (
         test.assert_equal_string(wire.BodyFraming.UntilClose.to_string(), framing("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\n", "GET"));
         test.assert_equal_string(wire.BodyFraming.UntilClose.to_string(), framing("HTTP/1.1 200 OK\r\n\r\n", "GET"));
         test.assert_equal_string(wire.BodyFraming.Length(0).to_string(), framing("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", "POST"));
+        // A declared length is the peer's claim, up to the int64 range: the reader applies its own limit.
+        test.assert_equal_string(wire.BodyFraming.Length(9223372036854775807).to_string(),
+            framing("HTTP/1.1 200 OK\r\nContent-Length: 9223372036854775807\r\n\r\n", "GET"));
         last twice = ok("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked, chunked\r\n\r\n");
         test.assert_equal<int>(400, wire.rejection_status(test.assert_err<wire.BodyFraming>(wire.response_body_length(twice, "GET"))));
     };

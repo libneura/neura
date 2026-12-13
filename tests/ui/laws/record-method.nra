@@ -1,0 +1,16 @@
+// A method called on a record is not a statically resolved call in a Phase 1 law.
+const P = record (x: bool) (
+    .Pure
+    export const get = func() -> bool => x;
+);
+
+let RecordLaws = module (
+    .Pure
+    let make = func(flag: bool) -> P => P(flag);
+
+    export let Method = law (
+        for flag: bool;
+        claim: { make(flag).get() == flag : bool };
+    );
+        | proof: { {==} };
+);

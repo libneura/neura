@@ -1,0 +1,1 @@
+let view = html() { <div><form id="login"></form><button form="login" formaction="/next">Go</button></div> };

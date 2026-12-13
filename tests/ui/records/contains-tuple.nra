@@ -1,0 +1,3 @@
+// A record that holds itself through a tuple and another record.
+const A = record (b: (int, B));
+const B = record (a: A?);

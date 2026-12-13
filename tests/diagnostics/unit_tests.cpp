@@ -77,17 +77,41 @@ int sink_suite() {
             outer.commit();
         }
         CHECK(sink.size() == 3);
+        // A pinned report survives every enclosing region that discards; a
+        // region that discards all of its reports drops it too.
+        {
+            SpeculativeDiagnostics outer;
+            {
+                SpeculativeDiagnostics inner;
+                const auto from = sink.size();
+                report_warning(Diagnostic::warning(at("a.nra", 6, 1, 16, 1), "unused", "pinned"));
+                sink.pin(from);
+                report_warning(Diagnostic::warning(at("a.nra", 7, 1, 18, 1), "unused", "unpinned"));
+                CHECK(sink.size() == 5);
+            }
+            CHECK(sink.size() == 4);
+        }
+        CHECK(sink.size() == 4);
+        CHECK(std::string(sink.entries().at(3).what()) == "pinned");
+        {
+            SpeculativeDiagnostics retry(SpeculativeDiagnostics::Discard::All);
+            const auto from = sink.size();
+            report_warning(Diagnostic::warning(at("a.nra", 8, 1, 20, 1), "unused", "retried"));
+            sink.pin(from);
+        }
+        CHECK(sink.size() == 4);
     }
     CHECK(DiagnosticSink::current() == nullptr);
     CHECK(std::string(sink.entries().at(0).what()) == "kept");
     CHECK(sink.entries().at(0).severity() == Severity::Warning);
     CHECK(sink.entries().at(0).name() == "unused");
 
-    // The printer sorts warnings by file and offset, filters -Wno-<name>, and
-    // hides library warnings unless asked.
+    // The printer sorts warnings by file, in the order the files were added to
+    // the map, and by position in the file, filters -Wno-<name>, and hides
+    // library warnings unless asked.
     SourceMap sources;
-    sources.add("lib.nra", "let a = 1;\n", SourceKind::Library);
     sources.add("b.nra", "let b = 1;\n", SourceKind::User);
+    sources.add("lib.nra", "let a = 1;\n", SourceKind::Library);
     std::vector<Diagnostic> warnings{
         Diagnostic::warning(at("b.nra", 1, 5, 4, 1), "style", "second"),
         Diagnostic::warning(at("b.nra", 1, 1, 0, 3), "style", "first"),
@@ -108,6 +132,25 @@ int sink_suite() {
     cli::DiagnosticPrinter strict(config, {}, sources);
     CHECK(strict.warnings(all, warnings) == 3);
     check_text(all.str(), "b.nra:1:1: error: first\nb.nra:1:5: error: second\nlib.nra:1:1: error: library\n", __LINE__);
+
+    // An error and the errors after it print in source order: the file added
+    // first, then line and column, and what is at the same place in the order
+    // it was reported. A file the map does not know comes last.
+    {
+        auto error = Diagnostic(at("lib.nra", 1, 1, 0, 3), "error in library").with_code("E0201");
+        error.also(Diagnostic(at("b.nra", 1, 5, 4, 1), "error later"));
+        error.also(Diagnostic(at("b.nra", 1, 1, 0, 3), "error first"));
+        error.also(Diagnostic(at("b.nra", 1, 1, 0, 3), "error tied"));
+        error.also(Diagnostic(at("gone.nra", 1, 1, 0, 1), "error unknown"));
+        cli::DiagnosticConfig quick;
+        quick.format = cli::ErrorFormat::Short;
+        std::ostringstream ordered;
+        cli::DiagnosticPrinter lines(quick, {}, sources);
+        lines.errors(ordered, error);
+        check_text(ordered.str(), "b.nra:1:1: error: error first\nb.nra:1:1: error: error tied\n"
+                                  "b.nra:1:5: error: error later\nlib.nra:1:1: error[E0201]: error in library\n"
+                                  "gone.nra:1:1: error: error unknown\n", __LINE__);
+    }
 
     // After coded errors, the human form ends with one line that points to
     // neura explain; the short form has none.
@@ -161,11 +204,57 @@ int sink_suite() {
     CHECK(std::string(tags.entries().at(mark + 1).what()) == "other");
     CHECK(std::string(tags.entries().at(1).what()) == "before");
 
+    // A retired form is a deferred error: reported without stopping, kept by
+    // take_errors (which the tag checks call before lowering ends), dropped
+    // with an abandoned speculative path, and taken only by take_deferred.
+    // Without a sink it is thrown at once.
+    bool thrown = false;
+    try {
+        report_retired_form(Diagnostic(at("b.nra", 1, 1, 0, 3), "retired").with_code("E0201"));
+    } catch (const Diagnostic& error) {
+        thrown = error.deferred() && error.severity() == Severity::Error;
+    }
+    CHECK(thrown);
+    DiagnosticSink retired;
+    {
+        const DiagnosticSinkScope scope(retired);
+        report_retired_form(Diagnostic(at("b.nra", 1, 1, 0, 3), "kept").with_code("E0201"));
+        {
+            SpeculativeDiagnostics speculative;
+            report_retired_form(Diagnostic(at("b.nra", 1, 5, 4, 1), "abandoned").with_code("E0201"));
+        }
+        report_retired_form(Diagnostic(at("b.nra", 1, 1, 0, 3), "kept").with_code("E0201"));
+        auto also_denied = Diagnostic::warning(at("b.nra", 1, 9, 8, 1), "experimental", "denied").with_code("W0002");
+        also_denied.edit().severity = Severity::Error;
+        report_warning(also_denied);
+    }
+    CHECK(retired.size() == 3);
+    retired.deduplicate(0);
+    CHECK(retired.size() == 2);
+    const auto denied_only = retired.take_errors(0);
+    CHECK(denied_only.size() == 1 && std::string(denied_only.front().what()) == "denied");
+    CHECK(retired.size() == 1 && retired.entries().front().deferred());
+    const auto deferred = retired.take_deferred(0);
+    CHECK(deferred.size() == 1 && std::string(deferred.front().what()) == "kept");
+    CHECK(retired.size() == 0);
+    // A site reported again with another fix keeps both fixes; with the
+    // same fix, one.
+    {
+        const DiagnosticSinkScope scope(retired);
+        const auto site = at("b.nra", 1, 1, 0, 3);
+        for (const auto* text : {"x", "y", "x"})
+            report_retired_form(Diagnostic(site, "retired").with_code("E0201")
+                                    .suggest("fix", site, text, Applicability::MachineApplicable));
+    }
+    retired.deduplicate(0);
+    CHECK(retired.size() == 1 && retired.entries().front().data()->suggestions.size() == 2);
+    (void)retired.take_deferred(0);
+
     // Warning codes are registered with their names, and explain finds them.
     CHECK(find_warning("deprecated") && find_warning("deprecated")->code == "W0001");
     CHECK(find_warning("W0003") && find_warning("W0003")->name == "unused-result");
     CHECK(find_warning("E0101") == nullptr);
-    CHECK(diagnostic_title("W0004") == "#Inline(always: true) function that cannot be inlined");
+    CHECK(diagnostic_title("W0004") == ".Inline(always: true) function that cannot be inlined");
     return failures;
 }
 

@@ -1,0 +1,15 @@
+error[E0560]: parameter 'by' is named 'factor' in the method it implements
+ --> $DIR/interface-parameter-name.nra:6:29
+  |
+3 |     let scale = func(factor: int) -> int;
+  |                      ------ the parameter is named 'factor' here
+...
+6 |     export let scale = func(by: int) -> int => by * 4;
+  |                             ^^ a call may name this parameter 'factor'
+  |
+help: rename it to the base name
+  |
+6 |     export let scale = func(factor: int) -> int => by * 4;
+  |                             ~~~~~~
+
+For more information about this error, try `neura explain E0560`.

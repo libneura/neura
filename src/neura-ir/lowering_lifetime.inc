@@ -84,6 +84,7 @@ void Lowering::lower_defer(std::vector<IrNode>& instructions, const Statement& s
                        : "defer a function that handles the result");
         throw error;
     }
+    reject_saved_mut_call(call, syntax.span, "deferred");
     const auto number = ++lifetime_statements_;
     std::vector<IrNode> saved;
     hoist_operands(call, saved, number, context);
@@ -95,16 +96,13 @@ void Lowering::lower_defer(std::vector<IrNode>& instructions, const Statement& s
     instructions.push_back(std::move(cleanup));
 }
 
-// `using (name = acquisition) { body }` (docs/design/Lifetime030.md,
+// `using (const name = acquisition) { body }` (docs/design/Lifetime030.md,
 // `using`): a block that binds the resource, fails with the nil-reference
 // failure when it is nil, saves it in the token `$using<N>`, and registers
 // a Cleanup that closes the token at every exit of the block. On a return
 // the close is combined with the returned value by close_outcome
 // (std/io/internal/close-outcome.nra); on any other exit a failed close returns
 // its error from the function.
-namespace {
-bool frame_owned(const IrProgram& program, const IrType& type, unsigned depth);
-} // namespace
 
 IrNode Lowering::lower_using(const Statement& stmt, Context& context) {
     require_function_block(stmt.keyword, "using", context);
@@ -125,7 +123,7 @@ IrNode Lowering::lower_using(const Statement& stmt, Context& context) {
     // A return's value is combined with the close by close_outcome, which
     // takes the value as an argument: an array it carries would be returned
     // from a call that did not create it (docs/design/Storage030.md).
-    if (!result_type.arguments.empty() && frame_owned(program_, result_type.arguments.front(), 0)) {
+    if (!result_type.arguments.empty() && frame_owned(program_, result_type.arguments.front())) {
         auto error = Diagnostic(stmt.keyword, "'using' cannot carry the returned '" +
                                                   describe(result_type) + "' through its close").with_code("E0473");
         if (const auto written = result_spans_.find(function); written != result_spans_.end())
@@ -147,14 +145,33 @@ IrNode Lowering::lower_using(const Statement& stmt, Context& context) {
         throw Diagnostic(acquisition.span, "the library must export Closeable and close_outcome").with_code("E0899");
     resolve(interface);
     resolve(combine);
-    auto acquired = value(acquisition, context);
-    const bool reference = acquired.type.kind == TypeKind::Object && !is_primitive_reference(acquired.type);
-    if (acquired.op == IrOp::Nil || !reference || !assignable(acquired.type, symbol(interface).type))
-        throw Diagnostic(acquisition.span, acquired.op == IrOp::Nil ? std::string("the resource is nil")
-                                                                    : "'" + describe(acquired.type) +
-                                                                          "' does not implement Closeable")
+    // `using (const name: T = value)`: the annotation gives the value an
+    // expected type, as it does a `const` declaration's, and is the
+    // binding's type.
+    std::optional<IrType> declared;
+    if (stmt.binding_type) {
+        declared = type(*stmt.binding_type, context);
+        expected_origin_ = ExpectedOrigin{stmt.binding_type->span, "expected because of this type", &*stmt.binding_type, true};
+    }
+    auto acquired = value(acquisition, context, declared ? &*declared : nullptr);
+    const auto bound = declared.value_or(acquired.type);
+    const bool reference = bound.kind == TypeKind::Object && !is_primitive_reference(bound);
+    // An optional of a Closeable class may be absent, and an absent value has
+    // nothing to close: the binding takes the present value, after a test.
+    if (const auto* payload = optional_payload(bound); payload && acquired.op != IrOp::Nil &&
+        payload->kind == TypeKind::Object && !is_primitive_reference(*payload) &&
+        assignable(*payload, symbol(interface).type))
+        throw Diagnostic(declared ? stmt.binding_type->span : acquisition.span,
+                         "'" + describe(bound) + "' may be absent, and 'using' binds a Closeable that is present")
             .with_code("E0474")
-            .label("this has type '" + describe(acquired.type) + "'")
+            .label("this has type '" + describe(bound) + "'; '" + describe(*payload) + "' implements Closeable")
+            .help("test it for nil first, then bind the present value");
+    if (acquired.op == IrOp::Nil || !reference || !assignable(bound, symbol(interface).type))
+        throw Diagnostic(declared ? stmt.binding_type->span : acquisition.span,
+                         acquired.op == IrOp::Nil ? std::string("the resource is nil")
+                                                  : "'" + describe(bound) + "' does not implement Closeable")
+            .with_code("E0474")
+            .label("this has type '" + describe(bound) + "'")
             .help("bind an object whose class implements Std.Io.Closeable.Closeable");
     const auto number = ++lifetime_statements_;
     const auto& name = stmt.bindings.front();
@@ -164,7 +181,7 @@ IrNode Lowering::lower_using(const Statement& stmt, Context& context) {
     // The binding, admitted as any binding is; it is immutable.
     const auto binding = add(SymbolKind::Local, name.text, name.span, context.owner);
     symbol(binding).constant = true;
-    symbol(binding).type = acquired.type;
+    symbol(binding).type = bound;
     context.scopes.back().emplace(name.text, binding);
     const auto load = [&](SymbolId local, const Span& span) {
         auto result = node(IrOp::Load, span, symbol(local).type);
@@ -266,22 +283,8 @@ IrNode Lowering::lower_using(const Statement& stmt, Context& context) {
 
 namespace {
 
-// Storage owned by the frame cannot survive a suspension: an array, a
-// primitive reference, or a tuple or enum that contains one.
-bool frame_owned(const IrProgram& program, const IrType& type, unsigned depth = 0) {
-    if (depth > 8) return false;
-    if (type.kind == TypeKind::Array || is_primitive_reference(type)) return true;
-    if (type.kind != TypeKind::Tuple && type.kind != TypeKind::Enum) return false;
-    if (std::ranges::any_of(type.arguments, [&](const IrType& item) { return frame_owned(program, item, depth + 1); }))
-        return true;
-    if (type.kind == TypeKind::Enum && type.symbol < program.symbols.size() && type.arguments.empty())
-        for (const auto& item : program.symbols)
-            if (item.kind == SymbolKind::Variant && item.owner == type.symbol &&
-                std::ranges::any_of(item.payload_types,
-                                    [&](const IrType& payload) { return frame_owned(program, payload, depth + 1); }))
-                return true;
-    return false;
-}
+// Storage owned by the frame cannot survive a suspension: frame_owned
+// (lifetime.hpp), the rule check_using_results also applies.
 
 
 } // namespace
@@ -317,7 +320,7 @@ IrNode Lowering::generator_lambda(const Declaration& declaration, Context& conte
     ClosureEnvironment environment{closure_layout(span, context), context, {}, {}};
     const auto method = closure_method(environment.layout, callable, span, names);
     Context inner{method, method, context.receiver, 0, {entries_[method].names}, &environment};
-    check_definite_assignment(declaration, no_symbol);
+    check_definite_assignment(declaration, no_symbol, inner);
     auto instructions = generator_factory(declaration, inner, method);
     program_.bodies.push_back({method, std::move(instructions)});
     return closure_value(callable, environment, span);
@@ -329,7 +332,14 @@ std::vector<IrNode> Lowering::generator_factory(const Declaration& declaration, 
     const auto element = sequence_type.arguments.front();
     // Copies, not references into program_.symbols: add() below can reallocate the table.
     const auto factory_parameters = symbol(factory).parameters;
-    for (std::size_t i = 0; i < factory_parameters.size() && i < declaration.parameters.size(); ++i)
+    for (std::size_t i = 0; i < factory_parameters.size() && i < declaration.parameters.size(); ++i) {
+        // A UniquePointer in the generator's state would be a field that the
+        // ownership check cannot follow (docs/lang/Neura0.3.1.md, UniquePointer).
+        if (unique_owner(symbol(factory_parameters[i]).type))
+            throw Diagnostic(declaration.parameters[i].type.span, "a generator's parameter cannot be a UniquePointer")
+                .with_code("E0477")
+                .label("a generator keeps its parameters in its state, where the compiler cannot follow an owner")
+                .help("pass the value its with_read callback returns, or give the generator the target instead");
         if (frame_owned(program_, symbol(factory_parameters[i]).type))
             throw Diagnostic(declaration.parameters[i].type.span,
                              "a generator's parameter cannot have type '" + describe(symbol(factory_parameters[i]).type) +
@@ -337,6 +347,7 @@ std::vector<IrNode> Lowering::generator_factory(const Declaration& declaration, 
                 .with_code("E0477")
                 .label("this storage belongs to the frame that calls the generator, which a 'yield' outlives")
                 .help("use a list, which the generator's state can hold");
+    }
     const auto number = ++generator_count_;
     ClosureEnvironment environment{closure_layout(span, context), context, {}, {}};
     const auto cls = environment.layout;
@@ -647,6 +658,12 @@ void Lowering::lower_generator_body(SymbolId resume, std::vector<IrNode>& instru
     const auto* body_yield = first_yield(first_yield, std::span<const IrNode>(instructions));
     for (const auto parameter : state.parameters) moved_at.emplace(parameter, body_yield);
     for (const auto& [local, yield] : moved_at) {
+        if (yield && unique_owner(symbol(local).type))
+            throw Diagnostic(yield->span, "the UniquePointer '" + symbol(local).name + "' cannot live across a 'yield'")
+                .with_code("E0477")
+                .label(symbol(local).span, "'" + symbol(local).name + "' has type '" + describe(symbol(local).type) + "'")
+                .note("a generator keeps such a local in its state, where the compiler cannot follow an owner")
+                .help("end the owner's block before the 'yield', or move it into a field of an object first");
         if (!frame_owned(program_, symbol(local).type)) continue;
         if (!yield) continue;
         throw Diagnostic(yield->span, "'" + symbol(local).name + "' belongs to this frame and would not survive a 'yield'")

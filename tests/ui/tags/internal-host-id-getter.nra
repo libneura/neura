@@ -1,0 +1,29 @@
+// The members one library module calls on another are .Internal (E0911), a getter of the host's socket ID among
+// them.
+import Std.Io.Console as console;
+import Std.Core.Result as result;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpStream as tcp_stream;
+import Std.Program as program;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        match (tcp_listener.bind("127.0.0.1", 0)) {
+            result.Result.Ok(listener) => {
+                console.print_line("own socket id " + listener.started_socket().to_string());
+                match (listener.accept_answered((listener.started_socket(), "forged", 1))) {
+                    result.Result.Ok(stream) => {
+                        console.print_line("stream over id " + stream.started_socket().to_string());
+                    },
+                    result.Result.Err(error) => {
+                        console.print_line("refused");
+                    },
+                }
+            },
+            result.Result.Err(error) => {
+                console.print_line("bind failed");
+            },
+        }
+        return program.ExitCode.Ok;
+    };
+);

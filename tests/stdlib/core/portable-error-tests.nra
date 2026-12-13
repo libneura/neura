@@ -1,7 +1,7 @@
-let channels = import:Std.Concurrent.Channel;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Concurrent.Channel as channels;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // PortableError, the transferable copy of Error (Stdlib.md section 6.3, Concurrency.md section 5.1).
 let PortableErrorTests = module (
@@ -11,17 +11,17 @@ let PortableErrorTests = module (
             super.init();
             amount = value;
         };
-        export let.override code = func() -> string {
+        export override let code = func() -> string {
             return "billing.card_declined";
         };
-        export let.override message = func() -> string {
+        export override let message = func() -> string {
             return "card declined for " + amount.to_string();
         };
     );
 
     // One error of every variant; the last is a Context nested two deep over a Custom.
-    let samples = func -> error.Error[list] {
-        let all: error.Error[list] = new;
+    let samples = func -> List<error.Error> {
+        let all: List<error.Error> = new;
         all.append(error.Error.Io { kind: error.IoErrorKind.NotFound, message: "no file", path: "a.txt" });
         all.append(error.Error.Io { kind: error.IoErrorKind.Closed, message: "stream closed", path: "" });
         all.append(error.Error.Parse { kind: error.ParseErrorKind.OutOfRange, offset: 7, message: "too big" });
@@ -115,8 +115,8 @@ let PortableErrorTests = module (
     // A PortableError really crosses a channel between two tasks: the producer sends one of every variant (capacity
     // 2, so it parks and the tasks interleave) and the consumer rebuilds the errors and compares messages.
     export let test_portable_errors_cross_a_channel_between_two_tasks = func() -> void {
-        let [out, incoming, closer] = channels.open<error.PortableError>(2);
-        let received: error.Error[list] = new;
+        let (out, incoming, closer) = channels.open<error.PortableError>(2);
+        let received: List<error.Error> = new;
         let produced = 0;
         scope {
             let producer = spawn send_errors(out, closer);
@@ -139,7 +139,7 @@ let PortableErrorTests = module (
 
     // A Result<PortableError-flattened> failure sent by a worker and rebuilt by the receiver.
     export let test_a_failed_result_can_be_reported_through_a_channel = func() -> void {
-        let [out, incoming, closer] = channels.open<error.PortableError>(1);
+        let (out, incoming, closer) = channels.open<error.PortableError>(1);
         let outcome: result.Result<int> = result.Result<int>.Ok(0);
         scope {
             spawn report_failure(out);

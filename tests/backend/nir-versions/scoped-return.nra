@@ -1,0 +1,10 @@
+const parse = func(text: string) -> int? {
+    if (text == "bad") {
+        return nil;
+    }
+    return 1;
+};
+export const twice = func(text: string) -> int? {
+    let value = parse(text)?;
+    return value + value;
+};

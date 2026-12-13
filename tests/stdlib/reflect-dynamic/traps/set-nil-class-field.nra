@@ -1,0 +1,27 @@
+// status: 134
+// stderr: reflection: field box of Holder takes Box
+// A class-typed field is never absent: writing nil by reflection traps, while an optional field takes it.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+
+let Box = class (export let size: int32 = 1;);
+let Holder = class (
+    export let box: Box = new Box();
+    export let spare: Box? = nil;
+    export let take = func(value: Box) -> int32 => value.size;
+);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let holder = new Holder();
+        let target = variants.of(holder);
+        target.set_field_named("spare", variants.of<Box?>(nil));
+        console.print_line("optional field takes nil");
+        target.set_field_named("box", variants.of(new Box()));
+        console.print_line("class field takes a Box");
+        target.set_field_named("box", variants.of<Box?>(nil));
+        console.print_line("after");
+        return program.ExitCode.Ok;
+    };
+);

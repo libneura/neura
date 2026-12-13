@@ -1,0 +1,7 @@
+// A header component's default written as a function call (E0485): the
+// body field is suggested with the call as written.
+let Node = class (export id: int = 0);
+
+const make = func -> Node => new Node(1);
+
+const Other = class (export node: Node = make());

@@ -1,0 +1,10 @@
+// A closure that keeps a borrow of a local beyond its block is E0452 (the escape
+// rule governs a captured borrow, not exclusivity).
+const escape = func() -> func() -> int {
+    let n = 1;
+    let r: &int = &n;
+    return new func() -> int {
+        r += 1;
+        return r;
+    };
+};

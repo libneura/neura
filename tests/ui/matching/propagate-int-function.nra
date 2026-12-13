@@ -1,8 +1,9 @@
 // Edge case 86: '?' in a function that returns int.
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote errors = import:Std.Core.Error;
-let parse = func(text: string) -> Result<int> => Result<int>.Ok(1);
-let read = func(text: string) -> int {
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Core.Error as errors;
+import * from Std.Core.Error;
+const parse = func(text: string) -> Result<int> => Result<int>.Ok(1);
+const read = func(text: string) -> int {
     return parse(text)?;
 };

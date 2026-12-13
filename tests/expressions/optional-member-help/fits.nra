@@ -1,0 +1,8 @@
+// Where an optional is expected, the '?.' fix is offered and checks.
+let Owner = class (
+    export let name: string = "";
+);
+let Pet = class (
+    export let owner: Owner? = nil;
+);
+const name = func(pet: Pet) -> string? => pet.owner.name;

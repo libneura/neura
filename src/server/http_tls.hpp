@@ -25,12 +25,13 @@ struct TlsConnectionEnd {
     ConnectionEnd http = ConnectionEnd::StreamFailure; // Defined after a complete handshake.
 };
 
-// Takes ownership of the accepted POSIX socket and a snapshot of its context.
-// The HTTP head deadline starts once the bounded TLS handshake is complete.
-TlsConnectionEnd serve_tls_connection(int descriptor, TlsContextHandle context,
+// Takes ownership of the accepted socket (a POSIX descriptor or a Winsock
+// SOCKET) and a snapshot of its context. The HTTP head deadline starts once
+// the bounded TLS handshake is complete.
+TlsConnectionEnd serve_tls_connection(platform::native_socket descriptor, TlsContextHandle context,
                                      const Responder& respond, const ConnectionLimits& limits = {},
                                      std::chrono::milliseconds handshake_timeout = std::chrono::seconds{10});
-inline TlsConnectionEnd serve_tls_connection(int descriptor, TlsContextHandle context,
+inline TlsConnectionEnd serve_tls_connection(platform::native_socket descriptor, TlsContextHandle context,
                                             const BufferedResponder& respond, const ConnectionLimits& limits = {},
                                             std::chrono::milliseconds handshake_timeout = std::chrono::seconds{10}) {
     return serve_tls_connection(descriptor, std::move(context), buffered(respond, limits.response_bytes), limits,

@@ -1,23 +1,25 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let.promote _ = import:Std.Crypto.Pki.Certificate;
-let.promote _ = import:Std.Crypto.Pki.PublicKeyInfo;
-let.promote _ = import:Std.Crypto.Pki.SignatureVerifier;
-let algorithm_verifier = import:Std.Crypto.Pki.AlgorithmVerifier;
-let base64 = import:Std.Encoding.Base64;
-let der = import:Std.Crypto.Pki.Der;
-let error = import:Std.Core.Error;
-let identifiers = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let int64s = import:Std.Core.Int64;
-let json = import:Std.Encoding.Json;
-let merkle = import:Std.Crypto.Hash.MerkleTree;
-let oids = import:Std.Crypto.Pki.Oids;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let words = import:Std.Crypto.Internal.Words;
-let writer = import:Std.Crypto.Pki.DerWriter;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Pki.AlgorithmIdentifier;
+import * from Std.Crypto.Pki.Certificate;
+import * from Std.Crypto.Pki.PublicKeyInfo;
+import * from Std.Crypto.Pki.SignatureVerifier;
+import Std.Crypto.Pki.AlgorithmVerifier as algorithm_verifier;
+import Std.Encoding.Base64 as base64;
+import Std.Crypto.Pki.Certificate as certificates;
+import Std.Crypto.Pki.Der as der;
+import Std.Core.Error as error;
+import Std.Crypto.Pki.AlgorithmIdentifier as identifiers;
+import Std.Core.Int64 as int64s;
+import Std.Encoding.Json as json;
+import Std.Crypto.Hash.MerkleTree as merkle;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Pki.PublicKeyInfo as public_keys;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Internal.Words as words;
+import Std.Crypto.Pki.DerWriter as writer;
 
 /// @brief Certificate Transparency, RFC 6962 (Stdlib.md section 21.10): signed certificate timestamps, signed
 /// tree heads, and Merkle audit and consistency proofs.
@@ -31,32 +33,32 @@ let writer = import:Std.Crypto.Pki.DerWriter;
 /// tree sizes and indexes above 2^31 - 1 are refused (`ct.range`), because that module counts with `int`.
 /// Errors are `Custom` codes ct.version, ct.log_id, ct.signature, ct.unsupported, ct.range and ct.proof; malformed
 /// input is a `Parse` error.
-/// @see [Std.Crypto.Pki.Transparency](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Transparency)
-#Since("0.3.0")
+/// @see [Std.Crypto.Pki.Transparency](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Transparency)
+.Since("0.3.0")
 export let Transparency = module (
     /// @brief LogEntryType of RFC 6962, section 3.1.
-    #Since("0.3.0")
-    export let EntryType = enum (X509Entry, PrecertEntry);
+    .Since("0.3.0")
+    export const EntryType = enum (X509Entry, PrecertEntry);
 
     /// @brief One SignedCertificateTimestamp (version v1).
-    #[Final, Since("0.3.0")]
-    export let SignedCertificateTimestamp = class (
+    .[Since("0.3.0")]
+    export const SignedCertificateTimestamp = class (
         export last version: int;
         /// @brief The log's ID: SHA-256 of its public key's SubjectPublicKeyInfo.
-        export last log_id: uint8[list];
+        export last log_id: List<uint8>;
         /// @brief Milliseconds since the epoch.
         export last timestamp: uint64;
-        export last extensions: uint8[list];
+        export last extensions: List<uint8>;
         /// @brief TLS HashAlgorithm code (4 = SHA-256).
         export last hash_algorithm: int;
         /// @brief TLS SignatureAlgorithm code (1 = RSA, 3 = ECDSA).
         export last signature_algorithm: int;
-        export last signature: uint8[list];
+        export last signature: List<uint8>;
         /// @brief The serialized SCT.
-        export last encoded: uint8[list];
+        export last encoded: List<uint8>;
 
-        export let init = func(sct_version: int, id: uint8[list], time: uint64, ext: uint8[list], hash: int, sig_alg: int,
-            sig: uint8[list], bytes: uint8[list]) {
+        export const init = func(sct_version: int, id: List<uint8>, time: uint64, ext: List<uint8>, hash: int, sig_alg: int,
+            sig: List<uint8>, bytes: List<uint8>) {
             version = sct_version;
             log_id = id;
             timestamp = time;
@@ -68,28 +70,28 @@ export let Transparency = module (
         };
 
         /// @brief The AlgorithmIdentifier of the signature, when RFC 6962 allows the pair.
-        export let algorithm = func -> Optional<AlgorithmIdentifier> => algorithm_of(hash_algorithm, signature_algorithm);
+        export const algorithm = func -> AlgorithmIdentifier? => algorithm_of(hash_algorithm, signature_algorithm);
 
-        export let.override equals = func(other: class) -> bool => other is SignedCertificateTimestamp
+        export override const equals = func(other: class) -> bool => other is SignedCertificateTimestamp
             && same((other as SignedCertificateTimestamp).encoded, encoded);
 
-        export let.override hash_code = func -> uint32 => der.hash_range(encoded, 0, encoded.length);
+        export override const hash_code = func -> uint32 => der.hash_range(encoded, 0, encoded.length);
 
-        export let.override to_string = func -> string => "SignedCertificateTimestamp(log " .. hex_prefix(log_id) .. ", "
-            .. timestamp.to_string() .. ")";
+        export override const to_string = func -> string => "SignedCertificateTimestamp(log " + hex_prefix(log_id) + ", "
+            + timestamp.to_string() + ")";
     );
 
     /// @brief A signed tree head (the get-sth response of RFC 6962, section 4.3).
-    #[Final, Since("0.3.0")]
-    export let SignedTreeHead = class (
+    .[Since("0.3.0")]
+    export const SignedTreeHead = class (
         export last tree_size: int64;
         export last timestamp: uint64;
-        export last root_hash: uint8[list];
+        export last root_hash: List<uint8>;
         export last hash_algorithm: int;
         export last signature_algorithm: int;
-        export last signature: uint8[list];
+        export last signature: List<uint8>;
 
-        export let init = func(size: int64, time: uint64, root: uint8[list], hash: int, sig_alg: int, sig: uint8[list]) {
+        export const init = func(size: int64, time: uint64, root: List<uint8>, hash: int, sig_alg: int, sig: List<uint8>) {
             tree_size = size;
             timestamp = time;
             root_hash = root;
@@ -99,28 +101,28 @@ export let Transparency = module (
         };
 
         /// @brief The TreeHeadSignature input: version v1, tree_hash, timestamp, tree_size and the root.
-        export let signed_data = func -> uint8[list] {
-            let out: uint8[list] = new([0, 1]);
+        export const signed_data = func -> List<uint8> {
+            let out: List<uint8> = new([0, 1]);
             words.append64_be(out, timestamp);
             words.append64_be(out, tree_size as uint64);
             words.append_all(out, root_hash);
             return out;
         };
 
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: SignedTreeHead) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: SignedTreeHead) {
                 return false;
             }
             return that.tree_size == tree_size && that.timestamp == timestamp && same(that.root_hash, root_hash)
                 && same(that.signature, signature);
         };
 
-        export let.override hash_code = func -> uint32 => der.hash_range(root_hash, 0, root_hash.length);
+        export override const hash_code = func -> uint32 => der.hash_range(root_hash, 0, root_hash.length);
 
-        export let.override to_string = func -> string => $"SignedTreeHead(size {tree_size}, {timestamp})";
+        export override const to_string = func -> string => $"SignedTreeHead(size {tree_size}, {timestamp})";
     );
 
-    let same = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -132,7 +134,7 @@ export let Transparency = module (
         return true;
     };
 
-    let hex_prefix = func(bytes: uint8[list]) -> string {
+    let hex_prefix = func(bytes: List<uint8>) -> string {
         last digits = "0123456789abcdef";
         let text = "";
         for (let i = 0; i < 4 && i < bytes.length; i++) {
@@ -147,7 +149,7 @@ export let Transparency = module (
 
     let failure = func<T>(code: string, message: string) -> Result<T> => Result<T>.Err(error.custom(code, message));
 
-    let algorithm_of = func(hash: int, sig_alg: int) -> Optional<AlgorithmIdentifier> {
+    let algorithm_of = func(hash: int, sig_alg: int) -> AlgorithmIdentifier? {
         if (hash == 4 && sig_alg == 3) {
             return Optional<AlgorithmIdentifier>.Some(identifiers.without_parameters(oids.EcdsaWithSha256));
         }
@@ -157,38 +159,38 @@ export let Transparency = module (
         return Optional<AlgorithmIdentifier>.None;
     };
 
-    let u16 = func(bytes: uint8[list], at: int) -> int => ((bytes[at] as int) << 8) | (bytes[at + 1] as int);
+    let u16 = func(bytes: List<uint8>, at: int) -> int => ((bytes[at] as int) << 8) | (bytes[at + 1] as int);
 
     /// @brief Reads a TLS SignedCertificateTimestampList: a 2-byte length, then SCTs each with a 2-byte length.
     /// The list and each SCT must be non-empty, and every length must fit.
-    #[NoDiscard, Since("0.3.0")]
-    export let parse_list = func(bytes: uint8[list]) -> Result<SignedCertificateTimestamp[list]> {
+    .[NoDiscard, Since("0.3.0")]
+    export let parse_list = func(bytes: List<uint8>) -> Result<List<SignedCertificateTimestamp>> {
         if (bytes.length < 2) {
-            return fail<SignedCertificateTimestamp[list]>(0, "truncated SCT list");
+            return fail<List<SignedCertificateTimestamp>>(0, "truncated SCT list");
         }
         last total = u16(bytes, 0);
         if (total != bytes.length - 2 || total == 0) {
-            return fail<SignedCertificateTimestamp[list]>(0, "SCT list length does not match");
+            return fail<List<SignedCertificateTimestamp>>(0, "SCT list length does not match");
         }
-        let out: SignedCertificateTimestamp[list] = new;
+        let out: List<SignedCertificateTimestamp> = new;
         let at = 2;
         while (at < bytes.length) {
             if (bytes.length - at < 2) {
-                return fail<SignedCertificateTimestamp[list]>(at, "truncated SCT length");
+                return fail<List<SignedCertificateTimestamp>>(at, "truncated SCT length");
             }
             last n = u16(bytes, at);
             if (n == 0 || n > bytes.length - at - 2) {
-                return fail<SignedCertificateTimestamp[list]>(at, "SCT length runs past the list");
+                return fail<List<SignedCertificateTimestamp>>(at, "SCT length runs past the list");
             }
             out.append(parse_sct(der.copy_range(bytes, at + 2, at + 2 + n), at + 2)?);
             at += 2 + n;
         }
-        return Result<SignedCertificateTimestamp[list]>.Ok(out);
+        return Result<List<SignedCertificateTimestamp>>.Ok(out);
     };
 
     /// @brief Reads one serialized SCT; `offset` places error offsets in the enclosing input.
-    #[NoDiscard, Since("0.3.0")]
-    export let parse_sct = func(bytes: uint8[list], offset: int) -> Result<SignedCertificateTimestamp> {
+    .[NoDiscard, Since("0.3.0")]
+    export let parse_sct = func(bytes: List<uint8>, offset: int) -> Result<SignedCertificateTimestamp> {
         // version(1) log_id(32) timestamp(8) extensions(2 + n) hash(1) signature algorithm(1) signature(2 + m)
         if (bytes.length < 47) {
             return fail<SignedCertificateTimestamp>(offset, "truncated SCT");
@@ -215,35 +217,41 @@ export let Transparency = module (
             der.copy_range(bytes, at + 4, bytes.length), der.copy_range(bytes, 0, bytes.length)));
     };
 
-    /// @brief The SCTs of a certificate's SCT list extension (RFC 6962, section 3.3); empty when it has none.
-    #[NoDiscard, Since("0.3.0")]
-    export let scts_of = func(certificate: Certificate) -> Result<SignedCertificateTimestamp[list]> {
-        match (certificate.sct_list) {
+    /// @brief The SCTs of a certificate's SCT list extension (RFC 6962, section 3.3), read from the certificate's
+    /// encoding; empty when it has none.
+    .[NoDiscard, Since("0.3.0")]
+    export let scts_of = func(certificate: Certificate) -> Result<List<SignedCertificateTimestamp>> {
+        last read_certificate = certificates.from_encoding(certificate)?;
+        match (read_certificate.sct_list) {
             Optional.Some(list) => {
                 return parse_list(list);
             },
             Optional.None => {
-                return Result<SignedCertificateTimestamp[list]>.Ok(new);
+                return Result<List<SignedCertificateTimestamp>>.Ok(new);
             },
         }
-        return Result<SignedCertificateTimestamp[list]>.Ok(new);
+        return Result<List<SignedCertificateTimestamp>>.Ok(new);
     };
 
     /// @brief The certificate's TBSCertificate with the SCT list extension removed (and the extensions field
-    /// removed if that leaves it empty), re-encoded in DER: the precertificate's TBSCertificate.
-    #[NoDiscard, Since("0.3.0")]
-    export let precert_tbs = func(certificate: Certificate) -> Result<uint8[list]> {
+    /// removed if that leaves it empty), re-encoded in DER: the precertificate's TBSCertificate. The certificate is
+    /// read from its encoding.
+    .[NoDiscard, Since("0.3.0")]
+    export let precert_tbs = func(certificate: Certificate) -> Result<List<uint8>> =>
+        precert_tbs_of(certificates.from_encoding(certificate)?);
+
+    let precert_tbs_of = func(certificate: Certificate) -> Result<List<uint8>> {
         last tbs = der.parse(certificate.tbs_bytes)?;
-        let fields: uint8[list][list] = new;
+        let fields: List<List<uint8>> = new;
         for (let field in tbs.children()?) {
-            if (not field.is_context(3)) {
+            if (!field.is_context(3)) {
                 fields.append(field.encoded());
                 continue;
             }
-            let kept: uint8[list][list] = new;
+            let kept: List<List<uint8>> = new;
             for (let ext in (field.explicit_inner()?).children()?) {
                 last id = ((ext.reader()).next()?).oid()?;
-                if (not id.matches(oids.SctList)) {
+                if (!id.matches(oids.SctList)) {
                     kept.append(ext.encoded());
                 }
             }
@@ -251,77 +259,82 @@ export let Transparency = module (
                 fields.append(writer.explicit(3, writer.sequence(kept)));
             }
         }
-        return Result<uint8[list]>.Ok(writer.sequence(fields));
+        return Result<List<uint8>>.Ok(writer.sequence(fields));
     };
 
-    let append24 = func(out: uint8[list], bytes: uint8[list]) {
+    let append24 = func(out: List<uint8>, bytes: List<uint8>) {
         out.append(((bytes.length >> 16) & 255) as uint8);
         out.append(((bytes.length >> 8) & 255) as uint8);
         out.append((bytes.length & 255) as uint8);
         words.append_all(out, bytes);
     };
 
-    let append16 = func(out: uint8[list], bytes: uint8[list]) {
+    let append16 = func(out: List<uint8>, bytes: List<uint8>) {
         out.append(((bytes.length >> 8) & 255) as uint8);
         out.append((bytes.length & 255) as uint8);
         words.append_all(out, bytes);
     };
 
     /// @brief The signed_entry: the certificate (X509Entry), or the issuer key hash and the precertificate TBS
-    /// (PrecertEntry, which needs the issuer).
-    let signed_entry = func(entry: EntryType, certificate: Certificate, issuer: Optional<Certificate>) -> Result<uint8[list]> {
-        let out: uint8[list] = new;
+    /// (PrecertEntry, which needs the issuer), each certificate read from its encoding.
+    let signed_entry = func(entry: EntryType, given: Certificate, issuer: Certificate?) -> Result<List<uint8>> {
+        last certificate = certificates.from_encoding(given)?;
+        let out: List<uint8> = new;
         if (entry == EntryType.X509Entry) {
             out.append(0);
             out.append(0);
             append24(out, certificate.der_bytes);
-            return Result<uint8[list]>.Ok(out);
+            return Result<List<uint8>>.Ok(out);
         }
         out.append(0);
         out.append(1);
         match (issuer) {
-            Optional.Some(ca) => {
-                words.append_all(out, sha2.sha256(ca.public_key.der_bytes));
+            Optional.Some(given_ca) => {
+                words.append_all(out, sha2.sha256((certificates.from_encoding(given_ca)?).public_key.der_bytes));
             },
             Optional.None => {
                 trap_with_message("invalid argument: a precertificate entry needs the issuer");
             },
         }
-        append24(out, precert_tbs(certificate)?);
-        return Result<uint8[list]>.Ok(out);
+        append24(out, precert_tbs_of(certificate)?);
+        return Result<List<uint8>>.Ok(out);
     };
 
     /// @brief The bytes the log signed for the SCT (RFC 6962, section 3.2): version, certificate_timestamp,
-    /// timestamp, entry type and signed entry, and the SCT's extensions.
-    #[NoDiscard, Since("0.3.0")]
+    /// timestamp, entry type and signed entry, and the SCT's extensions. The SCT is read from its serialized form
+    /// and the certificates from their encodings.
+    .[NoDiscard, Since("0.3.0")]
     export let signed_data = func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
-        issuer: Optional<Certificate>) -> Result<uint8[list]> {
-        let out: uint8[list] = new([0, 0]);
-        words.append64_be(out, sct.timestamp);
+        issuer: Certificate?) -> Result<List<uint8>> {
+        last read_sct = parse_sct(sct.encoded, 0)?;
+        let out: List<uint8> = new([0, 0]);
+        words.append64_be(out, read_sct.timestamp);
         words.append_all(out, signed_entry(entry, certificate, issuer)?);
-        append16(out, sct.extensions);
-        return Result<uint8[list]>.Ok(out);
+        append16(out, read_sct.extensions);
+        return Result<List<uint8>>.Ok(out);
     };
 
     /// @brief Verifies the SCT under the log's key: the log ID must be the SHA-256 of the key's
-    /// SubjectPublicKeyInfo, and the signature must verify over `signed_data`. Unless supplied, the verifier
-    /// is the library's AlgorithmVerifier.
-    /// @see [Std.Crypto.Pki.Transparency](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Transparency)
-    #[NoDiscard, Since("0.3.0")]
+    /// SubjectPublicKeyInfo, and the signature must verify over `signed_data`. The SCT, the certificates and the
+    /// key are read from their encodings. Unless supplied, the verifier is the library's AlgorithmVerifier.
+    /// @see [Std.Crypto.Pki.Transparency](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Transparency)
+    .[NoDiscard, Since("0.3.0")]
     export let verify_sct = func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
-        issuer: Optional<Certificate>, log_key: SubjectPublicKeyInfo) -> Result<Unit> {
+        issuer: Certificate?, log_key: SubjectPublicKeyInfo) -> Result<Unit> {
         return verify_sct(sct, entry, certificate, issuer, log_key, new algorithm_verifier.AlgorithmVerifier());
     } or func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
-        issuer: Optional<Certificate>, log_key: SubjectPublicKeyInfo, verifier: SignatureVerifier) -> Result<Unit> {
-        if (not same(sha2.sha256(log_key.der_bytes), sct.log_id)) {
+        issuer: Certificate?, log_key: SubjectPublicKeyInfo, verifier: SignatureVerifier) -> Result<Unit> {
+        last read_sct = parse_sct(sct.encoded, 0)?;
+        last read_key = public_keys.parse_der(log_key.der_bytes)?;
+        if (!same(sha2.sha256(read_key.der_bytes), read_sct.log_id)) {
             return failure<Unit>("ct.log_id", "the SCT's log ID is not this log's key");
         }
-        last data = signed_data(sct, entry, certificate, issuer)?;
-        return check(sct.algorithm(), log_key, data, sct.signature, verifier);
+        last data = signed_data(read_sct, entry, certificate, issuer)?;
+        return check(read_sct.algorithm(), read_key, data, read_sct.signature, verifier);
     };
 
-    let check = func(algorithm: Optional<AlgorithmIdentifier>, key: SubjectPublicKeyInfo, data: uint8[list],
-        signature: uint8[list], verifier: SignatureVerifier) -> Result<Unit> {
+    let check = func(algorithm: AlgorithmIdentifier?, key: SubjectPublicKeyInfo, data: List<uint8>,
+        signature: List<uint8>, verifier: SignatureVerifier) -> Result<Unit> {
         match (algorithm) {
             Optional.Some(id) => {
                 if (id.oid.matches(oids.EcdsaWithSha256) && key.key_algorithm != KeyAlgorithm.Ec) {
@@ -343,41 +356,44 @@ export let Transparency = module (
         return failure<Unit>("ct.unsupported", "unreachable");
     };
 
-    /// @brief Verifies a signed tree head under the log's key using the library verifier or a supplied verifier.
-    /// @see [Std.Crypto.Pki.Transparency](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-Transparency)
-    #[NoDiscard, Since("0.3.0")]
+    /// @brief Verifies a signed tree head under the log's key, read from its encoding, using the library verifier or
+    /// a supplied verifier.
+    /// @see [Std.Crypto.Pki.Transparency](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-Transparency)
+    .[NoDiscard, Since("0.3.0")]
     export let verify_sth = func(sth: SignedTreeHead, log_key: SubjectPublicKeyInfo) -> Result<Unit> {
         return verify_sth(sth, log_key, new algorithm_verifier.AlgorithmVerifier());
     } or func(sth: SignedTreeHead, log_key: SubjectPublicKeyInfo, verifier: SignatureVerifier)
         -> Result<Unit> {
-        return check(algorithm_of(sth.hash_algorithm, sth.signature_algorithm), log_key, sth.signed_data(), sth.signature,
-            verifier);
+        return check(algorithm_of(sth.hash_algorithm, sth.signature_algorithm), public_keys.parse_der(log_key.der_bytes)?,
+            sth.signed_data(), sth.signature, verifier);
     };
 
     /// @brief The MerkleTreeLeaf (RFC 6962, section 3.4) of an SCT's entry: version v1, timestamped_entry, and the
-    /// TimestampedEntry. Its leaf hash is `merkle.leaf_hash<Sha256>(leaf)`.
-    #[NoDiscard, Since("0.3.0")]
+    /// TimestampedEntry, with the SCT and the certificates read from their encodings. Its leaf hash is
+    /// `merkle.leaf_hash<Sha256>(leaf)`.
+    .[NoDiscard, Since("0.3.0")]
     export let leaf_input = func(sct: SignedCertificateTimestamp, entry: EntryType, certificate: Certificate,
-        issuer: Optional<Certificate>) -> Result<uint8[list]> {
-        let out: uint8[list] = new([0, 0]);
-        words.append64_be(out, sct.timestamp);
+        issuer: Certificate?) -> Result<List<uint8>> {
+        last read_sct = parse_sct(sct.encoded, 0)?;
+        let out: List<uint8> = new([0, 0]);
+        words.append64_be(out, read_sct.timestamp);
         words.append_all(out, signed_entry(entry, certificate, issuer)?);
-        append16(out, sct.extensions);
-        return Result<uint8[list]>.Ok(out);
+        append16(out, read_sct.extensions);
+        return Result<List<uint8>>.Ok(out);
     };
 
     /// @brief The leaf hash of a MerkleTreeLeaf: SHA-256(0x00 || leaf).
-    #[NoDiscard, Since("0.3.0")]
-    export let leaf_hash = func(leaf: uint8[list]) -> uint8[list] => merkle.leaf_hash<sha2.Sha256>(leaf);
+    .[NoDiscard, Since("0.3.0")]
+    export let leaf_hash = func(leaf: List<uint8>) -> List<uint8> => merkle.leaf_hash<sha2.Sha256>(leaf);
 
     /// @brief Whether the audit path proves the leaf hash at `index` in the tree of `tree_size` with the root.
-    #[NoDiscard, Since("0.3.0")]
-    export let verify_inclusion = func(leaf_hash_bytes: uint8[list], index: int64, tree_size: int64,
-        proof: uint8[list][list], root: uint8[list]) -> Result<Unit> {
+    .[NoDiscard, Since("0.3.0")]
+    export let verify_inclusion = func(leaf_hash_bytes: List<uint8>, index: int64, tree_size: int64,
+        proof: List<List<uint8>>, root: List<uint8>) -> Result<Unit> {
         if (index < 0 || index > 2147483647 || tree_size < 0 || tree_size > 2147483647) {
             return failure<Unit>("ct.range", "tree sizes and indexes above 2^31 - 1 are not supported");
         }
-        if (not merkle.verify_inclusion<sha2.Sha256>(leaf_hash_bytes, index as int, tree_size as int, proof, root)) {
+        if (!merkle.verify_inclusion<sha2.Sha256>(leaf_hash_bytes, index as int, tree_size as int, proof, root)) {
             return failure<Unit>("ct.proof", "the audit path does not lead to the root");
         }
         return Result<Unit>.Ok(Unit.Value);
@@ -385,13 +401,13 @@ export let Transparency = module (
 
     /// @brief Whether the consistency proof shows that the tree of `old_size` with `old_root` is a prefix of the
     /// tree of `new_size` with `new_root`.
-    #[NoDiscard, Since("0.3.0")]
-    export let verify_consistency = func(old_size: int64, new_size: int64, old_root: uint8[list], new_root: uint8[list],
-        proof: uint8[list][list]) -> Result<Unit> {
+    .[NoDiscard, Since("0.3.0")]
+    export let verify_consistency = func(old_size: int64, new_size: int64, old_root: List<uint8>, new_root: List<uint8>,
+        proof: List<List<uint8>>) -> Result<Unit> {
         if (old_size < 0 || old_size > 2147483647 || new_size < 0 || new_size > 2147483647) {
             return failure<Unit>("ct.range", "tree sizes above 2^31 - 1 are not supported");
         }
-        if (not merkle.verify_consistency<sha2.Sha256>(old_size as int, new_size as int, old_root, new_root, proof)) {
+        if (!merkle.verify_consistency<sha2.Sha256>(old_size as int, new_size as int, old_root, new_root, proof)) {
             return failure<Unit>("ct.proof", "the consistency proof does not hold");
         }
         return Result<Unit>.Ok(Unit.Value);
@@ -399,7 +415,7 @@ export let Transparency = module (
 
     /// @brief Parses a get-sth JSON response: tree_size, timestamp, sha256_root_hash (Base64, 32 bytes) and
     /// tree_head_signature (Base64 of a TLS DigitallySigned).
-    #[NoDiscard, Since("0.3.0")]
+    .[NoDiscard, Since("0.3.0")]
     export let parse_sth_json = func(text: string) -> Result<SignedTreeHead> {
         last value = json.parse(text)?;
         match (value) {
@@ -424,14 +440,14 @@ export let Transparency = module (
         return fail<SignedTreeHead>(0, "STH must be a JSON object");
     };
 
-    let number_member = func(members: [string, json.JsonValue][list], name: string) -> Result<int64> {
+    let number_member = func(members: List<(string, json.JsonValue)>, name: string) -> Result<int64> {
         match (json.member(members, name)) {
             Optional.Some(v) => {
                 match (v) {
                     json.JsonValue.Number(digits) => {
                         last n = int64s.parse(digits)?;
                         if (n < 0) {
-                            return fail<int64>(0, name .. " must not be negative");
+                            return fail<int64>(0, name + " must not be negative");
                         }
                         return Result<int64>.Ok(n);
                     },
@@ -440,10 +456,10 @@ export let Transparency = module (
             },
             Optional.None => {},
         }
-        return fail<int64>(0, "STH needs the number " .. name);
+        return fail<int64>(0, "STH needs the number " + name);
     };
 
-    let base64_member = func(members: [string, json.JsonValue][list], name: string) -> Result<uint8[list]> {
+    let base64_member = func(members: List<(string, json.JsonValue)>, name: string) -> Result<List<uint8>> {
         match (json.member(members, name)) {
             Optional.Some(v) => {
                 match (v) {
@@ -455,6 +471,6 @@ export let Transparency = module (
             },
             Optional.None => {},
         }
-        return fail<uint8[list]>(0, "STH needs the Base64 text " .. name);
+        return fail<List<uint8>>(0, "STH needs the Base64 text " + name);
     };
 );

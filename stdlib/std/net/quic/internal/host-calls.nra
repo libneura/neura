@@ -1,0 +1,191 @@
+import Std.Core.Error as errors;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+/// @brief The host calls of `Std.Net.Quic`. Library use only.
+///
+/// A QUIC endpoint, connection or stream lives in the host provider. `QuicEndpoint`, `QuicConnection` and
+/// `QuicStream` are `.Immutable` handles of its IDs, so a handle crosses a spawn or a channel and any task may wait on it (Concurrency.md, "Host
+/// resource handles"). The provider allows one pending operation per direction: one accept per endpoint, one
+/// `accept_stream` per connection, and one read and one write per stream. A second one fails at once with the
+/// Custom error `quic.busy`; it is never queued. An ID the provider no longer holds, because the handle was
+/// closed by any task, fails with `IoErrorKind.Closed`; IDs carry a generation, so a closed ID never reaches a
+/// later object.
+///
+/// Stream reads and writes report how the peer ended a stream or the connection in their result, with its
+/// application code, because a host binding's error is a bare code.
+.Since("0.3.1")
+export let HostCalls = module (
+    /// @brief The proof that a QUIC handle is built by the library: the handles' constructors take it, and only
+    /// library source can import this module, so a program cannot make a handle from a raw provider ID.
+    export const Seal = enum (Library);
+
+    /// @brief An endpoint ID and its bound port, or a host error code.
+    export const EndpointOutcome = enum (Ok((int64, int)), Error(uint32));
+    /// @brief A connection ID, the selected ALPN protocol, whether the handshake resumed a session, and the
+    /// peer's numeric address and port; or a host error code.
+    export const ConnectionOutcome = enum (Ok((int64, string, bool, string, int)), Error(uint32));
+    /// @brief Whether a client connection holds a resumable session, its serialized bytes, the ticket lifetime
+    /// in seconds, the issue time in seconds since the epoch, and the session's ALPN protocol; or a host error
+    /// code.
+    export const TicketOutcome = enum (Ok((bool, List<uint8>, int64, int64, string)), Error(uint32));
+    /// @brief A stream ID, or a host error code.
+    export const StreamOutcome = enum (Ok(int64), Error(uint32));
+    /// @brief A stream ID with ending 0 and code -1, or stream -1 with how the connection ended (2 application
+    /// close, 3 transport close) and its code; or a host error code.
+    export const OpenedOutcome = enum (Ok((int64, int, int64)), Error(uint32));
+    /// @brief An accepted stream ID and whether it is bidirectional, or a host error code.
+    export const AcceptedOutcome = enum (Ok((int64, bool)), Error(uint32));
+    /// @brief Bytes read (empty at FIN), how the peer ended the stream or connection (0 not, 1 stream reset,
+    /// 2 application close, 3 transport close) and its code (-1 when none), or a host error code.
+    export const ReadOutcome = enum (Ok((List<uint8>, int, int64)), Error(uint32));
+    /// @brief The byte count accepted for sending, the peer's ending and its code as for reads, and, for a write
+    /// with FIN, whether the peer acknowledged every byte before the timeout; or a host error code.
+    export const WriteOutcome = enum (Ok((int, int, int64, bool)), Error(uint32));
+    /// @brief Whether a close ended in OpenSSL's terminated state before its timeout, or a host error code.
+    export const CloseOutcome = enum (Ok(bool), Error(uint32));
+    /// @brief True for a released stream, or a host error code: 1 for a stream already released or a closed
+    /// connection.
+    export const ReleaseOutcome = enum (Ok(bool), Error(uint32));
+
+    /// @brief Listens on a numeric address with a certificate and key file and the ALPN protocols to accept.
+    export let listen = func(host: string, port: int, certificate: string, key: string, alpn: List<string>,
+        idle_timeout_nanos: int64, max_payload: int, client_ca_file: string) -> EndpointOutcome
+        host("neura.net.quic.listen", 1);
+
+    /// @brief As `listen`, with the handshake timeout of each connection the endpoint holds (zero: 30 seconds): a
+    /// handshake not finished that long after the endpoint took it is freed. The endpoint holds at most 64
+    /// handshakes, at most 8 from one source (an IPv4 address or an IPv6 /64), and refuses a client whose source has
+    /// 8.
+    export let listen_bounded = func(host: string, port: int, certificate: string, key: string, alpn: List<string>,
+        idle_timeout_nanos: int64, max_payload: int, client_ca_file: string, handshake_timeout_nanos: int64)
+        -> EndpointOutcome host("neura.net.quic.listen", 2);
+
+    /// @brief As `listen_bounded`, with the endpoint's handshake limits, in total (1 through 1,024) and per source (1
+    /// through the total), and the open-stream limit (1 through 65,536) and stream lifetime limit (1 through 2^60)
+    /// of each connection it accepts. A limit out of its bounds fails with `InvalidInput`.
+    export let listen_limited = func(host: string, port: int, certificate: string, key: string, alpn: List<string>,
+        idle_timeout_nanos: int64, max_payload: int, client_ca_file: string, handshake_timeout_nanos: int64,
+        max_handshakes: int64, max_handshakes_per_source: int64, max_open_streams: int64, stream_lifetime: int64)
+        -> EndpointOutcome host("neura.net.quic.listen", 3);
+
+    /// @brief Waits for a connection; zero waits without limit.
+    export let accept = func(endpoint: int64, timeout_nanos: int64) -> ConnectionOutcome
+        host("neura.net.quic.accept", 1);
+
+    /// @brief Connects to a numeric address, verifying `server_name` against the CA file (empty: system trust),
+    /// and resuming the session `ticket` holds when it is not empty (bytes from `session_ticket`).
+    export let connect = func(host: string, port: int, timeout_nanos: int64, server_name: string,
+        alpn: List<string>, ca_file: string, idle_timeout_nanos: int64, max_payload: int, certificate: string,
+        key: string, ticket: List<uint8>) -> ConnectionOutcome host("neura.net.quic.connect", 1);
+
+    /// @brief As `connect`, with the connection's open-stream limit (1 through 65,536) and stream lifetime limit (1
+    /// through 2^60). A limit out of its bounds fails with `InvalidInput`.
+    export let connect_limited = func(host: string, port: int, timeout_nanos: int64, server_name: string,
+        alpn: List<string>, ca_file: string, idle_timeout_nanos: int64, max_payload: int, certificate: string,
+        key: string, ticket: List<uint8>, max_open_streams: int64, stream_lifetime: int64) -> ConnectionOutcome
+        host("neura.net.quic.connect", 2);
+
+    /// @brief The newest resumable session of a client connection, serialized; none for a server connection or
+    /// before the server's ticket arrived.
+    export let session_ticket = func(connection: int64) -> TicketOutcome host("neura.net.quic.session_ticket", 1);
+
+    /// @brief Opens a stream of this side without waiting; `quic.busy` at the peer's stream limit, code 26 at the
+    /// connection's open-stream limit and 27 past its stream lifetime limit, and `ConnectionReset` on a connection
+    /// that ended (`TimedOut` after its idle timeout).
+    export let open_stream = func(connection: int64, bidirectional: bool) -> StreamOutcome
+        host("neura.net.quic.open_stream", 1);
+
+    /// @brief As `open_stream`, but a connection that ended answers stream -1 with its ending and code, as a read
+    /// reports them.
+    export let open_stream_or_ending = func(connection: int64, bidirectional: bool) -> OpenedOutcome
+        host("neura.net.quic.open_stream", 2);
+
+    /// @brief Waits for a stream the peer opens; code 27 past the connection's stream lifetime limit, and, in a
+    /// program without tasks, 26 at its open-stream limit.
+    export let accept_stream = func(connection: int64, timeout_nanos: int64) -> AcceptedOutcome
+        host("neura.net.quic.accept_stream", 1);
+
+    /// @brief Reads up to `maximum` bytes of a stream.
+    export let stream_read = func(connection: int64, stream: int64, maximum: int, timeout_nanos: int64)
+        -> ReadOutcome host("neura.net.quic.stream_read", 1);
+
+    /// @brief Reads a stream under one timeout until it holds `maximum` bytes (1 through 1 MiB) or reaches the
+    /// FIN, when `fill`; otherwise as `stream_read`. Ending 4 marks the FIN after the bytes. A filling read that its
+    /// timeout, a cancel or a failure ends after it consumed bytes answers them with ending 5 and that error
+    /// code; ended by the peer, with endings 1 to 3 after them.
+    export let stream_fill = func(connection: int64, stream: int64, maximum: int, timeout_nanos: int64, fill: bool)
+        -> ReadOutcome host("neura.net.quic.stream_read", 2);
+
+    /// @brief Writes bytes to a stream, finishing it after them when `fin`.
+    export let stream_write = func(connection: int64, stream: int64, data: List<uint8>, fin: bool,
+        timeout_nanos: int64) -> WriteOutcome host("neura.net.quic.stream_write", 1);
+
+    /// @brief Releases a stream the program has let go: the provider frees it at once, and its number fails with
+    /// `Closed` from then on, an operation pending on it included. A send side the program finished is still
+    /// delivered; one it did not finish is reset, and a receive side before the peer's FIN is stopped, both with
+    /// code 0. A connection holds at most its open-stream limit of streams that are not released.
+    export let stream_release = func(connection: int64, stream: int64) -> ReleaseOutcome
+        host("neura.net.quic.stream_release", 1);
+
+    /// @brief Closes a connection with an application code and reason, after its streams' buffered data, and
+    /// waits up to `timeout_nanos` (zero: two seconds) for it to terminate; or closes an endpoint and its
+    /// connections at once. Every ID of the closed objects is refused from the start.
+    export let close = func(id: int64, code: int64, reason: string, timeout_nanos: int64) -> CloseOutcome
+        host("neura.net.quic.close", 1);
+
+    /// @brief The `quic.connection_closed` error of a connection that ended with `ending` (2 the peer's application
+    /// close, 3 a transport close) and its code. A transport code from 0x100 through 0x1ff is a TLS alert (RFC 9001
+    /// section 4.8), which the message names, such as a server's refusal of a client without a certificate.
+    .Pure
+    export let connection_ended = func(ending: int, code: int64) -> errors.Error {
+        if (ending == 2) {
+            return errors.custom("quic.connection_closed", "the peer closed the connection with application error "
+                + code.to_string());
+        }
+        let text = "the connection closed with transport error " + code.to_string();
+        if (code >= 256 && code < 512) {
+            text = text + " (TLS alert " + (code - 256).to_string() + alert_name(code - 256) + ")";
+        }
+        return errors.custom("quic.connection_closed", text);
+    };
+
+    /// @brief The name of a TLS alert a handshake refusal carries, after ": ", or nothing for another one.
+    .Pure
+    let alert_name = func(alert: int64) -> string {
+        if (alert == 40) {
+            return ": handshake_failure";
+        }
+        if (alert == 42) {
+            return ": bad_certificate";
+        }
+        if (alert == 45) {
+            return ": certificate_expired";
+        }
+        if (alert == 46) {
+            return ": certificate_unknown";
+        }
+        if (alert == 48) {
+            return ": unknown_ca";
+        }
+        if (alert == 116) {
+            return ": certificate_required";
+        }
+        return if (alert == 120) ": no_application_protocol" else "";
+    };
+
+    /// @brief The error of a failed QUIC host call: `Closed` for an ID the provider no longer holds,
+    /// `quic.busy` for a second pending operation in one direction, and the shared mapping otherwise.
+    .Pure
+    export let error_of = func(code: uint32, message: string, path: string) -> errors.Error {
+        if (code == 1) {
+            return errors.Error.Io { kind: errors.IoErrorKind.Closed, message: message + ": handle is closed",
+                path: path };
+        }
+        if (code == 17) {
+            return errors.custom("quic.busy", message + ": another operation in this direction is pending");
+        }
+        return host_error.io(code, message, path);
+    };
+);

@@ -1,0 +1,13 @@
+// Through '&T' a generic function replaces what the parameter borrows. At an
+// instance whose T is a record that is E0402, as it is in code that names
+// the record: the owner of the place replaces a record, and a borrow assigns
+// its 'let' components.
+const set = func<T>(x: &T, v: T) { x = v; };
+const P = record (let x: int);
+
+const main = func() {
+    let n = 1;
+    set(&n, 2);
+    let p = P(1);
+    set(&p, P(2));
+};

@@ -1,0 +1,45 @@
+error[E0288]: a tuple literal in square brackets is retired; write parentheses
+ --> $DIR/retired-tuple-literal-groups.nra:4:26
+  |
+4 | let g: (int32, int32) = ([1, 2]);
+  |                          ^^^^^^ this literal is a tuple
+  |
+help: write parentheses
+  |
+4 | let g: (int32, int32) = ((1, 2));
+  |                          ~    ~
+
+error[E0288]: a tuple literal in square brackets is retired; write parentheses
+ --> $DIR/retired-tuple-literal-groups.nra:5:27
+  |
+5 | let h: (int32, int32) = (([3, 4]));
+  |                           ^^^^^^ this literal is a tuple
+  |
+help: write parentheses
+  |
+5 | let h: (int32, int32) = (((3, 4)));
+  |                           ~    ~
+
+error[E0288]: a tuple literal in square brackets is retired; write parentheses
+ --> $DIR/retired-tuple-literal-groups.nra:6:22
+  |
+6 | let one: (int32,) = ([7]);
+  |                      ^^^ this literal is a tuple
+  |
+help: write parentheses
+  |
+6 | let one: (int32,) = ((7,));
+  |                      ~ ~~
+
+error[E0288]: a tuple literal in square brackets is retired; write parentheses
+ --> $DIR/retired-tuple-literal-groups.nra:8:5
+  |
+8 |     [5, 6]
+  |     ^^^^^^ this literal is a tuple
+  |
+help: write parentheses
+  |
+8 |     (5, 6)
+  |     ~    ~
+
+For more information about this error, try `neura explain E0288`.

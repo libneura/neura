@@ -1,8 +1,8 @@
 // Program initialization across two files: the imported file's statements and
 // initializers run first, each file in source order, then main.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let settings = import:Settings;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Settings as settings;
 
 console.print_line("main: top-level statement");
 
@@ -19,7 +19,7 @@ let shared = new Counter();
 shared.value = settings.counter;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("main: " + banner);
         if (shared.value == 42) {
             console.print_line("main: the shared counter holds 42");

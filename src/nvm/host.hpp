@@ -156,6 +156,53 @@ struct PendingOperation {
     // The completion when the deadline passes before the operation finishes.
     // Required when there is a deadline.
     std::function<HostCompletion()> expire{};
+    // Off by default: at a check where the deadline is due, the driver first
+    // attempts the operation and expires it only when that attempt does not
+    // finish, so a read that is ready at its deadline still returns its data.
+    // On, the driver expires it at once, without that attempt: for an
+    // operation whose every attempt makes progress that the deadline bounds,
+    // such as the next part of a whole write (neura.net.write version 4).
+    bool expire_without_attempt = false;
+    // Optional, unset by default. Given the task clock's reading, the reading
+    // at which attempt(false) must run again although the wait source is not
+    // ready, or no_deadline for none. The provider recomputes it on every
+    // call from its own timers (a QUIC connection's loss, acknowledgment and
+    // idle timers). Reaching it never expires the operation: only `deadline`
+    // does. A live driver bounds its wait by it. Under virtual time it is a
+    // real-time bound on the native wait and never moves the virtual clock.
+    // Neither steps nor the trace depend on it.
+    std::function<std::int64_t(std::int64_t now)> wake_at{};
+};
+
+// Event processing a provider must run while it holds live resources,
+// whether or not a request is pending on them: a QUIC connection sends its
+// acknowledgments and buffered data, retransmits, and runs its idle timer.
+// The driver of an image with tasks runs it on every check while it is
+// live, waits on its descriptors and wake-up as well, and never delivers
+// anything for it. While it is live, every live driver, with tasks or
+// without, also runs it between slices of the program's steps
+// (docs/runtime/NVM.md, "Background work"). A replay never calls a
+// provider, so it never runs.
+//
+// The rule for providers: run() never consumes data or readiness that a
+// pending operation's attempt needs, unless that attempt finds it afterwards
+// (QUIC: SSL_handle_events moves datagrams into OpenSSL's buffers, and
+// SSL_read reads those buffers).
+class BackgroundWork {
+public:
+    virtual ~BackgroundWork() = default;
+    // Whether the provider holds a resource that needs run(). Every provider
+    // answers: a run whose works are none of them live is driven exactly as
+    // one without background work. It must be cheap; the driver asks before
+    // each advance.
+    virtual bool live() const = 0;
+    // The descriptors to watch until the next check; empty when nothing is live.
+    virtual std::vector<PosixWait::Interest> interests() = 0;
+    // As PendingOperation::wake_at: the task clock's reading at which run()
+    // is due again, or PendingOperation::no_deadline.
+    virtual std::int64_t wake_at(std::int64_t now) = 0;
+    // Processes whatever is due. Never blocks.
+    virtual void run() = 0;
 };
 
 class HostService {
@@ -177,6 +224,9 @@ public:
     virtual std::variant<HostCompletion, PendingOperation> begin(const HostRequest& request) {
         return invoke(request);
     }
+    // The provider's background work, if it has any; several services may
+    // share one object, which the driver runs once per check.
+    virtual BackgroundWork* background() const { return nullptr; }
 };
 
 // The services a runner offers, keyed by name and interface version.
@@ -184,6 +234,8 @@ class HostRegistry {
 public:
     void add(HostService& service);
     HostService* find(std::string_view name, std::uint32_t version) const;
+    // Every registered service, by name and then version.
+    std::vector<const HostService*> all() const;
 
 private:
     std::map<std::pair<std::string, std::uint32_t>, HostService*, std::less<>> services_;

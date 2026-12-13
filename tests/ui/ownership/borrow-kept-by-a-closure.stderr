@@ -1,0 +1,12 @@
+error[E0462]: 'point' is lent to this with_mut callback and cannot be captured by a function value whose body keeps it
+  --> $DIR/borrow-kept-by-a-closure.nra:15:20
+   |
+14 |     owner.with_mut(func(point: Point) {
+   |     ----- this owner lends its target to the callback until it returns
+15 |         let keep = func() {
+   |                    ^^^^^^^^...
+   |
+   = note: the owner holds the only reference to its target; a reference kept after the callback could reach the target while the owner moves it or lends it again
+   = help: keep a number, a string or a deeply immutable value read from it instead, or move the owner to keep the target
+
+For more information about this error, try `neura explain E0462`.

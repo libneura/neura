@@ -1,0 +1,12 @@
+// E0582 and E0583 are read from the declarations alone: an error in one
+// declaration (here E0900) does not hide them in the others, so one
+// 'neura check --fix' reaches every site.
+const f = func -> int => 1;
+let M = module (
+    .Inline
+    export const h = func -> int => 3;
+);
+let I = interface (
+    let k = func -> int;
+);
+const g = func -> int => f();

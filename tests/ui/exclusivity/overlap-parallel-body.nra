@@ -1,0 +1,9 @@
+// E0599: a parallel map's worker is a function, and its calls are checked as any.
+import Std.Concurrent.Parallel as parallel;
+const add = func(total: &int, amount: &int) { total += amount; };
+const work = func(item: int) -> int {
+    let n = item;
+    add(&n, &n);
+    return n;
+};
+const f = func() -> int[] => parallel.map([1, 2], work);

@@ -1,10 +1,10 @@
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let ordering = import:Std.Core.Ordering;
-let randoms = import:Std.Random.Random;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Core.Ordering as ordering;
+import Std.Random.Random as randoms;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 let DurationTests = module (
     let nanos = func(d: duration.Duration) -> int64 {
@@ -207,9 +207,9 @@ let DurationTests = module (
         let b = duration.of_micros(1000);
         let c = duration.of_nanos(-1);
         test.assert(a.equals(b) && b.equals(a) && !a.equals(c));
-        test.assert(a != b);
+        test.assert(a !== b);
         let marker: class = new Marker();
-        test.assert(!a.equals(marker) && !a.equals(nil));
+        test.assert(!a.equals(marker));
         test.assert(a.compare_to(b) == ordering.Ordering.Equal);
         test.assert(c.compare_to(a) == ordering.Ordering.Less);
         test.assert(a.compare_to(c) == ordering.Ordering.Greater);
@@ -217,6 +217,41 @@ let DurationTests = module (
         test.assert(a.hash_code() == hashing.combine(17, hashing.of_int64(1000000)));
         // 31 * 17 + (low ^ high of -1) = 527 + 0 wraps nothing.
         test.assert(c.hash_code() == 527);
+    };
+
+    // The checked and saturating forms at the int64 boundaries: None or the clamp where the operator traps, and
+    // the operator's result everywhere else.
+    export let test_checked_and_saturating = func() -> void {
+        last max = duration.Max;
+        last min = duration.Min;
+        last one = duration.of_nanos(1);
+        test.assert_equal_int64(9223372036854775807, nanos(max));
+        test.assert_equal_int64(-9223372036854775807 - 1, nanos(min));
+        test.assert_none<duration.Duration>(max.checked_plus(one));
+        test.assert_none<duration.Duration>(min.checked_minus(one));
+        test.assert_none<duration.Duration>(min.checked_plus(one.negated()));
+        test.assert_none<duration.Duration>(max.checked_minus(one.negated()));
+        test.assert_none<duration.Duration>(min.checked_multiplied_by(-1));
+        test.assert_none<duration.Duration>(max.checked_multiplied_by(2));
+        test.assert_equal_int64(9223372036854775806, nanos(test.assert_some<duration.Duration>(max.checked_minus(one))));
+        test.assert_equal_int64(-1, nanos(test.assert_some<duration.Duration>(min.checked_plus(max))));
+        test.assert_equal_int64(-9223372036854775807, nanos(test.assert_some<duration.Duration>(max.checked_multiplied_by(-1))));
+        test.assert_equal_int64(9223372036854775807, nanos(max.saturating_plus(one)));
+        test.assert_equal_int64(9223372036854775807, nanos(max.saturating_plus(max)));
+        test.assert_equal_int64(-9223372036854775807 - 1, nanos(min.saturating_minus(one)));
+        test.assert_equal_int64(-9223372036854775807 - 1, nanos(min.saturating_plus(min)));
+        test.assert_equal_int64(9223372036854775807, nanos(max.saturating_minus(min)));
+        test.assert_equal_int64(0, nanos(min.saturating_minus(one.negated().plus(max.negated()))));
+        test.assert_equal_int64(9223372036854775807, nanos(min.saturating_multiplied_by(-1)));
+        test.assert_equal_int64(-9223372036854775807 - 1, nanos(max.saturating_multiplied_by(-2)));
+        test.assert_equal_int64(-2, nanos(max.saturating_plus(min).saturating_minus(one)));
+        test.assert_equal_int64(9223372036000000000, nanos(duration.saturating_of_seconds(9223372036)));
+        test.assert_equal_int64(9223372036854775807, nanos(duration.saturating_of_seconds(9223372037)));
+        test.assert_equal_int64(-9223372036854775807 - 1, nanos(duration.saturating_of_seconds(-9223372037)));
+        test.assert_equal_int64(9223372036854000000, nanos(duration.saturating_of_millis(9223372036854)));
+        test.assert_equal_int64(9223372036854775807, nanos(duration.saturating_of_millis(9223372036855)));
+        test.assert_equal_int64(-9223372036854775807 - 1,
+            nanos(duration.saturating_of_millis(-9223372036854775807 - 1)));
     };
 
     let Marker = class ();

@@ -1,0 +1,7 @@
+local P(a: b, b: a, q: Q(mark: C))
+mut P(a: B, b: a, q: Q(mark: C))
+binding P(a: B, b: z, q: Q(mark: C)) z
+array P(a: g, b: h, q: Q(mark: I))
+list P(a: k, b: L, q: Q(mark: m))
+field P(a: i, b: h, q: Q(mark: j))
+generic B<char>(v: y, w: x)

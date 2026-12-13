@@ -1,0 +1,3 @@
+// The fix of E0587 is withheld, with the reason, for a binding that holds nil.
+import Std.Core.Character as character;
+let none: character.Character = nil;

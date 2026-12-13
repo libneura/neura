@@ -1,0 +1,8 @@
+// E0599: a record and its 'char' component borrowed in one call; the
+// record contains the component.
+const P = record (let c: char, let n: int);
+const set = func(p: &P, x: &char) { };
+const f = func(p: P) {
+    let q = p;
+    set(&q, &q.c);
+};

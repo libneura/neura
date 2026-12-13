@@ -2,6 +2,7 @@
 
 #include "any.hpp"
 #include "attributes.hpp"
+#include "optional_layout.hpp"
 #include "dispatch.hpp"
 
 #include <algorithm>
@@ -17,7 +18,7 @@ namespace {
 // The ordinals of Std.Reflect.Type.TypeKind, in declaration order.
 enum class Kind : int {
     Nil, Bool, Integer, Float, String, Class, Interface, Record, Enum, Tuple, Array, List, Function, Any,
-    TypeParameter, Other
+    TypeParameter, Other, Char
 };
 
 struct Parts {
@@ -53,8 +54,9 @@ public:
             const auto& item = program_.symbols[id];
             if (item.kind != SymbolKind::Class) continue;
             if (item.name == "$class") root_ = id;
+            // A record is a value, never the class of a reference.
             if (item.generics.empty() && !item.name.starts_with('$') && !item.name.starts_with('&') &&
-                allocated_.contains(id))
+                !has_attribute(item, AttributeId::ClassRecord) && allocated_.contains(id))
                 classes_.push_back(id);
         }
         // Deeper classes first, so that the first test that holds names the
@@ -129,26 +131,29 @@ private:
         switch (type.kind) {
         case TypeKind::Bool: return {Kind::Bool, "bool", "bool"};
         case TypeKind::Integer: return {Kind::Integer, type.name, type.name};
+        case TypeKind::Char: return {Kind::Char, "char", "char"};
         case TypeKind::Float: return {Kind::Float, type.name, type.name};
         case TypeKind::String: return {Kind::String, "string", "string"};
         case TypeKind::Any: return {Kind::Any, "any", "any"};
         case TypeKind::TypeParameter: return {Kind::TypeParameter, type.name, type.name};
         case TypeKind::Array:
         case TypeKind::List: {
-            const auto suffix = type.kind == TypeKind::Array ? "[]" : "[list]";
+            // `T[]` and `List<T>`, as the source writes them.
             const auto element = type.arguments.empty() ? Parts{} : describe(type.arguments.front());
-            return {type.kind == TypeKind::Array ? Kind::Array : Kind::List, element.name + suffix,
-                    element.qualified + suffix};
+            if (type.kind == TypeKind::Array) return {Kind::Array, element.name + "[]", element.qualified + "[]"};
+            return {Kind::List, "List<" + element.name + ">", "List<" + element.qualified + ">"};
         }
         case TypeKind::Tuple: {
-            Parts parts{Kind::Tuple, "[", "["};
+            // As the source spells it: `(A, B)`, and `(A,)` for one element.
+            Parts parts{Kind::Tuple, "(", "("};
             for (std::size_t i = 0; i < type.arguments.size(); ++i) {
                 const auto element = describe(type.arguments[i]);
                 parts.name += (i ? ", " : "") + element.name;
                 parts.qualified += (i ? ", " : "") + element.qualified;
             }
-            parts.name += "]";
-            parts.qualified += "]";
+            const auto close = type.arguments.size() == 1 ? ",)" : ")";
+            parts.name += close;
+            parts.qualified += close;
             return parts;
         }
         case TypeKind::Callable: {
@@ -166,6 +171,12 @@ private:
         }
         case TypeKind::Enum:
             if (!valid(type.symbol)) return {Kind::Enum, type.name, type.name};
+            // The library optional is named as it is written, `T?`, and keeps
+            // the enum kind it has always had.
+            if (const auto payload = library_optional_payload(program_, type.symbol)) {
+                const auto inner = describe(*payload);
+                return {Kind::Enum, inner.name + "?", inner.qualified + "?"};
+            }
             return {Kind::Enum, symbol(type.symbol).name, qualified(type.symbol)};
         case TypeKind::Object: {
             if (!valid(type.symbol) || type.name.starts_with('&')) return {Kind::Other, type.name, type.name};
@@ -177,6 +188,10 @@ private:
             const auto kind = has_attribute(item, AttributeId::ClassRecord) ? Kind::Record : Kind::Class;
             return {kind, item.name, qualified(type.symbol)};
         }
+        case TypeKind::Record:
+            // A record is named as a class is, with the record kind.
+            if (!valid(type.symbol)) return {Kind::Record, type.name, type.name};
+            return {Kind::Record, symbol(type.symbol).name, qualified(type.symbol)};
         case TypeKind::Void: return {Kind::Other, "void", "void"};
         default: return {Kind::Other, type.name, type.name};
         }
@@ -205,17 +220,13 @@ private:
     }
 
     // The classes a reference of static type `type` can hold, most-derived
-    // first, each tested with ClassIs; nil (no test holds) is kind Nil.
+    // first, each tested with ClassIs. A class or interface type excludes
+    // nil, so a reference always holds an object; one of a class no
+    // candidate names (one the program never allocates itself) is described
+    // by the static type. An optional reference is an enum here, described
+    // by its static type before it becomes one word.
     IrNode class_chain(const IrNode& value, const IrType& type, const Span& span) const {
-        auto result = tuple({Kind::Nil, "nil", "nil"}, span);
-        // A non-nil object of a class no candidate names (one the program
-        // never allocates itself) is described by the static type.
-        if (valid(type.symbol)) {
-            auto test = make(IrOp::ClassIs, span, bool_type);
-            test.type_arguments.push_back(type);
-            test.operands.push_back(value);
-            result = select(std::move(test), tuple(describe(type), span), std::move(result), span);
-        }
+        auto result = tuple(describe(type), span);
         const bool any_class = type.symbol == root_ || !valid(type.symbol);
         for (auto it = classes_.rbegin(); it != classes_.rend(); ++it) {
             if (!any_class && !dispatch_.derives(*it, type.symbol)) continue;
@@ -241,18 +252,25 @@ private:
             result.operands.push_back(std::move(constant));
             return result;
         };
-        IrNode result = tuple({Kind::Nil, "nil", "nil"}, span);
+        constexpr const char* scalars[]{"bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32",
+                                        "uint64", "float16", "bfloat16", "float32", "float64", "string"};
+        const auto parts = [&](std::uint32_t tag) {
+            const std::string name = scalars[tag - 1];
+            const auto kind = tag == 1 ? Kind::Bool : tag <= 9 ? Kind::Integer : tag <= 13 ? Kind::Float : Kind::String;
+            return tuple({kind, name, name}, span);
+        };
+        // An any is never empty: one whose tag is no other scalar's holds a
+        // string, and one with the reference tag holds an object. The unpack
+        // stays under its tag test.
+        IrNode result = parts(14);
+        for (std::uint32_t tag = 13; tag >= 1; --tag) result = select(tag_is(tag), parts(tag), std::move(result), span);
+        // Tag 15 is a character, which the scalar names above do not hold.
+        result = select(tag_is(any_char_tag), tuple({Kind::Char, "char", "char"}, span), std::move(result), span);
         if (valid(root_)) {
             auto unpack = make(IrOp::AnyUnpack, span, symbol(root_).type);
             unpack.operands.push_back(load);
-            result = select(tag_is(any_reference_tag), class_chain(unpack, symbol(root_).type, span), std::move(result), span);
-        }
-        constexpr const char* scalars[]{"bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32",
-                                        "uint64", "float16", "bfloat16", "float32", "float64", "string"};
-        for (std::uint32_t tag = 14; tag >= 1; --tag) {
-            const std::string name = scalars[tag - 1];
-            const auto kind = tag == 1 ? Kind::Bool : tag <= 9 ? Kind::Integer : tag <= 13 ? Kind::Float : Kind::String;
-            result = select(tag_is(tag), tuple({kind, name, name}, span), std::move(result), span);
+            result = select(tag_is(any_reference_tag), class_chain(unpack, symbol(root_).type, span), std::move(result),
+                            span);
         }
         return result;
     }

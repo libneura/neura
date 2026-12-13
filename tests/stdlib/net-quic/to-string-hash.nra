@@ -1,7 +1,7 @@
-let instant = import:Std.Time.Instant;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let ticket = import:Std.Net.Quic.SessionTicket;
+import Std.Time.Instant as instant;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Quic.SessionTicket as ticket;
 
 // Part 4 of the 0.3.0 stdlib pass: to_string, equals and hash_code of Std.Net.Quic.SessionTicket agree, and the
 // text never shows the ticket bytes.
@@ -13,9 +13,9 @@ let ToStringHashTests = module (
         last a = held("secret-ticket", "example.com");
         test.assert(a.equals(held("secret-ticket", "example.com")));
         test.assert_equal_int64(a.hash_code() as int64, held("secret-ticket", "example.com").hash_code() as int64);
-        test.assert(not a.equals(held("secret-ticket", "example.org")));
-        test.assert(not a.equals(held("other-ticket", "example.com")));
+        test.assert(!a.equals(held("secret-ticket", "example.org")));
+        test.assert(!a.equals(held("other-ticket", "example.com")));
         test.assert_equal_string("SessionTicket(example.com, h3, 7200 s, 0-RTT, ticket redacted)", a.to_string());
-        test.assert(not strings.contains(a.to_string(), "secret-ticket"));
+        test.assert(!strings.contains(a.to_string(), "secret-ticket"));
     };
 );

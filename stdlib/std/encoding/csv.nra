@@ -1,15 +1,15 @@
-let builders = import:Std.Core.StringBuilder;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.StringBuilder as builders;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Comma-separated values (RFC 4180; Stdlib.md section 13.1).
 ///
 /// Fields are separated by commas and records by LF or CRLF. A field that starts with a quote is quoted: it
 /// ends at the next single quote, and inside it commas, CR, LF, and doubled quotes ("" for one quote) are data.
 /// Any other byte, including a CR that does not start a CRLF, is data in either kind of field.
-/// @see [Std.Encoding.Csv](https://github.com/Kayyo321/neura/wiki/Stdlib-Encoding-Csv)
-#Since("0.1.0")
+/// @see [Std.Encoding.Csv](https://github.com/libneura/neura/wiki/Stdlib-Encoding-Csv)
+.Since("0.1.0")
 export let Csv = module (
     /// @brief The records of the text, each a list of its fields.
     ///
@@ -20,11 +20,11 @@ export let Csv = module (
     /// - Syntax, "text after closing quote": at the first byte after the
     /// closing quote that is not a comma or a line break.
     /// - UnexpectedEnd, "unterminated quoted field": at the text's length.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let parse = func(text: string) -> Result<string[list][list]> {
-        last records: string[list][list] = new;
+    .[NoDiscard, Pure, ThreadSafe]
+    export let parse = func(text: string) -> Result<List<List<string>>> {
+        last records: List<List<string>> = new;
         last count = text.byte_length;
-        let record: string[list] = new;
+        let row: List<string> = new;
         let i = 0;
         while (i < count) {
             // i is at the start of a field.
@@ -34,16 +34,16 @@ export let Csv = module (
                 if (end < 0) {
                     return failure(ParseErrorKind.UnexpectedEnd, count, "unterminated quoted field");
                 }
-                record.append(unquote(text, i + 1, end));
+                row.append(unquote(text, i + 1, end));
                 end++;
-                if (end < count && not is_separator(text, end)) {
+                if (end < count && !is_separator(text, end)) {
                     return failure(ParseErrorKind.Syntax, end, "text after closing quote");
                 }
             } else {
                 end = i;
                 while (end < count) {
                     last b = text.byte_at(end);
-                    if (b == 44 or 10 or 13 or 34) {
+                    if (b == 44 || b == 10 || b == 13 || b == 34) {
                         if (b == 34) {
                             return failure(ParseErrorKind.Syntax, end, "quote in unquoted field");
                         }
@@ -53,25 +53,25 @@ export let Csv = module (
                     }
                     end++;
                 }
-                record.append(text.slice(i, end));
+                row.append(text.slice(i, end));
             }
             // end is at a comma, a line break, or the end of the text.
             if (end == count) {
-                records.append(record);
-                return Result<string[list][list]>.Ok(records);
+                records.append(row);
+                return Result<List<List<string>>>.Ok(records);
             }
             last b = text.byte_at(end);
             if (b == 44) {
                 i = end + 1;
                 if (i == count) {
                     // A final comma ends an empty last field.
-                    record.append("");
-                    records.append(record);
-                    return Result<string[list][list]>.Ok(records);
+                    row.append("");
+                    records.append(row);
+                    return Result<List<List<string>>>.Ok(records);
                 }
             } else {
-                records.append(record);
-                record = new;
+                records.append(row);
+                row = new;
                 if (b == 13) {
                     i = end + 2;
                 } else {
@@ -79,20 +79,20 @@ export let Csv = module (
                 }
             }
         }
-        return Result<string[list][list]>.Ok(records);
+        return Result<List<List<string>>>.Ok(records);
     };
 
     /// @brief The rows as CSV text: fields joined by commas, each record followed by LF.
     ///
     /// A field is quoted, with each quote doubled, only when it contains a comma, a quote, a CR, or an LF. A
     /// row with no fields is written as an empty line, which parses as one empty field.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let write = func(rows: string[list][list]) -> string {
+    .[NoDiscard, Pure, ThreadSafe]
+    export let write = func(rows: List<List<string>>) -> string {
         last out = builders.create();
         for (let row in rows) {
             let first = true;
             for (let field in row) {
-                if (not first) {
+                if (!first) {
                     out.append(",");
                 }
                 first = false;
@@ -112,7 +112,7 @@ export let Csv = module (
     /// @brief Whether the byte at the offset is a comma, an LF, or the CR of a CRLF.
     let is_separator = func(text: string, offset: int) -> bool {
         last b = text.byte_at(offset);
-        if (b == 44 or 10) {
+        if (b == 44 || b == 10) {
             return true;
         }
         return b == 13 && offset + 1 < text.byte_length && text.byte_at(offset + 1) == 10;
@@ -149,7 +149,8 @@ export let Csv = module (
     let needs_quotes = func(field: string) -> bool {
         last count = field.byte_length;
         for (let i = 0; i < count; i++) {
-            if (field.byte_at(i) == 44 or 34 or 13 or 10) {
+            const chain_subject = field.byte_at(i);
+            if (chain_subject == 44 || chain_subject == 34 || chain_subject == 13 || chain_subject == 10) {
                 return true;
             }
         }
@@ -157,6 +158,6 @@ export let Csv = module (
     };
 
     /// @brief Creates a CSV parse error at the offending UTF-8 byte offset.
-    let failure = func(kind: ParseErrorKind, offset: int, message: string) -> Result<string[list][list]> =>
-        Result<string[list][list]>.Err(Error.Parse { kind: kind, offset: offset, message: message });
+    let failure = func(kind: ParseErrorKind, offset: int, message: string) -> Result<List<List<string>>> =>
+        Result<List<List<string>>>.Err(Error.Parse { kind: kind, offset: offset, message: message });
 );

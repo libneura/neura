@@ -1,10 +1,10 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let http_headers = import:Std.Net.Http.Headers;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let wire = import:Std.Net.Http.Wire;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Net.Http.Headers as http_headers;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Net.Http.Wire as wire;
 
 /// @brief Multipart bodies (RFC 2046 section 5.1) and `multipart/form-data` (RFC 7578): the boundary parameter, a
 /// streaming parser and form parts.
@@ -17,16 +17,16 @@ let wire = import:Std.Net.Http.Wire;
 /// UTF-8. Data is passed on as it arrives, holding back only bytes that could begin a delimiter, so a large part
 /// never needs to be buffered. Errors use the "http.status.NNN" codes of `Wire.rejection`: 415 for a media type
 /// that is not multipart, 413 past a limit (part count, header bytes, header fields), 400 otherwise.
-/// @see [Std.Net.Http.Multipart](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Multipart)
-#Since("0.3.0")
+/// @see [Std.Net.Http.Multipart](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Multipart)
+.Since("0.3.0")
 export let Multipart = module (
     /// @brief What the parser found, in order: each part is PartStart, zero or more Data, PartEnd; Done follows the
     /// close delimiter.
-    export let MultipartEvent = enum (
+    export const MultipartEvent = enum (
         /// @brief A part begins; its header fields.
         PartStart(http_headers.Headers),
             /// @brief The next bytes of the current part's body.
-            Data(uint8[list]),
+            Data(List<uint8>),
             /// @brief The current part ended.
             PartEnd,
             /// @brief The close delimiter was read; the rest is the epilogue.
@@ -35,8 +35,8 @@ export let Multipart = module (
 
     /// @brief The limits of a multipart parser. The defaults are 1,000 parts, 16,384 bytes of each part's header
     /// section (padding after its delimiter included) and 100 fields per part.
-    #[Final, Immutable, ThreadSafe]
-    export let MultipartLimits = class (
+    .[Immutable, ThreadSafe]
+    export const MultipartLimits = class (
         /// @brief The most parts.
         export last max_parts: int;
         /// @brief The most bytes of one part's header section, its empty line included.
@@ -45,7 +45,7 @@ export let Multipart = module (
         export last max_header_fields: int;
 
         /// @brief The default limits.
-        export let init = func {
+        export const init = func {
             max_parts = 1000;
             max_header_bytes = 16384;
             max_header_fields = 100;
@@ -67,8 +67,8 @@ export let Multipart = module (
         };
 
         /// @brief Equal when every limit is equal.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not limits: MultipartLimits) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is limits: MultipartLimits) {
                 return false;
             }
             return max_parts == limits.max_parts && max_header_bytes == limits.max_header_bytes
@@ -76,35 +76,38 @@ export let Multipart = module (
         };
 
         /// @brief Combines every limit.
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(17, max_parts as uint32);
             hash = hashing.combine(hash, max_header_bytes as uint32);
             return hashing.combine(hash, max_header_fields as uint32);
         };
 
-        /// @brief The limits as text.
-        export let.override to_string = func -> string =>
-            $"MultipartLimits{{parts={max_parts}, header_bytes={max_header_bytes}, header_fields={max_header_fields}}}";
+        /// @brief The limits as text. Built by concatenation, not `$"…"`: interpolation goes through
+        /// Console.vformat, whose object arm makes the task-safety check of this .ThreadSafe class reach every
+        /// `to_string` in the program (E0608 once the reflect model is linked).
+        export override const to_string = func -> string =>
+            "MultipartLimits{parts=" + max_parts.to_string() + ", header_bytes=" + max_header_bytes.to_string()
+            + ", header_fields=" + max_header_fields.to_string() + "}";
     );
 
     /// @brief One complete part: its header fields and body bytes.
-    #[Final, NotThreadSafe]
-    export let Part = class (
+    .[NotThreadSafe]
+    export const Part = class (
         /// @brief The part's header fields.
         export last headers: http_headers.Headers;
         /// @brief The part's body; the list is shared, not copied.
-        export last body: uint8[list];
+        export last body: List<uint8>;
 
         /// @brief A part of the given fields and body.
-        export let init = func(fields: http_headers.Headers, content: uint8[list]) {
+        export const init = func(fields: http_headers.Headers, content: List<uint8>) {
             headers = fields;
             body = content;
         };
 
         /// @brief The disposition type of Content-Disposition in lowercase ("form-data" in a form, RFC 7578
         /// section 4.2), or None when the field is absent.
-        #NoDiscard
-        export let disposition = func -> Optional<string> {
+        .NoDiscard
+        export const disposition = func -> string? {
             match (headers.get("Content-Disposition")) {
                 Optional.Some(value) => {
                     last kind = value.slice(0, type_end(value));
@@ -118,27 +121,27 @@ export let Multipart = module (
 
         /// @brief The "name" parameter of Content-Disposition, quoted-pairs undone (RFC 7578 section 4.2); None when
         /// the field or parameter is absent or the field is malformed.
-        #NoDiscard
-        export let name = func -> Optional<string> => disposition_parameter(headers, "name");
+        .NoDiscard
+        export const name = func -> string? => disposition_parameter(headers, "name");
 
         /// @brief The "filename" parameter of Content-Disposition, as `name` reads it. It is not percent-decoded and
         /// not checked as a path (RFC 7578 section 4.2 leaves both to the application).
-        #NoDiscard
-        export let filename = func -> Optional<string> => disposition_parameter(headers, "filename");
+        .NoDiscard
+        export const filename = func -> string? => disposition_parameter(headers, "filename");
 
         /// @brief The Content-Type field, or "text/plain" when absent (RFC 7578 section 4.4, RFC 2046 section
         /// 5.1.1).
-        export let content_type = func -> string => match (headers.get("Content-Type")) {
+        export const content_type = func -> string => match (headers.get("Content-Type")) {
             Optional.Some(value) => value,
             Optional.None => "text/plain",
         };
 
         /// @brief Equal header maps and equal body bytes.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not part: Part) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is part: Part) {
                 return false;
             }
-            if (not headers.equals(part.headers) || body.length != part.body.length) {
+            if (!headers.equals(part.headers) || body.length != part.body.length) {
                 return false;
             }
             for (let i = 0; i < body.length; i++) {
@@ -150,7 +153,7 @@ export let Multipart = module (
         };
 
         /// @brief Combines the header map and the body bytes.
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(17, headers.hash_code());
             for (let b in body) {
                 hash = hashing.combine(hash, b as uint32);
@@ -159,8 +162,8 @@ export let Multipart = module (
         };
 
         /// @brief The header map and the body length.
-        export let.override to_string = func -> string =>
-            "Part{" .. headers.to_string() .. ", " .. body.length.to_string() .. " bytes}";
+        export override const to_string = func -> string =>
+            "Part{" + headers.to_string() + ", " + body.length.to_string() + " bytes}";
     );
 
     /// @brief A streaming parser of one multipart body.
@@ -168,16 +171,16 @@ export let Multipart = module (
     /// Feed the body in pieces split anywhere; each `feed` returns the events its bytes completed. After the close
     /// delimiter, further bytes are the epilogue and are ignored. Call `finish` at the end of the body. After an
     /// error every call returns the same error.
-    #[Final, NotThreadSafe]
-    export let MultipartParser = class (
+    .[NotThreadSafe]
+    export const MultipartParser = class (
         /// @brief The limits applied.
         last limits: MultipartLimits;
         /// @brief The limits passed to the field parser: strict CRLF.
         last field_limits: wire.Limits;
         /// @brief CRLF "--" boundary.
-        last delimiter: uint8[list] = new;
+        last delimiter: List<uint8> = new;
         /// @brief Received bytes not yet consumed.
-        let buffer: uint8[list] = new;
+        let buffer: List<uint8> = new;
         /// @brief Preamble, AfterDelimiter, InHeaders, InBody or Finished.
         let state: int = Preamble;
         /// @brief Header-section bytes already scanned for its end.
@@ -191,7 +194,7 @@ export let Multipart = module (
 
         /// @brief A parser for `boundary` with the default limits. Traps with "invalid argument: boundary" unless
         /// `is_boundary(boundary)`.
-        export let init = func(boundary: string) {
+        export const init = func(boundary: string) {
             limits = new MultipartLimits();
             field_limits = field_limits_of(limits);
             start(boundary);
@@ -204,14 +207,14 @@ export let Multipart = module (
         };
 
         /// @brief Parses the next bytes of the body; Ok holds the events they completed, possibly none.
-        #NoDiscard
-        export let feed = func(chunk: uint8[list]) -> Result<MultipartEvent[list]> {
+        .NoDiscard
+        export const feed = func(chunk: List<uint8>) -> Result<List<MultipartEvent>> {
             if (failed_status != 0) {
                 return failure();
             }
-            last events: MultipartEvent[list] = new;
+            last events: List<MultipartEvent> = new;
             if (state == Finished) {
-                return Result<MultipartEvent[list]>.Ok(events);
+                return Result<List<MultipartEvent>>.Ok(events);
             }
             for (let b in chunk) {
                 buffer.append(b);
@@ -222,11 +225,11 @@ export let Multipart = module (
                 if (state == Preamble || state == InBody) {
                     last at = find_delimiter(pos);
                     last found = at >= 0;
-                    last end = found ? at : -at - 1;
+                    last end = if (found) at else -at - 1;
                     if (state == InBody && end > pos) {
                         events.append(MultipartEvent.Data(copy_range(buffer, pos, end)));
                     }
-                    if (not found) {
+                    if (!found) {
                         pos = end;
                         break;
                     }
@@ -280,15 +283,15 @@ export let Multipart = module (
                         return fail(413, $"more than {limits.max_parts} parts");
                     }
                     // The section without its final empty line.
-                    let [valid, text] = string.from_utf8(copy_range(buffer, pos, end - 2));
-                    return fail(400, "part header section is not UTF-8") unless valid;
+                    let (valid, text) = string.from_utf8(copy_range(buffer, pos, end - 2));
+                    return unless (valid) fail(400, "part header section is not UTF-8");
                     match (wire.parse_field_section(text, field_limits, false)) {
                         Result.Ok(fields) => {
                             events.append(MultipartEvent.PartStart(fields));
                         },
                         Result.Err(e) => {
                             last status = wire.rejection_status(e);
-                            return fail(status == 431 ? 413 : 400, "part header: " .. errors.message(e));
+                            return fail(if (status == 431) 413 else 400, "part header: " + errors.message(e));
                         },
                     }
                     pos = end;
@@ -305,30 +308,30 @@ export let Multipart = module (
                     scanned = buffer.length;
                 }
             }
-            return Result<MultipartEvent[list]>.Ok(events);
+            return Result<List<MultipartEvent>>.Ok(events);
         };
 
         /// @brief Ends the body: Ok with no events after the close delimiter, else 400 (the close delimiter is
         /// missing).
-        #NoDiscard
-        export let finish = func -> Result<MultipartEvent[list]> {
+        .NoDiscard
+        export const finish = func -> Result<List<MultipartEvent>> {
             if (failed_status != 0) {
                 return failure();
             }
-            return if (state != Finished) -> fail(400, "multipart body ends before the close delimiter")
-                else -> Result<MultipartEvent[list]>.Ok(new MultipartEvent[list]());
+            return if (state != Finished) fail(400, "multipart body ends before the close delimiter")
+                else Result<List<MultipartEvent>>.Ok(new List<MultipartEvent>());
         };
 
         /// @brief Whether the close delimiter has been read.
-        export let is_done = func -> bool => state == Finished;
+        export const is_done = func -> bool => state == Finished;
 
         /// @brief The parser's progress as text.
-        export let.override to_string = func -> string =>
+        export override const to_string = func -> string =>
             $"MultipartParser{{state={state}, parts={parts}, buffered={buffer.length}, failed={failed_status}}}";
 
         /// @brief Sets up the delimiter and the virtual CRLF before the body.
-        let start = func(boundary: string) {
-            if (not is_boundary(boundary)) {
+        const start = func(boundary: string) {
+            if (!is_boundary(boundary)) {
                 trap_with_message("invalid argument: boundary");
             }
             delimiter.append(13);
@@ -345,7 +348,7 @@ export let Multipart = module (
 
         /// @brief The offset of the first full delimiter at or after `from`; otherwise -(n + 1) where n is where
         /// a possible delimiter starts at the end of the buffer, or the buffer length.
-        let find_delimiter = func(from: int) -> int {
+        const find_delimiter = func(from: int) -> int {
             last length = buffer.length;
             last size = delimiter.length;
             for (let i = from; i < length; i++) {
@@ -366,7 +369,7 @@ export let Multipart = module (
         };
 
         /// @brief The offset after the empty line ending the header section that starts at `from`, or -1.
-        let header_end = func(from: int) -> int {
+        const header_end = func(from: int) -> int {
             last length = buffer.length;
             if (length - from >= 2 && buffer[from] == 13 && buffer[from + 1] == 10) {
                 return from + 2;
@@ -385,15 +388,15 @@ export let Multipart = module (
         };
 
         /// @brief Records a failure and returns it.
-        let fail = func(status: int, message: string) -> Result<MultipartEvent[list]> {
+        const fail = func(status: int, message: string) -> Result<List<MultipartEvent>> {
             failed_status = status;
             failed_message = message;
             return failure();
         };
 
         /// @brief The recorded failure.
-        let failure = func -> Result<MultipartEvent[list]> =>
-            Result<MultipartEvent[list]>.Err(wire.rejection(failed_status, failed_message));
+        const failure = func -> Result<List<MultipartEvent>> =>
+            Result<List<MultipartEvent>>.Err(wire.rejection(failed_status, failed_message));
     );
 
     /// @brief The boundary parameter of a multipart Content-Type value such as `multipart/form-data;
@@ -402,18 +405,18 @@ export let Multipart = module (
     /// 415 when the media type is not multipart/<subtype>; 400 when the parameters are malformed (RFC 9110
     /// section 5.6.6: an unquoted value must be a token), the boundary is missing or given twice, or it is not
     /// 1 to 70 bchars without a final space (`is_boundary`).
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let boundary_of = func(content_type: string) -> Result<string> {
         last semicolon = strings.index_of(content_type, ";");
-        last media = http_headers.trim_value(semicolon < 0 ? content_type : content_type.slice(0, semicolon));
+        last media = http_headers.trim_value(if (semicolon < 0) content_type else content_type.slice(0, semicolon));
         last slash = strings.index_of(media, "/");
-        if (slash < 0 || not strings.equals_ignore_ascii_case(media.slice(0, slash), "multipart")
-            || not http_headers.is_token(media.slice(slash + 1, media.byte_length))) {
+        if (slash < 0 || !strings.equals_ignore_ascii_case(media.slice(0, slash), "multipart")
+            || !http_headers.is_token(media.slice(slash + 1, media.byte_length))) {
             return Result<string>.Err(wire.rejection(415, "not a multipart media type"));
         }
-        last names: string[list] = new;
-        last values: string[list] = new;
-        return Result<string>.Err(wire.rejection(400, "malformed Content-Type parameters")) unless parse_parameters(content_type, names, values);
+        last names: List<string> = new;
+        last values: List<string> = new;
+        return unless (parse_parameters(content_type, names, values)) Result<string>.Err(wire.rejection(400, "malformed Content-Type parameters"));
         let boundary = "";
         let count = 0;
         for (let i = 0; i < names.length; i++) {
@@ -423,16 +426,16 @@ export let Multipart = module (
             }
         }
         if (count != 1) {
-            last problem = count == 0 ? "no boundary parameter" : "more than one boundary parameter";
+            last problem = if (count == 0) "no boundary parameter" else "more than one boundary parameter";
             return Result<string>.Err(wire.rejection(400, problem));
         }
-        return Result<string>.Err(wire.rejection(400, "invalid boundary")) unless is_boundary(boundary);
+        return unless (is_boundary(boundary)) Result<string>.Err(wire.rejection(400, "invalid boundary"));
         return Result<string>.Ok(boundary);
     };
 
     /// @brief Whether `text` is a boundary: 1 to 70 bchars (digits, letters, space and '()+_,-./:=?) not ending in
     /// a space (RFC 2046 section 5.1.1).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let is_boundary = func(text: string) -> bool {
         last length = text.byte_length;
         if (length < 1 || length > 70 || text.byte_at(length - 1) == 32) {
@@ -442,7 +445,7 @@ export let Multipart = module (
             last b = text.byte_at(i);
             last alnum = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
             // ' ( ) + _ , - . / : = ? and space
-            if (not alnum && not (b == 39 or 40 or 41 or 43 or 95 or 44 or 45 or 46 or 47 or 58 or 61 or 63 or 32)) {
+            if (!alnum && !(b == 39 || b == 40 || b == 41 || b == 43 || b == 95 || b == 44 || b == 45 || b == 46 || b == 47 || b == 58 || b == 61 || b == 63 || b == 32)) {
                 return false;
             }
         }
@@ -452,32 +455,32 @@ export let Multipart = module (
     /// @brief The value of parameter `name` (compared without case) of a field value of the form `type *( ";"
     /// name "=" value )` (RFC 9110 section 5.6.6), where type is a token or token "/" token, quoted-pairs undone.
     /// Ok(None) when absent; 400 when the parameters are malformed.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let parameter = func(value: string, name: string) -> Result<Optional<string>> {
-        last names: string[list] = new;
-        last values: string[list] = new;
-        return Result<Optional<string>>.Err(wire.rejection(400, "malformed parameters")) unless parse_parameters(value, names, values);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let parameter = func(value: string, name: string) -> Result<string?> {
+        last names: List<string> = new;
+        last values: List<string> = new;
+        return unless (parse_parameters(value, names, values)) Result<string?>.Err(wire.rejection(400, "malformed parameters"));
         last key = strings.to_ascii_lower(name);
         for (let i = 0; i < names.length; i++) {
             if (names[i] == key) {
-                return Result<Optional<string>>.Ok(Optional<string>.Some(values[i]));
+                return Result<string?>.Ok(Optional<string>.Some(values[i]));
             }
         }
-        return Result<Optional<string>>.Ok(Optional<string>.None);
+        return Result<string?>.Ok(Optional<string>.None);
     };
 
     /// @brief The parts of a complete multipart body with `boundary`. 400 for an invalid boundary or a missing close
     /// delimiter; other errors as `MultipartParser.feed`. A part's body is held in memory; use `MultipartParser`
     /// for large parts.
-    #NoDiscard
-    export let parse_all = func(body: uint8[list], boundary: string, limits: MultipartLimits) -> Result<Part[list]> {
-        return Result<Part[list]>.Err(wire.rejection(400, "invalid boundary")) unless is_boundary(boundary);
+    .NoDiscard
+    export let parse_all = func(body: List<uint8>, boundary: string, limits: MultipartLimits) -> Result<List<Part>> {
+        return unless (is_boundary(boundary)) Result<List<Part>>.Err(wire.rejection(400, "invalid boundary"));
         last parser = new MultipartParser(boundary, limits);
         last events = parser.feed(body)?;
         parser.finish()?;
-        last parts: Part[list] = new;
+        last parts: List<Part> = new;
         let fields = new http_headers.Headers();
-        let content: uint8[list] = new;
+        let content: List<uint8> = new;
         for (let event in events) {
             match (event) {
                 MultipartEvent.PartStart(h) => {
@@ -495,10 +498,10 @@ export let Multipart = module (
                 MultipartEvent.Done => {},
             }
         }
-        return Result<Part[list]>.Ok(parts);
+        return Result<List<Part>>.Ok(parts);
     }
     /// @brief `parse_all` with the default limits.
-    or func(body: uint8[list], boundary: string) -> Result<Part[list]> {
+    or func(body: List<uint8>, boundary: string) -> Result<List<Part>> {
         return parse_all(body, boundary, new MultipartLimits());
     };
 
@@ -518,7 +521,7 @@ export let Multipart = module (
         new wire.Limits(limits.max_header_bytes, limits.max_header_fields, 1, 1, 1, false, ["GET"]);
 
     /// @brief A parameter of Content-Disposition, or None when absent or malformed.
-    let disposition_parameter = func(fields: http_headers.Headers, name: string) -> Optional<string> {
+    let disposition_parameter = func(fields: http_headers.Headers, name: string) -> string? {
         return match (fields.get("Content-Disposition")) {
             Optional.Some(value) => match (parameter(value, name)) {
                 Result.Ok(found) => found,
@@ -531,15 +534,15 @@ export let Multipart = module (
     /// @brief Reads the parameters after the first ";" of `value` into lowercase names and values; false when
     /// malformed. What precedes the first ";" must be a token or token "/" token; a value is a token or a
     /// quoted-string; empty parameters (";;") are allowed.
-    let parse_parameters = func(value: string, names: string[list], values: string[list]) -> bool {
+    let parse_parameters = func(value: string, names: List<string>, values: List<string>) -> bool {
         last length = value.byte_length;
         let k = type_end(value);
         last kind = http_headers.trim_value(value.slice(0, k));
         last slash = strings.index_of(kind, "/");
         if (slash < 0) {
-            return false unless http_headers.is_token(kind);
-        } else if (not http_headers.is_token(kind.slice(0, slash))
-            || not http_headers.is_token(kind.slice(slash + 1, kind.byte_length))) {
+            return unless (http_headers.is_token(kind)) false;
+        } else if (!http_headers.is_token(kind.slice(0, slash))
+            || !http_headers.is_token(kind.slice(slash + 1, kind.byte_length))) {
             return false;
         }
         while (true) {
@@ -581,16 +584,16 @@ export let Multipart = module (
                         if (j + 1 >= length || value.byte_at(j + 1) >= 128) {
                             return false;
                         }
-                        text ..= value.slice(segment, j) .. value.slice(j + 1, j + 2);
+                        text += value.slice(segment, j) + value.slice(j + 1, j + 2);
                         j += 2;
                         segment = j;
                         continue;
                     }
                     j++;
                 }
-                return false unless closed;
+                return unless (closed) false;
                 names.append(name);
-                values.append(text .. value.slice(segment, j));
+                values.append(text + value.slice(segment, j));
                 k = j + 1;
             } else {
                 last value_start = k;
@@ -610,7 +613,7 @@ export let Multipart = module (
     /// @brief The offset of the first ";" (the media or disposition type has no quotes), or the length.
     let type_end = func(value: string) -> int {
         last at = strings.index_of(value, ";");
-        return at < 0 ? value.byte_length : at;
+        return if (at < 0) value.byte_length else at;
     };
 
     /// @brief The offset of the first byte at or after `k` that is not SP or HTAB.
@@ -623,8 +626,8 @@ export let Multipart = module (
     };
 
     /// @brief A new list holding bytes[start, end).
-    let copy_range = func(bytes: uint8[list], start: int, end: int) -> uint8[list] {
-        last out: uint8[list] = new;
+    let copy_range = func(bytes: List<uint8>, start: int, end: int) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let i = start; i < end; i++) {
             out.append(bytes[i]);
         }

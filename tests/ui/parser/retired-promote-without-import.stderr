@@ -1,0 +1,9 @@
+error[E0273]: the dot modifier 'let.promote' is retired; write an import statement
+ --> $DIR/retired-promote-without-import.nra:3:4
+  |
+3 | let.promote x = 3;
+  |    ^^^^^^^^ retired modifier form
+  |
+  = note: 'import * from M;' promotes the exports of a module, and 'import extensions from M;' enables its extension functions
+
+For more information about this error, try `neura explain E0273`.

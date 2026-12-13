@@ -1,7 +1,7 @@
 // Independent object instances, inherited fields and methods, dynamic
 // dispatch, constructors with base initialization, and explicit cleanup.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Objects = module:program.Entry (
     let Counter = class (
@@ -30,17 +30,17 @@ let Objects = module:program.Entry (
     );
 
     let Triangle = class:Shape (
-        export let.override sides_text = func() -> string {
+        export override let sides_text = func() -> string {
             return "three sides";
         };
 
-        export let.override sides = func() -> int32 {
+        export override let sides = func() -> int32 {
             return 3;
         };
     );
 
     let Square = class:Shape (
-        export let.override sides = func() -> int32 {
+        export override let sides = func() -> int32 {
             return 4;
         };
     );
@@ -80,7 +80,7 @@ let Objects = module:program.Entry (
         };
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let first = new Counter();
         let second = new Counter();
         first.increment();

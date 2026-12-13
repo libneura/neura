@@ -1,0 +1,9 @@
+// A pattern binding hides the narrowed parameter of the same name.
+import * from Std.Core.Optional;
+const f = func(x: int?, o: int??) -> int {
+    if (x == nil) { return 0; }
+    return match (o) {
+        Optional.Some(x) => x + 1,
+        _ => 0,
+    };
+};

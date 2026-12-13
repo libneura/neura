@@ -1,10 +1,10 @@
 // test-options: --deny-fs
-let error = import:Std.Core.Error;
-let fs = import:Std.Fs.Fs;
-let path = import:Std.Fs.Path;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Core.Error as error;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // With --deny-fs every operation fails with CapabilityDenied.
 let FsDeniedTests = module (
@@ -23,15 +23,15 @@ let FsDeniedTests = module (
     export let test_every_operation_is_denied = func() -> void {
         let p = path.of("denied.txt");
         let q = path.of("other.txt");
-        denied<uint8[list]>(fs.read_bytes(p));
+        denied<List<uint8>>(fs.read_bytes(p));
         denied<string>(fs.read_text(p));
-        let empty: uint8[list] = new;
+        let empty: List<uint8> = new;
         denied<unit.Unit>(fs.write_bytes(p, empty));
         denied<unit.Unit>(fs.write_text(p, "x"));
         denied<unit.Unit>(fs.append_text(p, "x"));
         denied<bool>(fs.exists(p));
         denied<fs.FileMetadata>(fs.metadata(p));
-        denied<path.Path[list]>(fs.list(path.of(".")));
+        denied<List<path.Path>>(fs.list(path.of(".")));
         denied<unit.Unit>(fs.create_directory(p));
         denied<unit.Unit>(fs.create_directories(path.of("a/b")));
         denied<unit.Unit>(fs.remove_file(p));

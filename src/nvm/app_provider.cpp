@@ -2,6 +2,8 @@
 
 #include "provider_internal.hpp"
 
+#include "nvr/format.hpp"
+
 #include <algorithm>
 
 namespace neura::nvm {
@@ -96,6 +98,15 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
             state->assigned = true;
             auto request = state->exchange->next();
             if (!request) return fail(host_error::unexpected_end);
+            // The fields cross as text, and a text completion that is not
+            // UTF-8 traps the program. The host answers such a request 400
+            // before any worker runs; should one arrive anyway, it is an
+            // error the program sees, never a trap.
+            bool text = nvr::valid_utf8(request->request_id) && nvr::valid_utf8(request->method) &&
+                        nvr::valid_utf8(request->target) && nvr::valid_utf8(request->peer) &&
+                        nvr::valid_utf8(request->scheme);
+            for (const auto& [name, value] : request->headers) text = text && nvr::valid_utf8(name) && nvr::valid_utf8(value);
+            if (!text) return fail(host_error::invalid_input);
             return HostCompletion::ok(tuple_value({
                 scalar(request->kind), bytes_value(request->request_id), bytes_value(request->method),
                 bytes_value(request->target), pairs_value(request->headers), int64_value(request->body_length),
@@ -152,6 +163,8 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
     add(signature("neura.app.config", {text()}, tuple({boolean(), text()})), [state](const HostRequest& request) {
         if (!state->app) return denied();
         auto value = state->exchange->config(request.arguments.at(0).bytes);
+        // A value that is not UTF-8 (an environment variable) is an error, not a trap.
+        if (value && !nvr::valid_utf8(*value)) return fail(host_error::invalid_input);
         if (!value) return HostCompletion::ok(tuple_value({scalar(0), bytes_value({})}));
         return HostCompletion::ok(tuple_value({scalar(1), bytes_value(std::move(*value))}));
     });
@@ -162,6 +175,14 @@ ApplicationServices::ApplicationServices(ServerExchange* exchange, bool http_ser
             const auto level = static_cast<std::uint32_t>(request.arguments.at(0).bits);
             const auto fields = pairs_of(request.arguments.at(2), false);
             if (level > 4 || !fields) return fail(host_error::invalid_input);
+            // The keys the host writes itself (src/server/json_line.hpp): a
+            // field may not stand in for the level, the request or the
+            // message of its own record.
+            for (const auto& [name, value] : *fields) {
+                for (const std::string_view reserved : {"time_ms", "level", "request_id", "message", "truncated"}) {
+                    if (name == reserved) return fail(host_error::invalid_input);
+                }
+            }
             state->exchange->log(level, request.arguments.at(1).bytes, *fields);
             return HostCompletion::ok();
         });

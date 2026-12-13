@@ -1,0 +1,14 @@
+// test-options: --gpu=off --max-steps 80000000000
+import SlhDsaSigning as signing;
+import Std.Test as test;
+import SlhDsaVectors as vectors;
+
+// SLH-DSA signing against NIST's ACVP test set SLH-DSA-sigGen-FIPS205 for SHAKE-192s (support/,
+// scripts/crypto-vectors/gen-pqc-slh-dsa.py). The three small SHAKE sets run as separate files, so that
+// each is a CTest entry of its own; together they sign every row of `sign_shake_small`.
+let SlhDsaSignShake192sTests = module (
+    export let test_signing_shake_192s = func {
+        test.assert_equal_int32(2, signing.sign_rows(vectors.sign_shake_small, "SHAKE-192s"));
+        test.assert_equal_int32(60, vectors.sign_shake_small.length);
+    };
+);

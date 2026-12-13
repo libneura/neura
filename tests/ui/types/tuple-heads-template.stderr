@@ -1,0 +1,8 @@
+error[E0249]: malformed template control block
+ --> $DIR/tuple-heads-template.nra:3:5
+  |
+3 |     @for (let (number, text) in rows; key: number) { <p>{text}</p> }
+  |     ^^^^^^^^^^^ write '@for (let item in items; key: expression)'
+  |               - expected an identifier
+
+For more information about this error, try `neura explain E0249`.

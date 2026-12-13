@@ -1,0 +1,3 @@
+let Cell = class<T> ();
+
+const invalid = func<T>(cell: Cell<T> = true) -> bool => false;

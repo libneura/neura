@@ -139,6 +139,11 @@ public:
 // Resolves a simple name at the use site, or no_symbol.
 using NameLookup = std::function<SymbolId(std::string_view)>;
 
+// Whether `scope` is in the library that declares `target`: the standard
+// library, or the directory tree of the declaring file. An `.Internal`
+// declaration is usable exactly there.
+bool inside_library_of(const IrProgram& program, SymbolId target, SymbolId scope);
+
 // A use of `target` at `use`, from inside `scope` (the lexical owner of the
 // use, or no_symbol when unknown). Reports W0001 and W0002 and throws E0911.
 // `lookup`, when given, decides whether a deprecated declaration's
@@ -156,7 +161,7 @@ struct TagDeclarationSpans {
     Span name;
 };
 
-// The checks that need every symbol resolved: #Final and #Sealed against
+// The checks that need every symbol resolved: `const` and `sealed` against
 // bases, implementations, and overrides (E0912-E0914), deprecated overrides
 // (W0001), and #NoDiscard on functions without a result (E0916). `first`
 // is the first symbol this compilation declared; symbols before it come from

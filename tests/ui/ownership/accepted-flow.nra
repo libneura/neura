@@ -1,0 +1,77 @@
+// Owners live across every statement form the ownership check walks: a
+// select, a task scope with a spawn, using, defer, a match, a for-each loop,
+// a do-while loop, a ternary, and a generator whose owner's block ends before
+// the yield. Nothing here moves an owner twice.
+import * from Std.Core.Pointer;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Closeable as closeable;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+let Resource = class implements closeable.Closeable (
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+
+const Kind = enum (
+    Small,
+    Large(int64),
+);
+
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+const drop = func(p: UniquePointer<Point>) {};
+
+const make = func -> UniquePointer<Point> {
+    let made: UniquePointer<Point> = new(new Point());
+    return made;
+};
+
+const work = func -> int64 => 2;
+
+const flow = func(flag: bool, kind: Kind, items: int64[]) -> Result<Unit> {
+    let owner = make();
+    let (out, incoming, closer) = channels.open<int>(1);
+    out.send(1);
+    select {
+        let message = incoming.receive() => {
+            owner.with_mut(func(point: Point) {
+                point.x = 1;
+            });
+        },
+    }
+    scope {
+        let task = spawn work();
+        let _ = task.join() + owner.with_read<int64>(func(point: Point) -> int64 => point.x);
+    }
+    using (const resource = new Resource()) {
+        let _ = owner.to_string();
+    }
+    let later = make();
+    defer drop(later);
+    let size = match (kind) {
+        Kind.Small => (0 as int64),
+        Kind.Large(n) => n,
+    };
+    for (let item in items) {
+        let each = make();
+        let _ = take(each) + item;
+    }
+    let count: int64 = 0;
+    do {
+        count += 1;
+    } while (count < size);
+    let chosen = if (flag) owner else make();
+    let _ = take(chosen);
+    return Result<Unit>.Ok(Unit.Value);
+};
+
+const numbers = iterator() -> int64 {
+    {
+        let inside = make();
+        let _ = take(inside);
+    }
+    yield 1;
+};

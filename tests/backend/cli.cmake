@@ -113,12 +113,26 @@ endfunction()
 # that holds only the image.
 set(hello "${SOURCE_DIR}/examples/hello-world/hello-world.nra")
 if(CMAKE_HOST_WIN32)
-    expect_build_failure("Windows native launcher" "Windows has no native launcher in 0[.]3[.]0"
-        "${TEST_DIR}/native.exe" --native "${hello}")
-    set(tls_refusal "${TEST_DIR}/windows-tls-refusal.nvr")
-    build_image("${tls_refusal}" "${tests}/windows-tls-refusal.nra")
-    expect_run("Windows TLS provider" "${tls_refusal}"
-        "Unsupported: TLS operation is unavailable in this runtime (127.0.0.1:443)\n" 0 "" --allow-net)
+    # The PE launcher (the native-pe-* entries test it in depth): build
+    # --native from the build tree gives an executable that runs.
+    neura(native "${TEST_DIR}" build --error-format=short --native "${hello}" -o "${TEST_DIR}/native.exe")
+    if(NOT native_status STREQUAL "0" OR NOT EXISTS "${TEST_DIR}/native.exe")
+        message(FATAL_ERROR "Windows native launcher: build --native failed with status ${native_status}\n"
+                            "${native_stderr}")
+    endif()
+    execute_process(COMMAND "${TEST_DIR}/native.exe" WORKING_DIRECTORY "${TEST_DIR}"
+        RESULT_VARIABLE native_run_status OUTPUT_VARIABLE native_run_stdout ERROR_VARIABLE native_run_stderr)
+    if(NOT native_run_status STREQUAL "0" OR NOT native_run_stdout STREQUAL "Hello, World!\n"
+       OR NOT native_run_stderr STREQUAL "")
+        message(FATAL_ERROR "Windows native launcher: native.exe exited ${native_run_status}\n"
+                            "${native_run_stdout}${native_run_stderr}")
+    endif()
+    if(NOT TLS_ENABLED)
+        set(tls_refusal "${TEST_DIR}/windows-tls-refusal.nvr")
+        build_image("${tls_refusal}" "${tests}/windows-tls-refusal.nra")
+        expect_run("TLS-disabled runtime" "${tls_refusal}"
+            "Unsupported: TLS operation is unavailable in this runtime (127.0.0.1:443)\n" 0 "" --allow-net)
+    endif()
 endif()
 build_image("${TEST_DIR}/hello.nvr" "${hello}")
 neura(emit "${TEST_DIR}" emit-ir "${hello}" -o "${TEST_DIR}/hello.nir")
@@ -216,7 +230,7 @@ endfunction()
 # The step-count lines of a fixed run are those of the runtime without the
 # time line, which follows them.
 string(CONCAT hello_tier_lines
-    "tier: blocks 49, hinted 1, attempted 0, lifted 0 (0 by hint, 0 by search), hints rejected 0; proving 0.0 ms, searching 0.0 ms\n"
+    "tier: blocks 51, hinted 2, attempted 0, lifted 0 (0 by hint, 0 by search), hints rejected 0; proving 0.0 ms, searching 0.0 ms\n"
     "tier: steps 18: tier 2 0.0% (in regions 0), tier 1 88.9% (lifted 0, wired 0, empty 16), tier 0 11.1% (reference 2, declined 0)\n"
     "tier: jit off\n"
     "tier: tier 0 steps 1 in function 2 block 3: below the threshold\n"
@@ -496,8 +510,8 @@ foreach(variant IN ITEMS "" -unoptimized)
     expect_run("accessors example${variant}" "${TEST_DIR}/accessors${variant}.nvr" "payload\nXY729H08\nAB12\n1\n" 0 "")
 endforeach()
 
-# The same accessors on the fields of an anonymous class (Types.md, Anonymous
-# classes).
+# Accessors on fields whose types come from their initializers (Types.md,
+# Accessors).
 build_image("${TEST_DIR}/anonymous-accessors.nvr" "${SOURCE_DIR}/examples/types/anonymous-accessors.nra")
 build_image("${TEST_DIR}/anonymous-accessors-unoptimized.nvr" --no-optimize
     "${SOURCE_DIR}/examples/types/anonymous-accessors.nra")
@@ -506,7 +520,7 @@ foreach(variant IN ITEMS "" -unoptimized)
         "payload\nXY729H08\n1\n" 0 "")
 endforeach()
 
-# Tags with `last` fields, accessors, and anonymous classes (Tags.md).
+# Tags with `last` fields, accessors, and anonymous records (Tags.md).
 build_image("${TEST_DIR}/download.nvr" "${SOURCE_DIR}/examples/tags/download.nra")
 build_image("${TEST_DIR}/download-unoptimized.nvr" --no-optimize "${SOURCE_DIR}/examples/tags/download.nra")
 foreach(variant IN ITEMS "" -unoptimized)
@@ -534,7 +548,7 @@ foreach(quantum IN ITEMS 1 64 1024)
         --task-quantum ${quantum})
 endforeach()
 
-# Target-typed new, typed destructuring, and an anonymous class.
+# Target-typed new, typed destructuring, and an anonymous record.
 build_image("${TEST_DIR}/primitive-reference-example.nvr" "${SOURCE_DIR}/examples/types/primitive-references.nra")
 expect_run("primitive references example" "${TEST_DIR}/primitive-reference-example.nvr" "Hello, World!\n" 0 "")
 
@@ -611,19 +625,19 @@ same_bytes("startup blocks from .nir" "${TEST_DIR}/startup.nvr" "${TEST_DIR}/sta
 file(MAKE_DIRECTORY "${TEST_DIR}/startup-nir")
 neura(emit "${TEST_DIR}" emit-ir "${tests}/startup/registry.nra" -o "${TEST_DIR}/startup-nir/registry.nir")
 write_text("${TEST_DIR}/startup-nir/user.nra" [=[
-let registry = import:"registry.nir";
+import "registry.nir" as registry;
 export let User = module (
     export let count = func() -> int32 => registry.count;
 );
 ]=])
 neura(emit "${TEST_DIR}/startup-nir" emit-ir "${TEST_DIR}/startup-nir/user.nra" -o "${TEST_DIR}/startup-nir/user.nir")
 write_text("${TEST_DIR}/startup-nir/app.nra" [=[
-let registry = import:"registry.nir";
-let user = import:"user.nir";
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import "registry.nir" as registry;
+import "user.nir" as user;
+import Std.Io.Console as console;
+import Std.Program as program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line((registry.count + user.count()).to_string());
         return program.ExitCode.Ok;
     };
@@ -645,6 +659,33 @@ foreach(library IN ITEMS guide/core guide/errors testing/math-tests types/classe
         ${roots} -I "${SOURCE_DIR}/examples/modules/multi-file" "${SOURCE_DIR}/examples/${library}.nra")
 endforeach()
 
+# The tiers and native-code settings the programs and traps of optionals
+# run at, besides the default (docs/lang/Types.md, Optional types).
+set(optional_modes --tier=0 --tier=1 --tier=2 --jit=off)
+if(NOT WIN32)
+    list(APPEND optional_modes --jit=on --tier=2,--jit=on)
+endif()
+
+# The lifted defaults of optional parameters that a .nir module records
+# (CoreLanguage.md, Default values), for a program built against the module.
+file(MAKE_DIRECTORY "${TEST_DIR}/optional-defaults")
+neura(emit "${TEST_DIR}" emit-ir "${tests}/optional-defaults/library.nra"
+      -o "${TEST_DIR}/optional-defaults/library.nir")
+if(NOT emit_status STREQUAL "0")
+    message(FATAL_ERROR "optional defaults: emitting NIR failed with status ${emit_status}\n${emit_stderr}")
+endif()
+file(COPY "${tests}/optional-defaults/app.nra" DESTINATION "${TEST_DIR}/optional-defaults")
+file(READ "${tests}/optional-defaults/app.out" expected)
+foreach(mode IN ITEMS "" --no-optimize)
+    build_image("${TEST_DIR}/optional-defaults/app${mode}.nvr" ${mode} "${TEST_DIR}/optional-defaults/app.nra")
+    expect_run("optional defaults from .nir ${mode}" "${TEST_DIR}/optional-defaults/app${mode}.nvr" "${expected}" 0 "")
+endforeach()
+foreach(mode IN LISTS optional_modes)
+    string(REPLACE "," ";" mode_args "${mode}")
+    expect_run("optional defaults from .nir ${mode}" "${TEST_DIR}/optional-defaults/app.nvr" "${expected}" 0 ""
+               ${mode_args})
+endforeach()
+
 # Test programs, with and without optimization and source maps.
 file(GLOB programs "${tests}/programs/*.nra")
 list(SORT programs)
@@ -660,6 +701,12 @@ foreach(program IN LISTS programs)
     foreach(variant IN ITEMS "" -unoptimized -no-map)
         expect_run("${name}${variant}" "${TEST_DIR}/${name}${variant}.nvr" "${expected}" 0 "")
     endforeach()
+    if(name MATCHES "^optional-")
+        foreach(mode IN LISTS optional_modes)
+            string(REPLACE "," ";" mode_args "${mode}")
+            expect_run("${name} ${mode}" "${TEST_DIR}/${name}.nvr" "${expected}" 0 "" ${mode_args})
+        endforeach()
+    endif()
 endforeach()
 
 # An iteration releases its allocations on continue and on break. The
@@ -672,13 +719,29 @@ expect_failure("array-region stack limit" "stack limit exceeded" run --max-stack
 foreach(name IN ITEMS operators closures aggregates class-nil generic-closures generic-enums interfaces
                       stdlib-primitives control-and-updates ranges-and-variadics overloads primitive-references
                       last-bindings target-typed-new anonymous-classes inline-tuples inline-tuples-tasks inline-enums
-                      inline-enums-tasks array-regions)
+                      inline-enums-tasks array-regions library-base-constructors any-tests-in-generators
+                      optional-literal-defaults optional-static-starts-absent)
     neura(emit "${TEST_DIR}" emit-ir "${tests}/programs/${name}.nra" -o "${TEST_DIR}/${name}.nir")
     if(NOT emit_status STREQUAL "0")
         message(FATAL_ERROR "${name}: emitting NIR failed with status ${emit_status}\n${emit_stderr}")
     endif()
     build_image("${TEST_DIR}/${name}-from-nir.nvr" "${TEST_DIR}/${name}.nir")
     same_bytes("${name} from NIR" "${TEST_DIR}/${name}.nvr" "${TEST_DIR}/${name}-from-nir.nvr")
+endforeach()
+
+# The image holds the absent value of an optional static without an
+# initializer from load (Types.md, Static initialization): unoptimized and
+# through NeuraIR as well, at every tier and with native code on and off.
+build_image("${TEST_DIR}/optional-static-starts-absent-unoptimized-from-nir.nvr" --no-optimize
+            "${TEST_DIR}/optional-static-starts-absent.nir")
+same_bytes("optional-static-starts-absent unoptimized from NIR"
+           "${TEST_DIR}/optional-static-starts-absent-unoptimized.nvr"
+           "${TEST_DIR}/optional-static-starts-absent-unoptimized-from-nir.nvr")
+file(READ "${tests}/programs/optional-static-starts-absent.out" expected)
+foreach(mode IN LISTS optional_modes)
+    string(REPLACE "," ";" mode_args "${mode}")
+    expect_run("optional-static-starts-absent unoptimized ${mode}"
+               "${TEST_DIR}/optional-static-starts-absent-unoptimized.nvr" "${expected}" 0 "" ${mode_args})
 endforeach()
 
 neura(ranges_text "${TEST_DIR}" disassemble "${TEST_DIR}/ranges-and-variadics.nvr"
@@ -694,28 +757,28 @@ endif()
 same_bytes("range image reassembly" "${TEST_DIR}/ranges-and-variadics.nvr"
            "${TEST_DIR}/ranges-and-variadics-reassembled.nvr")
 
-# Anonymous classes are named by their fields (and, for a class of its own,
-# where it is written). The tools read those names from the image.
+# Anonymous records are erased to their components; the classes declared
+# beside them keep their names. The tools read those names from the image.
 neura(anonymous_text "${TEST_DIR}" disassemble "${TEST_DIR}/anonymous-classes.nvr"
       -o "${TEST_DIR}/anonymous-classes.nvra")
 neura(anonymous_assembled "${TEST_DIR}" assemble "${TEST_DIR}/anonymous-classes.nvra"
       -o "${TEST_DIR}/anonymous-classes-reassembled.nvr")
 if(NOT anonymous_text_status STREQUAL "0" OR NOT anonymous_assembled_status STREQUAL "0")
-    message(FATAL_ERROR "anonymous class image round trip failed: ${anonymous_text_stderr}${anonymous_assembled_stderr}")
+    message(FATAL_ERROR "anonymous record image round trip failed: ${anonymous_text_stderr}${anonymous_assembled_stderr}")
 endif()
-same_bytes("anonymous class image reassembly" "${TEST_DIR}/anonymous-classes.nvr"
+same_bytes("anonymous record image reassembly" "${TEST_DIR}/anonymous-classes.nvr"
            "${TEST_DIR}/anonymous-classes-reassembled.nvr")
 foreach(provenance IN ITEMS "" --no-provenance)
     neura(anonymous_decompiled "${TEST_DIR}" decompile ${provenance} "${TEST_DIR}/anonymous-classes.nvr"
           -o "${TEST_DIR}/anonymous-classes${provenance}.decompiled")
     if(NOT anonymous_decompiled_status STREQUAL "0")
-        message(FATAL_ERROR "decompiling anonymous classes${provenance} failed: ${anonymous_decompiled_stderr}")
+        message(FATAL_ERROR "decompiling anonymous records${provenance} failed: ${anonymous_decompiled_stderr}")
     endif()
 endforeach()
 file(READ "${TEST_DIR}/anonymous-classes.decompiled" anonymous_decompiled)
-if(NOT anonymous_decompiled MATCHES "provenance: class[(]x: int32, label: string[)]" OR
-   NOT anonymous_decompiled MATCHES "provenance: Main[.]class[(]count: int32[)]@anonymous-classes[.]nra:42:18")
-    message(FATAL_ERROR "decompiled anonymous classes lack their names\n${anonymous_decompiled}")
+if(NOT anonymous_decompiled MATCHES "provenance: Counter[.]bump" OR
+   NOT anonymous_decompiled MATCHES "provenance: Square[.]area")
+    message(FATAL_ERROR "decompiled anonymous records program lacks its names\n${anonymous_decompiled}")
 endif()
 
 # Runtime traps: stdout up to the trap, a diagnostic, and the status of the
@@ -735,7 +798,78 @@ foreach(trap IN LISTS traps)
     separate_arguments(options)
     build_image("${TEST_DIR}/${name}.nvr" "${trap}")
     expect_run("trap ${name}" "${TEST_DIR}/${name}.nvr" "${expected}" "${status}" "${pattern}" ${options})
+    # The traps of absent optionals and nil references stop the same way at
+    # every tier and with native code on and off.
+    if(name MATCHES "^(unwrap-absent|nil-receiver|optional-)")
+        foreach(mode IN LISTS optional_modes)
+            string(REPLACE "," ";" mode_args "${mode}")
+            expect_run("trap ${name} ${mode}" "${TEST_DIR}/${name}.nvr" "${expected}" "${status}" "${pattern}"
+                       ${options} ${mode_args})
+        endforeach()
+    endif()
+    # The unwrap's reason is chosen by specialization, before optimization,
+    # so an unoptimized image traps with the same reason, and so does one
+    # whose nil proof removes no test.
+    if(name MATCHES "^unwrap-absent")
+        build_image("${TEST_DIR}/${name}-unoptimized.nvr" --no-optimize "${trap}")
+        build_image("${TEST_DIR}/${name}-no-elision.nvr" --no-nil-check-elision "${trap}")
+        foreach(variant IN ITEMS unoptimized no-elision)
+            foreach(mode IN LISTS optional_modes)
+                string(REPLACE "," ";" mode_args "${mode}")
+                expect_run("trap ${name} ${variant} ${mode}" "${TEST_DIR}/${name}-${variant}.nvr" "${expected}"
+                           "${status}" "${pattern}" ${options} ${mode_args})
+            endforeach()
+        endforeach()
+    endif()
 endforeach()
+
+# A read of a field that no store reached (docs/lang/ObjectLifecycle.md):
+# checked source cannot reach it (E0446), so the image is forged, a
+# constructor that returns before its store. It traps the same way at every
+# tier and with native code on and off; with an argument the constructor
+# stores the field and the run succeeds.
+neura(uninitialized_assemble "${TEST_DIR}" assemble "${tests}/traps/uninitialized-field.nvra"
+      -o "${TEST_DIR}/uninitialized-field.nvr")
+if(NOT uninitialized_assemble_status STREQUAL "0")
+    message(FATAL_ERROR "assembling the uninitialized-field image failed\n${uninitialized_assemble_stderr}")
+endif()
+expect_run("trap uninitialized-field" "${TEST_DIR}/uninitialized-field.nvr" "" 139
+           "read of an uninitialized field: field 1 in function 1 block 3")
+foreach(mode IN LISTS optional_modes)
+    string(REPLACE "," ";" mode_args "${mode}")
+    expect_run("trap uninitialized-field ${mode}" "${TEST_DIR}/uninitialized-field.nvr" "" 139
+               "read of an uninitialized field: field 1 in function 1 block 3" ${mode_args})
+endforeach()
+expect_run("uninitialized-field with the store" "${TEST_DIR}/uninitialized-field.nvr" "" 0 "" -- stored)
+
+# Host memory (docs/runtime/NVM.md, "Host memory"): a list past the address
+# space, under a heap limit that admits it, fails to allocate, and neura ends
+# with status 71 and its one line last on stderr (the C library may write its
+# own lines first). A sanitized build's allocator reports the request and ends
+# the process itself, which is accepted there.
+neura(host_memory_assemble "${TEST_DIR}" assemble "${tests}/host-memory.nvra" -o "${TEST_DIR}/host-memory.nvr")
+if(NOT host_memory_assemble_status STREQUAL "0")
+    message(FATAL_ERROR "assembling the host memory image failed\n${host_memory_assemble_stderr}")
+endif()
+neura(host_memory "${TEST_DIR}" run --max-heap-cells 4611686018427387904 "${TEST_DIR}/host-memory.nvr")
+if(host_memory_stderr MATCHES "AddressSanitizer: (requested allocation size|allocation-size-too-big|out of memory)")
+    message(STATUS "host memory: the sanitizer's allocator ended the run")
+elseif(NOT host_memory_status STREQUAL "71" OR NOT host_memory_stdout STREQUAL "" OR
+       NOT host_memory_stderr MATCHES "(^|\n)neura: fatal: out of host memory\n$")
+    message(FATAL_ERROR "running out of host memory: status ${host_memory_status}\n${host_memory_stderr}")
+endif()
+
+# A size refused before it is asked for (std::bad_array_new_length) is a bug,
+# not exhaustion: status 70 and one "internal error" line.
+neura(size_refusal_assemble "${TEST_DIR}" assemble "${tests}/size-refusal.nvra" -o "${TEST_DIR}/size-refusal.nvr")
+if(NOT size_refusal_assemble_status STREQUAL "0")
+    message(FATAL_ERROR "assembling the size refusal image failed\n${size_refusal_assemble_stderr}")
+endif()
+neura(size_refusal "${TEST_DIR}" run --max-heap-cells 4611686018427387904 "${TEST_DIR}/size-refusal.nvr")
+if(NOT size_refusal_status STREQUAL "70" OR NOT size_refusal_stdout STREQUAL "" OR
+   NOT size_refusal_stderr MATCHES "^neura: fatal: internal error: [^\n]+\n$")
+    message(FATAL_ERROR "a refused size: status ${size_refusal_status}\n${size_refusal_stderr}")
+endif()
 
 # Storage regions (NVR 1.7): --stats reports the peak stack cells of an image that uses regions and
 # of no other, --max-stack-cells limits them, and a trap of the region operations is the status of
@@ -813,7 +947,9 @@ expect_failure("--no-source-map on run" "--no-source-map applies only to build" 
 expect_failure("-I with .nir" "-I applies only to source inputs" build -I "${SOURCE_DIR}" "${TEST_DIR}/hello.nir" -o "${TEST_DIR}/x.nvr")
 expect_failure("bad step limit" "expected a positive integer after --max-steps" run --max-steps 0 "${TEST_DIR}/hello.nvr")
 neura(help "${TEST_DIR}" --help)
-if(NOT help_stdout MATCHES "neura build [^\n]*-o <file[.]nvr>" OR NOT help_stdout MATCHES "neura run [^\n]*-- args")
+# The build options can continue on an indented line.
+if(NOT help_stdout MATCHES "neura build [^\n]*(\n[ \t]+\\[[^\n]*)*-o <file[.]nvr>" OR
+   NOT help_stdout MATCHES "neura run [^\n]*-- args")
     message(FATAL_ERROR "usage should document build and run\n${help_stdout}")
 endif()
 if(NOT help_stdout MATCHES "neura explain <code> [|] --explain <code> [|] explain --list" OR
@@ -834,4 +970,4 @@ neura(explain_list "${TEST_DIR}" explain --list)
 if(NOT explain_list_stdout MATCHES "\nE0401  assignment to a constant binding\n")
     message(FATAL_ERROR "neura explain --list should list the codes\n${explain_list_stdout}")
 endif()
-expect_failure("unknown code" "'E0499' is not a diagnostic code; did you mean E0409[?]" explain E0499)
+expect_failure("unknown code" "'E0489' is not a diagnostic code; did you mean E0289[?]" explain E0489)

@@ -1,13 +1,13 @@
 // status: 134
 // stderr: collection modified during iteration \(trap reason 5\) .* at for-each-last\.nra:11:9
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // The check also runs before the advance that would end the loop, so a
 // change made while visiting the last element still fails.
 let Last = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        let values: int32[list] = new([7]);
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let values: List<int32> = new([7]);
         for (let value in values) {
             console.print_line("visit last");
             values.remove_at(0);

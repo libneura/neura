@@ -1,15 +1,15 @@
-let errors = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let query = import:Std.Net.Core.Query;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let uris = import:Std.Net.Core.Uri;
+import Std.Core.Error as errors;
+import Std.Core.Optional as optional;
+import Std.Net.Core.Query as query;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Core.Uri as uris;
 
 // Uri parsing (RFC 3986 appendix A), accessors, recomposition, and the builder.
 let UriParseTests = module (
     let parse = func(text: string) -> uris.Uri => test.assert_ok<uris.Uri>(uris.parse(text));
 
-    let some = func(o: optional.Optional<string>) -> string => test.assert_some<string>(o);
+    let some = func(o: string?) -> string => test.assert_some<string>(o);
 
     let kind_of = func(e: errors.Error) -> errors.ParseErrorKind => match (e) {
         errors.Error.Parse { kind, offset, message } => kind,
@@ -167,7 +167,7 @@ let UriParseTests = module (
     export let test_decoded_accessors = func {
         last u = parse("http://h/a%20b/c%2Fd/?x=%E2%82%AC+1#f%23");
         test.assert_equal_string("/a b/c/d/", test.assert_ok<string>(u.decoded_path()));
-        last segments = test.assert_ok<string[list]>(u.path_segments());
+        last segments = test.assert_ok<List<string>>(u.path_segments());
         test.assert_equal<int>(3, segments.length);
         test.assert_equal_string("c/d", segments[1]);
         test.assert_equal_string("", segments[2]);
@@ -199,7 +199,7 @@ let UriParseTests = module (
         b.set_fragment("top part");
         last u = test.assert_ok<uris.Uri>(b.build());
         test.assert_equal_string("https://ann:p%40ss@example.com:8443/a%20b/c%2Fd?q=x%26y%3Dz&lang=en#top%20part", u.to_string());
-        test.assert_equal_string("c/d", test.assert_ok<string[list]>(u.path_segments())[1]);
+        test.assert_equal_string("c/d", test.assert_ok<List<string>>(u.path_segments())[1]);
         // IPv6 hosts get brackets, non-ASCII hosts go through Idna.to_ascii (bücher.example gives
         // xn--bcher-kva.example with python3 -I: 'bücher.example'.encode('idna')).
         last v6 = new uris.UriBuilder();

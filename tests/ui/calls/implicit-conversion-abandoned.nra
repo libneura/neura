@@ -1,0 +1,15 @@
+// An argument in a statement that has another error is not reported as an
+// implicit conversion (E0584): only the other error is.
+import { Convertible } from Std.Core.Convertible;
+
+let Meters = class implements Convertible<int64> (
+    export let convert = func -> int64 => 1;
+);
+
+const wide = func(value: int64) -> int64 => value;
+
+const main = func() -> int32 {
+    let m = new Meters();
+    let a = wide(m) + missing;
+    return a as int32;
+};

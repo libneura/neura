@@ -1,0 +1,15 @@
+let Base = module (
+    .Pure
+    export let value = func() -> bool;
+
+    export let AlwaysTrue = law (
+        claim: { value() == true : bool };
+    );
+);
+
+let Derived = module:Base (
+    .Pure
+    export override let value = func() -> bool => true;
+
+    proof let AlwaysTrue: {==};
+);

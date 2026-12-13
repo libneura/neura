@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/multiple-assignment-optional-element.nra:8:18
+  |
+8 |     gauge.level, gauges[0].level = 1, 2;
+  |                  ^^^^^^^^^^^^^^^
+  |                  --------- this has type Gauge?, which may be absent
+  |
+  = help: bind it to a local and test that: a test does not narrow an element, which another reference to the collection can change ('const value = gauges[0];')
+help: unwrap it, which traps when it is absent
+  |
+8 |     gauge.level, (gauges[0] as Gauge).level = 1, 2;
+  |                  +         ++++++++++
+
+For more information about this error, try `neura explain E0592`.

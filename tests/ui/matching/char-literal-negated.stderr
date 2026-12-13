@@ -1,0 +1,9 @@
+error[E0231]: a literal pattern is an integer, a character, a string or a Boolean
+ --> $DIR/char-literal-negated.nra:3:5
+  |
+3 |     -'a' => 1,
+  |     ^^^^ not a literal pattern
+  |
+  = help: bind the value and test it in a guard
+
+For more information about this error, try `neura explain E0231`.

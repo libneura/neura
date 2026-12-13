@@ -1,0 +1,12 @@
+error[E0304]: unknown name 'cuont'
+ --> $DIR/reference-mark-failed-argument.nra:8:11
+  |
+8 |     bump(&cuont);
+  |           ^^^^^ not found in this scope
+  |
+help: there is a binding with a similar name: 'count'
+  |
+8 |     bump(&count);
+  |           ~~~~~
+
+For more information about this error, try `neura explain E0304`.

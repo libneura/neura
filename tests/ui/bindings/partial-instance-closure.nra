@@ -1,0 +1,11 @@
+// A closure that captures 'instance' while it is partial may run before the
+// remaining fields are assigned.
+let Counter = class (
+    export let start: int;
+    export let count: int;
+    export let init = func(first: int) {
+        start = first;
+        let later = func() -> int => instance.start;
+        count = later();
+    };
+);

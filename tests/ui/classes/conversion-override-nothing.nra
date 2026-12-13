@@ -1,0 +1,11 @@
+// 'override' on a class's conversions needs an alternative that replaces
+// one of its base's: one that returns a type of its own adds a conversion.
+import { Convertible } from Std.Core.Convertible;
+
+let Number = class implements Convertible<int64> (
+    export let convert = func() -> int64 => 1;
+);
+
+let Named = class:Number implements Convertible<string> (
+    export override let convert = func() -> string => "named";
+);

@@ -1,0 +1,25 @@
+// A class that its module does not export, written with a header and with
+// the exported constructor the header replaces (this file):
+// the images are the same, so another module reaches the constructor in
+// both only through what the module exports (Std.Reflect, which names a
+// type after its file, in unexported-reflect.nra).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Shapes = module (
+    let Hidden = class (
+        export last size: int;
+
+        export let init = func(size: int) {
+            instance.size = size;
+        };
+    );
+    export let hidden = func(size: int) -> int => new Hidden(size).size;
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(Shapes.hidden(4).to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,0 +1,9 @@
+// E0402: a borrow of a scalar component reaches the record through 'let'
+// components only; here it passes the 'last' component 'inner'.
+const Q = record (let n: int);
+const P = record (let x: int, inner: Q);
+const bump = func(v: &int) { v += 1; };
+const f = func() {
+    let p = P(1, Q(2));
+    bump(&p.inner.n);
+};

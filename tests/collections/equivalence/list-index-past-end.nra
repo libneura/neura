@@ -1,0 +1,13 @@
+// Reading past the end of a list traps with the index and the length.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let items: List<int> = new([1, 2, 3]);
+        items.remove_at(0);
+        console.print_line(items.length.to_string());
+        console.print_line(items[2].to_string());
+        return program.ExitCode.Ok;
+    };
+);

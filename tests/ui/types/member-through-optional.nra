@@ -1,0 +1,6 @@
+// A member of an optional is read with `?.`, after a test that proves it
+// present, or after `as T`; `.` on a `Box?` is E0592.
+let Box = class (
+    export let size: int = 1;
+);
+const size_of = func(box: Box?) -> int => box.size;

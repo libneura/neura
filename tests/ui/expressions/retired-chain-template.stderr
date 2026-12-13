@@ -1,0 +1,23 @@
+error[E0292]: a comparison chain is retired; write each comparison
+ --> $DIR/retired-chain-template.nra:6:15
+  |
+6 |     <p>{shown(count == 1 or 2) // a comment
+  |               ^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+  |
+help: write each comparison
+  |
+6 |     <p>{shown(count == 1 || count == 2) // a comment
+  |                          ~~~~~~~~~~~
+
+error[E0292]: a comparison chain is retired; write each comparison
+ --> $DIR/retired-chain-template.nra:8:10
+  |
+8 |     @if (count == 3 or 4) {
+  |          ^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+  |
+help: write each comparison
+  |
+8 |     @if (count == 3 || count == 4) {
+  |                     ~~~~~~~~~~~
+
+For more information about this error, try `neura explain E0292`.

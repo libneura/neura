@@ -1,0 +1,8 @@
+Enum Point? optional of Optional [Point]
+Enum Point?? optional of Optional [Point?]
+p: Point? = Enum Point? optional of Optional [Point]
+c: Box? = Enum Box? optional of Optional [Box]
+n: int32 = Integer int32
+Point(x: 1, y: 2) 1 3
+true true
+Point?? false true

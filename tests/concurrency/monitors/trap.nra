@@ -2,11 +2,10 @@
 // task does (Concurrency.md section 4.2): no other task runs afterwards, so the
 // guard the trapping task held is never waited on again. The diagnostic names
 // the trapping task and its spawn site.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-#Synchronized
-let Budget = class (
+synchronized let Budget = class (
     let left: int8 = 120;
 
     export let spend = func(amount: int8) -> int8 {
@@ -15,10 +14,10 @@ let Budget = class (
     };
 );
 
-let spend = func(budget: Budget, amount: int8) -> int8 => budget.spend(amount);
+const spend = func(budget: Budget, amount: int8) -> int8 => budget.spend(amount);
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let budget = new Budget();
         scope {
             let first = spawn spend(budget, 100);

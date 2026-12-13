@@ -1,20 +1,20 @@
-let caches = import:Std.Net.Dns.DnsCache;
-let errors = import:Std.Core.Error;
-let fixed_clock = import:Std.Time.FixedClock;
-let hosts_files = import:Std.Net.Dns.HostsFile;
-let instant = import:Std.Time.Instant;
-let ips = import:Std.Net.Core.IpAddr;
-let ipv4 = import:Std.Net.Core.Ipv4Addr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let random = import:Std.Random.Random;
-let resolv_confs = import:Std.Net.Dns.ResolvConf;
-let resolvers = import:Std.Net.Dns.StubResolver;
-let result = import:Std.Core.Result;
-let tcp_dns = import:Std.Net.Dns.TcpDnsTransport;
-let test = import:Std.Test;
-let transports = import:Std.Net.Dns.DnsTransport;
-let unit = import:Std.Core.Unit;
+import Std.Net.Dns.DnsCache as caches;
+import Std.Core.Error as errors;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Net.Dns.HostsFile as hosts_files;
+import Std.Time.Instant as instant;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import Std.Random.Random as random;
+import Std.Net.Dns.ResolvConf as resolv_confs;
+import Std.Net.Dns.StubResolver as resolvers;
+import Std.Core.Result as result;
+import Std.Net.Dns.TcpDnsTransport as tcp_dns;
+import Std.Test as test;
+import Std.Net.Dns.DnsTransport as transports;
+import Std.Core.Unit as unit;
 
 // The stub resolver over in-memory transports.
 let ResolverTests = module (
@@ -39,13 +39,13 @@ let ResolverTests = module (
         return server;
     };
 
-    let upstreams = func(server: transports.MemoryTransport) -> resolvers.Upstream[list] {
-        last list: resolvers.Upstream[list] = new;
+    let upstreams = func(server: transports.MemoryTransport) -> List<resolvers.Upstream> {
+        last list: List<resolvers.Upstream> = new;
         list.append(new resolvers.Upstream(server));
         return list;
     };
 
-    let resolver_with = func(conf: string, hosts: string, servers: resolvers.Upstream[list]) -> resolvers.StubResolver {
+    let resolver_with = func(conf: string, hosts: string, servers: List<resolvers.Upstream>) -> resolvers.StubResolver {
         last clock = fixed_clock.of(instant.of_epoch_seconds(1700000000, 0));
         return new resolvers.StubResolver(resolv_confs.parse(conf), hosts_files.parse(hosts),
             new caches.DnsCache(clock), servers, random.seeded(7));
@@ -61,11 +61,11 @@ let ResolverTests = module (
         test.assert_equal_string("10.0.0.5", first_address(answer));
         test.assert(answer.source == resolvers.Source.Hosts);
         test.assert_equal<int>(0, server.query_count());
-        last all = test.assert_ok<ips.IpAddr[list]>(resolver.resolve("db"));
+        last all = test.assert_ok<List<ips.IpAddr>>(resolver.resolve("db"));
         test.assert_equal_string("10.0.0.5", ips.to_string(all[0]));
         // An address literal resolves to itself.
         test.assert_equal_string("192.0.2.200", ips.to_string(
-            test.assert_ok<ips.IpAddr[list]>(resolver.resolve("192.0.2.200"))[0]));
+            test.assert_ok<List<ips.IpAddr>>(resolver.resolve("192.0.2.200"))[0]));
     };
 
     export let test_network_then_cache = func {
@@ -91,7 +91,7 @@ let ResolverTests = module (
         test.assert(again.is_name_error());
         test.assert(again.source == resolvers.Source.Cache);
         test.assert_equal<int>(1, server.query_count());
-        last failed = test.assert_err<ips.IpAddr[list]>(resolver.resolve("gone.example.com."));
+        last failed = test.assert_err<List<ips.IpAddr>>(resolver.resolve("gone.example.com."));
         test.assert(errors.message(failed) != "");
     };
 
@@ -100,17 +100,17 @@ let ResolverTests = module (
         server.add(a_record("db.corp.example.com", 3, 300));
         last resolver = resolver_with("search corp.example.com example.com\noptions ndots:2\n", "", upstreams(server));
         // "db" has 0 dots, below ndots 2: search domains first, then as is.
-        last tries = test.assert_ok<names.DnsName[list]>(resolver.candidates("db"));
+        last tries = test.assert_ok<List<names.DnsName>>(resolver.candidates("db"));
         test.assert_equal<int>(3, tries.length);
         test.assert_equal_string("db.corp.example.com.", tries[0].to_string());
         test.assert_equal_string("db.example.com.", tries[1].to_string());
         test.assert_equal_string("db.", tries[2].to_string());
         // "a.b.c" has 2 dots: as is first.
-        last dotted = test.assert_ok<names.DnsName[list]>(resolver.candidates("a.b.c"));
+        last dotted = test.assert_ok<List<names.DnsName>>(resolver.candidates("a.b.c"));
         test.assert_equal_string("a.b.c.", dotted[0].to_string());
         test.assert_equal_string("a.b.c.corp.example.com.", dotted[1].to_string());
         // A trailing dot: only as is.
-        test.assert_equal<int>(1, test.assert_ok<names.DnsName[list]>(resolver.candidates("db.")).length);
+        test.assert_equal<int>(1, test.assert_ok<List<names.DnsName>>(resolver.candidates("db.")).length);
         last answer = test.assert_ok<resolvers.Answer>(resolver.lookup("db", messages.TypeA));
         test.assert_equal_string("192.0.2.3", first_address(answer));
         test.assert_equal<int>(1, server.query_count());
@@ -153,7 +153,7 @@ let ResolverTests = module (
         bad.add(a_record("www.example.com", 66, 300));
         last good = zone("good", false);
         good.add(a_record("www.example.com", 1, 300));
-        last list: resolvers.Upstream[list] = new;
+        last list: List<resolvers.Upstream> = new;
         list.append(new resolvers.Upstream(bad));
         list.append(new resolvers.Upstream(good));
         last resolver = resolver_with("", "", list);
@@ -171,7 +171,7 @@ let ResolverTests = module (
             datagram.add(a_record("big.example.com", i, 300));
             stream.add(a_record("big.example.com", i, 300));
         }
-        last list: resolvers.Upstream[list] = new;
+        last list: List<resolvers.Upstream> = new;
         list.append(new resolvers.Upstream(datagram, stream));
         last resolver = resolver_with("", "", list);
         last answer = test.assert_ok<resolvers.Answer>(resolver.lookup("big.example.com.", messages.TypeA));
@@ -215,7 +215,7 @@ let ResolverTests = module (
         failing.forced_rcode = messages.RcodeServerFailure;
         last good = zone("good", false);
         good.add(a_record("www.example.com", 2, 300));
-        last list: resolvers.Upstream[list] = new;
+        last list: List<resolvers.Upstream> = new;
         list.append(new resolvers.Upstream(failing));
         list.append(new resolvers.Upstream(good));
         last both = resolver_with("", "", list);
@@ -230,7 +230,7 @@ let ResolverTests = module (
             one.add(a_record("h" + i.to_string() + ".example.com", i, 300));
             two.add(a_record("h" + i.to_string() + ".example.com", i, 300));
         }
-        last list: resolvers.Upstream[list] = new;
+        last list: List<resolvers.Upstream> = new;
         list.append(new resolvers.Upstream(one));
         list.append(new resolvers.Upstream(two));
         last rotating = resolver_with("options rotate\n", "", list);
@@ -245,7 +245,7 @@ let ResolverTests = module (
         last four = zone("four", false);
         three.add(a_record("h1.example.com", 1, 300));
         three.add(a_record("h2.example.com", 2, 300));
-        last fixed: resolvers.Upstream[list] = new;
+        last fixed: List<resolvers.Upstream> = new;
         fixed.append(new resolvers.Upstream(three));
         fixed.append(new resolvers.Upstream(four));
         last plain = resolver_with("", "", fixed);
@@ -279,6 +279,61 @@ let ResolverTests = module (
         test.assert_equal<int>(1, corp.query_count());
         test.assert_equal<int>(1, lab.query_count());
         test.assert_equal<int>(2, public.query_count());
+    };
+
+    // A route's server that answers every question with a CNAME to `target` and NXDOMAIN, with its zone's SOA.
+    let CnameAndNameError = class implements transports.DnsTransport (
+        last target: string;
+        export let asked: int = 0;
+
+        export let init = func(to: string) {
+            target = to;
+        };
+
+        export let is_stream = func -> bool => false;
+
+        export let exchange = func(query: messages.Message) -> result.Result<messages.Message> {
+            asked++;
+            last response = messages.response_to(query, messages.RcodeNameError);
+            response.answers.append(cname(query.question().name.to_string(), target));
+            response.authorities.append(new messages.ResourceRecord(name_of("corp.example"), messages.TypeSoa,
+                messages.ClassIn, 10800, messages.RecordData.Soa { mname: name_of("ns.corp.example"),
+                    rname: name_of("h.corp.example"), serial: 1, refresh: 1, retry: 1, expire: 1, minimum: 10800 }));
+            return result.Result<messages.Message>.Ok(response);
+        };
+    );
+
+    // A route's servers speak for names within its suffix: a negative answer they give for a CNAME target outside
+    // it is not cached, so the target's own servers are still asked; for a target inside it, it is.
+    export let test_route_cannot_deny_names_outside_its_suffix = func {
+        last public = zone("public", false);
+        public.add(a_record("www.bank.example", 10, 300));
+        last hostile = new CnameAndNameError("www.bank.example");
+        last routed: List<resolvers.Upstream> = new;
+        routed.append(new resolvers.Upstream(hostile));
+        last resolver = resolver_with("", "", upstreams(public));
+        test.assert_ok<int>(resolver.add_route("corp.example", routed));
+        last denied = test.assert_ok<resolvers.Answer>(resolver.lookup("a.corp.example.", messages.TypeA));
+        test.assert_equal<int>(messages.RcodeNameError, denied.rcode);
+        test.assert_equal<int>(0, public.query_count());
+        for (let qtype in [messages.TypeA, messages.TypeAaaa]) {
+            last answer = test.assert_ok<resolvers.Answer>(resolver.lookup("www.bank.example.", qtype));
+            test.assert(answer.source == resolvers.Source.Network);
+        }
+        test.assert_equal_string("192.0.2.10", first_address(test.assert_ok<resolvers.Answer>(
+            resolver.lookup("www.bank.example.", messages.TypeA))));
+        test.assert_equal<int>(2, public.query_count());
+
+        last inside = new CnameAndNameError("gone.corp.example");
+        last own: List<resolvers.Upstream> = new;
+        own.append(new resolvers.Upstream(inside));
+        last second = resolver_with("", "", upstreams(zone("public", false)));
+        test.assert_ok<int>(second.add_route("corp.example", own));
+        test.assert_ok<resolvers.Answer>(second.lookup("b.corp.example.", messages.TypeA));
+        last cached = test.assert_ok<resolvers.Answer>(second.lookup("gone.corp.example.", messages.TypeA));
+        test.assert(cached.source == resolvers.Source.Cache);
+        test.assert_equal<int>(messages.RcodeNameError, cached.rcode);
+        test.assert_equal<int>(1, inside.asked);
     };
 
     export let test_hosts_before_search_list = func {
@@ -318,9 +373,9 @@ let ResolverTests = module (
         test.assert_equal_string("192.0.2.10", first_address(ok));
     };
 
-    let one_string = func -> uint8[list][list] {
-        last parts: uint8[list][list] = new;
-        last part: uint8[list] = new;
+    let one_string = func -> List<List<uint8>> {
+        last parts: List<List<uint8>> = new;
+        last part: List<uint8> = new;
         part.append(104);
         parts.append(part);
         return parts;
@@ -356,23 +411,23 @@ let ResolverTests = module (
 
     // A byte source that hands out preloaded chunks, then the end of the stream; and a sink.
     let Pipe = class (
-        last chunks: uint8[list][list] = new;
+        last chunks: List<List<uint8>> = new;
         let next: int = 0;
-        export last written: uint8[list] = new;
+        export last written: List<uint8> = new;
 
-        export let add = func(bytes: uint8[list]) {
+        export let add = func(bytes: List<uint8>) {
             chunks.append(bytes);
         };
 
         let within: int = 0;
 
         // At most `max` bytes, never crossing a chunk boundary, as a stream read does.
-        export let read = func(max: int) -> result.Result<uint8[list]> {
+        export let read = func(max: int) -> result.Result<List<uint8>> {
             if (next >= chunks.length) {
-                return result.Result<uint8[list]>.Ok(new);
+                return result.Result<List<uint8>>.Ok(new);
             }
             last chunk = chunks[next];
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             while (within < chunk.length && out.length < max) {
                 out.append(chunk[within]);
                 within++;
@@ -381,10 +436,10 @@ let ResolverTests = module (
                 next++;
                 within = 0;
             }
-            return result.Result<uint8[list]>.Ok(out);
+            return result.Result<List<uint8>>.Ok(out);
         };
 
-        export let write = func(data: uint8[list]) -> result.Result<unit.Unit> {
+        export let write = func(data: List<uint8>) -> result.Result<unit.Unit> {
             for (let b in data) {
                 written.append(b);
             }
@@ -392,8 +447,8 @@ let ResolverTests = module (
         };
     );
 
-    let bytes_between = func(all: uint8[list], start: int, end: int) -> uint8[list] {
-        last out: uint8[list] = new;
+    let bytes_between = func(all: List<uint8>, start: int, end: int) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let i = start; i < end; i++) {
             out.append(all[i]);
         }
@@ -405,7 +460,7 @@ let ResolverTests = module (
         last query = messages.query(4660, name_of("www.example.com"), messages.TypeA);
         last response = messages.response_to(query, messages.RcodeNoError);
         response.answers.append(a_record("www.example.com", 1, 300));
-        last framed = tcp_dns.frame(test.assert_ok<uint8[list]>(messages.encode(response)));
+        last framed = tcp_dns.frame(test.assert_ok<List<uint8>>(messages.encode(response)));
         last pipe = new Pipe();
         // Split inside the length prefix and inside the body.
         pipe.add(bytes_between(framed, 0, 1));

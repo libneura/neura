@@ -48,8 +48,11 @@ class ZygoteClient {
 public:
     // Starts `executable --zygote arguments...` and waits until it has
     // loaded the image. Nothing when it cannot (the reason in `problem`).
+    // `environment` is its environment, a null-terminated array of
+    // "NAME=value" (the workers forked from it inherit it).
     static std::unique_ptr<ZygoteClient> start(const std::filesystem::path& executable,
-                                               const std::vector<std::string>& arguments, std::string& problem);
+                                               const std::vector<std::string>& arguments, char* const* environment,
+                                               std::string& problem);
     ~ZygoteClient();
     ZygoteClient(const ZygoteClient&) = delete;
     ZygoteClient& operator=(const ZygoteClient&) = delete;

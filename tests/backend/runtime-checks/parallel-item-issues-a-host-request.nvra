@@ -1,0 +1,41 @@
+; expect: 132 a parallel item issued a host request
+; An item runs without a scheduler or host services: a request in it is
+; refused (machine.cpp, run_item). The compiler rejects such a worker
+; (Concurrency.md section 12); a hand-built image reaches the refusal.
+nvr 1.5 profile 1
+entry 0
+
+type 0 text
+type 1 array 0
+type 2 signed 32
+type 3 unsigned 32
+type 4 unsigned 64
+type 5 signed 64
+type 6 list 4
+type 7 array 2
+type 8 void
+constant 0 type 2 bytes 00000000
+constant 1 type 5 bytes a086010000000000
+constant 2 type 5 bytes e803000000000000
+constant 3 type 0 bytes 78 ; "x"
+transferable-layouts [ ]
+
+graph 0 inputs 0 outputs [ ]
+
+import 0 "neura.console.write_line" version 1 parameters [ 0 ] success 8 error 3
+
+function 0 parameters 1 result 2 frame [ 1 4 6 7 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit scheduler parallel-start target 1 arguments [ constant:2:0 constant:5:1 constant:5:2 ] result 1 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit state allocate-collection immediate 6 arguments [ slot:4:1 ] result 2 resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit scheduler parallel-finish target 0 arguments [ slot:6:2 ] result 3 resume 3 assign [ ]
+  block 3 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:0 ] assign [ ]
+
+function 1 parameters 1 result 2 frame [ 2 3 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit host import 0 arguments [ constant:0:3 ] result - resume 1 error 1 error-resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:0 ] assign [ ]

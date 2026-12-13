@@ -1,11 +1,11 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: negative size
-let console = import:Std.Io.Console;
-let linked_list = import:Std.Collections.LinkedList;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Collections.LinkedList as linked_list;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let items = linked_list.of<int>(new([1, 2]));
         items.truncate(-1);
         return program.ExitCode.Ok;

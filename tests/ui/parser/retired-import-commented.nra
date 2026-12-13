@@ -1,0 +1,8 @@
+// E0275's fix writes the statement from the declaration's tokens. A comment
+// inside the declaration would be lost, so there the fix is not offered.
+let noted = // why this one
+    import:Std.Time.Duration;
+let.promote // and this
+    results = import:Std.Core.Result;
+let console = import:Std.Io.Console // before the end
+    ;

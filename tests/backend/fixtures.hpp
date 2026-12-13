@@ -6,6 +6,7 @@
 #include "nvr/format.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -48,6 +49,10 @@ nvr::Image region_tasks_image(const Environment& environment, bool token_variant
 // aggregate collections (peak 18 cells, 15 at the end).
 nvr::Image aggregate_cells_image(const Environment& environment);
 
+// tests/backend/traps/uninitialized-field.nvra, assembled: a forged image
+// whose constructor returns before a store, so that a read of the field traps.
+nvr::Image uninitialized_field_image(const Environment& environment);
+
 // One image of the corpus that the decompiler tests use.
 struct CorpusImage {
     std::string label;
@@ -62,6 +67,18 @@ struct CorpusImage {
 // and unoptimized, with and without a source map, plus the hand-assembled
 // fixtures. Built once per process.
 const std::vector<CorpusImage>& image_corpus(const Environment& environment);
+
+// NEURA_TEST_CORPUS_STRIDE=n, a number from 1 to 16, or 1 without it. The
+// address sanitizer job sets it: there the tests that take longest over the
+// corpus (the decompiler's trace replay and lift claims, and the placement
+// tests) take longer than a CI job may run.
+std::size_t corpus_stride();
+
+// The corpus for those tests: every image, or with a stride n every n-th
+// compiled image and every hand-assembled fixture. A program's four builds
+// are neighbours, so a stride that is not a multiple of two takes a different
+// build of each program it reaches.
+const std::vector<CorpusImage>& sampled_image_corpus(const Environment& environment);
 
 struct Captured {
     nvm::RunResult result;
@@ -95,5 +112,11 @@ nvr::Image build_program(const std::vector<fs::path>& files, const std::vector<f
                          bool optimize = true);
 
 std::string describe_trap(const nvm::RunResult& result, const nvr::Image& image);
+
+// Calls `run` with `limits` at tier 0, at tier 1 and tier 2 with a tier cache,
+// and at tier 2 with Tier 3 machine code formed at every first use (Tier 3's IR
+// interpreter where machine code is not available), each with its label.
+void at_every_tier(const nvr::Image& image, nvm::RunLimits limits,
+                   const std::function<void(const nvm::RunLimits&, const std::string&)>& run);
 
 } // namespace neura::testing

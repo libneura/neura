@@ -1,8 +1,8 @@
-let error = import:Std.Core.Error;
-let floats = import:Std.Core.BFloat16;
-let ordering = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Core.BFloat16 as floats;
+import Std.Core.Ordering as ordering;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // BFloat16 against vectors from an exact Fraction model of Stdlib.md
 // sections 5.2, 5.3, 7.3, and 7.5 (generated with Python; the corpus holds

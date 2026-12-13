@@ -1,0 +1,4 @@
+// A record passed where 'any' is expected is not held in it.
+const P = record (x: int);
+const g = func(v: any) => v;
+const f = func(p: P) => g(p);

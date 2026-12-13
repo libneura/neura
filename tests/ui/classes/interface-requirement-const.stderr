@@ -1,0 +1,25 @@
+error[E0583]: an interface's requirement must be declared 'let'
+ --> $DIR/interface-requirement-const.nra:5:5
+  |
+5 |     const name = func -> string;
+  |     ^^^^^ 'const' would close it, so no class could implement it
+  |
+  = note: a requirement without a body is open: each class that implements the interface gives it one
+help: declare the requirement 'let'
+  |
+5 |     let name = func -> string;
+  |     ~~~
+
+error[E0583]: an interface's requirement must be declared 'let'
+  --> $DIR/interface-requirement-const.nra:13:5
+   |
+13 |     const size = func -> int;
+   |     ^^^^^ 'const' would close it, so no class could implement it
+   |
+   = note: a requirement without a body is open: each class that implements the interface gives it one
+help: declare the requirement 'let'
+   |
+13 |     let size = func -> int;
+   |     ~~~
+
+For more information about this error, try `neura explain E0583`.

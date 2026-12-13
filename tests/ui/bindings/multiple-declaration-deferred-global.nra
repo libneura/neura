@@ -1,0 +1,2 @@
+// A file-level binding cannot be deferred (E0447).
+last a, b: int;

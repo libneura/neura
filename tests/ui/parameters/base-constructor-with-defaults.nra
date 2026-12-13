@@ -1,0 +1,17 @@
+// A constructor whose parameters all have defaults, or that has only a
+// variadic parameter, still takes arguments: a class that declares no
+// constructor cannot extend it, because `new D()` runs the base's
+// constructor without parameters.
+let Base = class (
+    export let x: int32 = 0;
+
+    export let init = func(value: int32 = 1) {
+        x = value;
+    };
+);
+
+let Derived = class : Base (
+    export let extra: int = 7;
+);
+
+const make = func -> Derived => new Derived();

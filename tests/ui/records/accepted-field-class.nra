@@ -1,0 +1,5 @@
+// A component may hold any class; two records compare it by identity.
+const P = record (c: class);
+let Shape = class ();
+let p = P(new Shape());
+let same = p == p;

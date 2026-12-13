@@ -4,8 +4,8 @@
 // HalfUp, HalfDown, HalfEven.
 export let BigDecimalVectors = module (
     // [a, b, a + b, a - b, a * b, compare(a, b) + 1, hash_code(a)]
-    export let arithmetic_cases = func() -> string[list] {
-        let cases: string[list] = new([
+    export let arithmetic_cases = func() -> List<string> {
+        let cases: List<string> = new([
             "8.4493E-8",
             "-58460568302474049048.87787712198163713510",
             "-58460568302474049048.87787703748863713510",
@@ -893,8 +893,8 @@ export let BigDecimalVectors = module (
     };
 
     // [a, b, scale, mode ordinal, a / b rounded to scale]
-    export let divide_cases = func() -> string[list] {
-        let cases: string[list] = new([
+    export let divide_cases = func() -> List<string> {
+        let cases: List<string> = new([
             "-34911535846300698.24",
             "0.0000000000000000000000002",
             "14",
@@ -2085,8 +2085,8 @@ export let BigDecimalVectors = module (
     };
 
     // [a, scale, mode ordinal, set_scale(scale, mode)]
-    export let set_scale_cases = func() -> string[list] {
-        let cases: string[list] = new([
+    export let set_scale_cases = func() -> List<string> {
+        let cases: List<string> = new([
             "50.00",
             "0",
             "3",
@@ -2732,8 +2732,8 @@ export let BigDecimalVectors = module (
     };
 
     // [a, precision, mode ordinal, round(precision, mode)]
-    export let round_cases = func() -> string[list] {
-        let cases: string[list] = new([
+    export let round_cases = func() -> List<string> {
+        let cases: List<string> = new([
             "-783485623012647152060.782934034437777488200",
             "3",
             "6",
@@ -3323,8 +3323,8 @@ export let BigDecimalVectors = module (
     };
 
     // [a, mode ordinal, to_big_integer(mode)]
-    export let to_big_integer_cases = func() -> string[list] {
-        let cases: string[list] = new([
+    export let to_big_integer_cases = func() -> List<string> {
+        let cases: List<string> = new([
             "-7E+3",
             "5",
             "-7000",
@@ -3480,8 +3480,8 @@ export let BigDecimalVectors = module (
     };
 
     // [a, strip_trailing_zeros, n, pow(n), negate, abs]
-    export let unary_cases = func() -> string[list] {
-        let cases: string[list] = new([
+    export let unary_cases = func() -> List<string> {
+        let cases: List<string> = new([
             "61065052313818385892.46061",
             "61065052313818385892.46061",
             "2",
@@ -3847,8 +3847,8 @@ export let BigDecimalVectors = module (
     };
 
     // [a, float64 bits of the nearest value]
-    export let to_float64_cases = func() -> string[list] {
-        let cases: string[list] = new([
+    export let to_float64_cases = func() -> List<string> {
+        let cases: List<string> = new([
             "3699674212612.58466",
             "4794903336682267821",
             "35707951.7902507729893140833766302721678800",
@@ -4046,8 +4046,8 @@ export let BigDecimalVectors = module (
     };
 
     // [float64 bits, exact value as text]
-    export let of_float64_cases = func() -> string[list] {
-        let cases: string[list] = new([
+    export let of_float64_cases = func() -> List<string> {
+        let cases: List<string> = new([
             "4591870180066957722",
             "0.1000000000000000055511151231257827021181583404541015625",
             "4602678819172646912",

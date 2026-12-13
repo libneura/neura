@@ -48,6 +48,11 @@ public:
 
 [[noreturn]] void fail(std::string_view message, std::source_location where = std::source_location::current());
 
+// A path below the system's temporary directory that only this process uses:
+// two runs of a test binary at the same time must not share a directory. It
+// is removed when the process ends.
+fs::path scratch_path(std::string_view name);
+
 inline void check(bool condition, std::string_view message,
                   std::source_location where = std::source_location::current()) {
     if (!condition) {

@@ -1,41 +1,41 @@
-let error = import:Std.Core.Error;
-let failure = import:Std.Core.Failure;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Error as error;
+import Std.Core.Failure as failure;
+import Std.Core.Optional as optional;
+import * from Std.Core.Result;
 
 /// @brief Assertions for `neura test` (Stdlib.md section 14.2).
 ///
 /// Each builds its message in Neura and traps through Failure.trap; the runner reports the message at the
 /// failing assertion's call site in the test file.
-/// @see [Std.Test](https://github.com/Kayyo321/neura/wiki/Stdlib-Test)
-#Since("0.1.0")
+/// @see [Std.Test](https://github.com/libneura/neura/wiki/Stdlib-Test)
+.Since("0.1.0")
 export let Test = module (
     /// @brief Traps with the default assertion diagnostic when the condition is false.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let assert = func(condition: bool) {
-        if (not condition) {
+        if (!condition) {
             failure.trap("assertion failed");
         }
     };
 
     /// @brief Traps with the supplied diagnostic when the condition is false.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let assert_with = func(condition: bool, message: string) {
-        if (not condition) {
+        if (!condition) {
             failure.trap(message);
         }
     };
 
     /// @brief Fails the current test with the supplied diagnostic.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let fail = func(message: string) => failure.trap(message);
 
     /// @brief Formats the expected and actual values for an equality failure.
     let mismatch = func(expected: string, actual: string) =>
-        failure.trap("expected <" .. expected .. ">, got <" .. actual .. ">");
+        failure.trap("expected <" + expected + ">, got <" + actual + ">");
 
     /// @brief Checks exact signed 32-bit equality.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let assert_equal_int32 = func(expected: int32, actual: int32) {
         if (expected != actual) {
             mismatch(expected.to_string(), actual.to_string());
@@ -43,7 +43,7 @@ export let Test = module (
     };
 
     /// @brief Checks exact signed 64-bit equality.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let assert_equal_int64 = func(expected: int64, actual: int64) {
         if (expected != actual) {
             mismatch(expected.to_string(), actual.to_string());
@@ -51,7 +51,7 @@ export let Test = module (
     };
 
     /// @brief Checks exact unsigned 64-bit equality.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let assert_equal_uint64 = func(expected: uint64, actual: uint64) {
         if (expected != actual) {
             mismatch(expected.to_string(), actual.to_string());
@@ -59,7 +59,7 @@ export let Test = module (
     };
 
     /// @brief Checks that both Boolean values agree.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let assert_equal_bool = func(expected: bool, actual: bool) {
         if (expected != actual) {
             mismatch(expected.to_string(), actual.to_string());
@@ -67,7 +67,7 @@ export let Test = module (
     };
 
     /// @brief Checks that both strings contain the same UTF-8 bytes.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let assert_equal_string = func(expected: string, actual: string) {
         if (expected != actual) {
             mismatch(expected, actual);
@@ -76,41 +76,41 @@ export let Test = module (
 
     /// @brief Equal bit patterns, except that every NaN equals every NaN; 0.0 and -0.0 differ (Stdlib.md
     /// section 5.2).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let assert_equal_float64 = func(expected: float64, actual: float64) {
-        if (not (expected === actual)) {
+        if (!(expected.equals(actual))) {
             mismatch(expected.to_string(), actual.to_string());
         }
     };
 
     /// @brief Fails when the absolute difference exceeds the tolerance or either value is NaN.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let assert_float_near = func(expected: float64, actual: float64, tolerance: float64) {
         let difference = expected - actual;
         if (difference < 0.0) {
             difference = -difference;
         }
-        if (not (difference <= tolerance)) {
+        if (!(difference <= tolerance)) {
             mismatch(expected.to_string(), actual.to_string());
         }
     };
 
     /// @brief Checks equality with the type's equals operation.
     export let assert_equal = func<T>(expected: T, actual: T) {
-        if (not (expected === actual)) {
+        if (!(expected.equals(actual))) {
             mismatch(expected.to_string(), actual.to_string());
         }
     };
 
     /// @brief Fails when the type's equals operation reports equality.
     export let assert_not_equal = func<T>(unexpected: T, actual: T) {
-        if (unexpected === actual) {
-            failure.trap("expected a value other than <" .. unexpected.to_string() .. ">");
+        if (unexpected.equals(actual)) {
+            failure.trap("expected a value other than <" + unexpected.to_string() + ">");
         }
     };
 
     /// @brief Returns the payload of Some or fails the test on None.
-    export let assert_some = func<T>(o: optional.Optional<T>) -> T {
+    export let assert_some = func<T>(o: T?) -> T {
         match (o) {
             optional.Optional.Some(value) => {
                 return value;
@@ -122,7 +122,7 @@ export let Test = module (
     };
 
     /// @brief Fails the test if the optional contains a payload.
-    export let assert_none = func<T>(o: optional.Optional<T>) {
+    export let assert_none = func<T>(o: T?) {
         if (optional.is_some<T>(o)) {
             failure.trap("expected None, got Some");
         }
@@ -135,7 +135,7 @@ export let Test = module (
                 return value;
             },
             Result.Err(e) => {
-                trap_with_message("expected Ok, got Err: " .. error.message(e));
+                trap_with_message("expected Ok, got Err: " + error.message(e));
             },
         }
     };

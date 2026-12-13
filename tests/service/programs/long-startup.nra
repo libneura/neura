@@ -1,10 +1,10 @@
 // Spends its startup filling a table in a module initializer, then prints
 // one entry: a program whose time before main is long.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let fill = func -> int[list] {
-    last table: int[list] = new;
+const fill = func -> List<int> {
+    last table: List<int> = new;
     let i = 0;
     while (i < 2000000) {
         table.append((i * 7) % 1000);
@@ -16,7 +16,7 @@ let fill = func -> int[list] {
 last table = fill();
 
 export let LongStartup = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(table[12345].to_string());
         return program.ExitCode.Ok;
     };

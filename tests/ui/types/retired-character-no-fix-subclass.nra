@@ -1,0 +1,3 @@
+// The fix of E0587 is withheld, with the reason, for a subclass.
+import Std.Core.Character as character;
+let Sub = class : character.Character ( );

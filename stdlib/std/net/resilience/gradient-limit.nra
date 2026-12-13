@@ -1,7 +1,7 @@
-let limits = import:Std.Net.Resilience.AdaptiveLimit;
-let durations = import:Std.Time.Duration;
-let float64s = import:Std.Core.Float64;
-let maths = import:Std.Math.Math;
+import Std.Net.Resilience.AdaptiveLimit as limits;
+import Std.Time.Duration as durations;
+import Std.Core.Float64 as float64s;
+import Std.Math.Math as maths;
 
 /// @brief A gradient concurrency limit after `GradientLimit` in Netflix's concurrency-limits library.
 ///
@@ -19,12 +19,12 @@ let maths = import:Std.Math.Math;
 ///
 /// Netflix's version also re-probes `rtt_noload` after a randomized number of samples; this one re-probes only
 /// when `reset_rtt_noload` is called, so its behavior is deterministic.
-/// @see [Std.Net.Resilience.GradientLimit](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-GradientLimit)
-#Since("0.3.0")
+/// @see [Std.Net.Resilience.GradientLimit](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-GradientLimit)
+.Since("0.3.0")
 export let GradientLimit = module (
     /// @brief A gradient adaptive limit.
-    #[Final, NotThreadSafe]
-    export let GradientLimit = class implements limits.AdaptiveLimit (
+    .[NotThreadSafe]
+    export const GradientLimit = class implements limits.AdaptiveLimit (
         /// @brief The smallest limit.
         last min_limit: int;
         /// @brief The largest limit.
@@ -44,7 +44,7 @@ export let GradientLimit = module (
 
         /// @brief A limit starting at `initial`. Traps with "invalid argument: <name>" unless 1 <= min <= initial <=
         /// max, 0 < smoothing <= 1, tolerance >= 1, 0 < backoff <= 1, and queue_floor >= 1.
-        export let init = func(initial: int, minimum: int, maximum: int, weight: float64, rtt_tolerance: float64,
+        export const init = func(initial: int, minimum: int, maximum: int, weight: float64, rtt_tolerance: float64,
             backoff: float64, floor: int) {
             if (minimum < 1 || minimum > maximum) {
                 trap_with_message("invalid argument: min_limit");
@@ -52,13 +52,13 @@ export let GradientLimit = module (
             if (initial < minimum || initial > maximum) {
                 trap_with_message("invalid argument: initial_limit");
             }
-            if (not (weight > 0.0 && weight <= 1.0)) {
+            if (!(weight > 0.0 && weight <= 1.0)) {
                 trap_with_message("invalid argument: smoothing");
             }
-            if (not (rtt_tolerance >= 1.0)) {
+            if (!(rtt_tolerance >= 1.0)) {
                 trap_with_message("invalid argument: tolerance");
             }
-            if (not (backoff > 0.0 && backoff <= 1.0)) {
+            if (!(backoff > 0.0 && backoff <= 1.0)) {
                 trap_with_message("invalid argument: backoff_ratio");
             }
             if (floor < 1) {
@@ -74,23 +74,23 @@ export let GradientLimit = module (
         };
 
         /// @brief The integer part of the estimate.
-        export let limit = func -> int => estimate as int;
+        export const limit = func -> int => estimate as int;
 
         /// @brief The estimate with its fraction.
-        export let estimated = func -> float64 => estimate;
+        export const estimated = func -> float64 => estimate;
 
         /// @brief The no-load RTT, zero before the first sample.
-        export let rtt_no_load = func -> durations.Duration => durations.of_nanos(rtt_noload);
+        export const rtt_no_load = func -> durations.Duration => durations.of_nanos(rtt_noload);
 
         /// @brief The queue allowance for the current estimate.
-        export let queue_size = func -> int {
+        export const queue_size = func -> int {
             last root = maths.sqrt((estimate as int) as float64) as int;
-            return root > queue_floor ? root : queue_floor;
+            return if (root > queue_floor) root else queue_floor;
         };
 
         /// @brief Updates the estimate as described for the module. A non-positive RTT traps with "invalid argument:
         /// rtt".
-        export let on_sample = func(rtt: durations.Duration, in_flight: int, dropped: bool) {
+        export const on_sample = func(rtt: durations.Duration, in_flight: int, dropped: bool) {
             last sample = rtt.to_nanos();
             if (sample <= 0) {
                 trap_with_message("invalid argument: rtt");
@@ -117,22 +117,22 @@ export let GradientLimit = module (
         };
 
         /// @brief Forgets the no-load RTT and cuts the estimate to `max(min_limit, queue)`, as Netflix's probe does.
-        export let reset_rtt_noload = func {
+        export const reset_rtt_noload = func {
             last queue = queue_size();
-            estimate = (queue > min_limit ? queue : min_limit) as float64;
+            estimate = (if (queue > min_limit) queue else min_limit) as float64;
             rtt_noload = 0;
         };
 
         /// @brief Text such as "GradientLimit(limit 50)".
-        export let.override to_string = func -> string => "GradientLimit(limit " .. limit().to_string() .. ")";
+        export override const to_string = func -> string => "GradientLimit(limit " + limit().to_string() + ")";
     );
 
     /// @brief Netflix's defaults: initial 50, min 1, max 1000, smoothing 0.2, tolerance 2, backoff 0.9, queue floor 4.
-    #NoDiscard
+    .NoDiscard
     export let create = func -> GradientLimit => new GradientLimit(50, 1, 1000, 0.2, 2.0, 0.9, 4);
 
     /// @brief A limit with Netflix's default tolerance, backoff, and queue floor.
-    #NoDiscard
+    .NoDiscard
     export let of = func(initial: int, min_limit: int, max_limit: int, smoothing: float64) -> GradientLimit =>
         new GradientLimit(initial, min_limit, max_limit, smoothing, 2.0, 0.9, 4);
 );

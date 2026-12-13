@@ -1,11 +1,11 @@
 // status: 136
 // stderr: source arithmetic failure \(trap reason 1\) in function [0-9]+ block [0-9]+ at std/collections/sequence[.]nra
-let program = import:Std.Program;
-let sequence = import:Std.Collections.Sequence;
+import Std.Program as program;
+import Std.Collections.Sequence as sequence;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        let values: int64[list] = new([-9223372036854775807, -2]);
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let values: List<int64> = new([-9223372036854775807, -2]);
         sequence.sum_int64(sequence.from_list<int64>(values));
         return program.ExitCode.Ok;
     };

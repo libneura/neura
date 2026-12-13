@@ -1,27 +1,27 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Algorithm;
-let asym_hash = import:Std.Crypto.Internal.AsymHash;
-let blinding = import:Std.Crypto.Internal.RsaBlinding;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let ed448 = import:Std.Crypto.Asymmetric.Ed448;
-let entropy = import:Std.Crypto.Random.Entropy;
-let characters = import:Std.Core.Character;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let jose = import:Std.Crypto.Internal.JoseJson;
-let jwk = import:Std.Crypto.Token.Jwk;
-let mp = import:Std.Crypto.Internal.Mp;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let rsa_core = import:Std.Crypto.Internal.RsaCore;
-let json = import:Std.Encoding.Json;
-let strings = import:Std.Text.Strings;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Internal.AsymHash as asym_hash;
+import Std.Crypto.Internal.RsaBlinding as blinding;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Asymmetric.Ed448 as ed448;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Character as characters;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Crypto.Internal.JoseJson as jose;
+import Std.Crypto.Token.Jwk as jwk;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Crypto.Internal.RsaCore as rsa_core;
+import Std.Encoding.Json as json;
+import Std.Text.Strings as strings;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Compact JSON Web Signatures (RFC 7515), with caller-selected signing and verification keys.
-/// @see [Std.Crypto.Token.Jws](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jws)
-#Since("0.3.0")
+/// @see [Std.Crypto.Token.Jws](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jws)
+.Since("0.3.0")
 export let Jws = module (
     const InvalidHeader = "jws.header";
     const InvalidFormat = "jws.format";
@@ -32,7 +32,7 @@ export let Jws = module (
         return require_algorithm(members, expected);
     };
 
-    let require_algorithm = func(members: [string, json.JsonValue][list], expected: string) -> Result<Unit> {
+    let require_algorithm = func(members: List<(string, json.JsonValue)>, expected: string) -> Result<Unit> {
         if (jose.has(members, "crit") || jose.has(members, "b64")) {
             return jose.fail<Unit>(InvalidHeader, "critical extensions and the b64 option are unsupported");
         }
@@ -46,32 +46,32 @@ export let Jws = module (
     /// @brief Verifies a compact JWS and returns the authenticated payload. The key sets the only allowed
     /// algorithm. Unknown critical extensions, unsecured tokens, duplicate header members and noncanonical
     /// base64url fail. Header-supplied keys and key locators do not grant trust.
-    /// @see [Std.Crypto.Token.Jws](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jws)
-    #[NoDiscard, Since("0.3.0")]
-    export let verify = func<Alg>(token: string, key: jwk.VerifierKey<Alg>) -> Result<uint8[list]> {
+    /// @see [Std.Crypto.Token.Jws](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jws)
+    .[NoDiscard, Since("0.3.0")]
+    export let verify = func<Alg>(token: string, key: jwk.VerifierKey<Alg>) -> Result<List<uint8>> {
         last parts = jose.split_dots(token);
         if (parts.length != 3) {
-            return jose.fail<uint8[list]>(InvalidFormat, "a compact JWS must have exactly three parts");
+            return jose.fail<List<uint8>>(InvalidFormat, "a compact JWS must have exactly three parts");
         }
         check_header(parts[0], key.jose_algorithm())?;
         last signature = jose.decode(parts[2], InvalidFormat, "the signature must be base64url")?;
-        if (not key.verify_signature(words.utf8(parts[0] .. "." .. parts[1]), signature)) {
-            return jose.fail<uint8[list]>("jws.signature", "signature verification failed");
+        if (!key.verify_signature(words.utf8(parts[0] + "." + parts[1]), signature)) {
+            return jose.fail<List<uint8>>("jws.signature", "signature verification failed");
         }
         return jose.decode(parts[1], InvalidFormat, "the payload must be base64url");
     };
 
-    let JsonSignature = record (protected_segment: string, signature: string, algorithm: string, base64_payload: bool);
-    let JsonEnvelope = record (selected: JsonSignature, payload: Optional<string>);
+    const JsonSignature = record (protected_segment: string, signature: string, algorithm: string, base64_payload: bool);
+    const JsonEnvelope = record (selected: JsonSignature, payload: string?);
     const MaximumSerializationBytes = 1048576;
     const MaximumSignatures = 32;
 
-    let protected_fields = func(encoded: string) -> Result<[string, json.JsonValue][list]> {
+    let protected_fields = func(encoded: string) -> Result<List<(string, json.JsonValue)>> {
         last bytes = jose.decode(encoded, InvalidHeader, "the protected header must be base64url")?;
         return jose.parse_object_bytes(bytes, InvalidHeader, true);
     };
 
-    let payload_uses_base64 = func(members: [string, json.JsonValue][list]) -> Result<bool> {
+    let payload_uses_base64 = func(members: List<(string, json.JsonValue)>) -> Result<bool> {
         match (json.member(members, "b64")) {
             Optional.None => {
                 if (jose.has(members, "crit")) {
@@ -105,26 +105,26 @@ export let Jws = module (
         return jose.fail<bool>(InvalidHeader, "the b64 option must be Boolean and the sole protected critical extension");
     };
 
-    let authenticate = func<Alg>(signature: JsonSignature, signed_payload: uint8[list], key: jwk.VerifierKey<Alg>) -> Result<Unit> {
+    let authenticate = func<Alg>(signature: JsonSignature, signed_payload: List<uint8>, key: jwk.VerifierKey<Alg>) -> Result<Unit> {
         if (signature.algorithm == "none" || signature.algorithm != key.jose_algorithm()) {
             return jose.fail<Unit>(InvalidHeader, "the protected algorithm does not match the verification key");
         }
         last tag = jose.decode(signature.signature, InvalidFormat, "the signature must be base64url")?;
-        last input = words.concat(words.utf8(signature.protected_segment .. "."), signed_payload);
-        if (not key.verify_signature(input, tag)) {
+        last input = words.concat(words.utf8(signature.protected_segment + "."), signed_payload);
+        if (!key.verify_signature(input, tag)) {
             return jose.fail<Unit>("jws.signature", "signature verification failed");
         }
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    let detached_payload_bytes = func(base64_payload: bool, payload: uint8[list]) -> uint8[list] =>
-        base64_payload ? words.utf8(jose.encode(payload)) : payload;
+    let detached_payload_bytes = func(base64_payload: bool, payload: List<uint8>) -> List<uint8> =>
+        if (base64_payload) words.utf8(jose.encode(payload)) else payload;
 
     /// @brief Authenticates externally supplied bytes using a compact JWS with an empty payload segment.
     /// The compact token is limited to 1 MiB. The protected RFC 7797 b64 option requires crit containing only b64.
-    /// @see [Std.Crypto.Token.Jws](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jws)
-    #[NoDiscard, Since("0.3.0")]
-    export let verify_detached = func<Alg>(token: string, payload: uint8[list], key: jwk.VerifierKey<Alg>) -> Result<Unit> {
+    /// @see [Std.Crypto.Token.Jws](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jws)
+    .[NoDiscard, Since("0.3.0")]
+    export let verify_detached = func<Alg>(token: string, payload: List<uint8>, key: jwk.VerifierKey<Alg>) -> Result<Unit> {
         if (token.byte_length > MaximumSerializationBytes) {
             return jose.fail<Unit>(InvalidFormat, "detached compact JWS exceeds the size limit");
         }
@@ -137,12 +137,12 @@ export let Jws = module (
         last members = protected_fields(header)?;
         last algorithm = jose.required_text(members, "alg", InvalidHeader)?;
         last encoded = payload_uses_base64(members)?;
-        last identified = new JsonSignature(header, tag, algorithm, encoded);
+        last identified = JsonSignature(header, tag, algorithm, encoded);
         return authenticate(identified, detached_payload_bytes(encoded, payload), key);
     };
 
-    let validate_unprotected = func(fields: [string, json.JsonValue][list],
-        protected_fields: [string, json.JsonValue][list]) -> Result<Unit> {
+    let validate_unprotected = func(fields: List<(string, json.JsonValue)>,
+        protected_fields: List<(string, json.JsonValue)>) -> Result<Unit> {
         match (json.member(fields, "header")) {
             Optional.None => {},
             Optional.Some(json.JsonValue.Object(unprotected)) => {
@@ -161,7 +161,7 @@ export let Jws = module (
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    let read_signature = func(fields: [string, json.JsonValue][list]) -> Result<JsonSignature> {
+    let read_signature = func(fields: List<(string, json.JsonValue)>) -> Result<JsonSignature> {
         last encoded = jose.required_text(fields, "protected", InvalidHeader)?;
         last tag = jose.required_text(fields, "signature", InvalidFormat)?;
         last _ = jose.decode(tag, InvalidFormat, "the signature must be base64url")?;
@@ -172,10 +172,10 @@ export let Jws = module (
         }
         validate_unprotected(fields, members)?;
         last base64_payload = payload_uses_base64(members)?;
-        return Result<JsonSignature>.Ok(new JsonSignature(encoded, tag, algorithm, base64_payload));
+        return Result<JsonSignature>.Ok(JsonSignature(encoded, tag, algorithm, base64_payload));
     };
 
-    let select_json_signature = func(fields: [string, json.JsonValue][list], index: int) -> Result<JsonSignature> {
+    let select_json_signature = func(fields: List<(string, json.JsonValue)>, index: int) -> Result<JsonSignature> {
         match (json.member(fields, "signatures")) {
             Optional.None => {
                 if (index != 0) {
@@ -188,7 +188,7 @@ export let Jws = module (
                     || jose.has(fields, "protected") || jose.has(fields, "header") || jose.has(fields, "signature")) {
                     return jose.fail<JsonSignature>(InvalidFormat, "invalid JWS signatures list or index");
                 }
-                let parsed: JsonSignature[list] = new;
+                let parsed: List<JsonSignature> = new;
                 for (let entry in items) {
                     match (entry) {
                         json.JsonValue.Object(signature_members) => {
@@ -221,44 +221,44 @@ export let Jws = module (
         last members = jose.parse_object(token, InvalidFormat, true)?;
         last selected = select_json_signature(members, signature_index)?;
         last payload = jose.string_member(members, "payload", InvalidFormat)?;
-        return Result<JsonEnvelope>.Ok(new JsonEnvelope(selected, payload));
+        return Result<JsonEnvelope>.Ok(JsonEnvelope(selected, payload));
     };
 
     /// @brief Verifies one caller-selected signature from a flattened or general JWS JSON object and returns
     /// its authenticated attached payload. For a multi-signer policy, authenticate every required trusted key.
     /// Select an index explicitly. Signature order and unprotected headers are unauthenticated.
     /// The envelope is limited to 1 MiB and 32 signatures. The alg and any b64/crit members must be protected.
-    /// @see [Std.Crypto.Token.Jws](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jws)
-    #[NoDiscard, Since("0.3.0")]
-    export let verify_json = func<Alg>(token: string, key: jwk.VerifierKey<Alg>, signature_index: int = 0) -> Result<uint8[list]> {
+    /// @see [Std.Crypto.Token.Jws](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jws)
+    .[NoDiscard, Since("0.3.0")]
+    export let verify_json = func<Alg>(token: string, key: jwk.VerifierKey<Alg>, signature_index: int = 0) -> Result<List<uint8>> {
         last envelope = read_json(token, signature_index)?;
         match (envelope.payload) {
             Optional.None => {
-                return jose.fail<uint8[list]>(InvalidFormat, "the JWS JSON payload is missing");
+                return jose.fail<List<uint8>>(InvalidFormat, "the JWS JSON payload is missing");
             },
             Optional.Some(payload) => {
-                if (not envelope.selected.base64_payload) {
+                if (!envelope.selected.base64_payload) {
                     for (let scalar in strings.scalars(payload)) {
                         if (characters.get_type(scalar) == characters.GeneralCategory.Unassigned) {
-                            return jose.fail<uint8[list]>(InvalidFormat, "the unencoded JWS payload contains an unassigned character");
+                            return jose.fail<List<uint8>>(InvalidFormat, "the unencoded JWS payload contains an unassigned character");
                         }
                     }
                 }
                 last signing = words.utf8(payload);
-                last bytes = envelope.selected.base64_payload
-                    ? jose.decode(payload, InvalidFormat, "the payload must be base64url")?
-                    : signing;
+                last bytes = if (envelope.selected.base64_payload)
+                    jose.decode(payload, InvalidFormat, "the payload must be base64url")?
+                    else signing;
                 authenticate(envelope.selected, signing, key)?;
-                return Result<uint8[list]>.Ok(bytes);
+                return Result<List<uint8>>.Ok(bytes);
             },
         }
     };
 
     /// @brief Verifies one signature from a JWS JSON object that omits the payload member. External bytes
     /// follow the protected b64 mode and may contain arbitrary binary content. Uses the verify_json limits.
-    /// @see [Std.Crypto.Token.Jws](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jws)
-    #[NoDiscard, Since("0.3.0")]
-    export let verify_json_detached = func<Alg>(token: string, payload: uint8[list], key: jwk.VerifierKey<Alg>,
+    /// @see [Std.Crypto.Token.Jws](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jws)
+    .[NoDiscard, Since("0.3.0")]
+    export let verify_json_detached = func<Alg>(token: string, payload: List<uint8>, key: jwk.VerifierKey<Alg>,
         signature_index: int = 0) -> Result<Unit> {
         last envelope = read_json(token, signature_index)?;
         match (envelope.payload) {
@@ -273,58 +273,58 @@ export let Jws = module (
     };
 
     /// @brief Signs a compact JWS with the caller's Ed25519 private key and a standard EdDSA protected header.
-    /// @see [Std.Crypto.Token.Jws](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jws)
-    #[NoDiscard, Since("0.3.0")]
-    export let sign_ed25519 = func(payload: uint8[list], key: ed25519.Ed25519PrivateKey) -> string {
+    /// @see [Std.Crypto.Token.Jws](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jws)
+    .[NoDiscard, Since("0.3.0")]
+    export let sign_ed25519 = func(payload: List<uint8>, key: ed25519.Ed25519PrivateKey) -> string {
         last signer = new ed25519.Ed25519Signer(key);
         last header = jose.encode(words.utf8("{\"alg\":\"EdDSA\"}"));
-        last input = header .. "." .. jose.encode(payload);
-        return input .. "." .. jose.encode(signer.sign(words.utf8(input)));
+        last input = header + "." + jose.encode(payload);
+        return input + "." + jose.encode(signer.sign(words.utf8(input)));
     };
 
     // Preserve the caller's exact protected JSON bytes. Validate all protected headers before signing.
-    let signing_input = func(payload: uint8[list], expected: string, protected: string) -> Result<string> {
+    let signing_input = func(payload: List<uint8>, expected: string, protected: string) -> Result<string> {
         let header = protected;
         if (header == "") {
-            header = "{\"alg\":" .. jose.quote(expected) .. "}";
+            header = "{\"alg\":" + jose.quote(expected) + "}";
         } else {
             last members = jose.parse_object(header, InvalidHeader)?;
             require_algorithm(members, expected)?;
         }
-        return Result<string>.Ok(jose.encode(words.utf8(header)) .. "." .. jose.encode(payload));
+        return Result<string>.Ok(jose.encode(words.utf8(header)) + "." + jose.encode(payload));
     };
 
-    let compact = func(input: string, signature: uint8[list]) -> string => input .. "." .. jose.encode(signature);
+    let compact = func(input: string, signature: List<uint8>) -> string => input + "." + jose.encode(signature);
 
     /// @brief Signs a compact JWS using the HMAC algorithm selected by the signing key.
     /// An empty protected argument selects the default algorithm header. Other protected JSON is validated and used byte for byte.
-    /// @see [Std.Crypto.Token.Jws](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jws)
-    #[NoDiscard, Since("0.3.0")]
-    export let sign_hmac = func(payload: uint8[list], key: jwk.HmacSigningKey, protected: string = "") -> Result<string> {
+    /// @see [Std.Crypto.Token.Jws](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jws)
+    .[NoDiscard, Since("0.3.0")]
+    export let sign_hmac = func(payload: List<uint8>, key: jwk.HmacSigningKey, protected: string = "") -> Result<string> {
         last input = signing_input(payload, key.jose_algorithm(), protected)?;
         return Result<string>.Ok(compact(input, key.sign_input(words.utf8(input))));
     };
 
     let check_rsa_key = func(key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm) {
         key.core.require_live();
-        crypto_policy.require(jwk.is_pss(algorithm) ? Algorithm.RsaPss : Algorithm.RsaPkcs1v15);
+        crypto_policy.require(if (jwk.is_pss(algorithm)) Algorithm.RsaPss else Algorithm.RsaPkcs1v15);
         crypto_policy.require(jwk.rsa_hash(algorithm));
         if (key.public_key.bits() < 2048) {
             trap_with_message("invalid argument: JWS RSA key must have at least 2048 bits");
         }
     };
 
-    let sign_rsa_input = func(input: string, key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm, salt: uint8[list],
-        factor: uint32[list]) -> Result<string> {
+    let sign_rsa_input = func(input: string, key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm, salt: List<uint8>,
+        factor: List<uint32>) -> Result<string> {
         if (factor.length > 0 && mp.equal(factor, mp.small(1, factor.length)) == 1) {
             blinding.wipe_limbs(factor);
             return jose.fail<string>("crypto.blinding", "RSA blinding factor must be greater than one");
         }
         last digest = asym_hash.digest(jwk.rsa_hash(algorithm), words.utf8(input));
         last public = key.core.public_core;
-        let encoded = jwk.is_pss(algorithm)
-            ? rsa_core.pss_encode(jwk.rsa_hash(algorithm), digest, salt, public.bits - 1)
-            : rsa_core.pkcs1v15_encode(jwk.rsa_hash(algorithm), digest, public.k);
+        let encoded = if (jwk.is_pss(algorithm))
+            rsa_core.pss_encode(jwk.rsa_hash(algorithm), digest, salt, public.bits - 1)
+            else rsa_core.pkcs1v15_encode(jwk.rsa_hash(algorithm), digest, public.k);
         last representative = rsa_core.os2ip_below(public, encoded);
         words.wipe(encoded);
         if (representative.length == 0) {
@@ -338,18 +338,18 @@ export let Jws = module (
     /// @brief Signs under the selected RSA JOSE algorithm using independent OS entropy for RSA blinding.
     /// PS algorithms also request a fresh salt as long as their digest. Entropy failures are returned.
     /// A wiped key or a key shorter than 2048 bits traps before entropy is requested.
-    /// @see [Std.Crypto.Token.Jws](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jws)
-    #[NoDiscard, Since("0.3.0")]
-    export let sign_rsa = func(payload: uint8[list], key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm, protected: string = "")
+    /// @see [Std.Crypto.Token.Jws](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jws)
+    .[NoDiscard, Since("0.3.0")]
+    export let sign_rsa = func(payload: List<uint8>, key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm, protected: string = "")
         -> Result<string> {
         check_rsa_key(key, algorithm);
         last input = signing_input(payload, jwk.rsa_name(algorithm), protected)?;
-        let salt: uint8[list] = new;
+        let salt: List<uint8> = new;
         if (jwk.is_pss(algorithm)) {
             salt = entropy.os_bytes(jwk.hash_length(jwk.rsa_hash(algorithm)))?;
         }
         defer words.wipe(salt);
-        last factor = blinding.sample_factor(key.core.public_core, func(count: int) -> Result<uint8[list]> =>
+        last factor = blinding.sample_factor(key.core.public_core, func(count: int) -> Result<List<uint8>> =>
             entropy.os_bytes(count))?;
         return sign_rsa_input(input, key, algorithm, salt, factor);
     };
@@ -357,10 +357,10 @@ export let Jws = module (
     /// @brief Signs for RS256, RS384, or RS512 using a caller-supplied modulus-width RSA blinding factor.
     /// Use fresh, independent cryptographic randomness for the factor in production.
     /// A PS algorithm or a wrong factor length traps. An unusable factor returns an error.
-    /// @see [Std.Crypto.Token.Jws](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jws)
-    #[NoDiscard, Since("0.3.0")]
-    export let sign_rsa_with_factor = func(payload: uint8[list], key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm,
-        factor: uint8[list], protected: string = "") -> Result<string> {
+    /// @see [Std.Crypto.Token.Jws](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jws)
+    .[NoDiscard, Since("0.3.0")]
+    export let sign_rsa_with_factor = func(payload: List<uint8>, key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm,
+        factor: List<uint8>, protected: string = "") -> Result<string> {
         check_rsa_key(key, algorithm);
         if (jwk.is_pss(algorithm) || factor.length != key.core.public_core.k) {
             trap_with_message("invalid argument: JWS RS signing needs an RS algorithm and a modulus-width factor");
@@ -372,12 +372,12 @@ export let Jws = module (
     /// @brief Signs for PS256, PS384, or PS512 with a caller-supplied salt and modulus-width RSA blinding factor.
     /// In production, draw the salt and factor independently from fresh cryptographic randomness.
     /// The salt must have the selected digest's byte length. Wrong algorithms or lengths trap.
-    /// @see [Std.Crypto.Token.Jws](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jws)
-    #[NoDiscard, Since("0.3.0")]
-    export let sign_rsa_with_salt = func(payload: uint8[list], key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm,
-        salt: uint8[list], factor: uint8[list], protected: string = "") -> Result<string> {
+    /// @see [Std.Crypto.Token.Jws](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jws)
+    .[NoDiscard, Since("0.3.0")]
+    export let sign_rsa_with_salt = func(payload: List<uint8>, key: rsa.RsaPrivateKey, algorithm: jwk.RsaAlgorithm,
+        salt: List<uint8>, factor: List<uint8>, protected: string = "") -> Result<string> {
         check_rsa_key(key, algorithm);
-        if (not jwk.is_pss(algorithm) || salt.length != jwk.hash_length(jwk.rsa_hash(algorithm))
+        if (!jwk.is_pss(algorithm) || salt.length != jwk.hash_length(jwk.rsa_hash(algorithm))
             || factor.length != key.core.public_core.k) {
             trap_with_message("invalid argument: JWS PS signing needs a PS algorithm, a hash-sized salt, and a modulus-width factor");
         }
@@ -387,9 +387,9 @@ export let Jws = module (
 
     /// @brief Signs for ES256, ES384, or ES512 as selected by the private key's NIST curve.
     /// The signature uses the fixed-width JOSE r || s representation. Another curve returns an error.
-    /// @see [Std.Crypto.Token.Jws](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jws)
-    #[NoDiscard, Since("0.3.0")]
-    export let sign_ec = func(payload: uint8[list], key: ecdsa.EcPrivateKey, protected: string = "") -> Result<string> {
+    /// @see [Std.Crypto.Token.Jws](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jws)
+    .[NoDiscard, Since("0.3.0")]
+    export let sign_ec = func(payload: List<uint8>, key: ecdsa.EcPrivateKey, protected: string = "") -> Result<string> {
         if (key.curve == ecdsa.Curve.Secp256k1) {
             return jose.fail<string>("jws.algorithm", "JWS EC signing requires P-256, P-384, or P-521");
         }
@@ -400,9 +400,9 @@ export let Jws = module (
 
     /// @brief Signs a compact JWS with the fully specified Ed448 algorithm of RFC 9864.
     /// An empty protected argument selects the default Ed448 header.
-    /// @see [Std.Crypto.Token.Jws](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jws)
-    #[NoDiscard, Since("0.3.0")]
-    export let sign_ed448 = func(payload: uint8[list], key: ed448.Ed448PrivateKey, protected: string = "") -> Result<string> {
+    /// @see [Std.Crypto.Token.Jws](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jws)
+    .[NoDiscard, Since("0.3.0")]
+    export let sign_ed448 = func(payload: List<uint8>, key: ed448.Ed448PrivateKey, protected: string = "") -> Result<string> {
         last input = signing_input(payload, "Ed448", protected)?;
         return Result<string>.Ok(compact(input, new ed448.Ed448Signer(key).sign(words.utf8(input))));
     };

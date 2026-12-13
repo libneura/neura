@@ -1,16 +1,16 @@
-let csv = import:Std.Encoding.Csv;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Encoding.Csv as csv;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // CSV (RFC 4180) as Stdlib.md section 13.1 specifies it.
 let CsvTests = module (
-    let parsed = func(text: string) -> string[list][list] {
-        return test.assert_ok<string[list][list]>(csv.parse(text));
+    let parsed = func(text: string) -> List<List<string>> {
+        return test.assert_ok<List<List<string>>>(csv.parse(text));
     };
 
     let check_error = func(text: string, kind: error.ParseErrorKind, offset: int, message: string) -> void {
-        match (test.assert_err<string[list][list]>(csv.parse(text))) {
+        match (test.assert_err<List<List<string>>>(csv.parse(text))) {
             error.Error.Parse { kind: actual, offset: at, message: reason } => {
                 test.assert_equal_string(message, reason);
                 test.assert_equal_int32(offset, at);
@@ -23,51 +23,51 @@ let CsvTests = module (
     };
 
     export let test_parse_records = func() -> void {
-        test.assert_equal<string[list][list]>(new, parsed(""));
-        test.assert_equal<string[list][list]>(new([new(["a"])]), parsed("a"));
-        test.assert_equal<string[list][list]>(new([new(["a", "b", "c"])]), parsed("a,b,c"));
-        test.assert_equal<string[list][list]>(new([new(["a", "b"]), new(["c", "d"])]), parsed("a,b\nc,d"));
-        test.assert_equal<string[list][list]>(new([new(["a", "b"]), new(["c", "d"])]), parsed("a,b\r\nc,d\r\n"));
-        test.assert_equal<string[list][list]>(new([new(["a", "b"]), new(["c", "d"])]), parsed("a,b\nc,d\n"));
-        test.assert_equal<string[list][list]>(new([new(["a"]), new(["b", "c", "d"]), new(["e"])]), parsed("a\nb,c,d\r\ne"));
+        test.assert_equal<List<List<string>>>(new, parsed(""));
+        test.assert_equal<List<List<string>>>(new([new(["a"])]), parsed("a"));
+        test.assert_equal<List<List<string>>>(new([new(["a", "b", "c"])]), parsed("a,b,c"));
+        test.assert_equal<List<List<string>>>(new([new(["a", "b"]), new(["c", "d"])]), parsed("a,b\nc,d"));
+        test.assert_equal<List<List<string>>>(new([new(["a", "b"]), new(["c", "d"])]), parsed("a,b\r\nc,d\r\n"));
+        test.assert_equal<List<List<string>>>(new([new(["a", "b"]), new(["c", "d"])]), parsed("a,b\nc,d\n"));
+        test.assert_equal<List<List<string>>>(new([new(["a"]), new(["b", "c", "d"]), new(["e"])]), parsed("a\nb,c,d\r\ne"));
     };
 
     // A final line break adds no record; an empty line is one empty field.
     export let test_empty_fields_and_lines = func() -> void {
-        test.assert_equal<string[list][list]>(new([new([""])]), parsed("\n"));
-        test.assert_equal<string[list][list]>(new([new([""])]), parsed("\r\n"));
-        test.assert_equal<string[list][list]>(new([new([""]), new([""])]), parsed("\n\n"));
-        test.assert_equal<string[list][list]>(new([new(["a"]), new([""]), new(["b"])]), parsed("a\n\nb\n"));
-        test.assert_equal<string[list][list]>(new([new(["", ""])]), parsed(","));
-        test.assert_equal<string[list][list]>(new([new(["a", ""])]), parsed("a,"));
-        test.assert_equal<string[list][list]>(new([new(["a", ""])]), parsed("a,\n"));
-        test.assert_equal<string[list][list]>(new([new(["", "", ""]), new(["x"])]), parsed(",,\nx"));
-        test.assert_equal<string[list][list]>(new([new(["", "b"])]), parsed(",b"));
+        test.assert_equal<List<List<string>>>(new([new([""])]), parsed("\n"));
+        test.assert_equal<List<List<string>>>(new([new([""])]), parsed("\r\n"));
+        test.assert_equal<List<List<string>>>(new([new([""]), new([""])]), parsed("\n\n"));
+        test.assert_equal<List<List<string>>>(new([new(["a"]), new([""]), new(["b"])]), parsed("a\n\nb\n"));
+        test.assert_equal<List<List<string>>>(new([new(["", ""])]), parsed(","));
+        test.assert_equal<List<List<string>>>(new([new(["a", ""])]), parsed("a,"));
+        test.assert_equal<List<List<string>>>(new([new(["a", ""])]), parsed("a,\n"));
+        test.assert_equal<List<List<string>>>(new([new(["", "", ""]), new(["x"])]), parsed(",,\nx"));
+        test.assert_equal<List<List<string>>>(new([new(["", "b"])]), parsed(",b"));
     };
 
     export let test_quoted_fields = func() -> void {
-        test.assert_equal<string[list][list]>(new([new([""])]), parsed("\"\""));
-        test.assert_equal<string[list][list]>(new([new(["a,b", "c"])]), parsed("\"a,b\",c"));
-        test.assert_equal<string[list][list]>(new([new(["line\nbreak", "x"])]), parsed("\"line\nbreak\",x\n"));
-        test.assert_equal<string[list][list]>(new([new(["cr\r\nlf"])]), parsed("\"cr\r\nlf\"\r\n"));
-        test.assert_equal<string[list][list]>(new([new(["say \"hi\""])]), parsed("\"say \"\"hi\"\"\""));
-        test.assert_equal<string[list][list]>(new([new(["\""])]), parsed("\"\"\"\""));
-        test.assert_equal<string[list][list]>(new([new(["\"\""])]), parsed("\"\"\"\"\"\""));
-        test.assert_equal<string[list][list]>(new([new(["a", "", "c"])]), parsed("a,\"\",c"));
-        test.assert_equal<string[list][list]>(new([new(["x", ""]), new(["y"])]), parsed("x,\"\"\ny"));
-        test.assert_equal<string[list][list]>(new([new(["a", "b"])]), parsed("\"a\",\"b\""));
-        test.assert_equal<string[list][list]>(new([new(["é,🙂"])]), parsed("\"é,🙂\""));
+        test.assert_equal<List<List<string>>>(new([new([""])]), parsed("\"\""));
+        test.assert_equal<List<List<string>>>(new([new(["a,b", "c"])]), parsed("\"a,b\",c"));
+        test.assert_equal<List<List<string>>>(new([new(["line\nbreak", "x"])]), parsed("\"line\nbreak\",x\n"));
+        test.assert_equal<List<List<string>>>(new([new(["cr\r\nlf"])]), parsed("\"cr\r\nlf\"\r\n"));
+        test.assert_equal<List<List<string>>>(new([new(["say \"hi\""])]), parsed("\"say \"\"hi\"\"\""));
+        test.assert_equal<List<List<string>>>(new([new(["\""])]), parsed("\"\"\"\""));
+        test.assert_equal<List<List<string>>>(new([new(["\"\""])]), parsed("\"\"\"\"\"\""));
+        test.assert_equal<List<List<string>>>(new([new(["a", "", "c"])]), parsed("a,\"\",c"));
+        test.assert_equal<List<List<string>>>(new([new(["x", ""]), new(["y"])]), parsed("x,\"\"\ny"));
+        test.assert_equal<List<List<string>>>(new([new(["a", "b"])]), parsed("\"a\",\"b\""));
+        test.assert_equal<List<List<string>>>(new([new(["é,🙂"])]), parsed("\"é,🙂\""));
     };
 
     // Spaces, tabs, a CR that does not start a CRLF, and non-ASCII text are
     // field data.
     export let test_data_bytes = func() -> void {
-        test.assert_equal<string[list][list]>(new([new([" a ", "\tb"])]), parsed(" a ,\tb"));
-        test.assert_equal<string[list][list]>(new([new(["a\rb", "c"])]), parsed("a\rb,c"));
-        test.assert_equal<string[list][list]>(new([new(["a\r"])]), parsed("a\r"));
-        test.assert_equal<string[list][list]>(new([new([""]), new(["x"])]), parsed("\r\nx"));
-        test.assert_equal<string[list][list]>(new([new(["\r"]), new(["x"])]), parsed("\r\r\nx"));
-        test.assert_equal<string[list][list]>(new([new(["é", "日本"])]), parsed("é,日本"));
+        test.assert_equal<List<List<string>>>(new([new([" a ", "\tb"])]), parsed(" a ,\tb"));
+        test.assert_equal<List<List<string>>>(new([new(["a\rb", "c"])]), parsed("a\rb,c"));
+        test.assert_equal<List<List<string>>>(new([new(["a\r"])]), parsed("a\r"));
+        test.assert_equal<List<List<string>>>(new([new([""]), new(["x"])]), parsed("\r\nx"));
+        test.assert_equal<List<List<string>>>(new([new(["\r"]), new(["x"])]), parsed("\r\r\nx"));
+        test.assert_equal<List<List<string>>>(new([new(["é", "日本"])]), parsed("é,日本"));
     };
 
     export let test_parse_errors = func() -> void {
@@ -99,11 +99,11 @@ let CsvTests = module (
         let pieces: string[] = ["a", ",", "\"", "\r", "\n", "é", " ", "\r\n", "\"\"", "b"];
         let x: uint64 = 12345;
         for (let trial = 0; trial < 300; trial = trial + 1) {
-            let rows: string[list][list] = new;
+            let rows: List<List<string>> = new;
             x = (x * 1103515245 + 12345) & 2147483647;
             let row_count = ((x >> 16) % 4) as int;
             for (let r = 0; r < row_count; r = r + 1) {
-                let row: string[list] = new;
+                let row: List<string> = new;
                 x = (x * 1103515245 + 12345) & 2147483647;
                 let field_count = 1 + ((x >> 16) % 4) as int;
                 for (let f = 0; f < field_count; f = f + 1) {
@@ -119,7 +119,7 @@ let CsvTests = module (
                 rows.append(row);
             }
             let text = csv.write(rows);
-            test.assert_equal<string[list][list]>(rows, parsed(text));
+            test.assert_equal<List<List<string>>>(rows, parsed(text));
         }
     };
 );

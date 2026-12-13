@@ -1,0 +1,14 @@
+error[E0410]: non-exhaustive match, '\u{1}' is not covered
+ --> $DIR/char-literal-not-exhaustive.nra:3:38
+  |
+3 | const kind = func(c: char) -> int => match (c) {
+  |                                      ^^^^^ '\u{1}' is not covered
+  |
+  = note: a guarded arm covers no value; a match without a '_' arm needs an unguarded arm for every value
+  = help: add an arm for '\u{1}', or a '_' arm
+help: insert the '_' arm before the closing brace
+  |
+6 |     _ => <value>,
+  |     +++++++++++++
+
+For more information about this error, try `neura explain E0410`.

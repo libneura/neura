@@ -1,0 +1,10 @@
+error[E0403]: expected int32, got uint8
+ --> $DIR/byte-literal-not-widened.nra:4:19
+  |
+4 | let code: int32 = b'B';
+  |                   ^^^^ expected int32, found uint8
+  |           ----- expected because of this type
+  |
+  = help: a byte literal is a 'byte'; convert it with 'as': b'B' as int32
+
+For more information about this error, try `neura explain E0403`.

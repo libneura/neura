@@ -1,0 +1,9 @@
+// An enum's own `None` variant matches a present value, so on a `Choice?`
+// the arms after `Choice.None` still see an optional subject; only `nil`
+// and `Optional.None` match every absent value.
+const Choice = enum (None, Some(int));
+const take = func(choice: Choice) -> int => 1;
+const own_none = func(choice: Choice?) -> int => match (choice) {
+    Choice.None => 0,
+    _ => take(choice),
+};

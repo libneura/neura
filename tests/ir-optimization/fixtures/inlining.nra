@@ -1,5 +1,5 @@
 // Calls the optimizer inlines and calls it must keep.
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let Inlining = module (
     export let trace: int64 = 0;
@@ -157,7 +157,7 @@ let Inlining = module (
     );
 
     // Cannot trap, call, or allocate, but its result is a reference.
-    let no_holder = func(flag: bool) -> Holder {
+    let no_holder = func(flag: bool) -> Holder? {
         return nil;
     };
 
@@ -174,7 +174,7 @@ let Inlining = module (
     };
 
     export let keep_reference_result = func(flag: bool) -> bool {
-        let holder: Holder = no_holder(flag);
+        let holder: Holder? = no_holder(flag);
         return flag;
     };
 );

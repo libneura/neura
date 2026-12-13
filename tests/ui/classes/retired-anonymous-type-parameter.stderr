@@ -1,0 +1,10 @@
+error[E0298]: the anonymous class is retired
+ --> $DIR/retired-anonymous-type-parameter.nra:6:14
+  |
+6 |     let box: class (export let item: T;) = new;
+  |              ^^^^^ an anonymous class
+  |
+  = note: a body of exported 'let' fields is an anonymous record: 'record (x: int)' is its type and 'record { x: 1 }' a value of it, whose fields are 'last'
+  = help: write the type as 'record (item: T)', and construct each value with every field, as in 'record { item: ... }'
+
+For more information about this error, try `neura explain E0298`.

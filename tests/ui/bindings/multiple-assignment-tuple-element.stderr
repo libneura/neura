@@ -1,0 +1,7 @@
+error[E0402]: assignment requires a mutable binding, field, or element
+ --> $DIR/multiple-assignment-tuple-element.nra:4:5
+  |
+4 |     t[0], t[1] = 3, 4;
+  |     ^^^^
+
+For more information about this error, try `neura explain E0402`.

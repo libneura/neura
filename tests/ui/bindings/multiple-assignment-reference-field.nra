@@ -1,0 +1,9 @@
+// A primitive reference field is bound by an assignment of its own; a
+// multiple assignment does not bind it (E0513).
+let View = class (
+    let value: &int;
+    let count: int = 0;
+    let init = func(storage: &int) {
+        value, count = &storage, 1;
+    };
+);

@@ -1,9 +1,9 @@
 // Type arguments inferred from arguments and from the expected type
 // (docs/design/Calls030.md, edge cases 39, 40, 42, 43, 44, 46 and 54).
-let identity = func<T>(value: T) -> T => value;
-let pair = func<A, B>(a: A, b: B) -> B => b;
-let same = func<T>(a: T, b: T) -> T => b;
-let empty = func<T>() -> T[list] => new;
+const identity = func<T>(value: T) -> T => value;
+const pair = func<A, B>(a: A, b: B) -> B => b;
+const same = func<T>(a: T, b: T) -> T => b;
+const empty = func<T>() -> List<T> => new;
 
 let Renderable = interface (
     let render = func -> string;
@@ -11,7 +11,7 @@ let Renderable = interface (
 let Alert = class implements Renderable (
     export let render = func -> string => "alert";
 );
-let render = func<T: Renderable>(item: T) -> string => item.render();
+const render = func<T: Renderable>(item: T) -> string => item.render();
 
 let Box = class<T> (
     export let value: T;
@@ -21,13 +21,13 @@ let Box = class<T> (
     export let pair = func<U>(other: U) -> U => other;
 );
 
-let use = func(big: int64, alert: Alert) {
+const use = func(big: int64, alert: Alert) {
     let seven: int32 = identity(7);
     let wide: int64 = identity<int64>(7);
     let text: string = pair(1, "a");
     let larger: int64 = same(1, big);
     let real: float64 = same(1.0, 2.5);
-    let xs: int[list] = empty();
+    let xs: List<int> = empty();
     let shown = render(alert);
     let box = new Box<int>(3);
     let other: string = box.pair("x");

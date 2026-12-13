@@ -2,7 +2,9 @@
 
 #include "ir.hpp"
 
+#include <compare>
 #include <cstddef>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -13,20 +15,26 @@ namespace neura {
 // types and a payload enum contains each payload type of each variant. A
 // class, list, array, string, function value or type parameter contains
 // nothing: it is a reference, or its storage is separate. A value type that
-// contains itself, directly or through other value types, has no finite
-// inline layout.
+// contains itself, directly or through other value types, would have no
+// finite inline layout, so recursive-enum boxing stores each payload that
+// closes such a cycle on the heap (docs/lang/Types.md, "Recursive enums").
 //
 // The analysis reads a specialized program. Generic declarations are skipped
 // and each instance is checked on its own, so `Optional<Tree>` and a generic
 // enum instantiated with itself are checked per instance.
 //
-// Today's NVR layout keeps every tuple and payload enum on the heap, where a
-// recursive enum runs correctly, so no stage calls check_containment yet. The
-// change that gives tuples and payload enums inline layouts enforces it.
+// recursive_payloads names the payloads that the value layouts box. Since
+// 0.3.1 a cycle is no error (E0448 is no longer reported); the cycles are
+// still found, to name a cycle that boxing failed to break.
+
+// A record is held inline as its components, as a tuple is its elements
+// (value_record.hpp); a record that reaches itself through records, tuples
+// and optionals alone is E0448 (check_record_containment), and one on the
+// cycle of a payload enum lives in that enum's box.
 
 // One edge of the containment graph: enum `from` contains enum `to` in the
-// payload at `payload` of `variant`, inside the tuple elements that `tuple`
-// lists from the outside in.
+// payload at `payload` of `variant`, inside the tuple elements and record
+// components that `tuple` lists from the outside in.
 struct ContainmentStep {
     SymbolId from = no_symbol;
     SymbolId variant = no_symbol;
@@ -52,10 +60,19 @@ std::vector<ContainmentCycle> find_containment_cycles(const IrProgram& program);
 // element adds its position, as in "Pair.Two.1.0: Pair".
 std::string describe_containment_cycle(const IrProgram& program, const ContainmentCycle& cycle);
 
-// E0448 at the variant whose payload closes the cycle.
-Diagnostic containment_diagnostic(const IrProgram& program, const ContainmentCycle& cycle);
+// A payload of a variant, by its position from zero.
+struct RecursivePayload {
+    SymbolId variant = no_symbol;
+    std::size_t payload = 0;
 
-// Throws the diagnostic of the first cycle, if any.
-void check_containment(const IrProgram& program);
+    auto operator<=>(const RecursivePayload&) const = default;
+};
+
+// The payloads whose type holds their own enum by value, directly or through
+// tuples and other enums: exactly the payloads that start an edge inside the
+// strongly connected group of their enum. Boxing every one of them, and no
+// other, leaves no cycle. The set depends only on the containment graph of the
+// specialized program, not on the order of its symbols.
+std::set<RecursivePayload> recursive_payloads(const IrProgram& program);
 
 } // namespace neura

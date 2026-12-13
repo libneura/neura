@@ -1,5 +1,0 @@
-// Case 10: a clause is not exported.
-let Session = class (
-    | get: instance;
-    export let user: string = "";
-);

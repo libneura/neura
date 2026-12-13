@@ -1,0 +1,7 @@
+error[E0428]: a primitive reference cannot be a type argument
+ --> $DIR/list-type-reference.nra:2:32
+  |
+2 | const count = func(items: List<&int>) -> int => 0;
+  |                                ^^^^
+
+For more information about this error, try `neura explain E0428`.

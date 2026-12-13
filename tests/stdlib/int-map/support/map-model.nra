@@ -1,8 +1,8 @@
-let cell = import:Std.Core.Cell;
-let mutable_map = import:Std.Collections.MutableMap;
-let optional = import:Std.Core.Optional;
-let random = import:Std.Random.Random;
-let test = import:Std.Test;
+import Std.Core.Cell as cell;
+import Std.Collections.MutableMap as mutable_map;
+import Std.Core.Optional as optional;
+import Std.Random.Random as random;
+import Std.Test as test;
 
 // Drives a MutableMap<K, int> and a trivially correct association list (key
 // ids and values in iteration order) with the same seeded operations, and
@@ -16,8 +16,8 @@ export let MapModel = module (
                              trim: func() -> void, sorted: bool, seed: uint64, operations: int, small_domain: int,
                              large_domain: int) -> void {
         let generator = random.seeded(seed);
-        let ids: int[list] = new;
-        let values: int[list] = new;
+        let ids: List<int> = new;
+        let values: List<int> = new;
         let plus = func(a: int, b: int) -> int {
             return a + b;
         };
@@ -74,7 +74,7 @@ export let MapModel = module (
                 test.assert_equal_int32(expected, map.merge(key, value, plus));
                 store(ids, values, id, expected, at, sorted);
             } else if (choice < 82) {
-                let outcome = map.compute(key, new func(ignored: K, current: optional.Optional<int>) -> optional.Optional<int> {
+                let outcome = map.compute(key, new func(ignored: K, current: int?) -> int? {
                     return adjusted(current, value);
                 });
                 let current = optional.Optional<int>.None;
@@ -99,8 +99,8 @@ export let MapModel = module (
                     return v % divisor == 0;
                 });
                 test.assert_equal_int32(ids.length, calls.value);
-                let kept_ids: int[list] = new;
-                let kept_values: int[list] = new;
+                let kept_ids: List<int> = new;
+                let kept_values: List<int> = new;
                 let i = 0;
                 while (i < ids.length) {
                     if (values[i] % divisor != 0) {
@@ -128,7 +128,7 @@ export let MapModel = module (
                 while (i < ids.length) {
                     test.assert(keys[i].equals(key_of(ids[i])));
                     test.assert_equal_int32(values[i], listed[i]);
-                    let [entry_key, entry_value] = entries[i];
+                    let (entry_key, entry_value) = entries[i];
                     test.assert(entry_key.equals(key_of(ids[i])));
                     test.assert_equal_int32(values[i], entry_value);
                     i = i + 1;
@@ -160,34 +160,34 @@ export let MapModel = module (
     // None leaves the key absent; Some(c) becomes absent when c is a
     // multiple of 3 and c + 1 otherwise; an absent key gets the value when it
     // is even.
-    let adjusted = func(current: optional.Optional<int>, value: int) -> optional.Optional<int> {
+    let adjusted = func(current: int?, value: int) -> int? {
         return match (current) {
             optional.Optional.None => even(value),
             optional.Optional.Some(c) => next_unless_third(c),
         };
     };
 
-    let even = func(value: int) -> optional.Optional<int> {
+    let even = func(value: int) -> int? {
         if (value % 2 == 0) {
             return optional.Optional<int>.Some(value);
         }
         return optional.Optional<int>.None;
     };
 
-    let next_unless_third = func(c: int) -> optional.Optional<int> {
+    let next_unless_third = func(c: int) -> int? {
         if (c % 3 == 0) {
             return optional.Optional<int>.None;
         }
         return optional.Optional<int>.Some(c + 1);
     };
 
-    let compare = func<K>(map: mutable_map.MutableMap<K, int>, ids: int[list], values: int[list], key_of: func(int) -> K) -> void {
+    let compare = func<K>(map: mutable_map.MutableMap<K, int>, ids: List<int>, values: List<int>, key_of: func(int) -> K) -> void {
         test.assert_equal_int32(ids.length, map.size());
         test.assert_equal_bool(ids.length == 0, map.is_empty());
         let items = map.iterator();
         let i = 0;
         while (items.has_next()) {
-            let [key, value] = items.next();
+            let (key, value) = items.next();
             test.assert(i < ids.length);
             test.assert(key.equals(key_of(ids[i])));
             test.assert_equal_int32(values[i], value);
@@ -196,7 +196,7 @@ export let MapModel = module (
         test.assert_equal_int32(ids.length, i);
     };
 
-    let expect_previous = func(actual: optional.Optional<int>, values: int[list], at: int) -> void {
+    let expect_previous = func(actual: int?, values: List<int>, at: int) -> void {
         if (at >= 0) {
             test.assert_equal_int32(values[at], test.assert_some<int>(actual));
         } else {
@@ -204,7 +204,7 @@ export let MapModel = module (
         }
     };
 
-    let position = func(items: int[list], item: int) -> int {
+    let position = func(items: List<int>, item: int) -> int {
         let i = 0;
         while (i < items.length) {
             if (items[i] == item) {
@@ -217,7 +217,7 @@ export let MapModel = module (
 
     // Overwrites in place, or adds the key at the end (or at its ascending
     // place for a sorted model).
-    let store = func(ids: int[list], values: int[list], id: int, value: int, at: int, sorted: bool) -> void {
+    let store = func(ids: List<int>, values: List<int>, id: int, value: int, at: int, sorted: bool) -> void {
         if (at >= 0) {
             values[at] = value;
             return;
@@ -236,14 +236,14 @@ export let MapModel = module (
         }
     };
 
-    let drop = func(ids: int[list], values: int[list], at: int) -> void {
+    let drop = func(ids: List<int>, values: List<int>, at: int) -> void {
         if (at >= 0) {
             ids.remove_at(at);
             values.remove_at(at);
         }
     };
 
-    let replace = func(target: int[list], source: int[list]) -> void {
+    let replace = func(target: List<int>, source: List<int>) -> void {
         while (target.length > 0) {
             target.remove_at(target.length - 1);
         }

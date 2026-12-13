@@ -1,0 +1,18 @@
+// A 'using' binding is fixed, so it is written with 'const', never 'let' or
+// 'last' (CoreLanguage.md, Resources).
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+let Resource = class implements closeable.Closeable (
+    export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+let work = func() -> Result<int> {
+    using (let source = new Resource()) {
+    }
+    return Result<int>.Ok(0);
+};
+let later = func() -> Result<int> {
+    using (last source = new Resource()) {
+    }
+    return Result<int>.Ok(0);
+};

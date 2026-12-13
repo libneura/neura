@@ -1,23 +1,29 @@
 // The server image of tests/server/server_host_test.py.
-let app = import:Std.App;
-let errors = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let int32 = import:Std.Core.Int32;
-let results = import:Std.Core.Result;
-let system_clock = import:Std.Time.SystemClock;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Time.Duration;
+import Std.App as app;
+import Std.Core.Error as errors;
+import Std.Net.Http as http;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Int32 as int32;
+import Std.Core.Result as results;
+import Std.Time.SystemClock as system_clock;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Time.Duration;
 
 let TestServer = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     /// @brief Serves the test routes. The startup check fails when the configuration says so.
     let serve = func(context: app.Context) -> Result<Unit> {
         last refuse = optional.value_or<string>(context.config("refuse_startup"), "no");
         if (refuse == "yes") {
             return Result<Unit>.Err(errors.custom("test.refuse", "configured to refuse"));
+        }
+        if (optional.value_or<string>(context.config("http_body_adapters"), "no") == "yes") {
+            return context.serve_streamed(app.streaming_handler_of(
+                new func(request: app.Request, body: app.BodyReader) -> Result<app.Response> =>
+                    Result<app.Response>.Ok(app.stream(200, new, echo_host_body))));
         }
         if (optional.value_or<string>(context.config("streamed_body"), "no") == "yes") {
             return context.serve_streamed(app.streaming_handler_of(
@@ -26,6 +32,18 @@ let TestServer = module:program.Entry (
         }
         return context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> =>
             route(context, request)));
+    };
+
+    /// @brief Echoes the request via the public HTTP body adapters.
+    let echo_host_body = func(writer: app.BodyWriter) -> Result<Unit> {
+        last source = new http.HostBody();
+        last sink = new http.HostSink();
+        let chunk = source.read(4)?;
+        while (chunk.length > 0) {
+            sink.write(chunk)?;
+            chunk = source.read(4)?;
+        }
+        return source.close();
     };
 
     /// @brief Counts the body as it arrives, in reads of at most 1,000 bytes, and answers the count and the
@@ -37,9 +55,9 @@ let TestServer = module:program.Entry (
         if (request.path == "/stream-first") {
             // 4 MB of response before any of the body is read: the worker
             // blocks sending while the host still sends it the body.
-            last fields: [string, string][list] = new;
+            last fields: List<(string, string)> = new;
             return Result<app.Response>.Ok(app.stream(200, fields, new func(writer: app.BodyWriter) -> Result<Unit> {
-                last chunk: uint8[list] = new;
+                last chunk: List<uint8> = new;
                 for (let i = 0; i < 1000; i++) {
                     chunk.append(98 as uint8);
                 }
@@ -84,15 +102,22 @@ let TestServer = module:program.Entry (
         }
         if (request.path == "/echo" && request.method == "POST") {
             last kind = optional.value_or<string>(request.header("content-type"), "application/octet-stream");
-            last fields: [string, string][list] = new;
-            fields.append(["Content-Type", kind]);
-            fields.append(["X-Body-Length", request.body.length.to_string()]);
+            last fields: List<(string, string)> = new;
+            fields.append(("Content-Type", kind));
+            fields.append(("X-Body-Length", request.body.length.to_string()));
             return Result<app.Response>.Ok(new app.Response(201, fields, request.body));
         }
         if (request.path == "/config") {
             return match (context.config(request.query)) {
                 optional.Optional.Some(value) => Result<app.Response>.Ok(app.text(200, value)),
                 optional.Optional.None => Result<app.Response>.Ok(app.text(404, "unset")),
+            };
+        }
+        if (request.path == "/env") {
+            return match (program.Environment.get(request.query)) {
+                program.Environment.Lookup.Found(value) => Result<app.Response>.Ok(app.text(200, "found " + value)),
+                program.Environment.Lookup.Missing => Result<app.Response>.Ok(app.text(404, "missing")),
+                program.Environment.Lookup.Failed(_) => Result<app.Response>.Ok(app.text(403, "failed")),
             };
         }
         if (request.path == "/info") {
@@ -117,7 +142,7 @@ let TestServer = module:program.Entry (
         }
         if (request.path == "/big") {
             last size = results.value_or<int32>(int32.parse(request.query), 0);
-            last content: uint8[list] = new;
+            last content: List<uint8> = new;
             for (let i = 0; i < size; i++) {
                 content.append(120 as uint8);
             }
@@ -134,10 +159,10 @@ let TestServer = module:program.Entry (
         if (request.path == "/stream") {
             // query: chunk count; each chunk is 1,000 bytes; one pause of 300 ms after the first.
             last count = results.value_or<int32>(int32.parse(request.query), 0);
-            last fields: [string, string][list] = new;
-            fields.append(["Content-Type", "application/octet-stream"]);
+            last fields: List<(string, string)> = new;
+            fields.append(("Content-Type", "application/octet-stream"));
             return Result<app.Response>.Ok(app.stream(200, fields, new func(writer: app.BodyWriter) -> Result<Unit> {
-                last chunk: uint8[list] = new;
+                last chunk: List<uint8> = new;
                 for (let i = 0; i < 1000; i++) {
                     chunk.append(97 as uint8);
                 }
@@ -160,7 +185,7 @@ let TestServer = module:program.Entry (
             }).with_header("X-Streamed", "yes"));
         }
         if (request.path == "/stream-fail") {
-            last fields: [string, string][list] = new;
+            last fields: List<(string, string)> = new;
             return Result<app.Response>.Ok(app.stream(200, fields, new func(writer: app.BodyWriter) -> Result<Unit> {
                 match (writer.write_text("partial")) {
                     Result.Err(problem) => {
@@ -179,6 +204,16 @@ let TestServer = module:program.Entry (
                 Result.Ok(_) => {},
             }
             match (context.gauge("test_depth", -5 as int64)) {
+                Result.Err(problem) => {
+                    return Result<app.Response>.Err(problem);
+                },
+                Result.Ok(_) => {},
+            }
+            return Result<app.Response>.Ok(app.text(200, "counted\n"));
+        }
+        if (request.path == "/metric-max") {
+            last largest: int64 = 9223372036854775807;
+            match (context.count("test_big_total", largest)) {
                 Result.Err(problem) => {
                     return Result<app.Response>.Err(problem);
                 },

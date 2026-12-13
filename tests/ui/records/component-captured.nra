@@ -1,0 +1,6 @@
+// A lambda's captured record is a copy that it cannot assign.
+const P = record (let x: int);
+const f = func() -> func() -> void {
+    let p = P(1);
+    return func() { p.x = 2; };
+};

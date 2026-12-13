@@ -1,0 +1,21 @@
+// E0460: an owner that moved on one branch may have moved after the branch.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const make = func -> UniquePointer<Point> {
+    let made: UniquePointer<Point> = new(new Point());
+    return made;
+};
+
+const run = func(flag: bool) -> int64 {
+    let owner = make();
+    if (flag) {
+        take(owner);
+    }
+    return take(owner);
+};

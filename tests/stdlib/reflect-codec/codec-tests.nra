@@ -1,75 +1,78 @@
 // Std.Reflect.Codec (docs/design/Reflect030.md, edge cases 9 and 10): the JSON bridge, the walk engine and the
 // schema builder, all driven by descriptors.
-let.promote errors = import:Std.Core.Error;
-let.promote optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote json = import:Std.Encoding.Json;
-let bridge = import:Std.Reflect.Codec.JsonBridge;
-let schemas = import:Std.Reflect.Codec.SchemaBuilder;
-let walks = import:Std.Reflect.Codec.Walk;
-let members = import:Std.Reflect.Member.Members;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import * from Std.Core.Error;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Encoding.Json as json;
+import * from Std.Encoding.Json;
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Codec.SchemaBuilder as schemas;
+import Std.Reflect.Codec.Walk as walks;
+import Std.Reflect.Member.Members as members;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Test as test;
 
-let Address = record (city: string, zip: int32);
-let User = record (id: int64, name: string, score: float64, active: bool, span: [int32, int32], home: Address,
-                   nickname: Optional<string>);
-let Shape = enum (Dot, Circle { radius: float64 }, Rect(int32, int32));
+const Address = record (city: string, zip: int32);
+const User = record (id: int64, name: string, score: float64, active: bool, span: (int32, int32), home: Address,
+                   nickname: string?);
+const Shape = enum (Dot, Circle { radius: float64 }, Rect(int32, int32));
 
 let Account = class (
     export let owner: string = "";
-    export let notes: string[list] = new;
+    export let notes: List<string> = new;
     export let balance: int64 = 0;
-    #Sensitive
+    .Sensitive
     export let pin: string = "0000";
-    #Skip
+    .Skip
     export let cache: int32 = 9;
-    #SerialName("kind")
+    .SerialName("kind")
     export let shape: Shape = Shape.Dot;
     export let small: uint8 = 0;
     export let init = func { };
 );
 
-let Status = enum (Open, Closed);
+const Status = enum (Open, Closed);
 
 let Order = class (
     export let id: int64 = 0;
-    export let items: string[list] = new;
-    export let discount: Optional<float64> = Optional<float64>.None;
-    #SerialName("ship_to")
-    export let address: Address = nil;
+    export let items: List<string> = new;
+    export let discount: float64? = Optional<float64>.None;
+    .SerialName("ship_to")
+    export let address: Address? = nil;
     export let status: Status = Status.Open;
     export let small: uint8 = 0;
-    #Skip
+    .Skip
     export let cache: int32 = 0;
 );
 
 let Row = class (
     export let count: int64 = 0;
-    export let note: Optional<string> = Optional<string>.None;
+    export let note: string? = Optional<string>.None;
     export let tiny: int8 = 0;
 );
 
-let policies = import:Std.Reflect.Core.ReflectPolicy;
+import Std.Reflect.Core.ReflectPolicy as policies;
 
 let Vault = class implements policies.Layout (
     export let name: string = "v";
-    #Sensitive
+    .Sensitive
     export let key: string = "k";
     let hidden: int32 = 3;
     export let init = func { };
 );
 
-let Login = record (user: string, #Sensitive password: string);
+const Login = record (user: string, .Sensitive password: string);
 
-#Sensitive
+.Sensitive
 let Token = class (
     export let raw: string = "t";
     export let init = func { };
 );
 
-let Mode = enum (#SerialName("fast") Quick, Slow);
+const Mode = enum (.SerialName("fast") Quick, Slow);
 
 let Session = class (
     export let user: string = "u";
@@ -83,7 +86,7 @@ let Odd = class (
     export let extra: any = 2 as int32;
     export let pointer: &int32;
     export let init = func(target: &int32) {
-        pointer = target;
+        pointer = &target;
     };
 );
 
@@ -102,12 +105,62 @@ let Sealed = class (
 
 let Node = class (
     export let name: string = "";
-    export let next: Node = nil;
+    export let next: Node? = nil;
     export let init = func { };
 );
 
+// Optionals of every shape, for the walks: the codecs see through an optional (docs/lang/Stdlib.md, Std.Reflect).
+const Holding = enum (Empty, Full(Node?));
+let Optionals = class (
+    export let count: int32? = 3;
+    export let label: string? = nil;
+    export let place: Address? = Address("P", 1);
+    export let pair: (int32, int32)? = (1, 2);
+    export let absent_layers: Node?? = nil;
+    export let inner_absent: Node?? = Optional<Node?>.Some(nil);
+    export let layers: Node?? = Optional<Node?>.Some(new Node());
+    export let nodes: List<Node?> = new;
+    export let holding: Holding = Holding.Full(new Node());
+    export let init = func { };
+);
+
+// Each value the walk enters, with its type, and `nil:` before an absent one.
+let Trail = class implements walks.ReflectVisitor (
+    export let seen: List<string> = new;
+    export let enter = func(path: string, value: variants.Variant, control: walks.WalkControl) -> walks.WalkControl {
+        seen.append(path + " " + (if (value.is_nil()) "nil:" else "") + value.descriptor().name);
+        return walks.WalkControl.Continue;
+    };
+    export let leave = func(path: string, value: variants.Variant) { };
+);
+
+const listed = func(items: List<string>, entry: string) -> bool {
+    for (let item in items) {
+        if (item == entry) {
+            return true;
+        }
+    }
+    return false;
+};
+
+// Adds one to `count`, fills an absent `label`, and leaves everything else.
+let Fill = class implements walks.ReflectMutVisitor (
+    export let given: List<string> = new;
+    export let visit_field = func(owner: variants.Variant, field: members.FieldInfo, value: variants.Variant)
+        -> variants.Variant {
+        given.append(field.name + " " + (if (value.is_nil()) "nil:" else "") + value.descriptor().name);
+        if (field.name == "count") {
+            return variants.of(value.get<int32>() + 1);
+        }
+        if (field.name == "label" && value.is_nil()) {
+            return variants.of("set");
+        }
+        return value;
+    };
+);
+
 let Names = class implements walks.ReflectVisitor (
-    export let seen: string[list] = new;
+    export let seen: List<string> = new;
     export let cycles: int32 = 0;
     export let enter = func(path: string, value: variants.Variant, control: walks.WalkControl) -> walks.WalkControl {
         if (control == walks.WalkControl.Cycle) {
@@ -132,16 +185,16 @@ let Upper = class implements walks.ReflectMutVisitor (
 
 let CodecTests = module (
     export let test_record_round_trip = func() -> void {
-        last user = new User(7, "Ada", 2.5, true, [1, 9], new Address("Paris", 75001), Optional<string>.Some("ace"));
+        last user = User(7, "Ada", 2.5, true, (1, 9), Address("Paris", 75001), Optional<string>.Some("ace"));
         last text = bridge.encode(variants.of(user));
         test.assert_equal_string(
             "{\"id\":7,\"name\":\"Ada\",\"score\":2.5,\"active\":true,\"span\":[1,9],\"home\":{\"city\":\"Paris\",\"zip\":75001},\"nickname\":\"ace\"}",
             text);
         last back: User = bridge.decode_as<User>(text);
-        test.assert(back === user);
-        last plain = new User(1, "B", 0.5, false, [0, 0], new Address("X", 1), Optional<string>.None);
+        test.assert(back == user);
+        last plain = User(1, "B", 0.5, false, (0, 0), Address("X", 1), Optional<string>.None);
         last none_text = bridge.encode(variants.of(plain));
-        test.assert(bridge.decode_as<User>(none_text) === plain);
+        test.assert(bridge.decode_as<User>(none_text) == plain);
     };
 
     export let test_class_round_trip_with_tags = func() -> void {
@@ -199,11 +252,47 @@ let CodecTests = module (
     export let test_mutable_walk = func() -> void {
         last first = new Node();
         first.name = "a";
-        first.next = new Node();
-        first.next.name = "b";
+        last second = new Node();
+        second.name = "b";
+        first.next = second;
         new walks.WalkEngine().walk_mut(variants.of(first), new Upper());
         test.assert_equal_string("a!", first.name);
-        test.assert_equal_string("b!", first.next.name);
+        last next = first.next;
+        if (!next) {
+            trap_with_message("the mutable walk removed the next node");
+        }
+        test.assert_equal_string("b!", next.name);
+    };
+
+    export let test_walk_sees_through_optionals = func() -> void {
+        last holder = new Optionals();
+        holder.nodes.append(new Node());
+        holder.nodes.append(nil);
+        last trail = new Trail();
+        new walks.WalkEngine().walk(variants.of(holder), trail);
+        last expected = [
+            "$ Optionals", "$.count int32", "$.label nil:string?", "$.place Address", "$.place.city string",
+            "$.place.zip int32", "$.pair (int32, int32)", "$.pair[0] int32", "$.pair[1] int32",
+            "$.absent_layers nil:Node??", "$.inner_absent nil:Node?", "$.layers Node", "$.layers.name string",
+            "$.layers.next nil:Node?", "$.nodes List<Node?>", "$.nodes[0] Node", "$.nodes[0].name string",
+            "$.nodes[0].next nil:Node?", "$.nodes[1] nil:Node?", "$.holding Holding", "$.holding[0] Node",
+            "$.holding[0].name string", "$.holding[0].next nil:Node?"];
+        test.assert_equal_int32(expected.length, trail.seen.length);
+        for (let i in 0 .. expected.length) {
+            test.assert_equal_string(expected[i], trail.seen[i]);
+        }
+    };
+
+    export let test_mutable_walk_stores_through_optionals = func() -> void {
+        last holder = new Optionals();
+        last fill = new Fill();
+        new walks.WalkEngine().walk_mut(variants.of(holder), fill);
+        test.assert_equal_int32(4, holder.count ?? 0);
+        test.assert_equal_string("set", holder.label ?? "absent");
+        for (let entry in ["count int32", "label nil:string?", "absent_layers nil:Node??", "inner_absent nil:Node?",
+                "layers Node", "name string"]) {
+            test.assert(listed(fill.given, entry));
+        }
     };
 
     export let test_schema = func() -> void {
@@ -213,13 +302,13 @@ let CodecTests = module (
             text);
         // A type that reaches itself is defined once.
         last node = schemas.json_schema_text(types.of<Node>());
-        test.assert(node.contains("\"next\":{\"$ref\":\"#/$defs/Node\"}"));
+        test.assert(node.contains("\"next\":{\"anyOf\":[{\"type\":\"null\"},{\"$ref\":\"#/$defs/Node\"}]}"));
     };
 
     export let test_protobuf_schema = func() -> void {
         last text = schemas.protobuf_schema(types.of<Order>());
         test.assert_equal_string(
-            "syntax = \"proto3\";\n\nmessage Address {\n    string city = 1;\n    int32 zip = 2;\n}\n\nenum Status {\n    STATUS_OPEN = 0;\n    STATUS_CLOSED = 1;\n}\n\nmessage Order {\n    int64 id = 1;\n    repeated string items = 2;\n    optional double discount = 3;\n    Address ship_to = 4;\n    Status status = 5;\n    uint32 small = 6;\n}\n",
+            "syntax = \"proto3\";\n\nmessage Address {\n    string city = 1;\n    int32 zip = 2;\n}\n\nenum Status {\n    STATUS_OPEN = 0;\n    STATUS_CLOSED = 1;\n}\n\nmessage Order {\n    int64 id = 1;\n    repeated string items = 2;\n    optional double discount = 3;\n    optional Address ship_to = 4;\n    Status status = 5;\n    uint32 small = 6;\n}\n",
             text);
     };
 
@@ -238,7 +327,7 @@ let CodecTests = module (
     };
 
     export let test_a_record_with_a_sensitive_component_is_not_rebuilt = func() -> void {
-        last text = bridge.encode(variants.of(new Login("ada", "secret")));
+        last text = bridge.encode(variants.of(Login("ada", "secret")));
         test.assert_equal_string("{\"user\":\"ada\",\"password\":\"<redacted>\"}", text);
         last problem = test.assert_err(bridge.decode(text, types.of<Login>()));
         test.assert(problem.to_string().contains("reflect.json.missing"));
@@ -257,7 +346,7 @@ let CodecTests = module (
     };
 
     export let test_fields_reflection_cannot_hold_or_decode = func() -> void {
-        last odd = new Odd(shared_count);
+        last odd = new Odd(&shared_count);
         // The any field is written; the primitive reference field is left out everywhere.
         last text = bridge.encode(variants.of(odd));
         test.assert_equal_string("{\"label\":\"o\",\"extra\":2}", text);
@@ -266,7 +355,7 @@ let CodecTests = module (
         // An any field is written but not read back: the constructor's value stays.
         last loose: Loose = bridge.decode_as<Loose>("{\"label\":\"x\",\"extra\":\"y\"}");
         test.assert_equal_string("x", loose.label);
-        test.assert(match.is (loose.extra) {
+        test.assert(match (loose.extra) {
             v: int32 => v == 2,
             _ => false,
         });

@@ -1,0 +1,16 @@
+// A tag on a member of an anonymous class made the class a type of its own;
+// the anonymous class is retired (E0298), and a tag that reflection reads is
+// refused on an anonymous record's field (E0570). A named class keeps it.
+const Tagged = class (
+    .Unit("px")
+    export let x: int32 = 1;
+);
+
+const take = func(point: record (x: int32)) -> int32 {
+    return point.x;
+};
+
+const call = func() -> int32 {
+    let tagged = new Tagged();
+    return take(record { x: tagged.x }) + take(record { x: 2 });
+};

@@ -1,0 +1,22 @@
+// E0462: a task captures the lent target, even one joined inside the
+// callback.
+import * from Std.Core.Pointer;
+
+synchronized let Counter = class (
+    let count: int64 = 0;
+    export let add = func() -> void {
+        count = count + 1;
+    };
+);
+
+const bump = func(counter: Counter) -> void {
+    counter.add();
+};
+
+const run = func(owner: UniquePointer<Counter>) {
+    owner.with_mut(func(counter: Counter) {
+        scope {
+            spawn bump(counter);
+        }
+    });
+};

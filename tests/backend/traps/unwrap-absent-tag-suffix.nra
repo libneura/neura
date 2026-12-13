@@ -1,0 +1,26 @@
+// status: 139
+// stderr: nil class reference .*unwrap-absent-tag-suffix[.]nra:18:
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// A tag the program writes is compared by value: `0` and `0s32` are one value, so the
+// test of the tag proves nothing, and the unwrap keeps its own test.
+let Box = class ( export let size: int = 1; );
+
+const pick = func(n: int) -> Box? => if (n > 0) new Box() else nil;
+const keep = func(b: Box) -> Box => b;
+
+let UnwrapAbsentTag = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let x: Box? = pick(args.length);
+        let t = if (x == nil) 0 else 0s32;
+        if (t == 0s32) {
+            let b: Box = x as Box;
+            let held: List<Box> = new;
+            held.append(keep(b));
+            let packed: any = b;
+            console.print_line("a nil Box got through: " + held.length.to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

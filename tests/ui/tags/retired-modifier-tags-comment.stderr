@@ -1,0 +1,34 @@
+error[E0294]: the tag '.Sealed' is retired; write the word 'sealed'
+ --> $DIR/retired-modifier-tags-comment.nra:5:2
+  |
+5 | .Sealed // only this file extends it
+  |  ^^^^^^ retired tag
+  |
+  = note: 'sealed' and 'synchronized' are modifiers, written before 'let', 'const' or 'last'
+help: write 'sealed' before the declaration
+  |
+5 | sealed // only this file extends it
+  | ~~~~~~
+
+error[E0294]: the tag '.Synchronized' is retired; write the word 'synchronized'
+  --> $DIR/retired-modifier-tags-comment.nra:11:3
+   |
+11 | .[Synchronized]
+   |   ^^^^^^^^^^^^ retired tag
+   |
+   = note: 'sealed' and 'synchronized' are modifiers, written before 'let', 'const' or 'last'
+help: write 'synchronized' before the declaration
+   |
+11 | synchronized
+   | ~~~~~~~~~~~~
+
+error[E0294]: the tag '.Sealed' is retired; write the word 'sealed'
+  --> $DIR/retired-modifier-tags-comment.nra:18:2
+   |
+18 | .Sealed
+   |  ^^^^^^ retired tag
+   |
+   = note: 'sealed' and 'synchronized' are modifiers, written before 'let', 'const' or 'last'
+help: write 'sealed' before the declaration
+
+For more information about this error, try `neura explain E0294`.

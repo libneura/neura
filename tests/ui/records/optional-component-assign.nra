@@ -1,0 +1,8 @@
+// A test narrows a read of an optional record to a copy, so a component
+// assignment inside the test is still E0592 (not offered '?.'): the help says
+// what blocks it and replaces the record instead.
+const P = record (let x: int, let y: int);
+const f = func(o: P?) -> int {
+    if (o != nil) { o.x = 9; }
+    return 0;
+};

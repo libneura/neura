@@ -1,15 +1,21 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let ips = import:Std.Net.Core.IpAddr;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let.promote _ = import:Std.Random.Random;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let resolvers = import:Std.Net.Dns.StubResolver;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Core.Ordering as ordering;
+import Std.Collections.Sorting as sorting;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import * from Std.Random.RandomSource;
+import * from Std.Core.Result;
+import * from Std.Net.Core.SocketAddr;
+import Std.Net.Dns.StubResolver as resolvers;
 
 /// @brief SRV service discovery (RFC 2782) over a `StubResolver`, with target ordering by priority and weighted
-/// random selection from an injected `Random`.
+/// random selection from an injected `RandomSource`.
+///
+/// The draws show in the order in which targets are tried, which others can observe: a generator that also gives
+/// values a peer must not predict, such as DNS query IDs or WebSocket masks, must be `SecureRandom.create()`, or give
+/// this one a generator of its own. A seeded `Random` makes the order predictable; use it in tests.
 ///
 /// `order_targets` follows the "Weight" paragraph of RFC 2782 literally: lowest priority first; within one
 /// priority, repeatedly place the zero-weight records first, sum the weights, pick a uniform number from 0 to the
@@ -17,12 +23,11 @@ let resolvers = import:Std.Net.Dns.StubResolver;
 /// means the service is decidedly not available, and `lookup` answers an empty list. `socket_addresses` resolves
 /// every target in that order into `SocketAddr` values, the endpoint list a `Std.Net.Resilience` load balancer
 /// such as `RoundRobin<SocketAddr>` takes (its RFC 2782 order is lost once a balancer picks).
-/// @see [Std.Net.Dns.SrvLookup](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-SrvLookup)
-#Since("0.3.0")
+/// @see [Std.Net.Dns.SrvLookup](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-SrvLookup)
+.Since("0.3.0")
 export let SrvLookup = module (
     /// @brief One SRV target.
-    #Final
-    export let SrvTarget = class (
+    export const SrvTarget = class (
         /// @brief The priority (lower first).
         export last priority: int;
         /// @brief The relative weight within the priority.
@@ -33,7 +38,7 @@ export let SrvLookup = module (
         export last target: names.DnsName;
 
         /// @brief A target.
-        export let init = func(rank: int, share: int, service_port: int, host: names.DnsName) {
+        export const init = func(rank: int, share: int, service_port: int, host: names.DnsName) {
             priority = rank;
             weight = share;
             port = service_port;
@@ -41,8 +46,8 @@ export let SrvLookup = module (
         };
 
         /// @brief Equal when every field is.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: SrvTarget) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: SrvTarget) {
                 return false;
             }
             return priority == that.priority && weight == that.weight && port == that.port
@@ -50,43 +55,43 @@ export let SrvLookup = module (
         };
 
         /// @brief Combines the fields.
-        export let.override hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
+        export override const hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             target.hash_code(), priority as uint32), weight as uint32), port as uint32);
 
         /// @brief Text such as "10 60 5060 sip.example.com.".
-        export let.override to_string = func -> string => priority.to_string() .. " " .. weight.to_string() .. " "
-            .. port.to_string() .. " " .. target.to_string();
+        export override const to_string = func -> string => priority.to_string() + " " + weight.to_string() + " "
+            + port.to_string() + " " + target.to_string();
     );
 
     /// @brief SRV lookups through a resolver.
-    #[Final, NotThreadSafe]
-    export let SrvLookup = class (
+    .[NotThreadSafe]
+    export const SrvLookup = class (
         /// @brief The resolver.
         last resolver: resolvers.StubResolver;
         /// @brief The source for weighted selection.
-        last random: Random;
+        last random: RandomSource;
 
         /// @brief A lookup over `stub` choosing with `source`.
-        export let init = func(stub: resolvers.StubResolver, source: Random) {
+        export const init = func(stub: resolvers.StubResolver, source: RandomSource) {
             resolver = stub;
             random = source;
         };
 
         /// @brief The ordered targets of `_service._proto.domain`; empty when the service is not available (no
         /// records, a name error, or the single target ".").
-        #NoDiscard
-        export let lookup = func(service: string, proto: string, domain: string) -> Result<SrvTarget[list]> {
+        .NoDiscard
+        export const lookup = func(service: string, proto: string, domain: string) -> Result<List<SrvTarget>> {
             last answer = resolver.lookup(service_name(service, proto, domain), messages.TypeSrv)?;
             last found = targets_from(answer.records);
-            return if (found.length == 1 && found[0].target.is_root()) -> Result<SrvTarget[list]>.Ok(new)
-                else -> Result<SrvTarget[list]>.Ok(order_targets(found, random));
+            return if (found.length == 1 && found[0].target.is_root()) Result<List<SrvTarget>>.Ok(new)
+                else Result<List<SrvTarget>>.Ok(order_targets(found, random));
         };
 
         /// @brief The socket addresses of every target, in target order, each target's addresses in resolver
         /// order. Targets that do not resolve are skipped; Err (Io NotFound) when none resolves.
-        #NoDiscard
-        export let socket_addresses = func(service: string, proto: string, domain: string) -> Result<SocketAddr[list]> {
-            last out: SocketAddr[list] = new;
+        .NoDiscard
+        export const socket_addresses = func(service: string, proto: string, domain: string) -> Result<List<SocketAddr>> {
+            last out: List<SocketAddr> = new;
             for (let target in lookup(service, proto, domain)?) {
                 match (resolver.resolve(target.target.to_string())) {
                     Result.Ok(addresses) => {
@@ -99,31 +104,31 @@ export let SrvLookup = module (
                 }
             }
             if (out.length == 0) {
-                return Result<SocketAddr[list]>.Err(errors.Error.Io { kind: errors.IoErrorKind.NotFound,
+                return Result<List<SocketAddr>>.Err(errors.Error.Io { kind: errors.IoErrorKind.NotFound,
                     message: "dns: no SRV target resolved", path: service_name(service, proto, domain) });
             }
-            return Result<SocketAddr[list]>.Ok(out);
+            return Result<List<SocketAddr>>.Ok(out);
         };
 
         /// @brief Text "SrvLookup".
-        export let.override to_string = func -> string => "SrvLookup";
+        export override const to_string = func -> string => "SrvLookup";
     );
 
     /// @brief The owner name "_service._proto.domain." (underscores added when missing).
-    #NoDiscard
+    .NoDiscard
     export let service_name = func(service: string, proto: string, domain: string) -> string {
-        last head = service.byte_length > 0 && service.byte_at(0) == 95 ? service : "_" .. service;
-        last middle = proto.byte_length > 0 && proto.byte_at(0) == 95 ? proto : "_" .. proto;
-        last tail = domain.byte_length > 0 && domain.byte_at(domain.byte_length - 1) == 46 ? domain : domain .. ".";
-        return head .. "." .. middle .. "." .. tail;
+        last head = if (service.byte_length > 0 && service.byte_at(0) == 95) service else "_" + service;
+        last middle = if (proto.byte_length > 0 && proto.byte_at(0) == 95) proto else "_" + proto;
+        last tail = if (domain.byte_length > 0 && domain.byte_at(domain.byte_length - 1) == 46) domain else domain + ".";
+        return head + "." + middle + "." + tail;
     };
 
     /// @brief The SRV targets among records.
-    #NoDiscard
-    export let targets_from = func(records: messages.ResourceRecord[list]) -> SrvTarget[list] {
-        last out: SrvTarget[list] = new;
-        for (let record in records) {
-            match (record.data) {
+    .NoDiscard
+    export let targets_from = func(records: List<messages.ResourceRecord>) -> List<SrvTarget> {
+        last out: List<SrvTarget> = new;
+        for (let resource_record in records) {
+            match (resource_record.data) {
                 messages.RecordData.Srv { priority, weight, port, target } => {
                     out.append(new SrvTarget(priority, weight, port, target));
                 },
@@ -134,70 +139,100 @@ export let SrvLookup = module (
         return out;
     };
 
-    /// @brief Orders targets by priority, and within a priority by RFC 2782 weighted random selection.
-    #NoDiscard
-    export let order_targets = func(targets: SrvTarget[list], source: Random) -> SrvTarget[list] {
-        last out: SrvTarget[list] = new;
-        last priorities: int[list] = new;
+    /// @brief Orders targets by priority, and within a priority by RFC 2782 weighted random selection: zero
+    /// weights first, then the others, each in record order, and each pick the first target whose running weight
+    /// reaches a value drawn from 0 through the remaining weights' sum. The sums are 64-bit and each pick takes
+    /// logarithmic time, so an answer of many records costs O(n log n).
+    .NoDiscard
+    export let order_targets = func(targets: List<SrvTarget>, source: RandomSource) -> List<SrvTarget> {
+        last sorted: List<SrvTarget> = new;
         for (let target in targets) {
-            let known = false;
-            for (let p in priorities) {
-                if (p == target.priority) {
-                    known = true;
-                }
-            }
-            if (not known) {
-                priorities.append(target.priority);
-            }
+            sorted.append(target);
         }
-        // Ascending priorities (insertion sort; the list is short).
-        for (let i = 1; i < priorities.length; i++) {
-            let j = i;
-            while (j > 0 && priorities[j - 1] > priorities[j]) {
-                last swap = priorities[j - 1];
-                priorities[j - 1] = priorities[j];
-                priorities[j] = swap;
-                j--;
+        sorting.sort<SrvTarget>(sorted, by_priority);
+        last out: List<SrvTarget> = new;
+        let start = 0;
+        while (start < sorted.length) {
+            let end = start + 1;
+            while (end < sorted.length && sorted[end].priority == sorted[start].priority) {
+                end++;
             }
-        }
-        for (let p in priorities) {
-            // Zero weights at the beginning, then the others, each group in record order.
-            let pending: SrvTarget[list] = new;
-            for (let target in targets) {
-                if (target.priority == p && target.weight == 0) {
-                    pending.append(target);
-                }
-            }
-            for (let target in targets) {
-                if (target.priority == p && target.weight > 0) {
-                    pending.append(target);
-                }
-            }
-            while (pending.length > 0) {
-                let sum = 0;
-                for (let target in pending) {
-                    sum = sum + target.weight;
-                }
-                last chosen_value = source.next_int_below(sum + 1);
-                let running = 0;
-                let chosen = pending.length - 1;
-                for (let i = 0; i < pending.length; i++) {
-                    running = running + pending[i].weight;
-                    if (running >= chosen_value) {
-                        chosen = i;
-                        break;
-                    }
-                }
-                out.append(pending[chosen]);
-                last rest: SrvTarget[list] = new;
-                for (let i = 0; i < pending.length; i++) {
-                    if (i != chosen) {
-                        rest.append(pending[i]);
-                    }
-                }
-                pending = rest;
-            }
+            pick_weighted(sorted, start, end, source, out);
+            start = end;
         }
         return out;
+    };
+
+    /// @brief Priority order; within a priority, zero weights before the others.
+    let by_priority = func(a: SrvTarget, b: SrvTarget) -> ordering.Ordering {
+        if (a.priority != b.priority) {
+            return if (a.priority < b.priority) ordering.Ordering.Less else ordering.Ordering.Greater;
+        }
+        last a_zero = a.weight == 0;
+        last b_zero = b.weight == 0;
+        if (a_zero == b_zero) {
+            return ordering.Ordering.Equal;
+        }
+        return if (a_zero) ordering.Ordering.Less else ordering.Ordering.Greater;
+    };
+
+    /// @brief Appends `group[start, end)` to `out` in weighted random order, over a Fenwick tree of the weights.
+    let pick_weighted = func(group: List<SrvTarget>, start: int, end: int, source: RandomSource, out: List<SrvTarget>) {
+        last count = end - start;
+        last tree: List<int64> = new;
+        for (let i = 0; i <= count; i++) {
+            tree.append(0);
+        }
+        last taken: List<bool> = new;
+        let total: int64 = 0;
+        for (let i = 0; i < count; i++) {
+            taken.append(false);
+            last weight = group[start + i].weight as int64;
+            total += weight;
+            add_at(tree, i + 1, weight);
+        }
+        let top = 1;
+        while (top * 2 <= count) {
+            top *= 2;
+        }
+        let first = 0;
+        for (let round = 0; round < count; round++) {
+            last value = if (total < 2147483647) source.next_int_below((total + 1) as int) as int64
+                else (source.next_uint64() % ((total + 1) as uint64)) as int64;
+            let chosen = 0;
+            if (value == 0) {
+                while (taken[first]) {
+                    first++;
+                }
+                chosen = first;
+            } else {
+                // The first position whose running weight reaches `value`.
+                let position = 0;
+                let left = value;
+                let step = top;
+                while (step > 0) {
+                    if (position + step <= count && tree[position + step] < left) {
+                        position += step;
+                        left -= tree[position];
+                    }
+                    step /= 2;
+                }
+                chosen = position;
+            }
+            taken[chosen] = true;
+            last weight = group[start + chosen].weight as int64;
+            add_at(tree, chosen + 1, -weight);
+            total -= weight;
+            out.append(group[start + chosen]);
+        }
+    };
+
+    /// @brief Adds `delta` at 1-based position `at` of a Fenwick tree.
+    let add_at = func(tree: List<int64>, at: int, delta: int64) {
+        let i = at;
+        while (i < tree.length) {
+            tree[i] += delta;
+            i += i & -i;
+        }
     };
 );

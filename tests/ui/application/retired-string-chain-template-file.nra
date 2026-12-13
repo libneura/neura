@@ -1,0 +1,3 @@
+// A string chain in a standalone template file is E0287, reported in the
+// template's coordinates with its fix.
+let view = html(name: string) from "./view.html";

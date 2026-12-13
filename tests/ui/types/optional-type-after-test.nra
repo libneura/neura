@@ -1,0 +1,21 @@
+// After `is`, a '?' that no expression follows is the type's suffix: before
+// ')', '&&', ',' and ';'. Each test here parses as a test of the
+// optional type, absent or a Box (Types.md, Casts and optionals).
+import Std.Core.Optional as opt;
+
+let Box = class (
+    export let size: int = 1;
+);
+
+const pick = func(box: class?, flag: bool) -> int {
+    if (box is Box?) {
+        return 1;
+    }
+    while (box is Box? && flag) {
+        return 2;
+    }
+    const tested = box is Box?;
+    const both = (box is Box?, flag);
+    const check = func(other: class?) => other is Box?;
+    return if (box is Box?) 3 else 0;
+};

@@ -1,0 +1,10 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/optional-component-assign.nra:6:21
+  |
+6 |     if (o != nil) { o.x = 9; }
+  |                     ^^^
+  |                     - this has type P?, which may be absent
+  |
+  = help: a test does not make this assignable: it narrows reads of o, and an assignment to a component writes into the optional itself; replace the record instead, as in 'if (o != nil) { o = with(o) { x: ... }; }'
+
+For more information about this error, try `neura explain E0592`.

@@ -1,0 +1,25 @@
+error[E0585]: a record is constructed without 'new'
+ --> $DIR/new-record-parenthesized.nra:4:36
+  |
+4 | const f = func() -> int { let b = (new R(2)).x; return b; };
+  |                                    ^^^ remove 'new'
+  |
+  = note: a record is a value: it is stored in its words wherever it is held
+help: remove 'new'
+  |
+4 | const f = func() -> int { let b = (new R(2)).x; return b; };
+  |                                    ----
+
+error[E0585]: a record is constructed without 'new'
+ --> $DIR/new-record-parenthesized.nra:5:38
+  |
+5 | const g = func() -> int { let c = (  new R(3)); return c.x; };
+  |                                      ^^^ remove 'new'
+  |
+  = note: a record is a value: it is stored in its words wherever it is held
+help: remove 'new'
+  |
+5 | const g = func() -> int { let c = (  new R(3)); return c.x; };
+  |                                      ----
+
+For more information about this error, try `neura explain E0585`.

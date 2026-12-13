@@ -1,23 +1,23 @@
-let aes_cmac = import:Std.Crypto.Mac.AesCmac;
-let hex = import:Std.Encoding.Hex;
-let hmac = import:Std.Crypto.Mac.Hmac;
-let int32s = import:Std.Core.Int32;
-let kmac = import:Std.Crypto.Mac.Kmac;
-let kmac_vectors = import:KmacVectors;
-let poly1305 = import:Std.Crypto.Mac.Poly1305;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let sha3 = import:Std.Crypto.Hash.Sha3;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:MacVectors;
-let.promote _ = import:Std.Crypto.Mac.Authenticator;
+import Std.Crypto.Mac.AesCmac as aes_cmac;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Mac.Hmac as hmac;
+import Std.Core.Int32 as int32s;
+import Std.Crypto.Mac.Kmac as kmac;
+import KmacVectors as kmac_vectors;
+import Std.Crypto.Mac.Poly1305 as poly1305;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Hash.Sha3 as sha3;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import MacVectors as vectors;
+import * from Std.Crypto.Mac.Authenticator;
 
 // HMAC against Python hmac; Poly1305 and AES-CMAC against cryptography; KMAC against the NIST SP 800-185
 // samples and `openssl mac` (support/, scripts/crypto-vectors/gen-mac.py and gen-sp800-185.py).
 let MacTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
-    let hmac_of = func(name: string, key: uint8[list], message: uint8[list]) -> uint8[list] {
+    let hmac_of = func(name: string, key: List<uint8>, message: List<uint8>) -> List<uint8> {
         if (name == "sha224") {
             return hmac.mac<sha2.Sha224>(key, message);
         }
@@ -54,11 +54,11 @@ let MacTests = module (
     };
 
     export let test_hmac_verify_refuses_truncation = func {
-        last key: uint8[list] = new([1, 2, 3]);
-        last message: uint8[list] = new([4, 5]);
+        last key: List<uint8> = new([1, 2, 3]);
+        last message: List<uint8> = new([4, 5]);
         last tag = hmac.mac<sha2.Sha256>(key, message);
         test.assert(hmac.verify<sha2.Sha256>(key, message, tag));
-        let truncated: uint8[list] = new;
+        let truncated: List<uint8> = new;
         for (let i = 0; i < 16; i++) {
             truncated.append(tag[i]);
         }
@@ -66,6 +66,68 @@ let MacTests = module (
         let wrong = test.assert_ok(hex.decode(hex.encode(tag)));
         wrong[31] = wrong[31] ^ 128;
         test.assert(!hmac.verify<sha2.Sha256>(key, message, wrong));
+    };
+
+    /// @brief The genuine tag with one bit flipped in its first, middle and last byte, cut by one byte, cut to
+    /// 4 bytes and to none, and extended by a zero byte and by a copy of its last byte.
+    let altered = func(tag: List<uint8>) -> List<List<uint8>> {
+        let out: List<List<uint8>> = new;
+        for (let at in [0, tag.length / 2, tag.length - 1]) {
+            for (let bit in [1, 128]) {
+                let flipped = test.assert_ok(hex.decode(hex.encode(tag)));
+                flipped[at] = flipped[at] ^ (bit as uint8);
+                out.append(flipped);
+            }
+        }
+        for (let length in [tag.length - 1, 4, 0]) {
+            let cut: List<uint8> = new;
+            for (let i = 0; i < length; i++) {
+                cut.append(tag[i]);
+            }
+            out.append(cut);
+        }
+        for (let extra in [0 as uint8, tag[tag.length - 1]]) {
+            let longer = test.assert_ok(hex.decode(hex.encode(tag)));
+            longer.append(extra);
+            out.append(longer);
+        }
+        return out;
+    };
+
+    /// @brief A fresh authenticator from `make` over the message accepts the genuine tag and refuses each altered
+    /// one (one authenticator per verify: a second verify traps).
+    let verify_refuses_altered = func(make: func() -> Authenticator, message: List<uint8>) {
+        let first = make();
+        first.update(message);
+        last tag = first.finish();
+        let genuine = make();
+        genuine.update(message);
+        test.assert(genuine.verify(tag));
+        for (let candidate in altered(tag)) {
+            let check = make();
+            check.update(message);
+            test.assert(!check.verify(candidate));
+        }
+        // The genuine tag over a message with one more byte.
+        let longer_message = make();
+        longer_message.update(message);
+        longer_message.update(new([0]));
+        test.assert(!longer_message.verify(tag));
+    };
+
+    export let test_verify_refuses_altered_tags = func {
+        last message: List<uint8> = new([84, 104, 101, 32, 116, 97, 103, 32, 105, 115, 32, 99, 104, 101, 99, 107, 101,
+            100, 46]);
+        last key32: List<uint8> = new([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+            23, 24, 25, 26, 27, 28, 29, 30, 31, 32]);
+        last key16: List<uint8> = new([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+        verify_refuses_altered(func() -> Authenticator => new poly1305.Poly1305(key32), message);
+        verify_refuses_altered(func() -> Authenticator => new aes_cmac.AesCmac(key16), message);
+        verify_refuses_altered(func() -> Authenticator => new aes_cmac.AesCmac(key32), message);
+        verify_refuses_altered(func() -> Authenticator => new kmac.Kmac128(key16), message);
+        verify_refuses_altered(func() -> Authenticator => new kmac.Kmac256(key32), message);
+        verify_refuses_altered(func() -> Authenticator => new kmac.Kmac256(key32, new([65]), 32), message);
+        verify_refuses_altered(func() -> Authenticator => new hmac.Hmac<sha2.Sha256>(key32), message);
     };
 
     export let test_poly1305 = func {
@@ -78,7 +140,7 @@ let MacTests = module (
         last message = decode(rows[rows.length - 2]);
         let mac: Authenticator = new poly1305.Poly1305(key);
         for (let start = 0; start < message.length; start += 7) {
-            let part: uint8[list] = new;
+            let part: List<uint8> = new;
             for (let k = start; k < start + 7 && k < message.length; k++) {
                 part.append(message[k]);
             }
@@ -93,6 +155,12 @@ let MacTests = module (
             test.assert_equal_string(rows[i + 2], hex.encode(aes_cmac.mac(decode(rows[i]), decode(rows[i + 1]))));
         }
         test.assert_equal_int32(72, rows.length);
+        // The recorded tags verify through the streaming interface.
+        for (let i = 0; i < rows.length; i += 3) {
+            let mac = new aes_cmac.AesCmac(decode(rows[i]));
+            mac.update(decode(rows[i + 1]));
+            test.assert(mac.verify(decode(rows[i + 2])));
+        }
     };
 
     export let test_kmac = func {
@@ -103,18 +171,18 @@ let MacTests = module (
             last custom = utf8.encode(rows[i + 4]);
             last length = test.assert_ok(int32s.parse(rows[i + 5]));
             last xof = rows[i + 1] == "true";
-            let out: uint8[list] = new;
+            let out: List<uint8> = new;
             if (rows[i] == "128") {
-                out = xof ? kmac.kmac128_xof(key, data, length, custom) : kmac.kmac128(key, data, length, custom);
+                out = if (xof) kmac.kmac128_xof(key, data, length, custom) else kmac.kmac128(key, data, length, custom);
             } else {
-                out = xof ? kmac.kmac256_xof(key, data, length, custom) : kmac.kmac256(key, data, length, custom);
+                out = if (xof) kmac.kmac256_xof(key, data, length, custom) else kmac.kmac256(key, data, length, custom);
             }
             test.assert_equal_string(rows[i + 6], hex.encode(out));
         }
     };
 
     export let test_kmac_verify = func {
-        last key: uint8[list] = new([9, 9, 9, 9]);
+        last key: List<uint8> = new([9, 9, 9, 9]);
         let mac = new kmac.Kmac256(key);
         mac.update(new([1]));
         last tag = mac.finish();

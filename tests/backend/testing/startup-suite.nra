@@ -1,7 +1,7 @@
 // Each test runs in a fresh execution, so each runs the startup blocks again
 // and sees the state they leave.
-let console = import:Std.Io.Console;
-let test = import:Std.Test;
+import Std.Io.Console as console;
+import Std.Test as test;
 
 let runs: int32 = 0;
 

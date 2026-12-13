@@ -1,0 +1,9 @@
+error[E0504]: 'convert' has no alternative that returns int64
+ --> $DIR/conversion-record-alternative.nra:6:5
+  |
+6 |     export const convert = func -> string => x.to_string();
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the record conforms to Convertible<int64>
+  |
+  = help: add 'or func() -> int64 => ...'
+
+For more information about this error, try `neura explain E0504`.

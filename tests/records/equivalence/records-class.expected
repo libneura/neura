@@ -1,0 +1,4 @@
+User(id: 7, name: Ada, score: 1.5, pair: (3, true), owner: Node(value: 1, next: Node(value: 2, next: nil)))
+2561204346
+true false
+User(id: 7, name: Ada, score: 1.5, pair: (3, true), owner: nil)

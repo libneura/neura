@@ -1,0 +1,26 @@
+// Two enums that hold each other, one of them with a list payload: neither is
+// transferable, whichever the analysis asks about first. `peek` reads a
+// constant of type A, which makes the analysis ask about A before the spawn
+// asks about B (without `peek`, see
+// transfer-cycle-asked-directly.nra).
+let Cycle = module (
+    const A = enum (Nil, X(B), Y(List<int>));
+    const B = enum (Z(A), W(int));
+
+    const ga: A = A.Nil;
+
+    let peek = func() -> int => match (ga) {
+        A.Nil => 0,
+        _ => 1,
+    };
+
+    let take = func(value: B) -> int => 0;
+
+    export let run = func() -> int {
+        let n = peek();
+        scope {
+            spawn take(B.W(1));
+        }
+        return n;
+    };
+);

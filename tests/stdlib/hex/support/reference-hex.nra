@@ -3,20 +3,20 @@
 // not in the standard library: only library source may import an Internal module, and code
 // here never reaches a user's image.
 
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
 
 /// @brief Base 16 (Stdlib.md section 13.1). The encoder writes lowercase digits; the decoder accepts either
 /// case.
-/// @see [Std.Encoding.Hex](https://github.com/Kayyo321/neura/wiki/Stdlib-Encoding-Hex)
+/// @see [Std.Encoding.Hex](https://github.com/libneura/neura/wiki/Stdlib-Encoding-Hex)
 export let ReferenceHex = module (
     /// @brief The value of each byte as a hex digit, or 255. Built by the first decode that needs it.
-    let digit_values: uint8[list] = new;
+    let digit_values: List<uint8> = new;
 
     /// @brief Returns the hexadecimal lookup table, creating it on first use.
-    let ready_values = func -> uint8[list] {
+    let ready_values = func -> List<uint8> {
         if (digit_values.length == 0) {
-            let values: uint8[list] = new;
+            let values: List<uint8> = new;
             for (let b = 0; b < 256; b++) {
                 values.append(255);
             }
@@ -33,8 +33,8 @@ export let ReferenceHex = module (
     };
 
     /// @brief Two lowercase hex digits per byte, most significant first.
-    export let encode = func(bytes: uint8[list]) -> string {
-        let digits: uint8[list] = new;
+    export let encode = func(bytes: List<uint8>) -> string {
+        let digits: List<uint8> = new;
         for (let b in bytes) {
             // 0 through 9 become 48 through 57 and 10 through 15 become 97
             // through 102: (n + 6) >> 4 is 1 exactly when n is at least 10.
@@ -43,7 +43,7 @@ export let ReferenceHex = module (
             digits.append(high + 48 + ((high + 6) >> 4) * 39);
             digits.append(low + 48 + ((low + 6) >> 4) * 39);
         }
-        let [_, text] = string.from_utf8(digits);
+        let (_, text) = string.from_utf8(digits);
         return text;
     };
 
@@ -51,10 +51,10 @@ export let ReferenceHex = module (
     ///
     /// A byte that is not a hex digit fails with an Encoding error at its offset ("invalid hex digit"); an odd
     /// number of digits fails at the text's length ("odd number of hex digits").
-    export let decode = func(text: string) -> Result<uint8[list]> {
+    export let decode = func(text: string) -> Result<List<uint8>> {
         let values = ready_values();
         let count = text.byte_length;
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         let i = 0;
         while (i + 1 < count) {
             let high = values[text.byte_at(i) as int];
@@ -74,10 +74,10 @@ export let ReferenceHex = module (
             }
             return failure(count, "odd number of hex digits");
         }
-        return Result<uint8[list]>.Ok(bytes);
+        return Result<List<uint8>>.Ok(bytes);
     };
 
     /// @brief Creates an Encoding error with its input byte offset.
-    let failure = func(offset: int, message: string) -> Result<uint8[list]> =>
-        Result<uint8[list]>.Err(Error.Encoding { offset: offset, message: message });
+    let failure = func(offset: int, message: string) -> Result<List<uint8>> =>
+        Result<List<uint8>>.Err(Error.Encoding { offset: offset, message: message });
 );

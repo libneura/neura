@@ -1,0 +1,22 @@
+// A literal expression converted with `as` whose conversion would not trap
+// builds: the range's ends, a float literal truncated into range, and the
+// scalar values around the surrogates (docs/lang/Numbers.md, Conversions).
+// A literal expression whose own arithmetic traps, and a named value, are
+// not checked: each traps when it runs.
+let high = 255 as uint8;
+let low = 0 as uint8;
+let minimum = -128 as int8;
+let below_surrogates = 55295 as char;
+let above_surrogates = 57344 as char;
+let last_scalar = 1114111 as char;
+let lifted_scalar = 65 as char?;
+let truncated = 255.9 as uint8;
+let negative_fraction = -0.9 as uint8;
+let computed = (-1 + 2) as uint8;
+const division_by_zero = func() -> uint8 => (1 / 0) as uint8;
+const overflow = func() -> int64 => (2147483647 + 1) as int64;
+const named = func() -> uint8 {
+    let value = 300;
+    return value as uint8;
+};
+const chosen = func(flag: bool) -> uint8 => (if (flag) 300 else 1) as uint8;

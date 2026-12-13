@@ -1,0 +1,9 @@
+// An enum of the program named Optional: `Optional.None` names its variant,
+// a present value of `Optional?`, not the absence of the subject. The arm
+// after it still sees an optional subject (E0403); `f(nil)` reaches it.
+const Optional = enum (Some(int), None);
+const use = func(o: Optional) -> int => match (o) { Optional.None => 100, Optional.Some(n) => n, };
+const f = func(x: Optional?) -> int => match (x) {
+    Optional.None => 1,
+    _ => use(x),
+};

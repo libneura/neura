@@ -1,0 +1,10 @@
+error[E0596]: a record is not converted to Shape
+ --> $DIR/to-interface.nra:4:35
+  |
+4 | const f = func(q: Sq) -> Shape => q;
+  |                                   ^ Sq is a value, and Shape is a reference
+  |                          ----- expected because of this result type
+  |
+  = help: hold the record in a class field, or take a type parameter bound by the interface
+
+For more information about this error, try `neura explain E0596`.

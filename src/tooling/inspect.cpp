@@ -5,6 +5,7 @@
 #include "runner/runner.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <filesystem>
 #include <iostream>
@@ -66,6 +67,40 @@ int run_image_inspector(const std::vector<std::string>& arguments) {
     for (const auto& import : image.imports) imports.push_back(Json{{"name", import.name}});
     result["graphs"] = std::move(graphs); result["functions"] = std::move(functions);
     result["imports"] = std::move(imports); result["sources"] = std::move(sources);
+    // The OPTN metadata: whether each class, interface or any reference may
+    // be nil. A section that names no entity of the image is refused.
+    const auto nullability = nvr::decode_nullability(image);
+    if (!nullability.problem.empty()) throw std::runtime_error(nullability.problem);
+    Json nullable{{"section", nullability.present ? "present" : "absent"}};
+    if (nullability.present) {
+        Json records = Json::Array{};
+        constexpr std::array kinds{"parameter", "result", "field", "global"};
+        for (const auto& record : nullability.records) {
+            Json item{{"kind", kinds[static_cast<std::size_t>(record.kind)]}, {"index", record.index},
+                      {"sub", record.sub}, {"mayBeNil", record.may_be_nil}};
+            std::string name;
+            switch (record.kind) {
+            case nvr::NullableKind::Parameter:
+                if (names && record.index < names->slots.size() && record.sub < names->slots[record.index].size())
+                    name = names->slots[record.index][record.sub];
+                break;
+            case nvr::NullableKind::Result:
+                if (names && record.index < names->functions.size()) name = names->functions[record.index];
+                break;
+            case nvr::NullableKind::Field:
+                if (names && record.index < names->fields.size() && record.sub < names->fields[record.index].size())
+                    name = names->fields[record.index][record.sub];
+                break;
+            case nvr::NullableKind::Global:
+                if (names && record.index < names->globals.size()) name = names->globals[record.index];
+                break;
+            }
+            if (!name.empty()) item["name"] = name;
+            records.push_back(std::move(item));
+        }
+        nullable["records"] = std::move(records);
+    }
+    result["nullability"] = std::move(nullable);
     if (selected) {
         if (*selected >= image.graphs.size()) throw std::runtime_error("graph index is outside the image");
         const auto& graph = image.graphs[*selected]; Json neurons = Json::Array{}, edges = Json::Array{}, outputs = Json::Array{};

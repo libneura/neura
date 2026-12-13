@@ -1,0 +1,4 @@
+// A fields-only anonymous class annotating a binding that 'new' initializes
+// is retired (E0298). Every field has an initializer, so the fix writes the
+// anonymous record type and a value with the initializers, in written order.
+let point: record (y: int, x: int) = record { y: 2, x: 1 };

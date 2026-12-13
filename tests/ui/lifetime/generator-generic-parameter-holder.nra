@@ -1,0 +1,18 @@
+// A generic generator instantiated with a type that holds a borrow keeps that parameter across a `yield`: E0477
+// after specialization, as for the same non-generic generator.
+const S = enum (Empty, Borrow(&int));
+
+const numbers = iterator<T>(chain: T) -> int {
+    yield 1;
+    yield 2;
+};
+
+let total: int = 5;
+
+const count = func() -> int {
+    let sum: int = 0;
+    for (let x in numbers<S>(S.Borrow(&total))) {
+        sum += x;
+    }
+    return sum;
+};

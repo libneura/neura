@@ -1,0 +1,56 @@
+// The patterns of the unified match, each accepted: literals on integers,
+// strings and Booleans, on optionals and in payloads; type patterns as
+// 'name: Type', 'Type' and '_: Type'; 'nil'; tuples; records by name and by
+// position; guards; and nesting.
+import * from Std.Core.Optional;
+let Shape = class (
+    export let sides: int = 0;
+);
+let Circle = class : Shape (
+    export let radius: int = 1;
+);
+const Reply = enum (Text(string), Code(int), Empty);
+const Point = record (x: int, y: int);
+const number = func(n: int64) -> int => match (n) {
+    0 => 0,
+    -1 => 1,
+    9223372036854775807 => 2,
+    _ => 3,
+};
+const text = func(s: string?) -> int => match (s) {
+    nil => 0,
+    "" => 1,
+    "a\tb" => 2,
+    _ => 3,
+};
+const flag = func(b: (bool, bool)) -> int => match (b) {
+    (true, true) => 0,
+    (true, false) => 1,
+    (false, _) => 2,
+};
+const reply = func(r: Reply) -> int => match (r) {
+    Reply.Text("ok") => 0,
+    Reply.Code(c) if c >= 500 => 1,
+    Reply.Code(200) => 2,
+    _ => 3,
+};
+const shape = func(s: Shape?, n: int) -> int => match (s, n) {
+    (nil, 0) => 0,
+    (nil, _) => 1,
+    (c: Circle, _) => c.radius,
+    (_: Shape, 5) => 3,
+    (t: Shape, _) => t.sides,
+};
+const point = func(p: Point?) -> int => match (p) {
+    nil => 0,
+    Point { x: 0, y } => y,
+    Point(x, -1) => x,
+    Point { x, y } => x + y,
+};
+const value = func(v: any?) -> int => match (v) {
+    nil => 0,
+    n: int => n,
+    _: string => 1,
+    Shape => 2,
+    _ => 3,
+};

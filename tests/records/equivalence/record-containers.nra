@@ -1,0 +1,141 @@
+// Records as elements of arrays and lists, as keys and values of maps, in
+// sets and in the library's generic collections. An element is a copy:
+// a record read from a list, bound by a for-each or returned by a map is
+// not changed when the element is replaced afterwards. A one-word and a
+// 64-word record, and a record holding a class reference, a string, a
+// float and an optional, are stored and read back.
+import Std.Io.Console as console;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
+import Std.Collections.ArrayList as array_list;
+import Std.Collections.LinkedList as linked_list;
+import Std.Collections.ArrayDeque as array_deque;
+import Std.Collections.PriorityQueue as priority_queue;
+import Std.Collections.ImmutableList as immutable_list;
+import Std.Collections.Frozen as frozen;
+import Std.Collections.Sorting as sorting;
+import Std.Core.Ordering as ordering;
+import Std.Core.Int32 as int32;
+import Std.Program as program;
+
+const Cell = class (export let n: int);
+const P = record (x: int, y: int);
+const One = record (v: int);
+const Mixed = record (cell: Cell, text: string, weight: float64, note: int?);
+const Wide = record (c0: int, c1: int, c2: int, c3: int, c4: int, c5: int, c6: int, c7: int, c8: int, c9: int, c10: int, c11: int, c12: int, c13: int, c14: int, c15: int, c16: int, c17: int, c18: int, c19: int, c20: int, c21: int, c22: int, c23: int, c24: int, c25: int, c26: int, c27: int, c28: int, c29: int, c30: int, c31: int, c32: int, c33: int, c34: int, c35: int, c36: int, c37: int, c38: int, c39: int, c40: int, c41: int, c42: int, c43: int, c44: int, c45: int, c46: int, c47: int, c48: int, c49: int, c50: int, c51: int, c52: int, c53: int, c54: int, c55: int, c56: int, c57: int, c58: int, c59: int, c60: int, c61: int, c62: int, c63: int);
+
+const wide = func(base: int) -> Wide => Wide(base, base + 1, base + 2, base + 3, base + 4, base + 5, base + 6, base + 7, base + 8, base + 9, base + 10, base + 11, base + 12, base + 13, base + 14, base + 15, base + 16, base + 17, base + 18, base + 19, base + 20, base + 21, base + 22, base + 23, base + 24, base + 25, base + 26, base + 27, base + 28, base + 29, base + 30, base + 31, base + 32, base + 33, base + 34, base + 35, base + 36, base + 37, base + 38, base + 39, base + 40, base + 41, base + 42, base + 43, base + 44, base + 45, base + 46, base + 47, base + 48, base + 49, base + 50, base + 51, base + 52, base + 53, base + 54, base + 55, base + 56, base + 57, base + 58, base + 59, base + 60, base + 61, base + 62, base + 63);
+
+const ends = func(w: Wide) -> string => w.c0.to_string() + ".." + w.c63.to_string();
+
+const by_x = func(a: P, b: P) -> ordering.Ordering => int32.compare(a.x, b.x);
+
+const mixed = func(m: Mixed) -> string =>
+    m.cell.n.to_string() + " " + m.text + " " + m.weight.to_string() + " " + (m.note ?? -1).to_string();
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        // Arrays: a literal, an index read and a whole-element assignment.
+        let array: P[] = [P(1, 2), P(3, 4)];
+        let first = array[0];
+        array[0] = P(5, 6);
+        console.print_line(first.to_string() + " " + array[0].to_string() + " " + array.length.to_string());
+
+        // Lists: the element read earlier, and the for-each binding, are copies.
+        let points: List<P> = new([P(3, 1), P(1, 2), P(2, 3)]);
+        let held = points[0];
+        points[0] = P(9, 9);
+        points.append(P(0, 0));
+        let total = 0;
+        for (let p in points) {
+            points[0] = P(7, 7);
+            total += p.x * 10 + p.y;
+        }
+        console.print_line(held.to_string() + " " + points[0].to_string() + " " + total.to_string());
+        sorting.sort<P>(points, by_x);
+        console.print_line(points.to_string() + " " + sorting.binary_search<P>(points, P(2, 3), by_x).to_string());
+
+        // Nested lists and an optional element type.
+        let grid: List<List<P>> = new([new([P(1, 1)]), new([P(2, 2), P(3, 3)])]);
+        let row = grid[1];
+        let corner = grid[1][1];
+        grid[1][1] = P(4, 4);
+        console.print_line(corner.to_string() + " " + row[1].to_string() + " " + grid.to_string());
+        let maybe: List<P?> = new([P(1, 0), nil]);
+        maybe.append(P(2, 0));
+        let present = 0;
+        for (let item in maybe) {
+            if (item != nil) {
+                present += item.x;
+            }
+        }
+        console.print_line(present.to_string() + " " + (maybe[1] == nil).to_string());
+
+        // A record holding a class reference, a string, a float and an optional.
+        let mixes: List<Mixed> = new([Mixed(new Cell(1), "a", 1.5, nil), Mixed(new Cell(2), "b", -2.5, 4)]);
+        let kept = mixes[1];
+        mixes[1] = Mixed(new Cell(3), "c", 0.0, nil);
+        kept.cell.n = 20;
+        console.print_line(mixed(kept) + " | " + mixed(mixes[1]) + " | " + mixed(mixes[0]));
+
+        // One word and 64 words, in a list, a map and a set.
+        let ones: List<One> = new([One(1)]);
+        ones.append(One(2));
+        let wides: List<Wide> = new([wide(0)]);
+        wides.append(wide(100));
+        let early = wides[1];
+        wides[1] = wide(200);
+        console.print_line(ones.to_string() + " " + ends(early) + " " + ends(wides[1]) + " " + (wides[0] == wide(0)).to_string());
+        // A map's entry is the tuple (key, value), so a 64-word record is
+        // a key only of a set, whose entries are the keys alone.
+        let wide_set = hash_set.create<Wide>();
+        wide_set.add(wide(1));
+        wide_set.add(wide(1));
+        console.print_line(wide_set.contains(wide(1)).to_string() + " " + wide_set.contains(wide(2)).to_string() + " " + wide_set.size().to_string());
+
+        // Maps: a record key, a record value, and a value read before it is replaced.
+        let names = hash_map.create<P, string>();
+        names.put(P(1, 1), "one");
+        names.put(P(1, 1), "uno");
+        let places = hash_map.create<string, P>();
+        places.put("a", P(7, 8));
+        const before = places.get("a");
+        places.put("a", P(0, 0));
+        console.print_line((names.get(P(1, 1)) ?? "-") + " " + names.size().to_string() + " " + (before ?? P(-1, -1)).to_string() + " " + (places.get("a") ?? P(-1, -1)).to_string());
+        let set = hash_set.create<P>();
+        set.add(P(1, 1));
+        set.add(P(1, 1));
+        set.add(P(1, 2));
+        console.print_line(set.size().to_string() + " " + set.contains(P(1, 2)).to_string());
+
+        // The library's generic collections.
+        let list = array_list.create<P>();
+        list.add(P(1, 2));
+        list.add(P(0, 2));
+        list.sort(by_x);
+        console.print_line(list.get(0).to_string() + " " + list.index_of(P(1, 2)).to_string());
+        let linked = linked_list.create<P>();
+        linked.add(P(4, 4));
+        linked.add_first(P(3, 3));
+        console.print_line(linked.first().to_string() + " " + linked.remove_last().to_string());
+        let deque = array_deque.create<P>();
+        deque.add_last(P(1, 0));
+        deque.add_first(P(2, 0));
+        console.print_line(deque.remove_first().to_string());
+        let queue = priority_queue.create<P>(by_x);
+        queue.enqueue(P(5, 0));
+        queue.enqueue(P(1, 0));
+        queue.enqueue(P(3, 0));
+        console.print_line(queue.dequeue().to_string() + " " + queue.dequeue().to_string());
+        let fixed = immutable_list.of<P>(new([P(1, 1), P(2, 2)]));
+        let frozen_list = frozen.of<P>(P(6, 6), P(7, 7));
+        console.print_line(fixed.get(1).to_string() + " " + frozen_list.get(0).to_string() + " " + frozen_list.length().to_string());
+
+        // Records in tuples in a list.
+        let tagged: List<(P, string)> = new([(P(1, 2), "t")]);
+        let pair = tagged[0];
+        tagged[0] = (P(3, 4), "u");
+        console.print_line(pair[0].to_string() + pair[1] + " " + tagged[0][0].to_string() + tagged[0][1]);
+        return program.ExitCode.Ok;
+    };
+);

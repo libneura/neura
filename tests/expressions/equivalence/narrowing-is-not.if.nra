@@ -1,7 +1,7 @@
 // A narrowing `if` (docs/design/Expressions030.md, Narrowing): `is not` with an else branch, whose true branch completes.
-// Built against narrowing-is-not.expanded.nra, the same program written with match.is.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+// Built against narrowing-is-not.expanded.nra, the same program written with match.
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class (
     export let sides: int = 0;
@@ -10,9 +10,9 @@ let Circle = class : Shape (
     export let radius: int = 1;
 );
 
-let describe = func(shape: Shape, limit: int) -> string {
+const describe = func(shape: Shape, limit: int) -> string {
     let text = "";
-    if (shape is not circle: Circle) {
+    if (shape !is circle: Circle) {
         text = "other";
     } else {
         text = "circle " + circle.radius.to_string();
@@ -21,7 +21,7 @@ let describe = func(shape: Shape, limit: int) -> string {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(describe(new Circle(), 0));
         console.print_line(describe(new Circle(), 3));
         console.print_line(describe(new Shape(), 0));

@@ -1,0 +1,13 @@
+error[E0597]: '===' is not defined for T
+ --> $DIR/value-identity-bounded.nra:4:52
+  |
+4 | const same = func<T: Box>(a: T, b: T) -> bool => a === b;
+  |                                                    ^^^ T is a type parameter, compared as its argument is
+  |
+  = note: '==' and '.equals()' both call the type argument's 'equals'
+help: compare with 'a.equals(b)', as '===' did
+  |
+4 | const same = func<T: Box>(a: T, b: T) -> bool => a.equals(b);
+  |                                                  ~~~~~~~~~~~
+
+For more information about this error, try `neura explain E0597`.

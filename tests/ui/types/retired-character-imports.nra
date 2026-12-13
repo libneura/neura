@@ -1,0 +1,6 @@
+// An import of the retired class `Character`, listed or by `*`, reaches
+// E0587; the fix removes the listed item.
+import { Character, of } from Std.Core.Character;
+import * from Std.Core.Character;
+
+let first: Character = of(65);

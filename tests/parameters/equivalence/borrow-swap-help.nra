@@ -1,0 +1,28 @@
+// E0599's help for two elements of one array or list (overlap-elements-
+// swap) writes the exchange as a multiple assignment,
+// 'xs[0], xs[1] = xs[1], xs[0];'. That statement compiles and exchanges
+// the two elements, for an array and a list, at constant indices and at
+// indices held in bindings. Values are written by hand.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (let x: int, let y: int);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let xs: P[] = [P(1, 2), P(3, 4), P(5, 6)];
+        xs[0], xs[1] = xs[1], xs[0];
+        console.print_line("array " + xs[0].to_string() + " " + xs[1].to_string() + " " + xs[2].to_string());
+        let i = 2;
+        let j = 0;
+        xs[i], xs[j] = xs[j], xs[i];
+        console.print_line("indices " + xs[0].to_string() + " " + xs[1].to_string() + " " + xs[2].to_string());
+        let ys: List<P> = new([P(7, 8), P(9, 10)]);
+        ys[0], ys[1] = ys[1], ys[0];
+        console.print_line("list " + ys[0].to_string() + " " + ys[1].to_string());
+        let ns: List<int> = new([11, 12]);
+        ns[0], ns[1] = ns[1], ns[0];
+        console.print_line("ints " + ns[0].to_string() + " " + ns[1].to_string());
+        return program.ExitCode.Ok;
+    };
+);

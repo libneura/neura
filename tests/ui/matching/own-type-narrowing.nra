@@ -1,0 +1,24 @@
+// A narrowing `if` on the subject's own type is accepted: `is` binds in its
+// body, `!is` binds after a guard clause, also through a type parameter
+// bounded by the tested class. The `match` form of the same test is E0491
+// (unreachable-fallback); the `if` form is not.
+let Shape = class ( export let sides: int = 3; );
+const direct = func(s: Shape) -> int {
+    if (s is t: Shape) {
+        return t.sides;
+    } else {
+        return -1;
+    }
+};
+const guard = func(s: Shape) -> int {
+    if (s !is t: Shape) {
+        return -1;
+    }
+    return t.sides + 1;
+};
+const bounded = func<T: Shape>(value: T) -> int {
+    if (value is v: Shape) {
+        return v.sides;
+    }
+    return 0;
+};

@@ -1,0 +1,14 @@
+error[E0446]: 'init' may end without assigning field 'count'
+ --> $DIR/let-field-not-assigned.nra:4:16
+  |
+2 |     export let count: int;
+  |                ----- declared here without a value
+3 |
+4 |     export let init = func(start: int) {
+  |                ^^^^ 'count' is not assigned on every path through this constructor
+5 |         if (start > 0) {
+  |             --------- 'count' is not assigned when this condition is false
+  |
+  = help: assign 'count' on every path through 'init', or declare it with a value or an optional type
+
+For more information about this error, try `neura explain E0446`.

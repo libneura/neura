@@ -1,8 +1,8 @@
 error[E0202]: expected ':' after the field name
- --> $DIR/path.nra:4:34
+ --> $DIR/path.nra:4:30
   |
-4 | let copy = new with(user) { owner.name: "x" };
-  |                                  ^ expected ':', found '.'
+4 | let copy = with(user) { owner.name: "x" };
+  |                              ^ expected ':', found '.'
   |
   = help: a replacement is written 'field: value', and names a field of the record itself
 

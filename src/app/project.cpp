@@ -1,8 +1,11 @@
 #include "app/project.hpp"
 
+#include "cli/http_client_options.hpp"
 #include "cli/module_path.hpp"
 #include "cli/tool.hpp"
 #include "neura/version.hpp"
+#include "platform/environment.hpp"
+#include "platform/text.hpp"
 #include "project/files.hpp"
 #include "project/toml.hpp"
 #include "tooling/json.hpp"
@@ -11,7 +14,6 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
-#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -19,6 +21,7 @@
 #include <regex>
 #include <set>
 #include <sstream>
+#include <variant>
 
 #ifndef _WIN32
 #include <spawn.h>
@@ -26,6 +29,7 @@
 #include <unistd.h>
 #endif
 #ifdef __APPLE__
+#include <Availability.h>
 #include <mach-o/dyld.h>
 #endif
 #ifdef _WIN32
@@ -33,7 +37,6 @@
 #include "platform/file.hpp"
 #include "platform/process.hpp"
 #include "platform/self.hpp"
-#include "platform/text.hpp"
 
 #include <chrono>
 #include <thread>
@@ -62,12 +65,11 @@ using tooling::Json;
 // (Apps030.md, "Version axes"). The browser adapter and UI host are those of
 // the browser runtime; the server host and the desktop host have their own.
 constexpr std::pair<std::string_view, std::uint32_t> host_axes[] = {
-    {"browser_adapter", 1}, {"ui_host", 1}, {"server_host", 1}, {"desktop_host", 1},
+    {"browser_adapter", 1}, {"ui_host", 1}, {"server_host", 1}, {"desktop_host", 1}, {"http_client_origins", 1},
 };
 
 // The provider components of a server or desktop target and the version of
-// each that this SDK installs. All three stay in the core component
-// (owner decision, 2026-11-18).
+// each that this SDK installs. All three stay in the core component (docs/design/Projects030.md).
 constexpr std::string_view sdk_version = neura::version::core;
 
 const std::set<std::string, std::less<>>& installed_providers() {
@@ -211,7 +213,7 @@ const std::map<std::string, std::string, std::less<>> media_types{
 };
 
 std::string lower_extension(const fs::path& path) {
-    auto ext = path.extension().string();
+    auto ext = display_path(path.extension());
     std::ranges::transform(ext, ext.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? char(c + 32) : c; });
     return ext;
 }
@@ -331,6 +333,9 @@ std::optional<std::string> service_group(std::string_view name) {
         return std::nullopt;
     if (starts("neura.ui.") || starts("neura.history.")) return "ui";
     if (name == "neura.http.fetch") return "http_client";
+    // HPACK is a native codec with no external capability. A browser target
+    // cannot import it because the browser runtime does not provide it.
+    if (starts("neura.http.hpack.")) return "";
     if (name == "neura.bridge.call") return "bridge";
     if (starts("neura.sql.")) return "sql";
     if (starts("neura.app.")) return "app";
@@ -411,17 +416,20 @@ struct Compiled {
 };
 
 Compiled compile(const Project& project, const Target& target, const BuildOptions& options, const fs::path& scratch,
-                 bool native, const std::string& output_name) {
+                 bool native, const std::string& output_name, const std::vector<std::string>* http_origins = nullptr) {
     const auto source = entry_file(project, target);
     std::vector<std::string> command{argument_path(options.neura), "build"};
     if (native) {
         // Desktop.md, "Writing the native child": the child lives as long as the application.
         for (const auto* arg : {"--native", "--deny-all", "--max-steps", "18446744073709551615", "--allow-clock"})
             command.emplace_back(arg);
+        if (std::ranges::any_of(target.capabilities, [](const auto& cap) { return cap.value == Capability::HttpClient; }))
+            command.push_back(cli::http_client_option(http_origins));
     } else {
         command.emplace_back("--no-source-map");
     }
     if (options.no_optimize) command.emplace_back("--no-optimize");
+    if (options.no_nil_check_elision) command.emplace_back("--no-nil-check-elision");
     if (options.no_lift_hints) command.emplace_back("--no-lift-hints");
     if (auto problems = check_closure(project, {source}); !problems.empty()) {
         auto first = problems.front();
@@ -457,16 +465,16 @@ Sha256Digest component_digest(TargetKind kind, std::string_view name, std::strin
 // --- Web bundles ----------------------------------------------------------------------------------------
 
 std::optional<fs::path> web_runtime_dir(const BuildOptions& options) {
+    if (options.web_runtime) return options.web_runtime;
     std::vector<fs::path> candidates;
-    if (options.web_runtime) candidates.push_back(*options.web_runtime);
-    if (const char* env = std::getenv("NEURA_WEB_RUNTIME"); env && *env) candidates.emplace_back(env);
+    if (const auto env = platform::get_env("NEURA_WEB_RUNTIME"); env && !env->empty())
+        candidates.push_back(platform::path_from_utf8(*env));
     candidates.push_back(install_prefix() / "share" / "neura" / "web");
     for (const auto& dir : candidates) {
         std::error_code error;
         if (fs::is_regular_file(dir / "nvm.wasm", error) && fs::is_regular_file(dir / "nvm.mjs", error) &&
             fs::is_regular_file(dir / "boot.mjs", error))
             return dir;
-        if (options.web_runtime && dir == *options.web_runtime) return dir; // reported missing below
     }
     return std::nullopt;
 }
@@ -486,6 +494,14 @@ std::vector<std::string> origin_texts(const std::vector<Located<Origin>>& origin
     for (const auto& o : origins) texts.push_back(o.value.text);
     std::ranges::sort(texts);
     texts.erase(std::unique(texts.begin(), texts.end()), texts.end());
+    return texts;
+}
+
+// The origins of a connect list that an http_client grant can name: only
+// http and https; a web view's other schemes do not reach the native fetch.
+std::vector<std::string> http_origin_texts(const std::vector<Located<Origin>>& origins) {
+    auto texts = origin_texts(origins);
+    std::erase_if(texts, [](const std::string& text) { return !text.starts_with("http://") && !text.starts_with("https://"); });
     return texts;
 }
 
@@ -633,7 +649,8 @@ BuildResult build_web(Project& project, const std::string& name, const Target& t
                  " (or name a directory with --web-runtime or NEURA_WEB_RUNTIME)");
     }
     const auto staging = staging_for(out);
-    const auto scratch = out.parent_path() / (out.filename().string() + ".neura-image");
+    auto scratch = out;
+    scratch += ".neura-image";
     const auto compiled = compile(project, target, options, scratch, false, "app.nvr");
     check_capabilities(target, read_image(compiled.image, target.entry.span));
 
@@ -681,7 +698,8 @@ BuildResult build_web(Project& project, const std::string& name, const Target& t
         assembly.add(path, data);
         links.push_back(path);
     }
-    const auto listing = fs::path(compiled.path.string() + ".styles.json");
+    auto listing = compiled.path;
+    listing += ".styles.json";
     if (fs::exists(listing)) {
         const auto styles = Json::parse(read_file(listing));
         if (styles["schema"].integer(0) != 1) fail_E1029(target.span, "unknown schema of " + detail::path_text(listing.filename()));
@@ -724,7 +742,7 @@ BuildResult build_web(Project& project, const std::string& name, const Target& t
 
     bool http_client = false;
     for (const auto& cap : target.capabilities) http_client |= cap.value == Capability::HttpClient;
-    const auto connect = origin_texts(web.origins.connect);
+    const auto connect = web.origins.connect ? origin_texts(*web.origins.connect) : std::vector<std::string>{};
     Json boot{{"base", base},
               {"image", Json{{"digest", std::string(sha256_of(compiled.image).hex())}, {"path", image_path}}},
               {"routing", history ? "history" : "hash"},
@@ -744,7 +762,7 @@ BuildResult build_web(Project& project, const std::string& name, const Target& t
     const auto csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval' '" + sri(import_text) +
                      "'; style-src 'self'" + join_origins(web.origins.style) + "; img-src 'self'" +
                      join_origins(web.origins.load) + "; font-src 'self'; connect-src 'self'" +
-                     join_origins(web.origins.connect) + "; base-uri 'none'; form-action 'none'";
+                     (web.origins.connect ? join_origins(*web.origins.connect) : std::string{}) + "; base-uri 'none'; form-action 'none'";
     std::string dev_script;
     if (options.dev_reload) {
         assembly.add("neura-dev.js", *options.dev_reload);
@@ -771,7 +789,7 @@ BuildResult build_web(Project& project, const std::string& name, const Target& t
     bundle.csp = csp;
     bundle.routing = history ? "history" : "hash";
     bundle.base = base;
-    if (!web.origins.connect.empty()) bundle.origins["connect"] = connect;
+    if (!connect.empty()) bundle.origins["connect"] = connect;
     if (!web.origins.load.empty()) bundle.origins["load"] = origin_texts(web.origins.load);
     if (!web.origins.style.empty()) bundle.origins["style"] = origin_texts(web.origins.style);
     if (options.dev) bundle.dev = true;
@@ -799,8 +817,13 @@ BuildResult build_server(Project& project, const std::string& name, const Target
                                                       "', which this SDK does not install");
     }
     bundle.requirements.emplace("server_host", 1);
+    if (server.connect_origins && std::ranges::find(bundle.capabilities, Capability::HttpClient) != bundle.capabilities.end()) {
+        bundle.requirements.emplace("http_client_origins", 1);
+        bundle.origins["connect"] = http_origin_texts(*server.connect_origins);
+    }
     const auto staging = staging_for(out);
-    const auto scratch = out.parent_path() / (out.filename().string() + ".neura-image");
+    auto scratch = out;
+    scratch += ".neura-image";
     const auto compiled = compile(project, target, options, scratch, false, "app.nvr");
     fs::remove_all(scratch);
     check_capabilities(target, read_image(compiled.image, target.entry.span));
@@ -860,18 +883,30 @@ BuildResult build_desktop(Project& project, const std::string& name, const Targe
     }
     bundle.requirements.emplace("desktop_host", 1);
     const auto staging = staging_for(out);
-    const auto scratch = out.parent_path() / (out.filename().string() + ".neura-image");
-    // The native child is built for this system. A Windows child is a PE
-    // file, which CreateProcess starts only by its .exe name (W31).
-    const auto suffix = tool::executable_file("");
-    const auto compiled = compile(project, target, options, scratch, true, "app-child" + suffix);
+    auto scratch = out;
+    scratch += ".neura-image";
+    const auto& web_settings = std::get<WebSettings>(project.manifest.targets.at(desktop.ui.value).settings);
+    // The native child's http_client grant is always scoped: to the desktop
+    // target's connect list, else its ui target's, else to no origin at all,
+    // as anything outside the lists is unreachable (Projects030.md).
+    const auto& configured_origins = desktop.origins.connect ? desktop.origins.connect : web_settings.origins.connect;
+    const auto http_origins = configured_origins ? http_origin_texts(*configured_origins) : std::vector<std::string>{};
+    // Build for this system using its installed launcher, a PE on Windows (W31).
+    const auto compiled = compile(project, target, options, scratch, true, tool::executable_file("app-child"), &http_origins);
+    if (std::ranges::find(bundle.capabilities, Capability::HttpClient) != bundle.capabilities.end()) {
+        bundle.requirements.emplace("http_client_origins", 1);
+        bundle.origins["connect"] = http_origins;
+    }
     fs::remove_all(scratch);
     Assembly assembly(staging, std::numeric_limits<std::uint64_t>::max(), target.span);
     assembly.embed(web.directory, "web/");
-    const auto child = "bin/app-" + std::string(sha256_of(compiled.image).hex()) + suffix;
+    const auto child_digest = sha256_of(compiled.image);
+    const auto child = "bin/" + tool::executable_file("app-" + std::string(child_digest.hex()));
     assembly.add(child, compiled.image);
+#ifndef _WIN32
     fs::permissions(staging / child, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
                                          fs::perms::others_read | fs::perms::others_exec);
+#endif
     std::vector<std::string> operations;
     for (const auto& op : desktop.operations) operations.push_back(op.value);
     std::ranges::sort(operations);
@@ -909,7 +944,7 @@ BuildResult build_desktop(Project& project, const std::string& name, const Targe
                      {"version", project.manifest.project.version.value},
                      {"web", Json{{"directory", "web"}, {"manifestDigest", std::string(sha256_of(web_manifest).hex())}}}};
     assembly.add("desktop.json", canonical(description));
-    bundle.image = {child, sha256_of(compiled.image)};
+    bundle.image = {child, child_digest};
     bundle.ui = sha256_of(web_manifest);
     if (!desktop.origins.external.empty()) bundle.origins["external"] = origin_texts(desktop.origins.external);
     if (options.dev) bundle.dev = true;
@@ -1008,6 +1043,24 @@ std::string display_path(const fs::path& path) {
 #endif
 }
 
+#if NEURA_SPAWN_CHDIR && !defined(_WIN32)
+void add_spawn_chdir(posix_spawn_file_actions_t& actions, const fs::path& directory) {
+#if defined(__APPLE__) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+    if (__builtin_available(macOS 26.0, *)) {
+        ::posix_spawn_file_actions_addchdir(&actions, directory.c_str());
+        return;
+    }
+    // The older action is still needed on macOS versions before 26.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#endif
+    ::posix_spawn_file_actions_addchdir_np(&actions, directory.c_str());
+#if defined(__APPLE__) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+#pragma clang diagnostic pop
+#endif
+}
+#endif
+
 int spawn_and_wait(const std::vector<std::string>& arguments, const std::optional<fs::path>& directory) {
 #ifdef _WIN32
     // CreateProcessW from the argument vector, never through cmd.exe, in a
@@ -1041,7 +1094,7 @@ int spawn_and_wait(const std::vector<std::string>& arguments, const std::optiona
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
 #if NEURA_SPAWN_CHDIR
-    if (directory) posix_spawn_file_actions_addchdir_np(&actions, directory->c_str());
+    if (directory) add_spawn_chdir(actions, *directory);
 #else
     (void)directory;
 #endif
@@ -1076,7 +1129,7 @@ Project load_project(const fs::path& manifest_path) {
 
 std::optional<fs::path> find_manifest(const std::optional<std::string>& project, std::ostream& err) {
     if (project) {
-        fs::path path(*project);
+        auto path = platform::path_from_utf8(*project);
         std::error_code error;
         if (fs::is_directory(path, error)) path /= "neura.toml";
         if (!fs::is_regular_file(path, error)) {
@@ -1173,13 +1226,9 @@ BuildResult build_target(Project& project, const BuildOptions& options) {
             .with_code("E1023");
     }
     if (options.source_map) {
-        throw Diagnostic(found->second.span, "--source-map is not available for project builds in Neura 0.3.0")
+        throw Diagnostic(found->second.span, "--source-map is not available for project builds in Neura 0.3.1")
             .with_code("E1029");
     }
-#ifdef _WIN32
-    if (found->second.kind.value == TargetKind::Desktop)
-        fail_E1031(found->second.kind.span, windows_desktop_unavailable);
-#endif
     const auto out = options.out ? fs::absolute(*options.out) : project.resolved.root / "dist" / options.target;
     switch (found->second.kind.value) {
     case TargetKind::Web: return build_web(project, found->first, found->second, options, out);

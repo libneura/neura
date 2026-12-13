@@ -1,4 +1,4 @@
 // Edge case 51: an any in an interpolated string.
-let.promote _ = import:Std.Core.Optional;
+import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-let read = func(v: any) -> string => $"{v}";
+const read = func(v: any) -> string => $"{v}";

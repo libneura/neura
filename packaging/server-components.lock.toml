@@ -1,13 +1,15 @@
 schema = 1
 
 [providers.openssl]
-version = "3.5.9"
-source = "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz"
-sha256 = "603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a"
-signature = "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz.asc"
+version = "4.1.0"
+source = "https://github.com/openssl/openssl/releases/download/openssl-4.1.0/openssl-4.1.0.tar.gz"
+sha256 = "50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd"
+signature = "https://github.com/openssl/openssl/releases/download/openssl-4.1.0/openssl-4.1.0.tar.gz.asc"
+# The checked-in key is exported from https://openssl-library.org/source/pubkeys.asc.
 release_key = "B146647E45A7B33947AB226B2A2C87D161692D40"
+signing_subkey = "C46ED3F2CBEFDA1FDAADA44264ED7B1DCCE71CB2"
 license = "Apache-2.0"
-license_path = "openssl-3.5.9/LICENSE.txt"
+license_path = "openssl-4.1.0/LICENSE.txt"
 license_sha256 = "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a"
 
 [providers.sqlite]
@@ -38,8 +40,22 @@ source = "https://github.com/nghttp2/nghttp2/releases/download/v1.71.0/nghttp2-1
 sha256 = "c0f55121d88650e4b9227aec28cebaf664d2417ca60fe70be0f8d38829f52116"
 checksums = "https://github.com/nghttp2/nghttp2/releases/download/v1.71.0/checksums.txt"
 signature = "https://github.com/nghttp2/nghttp2/releases/download/v1.71.0/nghttp2-1.71.0.tar.xz.asc"
+# The checked-in key is exported from https://github.com/tatsuhiro-t.gpg.
 release_key = "F4F3B91474D1EB29889BD0EF7E8403D5D673C366"
 signing_subkey = "516B622918D15C478AB1EA3A5339A2BE82E07DEC"
 license = "MIT"
 license_path = "nghttp2-1.71.0/COPYING"
 license_sha256 = "6b94f3abc1aabd0c72a7c7d92a77f79dda7c8a0cb3df839a97890b4116a2de2a"
+
+# The assembler of OpenSSL's x86_64 code on Windows (AES-NI, CLMUL and the
+# other perlasm routines; OpenSSL's VC-WIN64A target accepts only NASM). A
+# build tool: nothing of it is linked or shipped. The official win64 archive,
+# unpacked into the build's work directory and put first on PATH for
+# OpenSSL's configure and build; no installer, and no other NASM is looked
+# for. No signature is pinned for it: the SHA-256 below is the check. The
+# Windows build refuses to run while sha256 is empty.
+[providers.nasm]
+version = "2.16.03"
+source = "https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/win64/nasm-2.16.03-win64.zip"
+sha256 = "3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6"
+license = "BSD-2-Clause"

@@ -1,0 +1,6 @@
+// Two enabled sets with an extension function that accepts the receiver,
+// neither with an import that names its module: the way out is to name one.
+// The sets are in app/ of extension-ambiguous-unnamed.files.
+import extensions from App.Words;
+import extensions from App.Other;
+let loud = "ready".shout();

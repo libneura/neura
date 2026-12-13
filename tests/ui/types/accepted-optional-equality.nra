@@ -1,0 +1,17 @@
+// An optional operand of `==`, `!=`, `===` or `!==`: the other operand is
+// lifted to the same optional type, and `nil` takes the optional type of
+// the other operand (Types.md, Optional types).
+let Box = class (
+    export let size: int = 1;
+);
+const absent = func(box: Box?) -> bool => box == nil;
+const present = func(box: Box?) -> bool => nil != box;
+const identical = func(box: Box?) -> bool => box == nil;
+const same = func(a: Box?, b: Box) -> bool => a === b && b === a;
+const equal = func(a: int?, b: int) -> bool => a == b && a != 3;
+const layered = func(a: int??, b: int?) -> bool => a == b;
+// A value of the one-layer type is lifted once to compare with an `int??`.
+const five_inside = func(n: int??) -> bool {
+    let five: int? = 5;
+    return n == five && five == n;
+};

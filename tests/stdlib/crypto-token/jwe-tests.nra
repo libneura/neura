@@ -1,15 +1,15 @@
 // test-options: --gpu=off --max-steps 100000000
-let base64 = import:Std.Encoding.Base64;
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let jwe = import:Std.Crypto.Token.Jwe;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:JweVectors;
+import Std.Encoding.Base64 as base64;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Jwe as jwe;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import JweVectors as vectors;
 
 let JweTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
     let ascii = func(text: string) -> string => test.assert_ok(utf8.decode(bytes(text)));
     let code = func(e: error.Error) -> string => match (e) {
         error.Error.Custom(detail) => detail.code(),
@@ -58,8 +58,8 @@ let JweTests = module (
         for (let i = 0; i < rows.length; i += 7) {
             last key = new jwe.DirectKey(enc(rows[i + 1]), bytes(rows[i + 2]));
             test.assert_equal_string(rows[i + 4], hex.encode(test.assert_ok(jwe.open(key, rows[i + 6]))));
-            last sealed = jwe.seal_with(key, bytes(rows[i + 4]), bytes(rows[i + 3]), ascii(rows[i + 5]));
-            test.assert_equal_string(rows[i + 6], test.assert_ok(sealed));
+            last sealed_ = jwe.seal_with(key, bytes(rows[i + 4]), bytes(rows[i + 3]), ascii(rows[i + 5]));
+            test.assert_equal_string(rows[i + 6], test.assert_ok(sealed_));
         }
     };
 
@@ -68,9 +68,9 @@ let JweTests = module (
         for (let i = 0; i < rows.length; i += 9) {
             last key = new jwe.WrappingKey(alg(rows[i + 1]), enc(rows[i + 2]), bytes(rows[i + 3]));
             test.assert_equal_string(rows[i + 6], hex.encode(test.assert_ok(jwe.open(key, rows[i + 8]))));
-            last sealed = jwe.seal_with(key, bytes(rows[i + 6]), bytes(rows[i + 4]), bytes(rows[i + 5]),
+            last sealed_ = jwe.seal_with(key, bytes(rows[i + 6]), bytes(rows[i + 4]), bytes(rows[i + 5]),
                 ascii(rows[i + 7]));
-            test.assert_equal_string(rows[i + 8], test.assert_ok(sealed));
+            test.assert_equal_string(rows[i + 8], test.assert_ok(sealed_));
         }
     };
 
@@ -91,7 +91,8 @@ let JweTests = module (
             "{\"alg\":\"none\",\"\\u0061lg\":\"dir\",\"enc\":\"A128GCM\"}",
             "{\"alg\":\"dir\",\"enc\":\"A128GCM\",\"crit\":[\"other\"],\"other\":true}",
             "{\"alg\":\"dir\",\"enc\":\"A128GCM\",\"crit\":[]}",
-            "{\"alg\":\"dir\",\"enc\":\"A128GCM\",\"zip\":\"DEF\"}"
+            "{\"alg\":\"dir\",\"enc\":\"A128GCM\",\"zip\":\"GZ\"}",
+            "{\"alg\":\"dir\",\"enc\":\"A128GCM\",\"zip\":7}"
         ];
         for (let protected in headers) {
             let segments = strings.split(direct[6], ".");

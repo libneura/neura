@@ -1,0 +1,100 @@
+// A pure function may read a monitor reachable from its arguments, and the
+// monitor is the one object another task can change between two calls. The
+// reader reads the monitor through a pure function, asks the writer to add
+// one, waits for its answer on a channel, which suspends the reader, and
+// reads again: every second read must see exactly one more. A reuse of the
+// first read, or a read moved out of the loop, would print the same value
+// twice, or never end a loop that waits for the change. Both forms are read,
+// a call of to_string and an interpolation, and a field through a method.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+synchronized let Counter = class (
+    let count: int64 = 0;
+
+    export let add = func {
+        let seen = count;
+        count = seen + 1;
+    };
+
+    export let total = func -> int64 => count;
+
+    export override let to_string = func -> string => "c" + count.to_string();
+);
+
+.Pure
+const called = func(counter: Counter) -> string => "<" + counter.to_string() + ">";
+
+.Pure
+const interpolated = func(counter: Counter) -> string => $"<{counter}>";
+
+.Pure
+const total = func(counter: Counter) -> int64 => counter.total();
+
+const wait = func(answers: channels.Receiver<int>) -> int => match (answers.receive()) {
+    channels.Received.Value(round) => round,
+    channels.Received.Closed => -1,
+    channels.Received.Cancelled => -1,
+};
+
+const writer = func(counter: Counter, requests: channels.Receiver<int>, answers: channels.Sender<int>) {
+    for (let i = 0; i < 9; i++) {
+        let round = wait(requests);
+        counter.add();
+        answers.send(round);
+    }
+    // The last rounds are not answered: the reader spins until it reads the
+    // change.
+    for (let i = 9; i < 12; i++) {
+        wait(requests);
+        counter.add();
+    }
+};
+
+const reader = func(counter: Counter, requests: channels.Sender<int>, answers: channels.Receiver<int>) {
+    for (let round = 0; round < 3; round++) {
+        let before = called(counter);
+        requests.send(round);
+        wait(answers);
+        console.print_line(before + " then " + called(counter));
+    }
+    for (let round = 3; round < 6; round++) {
+        let before = interpolated(counter);
+        requests.send(round);
+        wait(answers);
+        console.print_line(before + " then " + interpolated(counter));
+    }
+    for (let round = 6; round < 9; round++) {
+        let before = total(counter);
+        requests.send(round);
+        wait(answers);
+        console.print_line(before.to_string() + " then " + total(counter).to_string());
+    }
+    // A loop whose body only reads: the loop's poll is its one scheduling
+    // point, and a read moved out of the loop would never end it.
+    requests.send(9);
+    let spins = 0;
+    while (called(counter) == "<c9>") { spins += 1; }
+    console.print_line("then " + called(counter));
+    requests.send(10);
+    while (interpolated(counter) == "<c10>") { spins += 1; }
+    console.print_line("then " + interpolated(counter));
+    requests.send(11);
+    while (total(counter) == 11) { spins += 1; }
+    console.print_line("then " + total(counter).to_string());
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let counter = new Counter();
+        let (requests, incoming, closer) = channels.open<int>(0);
+        let (answer, answers, answers_closer) = channels.open<int>(0);
+        scope {
+            spawn writer(counter, incoming, answer);
+            spawn reader(counter, requests, answers);
+        }
+        console.print_line(called(counter));
+        return program.ExitCode.Ok;
+    };
+);

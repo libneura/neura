@@ -1,0 +1,6 @@
+// A range literal as the target of a SharedPointer (E0465): a fresh list.
+import * from Std.Core.Pointer;
+
+let Ranges = module (
+    export let take = func(count: int64) -> SharedPointer<List<int64>> => new(new(0 .. count));
+);

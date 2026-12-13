@@ -1,0 +1,19 @@
+// E0466: the receiver of an extension call is its first argument, so an
+// extension on class would erase the owner.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const make = func -> UniquePointer<Point> {
+    let made: UniquePointer<Point> = new(new Point());
+    return made;
+};
+
+extension const describe = func(value: class) -> string => "a value";
+
+const run = func -> string {
+    let owner = make();
+    return owner.describe();
+};

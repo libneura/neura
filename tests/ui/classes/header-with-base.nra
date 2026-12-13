@@ -1,0 +1,3 @@
+// A class with a header has no base in this revision (E0202).
+let Base = class ();
+let Point = class (x: int) : Base ();

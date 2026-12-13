@@ -1,0 +1,2 @@
+// A presentation attribute may reference a paint server in the same document as url(#name).
+let view = html() { <svg viewBox="0 0 10 10"><defs><linearGradient id="shade"></linearGradient></defs><rect width="10" height="10" fill="URL(#shade) red" mask="url(#cut-1)"></rect></svg> };

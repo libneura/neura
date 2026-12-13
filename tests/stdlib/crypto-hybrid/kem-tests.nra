@@ -1,17 +1,17 @@
 // test-options: --gpu=off --max-steps 300000000
-let.promote _ = import:Std.Crypto.Core.SecretBytes;
-let.promote _ = import:Std.Crypto.KeyEncapsulation;
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let tls = import:Std.Crypto.Pqc.X25519MlKem768;
-let vectors = import:HybridKemVectors;
-let x_wing = import:Std.Crypto.Pqc.XWing;
+import * from Std.Crypto.Core.SecretBytes;
+import * from Std.Crypto.KeyEncapsulation;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import Std.Crypto.Pqc.X25519MlKem768 as tls;
+import HybridKemVectors as vectors;
+import Std.Crypto.Pqc.XWing as x_wing;
 
 let HybridKemTests = module (
     const Columns = 10;
 
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let code = func(e: error.Error) -> string => match (e) {
         error.Error.Custom(detail) => detail.code(),
@@ -27,9 +27,9 @@ let HybridKemTests = module (
             test.assert_equal_string(rows[i], hex.encode(key.expose()));
             test.assert(public_key.equals(key.public_key()));
             test.assert_equal_uint64(public_key.hash_code() as uint64, key.public_key().hash_code() as uint64);
-            last sealed = kem.encapsulate_with(public_key, decode(rows[i + 2]));
-            test.assert_equal_string(rows[i + 3], hex.encode(sealed.ciphertext));
-            test.assert_equal_string(rows[i + 4], hex.encode(sealed.shared_secret.expose()));
+            last sealed_ = kem.encapsulate_with(public_key, decode(rows[i + 2]));
+            test.assert_equal_string(rows[i + 3], hex.encode(sealed_.ciphertext));
+            test.assert_equal_string(rows[i + 4], hex.encode(sealed_.shared_secret.expose()));
             last opened = test.assert_ok(kem.decapsulate(key, decode(rows[i + 3])));
             test.assert_equal_string(rows[i + 4], hex.encode(opened.expose()));
         }
@@ -44,11 +44,11 @@ let HybridKemTests = module (
             test.assert_equal_string(rows[i + 1], hex.encode(key.public_key_bytes()));
             test.assert(public_key.equals(key.public_key()));
             test.assert_equal_uint64(public_key.hash_code() as uint64, key.public_key().hash_code() as uint64);
-            last sealed = kem.encapsulate_with(public_key, decode(rows[i + 2]));
-            test.assert_equal_string(rows[i + 3], hex.encode(sealed.ciphertext));
-            test.assert_equal_string(rows[i + 6], hex.encode(sealed.shared_secret.expose()));
+            last sealed_ = kem.encapsulate_with(public_key, decode(rows[i + 2]));
+            test.assert_equal_string(rows[i + 3], hex.encode(sealed_.ciphertext));
+            test.assert_equal_string(rows[i + 6], hex.encode(sealed_.shared_secret.expose()));
             let contract: KeyEncapsulation<tls.X25519MlKem768PublicKey, tls.X25519MlKem768PrivateKey,
-                SecretBytes, uint8[list]> = kem;
+                SecretBytes, List<uint8>> = kem;
             last opened = test.assert_ok(contract.decapsulate(key, decode(rows[i + 3])));
             test.assert_equal_string(rows[i + 6], hex.encode(opened.expose()));
         }

@@ -1,0 +1,8 @@
+P(x: 15, y: 2, inner: Inner(a: 8, s: ab))
+15 0
+P(x: 1, y: 2, inner: Inner(a: 0, s: zero)) P(x: 30, y: 4, inner: Inner(a: 9, s: )) P(x: 11, y: 2, inner: Inner(a: 1, s: ))
+P(x: 42, y: 1, inner: Inner(a: 1, s: hh))
+P(x: 50, y: 6, inner: Inner(a: -1, s: ))
+P(x: 77, y: 1, inner: Inner(a: 1, s: m))
+B<string>(v: tu, w: 1)
+1 2

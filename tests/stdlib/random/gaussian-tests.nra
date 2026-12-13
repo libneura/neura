@@ -1,5 +1,5 @@
-let randoms = import:Std.Random.Random;
-let test = import:Std.Test;
+import Std.Random.Random as randoms;
+import Std.Test as test;
 
 // next_gaussian against a Python model of the same polar method. Python's
 // math.log and math.sqrt come from the C library, not the fdlibm port in

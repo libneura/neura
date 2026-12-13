@@ -1,0 +1,21 @@
+// A .Pure caller of one conversion reaches only the alternative with its
+// result type, and the diagnostic names it as the source does.
+import { Convertible } from Std.Core.Convertible;
+
+const counter = singleton (
+    let count: int64 = 0;
+    export const bump = func -> int64 => count++;
+);
+
+let Pair = class implements Convertible<string>, Convertible<int64> (
+    export let init = func() {};
+
+    export let convert = func() -> string => "five"
+        or func() -> int64 => counter.bump();
+);
+
+.Pure
+const text = func(pair: Pair) -> string => pair as string;
+
+.Pure
+const number = func(pair: Pair) -> int64 => pair as int64;

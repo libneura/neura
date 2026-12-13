@@ -6,8 +6,8 @@
 // carries lift hints, native code stays in `$resume`: the deoptimizations
 // that `generator-deopt.deopt` asks for are at the host calls that print,
 // not in the generator.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class (
     export let area = func() -> int {
@@ -22,7 +22,7 @@ let Square = class:Shape (
         side = length;
     };
 
-    export let.override area = func() -> int {
+    export override let area = func() -> int {
         return side * side;
     };
 );
@@ -34,7 +34,7 @@ let Strip = class:Shape (
         length = size;
     };
 
-    export let.override area = func() -> int {
+    export override let area = func() -> int {
         return length + 1;
     };
 );
@@ -43,13 +43,13 @@ let GeneratorDeopt = module:program.Entry (
     let areas = iterator(count: int, square: Shape, strip: Shape) -> int {
         let total = 0;
         for (let index = 0; index < count; index++) {
-            let shape = index < count * 3 / 4 || index % 2 == 0 ? square : strip;
+            let shape = if (index < count * 3 / 4 || index % 2 == 0) square else strip;
             total = total + index % 5;
             yield shape.area() + total % 3;
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let sum = 0;
         let seen = 0;
         let items = areas(40000, new Square(3), new Strip(4)).iterator();

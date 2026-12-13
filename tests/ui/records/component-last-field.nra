@@ -1,0 +1,4 @@
+// A record in a 'last' field of a class cannot be changed in place.
+const P = record (let x: int);
+const H = class (export p: P);
+const f = func(h: H) { h.p.x = 2; };

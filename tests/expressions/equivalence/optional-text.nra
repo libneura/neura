@@ -1,0 +1,57 @@
+// The text of an optional (docs/lang/Types.md, Optional types): nil when
+// absent, the payload's text when present, and the payload's text in
+// Some(...) when the payload is an optional that is absent at its innermost
+// layer, so every value of a nested optional prints differently. The same
+// rule holds for to_string, an interpolated hole, the derived text of a
+// record, a tuple and an enum, and the library's Optional.to_string, for a
+// value payload and for a class payload, which is one word. The harness
+// also runs it unoptimized, from .nir and without names.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+
+const Node = record (value: int);
+const Holder = record (first: int?, second: Node?);
+const Wrap = enum ( Held(int?), Empty );
+
+const show = func<T>(value: T) -> string => value.to_string();
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let node = Node(7);
+        let a1: int? = Optional<int>.None;
+        let a2: int? = Optional<int>.Some(7);
+        console.print_line(show(a1) + " " + show(a2));
+        let b1: int?? = Optional<int?>.None;
+        let b2: int?? = Optional<int?>.Some(Optional<int>.None);
+        let b3: int?? = Optional<int?>.Some(Optional<int>.Some(7));
+        console.print_line(show(b1) + " " + show(b2) + " " + show(b3));
+        let c1: int??? = Optional<int??>.None;
+        let c2: int??? = Optional<int??>.Some(Optional<int?>.None);
+        let c3: int??? = Optional<int??>.Some(Optional<int?>.Some(Optional<int>.None));
+        let c4: int??? = Optional<int??>.Some(Optional<int?>.Some(Optional<int>.Some(7)));
+        console.print_line(show(c1) + " " + show(c2) + " " + show(c3) + " " + show(c4));
+        let d1: Node? = Optional<Node>.None;
+        let d2: Node? = Optional<Node>.Some(node);
+        console.print_line(show(d1) + " " + show(d2));
+        let e1: Node?? = Optional<Node?>.None;
+        let e2: Node?? = Optional<Node?>.Some(Optional<Node>.None);
+        let e3: Node?? = Optional<Node?>.Some(Optional<Node>.Some(node));
+        console.print_line(show(e1) + " " + show(e2) + " " + show(e3));
+        let f1: Node??? = Optional<Node??>.None;
+        let f2: Node??? = Optional<Node??>.Some(Optional<Node?>.None);
+        let f3: Node??? = Optional<Node??>.Some(Optional<Node?>.Some(Optional<Node>.None));
+        let f4: Node??? = Optional<Node??>.Some(Optional<Node?>.Some(Optional<Node>.Some(node)));
+        console.print_line(show(f1) + " " + show(f2) + " " + show(f3) + " " + show(f4));
+        console.print_line($"{a1} {a2} {b2} {e2}");
+        console.print_line($"{d1} {d2}");
+        console.print_line("text " + show(a2) + " " + show(b2));
+        console.print_line(Holder(a1, d2).to_string() + " " + Holder(a2, d1).to_string());
+        console.print_line((a2, d1, b2).to_string());
+        console.print_line(Wrap.Held(a1).to_string() + " " + Wrap.Held(a2).to_string());
+        console.print_line(optional.to_string<int>(a2) + " " + optional.to_string<int?>(b2) + " "
+                           + optional.to_string<Node>(d1) + " " + optional.to_string<Node?>(e2));
+        return program.ExitCode.Ok;
+    };
+);

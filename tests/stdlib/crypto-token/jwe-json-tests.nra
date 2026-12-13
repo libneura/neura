@@ -1,27 +1,28 @@
 // test-options: --gpu=off --deny-all --max-steps 800000000
-let.promote _ = import:Std.Core.Result;
-let ecdsa = import:Std.Crypto.Asymmetric.Ecdsa;
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let json = import:Std.Encoding.Json;
-let jwe = import:Std.Crypto.Token.Jwe;
-let pbes2_vectors = import:JweGcmkwPbes2Vectors;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let rsa_vectors = import:JweRsaVectors;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:JweJsonVectors;
+import * from Std.Core.Result;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Encoding.Json as json;
+import Std.Crypto.Token.Jwe as jwe;
+import JweGcmkwPbes2Vectors as pbes2_vectors;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import JweRsaVectors as rsa_vectors;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import JweJsonVectors as vectors;
 
 let JweJsonTests = module (
     const Columns = 8;
     const InvalidJwe = "crypto.invalid_jwe";
     const AuthenticationFailed = "crypto.authentication_failed";
 
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
     let text = func(data: string) -> string => test.assert_ok(utf8.decode(bytes(data)));
 
-    let require_error = func(expected: string, result: Result<uint8[list]>) {
+    let require_error = func(expected: string, result: Result<List<uint8>>) {
         last cause = test.assert_err(result);
         last actual = match (cause) {
             error.Error.Custom(detail) => detail.code(),
@@ -104,11 +105,11 @@ let JweJsonTests = module (
         last parts = strings.split(compact, ".");
         test.assert_equal_int32(5, parts.length);
         return json.write(json.JsonValue.Object(new([
-            ["protected", json.JsonValue.Text(parts[0])],
-            ["encrypted_key", json.JsonValue.Text(parts[1])],
-            ["iv", json.JsonValue.Text(parts[2])],
-            ["ciphertext", json.JsonValue.Text(parts[3])],
-            ["tag", json.JsonValue.Text(parts[4])]
+            ("protected", json.JsonValue.Text(parts[0])),
+            ("encrypted_key", json.JsonValue.Text(parts[1])),
+            ("iv", json.JsonValue.Text(parts[2])),
+            ("ciphertext", json.JsonValue.Text(parts[3])),
+            ("tag", json.JsonValue.Text(parts[4]))
         ])));
     };
 
@@ -128,7 +129,7 @@ let JweJsonTests = module (
         last private_key = test.assert_ok(rsa.parse_private_key(bytes(row[0]), bytes(row[1]), bytes(row[2]), bytes(row[3]),
             bytes(row[4]), bytes(row[5]), bytes(row[6]), bytes(row[7])));
         defer private_key.wipe();
-        last key = new jwe.RsaUnwrappingKey(jwe.ContentEncryption.A256Gcm, private_key);
+        last key = new jwe.RsaUnwrappingKey(jwe.ContentEncryption.A256Gcm, private_key, new drbg.ChaCha20Drbg(bytes(row[10])));
         last plaintext = test.assert_ok(jwe.open_json(key, flattened(row[13]), 0));
         test.assert_equal_string(row[11], hex.encode(plaintext));
         require_error(AuthenticationFailed, jwe.open_json(key, flattened(row[14]), 0));

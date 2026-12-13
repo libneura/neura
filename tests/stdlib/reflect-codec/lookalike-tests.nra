@@ -1,0 +1,76 @@
+// An enum that only looks like the standard optional, `Optional<T>` with `None` and `Some(T)`, is an ordinary
+// enum to reflection: not nil when `None`, walked by its payload's element path, and encoded, decoded and described
+// as an enum. Only the compiler's flag on the descriptor of `T?` (`standard_optional`) makes a type the optional.
+import Std.Reflect.Codec.JsonBridge as bridge;
+import Std.Reflect.Codec.SchemaBuilder as schemas;
+import Std.Reflect.Codec.Walk as walks;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Test as test;
+
+const Optional = enum<T> (None, Some(T));
+
+let Holder = class (
+    export let mine: Optional<int32> = Optional<int32>.Some(3);
+    export let empty: Optional<int32> = Optional<int32>.None;
+);
+
+const Pair = record (mine: Optional<int32>, real: int32?);
+
+let Paths = class implements walks.ReflectVisitor (
+    export let seen: List<string> = new;
+    export let enter = func(path: string, value: variants.Variant, control: walks.WalkControl) -> walks.WalkControl {
+        seen.append(path + " " + (if (value.is_nil()) "nil:" else "") + value.descriptor().name);
+        return walks.WalkControl.Continue;
+    };
+
+    export let leave = func(path: string, value: variants.Variant) {};
+);
+
+let LookalikeTests = module (
+    export let test_a_lookalike_none_is_not_nil = func() -> void {
+        test.assert(!variants.of(Optional<int32>.None).is_nil());
+        let absent: int32? = nil;
+        test.assert(variants.of(absent).is_nil());
+    };
+
+    export let test_a_lookalike_is_walked_as_an_enum = func() -> void {
+        last paths = new Paths();
+        new walks.WalkEngine().walk(variants.of(new Holder()), paths);
+        test.assert_equal_int32(4, paths.seen.length);
+        test.assert_equal_string("$ Holder", paths.seen[0]);
+        test.assert_equal_string("$.mine Optional<int32>", paths.seen[1]);
+        test.assert_equal_string("$.mine[0] int32", paths.seen[2]);
+        test.assert_equal_string("$.empty Optional<int32>", paths.seen[3]);
+    };
+
+    export let test_only_the_compiler_flags_the_optional = func() -> void {
+        test.assert(types.of<int32?>().standard_optional);
+        test.assert(types.of<int32??>().standard_optional);
+        test.assert(!types.of<Optional<int32>>().standard_optional);
+        test.assert_equal_string("Optional", types.of<Optional<int32>>().generic_origin);
+    };
+
+    export let test_a_lookalike_is_encoded_and_decoded_as_an_enum = func() -> void {
+        last text = bridge.encode(variants.of(new Holder()));
+        test.assert_equal_string(
+            "{\"mine\":{\"variant\":\"Some\",\"payload\":[3]},\"empty\":{\"variant\":\"None\"}}", text);
+        last back: Holder = bridge.decode_as<Holder>("{\"mine\":{\"variant\":\"None\"}}");
+        test.assert(!variants.of(back.mine).is_nil());
+        test.assert_equal_int32(0, variants.of(back.mine).variant_index());
+        // A lookalike member is not optional: null is not its None, and a missing member is required.
+        test.assert(test.assert_err(bridge.decode("{\"mine\":null,\"real\":null}", types.of<Pair>())).to_string()
+            .contains("reflect.json.type"));
+        test.assert(test.assert_err(bridge.decode("{\"real\":1}", types.of<Pair>())).to_string()
+            .contains("reflect.json.missing"));
+        test.assert_equal_string("{\"mine\":{\"variant\":\"None\"}}",
+            bridge.encode(variants.of(Pair(Optional<int32>.None, nil))));
+    };
+
+    export let test_a_lookalike_is_described_as_an_enum = func() -> void {
+        last schema = schemas.json_schema_text(types.of<Pair>());
+        test.assert(schema.contains("\"required\":[\"mine\"]"));
+        test.assert(schema.contains("\"real\":{\"anyOf\":[{\"type\":\"null\"},{\"type\":\"integer\"}]}"));
+        test.assert(schema.contains("\"oneOf\""));
+    };
+);

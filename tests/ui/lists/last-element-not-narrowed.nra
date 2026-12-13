@@ -1,0 +1,12 @@
+// A test of a list element does not narrow it, even in a `last` list: an
+// element is a place that a call could change (E0592). Bind it to a local
+// and test the local.
+let Node = class (export id: int);
+
+const first = func -> int {
+    last nodes: List<Node?> = new([new Node(7)]);
+    if (nodes[0] != nil) {
+        return nodes[0].id;
+    }
+    return 0;
+};

@@ -1,4 +1,4 @@
-let names = import:Std.Core.Internal.UnicodeNames;
+import Std.Core.Internal.UnicodeNames as names;
 
 /// @brief Reads the generated name tables of Std.Core.Internal.UnicodeNames (scripts/generate-unicode-tables.py)
 /// for Std.Core.Character.get_name, unicode_name, and code_point_of.
@@ -17,19 +17,19 @@ export let UnicodeNameLookup = module (
     /// @brief Java's getName: the stored or patterned Unicode name, Java's name of a control, or the block
     /// form (the Java block name, a space, and the code point in uppercase hex without leading zeros);
     /// the empty string for an unassigned code point. The code point is at most 0x10FFFF.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let java_name = func(code_point: uint32) -> string {
         last point = code_point as int;
         last special = find_special(point);
         if (special >= 0) {
             last java = digit(names.SpecialKinds, (special << 1) + 1);
             if (java > 0) {
-                return entry(names.JavaBlocks, names.JavaBlockOffsets, java - 1) .. " " .. hex(point, 1);
+                return entry(names.JavaBlocks, names.JavaBlockOffsets, java - 1) + " " + hex(point, 1);
             }
             return special_name(point, special);
         }
         if (point < 32 || (point >= 127 && point <= 159)) {
-            return entry(names.Controls, names.ControlOffsets, point < 32 ? point : point - 95);
+            return entry(names.Controls, names.ControlOffsets, if (point < 32) point else point - 95);
         }
         return stored_name(point);
     };
@@ -37,20 +37,20 @@ export let UnicodeNameLookup = module (
     /// @brief The Unicode Name property: the stored or patterned name, or the empty string when the code
     /// point has none (controls, surrogates, private use, noncharacters, and unassigned code points). The
     /// code point is at most 0x10FFFF.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let unicode_name = func(code_point: uint32) -> string {
         last point = code_point as int;
         last special = find_special(point);
         if (special >= 0) {
             return special_name(point, special);
         }
-        return if (point < 32 || (point >= 127 && point <= 159)) -> "" else -> stored_name(point);
+        return if (point < 32 || (point >= 127 && point <= 159)) "" else stored_name(point);
     };
 
     /// @brief The code point that a Java name or a Unicode name names, after removing leading and trailing
     /// characters up to U+0020 and uppercasing with the root rules, as Java's codePointOf does; -1 when no
     /// code point has the name.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let code_point_of = func(text: string) -> int {
         last key = upper(trim(text));
         if (key.byte_length == 0) {
@@ -66,7 +66,7 @@ export let UnicodeNameLookup = module (
         }
         for (let i in 0 .. 65) {
             if (entry(names.Controls, names.ControlOffsets, i) == key) {
-                return i < 32 ? i : i + 95;
+                return if (i < 32) i else i + 95;
             }
         }
         return stored(key);
@@ -75,7 +75,7 @@ export let UnicodeNameLookup = module (
     // Stored names
 
     /// @brief The stored name of a code point, or the empty string.
-    #Pure
+    .Pure
     let stored_name = func(point: int) -> string {
         let low = 0;
         let high = names.RunCount + 1;
@@ -99,7 +99,7 @@ export let UnicodeNameLookup = module (
     };
 
     /// @brief The code point of record number `index`.
-    #Pure
+    .Pure
     let record_code_point = func(index: int) -> int {
         let low = 0;
         let high = names.RunCount + 1;
@@ -116,7 +116,7 @@ export let UnicodeNameLookup = module (
 
     /// @brief The code point of a stored name, or -1: the blocks listed for the key's first word are decoded
     /// and compared.
-    #Pure
+    .Pure
     let stored = func(key: string) -> int {
         let first_end = 0;
         while (first_end < key.byte_length && key.byte_at(first_end) != 32) {
@@ -141,7 +141,7 @@ export let UnicodeNameLookup = module (
     };
 
     /// @brief The number of a first word in FirstWords, or -1.
-    #Pure
+    .Pure
     let find_word = func(word: string) -> int {
         let low = 0;
         let high = (names.FirstWordOffsets.byte_length >> 2) - 1;
@@ -161,9 +161,9 @@ export let UnicodeNameLookup = module (
     };
 
     /// @brief The first `limit` records of a block, fewer in the last block.
-    #Pure
-    let decode = func(block: int, limit: int) -> string[list] {
-        last result: string[list] = new;
+    .Pure
+    let decode = func(block: int, limit: int) -> List<string> {
+        last result: List<string> = new;
         let position = number(names.BlockOffsets, block << 2);
         let previous = "";
         for (let index = block << names.BlockShift; index < names.RecordCount && result.length < limit;
@@ -179,12 +179,12 @@ export let UnicodeNameLookup = module (
     };
 
     /// @brief Decodes the record at a Stream offset, given the previous name of its block.
-    #Pure
+    .Pure
     let decode_record = func(start: int, previous: string) -> string {
         let position = start;
         last shared = digit(names.Stream, position);
         position += 1;
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         if (shared > 0) {
             let words = 0;
             for (let i in 0 .. previous.byte_length) {
@@ -242,14 +242,14 @@ export let UnicodeNameLookup = module (
                 bytes.append(names.Dictionary.byte_at(i));
             }
         }
-        let [valid, text] = string.from_utf8(bytes);
+        let (valid, text) = string.from_utf8(bytes);
         return text;
     };
 
     // Generated names
 
     /// @brief The number of the Special range holding a code point, or -1.
-    #Pure
+    .Pure
     let find_special = func(point: int) -> int {
         let low = 0;
         let high = names.SpecialCount;
@@ -261,11 +261,11 @@ export let UnicodeNameLookup = module (
                 high = middle;
             }
         }
-        return if (low == 0 || number(names.SpecialLasts, (low - 1) << 2) < point) -> -1 else -> low - 1;
+        return if (low == 0 || number(names.SpecialLasts, (low - 1) << 2) < point) -1 else low - 1;
     };
 
     /// @brief The Unicode name of a code point in Special range `special`, or the empty string.
-    #Pure
+    .Pure
     let special_name = func(point: int, special: int) -> string {
         last prefix = digit(names.SpecialKinds, special << 1);
         if (prefix == 0) {
@@ -284,14 +284,14 @@ export let UnicodeNameLookup = module (
                 rest -= 28;
                 vowel += 1;
             }
-            return "HANGUL SYLLABLE " .. jamo(lead) .. jamo(19 + vowel) .. jamo(40 + rest);
+            return "HANGUL SYLLABLE " + jamo(lead) + jamo(19 + vowel) + jamo(40 + rest);
         }
         return entry(names.Prefixes, names.PrefixOffsets, prefix - 2) + hex(point, 4);
     };
 
     /// @brief The code point of a name that ends in a hexadecimal number after a space or hyphen, when the
     /// number names a code point of a Special range whose Java or Unicode name is the key; otherwise -1.
-    #Pure
+    .Pure
     let patterned = func(key: string) -> int {
         let start = key.byte_length;
         while (start > 0 && is_hex(key.byte_at(start - 1))) {
@@ -308,7 +308,7 @@ export let UnicodeNameLookup = module (
         let value = 0;
         for (let i in start .. key.byte_length) {
             last byte = key.byte_at(i) as int;
-            value = (value << 4) | (byte <= 57 ? byte - 48 : byte - 55);
+            value = (value << 4) | (if (byte <= 57) byte - 48 else byte - 55);
         }
         if (value > 1114111) {
             return -1;
@@ -317,14 +317,14 @@ export let UnicodeNameLookup = module (
         if (special < 0) {
             return -1;
         }
-        return java_name(value as uint32) == key || special_name(value, special) == key ? value : -1;
+        return if (java_name(value as uint32) == key || special_name(value, special) == key) value else -1;
     };
 
     /// @brief The code point of a Hangul syllable name, or -1.
-    #Pure
+    .Pure
     let hangul = func(key: string) -> int {
         last prefix = "HANGUL SYLLABLE ";
-        if (key.byte_length <= prefix.byte_length || not starts_with(key, prefix, 0)) {
+        if (key.byte_length <= prefix.byte_length || !starts_with(key, prefix, 0)) {
             return -1;
         }
         last rest = key.slice(prefix.byte_length, key.byte_length);
@@ -353,28 +353,28 @@ export let UnicodeNameLookup = module (
 
     /// @brief Jamo short name number `index`: leading consonants from 0, vowels from 19, trailing
     /// consonants from 40.
-    #Pure
+    .Pure
     let jamo = func(index: int) -> string => entry(names.Jamo, names.JamoOffsets, index);
 
     // Table and text helpers
 
     /// @brief The four-digit number at a byte offset.
-    #Pure
+    .Pure
     let number = func(table: string, offset: int) -> int =>
         (digit(table, offset) << 18) | (digit(table, offset + 1) << 12) | (digit(table, offset + 2) << 6) |
         digit(table, offset + 3);
 
     /// @brief The one-digit number at a byte offset.
-    #Pure
+    .Pure
     let digit = func(table: string, offset: int) -> int => (table.byte_at(offset) as int) - 48;
 
     /// @brief Text number `index` of a joined list with four-digit offsets.
-    #Pure
+    .Pure
     let entry = func(texts: string, offsets: string, index: int) -> string =>
         texts.slice(number(offsets, index << 2), number(offsets, (index + 1) << 2));
 
     /// @brief The text without leading and trailing characters up to U+0020 (Java's String.trim).
-    #Pure
+    .Pure
     let trim = func(text: string) -> string {
         let start = 0;
         let end = text.byte_length;
@@ -390,14 +390,14 @@ export let UnicodeNameLookup = module (
     /// @brief The text uppercased with the root rules, as Java's toUpperCase(Locale.ROOT) does, when the result
     /// is ASCII; otherwise the empty string, which is no name. The root rules map each character on its own, and
     /// the characters above U+007F that map to ASCII are those of UpperFrom, such as U+0131 to I and U+00DF to SS.
-    #Pure
+    .Pure
     let upper = func(text: string) -> string {
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         let i = 0;
         while (i < text.byte_length) {
             last byte = text.byte_at(i);
             if (byte < 128) {
-                bytes.append(byte >= 97 && byte <= 122 ? byte - 32 : byte);
+                bytes.append(if (byte >= 97 && byte <= 122) byte - 32 else byte);
                 i += 1;
                 continue;
             }
@@ -418,12 +418,12 @@ export let UnicodeNameLookup = module (
                 bytes.append(mapped.byte_at(j));
             }
         }
-        let [valid, result] = string.from_utf8(bytes);
+        let (valid, result) = string.from_utf8(bytes);
         return result;
     };
 
     /// @brief Uppercase hex of a value with at least `width` digits.
-    #Pure
+    .Pure
     let hex = func(value: int, width: int) -> string {
         last digits = "0123456789ABCDEF";
         let count = 1;
@@ -433,20 +433,20 @@ export let UnicodeNameLookup = module (
         if (count < width) {
             count = width;
         }
-        let bytes: uint8[list] = new;
+        let bytes: List<uint8> = new;
         for (let shift = (count - 1) << 2; shift >= 0; shift -= 4) {
             bytes.append(digits.byte_at((value >> shift) & 15));
         }
-        let [valid, text] = string.from_utf8(bytes);
+        let (valid, text) = string.from_utf8(bytes);
         return text;
     };
 
     /// @brief Tests an uppercase hexadecimal digit.
-    #Pure
+    .Pure
     let is_hex = func(byte: uint8) -> bool => (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 70);
 
     /// @brief Tests whether `text` holds `part` at a byte offset.
-    #Pure
+    .Pure
     let starts_with = func(text: string, part: string, offset: int) -> bool {
         if (offset + part.byte_length > text.byte_length) {
             return false;
@@ -460,9 +460,9 @@ export let UnicodeNameLookup = module (
     };
 
     /// @brief Byte-wise order of two strings.
-    #Pure
+    .Pure
     let before = func(left: string, right: string) -> bool {
-        last count = left.byte_length < right.byte_length ? left.byte_length : right.byte_length;
+        last count = if (left.byte_length < right.byte_length) left.byte_length else right.byte_length;
         for (let i in 0 .. count) {
             if (left.byte_at(i) != right.byte_at(i)) {
                 return left.byte_at(i) < right.byte_at(i);

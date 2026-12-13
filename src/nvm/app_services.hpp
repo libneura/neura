@@ -65,15 +65,15 @@ public:
 inline constexpr std::uint64_t default_response_bytes = 8ull * 1024 * 1024;
 
 // neura.http.server.next() -> [uint32 kind, string id, string method, string target,
-//                              string[list] headers, int64 body length, string peer,
+//                              List<string> headers, int64 body length, string peer,
 //                              string scheme, int64 deadline]
-// neura.http.server.body.read(int32 max) -> uint8[list]
-// neura.http.server.respond(uint32 status, string[list] headers, uint8[list] body,
+// neura.http.server.body.read(int32 max) -> List<uint8>
+// neura.http.server.respond(uint32 status, List<string> headers, List<uint8> body,
 //                           bool complete) -> void
-// neura.http.server.body.write(uint8[list] bytes) -> void
+// neura.http.server.body.write(List<uint8> bytes) -> void
 // neura.http.server.body.close() -> void
 // neura.app.config(string key) -> [bool found, string value]
-// neura.app.log(uint32 level, string message, string[list] fields) -> void
+// neura.app.log(uint32 level, string message, List<string> fields) -> void
 // neura.app.metric(string name, uint32 kind, int64 value) -> void
 //
 // Header and log fields are flat lists of alternating names and values.

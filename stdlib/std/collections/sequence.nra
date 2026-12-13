@@ -1,63 +1,73 @@
-let array_list = import:Std.Collections.ArrayList;
-let cell = import:Std.Core.Cell;
-let hash_map = import:Std.Collections.HashMap;
-let hash_set = import:Std.Collections.HashSet;
-let.promote _ = import:Std.Collections.Iterable;
-let.promote _ = import:Std.Collections.Iterator;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let sorting = import:Std.Collections.Sorting;
+import Std.Collections.ArrayList as array_list;
+import Std.Core.Cell as cell;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
+import * from Std.Collections.Iterable;
+import * from Std.Collections.Iterator;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Collections.Sorting as sorting;
 
 /// @brief Lazy, single-use pipelines composed from an availability check and an element pull.
 /// Traversal is sequential and pull-based. An intermediate operation claims its input immediately
 /// but defers evaluation until elements are requested. A second traversal operation on the same
 /// sequence traps with `invalid state: sequence already used`. Equality and hashing use identity.
-/// @see [Std.Collections.Sequence](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-Sequence)
-#Since("0.1.0")
+/// @see [Std.Collections.Sequence](https://github.com/libneura/neura/wiki/Stdlib-Collections-Sequence)
+.Since("0.1.0")
 export let Sequence = module (
+    /// @brief The argument of the library's own availability checks and element pulls. Their function types take
+    /// it, so no closure the library makes has the type `func() -> T` that a program gives to `Guarded.create`
+    /// (Concurrency.md section 8, "Restriction: guard functions are checked by type").
+    const Pull = enum (
+        Next,
+    );
+
     /// @brief A lazy traversal that can be handed to a downstream operation only once.
-    #[Final, NoDiscard, NotThreadSafe]
-    export let Sequence = class<T> implements Iterable<T> (
+    .[NoDiscard, NotThreadSafe]
+    export const Sequence = class<T> implements Iterable<T> (
         /// @brief The availability check for the next output, which may fill a buffer from the upstream source.
-        last has_next: func() -> bool;
+        last has_next: func(Pull) -> bool;
         /// @brief The callback that pulls and consumes the next output.
-        last next: func() -> T;
+        last next: func(Pull) -> T;
         /// @brief Whether the pipeline has already been handed to an operation or iterator.
         let consumed: bool = false;
 
         /// @brief Constructs a lazy sequence from an availability check and an element pull.
         /// @param more Reports whether an element remains without consuming the next output.
         /// @param pull Returns the next element and advances. It follows the iterator exhaustion contract.
-        export let init = func(more: func() -> bool, pull: func() -> T) {
+        export const init = func(more: func() -> bool, pull: func() -> T) {
+            has_next = new func(request: Pull) -> bool => more();
+            next = new func(request: Pull) -> T => pull();
+        } or func(more: func(Pull) -> bool, pull: func(Pull) -> T, request: Pull) {
             has_next = more;
             next = pull;
         };
 
         /// @brief Uses the sequence up and returns an iterator over its elements, so
         /// that for-each can visit a sequence once.
-        export let iterator = func -> Iterator<T> {
+        export const iterator = func -> Iterator<T> {
             begin();
             return new SequenceIterator<T>(has_next, next);
         };
 
         /// @brief Returns a lazy sequence applying `f` once to each element as it is pulled.
-        export let map = func<U>(f: func(T) -> U) -> Sequence<U> {
+        export const map = func<U>(f: func(T) -> U) -> Sequence<U> {
             begin();
             last pull = next;
-            return new Sequence<U>(has_next, new func() -> U {
-                return f(pull());
-            });
+            return new Sequence<U>(has_next, new func(request: Pull) -> U {
+                return f(pull(Pull.Next));
+            }, Pull.Next);
         };
 
         /// @brief The elements that pass `keep`.
-        export let filter = func(keep: func(T) -> bool) -> Sequence<T> {
+        export const filter = func(keep: func(T) -> bool) -> Sequence<T> {
             begin();
             last more = has_next;
             last pull = next;
-            last buffer: T[list] = new;
-            return buffered<T>(buffer, new func() -> bool {
-                while (more()) {
-                    last value = pull();
+            last buffer: List<T> = new;
+            return buffered<T>(buffer, new func(request: Pull) -> bool {
+                while (more(Pull.Next)) {
+                    last value = pull(Pull.Next);
                     if (keep(value)) {
                         buffer.append(value);
                         return true;
@@ -68,14 +78,14 @@ export let Sequence = module (
         };
 
         /// @brief The elements of each list `f` returns, in order.
-        export let flat_map = func<U>(f: func(T) -> U[list]) -> Sequence<U> {
+        export const flat_map = func<U>(f: func(T) -> List<U>) -> Sequence<U> {
             begin();
             last more = has_next;
             last pull = next;
-            last buffer: U[list] = new;
-            return buffered<U>(buffer, new func() -> bool {
-                while (more()) {
-                    last items = f(pull());
+            last buffer: List<U> = new;
+            return buffered<U>(buffer, new func(request: Pull) -> bool {
+                while (more(Pull.Next)) {
+                    last items = f(pull(Pull.Next));
                     last count = items.length;
                     if (count > 0) {
                         let i = 0;
@@ -92,7 +102,7 @@ export let Sequence = module (
 
         /// @brief Returns a sequence of at most the first `n` elements and stops pulling after the last.
         /// Traps with "invalid argument: negative count" for a negative `n`.
-        export let take = func(n: int) -> Sequence<T> {
+        export const take = func(n: int) -> Sequence<T> {
             begin();
             if (n < 0) {
                 trap_with_message("invalid argument: negative count");
@@ -100,20 +110,20 @@ export let Sequence = module (
             last more = has_next;
             last pull = next;
             last remaining = cell.of<int>(n);
-            return new Sequence<T>(new func() -> bool {
-                return remaining.value > 0 && more();
-            }, new func() -> T {
+            return new Sequence<T>(new func(request: Pull) -> bool {
+                return remaining.value > 0 && more(Pull.Next);
+            }, new func(request: Pull) -> T {
                 if (remaining.value <= 0) {
                     trap_with_message("no such element");
                 }
                 remaining.value = remaining.value - 1;
-                return pull();
-            });
+                return pull(Pull.Next);
+            }, Pull.Next);
         };
 
         /// @brief All but the first `n` elements. Traps with "invalid argument:
         /// negative count" for a negative `n`.
-        export let skip = func(n: int) -> Sequence<T> {
+        export const skip = func(n: int) -> Sequence<T> {
             begin();
             if (n < 0) {
                 trap_with_message("invalid argument: negative count");
@@ -121,38 +131,38 @@ export let Sequence = module (
             last more = has_next;
             last pull = next;
             last skipped = cell.of<bool>(false);
-            let ready = new func -> bool {
-                if (not skipped.value) {
+            let ready = new func(request: Pull) -> bool {
+                if (!skipped.value) {
                     skipped.value = true;
                     let i = 0;
-                    while (i < n && more()) {
-                        pull();
+                    while (i < n && more(Pull.Next)) {
+                        pull(Pull.Next);
                         i += 1;
                     }
                 }
-                return more();
+                return more(Pull.Next);
             };
-            return new Sequence<T>(ready, new func() -> T {
-                if (not ready()) {
+            return new Sequence<T>(ready, new func(request: Pull) -> T {
+                if (!ready(Pull.Next)) {
                     trap_with_message("no such element");
                 }
-                return pull();
-            });
+                return pull(Pull.Next);
+            }, Pull.Next);
         };
 
         /// @brief Returns a sequence of leading elements accepted by `test` up to the first rejection.
-        export let take_while = func(test: func(T) -> bool) -> Sequence<T> {
+        export const take_while = func(test: func(T) -> bool) -> Sequence<T> {
             begin();
             last more = has_next;
             last pull = next;
             last done = cell.of<bool>(false);
-            last buffer: T[list] = new;
-            return buffered<T>(buffer, new func() -> bool {
+            last buffer: List<T> = new;
+            return buffered<T>(buffer, new func(request: Pull) -> bool {
                 if (done.value) {
                     return false;
                 }
-                if (more()) {
-                    last value = pull();
+                if (more(Pull.Next)) {
+                    last value = pull(Pull.Next);
                     if (test(value)) {
                         buffer.append(value);
                         return true;
@@ -164,26 +174,26 @@ export let Sequence = module (
         };
 
         /// @brief The elements from the first that fails `test` on.
-        export let skip_while = func(test: func(T) -> bool) -> Sequence<T> {
+        export const skip_while = func(test: func(T) -> bool) -> Sequence<T> {
             begin();
             last more = has_next;
             last pull = next;
             last started = cell.of<bool>(false);
-            last buffer: T[list] = new;
-            return buffered<T>(buffer, new func() -> bool {
-                if (not started.value) {
+            last buffer: List<T> = new;
+            return buffered<T>(buffer, new func(request: Pull) -> bool {
+                if (!started.value) {
                     started.value = true;
-                    while (more()) {
-                        last value = pull();
-                        if (not test(value)) {
+                    while (more(Pull.Next)) {
+                        last value = pull(Pull.Next);
+                        if (!test(value)) {
                             buffer.append(value);
                             return true;
                         }
                     }
                     return false;
                 }
-                if (more()) {
-                    buffer.append(pull());
+                if (more(Pull.Next)) {
+                    buffer.append(pull(Pull.Next));
                     return true;
                 }
                 return false;
@@ -191,76 +201,76 @@ export let Sequence = module (
         };
 
         /// @brief Each element with its position from 0.
-        export let enumerate = func -> Sequence<[int, T]> {
+        export const enumerate = func -> Sequence<(int, T)> {
             begin();
             last pull = next;
             last position = cell.of<int>(0);
-            return new Sequence<[int, T]>(has_next, new func() -> [int, T] {
-                last value = pull();
-                last item: [int, T] = [position.value, value];
+            return new Sequence<(int, T)>(has_next, new func(request: Pull) -> (int, T) {
+                last value = pull(Pull.Next);
+                last item: (int, T) = (position.value, value);
                 position.value = position.value + 1;
                 return item;
-            });
+            }, Pull.Next);
         };
 
         /// @brief Returns pairs of corresponding elements until either sequence ends.
         /// Uses `other` up as well.
-        export let zip = func<U>(other: Sequence<U>) -> Sequence<[T, U]> {
+        export const zip = func<U>(other: Sequence<U>) -> Sequence<(T, U)> {
             begin();
             last more = has_next;
             last pull = next;
             last other_more = other.take_has_next();
             last other_pull = other.take_next();
-            return new Sequence<[T, U]>(new func() -> bool {
-                return more() && other_more();
-            }, new func() -> [T, U] {
-                last first = pull();
-                last item: [T, U] = [first, other_pull()];
+            return new Sequence<(T, U)>(new func(request: Pull) -> bool {
+                return more(Pull.Next) && other_more(Pull.Next);
+            }, new func(request: Pull) -> (T, U) {
+                last first = pull(Pull.Next);
+                last item: (T, U) = (first, other_pull(Pull.Next));
                 return item;
-            });
+            }, Pull.Next);
         };
 
         /// @brief This sequence's elements, then those of `other`. Uses `other` up
         /// as well.
-        export let chain = func(other: Sequence<T>) -> Sequence<T> {
+        export const chain = func(other: Sequence<T>) -> Sequence<T> {
             begin();
             last more = has_next;
             last pull = next;
             last other_more = other.take_has_next();
             last other_pull = other.take_next();
-            return new Sequence<T>(new func() -> bool {
-                return more() || other_more();
-            }, new func() -> T {
-                return if (more()) -> pull() else -> other_pull();
-            });
+            return new Sequence<T>(new func(request: Pull) -> bool {
+                return more(Pull.Next) || other_more(Pull.Next);
+            }, new func(request: Pull) -> T {
+                return if (more(Pull.Next)) pull(Pull.Next) else other_pull(Pull.Next);
+            }, Pull.Next);
         };
 
         /// @brief Calls `action` with each element as it passes.
-        export let peek = func(action: func(T) -> void) -> Sequence<T> {
+        export const peek = func(action: func(T) -> void) -> Sequence<T> {
             begin();
             last pull = next;
-            return new Sequence<T>(has_next, new func() -> T {
-                last value = pull();
+            return new Sequence<T>(has_next, new func(request: Pull) -> T {
+                last value = pull(Pull.Next);
                 action(value);
                 return value;
-            });
+            }, Pull.Next);
         };
 
         /// @brief Returns successive new lists of `n` elements, with a shorter final list when needed.
         /// Traps with "invalid argument: chunk size" when `n` is below 1.
-        export let chunked = func(n: int) -> Sequence<T[list]> {
+        export const chunked = func(n: int) -> Sequence<List<T>> {
             begin();
             if (n < 1) {
                 trap_with_message("invalid argument: chunk size");
             }
             last more = has_next;
             last pull = next;
-            last buffer: T[list][list] = new;
-            return buffered<T[list]>(buffer, new func() -> bool {
-                return false unless more();
-                last chunk: T[list] = new;
-                while (chunk.length < n && more()) {
-                    chunk.append(pull());
+            last buffer: List<List<T>> = new;
+            return buffered<List<T>>(buffer, new func(request: Pull) -> bool {
+                return unless (more(Pull.Next)) false;
+                last chunk: List<T> = new;
+                while (chunk.length < n && more(Pull.Next)) {
+                    chunk.append(pull(Pull.Next));
                 }
                 buffer.append(chunk);
                 return true;
@@ -270,27 +280,27 @@ export let Sequence = module (
         /// @brief Every run of `n` consecutive elements, each a new list, advancing
         /// by one. There are no windows when there are fewer than `n` elements. Traps with "invalid
         /// argument: window size" when `n` is below 1.
-        export let windowed = func(n: int) -> Sequence<T[list]> {
+        export const windowed = func(n: int) -> Sequence<List<T>> {
             begin();
             if (n < 1) {
                 trap_with_message("invalid argument: window size");
             }
             last more = has_next;
             last pull = next;
-            last window: T[list] = new;
-            last buffer: T[list][list] = new;
-            return buffered<T[list]>(buffer, new func() -> bool {
+            last window: List<T> = new;
+            last buffer: List<List<T>> = new;
+            return buffered<List<T>>(buffer, new func(request: Pull) -> bool {
                 if (window.length == n) {
-                    return false unless more();
+                    return unless (more(Pull.Next)) false;
                     window.remove_at(0);
-                    window.append(pull());
+                    window.append(pull(Pull.Next));
                 } else {
                     while (window.length < n) {
-                        return false unless more();
-                        window.append(pull());
+                        return unless (more(Pull.Next)) false;
+                        window.append(pull(Pull.Next));
                     }
                 }
-                last copy: T[list] = new;
+                last copy: List<T> = new;
                 let i = 0;
                 while (i < n) {
                     copy.append(window[i]);
@@ -303,19 +313,19 @@ export let Sequence = module (
 
         /// @brief Returns a sequence that buffers and stably sorts the entire input on first demand.
         /// @pre The comparator defines a total order.
-        export let sorted = func(c: func(T, T) -> ordering.Ordering) -> Sequence<T> {
+        export const sorted = func(c: func(T, T) -> ordering.Ordering) -> Sequence<T> {
             begin();
             last more = has_next;
             last pull = next;
             last loaded = cell.of<bool>(false);
-            last buffer: T[list] = new;
-            return buffered<T>(buffer, new func() -> bool {
+            last buffer: List<T> = new;
+            return buffered<T>(buffer, new func(request: Pull) -> bool {
                 if (loaded.value) {
                     return false;
                 }
                 loaded.value = true;
-                while (more()) {
-                    buffer.append(pull());
+                while (more(Pull.Next)) {
+                    buffer.append(pull(Pull.Next));
                 }
                 sorting.sort<T>(buffer, c);
                 return buffer.length > 0;
@@ -323,19 +333,19 @@ export let Sequence = module (
         };
 
         /// @brief Returns a sequence that buffers the entire input on first demand, then emits it in reverse order.
-        export let reversed = func -> Sequence<T> {
+        export const reversed = func -> Sequence<T> {
             begin();
             last more = has_next;
             last pull = next;
             last loaded = cell.of<bool>(false);
-            last buffer: T[list] = new;
-            return buffered<T>(buffer, new func() -> bool {
+            last buffer: List<T> = new;
+            return buffered<T>(buffer, new func(request: Pull) -> bool {
                 if (loaded.value) {
                     return false;
                 }
                 loaded.value = true;
-                while (more()) {
-                    buffer.append(pull());
+                while (more(Pull.Next)) {
+                    buffer.append(pull(Pull.Next));
                 }
                 let i = 0;
                 let j = buffer.length - 1;
@@ -351,15 +361,15 @@ export let Sequence = module (
         };
 
         /// @brief Returns a sequence keeping only the first occurrence under the elements' equality and hash.
-        export let distinct = func -> Sequence<T> {
+        export const distinct = func -> Sequence<T> {
             begin();
             last more = has_next;
             last pull = next;
             last seen = hash_set.create<T>();
-            last buffer: T[list] = new;
-            return buffered<T>(buffer, new func() -> bool {
-                while (more()) {
-                    last value = pull();
+            last buffer: List<T> = new;
+            return buffered<T>(buffer, new func(request: Pull) -> bool {
+                while (more(Pull.Next)) {
+                    last value = pull(Pull.Next);
                     if (seen.add(value)) {
                         buffer.append(value);
                         return true;
@@ -370,69 +380,69 @@ export let Sequence = module (
         };
 
         /// @brief Consumes the sequence into a new built-in list in traversal order.
-        export let to_list = func -> T[list] {
+        export const to_list = func -> List<T> {
             begin();
-            last result: T[list] = new;
-            while (has_next()) {
-                result.append(next());
+            last result: List<T> = new;
+            while (has_next(Pull.Next)) {
+                result.append(next(Pull.Next));
             }
             return result;
         };
 
         /// @brief Consumes the sequence into a new ArrayList in traversal order.
-        export let to_array_list = func -> array_list.ArrayList<T> => array_list.wrap<T>(to_list());
+        export const to_array_list = func -> array_list.ArrayList<T> => array_list.wrap<T>(to_list());
 
         /// @brief Consumes the sequence into two ArrayLists in input order. The first holds matches and the second holds nonmatches.
-        export let partition = func(test: func(T) -> bool) -> [array_list.ArrayList<T>, array_list.ArrayList<T>] {
+        export const partition = func(test: func(T) -> bool) -> (array_list.ArrayList<T>, array_list.ArrayList<T>) {
             begin();
-            last passed: T[list] = new;
-            last failed: T[list] = new;
-            while (has_next()) {
-                last value = next();
+            last passed: List<T> = new;
+            last failed: List<T> = new;
+            while (has_next(Pull.Next)) {
+                last value = next(Pull.Next);
                 if (test(value)) {
                     passed.append(value);
                 } else {
                     failed.append(value);
                 }
             }
-            last result: [array_list.ArrayList<T>, array_list.ArrayList<T>] = [array_list.wrap<T>(passed), array_list.wrap<T>(failed)];
+            last result: (array_list.ArrayList<T>, array_list.ArrayList<T>) = (array_list.wrap<T>(passed), array_list.wrap<T>(failed));
             return result;
         };
 
         /// @brief Consumes the sequence by applying `f` to the accumulator and each successive element. Returns `initial` when empty.
-        export let fold = func<A>(initial: A, f: func(A, T) -> A) -> A {
+        export const fold = func<A>(initial: A, f: func(A, T) -> A) -> A {
             begin();
             let accumulator = initial;
-            while (has_next()) {
-                accumulator = f(accumulator, next());
+            while (has_next(Pull.Next)) {
+                accumulator = f(accumulator, next(Pull.Next));
             }
             return accumulator;
         };
 
         /// @brief Consumes the sequence and returns the number of elements. Count overflow traps with reason 1.
-        export let count = func -> int {
+        export const count = func -> int {
             begin();
             let total = 0;
-            while (has_next()) {
-                next();
+            while (has_next(Pull.Next)) {
+                next(Pull.Next);
                 total += 1;
             }
             return total;
         };
 
         /// @brief Consumes the sequence and calls `action` on each element in order.
-        export let for_each = func(action: func(T) -> void) {
+        export const for_each = func(action: func(T) -> void) {
             begin();
-            while (has_next()) {
-                action(next());
+            while (has_next(Pull.Next)) {
+                action(next(Pull.Next));
             }
         };
 
         /// @brief Returns true at the first element accepted by `test`, or false at exhaustion.
-        export let any = func(test: func(T) -> bool) -> bool {
+        export const any = func(test: func(T) -> bool) -> bool {
             begin();
-            while (has_next()) {
-                if (test(next())) {
+            while (has_next(Pull.Next)) {
+                if (test(next(Pull.Next))) {
                     return true;
                 }
             }
@@ -440,19 +450,19 @@ export let Sequence = module (
         };
 
         /// @brief Returns false at the first element rejected by `test`, or true at exhaustion.
-        export let all = func(test: func(T) -> bool) -> bool {
+        export const all = func(test: func(T) -> bool) -> bool {
             begin();
-            while (has_next()) {
-                return false unless test(next());
+            while (has_next(Pull.Next)) {
+                return unless (test(next(Pull.Next))) false;
             }
             return true;
         };
 
         /// @brief Returns false at the first element accepted by `test`, or true at exhaustion.
-        export let none = func(test: func(T) -> bool) -> bool {
+        export const none = func(test: func(T) -> bool) -> bool {
             begin();
-            while (has_next()) {
-                if (test(next())) {
+            while (has_next(Pull.Next)) {
+                if (test(next(Pull.Next))) {
                     return false;
                 }
             }
@@ -460,43 +470,43 @@ export let Sequence = module (
         };
 
         /// @brief Combines elements from left to right, starting with the first. Returns `None` when empty.
-        #NoDiscard
-        export let reduce = func(f: func(T, T) -> T) -> optional.Optional<T> {
+        .NoDiscard
+        export const reduce = func(f: func(T, T) -> T) -> T? {
             begin();
-            return optional.Optional<T>.None unless has_next();
-            let accumulator = next();
-            while (has_next()) {
-                accumulator = f(accumulator, next());
+            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
+            let accumulator = next(Pull.Next);
+            while (has_next(Pull.Next)) {
+                accumulator = f(accumulator, next(Pull.Next));
             }
             return optional.Optional<T>.Some(accumulator);
         };
 
         /// @brief Returns the first element as `Some`, or `None` when empty. Pulls at most one element.
-        #NoDiscard
-        export let first = func -> optional.Optional<T> {
+        .NoDiscard
+        export const first = func -> T? {
             begin();
-            return optional.Optional<T>.None unless has_next();
-            return optional.Optional<T>.Some(next());
+            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
+            return optional.Optional<T>.Some(next(Pull.Next));
         };
 
         /// @brief Consumes all elements and returns the last as `Some`, or `None` when empty.
-        #NoDiscard
-        export let last = func -> optional.Optional<T> {
+        .NoDiscard
+        export const last = func -> T? {
             begin();
-            return optional.Optional<T>.None unless has_next();
-            let value = next();
-            while (has_next()) {
-                value = next();
+            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
+            let value = next(Pull.Next);
+            while (has_next(Pull.Next)) {
+                value = next(Pull.Next);
             }
             return optional.Optional<T>.Some(value);
         };
 
         /// @brief Returns the first element accepted by `test` as `Some`, or `None` at exhaustion.
-        #NoDiscard
-        export let find = func(test: func(T) -> bool) -> optional.Optional<T> {
+        .NoDiscard
+        export const find = func(test: func(T) -> bool) -> T? {
             begin();
-            while (has_next()) {
-                last value = next();
+            while (has_next(Pull.Next)) {
+                last value = next(Pull.Next);
                 if (test(value)) {
                     return optional.Optional<T>.Some(value);
                 }
@@ -505,34 +515,34 @@ export let Sequence = module (
         };
 
         /// @brief Returns the first of the least elements according to `c`, or `None` when empty.
-        #NoDiscard
-        export let min = func(c: func(T, T) -> ordering.Ordering) -> optional.Optional<T> =>
+        .NoDiscard
+        export const min = func(c: func(T, T) -> ordering.Ordering) -> T? =>
             extreme(c, ordering.Ordering.Less);
 
         /// @brief Returns the first of the greatest elements according to `c`, or `None` when empty.
-        #NoDiscard
-        export let max = func(c: func(T, T) -> ordering.Ordering) -> optional.Optional<T> =>
+        .NoDiscard
+        export const max = func(c: func(T, T) -> ordering.Ordering) -> T? =>
             extreme(c, ordering.Ordering.Greater);
 
-        /// @brief A HashSet of the elements in first-occurrence order, by equals and
+        /// @brief A Set of the elements in first-occurrence order, by equals and
         /// hash_code.
-        export let to_set = func -> hash_set.HashSet<T> {
+        export const to_set = func -> hash_set.Set<T> {
             begin();
             last result = hash_set.create<T>();
-            while (has_next()) {
-                result.add(next());
+            while (has_next(Pull.Next)) {
+                result.add(next(Pull.Next));
             }
             return result;
         };
 
-        /// @brief A HashMap from key(element) to value(element), by the keys' equals
+        /// @brief A Map from key(element) to value(element), by the keys' equals
         /// and hash_code. Traps with "invalid argument: duplicate key" when two
         /// elements give equal keys.
-        export let to_map = func<K, V>(key: func(T) -> K, value: func(T) -> V) -> hash_map.HashMap<K, V> {
+        export const to_map = func<K, V>(key: func(T) -> K, value: func(T) -> V) -> hash_map.Map<K, V> {
             begin();
             last result = hash_map.create<K, V>();
-            while (has_next()) {
-                last element = next();
+            while (has_next(Pull.Next)) {
+                last element = next(Pull.Next);
                 last item_key = key(element);
                 if (result.contains_key(item_key)) {
                     trap_with_message("invalid argument: duplicate key");
@@ -544,32 +554,32 @@ export let Sequence = module (
 
         /// @brief The elements grouped by key(element), groups in first-seen key
         /// order and each group in sequence order.
-        export let group_by = func<K>(key: func(T) -> K) -> hash_map.HashMap<K, array_list.ArrayList<T>> {
+        export const group_by = func<K>(key: func(T) -> K) -> hash_map.Map<K, array_list.ArrayList<T>> {
             begin();
             last groups = hash_map.create<K, array_list.ArrayList<T>>();
             let make = func -> array_list.ArrayList<T> => array_list.create<T>();
-            while (has_next()) {
-                last element = next();
+            while (has_next(Pull.Next)) {
+                last element = next(Pull.Next);
                 groups.get_or_put(key(element), make).add(element);
             }
             return groups;
         };
 
         /// @brief Returns `Sequence` without claiming or evaluating the pipeline.
-        export let.override to_string = func -> string => "Sequence";
+        export override const to_string = func -> string => "Sequence";
 
         /// @brief Marks the sequence used and returns its has_next function, for an
         /// operation of another sequence that consumes this one.
-        let take_has_next = func -> func() -> bool {
+        const take_has_next = func -> func(Pull) -> bool {
             begin();
             return has_next;
         };
 
         /// @brief The next function of a sequence take_has_next already used up.
-        let take_next = func -> func() -> T => next;
+        const take_next = func -> func(Pull) -> T => next;
 
         /// @brief Claims the pipeline for an operation. Traps with `invalid state: sequence already used` after the first claim.
-        let begin = func {
+        const begin = func {
             if (consumed) {
                 trap_with_message("invalid state: sequence already used");
             }
@@ -577,12 +587,12 @@ export let Sequence = module (
         };
 
         /// @brief Scans the sequence for the first comparator minimum or maximum, as selected by `wanted`.
-        let extreme = func(c: func(T, T) -> ordering.Ordering, wanted: ordering.Ordering) -> optional.Optional<T> {
+        const extreme = func(c: func(T, T) -> ordering.Ordering, wanted: ordering.Ordering) -> T? {
             begin();
-            return optional.Optional<T>.None unless has_next();
-            let best = next();
-            while (has_next()) {
-                last value = next();
+            return unless (has_next(Pull.Next)) optional.Optional<T>.None;
+            let best = next(Pull.Next);
+            while (has_next(Pull.Next)) {
+                last value = next(Pull.Next);
                 if (c(value, best) == wanted) {
                     best = value;
                 }
@@ -594,37 +604,37 @@ export let Sequence = module (
     /// @brief An iterator that owns the remaining traversal of a claimed sequence.
     let SequenceIterator = class<T> implements Iterator<T> (
         /// @brief The availability check for the next output.
-        last more: func() -> bool;
+        last more: func(Pull) -> bool;
         /// @brief The function that consumes and returns the next output.
-        last pull: func() -> T;
+        last pull: func(Pull) -> T;
 
         /// @brief Captures the two callbacks from the claimed sequence.
-        export let init = func(has_more: func() -> bool, take: func() -> T) {
+        export let init = func(has_more: func(Pull) -> bool, take: func(Pull) -> T) {
             more = has_more;
             pull = take;
         };
 
         /// @brief Reports whether another output is available. May evaluate upstream elements to prepare that output.
-        export let has_next = func -> bool => more();
+        export let has_next = func -> bool => more(Pull.Next);
 
         /// @brief Returns the next output and advances. Traps with `no such element` at exhaustion.
         export let next = func -> T {
-            if (not more()) {
+            if (!more(Pull.Next)) {
                 trap_with_message("no such element");
             }
-            return pull();
+            return pull(Pull.Next);
         };
 
         /// @brief Names the iterator.
-        export let.override to_string = func -> string => "SequenceIterator";
+        export override let to_string = func -> string => "SequenceIterator";
     );
 
     /// @brief A sequence whose elements come from `buffer`, which `refill` appends
     /// to when it is used up. `refill` returns false at the end and true only
     /// after appending at least one element.
-    let buffered = func<U>(buffer: U[list], refill: func() -> bool) -> Sequence<U> {
+    let buffered = func<U>(buffer: List<U>, refill: func(Pull) -> bool) -> Sequence<U> {
         last position = cell.of<int>(0);
-        let more = new func -> bool {
+        let more = new func(request: Pull) -> bool {
             if (position.value < buffer.length) {
                 return true;
             }
@@ -632,57 +642,57 @@ export let Sequence = module (
                 buffer.remove_at(buffer.length - 1);
             }
             position.value = 0;
-            return refill();
+            return refill(Pull.Next);
         };
-        return new Sequence<U>(more, new func() -> U {
-            if (not more()) {
+        return new Sequence<U>(more, new func(request: Pull) -> U {
+            if (!more(Pull.Next)) {
                 trap_with_message("no such element");
             }
             last value = buffer[position.value];
             position.value = position.value + 1;
             return value;
-        });
+        }, Pull.Next);
     };
 
     /// @brief The list's elements in order. It fails fast with "collection modified
     /// during iteration" when the list changes structurally, as the built-in
     /// for-each does.
-    export let from_list = func<T>(items: T[list]) -> Sequence<T> {
+    export let from_list = func<T>(items: List<T>) -> Sequence<T> {
         last position = cell.of<int>(0);
         last version = items.version;
-        let more = new func -> bool {
+        let more = new func(request: Pull) -> bool {
             if (items.version != version) {
                 trap_with_message("collection modified during iteration");
             }
             return position.value < items.length;
         };
-        return new Sequence<T>(more, new func() -> T {
-            if (not more()) {
+        return new Sequence<T>(more, new func(request: Pull) -> T {
+            if (!more(Pull.Next)) {
                 trap_with_message("no such element");
             }
             last value = items[position.value];
             position.value = position.value + 1;
             return value;
-        });
+        }, Pull.Next);
     };
 
     /// @brief The remaining elements of an iterator, which keeps its own
     /// modification checks.
     export let from_iterator = func<T>(items: Iterator<T>) -> Sequence<T> {
-        return new Sequence<T>(new func() -> bool {
+        return new Sequence<T>(new func(request: Pull) -> bool {
             return items.has_next();
-        }, new func() -> T {
+        }, new func(request: Pull) -> T {
             return items.next();
-        });
+        }, Pull.Next);
     };
 
     /// @brief Creates a sequence with no elements.
     export let empty = func<T> -> Sequence<T> {
-        return new Sequence<T>(func() -> bool {
+        return new Sequence<T>(func(request: Pull) -> bool {
             return false;
-        }, func() -> T {
+        }, func(request: Pull) -> T {
             trap_with_message("no such element");
-        });
+        }, Pull.Next);
     };
 
     /// @brief An infinite sequence of make(), make(), ...
@@ -697,32 +707,32 @@ export let Sequence = module (
     export let iterate = func<T>(seed: T, step: func(T) -> T) -> Sequence<T> {
         last state = cell.of<T>(seed);
         last started = cell.of<bool>(false);
-        return new Sequence<T>(func() -> bool {
+        return new Sequence<T>(func(request: Pull) -> bool {
             return true;
-        }, new func() -> T {
+        }, new func(request: Pull) -> T {
             if (started.value) {
                 state.value = step(state.value);
             } else {
                 started.value = true;
             }
             return state.value;
-        });
+        }, Pull.Next);
     };
 
     /// @brief Returns the integers in ascending order from `start` inclusive to `end` exclusive.
     /// The sequence is empty when `end` is at or below `start`.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let range = func(start: int, end: int) -> Sequence<int> {
         last position = cell.of<int>(start);
-        let more = new func -> bool => position.value < end;
-        return new Sequence<int>(more, new func() -> int {
-            if (not more()) {
+        let more = new func(request: Pull) -> bool => position.value < end;
+        return new Sequence<int>(more, new func(request: Pull) -> int {
+            if (!more(Pull.Next)) {
                 trap_with_message("no such element");
             }
             last value = position.value;
             position.value = value + 1;
             return value;
-        });
+        }, Pull.Next);
     };
 
     /// @brief The strings with `separator` between consecutive ones.
@@ -764,7 +774,7 @@ export let Sequence = module (
     /// @brief Consumes the sequence by adding left to right starting from the first element. Returns 0.0 when empty.
     export let sum_float64 = func(s: Sequence<float64>) -> float64 {
         last items = s.iterator();
-        return 0.0 unless items.has_next();
+        return unless (items.has_next()) 0.0;
         let total = items.next();
         while (items.has_next()) {
             total = total + items.next();

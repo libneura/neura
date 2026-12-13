@@ -1,0 +1,3 @@
+// `char` is a built-in type name: a record cannot take it, since `char`
+// wherever a type is read means one Unicode scalar value (E0589).
+const char = record (code: uint32);

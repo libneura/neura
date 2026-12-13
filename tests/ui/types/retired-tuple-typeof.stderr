@@ -1,0 +1,34 @@
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+ --> $DIR/retired-tuple-typeof.nra:7:19
+  |
+7 | let pair = typeof([bool, int32]);
+  |                   ^^^^^^^^^^^^^ a tuple is written in parentheses
+  |
+help: write parentheses
+  |
+7 | let pair = typeof((bool, int32));
+  |                   ~           ~
+
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+ --> $DIR/retired-tuple-typeof.nra:8:29
+  |
+8 | let nested = typeof((int32, [bool, int32]));
+  |                             ^^^^^^^^^^^^^ a tuple is written in parentheses
+  |
+help: write parentheses
+  |
+8 | let nested = typeof((int32, (bool, int32)));
+  |                             ~           ~
+
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+ --> $DIR/retired-tuple-typeof.nra:9:18
+  |
+9 | let one = typeof([string]);
+  |                  ^^^^^^^^ a tuple is written in parentheses
+  |
+help: write parentheses
+  |
+9 | let one = typeof((string,));
+  |                  ~      ~~
+
+For more information about this error, try `neura explain E0276`.

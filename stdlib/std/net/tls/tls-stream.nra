@@ -1,83 +1,140 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let.promote _ = import:Std.Time.Duration;
-let host = import:Std.Net.Socket.Internal.HostCalls;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let socket = import:Std.Net.Internal.Socket;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let.promote _ = import:Std.Net.Socket.StreamSocket;
-let support = import:Std.Net.Socket.Internal.Support;
-let.promote _ = import:Std.Core.Unit;
+import * from Std.Net.AcceptedConnection;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Net.Internal.Handoff as handoff;
+import * from Std.Time.Duration;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Internal.Socket as socket;
+import * from Std.Net.Core.SocketAddr;
+import Std.Net.Core.SocketAddr as socket_addrs;
+import * from Std.Net.Socket.StreamSocket;
+import Std.Net.Socket.Internal.Support as support;
+import * from Std.Core.Unit;
 
 /// @brief A TLS 1.2 or 1.3 stream over TCP: a `Std.Net.Socket.StreamSocket` of `Std.Net.Core.SocketAddr` whose
 /// bytes are encrypted by the host's TLS provider. Needs the net capability.
 ///
-/// `TlsConnector` and `TlsAcceptor` open streams. The record layer runs in the host's TLS library (OpenSSL 3.5 in
-/// builds configured with `NEURA_ENABLE_SERVER_TLS`): Neura 0.3.0 has no pure-Neura TLS (see
-/// `Std.Net.Tls.Handshake`). Reading, writing and close call the host's `neura.net.tls.*` services. `close` sends `close_notify`.
-/// `shutdown`, `local_address` and kernel TLS offload need host services that no runtime offers yet and trap.
+/// `TlsConnector` and `TlsAcceptor` open streams. The record layer runs in the host's TLS library (OpenSSL 4.1 in
+/// builds configured with `NEURA_ENABLE_SERVER_TLS`). Reading, writing and close call `neura.net.tls.*`.
+/// A failed write ends the stream's I/O with that error. Close still releases the stream.
+/// Shutdown sends TLS `close_notify` on the write side. `local_address` reports the underlying socket address.
 /// After close every operation except close fails with Closed.
-/// @see [Std.Net.Tls.TlsStream](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Tls-TlsStream)
-#Since("0.3.0")
+/// @see [Std.Net.Tls.TlsStream](https://github.com/libneura/neura/wiki/Stdlib-Net-Tls-TlsStream)
+.Since("0.3.0")
 export let TlsStream = module (
+    let tls_local_address = func(stream: int64) -> host.AddressOutcome host("neura.net.tls.local_address", 1);
+    let tls_shutdown_write = func(stream: int64, timeout: int64) -> host.DoneOutcome host("neura.net.tls.shutdown_write", 1);
+
+    let tls_write_bounded = func(stream: int64, data: List<uint8>, timeout: int64) -> host.CountOutcome
+        host("neura.net.tls.write", 2);
+
+    let tls_read_overlapped = func(stream: int64, maximum: int, timeout: int64) -> host.BytesOutcome
+        host("neura.net.tls.read_overlapped", 1);
+
+    let tls_write_overlapped = func(stream: int64, data: List<uint8>, timeout: int64) -> host.CountOutcome
+        host("neura.net.tls.write_overlapped", 1);
+
+    let tls_shutdown_overlapped = func(stream: int64, timeout: int64) -> host.DoneOutcome
+        host("neura.net.tls.shutdown_write_overlapped", 1);
+
+    let tls_handshake = func(socket: int64, certificate: string, key: string, protocols: List<string>, timeout: int64,
+        lowest: int, highest: int, client_ca: string, offload: bool) -> host.TlsOutcome
+        host("neura.net.tls.handshake_overlapped", 1);
+
+    /// @brief The read timeout of an overlapped stream whose read timeout is zero: 30 s, the provider default.
+    const DefaultReadNanos: int64 = 30000000000;
+
+    const ChainOutcome = enum (Ok(List<List<uint8>>), Error(uint32));
+    let tls_peer_chain = func(stream: int64) -> ChainOutcome host("neura.net.tls.peer_chain", 1);
+
     /// @brief One TLS stream.
-    #[Final, NoDiscard(reason: "a stream must be closed"), NotThreadSafe]
-    export let TlsStream = class implements StreamSocket<SocketAddr> (
+    /// Made by `TlsConnector.connect`, `TlsAcceptor.accept` and `adopt` of this module; its constructor is internal.
+    .[NoDiscard(reason: "a stream must be closed"), NotThreadSafe]
+    export const TlsStream = class implements StreamSocket<SocketAddr> (
         /// @brief The host's TLS stream ID.
         last id: int64;
         /// @brief The address text used in error messages.
         last label: string;
         /// @brief The dialed peer, when known.
-        last peer: Optional<SocketAddr>;
+        last peer: SocketAddr?;
         /// @brief The ALPN protocol the handshake selected; empty when none.
         export last alpn: string;
-        /// @brief The read timeout in nanoseconds; zero waits without limit.
+        /// @brief The read timeout in nanoseconds; zero uses the thirty-second provider default.
         let timeout_nanos: int64 = 0;
+        /// @brief Writes have a finite default budget of thirty seconds.
+        let write_timeout_nanos: int64 = 30000000000;
         /// @brief Tracks whether the stream may still use the host ID.
         let open_now: bool = true;
+        let write_closed: bool = false;
+        let write_error: uint32 = 0;
+        /// @brief Whether the stream uses the overlapped services, as an adopted stream does: its waits let other
+        /// tasks run.
+        last overlapped: bool;
+
+        const write_failure = func -> Error => host_error.io(write_error,
+            if (host_error.kind_of(write_error) == IoErrorKind.Unsupported)
+            "TLS operation is unavailable in this runtime"
+            else "TLS write failed", label);
 
         /// @brief Use `TlsConnector` or `TlsAcceptor`; the handle comes from the library.
-        export let init = func(opened: socket.Handle, dialed: Optional<SocketAddr>, selected: string) {
+        .Internal
+        export const init = func(opened: socket.Handle, dialed: SocketAddr?, selected: string) {
             id = opened.id;
             label = opened.address;
             peer = dialed;
             alpn = selected;
+            overlapped = false;
+        }
+        /// @brief As the other form, choosing the overlapped services.
+        or func(opened: socket.Handle, dialed: SocketAddr?, selected: string, overlapping: bool) {
+            id = opened.id;
+            label = opened.address;
+            peer = dialed;
+            alpn = selected;
+            overlapped = overlapping;
         };
 
         /// @brief Up to `max` decrypted bytes; an empty list once the peer has closed the stream. A maximum
         /// below 1 traps.
-        #NoDiscard
-        export let read = func(max: int) -> Result<uint8[list]> {
+        .NoDiscard
+        export const read = func(max: int) -> Result<List<uint8>> {
             bytes.check_maximum(max);
-            return Result<uint8[list]>.Err(bytes.closed("stream", label)) unless open_now;
-            return match (host.tls_read(id, max, timeout_nanos)) {
-                host.BytesOutcome.Ok(chunk) => Result<uint8[list]>.Ok(chunk),
-                host.BytesOutcome.Error(code) => Result<uint8[list]>.Err(host_error.io(code, host_error.kind_of(code) == IoErrorKind.Unsupported
-                    ? "TLS operation is unavailable in this runtime"
-                    : "TLS read failed", label)),
+            return unless (open_now) Result<List<uint8>>.Err(bytes.closed("stream", label));
+            last outcome = if (overlapped)
+                tls_read_overlapped(id, max, if (timeout_nanos == 0) DefaultReadNanos else timeout_nanos)
+                else host.tls_read(id, max, timeout_nanos);
+            return match (outcome) {
+                host.BytesOutcome.Ok(chunk) => Result<List<uint8>>.Ok(chunk),
+                host.BytesOutcome.Error(code) => Result<List<uint8>>.Err(host_error.io(code, if (host_error.kind_of(code) == IoErrorKind.Unsupported)
+                    "TLS operation is unavailable in this runtime"
+                    else "TLS read failed", label)),
             };
         };
 
         /// @brief Encrypts and writes every byte, repeating partial host writes.
-        #NoDiscard
-        export let write = func(data: uint8[list]) -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("stream", label)) unless open_now;
+        .NoDiscard
+        export const write = func(data: List<uint8>) -> Result<Unit> {
+            return unless (open_now && !write_closed) Result<Unit>.Err(bytes.closed("stream", label));
+            return unless (write_error == 0) Result<Unit>.Err(write_failure());
             let remaining = data;
             while (remaining.length > 0) {
-                match (host.tls_write(id, remaining)) {
+                last outcome = if (overlapped)
+                    tls_write_overlapped(id, remaining, write_timeout_nanos)
+                    else tls_write_bounded(id, remaining, write_timeout_nanos);
+                match (outcome) {
                     host.CountOutcome.Ok(count) => {
                         if (count <= 0) {
                             return Result<Unit>.Err(bytes.no_progress("TLS write failed", label));
                         }
-                        remaining = bytes.copy_range(remaining, count < remaining.length ? count : remaining.length,
+                        remaining = bytes.copy_range(remaining, if (count < remaining.length) count else remaining.length,
                             remaining.length);
                     },
                     host.CountOutcome.Error(code) => {
-                        return Result<Unit>.Err(host_error.io(code, host_error.kind_of(code) == IoErrorKind.Unsupported
-                            ? "TLS operation is unavailable in this runtime"
-                            : "TLS write failed", label));
+                        write_error = code;
+                        return Result<Unit>.Err(write_failure());
                     },
                 }
             }
@@ -85,82 +142,164 @@ export let TlsStream = module (
         };
 
         /// @brief The next decrypted bytes (at most `ReceiveChunk`), or `None` at the end of the peer's data.
-        #NoDiscard
-        export let receive = func -> Result<Optional<uint8[list]>> {
+        .NoDiscard
+        export const receive = func -> Result<List<uint8>?> {
             last chunk = read(ReceiveChunk)?;
-            return if (chunk.length == 0) -> Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.None)
-                else -> Result<Optional<uint8[list]>>.Ok(Optional<uint8[list]>.Some(chunk));
+            return if (chunk.length == 0) Result<List<uint8>?>.Ok(Optional<List<uint8>>.None)
+                else Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(chunk));
         };
 
         /// @brief Sends every byte; the `Std.Net.Transport` form of `write`.
-        #NoDiscard
-        export let send = func(data: uint8[list]) -> Result<Unit> => write(data);
+        .NoDiscard
+        export const send = func(data: List<uint8>) -> Result<Unit> => write(data);
 
-        /// @brief The longest a read waits; zero waits without limit.
-        export let read_timeout = func -> Duration => of_nanos(timeout_nanos);
+        /// @brief The longest a read waits; zero uses the thirty-second provider default.
+        export const read_timeout = func -> Duration => of_nanos(timeout_nanos);
 
         /// @brief Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-        export let set_read_timeout = func(timeout: Duration) {
+        export const set_read_timeout = func(timeout: Duration) {
             timeout_nanos = support.timeout_nanos(timeout);
         };
 
-        /// @brief The dialed peer, or `None` for an accepted stream (not reported by the host).
-        export let peer_address = func -> Optional<SocketAddr> => peer;
+        /// @brief Sets a positive timeout for each host write or write shutdown; zero or negative traps.
+        .Since("0.3.1")
+        export const set_write_timeout = func(timeout: Duration) {
+            last nanos = support.timeout_nanos(timeout);
+            if (nanos == 0) {
+                trap_with_message("invalid argument: TLS write timeout must be positive");
+            }
+            write_timeout_nanos = nanos;
+        };
 
-        /// @brief The local address, from the host; traps in Neura 0.3.0 (no local-address service).
-        #NoDiscard
-        export let local_address = func -> Result<SocketAddr> {
-            return Result<SocketAddr>.Err(bytes.closed("stream", label)) unless open_now;
-            return match (host.local_address(id)) {
+        /// @brief The timeout of each host write or write shutdown (30 seconds unless `set_write_timeout` changed it).
+        .[NoDiscard, Since("0.3.1")]
+        export const write_timeout = func -> Duration => of_nanos(write_timeout_nanos);
+
+        /// @brief The verified peer chain as DER certificates, leaf first, including the trust anchor.
+        /// A server stream without client certificate verification returns PermissionDenied.
+        .[Since("0.3.1"), NoDiscard]
+        export const peer_certificate_chain = func -> Result<List<List<uint8>>> {
+            return unless (open_now) Result<List<List<uint8>>>.Err(bytes.closed("stream", label));
+            return match (tls_peer_chain(id)) {
+                ChainOutcome.Ok(chain) => Result<List<List<uint8>>>.Ok(chain),
+                ChainOutcome.Error(code) => Result<List<List<uint8>>>.Err(
+                    host_error.io(code, "verified peer certificate chain unavailable", label)),
+            };
+        };
+
+        /// @brief The dialed peer; for a stream adopted from `TlsAcceptor.accept_handle`, the peer its accept
+        /// reported; `None` for a stream from `TlsAcceptor.accept`, whose host service reports no peer.
+        export const peer_address = func -> SocketAddr? => peer;
+
+        /// @brief The underlying socket's local address.
+        .NoDiscard
+        export const local_address = func -> Result<SocketAddr> {
+            return unless (open_now) Result<SocketAddr>.Err(bytes.closed("stream", label));
+            return match (tls_local_address(id)) {
                 host.AddressOutcome.Ok(reported) => support.reported_address(reported),
                 host.AddressOutcome.Error(code) => Result<SocketAddr>.Err(
                     host_error.io(code, "local address failed", label)),
             };
         };
 
-        /// @brief Ends reading, writing or both of the underlying TCP connection. Traps in Neura 0.3.0: the
-        /// runtime has no shutdown service. `close` sends `close_notify`.
-        #NoDiscard
-        export let shutdown = func(how: Shutdown) -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("stream", label)) unless open_now;
-            last code = how == Shutdown.Read ? 0 : how == Shutdown.Write ? 1 : 2;
-            return match (host.shutdown(id, code)) {
-                host.DoneOutcome.Ok => bytes.ok(),
-                host.DoneOutcome.Error(failure) => Result<Unit>.Err(host_error.io(failure, "shutdown failed", label)),
-            };
+        /// @brief Sends authenticated `close_notify` for Write within the write timeout.
+        /// Read and Both return Unsupported without changing state.
+        .NoDiscard
+        export const shutdown = func(how: Shutdown) -> Result<Unit> {
+            return unless (open_now) Result<Unit>.Err(bytes.closed("stream", label));
+            return unless (write_error == 0) Result<Unit>.Err(write_failure());
+            if (how != Shutdown.Write) {
+                return Result<Unit>.Err(host_error.io(13 as uint32, "TLS read shutdown is unsupported", label));
+            }
+            if (!write_closed) {
+                last outcome = if (overlapped)
+                    tls_shutdown_overlapped(id, write_timeout_nanos)
+                    else tls_shutdown_write(id, write_timeout_nanos);
+                match (outcome) {
+                    host.DoneOutcome.Ok => {
+                        write_closed = true;
+                    },
+                    host.DoneOutcome.Error(failure) => {
+                        return Result<Unit>.Err(host_error.io(failure, "TLS write shutdown failed", label));
+                    },
+                }
+            }
+            return bytes.ok();
         };
 
-        /// @brief Moves symmetric record encryption into the kernel (kTLS, and the NIC where it supports it).
-        /// Traps in Neura 0.3.0: no runtime offers kTLS.
-        #NoDiscard
-        export let enable_kernel_offload = func -> Result<Unit> {
-            return Result<Unit>.Err(bytes.closed("stream", label)) unless open_now;
+        /// @brief Requires kernel record processing in both directions. Set `TlsConfigBuilder.set_kernel_offload`
+        /// before the handshake. Returns Unsupported when the build, OS or negotiated cipher cannot offload.
+        .NoDiscard
+        export const enable_kernel_offload = func -> Result<Unit> {
+            return unless (open_now) Result<Unit>.Err(bytes.closed("stream", label));
             return match (host.tls_enable_kernel_offload(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),
                 host.DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "kernel TLS failed", label)),
             };
         };
 
-        /// @brief Sends `close_notify` and releases the stream. Closing again returns Ok; the stream is closed
-        /// even when the host reports an error.
-        export let close = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+        /// @brief Releases the stream, sending `close_notify` if the record layer is still usable.
+        /// Closing again returns Ok; the stream is closed even when the host reports an error.
+        export const close = func -> Result<Unit> {
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.tls_close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),
-                host.DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, host_error.kind_of(code) == IoErrorKind.Unsupported
-                    ? "TLS operation is unavailable in this runtime"
-                    : "TLS close failed", label)),
+                host.DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, if (host_error.kind_of(code) == IoErrorKind.Unsupported)
+                    "TLS operation is unavailable in this runtime"
+                    else "TLS close failed", label)),
             };
         };
 
         /// @brief Text such as "TlsStream(to 192.0.2.1:443, alpn h2)".
-        export let.override to_string = func -> string {
+        export override const to_string = func -> string {
             last side = match (peer) {
-                Optional.Some(address) => "to " .. address.to_string(),
-                Optional.None => "accepted on " .. label,
+                Optional.Some(address) => "to " + address.to_string(),
+                Optional.None => "accepted on " + label,
             };
-            return "TlsStream(" .. side .. (alpn.byte_length > 0 ? ", alpn " .. alpn : "") .. ")";
+            return "TlsStream(" + side + (if (alpn.byte_length > 0) ", alpn " + alpn else "") + ")";
         };
     );
+
+    /// @brief The TLS server stream of a connection another task accepted with `TlsAcceptor.accept_handle`
+    /// (Concurrency.md section 8.4). It claims the connection once, as `TcpStream.adopt` does, then runs the server
+    /// handshake in the calling task with the acceptor's settings and within its handshake deadline; the wait
+    /// overlaps and is cancellable. A failed handshake closes the connection and fails this call alone: with
+    /// PermissionDenied when the client's certificate is missing or not trusted, TimedOut past the deadline, and
+    /// the I/O error otherwise. A handle of `TcpListener.accept_handle` fails with `AcceptedConnection.KindCode`
+    /// and stays unadopted. The stream uses the overlapped read, write and shutdown services, so its waits let
+    /// other tasks run; a read timeout of zero means 30 seconds. Needs the net and fs capabilities.
+    .[NoDiscard, Since("0.3.1")]
+    export let adopt = func(connection: AcceptedConnection) -> Result<TlsStream> {
+        match (connection.kind) {
+            ConnectionKind.Tcp => {
+                return Result<TlsStream>.Err(custom(KindCode, "a TCP connection is adopted with TcpStream.adopt"));
+            },
+            ConnectionKind.Tls => {},
+        }
+        handoff.claim(handoff.KindTcp, connection.id, connection.label)?;
+        last outcome = tls_handshake(connection.id, connection.certificate_file, connection.key_file,
+            handoff.unpack(connection.protocols), connection.handshake_nanos, connection.lowest_version,
+            connection.highest_version, connection.client_ca_file, connection.kernel_offload);
+        match (outcome) {
+            host.TlsOutcome.Ok(opened) => {
+                let (stream, selected) = opened;
+                // The label is the peer that TlsAcceptor.accept_handle's accept reported, or "" when none.
+                last peer = match (socket_addrs.parse(connection.label)) {
+                    Result.Ok(reported) => Optional<SocketAddr>.Some(reported),
+                    Result.Err(_) => Optional<SocketAddr>.None,
+                };
+                return Result<TlsStream>.Ok(
+                    new TlsStream(new socket.Handle(stream, connection.label), peer, selected, true));
+            },
+            host.TlsOutcome.Error(code) => {
+                // The host closes the socket once the handshake has it; a failure before that, such as an
+                // unreadable key, leaves it to this close, whose answer is then of no interest.
+                let _ = host.close(connection.id);
+                return Result<TlsStream>.Err(host_error.io(code, if (host_error.kind_of(code) == IoErrorKind.Unsupported)
+                    "TLS operation is unavailable in this runtime"
+                    else "TLS handshake failed", connection.label));
+            },
+        }
+    };
 );

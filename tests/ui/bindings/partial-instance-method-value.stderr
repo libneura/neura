@@ -1,0 +1,13 @@
+error[E0593]: 'init' takes method 'next' as a value before every field is assigned
+ --> $DIR/partial-instance-method-value.nra:5:20
+  |
+3 |     export let count: int;
+  |                ----- declared here without a value
+4 |     export let init = func() {
+5 |         let step = next;
+  |                    ^^^^ the value keeps the partly constructed 'instance', before 'count' is assigned
+  |
+  = note: until every field is assigned, 'instance' may only assign a field and read one already assigned
+  = help: assign 'count' first; a helper that computes a value can take parameters and return it for 'init' to assign
+
+For more information about this error, try `neura explain E0593`.

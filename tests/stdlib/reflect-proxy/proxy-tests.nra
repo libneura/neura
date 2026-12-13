@@ -1,12 +1,13 @@
 // Std.Reflect.Proxy (docs/design/Reflect030.md, Proxies): interface proxies whose calls reach a handler, with
 // arguments packed into Variants and results unpacked to the method's type, and forwarding to a real object.
-let.promote optional = import:Std.Core.Optional;
-let proxies = import:Std.Reflect.Proxy.DynamicProxy;
-let types = import:Std.Reflect.Type.TypeDescriptor;
-let variants = import:Std.Reflect.Dynamic.Variant;
-let test = import:Std.Test;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import Std.Reflect.Proxy.DynamicProxy as proxies;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Test as test;
 
-let Point = record (x: int32, y: int32);
+const Point = record (x: int32, y: int32);
 
 let Greeter = interface (
     export let greet = func(name: string, times: int32) -> string;
@@ -15,7 +16,7 @@ let Greeter = interface (
 );
 
 let Store = interface (
-    export let put = func(point: Point, tags: string[list]) -> Optional<int64>;
+    export let put = func(point: Point, tags: List<string>) -> int64?;
 );
 
 let Fancy = interface : Greeter (
@@ -35,7 +36,7 @@ let Real = class implements Greeter (
 );
 
 let Recorder = class implements proxies.InvocationHandler (
-    export let log: string[list] = new;
+    export let log: List<string> = new;
     export let invoke = func(context: proxies.MethodCallContext) -> variants.Variant {
         log.append(context.to_string());
         if (context.method.name == "greet") {
@@ -46,13 +47,13 @@ let Recorder = class implements proxies.InvocationHandler (
         }
         if (context.method.name == "put") {
             last point = context.arguments[0].get<Point>();
-            last tags = context.arguments[1].get<string[list]>();
+            last tags = context.arguments[1].get<List<string>>();
             return variants.of(Optional<int64>.Some((point.x + tags.length) as int64));
         }
         if (context.method.name == "shout") {
             return variants.of(context.arguments[0].get<string>() + "!");
         }
-        return variants.of(nil as class);
+        return variants.of(nil as class?);
     };
 );
 
@@ -78,9 +79,9 @@ let ProxyTests = module (
 
     export let test_arguments_and_results_any_cannot_hold = func() -> void {
         last store = proxies.create<Store>(new Recorder());
-        last tags: string[list] = new;
+        last tags: List<string> = new;
         tags.append("a");
-        test.assert(test.assert_some(store.put(new Point(4, 0), tags)) == 5);
+        test.assert(test.assert_some(store.put(Point(4, 0), tags)) == 5);
     };
 
     export let test_extended_interfaces = func() -> void {

@@ -5,7 +5,7 @@ error[E0262]: a '..=' statement appends to a string, but the destination is int3
   |       ^^^ '..=' as a statement
   |     - this has type int32
   |
-  = note: as a statement, 'place ..= text;' appends text to a string; in an expression, 'start ..= stop' is an inclusive range
+  = note: '..=' makes an inclusive range, 'start ..= stop'; text is appended with 'place += text;'
   = help: to make an inclusive range, use it as a value: 'let r = start ..= stop;'
 
 For more information about this error, try `neura explain E0262`.

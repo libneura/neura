@@ -1,7 +1,7 @@
-error[E0497]: '?' outside a function that returns a Result
- --> $DIR/propagate-untyped-lambda.nra:8:48
+error[E0497]: '?' outside a function that returns a Result or an optional
+ --> $DIR/propagate-untyped-lambda.nra:9:48
   |
-8 |     let value = apply(func(text) => parse(text)?);
+9 |     let value = apply(func(text) => parse(text)?);
   |                                                ^ the enclosing function returns no result
   |
   = help: handle the result with 'match'

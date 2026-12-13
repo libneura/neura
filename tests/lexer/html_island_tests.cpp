@@ -69,6 +69,12 @@ void boundaries() {
     island("let f = html(from, key: string) ",
            R"nra(<p title={$"{label("}")} parts"} data-end={'}'}>don't quote ops@parts.example</p>)nra",
            ";", TokenKind::HtmlIsland);
+    // A byte literal in a hole is one token, with a comment or a line break after it.
+    island("let f = html() ",
+           R"nra(<p a={b'}' // }
+} b={b'"' /* } */} c={b'{'
+} d={b'\''}>{b'}'}</p>)nra",
+           ";", TokenKind::HtmlIsland);
     island("let f = html() ",
            "@if (test(\"}\")) { <p>{func() { return \"}\"; }}</p> "
            "@if (true) { <span>{x}</span> } } @else { <p>no</p> }",
@@ -201,6 +207,18 @@ int main() {
         unterminated("    let broken = html() ", "\n        <!-- unfinished\n",
                      "}\nexport let next = 1;\n", TokenKind::HtmlIsland);
         unterminated("let broken = html() ", " unfinished", "", TokenKind::HtmlIsland);
+        // `last` is reserved (E0284), so a line that begins with it begins
+        // a declaration.
+        island("    last view = html() ", "<p></p>", ";\n", TokenKind::HtmlIsland);
+        unterminated("    last broken = html() ", "\n      <p\n    letter\n",
+                     "    last next: int;\n", TokenKind::HtmlIsland);
+        // Modifier words stand before a declaration's introducer in any
+        // order: a line that starts with them and then `let` begins a
+        // declaration, and the first of them sets the indentation.
+        unterminated("    static export let broken = html() ", "\n      <p\n    sealed\n",
+                     "    synchronized override let next = 1;\n", TokenKind::HtmlIsland);
+        unterminated("    override\n  let broken = html() ", "\n      <p\n   letter\n",
+                     "    let next = 1;\n", TokenKind::HtmlIsland);
         line_endings();
     } catch (const neura::Diagnostic& diagnostic) {
         ++failures;

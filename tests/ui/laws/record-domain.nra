@@ -1,0 +1,10 @@
+// A record is not a domain of a Phase 1 law: a law cannot quantify over its values.
+const P = record (x: bool, y: bool);
+
+let RecordLaws = module (
+    export let Same = law (
+        for p: P;
+        claim: { p == p : P };
+    );
+        | proof: { {==} };
+);

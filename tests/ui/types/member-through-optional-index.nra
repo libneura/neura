@@ -1,0 +1,8 @@
+// An index has no optional form, and an int is expected: no '?.' fix.
+let Box = class (
+    export let size: int = 1;
+    export let name: string = "ab";
+    export let grow = func() -> int => size + 1;
+    export let items = func() -> List<int> => new([1, 2]);
+);
+const first = func(box: Box?) -> int => box.items()[0];

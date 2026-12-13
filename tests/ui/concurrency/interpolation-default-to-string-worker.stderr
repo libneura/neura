@@ -1,0 +1,16 @@
+error[E0601]: the worker of a parallel map must compute in isolation: it reaches 'to_string', which uses an object's identity
+  --> $DIR/interpolation-default-to-string-worker.nra:15:45
+   |
+12 |     return $"item {item}".byte_length + n;
+   |                    ---- calls 'to_string'
+...
+15 | ...nt[]) -> int[] => parallel.map<int, int>(starts, label, parallel.limits(100000000, 100000));
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this call must be task-safe
+   |                                                     ----- calls 'label'
+  ::: <class>:1:1
+   = <class>:1:1: uses an object's identity here
+   |
+   = note: `neura check --task-safety` reports for every function whether it is task-safe, and why not
+   = help: a class that does not override to_string writes the object's identity: override to_string in the class, or use a value read from the object
+
+For more information about this error, try `neura explain E0601`.

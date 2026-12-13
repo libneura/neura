@@ -1,0 +1,26 @@
+// char where the stack's other steps declare values: a file-level const, a
+// record component, class header fields with literal defaults (one char?),
+// parameter defaults, a multiple declaration and assignment, List<char> and
+// a char? that ?? replaces (docs/lang/Types.md, Characters).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const mark: char = 'm';
+const Glyph = record (letter: char, spare: char?);
+let Box = class (export letter: char = 'q', export other: char? = 'r');
+const pick = func(fallback: char = 'z', maybe: char? = nil) -> char => maybe ?? fallback;
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let first, second = 'a', 'b';
+        first, second = second, first;
+        const letters: List<char> = new;
+        letters.append(first);
+        letters.append(second);
+        const maybe: char? = if (letters.length > 5) 'x' else nil;
+        const box = new Box();
+        const glyph = Glyph('g', nil);
+        console.print_line($"{mark}{first}{second}{letters.length}{maybe ?? '-'}{box.letter}{box.other ?? '-'}{glyph.letter}{glyph.spare ?? '-'}{pick()}{pick(maybe: 'y')}");
+        return program.ExitCode.Ok;
+    };
+);

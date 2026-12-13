@@ -1,20 +1,20 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let App = module:program.Entry (
-    #NoInline
-    let half_bits = func(value: any) -> uint32 => match.is (value) {
+    .NoInline
+    let half_bits = func(value: any) -> uint32 => match (value) {
         number: float16 => number.to_bits() as uint32,
         _ => 65536,
     };
 
-    #NoInline
-    let brain_bits = func(value: any) -> uint32 => match.is (value) {
+    .NoInline
+    let brain_bits = func(value: any) -> uint32 => match (value) {
         number: bfloat16 => number.to_bits() as uint32,
         _ => 65536,
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let bits = 0; bits < 65536; bits = bits + 1) {
             let expected = bits as uint16;
             let half: any = float16.from_bits(expected);

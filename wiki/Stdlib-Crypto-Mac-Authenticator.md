@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Crypto.Mac.Authenticator`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/authenticator.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Crypto.Mac.Authenticator`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/authenticator.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,7 +17,7 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Authenticator** · [`export let Authenticator = interface`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/crypto/mac/authenticator.nra#L10)
+- **Authenticator** · [`export let Authenticator = interface`](https://github.com/libneura/neura/blob/main/stdlib/std/crypto/mac/authenticator.nra#L10)
   A MAC bound to its key at construction. `verify` is the only comparison the library offers: it compares in constant time and accepts only a tag of the full length, never a truncated one. Since 0.3.0.
 <!-- END SOURCE API -->
 

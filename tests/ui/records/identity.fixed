@@ -1,0 +1,3 @@
+// '===' on a record: the fix writes '==' when no float or class component occurs.
+const P = record (x: int, y: int);
+const f = func(a: P, b: P) -> bool => a == b;

@@ -1,14 +1,14 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let App = module:program.Entry (
-    #NoInline
+    .NoInline
     let calculate = func(zero: float64, rounds: int) -> int {
         let checked = 0;
         for (let i = 0; i < rounds; i = i + 1) {
             let quotient = zero / zero;
             let packed: any = quotient;
-            let bits: uint64 = match.is (packed) {
+            let bits: uint64 = match (packed) {
                 value: float64 => value.to_bits(),
                 _ => 0,
             };
@@ -20,7 +20,7 @@ let App = module:program.Entry (
         return checked;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let zero = float64.from_bits(args.length as uint64);
         let checked = calculate(zero, 1000);
         if (checked != 1000) {

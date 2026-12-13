@@ -2,12 +2,12 @@ error[E0227]: malformed interpolated string
  --> $DIR/interpolation-conditional.nra:3:18
   |
 3 | let text = $"{ok ? 1 : 2}";
-  |                  ^ a conditional at the top of a hole is written in parentheses
+  |                  ^ the retired conditional operator at the top of a hole
   |
   = note: the first ':' outside brackets begins the hole's specification
-help: parenthesize the conditional
+help: write an 'if' expression
   |
-3 | let text = $"{(ok ? 1 : 2)}";
-  |               ~~~~~~~~~~~~
+3 | let text = $"{if (ok) 1 else 2}";
+  |               ~~~~~~~~~~~~~~~~
 
 For more information about this error, try `neura explain E0227`.

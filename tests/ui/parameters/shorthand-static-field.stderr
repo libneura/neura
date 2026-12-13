@@ -1,13 +1,10 @@
-error[E0537]: 'total' is not an instance field of class 'Counter'
- --> $DIR/shorthand-static-field.nra:5:39
+error[E0296]: the constructor shorthand '=> set' is retired
+ --> $DIR/shorthand-static-field.nra:5:54
   |
-2 |     export static let total: int = 0;
-  |                       ----- 'total' is declared here as a static member
-...
 5 |     export let init = func(step: int, total: int) => set;
-  |                                       ^^^^^
-  |                                                      --- '=> set' stores each parameter in the field of the same name
+  |                                                      ^^^ retired shorthand
   |
-  = help: name the parameter after an instance field of this class, or write the constructor with a block
+  = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
+  = note: no fix: 'total' is not an instance field that the class declares
 
-For more information about this error, try `neura explain E0537`.
+For more information about this error, try `neura explain E0296`.

@@ -1,0 +1,12 @@
+yx
+record (x: int32, y: int32)(x: 1, y: 2)
+TypeInfo.TypeInfo(kind: Record, name: record (x: int32, y: int32), qualified_name: record (x: int32, y: int32))
+true false true true
+3
+record (x: int32, y: int32)(x: 10, y: 2) false 1
+record (n: int64, name: string?)(n: 1, name: nil) - true
+true false false true
+record (outer: record (inner: float64), tag: (int32, bool))(outer: record (inner: float64)(inner: 2.5), tag: (1, true)) 2.5
+TypeInfo.TypeInfo(kind: Record, name: record (outer: record (inner: float64), tag: (int32, bool)), qualified_name: record (outer: record (inner: float64), tag: (int32, bool)))
+true
+true 1

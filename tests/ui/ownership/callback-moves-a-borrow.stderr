@@ -1,0 +1,10 @@
+error[E0463]: the owner 'second' is borrowed by this callback and cannot move inside it
+  --> $DIR/callback-moves-a-borrow.nra:20:21
+   |
+20 |         let taken = second.move();
+   |                     ^^^^^^ 'second' still owns its target outside the callback
+   |
+   = note: a with_read or with_mut callback borrows the other owners it names until it returns
+   = help: call with_read or with_mut on 'second' here, or move it outside the callback
+
+For more information about this error, try `neura explain E0463`.

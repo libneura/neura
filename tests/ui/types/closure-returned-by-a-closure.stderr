@@ -1,0 +1,12 @@
+error[E0453]: escaping closure requires new func
+  --> $DIR/closure-returned-by-a-closure.nra:11:17
+   |
+11 |     let inner = func() -> int64 => local;
+   |                 ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+help: construct an owned closure
+   |
+11 |     let inner = new func() -> int64 => local;
+   |                 ++++
+
+For more information about this error, try `neura explain E0453`.

@@ -1,8 +1,8 @@
 // Edge case 49: a task cannot be packed.
-let.promote _ = import:Std.Core.Optional;
+import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-let work = func() -> int => 1;
-let run = func() {
+const work = func() -> int => 1;
+const run = func() {
     scope {
         let task = spawn work();
         let v: any = task;

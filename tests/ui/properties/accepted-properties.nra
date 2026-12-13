@@ -22,10 +22,7 @@ let Plain = class implements Named, Counter (
     export let count: int = 0;
 );
 // Case 66: a `last` field satisfies get.
-let Fixed = class implements Named (
-    export last name: string;
-    export let init = func(name: string) => set;
-);
+let Fixed = class (export name: string) implements Named;
 // Case 67: a field with a getter satisfies get.
 let Computed = class implements Named (
     let raw: string = "raw";
@@ -47,7 +44,7 @@ let Renamable = interface (
         | set;
 );
 // Case 74: through a type parameter.
-let label = func<T: Named>(v: T) -> string => v.name;
+const label = func<T: Named>(v: T) -> string => v.name;
 let labels = label(new Plain()) + label(new Fixed("f"));
 // Case 76: a generic interface.
 let Holder = interface<T> (
@@ -59,7 +56,7 @@ let Box = class implements Holder<int> (
 );
 let boxed: Holder<int> = new Box();
 let item = boxed.item + 1;
-// Case 77: a record implements a get requirement.
-let User = record implements Named (id: int, name: string);
+// Case 77: a class with get-only fields implements a get requirement.
+const User = class (export id: int, export name: string) implements Named;
 let user: Named = new User(1, "u");
 let user_name = user.name;

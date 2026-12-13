@@ -1,0 +1,5 @@
+// Through 'instance' an initializer still reads only earlier fields.
+let Window = class (
+    export let area: int = instance.width * 2;
+    export let width: int = 4;
+);

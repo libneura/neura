@@ -1,0 +1,5 @@
+// After a parse error lowering does not run: every comparison chain is
+// E0292 without a fix, in order with the parse error.
+let before = func(x: int) -> bool => x == 1 or 2;
+let broken = ;
+let after = func(x: int) -> bool => x != 3 and 4;

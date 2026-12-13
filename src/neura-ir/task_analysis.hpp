@@ -1,6 +1,5 @@
 #pragma once
 
-#include "class_hooks.hpp"
 #include "dispatch.hpp"
 #include "ir.hpp"
 
@@ -33,6 +32,8 @@ public:
     struct Problem {
         std::string text;
         Span span;
+        // What to write instead, when the rule has a usual rewrite.
+        std::string help = {};
     };
     // Why instances of `cls` may not be shared between tasks, or nothing for
     // a shareable monitor: a class whose declaration is a monitor's
@@ -54,8 +55,8 @@ public:
     };
     std::optional<Unsafe> unsafe(SymbolId function) const;
     // Why `function` cannot be the worker of a parallel map beyond being
-    // task-safe: it issues a host request, uses the scheduler, or uses an
-    // object's identity (section 12). Nothing when it can.
+    // task-safe: it reads an uncopyable global, issues a host request, uses
+    // the scheduler, or uses an object's identity (section 12).
     std::optional<Unsafe> not_isolated(SymbolId function) const;
 
     // Checks every spawn of the program and decision C15. Throws a
@@ -75,17 +76,18 @@ private:
 
     const IrProgram& program_;
     DispatchTargets dispatch_;
-    std::optional<HookIndex> hooks_;
     std::map<SymbolId, const IrBody*> bodies_;
     std::map<SymbolId, std::vector<SymbolId>> overriders_;
     std::map<SymbolId, std::vector<SymbolId>> fields_;
     std::map<SymbolId, std::vector<SymbolId>> derived_;
     std::map<SymbolId, std::vector<SymbolId>> variants_;
+    // The $invoke method of each closure layout.
+    std::map<SymbolId, SymbolId> invokes_;
     std::map<SymbolId, std::vector<SymbolId>> destructors_;
     std::map<SymbolId, Reason> unsafe_;
     // Why a function cannot run as an isolated item of a parallel map
-    // (section 12): it issues a host request, uses the scheduler, or performs
-    // an identity operation, itself or through a call.
+    // (section 12): it reads an uncopyable global, issues a host request,
+    // uses the scheduler, or performs an identity operation.
     std::map<SymbolId, Reason> impure_;
     std::optional<Reason> isolated_reason(const IrNode& node) const;
     std::optional<Unsafe> chain(const std::map<SymbolId, Reason>& reasons, SymbolId function) const;
@@ -108,21 +110,36 @@ private:
     // another heap and so cannot be a monitor, whose guard is scheduler state.
     mutable std::map<SymbolId, bool> class_cache_[2];
     mutable std::map<SymbolId, bool> enum_cache_[2];
+    // The answers settled as true, in order, for settle().
+    mutable std::vector<std::pair<std::map<SymbolId, bool>*, SymbolId>> settled_;
+    void settle(std::map<SymbolId, bool>& cache, SymbolId id, bool result, std::size_t settled) const;
     // Per class, the first access to its state that does not go through the
     // receiver of one of its own methods (section 8.1).
     std::map<SymbolId, Problem> stray_access_;
+    // Per field, the first '&' that borrows it. Reference materialization
+    // keeps such a field in a primitive reference box, the program's one box
+    // layout for its type, which the image cannot mark transferable for one
+    // class alone; so a class with a borrowed field is not transferable.
+    std::map<SymbolId, Span> borrowed_fields_;
+    void find_borrowed_fields();
+    bool field_transferable(SymbolId field, bool item) const;
     bool transferable_in(const IrType& type, bool item) const;
     bool class_transferable(SymbolId cls, bool item) const;
     void find_stray_accesses();
     // A diagnostic for a value that is not transferable: when its class was
     // meant to be shared, why it is not.
     void explain_class(Diagnostic& error, const IrType& type) const;
+    void explain_part(Diagnostic& error, const IrType& type, std::set<std::string>& seen) const;
+    void item_note(Diagnostic& error, const IrType& type) const;
+    void item_cause(Diagnostic& error, const IrType& type) const;
 
     const IrSymbol& symbol(SymbolId id) const { return program_.symbols[id]; }
     bool valid(SymbolId id) const { return id < program_.symbols.size(); }
     bool signature_layout(SymbolId cls) const;
     bool capture_layout(SymbolId cls) const;
     bool concurrent_handle(SymbolId cls) const;
+    bool guarded_class(SymbolId cls) const;
+    bool in_guarded_library(SymbolId owner) const;
     bool fields_transferable(SymbolId cls) const;
     std::vector<SymbolId> all_fields(SymbolId cls) const;
     void callees(const IrNode& node, std::vector<std::pair<SymbolId, Span>>& out) const;

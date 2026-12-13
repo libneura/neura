@@ -135,7 +135,7 @@ nvr::Image invalid_text_image() {
         return one_exit(std::move(exit));
     };
     nvr::Image image;
-    // 0 void, 1 int32, 2 text, 3 text[], 4 uint8, 5 uint8[list]
+    // 0 void, 1 int32, 2 text, 3 text[], 4 uint8, 5 List<uint8>
     image.types = {{Kind::Void}, {Kind::Signed, 32}, {Kind::Text}, {Kind::Array, 0, 2}, {Kind::Unsigned, 8},
                    {Kind::List, 0, 4}};
     image.constants = {{1, {0, 0, 0, 0}}, {4, {0xFF}}};
@@ -476,7 +476,7 @@ NEURA_TEST(tier, kernel_calls_in_programs_match_tier_0_at_every_step_limit) {
     // include the kernel's.
     const auto image = build_program({tier_program(environment, "program-helpers")});
     nvm::TierCache cache(image, eager_programs());
-    const std::vector<std::string> arguments{"kernel", "3"};
+    const std::vector<std::string> arguments{"kernel", "4"};
     compare_with_tier_0(image, cache, "kernel", arguments);
     const auto reference = run_captured(image, limits_at(0), std::nullopt, arguments).result;
     check(reference.steps > 100, "kernels charge steps");

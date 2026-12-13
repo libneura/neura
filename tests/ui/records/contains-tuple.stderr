@@ -1,0 +1,10 @@
+error[E0448]: the record A contains itself
+ --> $DIR/contains-tuple.nra:2:1
+  |
+2 | const A = record (b: (int, B));
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a record is stored inline, so it would have no finite size
+  |
+  = note: it holds itself through b: (int32, B), then a: A?
+  = help: link through a class, a list, or an enum of your own, which boxes a payload that holds the enum; a record and 'T?' are never boxed
+
+For more information about this error, try `neura explain E0448`.

@@ -1,0 +1,8 @@
+// A method of the class is not callable in the arguments of super.init.
+let Base = class (export let total: int);
+let Derived = class:Base (
+    export let init = func(n: int) {
+        super.init(twice(n));
+    };
+    export let twice = func(n: int) -> int => n * 2;
+);

@@ -1,0 +1,5 @@
+// The present value of '?.' is a copy, not the optional's place.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+);
+const f = func() { let o: P? = P(1, 2); o?.bump(); };

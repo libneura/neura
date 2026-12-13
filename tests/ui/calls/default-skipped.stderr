@@ -1,8 +1,8 @@
 error[E0407]: missing an argument for parameter 'b'
  --> $DIR/default-skipped.nra:3:11
   |
-2 | let f = func(a: int = 1, b: int) -> int => a + b;
-  |                          - 'b' is declared here
+2 | const f = func(a: int = 1, b: int) -> int => a + b;
+  |                            - 'b' is declared here
 3 | let two = f(2);
   |           ^^^^ 'b' has no default and is not given a value
   |

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <memory>
 #include <new>
 #include <span>
@@ -32,6 +33,18 @@
 #endif
 #if defined(NEURA_HEAP_ADDRESS_SANITIZER)
 #include <sanitizer/asan_interface.h>
+#endif
+
+// NEURA_HEAP_ANNOTATE_LISTS (the CMake option of that name, ASan builds only):
+// tell AddressSanitizer which part of a list's buffer holds elements, with
+// __sanitizer_annotate_contiguous_container, so that an access in the spare
+// capacity [count, capacity) is reported as a container overflow. Only the
+// heap writes a list's count, so only the heap annotates. Machine code and the
+// Tier 3 interpreter's inline append write it themselves, and would leave the
+// annotation behind the count: run with NEURA_TIER3=off and --jit=off (the
+// Tier 3 interpreter returns to this heap's append under the option).
+#if defined(NEURA_HEAP_ANNOTATE_LISTS) && !defined(NEURA_HEAP_ADDRESS_SANITIZER)
+#undef NEURA_HEAP_ANNOTATE_LISTS
 #endif
 
 // The element accessors are inlined into the executor's state operations;
@@ -333,6 +346,7 @@ public:
         if (!fits(bits, item.array.head.storage)) widen(ref);
         if (item.array.head.count == item.capacity) grow(item);
         const auto width = item.array.head.storage;
+        annotate_list(item, item.array.head.count, item.array.head.count + 1);
         store(bits, item.array.data + item.array.head.count * static_cast<std::size_t>(width), width);
         ++item.array.head.count;
         ++item.version;
@@ -353,10 +367,59 @@ public:
 #ifndef NEURA_WASM_RUNTIME
             if (item.array.head.count == item.capacity) grow(item);
 #endif
+            annotate_list(item, item.array.head.count, item.array.head.count + 1);
             store(bits, item.array.data + item.array.head.count * 8, ElementWidth::W8);
             ++item.array.head.count;
         }
         ++item.version;
+    }
+
+    // The executor has reserved `count * words.size()` cells without
+    // crossing a collection threshold. The caller checks addressability.
+    void append_repeated(Ref ref, std::span<const std::uint64_t> words, std::size_t count) {
+        auto& item = list(ref);
+        if (words.size() == 1 && !fits(words.front(), item.array.head.storage)) widen(ref);
+        const auto length = static_cast<std::size_t>(item.array.head.count);
+        const auto end = length + count * words.size();
+        if (end > item.capacity) grow(item, end);
+        const auto width = item.array.head.storage;
+        annotate_list(item, length, end);
+        auto* dest = item.array.data + length * static_cast<std::size_t>(width);
+        if (width == ElementWidth::W1) {
+            std::memset(dest, static_cast<int>(words.front() & 0xffU), count);
+        } else {
+            for (std::size_t i = 0; i < count; ++i) {
+                for (const auto word : words) {
+                    store(word, dest, width);
+                    dest += static_cast<std::size_t>(width);
+                }
+            }
+        }
+        item.array.head.count = end;
+        item.version += count;
+    }
+
+    bool bytes_are_packed(Ref ref) const {
+        return list(ref).array.head.storage == ElementWidth::W1;
+    }
+
+    // The caller checks list storage widths and bounds in the source list
+    // or text.
+    // The first byte was read by the circuit; the remaining bytes are read
+    // here. Resolve the source buffer after growing in case it is this list.
+    void append_byte_run(Ref ref, Ref source, std::size_t start, std::uint8_t first, std::size_t count) {
+        auto& item = list(ref);
+        const auto length = static_cast<std::size_t>(item.array.head.count);
+        const auto end = length + count;
+        if (end > item.capacity) grow(item, end);
+        annotate_list(item, length, end);
+        auto* dest = item.array.data + length;
+        dest[0] = first;
+        const auto* bytes = kind(source) == EntryKind::List
+            ? list(source).array.data : reinterpret_cast<const unsigned char*>(text(source).data());
+        std::memmove(dest + 1, bytes + start + 1, count - 1);
+        item.array.head.count = end;
+        item.version += count;
     }
 
     // Removes the `words` words that start at word `first` (one aggregate
@@ -365,6 +428,7 @@ public:
         auto& item = list(ref);
         const auto after = static_cast<std::size_t>(item.array.head.count) - first - words;
         if (after != 0) std::memmove(item.array.data + first * 8, item.array.data + (first + words) * 8, after * 8);
+        annotate_list(item, item.array.head.count, item.array.head.count - words);
         item.array.head.count -= words;
         ++item.version;
     }
@@ -375,6 +439,7 @@ public:
         const auto w = static_cast<std::size_t>(item.array.head.storage);
         const auto after = static_cast<std::size_t>(item.array.head.count) - index - 1;
         if (after != 0) std::memmove(item.array.data + index * w, item.array.data + (index + 1) * w, after * w);
+        annotate_list(item, item.array.head.count, item.array.head.count - 1);
         --item.array.head.count;
         ++item.version;
     }
@@ -507,13 +572,81 @@ public:
     // The entry a Builder holds. The builder is consumed.
     std::uint64_t create(Builder&& built);
 
-    // Frees a live entry. The executor has subtracted cells(ref) and released
-    // any scheduler record of the handle first.
+    // A storage handle keeps the allocation alive independently of the
+    // original handle. This is used only for Cell pointer storage, never for
+    // region entries. Every handle of one allocation resolves to the same
+    // physical data while live, so existing checked field operations
+    // preserve direct aliases.
+    //
+    // Retaining an original handle always reserves a fresh storage handle,
+    // and retaining a storage handle returns it. Handle consumption is then
+    // a function of the program's retains alone, never of whether a
+    // collection has swept an earlier storage handle.
+    std::uint64_t retained_storage(std::uint64_t handle) const { return is_storage_handle(handle) ? handle : 0; }
+
+    bool is_storage_handle(std::uint64_t handle) const {
+        const auto alias = storage_aliases_.find(handle);
+        return alias != storage_aliases_.end() && alias->second.storage;
+    }
+
+    std::uint64_t retain_storage(std::uint64_t handle, Ref ref) {
+        if (is_storage_handle(handle)) return handle;
+        reserve_handle();
+        const auto storage = last_handle() + 1;
+        const auto known = storage_aliases_.find(handle);
+        const auto group = known != storage_aliases_.end() ? known->second.group : handle;
+        auto& members = storage_groups_[group];
+        const auto rollback = [&] {
+            std::erase(members, storage);
+            if (known == storage_aliases_.end()) {
+                std::erase(members, handle);
+                storage_aliases_.erase(handle);
+            }
+            storage_aliases_.erase(storage);
+            if (members.empty()) storage_groups_.erase(group);
+        };
+        try {
+            if (known == storage_aliases_.end()) {
+                storage_aliases_.emplace(handle, StorageAlias{group, false, false});
+                members.push_back(handle);
+            }
+            storage_aliases_.emplace(storage, StorageAlias{group, true, false});
+            members.push_back(storage);
+        } catch (...) {
+            rollback();
+            throw;
+        }
+        return store_new(ref.entry_);
+    }
+
+    std::uint64_t cells_released_by(std::uint64_t handle, Ref ref) const {
+        return shared_handle(handle) ? 0 : cells(ref);
+    }
+
+    // Clears the storage flag of a storage handle and leaves its group as it
+    // is. Only for the tier shadow's perturbation tests: the heap stays safe
+    // to collect and release, but check() reports the handle.
+    void forget_storage_flag_for_test(std::uint64_t handle) {
+        if (const auto alias = storage_aliases_.find(handle); alias != storage_aliases_.end())
+            alias->second.storage = false;
+    }
+
+    // The handles of one retained allocation, original first, then each
+    // storage handle in the order retained; each is live. For checks and
+    // tests.
+    std::vector<std::uint64_t> storage_group(std::uint64_t handle) const {
+        const auto alias = storage_aliases_.find(handle);
+        if (alias == storage_aliases_.end()) return {};
+        return storage_groups_.at(alias->second.group);
+    }
+
+    // Frees a live handle. The executor has subtracted cells_released_by()
+    // and released any scheduler record of the handle first.
     void free(std::uint64_t handle) {
         const auto page = handle >> page_bits;
         auto& stored = pages_[page];
         auto& item = stored->entries[handle & page_mask];
-        release(std::exchange(item, nullptr));
+        drop_handle(handle, std::exchange(item, nullptr));
         if (--stored->live == 0 && page < ((blocks_.native.last + 1) >> page_bits)) {
             delete std::exchange(stored, nullptr);
             // The page's index stays in live_pages_ until it is compacted,
@@ -529,6 +662,13 @@ public:
         if ((ref.entry_->flags & marked_flag) != 0) return false;
         ref.entry_->flags |= marked_flag;
         return true;
+    }
+
+    // Handles sharing an entry have distinct roots. The ordinary mark bit
+    // is sufficient for all storage that has only one live handle.
+    bool mark(std::uint64_t handle, Ref ref) {
+        if (shared_handle(handle)) return !std::exchange(storage_aliases_.at(handle).marked, true);
+        return mark(ref);
     }
 
     bool marked(Ref ref) const { return (ref.entry_->flags & marked_flag) != 0; }
@@ -621,12 +761,10 @@ public:
             for (std::size_t index = 0; index < page_size; ++index) {
                 auto& item = stored->entries[index];
                 if (!item) continue;
-                if ((item->flags & marked_flag) != 0) {
-                    item->flags &= static_cast<std::uint8_t>(~marked_flag);
-                    continue;
-                }
-                dropped((static_cast<std::uint64_t>(page) << page_bits) | index, cells(Ref{item}));
-                release(std::exchange(item, nullptr));
+                const auto handle = (static_cast<std::uint64_t>(page) << page_bits) | index;
+                if (clear_mark(handle, item)) continue;
+                dropped(handle, cells_released_by(handle, Ref{item}));
+                drop_handle(handle, std::exchange(item, nullptr));
                 --stored->live;
             }
             if (stored->live == 0 && page < ((blocks_.native.last + 1) >> page_bits)) {
@@ -702,9 +840,10 @@ public:
     // disagreement. The handle table record names the page list; every page
     // counts its entries; the existing pages are in live_pages_; no handle
     // above last_handle() has an entry; every entry's header is well formed;
-    // and each size class's free blocks and bump range lie in chunks of that
-    // class, apart from every live entry's block. For NEURA_TIER3_VERIFY=1
-    // (after native code allocates) and tests; it decides nothing.
+    // every pointer storage group is consistent; and each size class's free
+    // blocks and bump range lie in chunks of that class, apart from every
+    // live entry's block. For NEURA_TIER3_VERIFY=1 (after native code
+    // allocates) and tests; it decides nothing.
     std::string check() const {
         const auto last = blocks_.native.last;
         if (handle_table_.pages != pages_.data() || handle_table_.count != pages_.size()) return "the handle table record";
@@ -733,6 +872,26 @@ public:
             }
             if (entries != stored->live) return "the live count of page " + std::to_string(page);
         }
+        // Pointer storage: every handle of a group is live, names the same
+        // entry, and carries no mark outside a collection; a group of one is
+        // a storage handle whose original is gone.
+        std::size_t grouped = 0;
+        for (const auto& [group, members] : storage_groups_) {
+            const auto text = "the storage group of handle " + std::to_string(group);
+            if (members.empty() || (members.size() == 1 && !is_storage_handle(members.front()))) return text;
+            const Entry* shared = nullptr;
+            for (std::size_t i = 0; i < members.size(); ++i) {
+                const auto member = members[i];
+                const auto alias = storage_aliases_.find(member);
+                const auto* item = find(member).entry_;
+                if (alias == storage_aliases_.end() || alias->second.group != group || alias->second.marked ||
+                    item == nullptr || (shared && item != shared) || (i > 0 && member <= members[i - 1]))
+                    return text;
+                shared = item;
+            }
+            grouped += members.size();
+        }
+        if (grouped != storage_aliases_.size()) return "a storage alias outside its group";
         if (Blocks::pooled) {
             std::sort(live_blocks.begin(), live_blocks.end(), std::less<>());
             // A block lies in the chunk that holds it; a bump range ends where
@@ -774,8 +933,9 @@ public:
     // frees compare equal word for word: the last handle and identity, every
     // page and its live count, every live entry's handle, place and words
     // (header, identity and flags and fields, or elements, capacity and
-    // version, and the place of a separate buffer), the page list, and each
-    // size class's free list and bump range. For tests.
+    // version, and the place of a separate buffer), the page list, the
+    // pointer storage groups, and each size class's free list and bump
+    // range. For tests.
     std::vector<std::uint64_t> snapshot() const {
         std::vector<std::uint64_t> out;
         const auto place = [&](const void* address) -> std::uint64_t {
@@ -836,6 +996,17 @@ public:
         out.push_back(live_pages_.size());
         out.insert(out.end(), live_pages_.begin(), live_pages_.end());
         out.push_back(released_pages_);
+        // Pointer storage groups, in group order, each with its handles and
+        // their storage flags.
+        out.push_back(storage_groups_.size());
+        for (const auto& [group, members] : storage_groups_) {
+            out.push_back(group);
+            out.push_back(members.size());
+            for (const auto member : members) {
+                out.push_back(member);
+                out.push_back(is_storage_handle(member) ? 1 : 0);
+            }
+        }
         for (std::size_t c = 0; c < allocator_class_count; ++c) {
             std::uint64_t at_next = 0, at_end = 0;
             place_range(blocks_.native.next[c], blocks_.native.end[c], at_next, at_end);
@@ -1217,6 +1388,37 @@ private:
         return item;
     }
 
+    // Tells AddressSanitizer that a list buffer of `capacity` elements of
+    // `width` bytes holds `from` elements and will now hold `to`: the elements
+    // below `to` are addressable and the rest of the buffer is not. A buffer
+    // that is new, or about to be freed, is addressable throughout, which is
+    // `capacity` elements. The buffer starts and ends on eight bytes.
+    static void annotate_list(const unsigned char* data, std::size_t capacity, std::size_t width, std::size_t from,
+                              std::size_t to) {
+#if defined(NEURA_HEAP_ANNOTATE_LISTS)
+        // The sanitizer's granule is eight bytes, and a buffer of narrow
+        // elements may end inside one: the last partial granule stays
+        // addressable.
+        const auto end = capacity * width / 8 * 8;
+        const auto old_mid = std::min(from * width, end);
+        const auto new_mid = std::min(to * width, end);
+        if (end == 0 || old_mid == new_mid) return;
+        __sanitizer_annotate_contiguous_container(data, data + end, data + old_mid, data + new_mid);
+#else
+        static_cast<void>(data);
+        static_cast<void>(capacity);
+        static_cast<void>(width);
+        static_cast<void>(from);
+        static_cast<void>(to);
+#endif
+    }
+
+    // The same for the buffer of `item` as it is: `from` elements to `to`.
+    static void annotate_list(const ListEntry& item, std::size_t from, std::size_t to) {
+        annotate_list(item.array.data, static_cast<std::size_t>(item.capacity),
+                      static_cast<std::size_t>(item.array.head.storage), from, to);
+    }
+
     // A new array (inline) or list (with a buffer of at least `length`
     // elements) of `length` elements stored at `storage`, not yet written.
     ArrayEntry* new_collection(EntryKind kind, std::uint32_t type, ElementWidth declared, ElementWidth storage,
@@ -1236,6 +1438,7 @@ private:
             item->array.head = {kind, 0, declared, storage, type, length};
             item->array.data = data;
             item->capacity = bytes / w;
+            annotate_list(*item, item->capacity, length);
             return &item->array;
         }
         auto* item = new (blocks_.allocate(inline_bytes(length, storage))) ArrayEntry{};
@@ -1256,7 +1459,11 @@ private:
         auto* data = static_cast<unsigned char*>(blocks_.allocate(detail::allocation_bytes(capacity, 8)));
         const auto s = static_cast<std::size_t>(from);
         for (std::size_t i = 0; i < length; ++i) store(load(item.data + i * s, from), data + i * 8, ElementWidth::W8);
-        if (is_list) blocks_.deallocate(item.data, capacity * s);
+        if (is_list) {
+            annotate_list(item.data, capacity, s, length, capacity);
+            annotate_list(data, capacity, 8, capacity, length);
+            blocks_.deallocate(item.data, capacity * s);
+        }
         item.head.flags &= static_cast<std::uint8_t>(~inline_flag);
         item.data = data;
         item.head.storage = ElementWidth::W8;
@@ -1277,9 +1484,11 @@ private:
         auto* data = static_cast<unsigned char*>(blocks_.allocate(bytes));
         const auto length = static_cast<std::size_t>(item.array.head.count);
         if (length != 0) std::memcpy(data, item.array.data, length * w);
+        annotate_list(item.array.data, capacity, w, length, capacity);
         blocks_.deallocate(item.array.data, capacity * w);
         item.array.data = data;
         item.capacity = bytes / w;
+        annotate_list(item, item.capacity, length);
     }
 
     // Makes sure the page of handle last_handle() + 1 exists, before the
@@ -1328,6 +1537,7 @@ private:
             return;
         case EntryKind::List: {
             auto* l = reinterpret_cast<ListEntry*>(item);
+            annotate_list(*l, static_cast<std::size_t>(item->count), static_cast<std::size_t>(l->capacity));
             blocks_.deallocate(l->array.data,
                                static_cast<std::size_t>(l->capacity) * static_cast<std::size_t>(item->storage));
             blocks_.deallocate(item, sizeof(ListEntry));
@@ -1348,11 +1558,54 @@ private:
         blocks_.deallocate(item, inline_bytes(static_cast<std::size_t>(item->count), item->storage));
     }
 
+    bool clear_mark(std::uint64_t handle, Entry* item) {
+        if (shared_handle(handle)) return std::exchange(storage_aliases_.at(handle).marked, false);
+        const bool marked = (item->flags & marked_flag) != 0;
+        item->flags &= static_cast<std::uint8_t>(~marked_flag);
+        return marked;
+    }
+
+    // Whether `handle` shares its entry with another live handle.
+    bool shared_handle(std::uint64_t handle) const {
+        const auto alias = storage_aliases_.find(handle);
+        return alias != storage_aliases_.end() && storage_groups_.at(alias->second.group).size() > 1;
+    }
+
+    void drop_handle(std::uint64_t handle, Entry* item) {
+        const auto alias = storage_aliases_.find(handle);
+        if (alias == storage_aliases_.end()) {
+            release(item);
+            return;
+        }
+        const auto group = storage_groups_.find(alias->second.group);
+        storage_aliases_.erase(alias);
+        std::erase(group->second, handle);
+        if (group->second.empty()) {
+            storage_groups_.erase(group);
+            release(item);
+            return;
+        }
+        if (group->second.size() > 1) return;
+        // One handle is left: it goes back to the entry's own mark bit. A
+        // sweep runs in handle order, so a survivor it has not reached yet
+        // carries its mark into the header.
+        const auto survivor = group->second.front();
+        auto& kept = storage_aliases_.at(survivor);
+        if (std::exchange(kept.marked, false)) item->flags |= marked_flag;
+        if (!kept.storage) {
+            // An original handle alone is an ordinary handle again.
+            storage_aliases_.erase(survivor);
+            storage_groups_.erase(group);
+        }
+    }
+
     void release_all() {
-        for (auto* stored : pages_) {
+        for (std::size_t page = 0; page < pages_.size(); ++page) {
+            const auto* stored = pages_[page];
             if (!stored) continue;
-            for (auto* item : stored->entries) {
-                if (item) release(item);
+            for (std::size_t index = 0; index < page_size; ++index) {
+                if (auto* item = stored->entries[index])
+                    drop_handle((static_cast<std::uint64_t>(page) << page_bits) | index, item);
             }
             delete stored;
         }
@@ -1371,6 +1624,19 @@ private:
         std::uint64_t live = 0;
     };
     static_assert(std::is_standard_layout_v<Page>);
+
+    struct StorageAlias {
+        // The original handle of the allocation, which names the group even
+        // after the original handle is dropped.
+        std::uint64_t group;
+        bool storage;
+        bool marked;
+    };
+    // Both are empty in programs that have never created a pointer. A group
+    // lists the live handles of one retained allocation, original first,
+    // then its storage handles in the order retained.
+    std::map<std::uint64_t, StorageAlias> storage_aliases_;
+    std::map<std::uint64_t, std::vector<std::uint64_t>> storage_groups_;
 
     Blocks blocks_;
     // Owns the pages it points to (null: a page that does not exist).

@@ -1,0 +1,19 @@
+// E0462: the target is put in a Cell, and a Pointer to
+// the cell is kept in a global.
+import Std.Core.Cell as cell;
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+    export let next: Point? = nil;
+);
+
+let kept: Point? = nil;
+
+let view: Pointer<Point>? = nil;
+
+const run = func(owner: UniquePointer<Point>) {
+    owner.with_mut(func(point: Point) {
+        view = new Pointer<Point>(new cell.Cell<Point>(point));
+    });
+};

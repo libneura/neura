@@ -1,0 +1,10 @@
+error[E0403]: expected Optional, got Optional?
+ --> $DIR/optional-lookalike-imported.nra:8:14
+  |
+5 | const use = func(o: Optional) -> int => 1;
+  |                  - parameter 'o' is declared here
+...
+8 |     _ => use(x),
+  |              ^ expected Optional, found Optional?
+
+For more information about this error, try `neura explain E0403`.

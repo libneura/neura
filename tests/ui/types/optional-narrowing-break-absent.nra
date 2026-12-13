@@ -1,0 +1,11 @@
+// A loop left by a `break` where `x` is absent does not narrow `x` after it.
+const f = func(x: int?, n: int) -> int {
+    let i = 0;
+    while (i < n) {
+        if (x == nil) {
+            break;
+        }
+        i++;
+    }
+    return x + 1;
+};

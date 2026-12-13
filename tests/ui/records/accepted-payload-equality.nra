@@ -1,0 +1,3 @@
+// Case 40. `==` on a payload enum compares its payloads (Types.md, Equality).
+const Choice = enum (Number(int));
+const equal = func(left: Choice, right: Choice) -> bool => left == right;

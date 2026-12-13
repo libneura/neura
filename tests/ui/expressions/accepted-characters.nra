@@ -1,13 +1,13 @@
 // Character literals (docs/design/Expressions030.md, edge cases 25, 28 and
 // 29): every escape, contextual integer typing, the `byte` default and
 // ranges with character bounds are accepted.
-let escapes: byte[] = ['A', '\n', '\r', '\t', '\'', '\\', '\"', '"', '\0', '\x41', '\xFF', '\xfe', ' ', '~'];
-let unicode: byte[] = ['\u{41}', '\u{0}', '\u{e9}', '\u{FF}', '\u{0000FF}'];
-let letter = 'A';
-let code: int32 = 'A';
-let wide: uint64 = '\xFF';
-let next = 'A' + 1;
-let same: bool = letter == 65 && next == 'B';
-let lower = 'a' .. 'z';
-let upper: byte[] = 'A' .. 'Z' : 2;
-let quoted = $"{'}'} {'{'} {':'}";
+let escapes: byte[] = [b'A', b'\n', b'\r', b'\t', b'\'', b'\\', b'\"', b'"', b'\0', b'\x41', b'\xFF', b'\xfe', b' ', b'~'];
+let unicode: byte[] = [b'\x41', b'\x00', b'\xE9', b'\xFF', b'\xFF'];
+let letter = b'A';
+let code: int32 = b'A' as int32;
+let wide: uint64 = b'\xFF' as uint64;
+let next = b'A' + 1;
+let same: bool = letter == 65 && next == b'B';
+let lower = b'a' .. b'z';
+let upper: byte[] = b'A' .. b'Z' : 2;
+let quoted = $"{b'}'} {b'{'} {b':'}";

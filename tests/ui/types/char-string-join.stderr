@@ -1,0 +1,7 @@
+error[E0403]: expected string, got char
+ --> $DIR/char-string-join.nra:2:18
+  |
+2 | let text = "a" + 'b';
+  |                  ^^^ expected string, found char
+
+For more information about this error, try `neura explain E0403`.

@@ -3,12 +3,12 @@
 // step returns a Result that the caller reads with match. Passing an error up
 // is an explicit arm that returns it, here with a Context error that says
 // what was being attempted.
-let error = import:Std.Core.Error;
-let fs = import:Std.Fs.Fs;
-let int32s = import:Std.Core.Int32;
-let path = import:Std.Fs.Path;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Core.Error as error;
+import Std.Fs.Fs as fs;
+import Std.Core.Int32 as int32s;
+import Std.Fs.Path as path;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
 
 export let Errors = module (
     export let read_count = func(location: string) -> result.Result<int32> {

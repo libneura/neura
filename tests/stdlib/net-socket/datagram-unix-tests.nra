@@ -1,19 +1,19 @@
 // test-options: --allow-net --allow-env
 // host-dependent-counts: the Unix names carry an ephemeral UDP port, whose digits vary between runs
-let datagram_socket = import:Std.Net.Socket.DatagramSocket;
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let test = import:Std.Test;
-let udp = import:Std.Net.Socket.UdpSocket;
-let unit = import:Std.Core.Unit;
-let unix_addr = import:Std.Net.Core.UnixAddr;
-let unix_datagram = import:Std.Net.Socket.UnixDatagram;
-let unix_listener = import:Std.Net.Socket.UnixListener;
-let unix_stream = import:Std.Net.Socket.UnixStream;
+import Std.Net.Socket.DatagramSocket as datagram_socket;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Test as test;
+import Std.Net.Socket.UdpSocket as udp;
+import Std.Core.Unit as unit;
+import Std.Net.Core.UnixAddr as unix_addr;
+import Std.Net.Socket.UnixDatagram as unix_datagram;
+import Std.Net.Socket.UnixListener as unix_listener;
+import Std.Net.Socket.UnixStream as unix_stream;
 
 // UdpSocket, UnixDatagram, UnixListener and UnixStream over real sockets: UDP on the loopback interface, Unix
 // sockets named after a fresh UDP port, so parallel runs do not collide. On Linux the names are in the
@@ -38,8 +38,8 @@ let DatagramUnixTests = module (
         return socket;
     };
 
-    let bytes_of = func(text: string) -> uint8[list] {
-        let out: uint8[list] = new;
+    let bytes_of = func(text: string) -> List<uint8> {
+        let out: List<uint8> = new;
         let i = 0;
         while (i < text.byte_length) {
             out.append(text.byte_at(i));
@@ -48,8 +48,8 @@ let DatagramUnixTests = module (
         return out;
     };
 
-    let text_of = func(data: uint8[list]) -> string {
-        let [valid, text] = string.from_utf8(data);
+    let text_of = func(data: List<uint8>) -> string {
+        let (valid, text) = string.from_utf8(data);
         test.assert(valid);
         return text;
     };
@@ -85,7 +85,7 @@ let DatagramUnixTests = module (
 
     let unique_name = func(role: string) -> unix_addr.UnixAddr {
         last text = unique_text(role);
-        return abstract_namespace() ? unix_addr.abstract_name(text) : unix_addr.of_path(text + ".sock");
+        return if (abstract_namespace()) unix_addr.abstract_name(text) else unix_addr.of_path(text + ".sock");
     };
 
     export let test_udp_round_trip_on_loopback = func {
@@ -106,6 +106,49 @@ let DatagramUnixTests = module (
         test.assert_ok<unit.Unit>(receiver.close());
         test.assert(kind_of(test.assert_err<datagram_socket.Datagram<socket_addr.SocketAddr>>(receiver.receive_from(8))) == error.IoErrorKind.Closed);
         test.assert_ok<unit.Unit>(receiver.close());
+    };
+
+    // One IPv6 datagram longer than the largest IPv4 payload (65,507 bytes) is one datagram of a coalesced receive;
+    // the kernel reports no segment size for it, so its size became the segment size, which split refused with a
+    // trap. Where the host has no IPv6 loopback the bind fails and there is nothing to check; nor where the host
+    // refuses to send a datagram this long.
+    export let test_udp_long_ipv6_datagram_through_coalesced_receive = func {
+        match (udp.bind(address("[::1]:0"))) {
+            result.Result.Ok(receiver) => {
+                receiver.set_read_timeout(duration.of_seconds(5));
+                last sender = test.assert_ok<udp.UdpSocket>(udp.bind(address("[::1]:0")));
+                last target = test.assert_ok<socket_addr.SocketAddr>(receiver.local_address());
+                last payload: List<uint8> = new;
+                for (let i = 0; i < 65527; i++) {
+                    payload.append((i % 251) as uint8);
+                }
+                for (let size in [65508, 65527]) {
+                    last part: List<uint8> = new;
+                    for (let i = 0; i < size; i++) {
+                        part.append(payload[i]);
+                    }
+                    match (sender.send_to(part, target)) {
+                        result.Result.Ok(sent) => {
+                            test.assert_equal<int>(size, sent);
+                        },
+                        result.Result.Err(_) => {
+                            // The host does not send a datagram this long: macOS sends at most 9,216 bytes
+                            // (net.inet.udp.maxdgram) unless its administrator raises that.
+                            test.assert_ok<unit.Unit>(sender.close());
+                            test.assert_ok<unit.Unit>(receiver.close());
+                            return;
+                        },
+                    }
+                    last received = test.assert_ok<List<List<uint8>>>(receiver.receive_coalesced(65527));
+                    test.assert_equal<int>(1, received.length);
+                    test.assert_equal<int>(size, received[0].length);
+                    test.assert_equal<uint8>(part[size - 1], received[0][size - 1]);
+                }
+                test.assert_ok<unit.Unit>(sender.close());
+                test.assert_ok<unit.Unit>(receiver.close());
+            },
+            result.Result.Err(_) => {},
+        }
     };
 
     export let test_udp_receive_times_out = func {
@@ -155,12 +198,12 @@ let DatagramUnixTests = module (
         test.assert(test.assert_some<unix_addr.UnixAddr>(client.peer_address()).equals(name));
         test.assert(test.assert_ok<unix_addr.UnixAddr>(served.local_address()).equals(name));
         test.assert_ok<unit.Unit>(client.write(bytes_of("question")));
-        test.assert_equal_string("question", text_of(test.assert_ok<uint8[list]>(served.read(64))));
+        test.assert_equal_string("question", text_of(test.assert_ok<List<uint8>>(served.read(64))));
         test.assert_ok<unit.Unit>(served.write(bytes_of("answer")));
-        test.assert_equal_string("answer", text_of(test.assert_ok<uint8[list]>(client.read(64))));
+        test.assert_equal_string("answer", text_of(test.assert_ok<List<uint8>>(client.read(64))));
         test.assert_ok<unit.Unit>(served.close());
         // The peer closed: the stream ends.
-        test.assert_none<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(client.receive()));
+        test.assert_none<List<uint8>>(test.assert_ok<List<uint8>?>(client.receive()));
         test.assert_ok<unit.Unit>(client.close());
         test.assert_ok<unit.Unit>(listener.close());
     };

@@ -1,0 +1,20 @@
+// An owner in a field cannot be copied out to a local (E0461), so only the
+// unwrap and the note on '?.' are offered.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+let Holder = class (
+    export let owner: UniquePointer<Point>? = nil;
+);
+
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const run = func(holder: Holder) -> int64 {
+    if (holder.owner) {
+        return take(holder.owner.move());
+    }
+    return 0;
+};

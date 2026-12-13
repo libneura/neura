@@ -1,0 +1,69 @@
+// run-options: --deny-all --replay @AREA_DIR@/programs/stream-limits.trace
+// Lowered limits reach the provider: a client's open-stream limit
+// (QuicConfig.with_open_streams) through connect version 2, and an
+// endpoint's handshake limits (with_handshake_limits) and its connections'
+// stream limits through listen version 3. At the open-stream limit the
+// provider's StreamLimit (26) fails an open, and a blocking accept, with
+// quic.stream_limit, which names the limit. The trace is written, not
+// recorded: a client with limit 1 connects to 127.0.0.1:4433 and opens
+// stream 0, and a server binds 127.0.0.1:4433.
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Net.Quic.QuicEndpoint as endpoints;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Quic.QuicStream as streams;
+import Std.Net.Quic.SessionTicket as tickets;
+import Std.Net.Tls.TlsConfig as tls;
+
+const describe = func(failure: errors.Error) -> string => match (failure) {
+    errors.Error.Custom(detail) => detail.code() + ": " + errors.message(failure),
+    _ => errors.message(failure),
+};
+
+const opened = func(outcome: result.Result<streams.QuicStream>) -> string => match (outcome) {
+    result.Result.Ok(stream) => "stream " + stream.id.to_string(),
+    result.Result.Err(failure) => describe(failure),
+};
+
+const quic_config = func(built: result.Result<tls.TlsConfig>) -> config.QuicConfig =>
+    result.expect<config.QuicConfig>(config.create(result.expect<tls.TlsConfig>(built, "TLS configuration"),
+        connections.StackStreamLimit, connections.StackStreamLimit, 0u64, durations.of_seconds(30), 1200,
+        config.CongestionAlgorithm.NewReno, false), "QUIC configuration");
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let builder = tls.builder();
+        builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+        builder.set_alpn(new(["probe"]));
+        builder.set_server_name("localhost");
+        last client = result.expect<config.QuicConfig>(quic_config(builder.build_client()).with_open_streams(1),
+            "open-stream limit 1");
+        let connection = result.expect<connections.QuicConnection>(connections.connect(socket_addr.of_v4(
+            ipv4.localhost(), 4433), client, optional.Optional<tickets.SessionTicket>.None, new), "connect");
+        console.print_line("first: " + opened(connection.open(true)));
+        console.print_line("second: " + opened(connection.open(true)));
+        console.print_line("accept: " + opened(connection.accept()));
+        let _ = connection.close();
+
+        let server_builder = tls.builder();
+        server_builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+        server_builder.set_alpn(new(["probe"]));
+        server_builder.set_certificate("server.pem", "server.key");
+        last handshakes = result.expect<config.QuicConfig>(quic_config(server_builder.build_server())
+            .with_handshake_limits(4, 2), "handshakes");
+        last open_streams = result.expect<config.QuicConfig>(handshakes.with_open_streams(2), "open streams");
+        last limited = result.expect<config.QuicConfig>(open_streams.with_stream_lifetime(50), "lifetime");
+        let endpoint = result.expect<endpoints.QuicEndpoint>(endpoints.bind(socket_addr.of_v4(ipv4.localhost(), 4433),
+            limited), "bind");
+        console.print_line("bound: " + endpoint.to_string());
+        let _ = endpoint.close();
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,0 +1,30 @@
+// A field read directly and written through a borrow of it in a hot loop: the
+// write through the borrow's box is a write of the field, so no optimizer pass,
+// tier or native code reuses the read from before the call (Types.md,
+// Exclusivity; no stage assumes a borrow distinct from another path).
+import Std.Io.Console as console;
+import Std.Program as program;
+let C = class ( export let a: int = 0; export let b: int = 0; );
+const P = record (let x: int, let y: int);
+let H = class ( export let p: P = P(0, 0); );
+const bump = func(v: &int, by: int) { v += by; };
+const shift = func(r: &P, by: int) { r.x += by; };
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const c = new C();
+        const h = new H();
+        let sum = 0;
+        let i = 0;
+        while (i < 3000) {
+            const before = c.a;
+            bump(&c.a, 2);
+            const after = c.a;
+            const pb = h.p.x;
+            shift(&h.p, 3);
+            sum += after - before + h.p.x - pb;
+            i += 1;
+        }
+        console.print_line(sum.to_string() + " " + c.a.to_string() + " " + h.p.x.to_string());
+        return program.ExitCode.Ok;
+    };
+);

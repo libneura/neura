@@ -1,21 +1,34 @@
-let errors = import:Std.Core.Error;
-let exts = import:Std.Net.Realtime.Ws.Extensions;
-let.promote _ = import:Std.Net.Realtime.Ws.Frame;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Net.Realtime.Ws.CloseStatus as close_status;
+import Std.Encoding.Internal.Deflate as core;
+import Std.Core.Error as errors;
+import Std.Net.Realtime.Ws.Extensions as exts;
+import * from Std.Net.Realtime.Ws.Frame;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
-/// @brief The permessage-deflate extension (RFC 7692): negotiation, and the message transformation framing.
+/// @brief The permessage-deflate extension (RFC 7692): negotiation and message compression.
 ///
-/// Negotiation is real: `parse_offer` and `parse_response` read the four parameters of section 7.1 and reject
-/// an unknown parameter, a repeated one, or an invalid value (section 7); `negotiate` is the server's choice
-/// among a client's offers; `validate_response` is the client's check of the server's answer (section 5).
-/// Window bits are 8 to 15 written in decimal without leading zeros. The tail handling of section 7.2 (strip
-/// and restore `00 00 ff ff`) is real. DEFLATE itself (RFC 1951) is not in the standard library, so
-/// `DeflateCodec.compress` and `DeflateCodec.decompress` are stubs, and `Std.Net.Realtime.Ws.WebSocket` never
-/// offers the extension. Failures are Custom errors with the code `ws.handshake`.
-/// @see [Std.Net.Realtime.Ws.PermessageDeflate](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Realtime-Ws-PermessageDeflate)
-#Since("0.3.0")
+/// `parse_offer` and `parse_response` read the four parameters of section 7.1 and reject an unknown parameter,
+/// a repeated one, or an invalid value (section 7); `negotiate` is the server's choice among a client's offers;
+/// `validate_response` is the client's check of the server's answer (section 5). Window bits are 8 to 15 written
+/// in decimal without leading zeros. Negotiation failures are Custom errors with the code `ws.handshake`.
+///
+/// The window bits only limit a compressor: `server_max_window_bits` "limits the LZ77 sliding window size that
+/// the server will use to compress messages" (section 7.1.2.1), `client_max_window_bits` likewise the client's
+/// (section 7.1.2.2), and a decompressor "MAY reduce the size of its LZ77 sliding window" (section 7.2.2). This
+/// end therefore always decompresses with a 15-bit window, whatever was agreed for the peer's direction, and
+/// may agree to any value from 8 to 15 there. That also accepts peers built on zlib, whose deflate uses 9 bits
+/// when asked for 8 (zlib.h, deflateInit2). This end's own compressor honours the agreed value, 8 included.
+///
+/// `DeflateCodec` compresses with `Std.Encoding.Internal.Deflate` (RFC 1951), flushing each message with an
+/// empty stored block and stripping its `00 00 ff ff` tail (section 7.2.1), and decompresses with the tail
+/// restored (section 7.2.2). Each direction keeps its window between messages unless its
+/// `*_no_context_takeover` parameter was agreed. A message that ends with a final block (BFINAL, section
+/// 7.2.1 allows one) is accepted; the next message starts a new DEFLATE stream that may still refer to the kept
+/// window, and bytes after the final block are ignored.
+/// @see [Std.Net.Realtime.Ws.PermessageDeflate](https://github.com/libneura/neura/wiki/Stdlib-Net-Realtime-Ws-PermessageDeflate)
+.Since("0.3.0")
 export let PermessageDeflate = module (
     /// @brief The registered extension name.
     export const ExtensionName: string = "permessage-deflate";
@@ -24,8 +37,8 @@ export let PermessageDeflate = module (
     ///
     /// A window-bits field is 0 when the parameter is absent and 8 to 15 when it has a value;
     /// `client_max_window_bits` is -1 for the valueless form, which only an offer may use.
-    #[Final, Immutable]
-    export let DeflateParams = class (
+    .[Immutable]
+    export const DeflateParams = class (
         /// @brief The server does not reuse its LZ77 window between messages.
         export last server_no_context_takeover: bool;
         /// @brief The client does not reuse its LZ77 window between messages.
@@ -37,7 +50,7 @@ export let PermessageDeflate = module (
 
         /// @brief Stores the parameters. Window bits outside 0 and 8 to 15 (and -1 for the client) trap with
         /// "invalid argument: window bits".
-        export let init = func(server_no_takeover: bool, client_no_takeover: bool, server_bits: int,
+        export const init = func(server_no_takeover: bool, client_no_takeover: bool, server_bits: int,
             client_bits: int) {
             if (server_bits != 0 && (server_bits < 8 || server_bits > 15)) {
                 trap_with_message("invalid argument: window bits");
@@ -52,9 +65,9 @@ export let PermessageDeflate = module (
         };
 
         /// @brief The element, as written in a Sec-WebSocket-Extensions header.
-        #NoDiscard
-        export let to_extension = func -> exts.Extension {
-            last params: exts.ExtensionParam[list] = new;
+        .NoDiscard
+        export const to_extension = func -> exts.Extension {
+            last params: List<exts.ExtensionParam> = new;
             if (server_no_context_takeover) {
                 params.append(new exts.ExtensionParam("server_no_context_takeover", Optional<string>.None));
             }
@@ -75,8 +88,8 @@ export let PermessageDeflate = module (
         };
 
         /// @brief Equal when the four parameters are.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: DeflateParams) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: DeflateParams) {
                 return false;
             }
             return server_no_context_takeover == that.server_no_context_takeover
@@ -86,7 +99,7 @@ export let PermessageDeflate = module (
         };
 
         /// @brief Combines the four parameters.
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(17, hashing.of_bool(server_no_context_takeover));
             hash = hashing.combine(hash, hashing.of_bool(client_no_context_takeover));
             hash = hashing.combine(hash, hashing.of_int64(server_max_window_bits as int64));
@@ -94,12 +107,12 @@ export let PermessageDeflate = module (
         };
 
         /// @brief The header form.
-        export let.override to_string = func -> string => to_extension().to_string();
+        export override const to_string = func -> string => to_extension().to_string();
     );
 
     /// @brief What a server is willing to agree to.
-    #[Final, Immutable]
-    export let ServerConfig = class (
+    .[Immutable]
+    export const ServerConfig = class (
         /// @brief Accept offers that limit the server's window (`server_max_window_bits`).
         export last accept_server_window_limit: bool;
         /// @brief Always answer `server_no_context_takeover`.
@@ -110,7 +123,7 @@ export let PermessageDeflate = module (
         export last client_max_window_bits: int;
 
         /// @brief Stores the policy. Window bits outside 0 and 8 to 15 trap with "invalid argument: window bits".
-        export let init = func(accept_limit: bool, server_no_takeover: bool, client_no_takeover: bool,
+        export const init = func(accept_limit: bool, server_no_takeover: bool, client_no_takeover: bool,
             client_bits: int) {
             if (client_bits != 0 && (client_bits < 8 || client_bits > 15)) {
                 trap_with_message("invalid argument: window bits");
@@ -122,8 +135,8 @@ export let PermessageDeflate = module (
         };
 
         /// @brief Equal when the four settings are.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: ServerConfig) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: ServerConfig) {
                 return false;
             }
             return accept_server_window_limit == that.accept_server_window_limit
@@ -133,27 +146,27 @@ export let PermessageDeflate = module (
         };
 
         /// @brief Combines the four settings, consistent with equals.
-        export let.override hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
+        export override const hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             hashing.of_bool(accept_server_window_limit), hashing.of_bool(server_no_context_takeover)),
             hashing.of_bool(client_no_context_takeover)), client_max_window_bits as uint32);
 
         /// @brief The four settings.
-        export let.override to_string = func -> string =>
-            "ServerConfig(accept_server_window_limit " .. accept_server_window_limit.to_string()
-            .. ", server_no_context_takeover " .. server_no_context_takeover.to_string()
-            .. ", client_no_context_takeover " .. client_no_context_takeover.to_string()
-            .. ", client_max_window_bits " .. client_max_window_bits.to_string() .. ")";
+        export override const to_string = func -> string =>
+            "ServerConfig(accept_server_window_limit " + accept_server_window_limit.to_string()
+            + ", server_no_context_takeover " + server_no_context_takeover.to_string()
+            + ", client_no_context_takeover " + client_no_context_takeover.to_string()
+            + ", client_max_window_bits " + client_max_window_bits.to_string() + ")";
     );
 
     /// @brief Reads a client's offer element (RFC 7692 section 7). Fails for another extension name, an unknown
     /// or repeated parameter, a value on a takeover parameter, or window bits that are not 8 to 15 without
     /// leading zeros (`server_max_window_bits` needs a value; `client_max_window_bits` may have none).
-    #NoDiscard
+    .NoDiscard
     export let parse_offer = func(element: exts.Extension) -> Result<DeflateParams> => read(element, true);
 
     /// @brief Reads a server's response element (RFC 7692 section 7): as `parse_offer`, except that
     /// `client_max_window_bits` needs a value.
-    #NoDiscard
+    .NoDiscard
     export let parse_response = func(element: exts.Extension) -> Result<DeflateParams> => read(element, false);
 
     /// @brief The server's answer to a client's offers: the agreed parameters of the first acceptable
@@ -164,8 +177,8 @@ export let PermessageDeflate = module (
     /// asks for it, the offer's `server_max_window_bits`, `client_no_context_takeover` when the configuration
     /// asks for it, and the configuration's `client_max_window_bits` (capped by the offer's value) only when the
     /// offer included that parameter (section 7.1.2.2).
-    #NoDiscard
-    export let negotiate = func(offers: exts.Extension[list], config: ServerConfig) -> Optional<DeflateParams> {
+    .NoDiscard
+    export let negotiate = func(offers: List<exts.Extension>, config: ServerConfig) -> DeflateParams? {
         for (let element in offers) {
             if (element.name != ExtensionName) {
                 continue;
@@ -175,7 +188,7 @@ export let PermessageDeflate = module (
                     continue;
                 },
                 Result.Ok(offer) => {
-                    if (offer.server_max_window_bits > 0 && not config.accept_server_window_limit) {
+                    if (offer.server_max_window_bits > 0 && !config.accept_server_window_limit) {
                         continue;
                     }
                     let client_bits = 0;
@@ -197,8 +210,8 @@ export let PermessageDeflate = module (
     /// @brief The client's check of a server's response element against its offers (RFC 7692 sections 5 and
     /// 7.1): the response must parse, and some valid offer must allow it: `client_max_window_bits` only when
     /// that offer had the parameter, and `server_max_window_bits` no larger than that offer's value.
-    #NoDiscard
-    export let validate_response = func(offers: exts.Extension[list], response: exts.Extension) -> Result<DeflateParams> {
+    .NoDiscard
+    export let validate_response = func(offers: List<exts.Extension>, response: exts.Extension) -> Result<DeflateParams> {
         last agreed = parse_response(response)?;
         for (let element in offers) {
             if (element.name != ExtensionName) {
@@ -223,15 +236,18 @@ export let PermessageDeflate = module (
         return fail<DeflateParams>("the permessage-deflate response matches no offer");
     };
 
+    /// @brief The offer a client sends: permessage-deflate, able to limit its own window when the server asks.
+    export const ClientOffer: string = "permessage-deflate; client_max_window_bits";
+
     /// @brief The compressed payload with the final `00 00 ff ff` removed, as a sender sends it (RFC 7692
     /// section 7.2.1). A payload without that tail is returned unchanged.
-    #NoDiscard
-    export let strip_tail = func(compressed: uint8[list]) -> uint8[list] {
+    .NoDiscard
+    export let strip_tail = func(compressed: List<uint8>) -> List<uint8> {
         last n = compressed.length;
         last tail = n >= 4 && compressed[n - 4] == 0 && compressed[n - 3] == 0 && compressed[n - 2] == 255
             && compressed[n - 1] == 255;
-        last keep = tail ? n - 4 : n;
-        last out: uint8[list] = new;
+        last keep = if (tail) n - 4 else n;
+        last out: List<uint8> = new;
         for (let i = 0; i < keep; i++) {
             out.append(compressed[i]);
         }
@@ -240,9 +256,9 @@ export let PermessageDeflate = module (
 
     /// @brief The received payload with `00 00 ff ff` appended, as a receiver inflates it (RFC 7692 section
     /// 7.2.2).
-    #NoDiscard
-    export let append_tail = func(payload: uint8[list]) -> uint8[list] {
-        last out: uint8[list] = new;
+    .NoDiscard
+    export let append_tail = func(payload: List<uint8>) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let b in payload) {
             out.append(b);
         }
@@ -254,42 +270,86 @@ export let PermessageDeflate = module (
     };
 
     /// @brief The per-connection compressor and decompressor for agreed parameters and a role.
-    #[Final, NotThreadSafe]
-    export let DeflateCodec = class (
+    ///
+    /// This end compresses with its own window bits (`client_max_window_bits` for a client,
+    /// `server_max_window_bits` for a server; 15 when absent) and always decompresses with a 15-bit window (see
+    /// the module description). A direction whose `*_no_context_takeover` was agreed starts each message with an
+    /// empty window.
+    .[NotThreadSafe]
+    export const DeflateCodec = class (
         /// @brief The agreed parameters.
         export last params: DeflateParams;
         /// @brief The endpoint this codec serves.
         export last role: Role;
+        last deflater: core.Deflater;
+        last inflater: core.Inflater;
+        last fresh_compress: bool;
+        last fresh_decompress: bool;
 
-        /// @brief Stores the agreement and role.
-        export let init = func(agreed: DeflateParams, endpoint: Role) {
+        /// @brief Stores the agreement and role and prepares both directions.
+        export const init = func(agreed: DeflateParams, endpoint: Role) {
             params = agreed;
             role = endpoint;
+            last client = match (endpoint) {
+                Role.Client => true,
+                Role.Server => false,
+            };
+            last own_bits = if (client) agreed.client_max_window_bits else agreed.server_max_window_bits;
+            deflater = new core.Deflater(if (own_bits >= 8) own_bits else 15);
+            inflater = new core.Inflater(core.MaxWindowBits);
+            fresh_compress = if (client) agreed.client_no_context_takeover else agreed.server_no_context_takeover;
+            fresh_decompress = if (client) agreed.server_no_context_takeover else agreed.client_no_context_takeover;
         };
 
-        /// @brief The payload of a compressed message: DEFLATE of the message, tail stripped.
-        /// @stub no DEFLATE (RFC 1951) compressor in the standard library
-        #NoDiscard
-        export let compress = func(message: uint8[list]) -> Result<uint8[list]> {
-            trap_with_message("unsupported: Std.Net.Realtime.Ws.PermessageDeflate.DeflateCodec.compress is not implemented in Neura 0.3.0 (no DEFLATE (RFC 1951) compressor in the standard library)");
+        /// @brief The payload of a compressed message: DEFLATE of the message with a sync flush, tail stripped
+        /// (section 7.2.1).
+        .NoDiscard
+        export const compress = func(message: List<uint8>) -> Result<List<uint8>> {
+            if (fresh_compress) {
+                deflater.reset();
+            }
+            return Result<List<uint8>>.Ok(strip_tail(deflater.compress(message, false)));
         };
 
-        /// @brief The message of a compressed payload: inflate of the payload with the tail restored.
-        /// @stub no DEFLATE (RFC 1951) decompressor in the standard library
-        #NoDiscard
-        export let decompress = func(payload: uint8[list]) -> Result<uint8[list]> {
-            trap_with_message("unsupported: Std.Net.Realtime.Ws.PermessageDeflate.DeflateCodec.decompress is not implemented in Neura 0.3.0 (no DEFLATE (RFC 1951) decompressor in the standard library)");
+        /// @brief The message of a compressed payload (section 7.2.2), at most `max_size` bytes. A larger message
+        /// fails like an uncompressed one, with status 1009 and "message exceeds the limit of N bytes";
+        /// malformed data fails with status 1007. After a failure the codec starts over with empty windows.
+        .NoDiscard
+        export const decompress = func(payload: List<uint8>, max_size: int) -> Result<List<uint8>> {
+            if (fresh_decompress) {
+                inflater.reset();
+            }
+            match (inflater.inflate(append_tail(payload), max_size)) {
+                Result.Ok(bytes) => {
+                    return Result<List<uint8>>.Ok(bytes);
+                },
+                Result.Err(problem) => {
+                    inflater.reset();
+                    if (is_output_limit(problem)) {
+                        return Result<List<uint8>>.Err(close_status.failure(close_status.MessageTooBig,
+                            "message exceeds the limit of " + max_size.to_string() + " bytes"));
+                    }
+                    return Result<List<uint8>>.Err(close_status.failure(close_status.InvalidPayload,
+                        "invalid compressed data: " + problem.to_string()));
+                },
+            }
         };
 
         /// @brief The agreement and role.
-        export let.override to_string = func -> string =>
-            "DeflateCodec(" .. params.to_string() .. ", " .. role.to_string() .. ")";
+        export override const to_string = func -> string =>
+            "DeflateCodec(" + params.to_string() + ", " + role.to_string() + ")";
     );
+
+    /// @brief Whether the error is the DEFLATE output limit.
+    let is_output_limit = func(problem: errors.Error) -> bool => match (problem) {
+        errors.Error.Custom(detail) => detail.code() == core.OutputLimitCode,
+        _ => false,
+    };
 
     /// @brief Reads an element as an offer (`offer` true) or a response.
     let read = func(element: exts.Extension, offer: bool) -> Result<DeflateParams> {
         if (element.name != ExtensionName) {
-            return fail<DeflateParams>("not a permessage-deflate element: " .. element.name);
+            return fail<DeflateParams>("not a permessage-deflate element: " + element.name);
         }
         let server_no_takeover = false;
         let client_no_takeover = false;
@@ -297,11 +357,11 @@ export let PermessageDeflate = module (
         let client_bits = 0;
         for (let param in element.params) {
             if (element.count(param.name) > 1) {
-                return fail<DeflateParams>("repeated parameter " .. param.name);
+                return fail<DeflateParams>("repeated parameter " + param.name);
             }
             if (param.name == "server_no_context_takeover" || param.name == "client_no_context_takeover") {
                 if (is_some<string>(param.value)) {
-                    return fail<DeflateParams>(param.name .. " takes no value");
+                    return fail<DeflateParams>(param.name + " takes no value");
                 }
                 if (param.name == "server_no_context_takeover") {
                     server_no_takeover = true;
@@ -314,7 +374,7 @@ export let PermessageDeflate = module (
                     return fail<DeflateParams>("server_max_window_bits needs a value from 8 to 15");
                 }
             } else if (param.name == "client_max_window_bits") {
-                if (offer && not is_some<string>(param.value)) {
+                if (offer && !is_some<string>(param.value)) {
                     client_bits = -1;
                 } else {
                     client_bits = window_bits(param.value);
@@ -323,7 +383,7 @@ export let PermessageDeflate = module (
                     }
                 }
             } else {
-                return fail<DeflateParams>("unknown parameter " .. param.name);
+                return fail<DeflateParams>("unknown parameter " + param.name);
             }
         }
         return Result<DeflateParams>.Ok(new DeflateParams(server_no_takeover, client_no_takeover, server_bits,
@@ -331,10 +391,10 @@ export let PermessageDeflate = module (
     };
 
     /// @brief The value 8 to 15 written without leading zeros, or 0 for anything else.
-    let window_bits = func(value: Optional<string>) -> int => match (value) {
+    let window_bits = func(value: string?) -> int => match (value) {
         Optional.None => 0,
-        Optional.Some(text) => text == "8" or "9" or "10" or "11" or "12" or "13" or "14" or "15"
-            ? parse_small(text) : 0,
+        Optional.Some(text) => if (text == "8" || text == "9" || text == "10" || text == "11" || text == "12" || text == "13" || text == "14" || text == "15")
+            parse_small(text) else 0,
     };
 
     /// @brief The decimal value of one or two ASCII digits.

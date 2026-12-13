@@ -1,0 +1,8 @@
+// E0428: a '&T' binding does not take a component under an array or list
+// element; a call's argument does.
+const Q = record (let n: int);
+const P = record (let x: int, let q: Q);
+const f = func(xs: P[]) -> int {
+    let e: &int = &xs[1].q.n;
+    return e;
+};

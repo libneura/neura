@@ -1,7 +1,9 @@
-let hex = import:Std.Encoding.Hex;
-let proto = import:Std.Net.Rpc.ProtoWire;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Encoding.Hex as hex;
+import Std.Net.Rpc.ProtoWire as proto;
+import Std.Core.Error as errors;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // The protobuf wire format. Every vector comes from a pure Python encoder run with
 // `python3 -I vec.py` (std-net-rpc scratch; recorded in notes-rpc.md):
@@ -9,7 +11,7 @@ let unit = import:Std.Core.Unit;
 //   zz64(n) = ((n<<1)^(n>>63)) & (2**64-1); zz32(n) = ((n<<1)^(n>>31)) & (2**32-1)
 //   fixed values: struct.pack('<I'|'<i'|'<Q'|'<q'|'<f'|'<d', ...)
 let ProtoWireTests = module (
-    let bytes_of = func(text: string) -> uint8[list] => test.assert_ok<uint8[list]>(hex.decode(text));
+    let bytes_of = func(text: string) -> List<uint8> => test.assert_ok<List<uint8>>(hex.decode(text));
 
     let varint_hex = func(value: uint64) -> string => hex.encode(proto.varint(value));
 
@@ -142,7 +144,7 @@ let ProtoWireTests = module (
         test.assert_equal_string("svc", test.assert_ok<string>(sub.read_string()));
         test.assert(!sub.has_next());
         last k8 = test.assert_ok<proto.FieldKey>(r.read_key());
-        last packed = test.assert_ok<uint64[list]>(r.read_packed_uint64());
+        last packed = test.assert_ok<List<uint64>>(r.read_packed_uint64());
         test.assert_equal<int>(3, packed.length);
         test.assert_equal_uint64(300, packed[1]);
     };
@@ -158,10 +160,10 @@ let ProtoWireTests = module (
         // A length past the end, including one that does not fit int.
         last r = proto.reader(bytes_of("120574657374"));
         last k = test.assert_ok<proto.FieldKey>(r.read_key());
-        test.assert_err<uint8[list]>(r.read_bytes());
+        test.assert_err<List<uint8>>(r.read_bytes());
         last huge = proto.reader(bytes_of("12ffffffffffffffffff01"));
         last hk = test.assert_ok<proto.FieldKey>(huge.read_key());
-        test.assert_err<uint8[list]>(huge.read_bytes());
+        test.assert_err<List<uint8>>(huge.read_bytes());
         // Truncated fixed values.
         test.assert_err<uint32>(proto.reader(bytes_of("010203")).read_fixed32());
         test.assert_err<uint64>(proto.reader(bytes_of("01020304050607")).read_fixed64());
@@ -176,5 +178,47 @@ let ProtoWireTests = module (
         test.assert_equal_int64(-1, proto.bits_int64(18446744073709551615));
         test.assert_equal_int64(-9223372036854775807 - 1, proto.bits_int64(9223372036854775808));
         test.assert_equal_int32(-1, proto.low_int32(18446744073709551615));
+    };
+
+    // `count` messages, each the field 1 of the one around it.
+    let nested = func(count: int) -> List<uint8> {
+        let inner = new proto.ProtoWriter();
+        for (let i = 0; i < count; i++) {
+            last outer = new proto.ProtoWriter();
+            outer.write_message(1, inner);
+            inner = outer;
+        }
+        return inner.to_bytes();
+    };
+
+    // Follows field 1 down as far as it goes; the number of levels entered.
+    let descend = func(reader: proto.ProtoReader) -> result.Result<int> {
+        let levels = 0;
+        let current = reader;
+        while (current.has_next()) {
+            current.read_key()?;
+            current = current.read_message()?;
+            levels++;
+        }
+        return result.Result<int>.Ok(levels);
+    };
+
+    export let test_nesting_is_limited = func {
+        last fine = nested(100);
+        test.assert_equal<int>(100, test.assert_ok<int>(descend(new proto.ProtoReader(fine, 0, fine.length))));
+        last deep = nested(101);
+        last problem = test.assert_err<int>(descend(new proto.ProtoReader(deep, 0, deep.length)));
+        match (problem) {
+            errors.Error.Parse { kind, offset, message } => {
+                test.assert(kind == errors.ParseErrorKind.OutOfRange);
+            },
+            _ => {
+                test.fail("expected a Parse error");
+            },
+        }
+        // A limit of the program's choice.
+        test.assert_err<int>(descend(new proto.ProtoReader(fine, 0, fine.length, 3)));
+        last three = nested(3);
+        test.assert_equal<int>(3, test.assert_ok<int>(descend(new proto.ProtoReader(three, 0, three.length, 3))));
     };
 );

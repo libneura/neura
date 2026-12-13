@@ -1,5 +1,7 @@
 # Neura 0.3.0: application platform, targets and budgets
 
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [Projects](../apps/Projects.md) states the current form.
+
 This note freezes the contracts of the 0.3.0 application platform before its first implementation change, as [the 0.3.0 baseline](Release030.md) requires: one Neura program model for a browser frontend, a packaged desktop application and a backend server. It is the overview of six notes and the single owner of the target matrix, the version axes, the diagnostic codes, the finite limits, the measured budgets, the code inventory and the statement of what the development machine can qualify.
 
 | Note | Owns |
@@ -293,6 +295,8 @@ Every limit has a default, a manifest key under `[limits]` of the target ([Proje
 | S-12 | Seconds to drain at shutdown, and of grace before a worker is killed | 30; 5 | 3,600; 60 | Remaining workers are killed and reported |
 | S-13 | Bytes of one log record, and records buffered | 16 KiB; 4,096 | 1 MiB; 1,000,000 | The record is truncated with a marker; the oldest is dropped and counted |
 | S-14 | Concurrent HTTP/2 streams on one connection (`SETTINGS_MAX_CONCURRENT_STREAMS`) | 100 | 1,000 | The stream is refused with `RST_STREAM(REFUSED_STREAM)`; each admitted stream still counts against S-1 and S-3 |
+| S-15 | Seconds without a request body byte, and the slowest body in bytes per second of waiting once it has waited that long (0 turns the rate off). Counted only while the host waits for the client | 10; 1,024 | 3,600; 1 GiB | Status 408 and the connection closes; the worker is killed |
+| S-16 | S-1 slots that requests from one client address may hold | Half of S-1, rounded up | 1,024 | The request waits in S-3 |
 | D-1 | Windows open | 8 | 64 | `Err` from `open_window` |
 | D-2 | Bridge calls in flight for one window | 32 | 1,024 | `Err(Busy)` |
 | D-3 | Bytes of one bridge frame | C-2 | C-2 | The frame is refused and the call fails with `TooLarge` |
@@ -316,7 +320,7 @@ A budget is a number the release must meet, with the workload, the statistic, th
 | B-W8 | View and state allocation | The recorded count, then no growth without an explanation | Heap cells and steps of one update of the counter component and of one row change of the 1,000-row list, on the model host | `tests/benchmarks/baseline.txt` rows `ui-counter`, `ui-list` (new) | Here; recorded at A3, exact and deterministic |
 | B-W9 | Retained growth | Zero | After 10,000 mount and unmount cycles and 100,000 updates: listeners, subscriptions, handles and live heap cells equal their values after cycle 100 | A CTest program on the model host; the same journey in headless Chromium, reading `neura.ui.stats` | Here; A3 |
 | B-D1 | Desktop cold launch | 1.5 s median, 2.5 s 95th percentile | Process start to first commit of the reference application, 10 launches, warm file cache. *Provisional.* | `scripts/bench-desktop.py` (new), reading the host's `--timing` output | Linux here under Xvfb; Windows and macOS on hosted runners only |
-| B-D2 | Desktop memory | 350 MiB for the whole tree; 40 MiB for the native child | Proportional set size (PSS) 5 s after first commit, summed over the process tree, so that a page the processes share counts once (owner decision 2026-11-18; the child is measured as RSS). Basis for the child: `neura run` peaks near 19 MiB on the benchmark programs. *Provisional.* | The same script | As B-D1 |
+| B-D2 | Desktop memory | 350 MiB for the whole tree; 40 MiB for the native child | Proportional set size (PSS) 5 s after first commit, summed over the process tree, so that a page the processes share counts once (the child is measured as RSS). Basis for the child: `neura run` peaks near 19 MiB on the benchmark programs. *Provisional.* | The same script | As B-D1 |
 | B-D3 | Desktop package | 130 MiB per package | Each package of the matrix, as built. Dominated by the engine; reported beside the SDK archive, never inside it. *Provisional.* | `neura package --report` | Linux here; Windows and macOS on hosted runners only |
 | B-S1 | Request latency, fresh worker | 5 ms median, 15 ms 95th, 40 ms 99th percentile | `GET` of a JSON operation that touches no database, HTTP/1.1 keep-alive on loopback, 32 connections, 8 workers, 60 s after 10 s of warm-up. Basis: a whole `neura run` of a hello-world image takes 0.68 ms. *Provisional.* | `scripts/bench-server.py` (new; a fixed-rate loader in Python with no dependency) | Here; A4 |
 | B-S2 | Throughput | 1,500 requests per second | The B-S1 workload at saturation with no 503. *Provisional.* | The same script | Here; A4 |

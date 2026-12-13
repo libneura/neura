@@ -1,0 +1,26 @@
+// Accepted: the receiver of a deferred with_mut is borrowed until the block of
+// the defer ends, so the owner can still be borrowed before then and moved
+// after it.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const make = func -> UniquePointer<Point> {
+    let made: UniquePointer<Point> = new(new Point());
+    return made;
+};
+
+const run = func(flag: bool) -> int64 {
+    let owner = make();
+    if (flag) {
+        defer owner.with_mut(func(point: Point) {
+            point.x = 0;
+        });
+        let x = owner.with_read<int64>(func(point: Point) -> int64 => point.x);
+    }
+    return take(owner);
+};

@@ -1,0 +1,7 @@
+// In a class with a header, a closure that calls a method can be created
+// only by a field initializer, whose body may not call a method (E0593):
+// the closure could run while the object is partly built.
+let Gauge = class (export level: int) (
+    export let reading: func() -> int = new func() -> int => doubled();
+    export let doubled = func() -> int => level * 2;
+);

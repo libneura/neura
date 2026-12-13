@@ -1,10 +1,10 @@
 // Exercises examples/types/classes.nra. Build with -I examples/types.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let classes = import:Classes;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Classes as classes;
 
 let ClassesDriver = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let dog = new classes.Dog();
         dog.name = "Rover";
         let cat = new classes.Cat();

@@ -1,10 +1,12 @@
-// status: 134
-// stderr: explicit program failure \(trap reason 3\): invalid argument: unscaled value is nil
-let big = import:Std.Math.BigInteger;
-let console = import:Std.Io.Console;
-let decimals = import:Std.Math.BigDecimal;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+// status: 139
+// stderr: nil class reference
+// of_big_integer takes a BigInteger, which is never absent: an absent BigInteger? traps where it is unwrapped,
+// before the library is called.
+import Std.Math.BigInteger as big;
+import Std.Io.Console as console;
+import Std.Math.BigDecimal as decimals;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let Main = module:program.Entry (
     let zero: float64 = 0.0;
@@ -13,13 +15,13 @@ export let Main = module:program.Entry (
         return result.expect<decimals.BigDecimal>(decimals.parse(text), text);
     };
 
-    let missing = func() -> big.BigInteger {
+    let missing = func() -> big.BigInteger? {
         return nil;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
-        console.print_line(decimals.of_big_integer(missing(), 2).to_string());
+        console.print_line(decimals.of_big_integer(missing() as big.BigInteger, 2).to_string());
         console.print_line("unreachable");
         return program.ExitCode.Ok;
     };

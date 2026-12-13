@@ -1,0 +1,9 @@
+// The word 'synchronized' on a constructor: the message names the word.
+let Counter = class (
+    let count: int = 0;
+    synchronized let init = func() { count = 1; };
+    synchronized export let bump = func -> int {
+        count = count + 1;
+        return count;
+    };
+);

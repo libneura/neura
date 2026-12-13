@@ -1,0 +1,10 @@
+// An argument that relied on a conversion to the payload of an optional
+// parameter is E0584 with the fix `as string`; the lift then applies.
+import { Convertible } from Std.Core.Convertible;
+
+let Name = class implements Convertible<string> (
+    export let convert = func() -> string => "name";
+);
+
+const take = func(text: string?) -> string => text ?? "none";
+const use = func(name: Name) -> string => take(name as string);

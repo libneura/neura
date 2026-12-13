@@ -1,43 +1,40 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let global_count: int = 10;
-const global_alias: &int = global_count;
+const global_alias: &int = &global_count;
 
-let write_before_initialization = func {
+const write_before_initialization = func {
     delayed_count = 2;
 };
 write_before_initialization();
 let delayed_count: int = 3 + 4;
 
-let increment = func(value: &int) {
+const increment = func(value: &int) {
     ++value;
 };
 
-let Cell = class (
-    export let value: int;
-    export let init = func(value: int) => set;
-);
+let Cell = class (export let value: int);
 
-let retained = func(value: int) -> &int {
+const retained = func(value: int) -> &int {
     last cell: Cell = new(value);
-    return cell.value;
+    return &cell.value;
 };
 
-let choose = func(value: int) -> string => "value"
+const choose = func(value: int) -> string => "value"
     or func(value: &int) -> string => "reference";
 
 let Counter = class (
     export static let offset: int = 2;
     let backing: int = 5;
-    export let inline_alias: &int = backing;
+    export let inline_alias: &int = &backing;
     export let alias: &int;
 
     export let init = func(value: &int, use_value: bool) {
         if (use_value) {
-            instance.alias = value;
+            instance.alias = &value;
         } else {
-            instance.alias = backing;
+            instance.alias = &backing;
         }
     };
 
@@ -46,14 +43,14 @@ let Counter = class (
 
 let Derived = class:Counter (
     export let init = func(seed: &int) {
-        super.init(seed, true);
+        super.init(&seed, true);
         seed += 2;
     };
 );
 
 let PrivateStorage = module (
     let hidden: int = 50;
-    export let borrow = func -> &int => hidden;
+    export let borrow = func -> &int => &hidden;
 );
 
 let HiddenStorage = module:PrivateStorage (
@@ -62,22 +59,22 @@ let HiddenStorage = module:PrivateStorage (
 
 let App = module:program.Entry (
     let exercise = func {
-        increment(global_count);
+        increment(&global_count);
         global_alias += 1;
         console.print_line(global_count.to_string());
-        increment(delayed_count);
+        increment(&delayed_count);
         console.print_line(delayed_count.to_string());
 
         let local = 20;
-        let alias: &int = local;
-        increment(alias);
+        let alias: &int = &local;
+        increment(&alias);
         console.print_line(local.to_string());
         console.print_line(choose(local));
-        console.print_line(choose(alias));
+        console.print_line(choose(&alias));
 
         last storage: Cell = new(local);
-        let first = new Counter(storage.value, true);
-        let second = new Counter(storage.value, false);
+        let first = new Counter(&storage.value, true);
+        let second = new Counter(&storage.value, false);
         first.alias += 1;
         second.alias += 2;
         second.inline_alias += 3;
@@ -93,20 +90,20 @@ let App = module:program.Entry (
         console.print_line(survivor.to_string());
 
         last seed: Cell = new(40);
-        let derived = new Derived(seed.value);
-        increment(derived.alias);
+        let derived = new Derived(&seed.value);
+        increment(&derived.alias);
         console.print_line(derived.alias.to_string());
-        let offset: &int = Counter.offset;
+        let offset: &int = &Counter.offset;
         offset = 4;
         console.print_line(Counter.offset.to_string());
 
         let text = "old";
-        let text_alias: &string = text;
+        let text_alias: &string = &text;
         text_alias = "new";
         console.print_line(text);
 
-        let owner = new Counter(storage.value, false);
-        let borrowed: &int = owner.inline_alias;
+        let owner = new Counter(&storage.value, false);
+        let borrowed: &int = &owner.inline_alias;
         borrowed += 1;
         console.print_line(borrowed.to_string());
         destroy owner;
@@ -116,7 +113,7 @@ let App = module:program.Entry (
         console.print_line(private_alias.to_string());
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         exercise();
         return program.ExitCode.Ok;
     };

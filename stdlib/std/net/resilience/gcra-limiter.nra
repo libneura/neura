@@ -1,12 +1,12 @@
-let.promote _ = import:Std.Time.Clock;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let memory_stores = import:Std.Net.Resilience.InMemoryRateStore;
-let instant = import:Std.Time.Instant;
-let optional = import:Std.Core.Optional;
-let limiters = import:Std.Net.Resilience.RateLimiter;
-let stores = import:Std.Net.Resilience.RateStore;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Time.Clock;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Resilience.InMemoryRateStore as memory_stores;
+import Std.Time.Instant as instant;
+import Std.Core.Optional as optional;
+import Std.Net.Resilience.RateLimiter as limiters;
+import Std.Net.Resilience.RateStore as stores;
+import * from Std.Core.Result;
 
 /// @brief A keyed limiter by the Generic Cell Rate Algorithm (GCRA, the virtual-scheduling form of ITU-T I.371),
 /// over a `RateStore` so that the state can live in memory or in a shared external store.
@@ -21,17 +21,22 @@ let.promote _ = import:Std.Core.Result;
 ///   t)) / T`, `reset_after = new_tat - t`;
 /// - denied otherwise, nothing is written: `retry_after = allow_at - t`, `remaining = 0`, `reset_after = start - t`.
 ///
+/// A value read from the store is not trusted: a granted request never leaves `TAT` past `t + tau + T`, so a
+/// larger one, which a shared store or another writer may hold, is read as `t + tau + T` (since 0.3.1). The
+/// arithmetic saturates at the int64 range, so no stored value traps the limiter or makes it ask for a wait longer
+/// than `burst` intervals.
+///
 /// A compare-and-set that loses a race rereads and retries, up to `attempts` times; after that the request fails with
 /// the `Custom` error `resilience.rate_store_contention`. A store error is returned as is.
-/// @see [Std.Net.Resilience.GcraLimiter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-GcraLimiter)
-#Since("0.3.0")
+/// @see [Std.Net.Resilience.GcraLimiter](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-GcraLimiter)
+.Since("0.3.0")
 export let GcraLimiter = module (
     /// @brief The error code after too many lost compare-and-set races.
     export const ContentionCode = "resilience.rate_store_contention";
 
     /// @brief A GCRA limiter over a rate store.
-    #[Final, NotThreadSafe]
-    export let GcraLimiter = class implements limiters.RateLimiter (
+    .[NotThreadSafe]
+    export const GcraLimiter = class implements limiters.RateLimiter (
         /// @brief The emission interval in nanoseconds.
         last interval: int64;
         /// @brief The burst size.
@@ -46,7 +51,7 @@ export let GcraLimiter = module (
         /// @brief A limiter of `rate` requests per `period` with bursts of `burst`, over `state`. Traps with
         /// "invalid argument: <name>" unless `rate`, `burst`, and `max_attempts` are positive and `period / rate` is
         /// at least one nanosecond.
-        export let init = func(rate: int, period: durations.Duration, burst_size: int, state: stores.RateStore,
+        export const init = func(rate: int, period: durations.Duration, burst_size: int, state: stores.RateStore,
             source: Clock, max_attempts: int) {
             if (rate < 1) {
                 trap_with_message("invalid argument: rate");
@@ -68,28 +73,30 @@ export let GcraLimiter = module (
         };
 
         /// @brief The emission interval `T`.
-        export let emission_interval = func -> durations.Duration => durations.of_nanos(interval);
+        export const emission_interval = func -> durations.Duration => durations.of_nanos(interval);
 
         /// @brief The tolerance `tau = T * (burst - 1)`.
-        export let burst_tolerance = func -> durations.Duration =>
+        export const burst_tolerance = func -> durations.Duration =>
             durations.of_nanos(interval * ((burst - 1) as int64));
 
         /// @brief Takes `permits` for `key`. `permits` must be from 1 through the burst, else the call traps with
         /// "invalid argument: permits".
-        export let try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision> {
+        export const try_acquire = func(key: string, permits: int) -> Result<limiters.RateDecision> {
             if (permits < 1 || permits > burst) {
                 trap_with_message("invalid argument: permits");
             }
             last wall = clock.now()?;
             last t = wall.duration_since(instant.Epoch).to_nanos();
-            last limit = interval * (burst as int64);
+            last limit = times(interval, burst as int64);
+            // The latest arrival time a granted request can leave.
+            last latest = plus(t, limit);
             for (let attempt = 0; attempt < attempts; attempt++) {
                 last stored = store.get(key)?;
                 last start = match (stored) {
-                    optional.Optional.Some(tat) => tat > t ? tat : t,
+                    optional.Optional.Some(tat) => if (tat > latest) latest else if (tat > t) tat else t,
                     optional.Optional.None => t,
                 };
-                last new_tat = start + (permits as int64) * interval;
+                last new_tat = plus(start, times(permits as int64, interval));
                 last allow_at = new_tat - limit;
                 if (t < allow_at) {
                     return Result<limiters.RateDecision>.Ok(new limiters.RateDecision(false, 0,
@@ -103,22 +110,29 @@ export let GcraLimiter = module (
                 }
             }
             return Result<limiters.RateDecision>.Err(errors.custom(ContentionCode,
-                "rate store compare-and-set lost " .. attempts.to_string() .. " times"));
+                "rate store compare-and-set lost " + attempts.to_string() + " times"));
         };
 
         /// @brief Text such as "GcraLimiter(interval PT0.1S, burst 3)".
-        export let.override to_string = func -> string =>
-            "GcraLimiter(interval " .. durations.of_nanos(interval).to_string() .. ", burst " .. burst.to_string() .. ")";
+        export override const to_string = func -> string =>
+            "GcraLimiter(interval " + durations.of_nanos(interval).to_string() + ", burst " + burst.to_string() + ")";
     );
 
+    /// @brief `a + b` for `b >= 0`, at most the largest int64.
+    let plus = func(a: int64, b: int64) -> int64 => if (a > 9223372036854775807 - b) 9223372036854775807 else a + b;
+
+    /// @brief `a * b` for non-negative values, at most the largest int64.
+    let times = func(a: int64, b: int64) -> int64 =>
+        if (b != 0 && a > 9223372036854775807 / b) 9223372036854775807 else a * b;
+
     /// @brief A limiter of `rate` per `period` with bursts of `burst`, keeping its state in a new in-memory store.
-    #NoDiscard
+    .NoDiscard
     export let in_memory = func(rate: int, period: durations.Duration, burst: int, clock: Clock) -> GcraLimiter =>
-        new GcraLimiter(rate, period, burst, memory_stores.create(), clock, 1);
+        new GcraLimiter(rate, period, burst, memory_stores.create(clock), clock, 1);
 
     /// @brief A limiter of `rate` per `period` with bursts of `burst` over a shared store, retrying a lost
     /// compare-and-set up to 8 times.
-    #NoDiscard
+    .NoDiscard
     export let distributed = func(rate: int, period: durations.Duration, burst: int, store: stores.RateStore,
         clock: Clock) -> GcraLimiter => new GcraLimiter(rate, period, burst, store, clock, 8);
 );

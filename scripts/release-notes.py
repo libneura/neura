@@ -18,7 +18,7 @@ import re
 import sys
 from pathlib import Path
 
-REPOSITORY = "Kayyo321/neura"
+REPOSITORY = "libneura/neura"
 DOCS = f"https://github.com/{REPOSITORY}/blob"
 
 

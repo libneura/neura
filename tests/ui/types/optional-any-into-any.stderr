@@ -1,0 +1,9 @@
+error[E0403]: expected any, got any?
+ --> $DIR/optional-any-into-any.nra:2:38
+  |
+2 | const keep = func(a: any?) -> any => a;
+  |                                      ^ this has type any?, which may be absent, and an any is never absent
+  |
+  = help: give a value for absence with '??', test it first so that it is present, or expect 'any?', which holds absence
+
+For more information about this error, try `neura explain E0403`.

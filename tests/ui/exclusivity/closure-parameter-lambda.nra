@@ -1,0 +1,13 @@
+// A lambda that captures an '&int' parameter counts as keeping it even when it
+// does not escape, so a borrow of a local passed to the function is E0452 at
+// the call; a global or a field of a long-lived owner is accepted.
+const h = func(x: &int) {
+    const l = func() {
+        x += 2;
+    };
+    l();
+};
+const f = func() {
+    let m = 1;
+    h(&m);
+};

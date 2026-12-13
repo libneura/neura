@@ -12,7 +12,7 @@ struct FormatOptions {
 };
 
 // Formats a complete source snapshot. Syntax is checked before and after
-// formatting; token spellings and documentation attachment are preserved.
+// formatting.
 // Throws Diagnostic for invalid source, and invalid_argument for bad options.
 std::string format_source(std::string_view source, const std::string& file,
                           FormatOptions options = {});

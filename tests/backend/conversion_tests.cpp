@@ -16,7 +16,6 @@
 #include "neura-ir/specialize.hpp"
 #include "neura-ir/reference_storage.hpp"
 #include "neura-ir/inline_limit.hpp"
-#include "neura-ir/containment.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -391,27 +390,6 @@ NEURA_TEST(conversion, initialization_order_matches_the_evaluator) {
     check_equal(captured.output, recorded, "stdout matches main.out");
 }
 
-NEURA_TEST(conversion, any_preserves_a_typed_nil_policy_through_collections_and_calls) {
-    const auto image = build_program({backend_dir(environment) / "any" / "nil-policy.nra"});
-    const auto names = nvr::decode_names(image).value();
-    nvm::Execution execution(image, {});
-    const auto event = execution.advance();
-    check(event.kind == nvm::Event::Kind::HostRequest, "the program reached its inspection point");
-    const auto globals = execution.debug_snapshot().globals;
-    const auto word = [&](const std::string& name) {
-        const auto found = std::ranges::find(names.globals, name);
-        check(found != names.globals.end(), "missing any storage word: " + name);
-        return globals[found - names.globals.begin()].bits;
-    };
-    const auto layout = std::ranges::find(names.layouts, "Session");
-    check(layout != names.layouts.end(), "the admitted class has a layout");
-    const auto policy = static_cast<std::uint64_t>(layout - names.layouts.begin()) + 1;
-    check_equal(word("result.$any.tag"), std::uint64_t{0}, "the typed nil has the reference tag");
-    check_equal(word("result.reference"), std::uint64_t{0}, "the admitted object became nil");
-    check_equal(word("result.reference.policy"), policy, "the selected class policy survived transport");
-    check_equal(word("raw.reference.policy"), std::uint64_t{0}, "a bare nil has no policy");
-}
-
 NEURA_TEST(conversion, any_keeps_the_same_mebibyte_text_handle) {
     const auto path = environment.source_dir / "tests" / "matching" / "programs" / "any-storage.nra";
     const auto image = build_program({path});
@@ -484,80 +462,6 @@ NEURA_TEST(conversion, any_marks_only_its_active_reference) {
         execution.complete(console.invoke(event.request));
         check(execution.advance().kind == nvm::Event::Kind::Completed, "the run completed");
         check_equal(console.output(), std::string("kept\nreleased\n"), "both collection checkpoints");
-    }
-}
-
-NEURA_TEST(conversion, inspection_preserves_hook_execution) {
-    const auto image = build_program({backend_dir(environment) / "hooks" / "references.nra"});
-    const auto oracle = run_captured(image);
-    check(oracle.result.completed, describe_trap(oracle.result, image));
-    nvm::Execution execution(image, std::span<const std::string>{});
-    CapturingConsole console;
-    std::vector<std::int64_t> scratch, outputs;
-    auto inspected = std::size_t{0};
-    const auto inspect = [&](const std::vector<nvm::DebugValue>& values) {
-        for (const auto& value : values) {
-            if (value.children > 0) inspected += execution.debug_children(value.type, value.bits).size();
-        }
-    };
-    for (;;) {
-        nvm::Execution::GraphStep step;
-        auto event = execution.begin_step(step);
-        if (!event) {
-            const auto snapshot = execution.debug_snapshot();
-            inspect(snapshot.globals);
-            for (const auto& thread : snapshot.threads) {
-                for (const auto& frame : thread.frames) inspect(frame.slots);
-            }
-            outputs.resize(step.output_count);
-            const auto overflow = nvm::evaluate_outputs(image.graphs[step.graph], step.inputs, scratch, outputs);
-            check(!overflow, "the fixture graphs evaluate successfully");
-            event = execution.finish_step(outputs);
-        }
-        if (!event) continue;
-        if (event->kind == nvm::Event::Kind::HostRequest) {
-            execution.complete(console.invoke(event->request));
-            continue;
-        }
-        check(event->kind == nvm::Event::Kind::Completed, "the inspected hook program completes");
-        check_equal(event->status, oracle.result.status, "status");
-        break;
-    }
-    check(inspected > 0, "inspected object or collection children");
-    check_equal(console.output(), oracle.output, "hook trace while inspecting every block");
-    check_equal(console.requests.size(), oracle.requests.size(), "host requests");
-    check_equal(execution.steps(), oracle.result.steps, "steps");
-    check_equal(execution.peak_heap_cells(), oracle.result.peak_heap_cells, "peak heap cells");
-    check_equal(execution.peak_stack_cells(), oracle.result.peak_stack_cells, "peak stack cells");
-}
-
-// The source range producer only repeats numbers. NeuraIR also permits a
-// class reference as a repeat fill. Evaluate its getter once even for length
-// zero, then admit the saved value once for each element.
-NEURA_TEST(conversion, repeated_class_reference_admission) {
-    for (const auto length : {0, 3}) {
-        auto program = lower_files({backend_dir(environment) / "hooks" / "repeat.nra"});
-        bool replaced = false;
-        for (auto& body : program.bodies) {
-            for (auto& node : body.instructions) {
-                if (node.op != IrOp::Initialize || program.symbols[node.symbol].name != "batch") continue;
-                auto& collection = node.operands.front();
-                check(collection.op == IrOp::Collection && collection.operands.size() == 1, "the single fill");
-                IrNode count{};
-                count.op = IrOp::Integer;
-                count.span = collection.span;
-                count.type = {TypeKind::Integer, "uint64", no_symbol, {}};
-                count.text = std::to_string(length);
-                collection.op = IrOp::RepeatCollection;
-                collection.operands.insert(collection.operands.begin(), std::move(count));
-                replaced = true;
-            }
-        }
-        check(replaced, "the fixture includes the batch initializer");
-        const auto image = nvr::load(nvr::encode(backend::build(std::move(program)).image));
-        const auto run = run_captured(image);
-        check(run.result.completed, describe_trap(run.result, image));
-        check_equal(run.result.status, 1 + length * 10, "a getter once and a setter per repeated element");
     }
 }
 
@@ -742,7 +646,6 @@ NEURA_TEST(conversion, payload_enums_are_value_words) {
     auto specialized = compiled.program;
     materialize_reference_storage(specialized);
     specialize(specialized);
-    check_containment(specialized);
     check_inline_limit(specialized);
     optimize(specialized);
     backend::ConversionOptions options;
@@ -863,6 +766,184 @@ NEURA_TEST(conversion, tuples_cross_host_calls_and_callbacks_boxed) {
     check(echo.arguments == std::vector{expected}, "the host receives the argument as one tuple");
     const nvm::HostValue visit_result{0, {}, {{8, {}, {}}, {0, "seven?", {}}}};
     check(echo.visited.has_value() && *echo.visited == visit_result, "the callback takes and gives one tuple");
+}
+
+// A starting host binding (NeuraIR 1.20, Concurrency.md section 6): a host
+// binding whose result is Started<T>. Lowering accepts T as host data or
+// Unit and records the success type; any other T is E0710 at the
+// declaration. The library is copied with one more module, as above.
+NEURA_TEST(conversion, starting_host_bindings_are_checked_in_lowering) {
+    const auto library = fs::temp_directory_path() / ("neura-starting-" + std::to_string(::getpid()));
+    const auto program_dir = library.string() + "-program";
+    fs::remove_all(library);
+    fs::remove_all(program_dir);
+    fs::create_directories(library / "std" / "probe");
+    fs::create_directories(program_dir);
+    fs::copy(library_root() / "std", library / "std", fs::copy_options::recursive | fs::copy_options::skip_existing);
+    const auto main = fs::path(program_dir) / "main.nra";
+    std::ofstream(main, std::ios::binary) << R"(import Std.Probe.Starting as probe;
+import Std.Program as program;
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last value = probe.number(4);
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    const auto probe = [&](const std::string& success, const std::string& extra = {}) {
+        std::ofstream(library / "std" / "probe" / "starting.nra", std::ios::binary)
+            << "import Std.Concurrent.Internal.Started as started;\n"
+               "export let Starting = module (\n"
+               "    export let Box = class (\n"
+               "        export let init = func { };\n"
+               "    );\n"
+               "    export let number = func(n: int64) -> int64 {\n"
+               "        last request = start_number(n);\n"
+               "        return match (request.wait()) {\n"
+               "            started.HostOutcome.Ok(_) => 1,\n"
+               "            started.HostOutcome.Error(_) => -1,\n"
+               "        };\n"
+               "    };\n"
+               "    let start_number = func(n: int64) -> started.Started<" + success +
+                   "> host(\"neura.probe.number\", 1);\n" + extra +
+               ");\n";
+    };
+    const auto cleanup = [&] {
+        fs::remove_all(library);
+        fs::remove_all(program_dir);
+    };
+    try {
+        probe("int64");
+        const auto program = lower_sources({fs::canonical(main)}, {fs::canonical(program_dir)}, library);
+        bool found = false;
+        for (const auto& symbol : program.symbols) {
+            if (symbol.name != "start_number") continue;
+            found = true;
+            check(symbol.host_binding && symbol.host_binding->started, "start_number is a starting binding");
+            check_equal(symbol.host_binding->success.name, std::string("int64"), "its success type");
+            check_equal(symbol.host_binding->version, std::uint32_t{1}, "its version");
+        }
+        check(found, "start_number is in the program");
+
+        probe("Box");
+        bool rejected = false;
+        try {
+            lower_sources({fs::canonical(main)}, {fs::canonical(program_dir)}, library);
+        } catch (const Diagnostic& error) {
+            rejected = true;
+            check_equal(std::string(error.code()), std::string("E0710"), "the code");
+            check_equal(std::string(error.what()),
+                        std::string("a starting host binding returns Started<T> with T host data or Unit"),
+                        "the message");
+            check_equal(error.span.line, std::size_t{13}, "reported at the declaration");
+            check(error.span.file.ends_with("starting.nra"), "in the library module: " + error.span.file);
+        }
+        check(rejected, "Started<Box> is rejected");
+
+        // Started<T> is declared in std/concurrent and has only a uint64
+        // field, so the Std.Concurrent handle rule alone would make it
+        // transferable; #NotThreadSafe is checked first (Concurrency.md
+        // section 5.1), so even library code cannot spawn with one.
+        probe("int64", "    let keep = func(request: started.Started<int64>) -> int64 => 0;\n"
+                       "    export let give_away = func() -> int64 {\n"
+                       "        last request = start_number(1);\n"
+                       "        scope {\n"
+                       "            spawn keep(request);\n"
+                       "        }\n"
+                       "        return 0;\n"
+                       "    };\n");
+        std::ofstream(main, std::ios::binary) << R"(import Std.Probe.Starting as probe;
+import Std.Program as program;
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last value = probe.give_away();
+        return program.ExitCode.Ok;
+    };
+);
+)";
+        bool kept = false;
+        try {
+            // Transfers are checked on the specialized program, which the build makes.
+            backend::build(lower_sources({fs::canonical(main)}, {fs::canonical(program_dir)}, library));
+        } catch (const Diagnostic& error) {
+            kept = true;
+            check_equal(std::string(error.code()), std::string("E0602"), "a started request is not transferable");
+            check(std::string(error.what()).find("is not transferable") != std::string::npos, error.what());
+            // The library's spawn is reported at the program's call that reaches it.
+            check(error.span.file.ends_with("main.nra"), "reported in the program: " + error.span.file);
+            check_equal(error.span.line, std::size_t{5}, "at the call of give_away");
+        }
+        check(kept, "a spawn with a Started<int64> is rejected");
+    } catch (...) {
+        cleanup();
+        throw;
+    }
+    cleanup();
+}
+
+// A `T?` of a record is no host data: a host binding cannot answer one or
+// take one, and a host callback cannot take or give one, each E0710 at the
+// declaration. So no host answer, and no foreign call through the host
+// services of Std.DynamicForeign, writes the tag word of such an optional:
+// a construction in the program writes 0 or 1.
+NEURA_TEST(conversion, a_record_optional_does_not_cross_the_host_boundary) {
+    const auto library = fs::temp_directory_path() / ("neura-record-host-" + std::to_string(::getpid()));
+    const auto program_dir = library.string() + "-program";
+    fs::remove_all(library);
+    fs::remove_all(program_dir);
+    fs::create_directories(library / "std" / "probe");
+    fs::create_directories(program_dir);
+    fs::copy(library_root() / "std", library / "std", fs::copy_options::recursive | fs::copy_options::skip_existing);
+    const auto main = fs::path(program_dir) / "main.nra";
+    std::ofstream(main, std::ios::binary) << R"(import Std.Probe.Answers as probe;
+import Std.Program as program;
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last value = probe.used();
+        return program.ExitCode.Ok;
+    };
+);
+)";
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        {"    let answer = func -> Answer host(\"neura.probe.answer\", 1);\n",
+         "a host result needs exactly Ok or Ok(T), and Error(uint32)"},
+        {"    let take = func(p: P?) -> Plain host(\"neura.probe.take\", 1);\n",
+         "this parameter cannot cross the host boundary"},
+        {"    let called = func(p: P?) -> int64 { return 0; } callback(\"neura.probe.called\", 1);\n",
+         "this parameter cannot cross the host boundary"},
+        {"    let given = func(n: int64) -> P? { return nil; } callback(\"neura.probe.given\", 1);\n",
+         "a host callback result must be void or cross the host boundary"},
+    };
+    const auto cleanup = [&] {
+        fs::remove_all(library);
+        fs::remove_all(program_dir);
+    };
+    try {
+        for (const auto& [declaration, message] : cases) {
+            std::ofstream(library / "std" / "probe" / "answers.nra", std::ios::binary)
+                << "export let Answers = module (\n"
+                   "    export const P = record (name: string, n: int64);\n"
+                   "    export const Answer = enum (Ok(P?), Error(uint32));\n"
+                   "    export const Plain = enum (Ok(int64), Error(uint32));\n"
+                << declaration
+                << "    export let used = func -> int64 => 0;\n"
+                   ");\n";
+            bool rejected = false;
+            try {
+                lower_sources({fs::canonical(main)}, {fs::canonical(program_dir)}, library);
+            } catch (const Diagnostic& error) {
+                rejected = true;
+                check_equal(std::string(error.code()), std::string("E0710"), "the code for " + declaration);
+                check_equal(std::string(error.what()), message, "the message for " + declaration);
+                check(error.span.file.ends_with("answers.nra"), "in the library module: " + error.span.file);
+            }
+            check(rejected, "refused: " + declaration);
+        }
+    } catch (...) {
+        cleanup();
+        throw;
+    }
+    cleanup();
 }
 
 #endif

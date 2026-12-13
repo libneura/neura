@@ -1,0 +1,49 @@
+// What a constructor may do with 'instance' (ObjectLifecycle.md, Definite
+// initialization): assign fields, read assigned ones, and call methods, pass
+// 'instance' and capture it once every field is assigned. The classes are
+// .Final, so that the rule on overridable code (E0594) does not apply.
+const keep = func(greeter: Greeter) -> string => greeter.name;
+let Base = class (
+    export let base_label: string = "base";
+    export let total: int;
+    export let init = func(total: int) {
+        instance.total = total;
+    };
+    export let describe = func() -> string => base_label;
+);
+const Greeter = class:Base (
+    export static let prefix: string = "> ";
+    export let name: string;
+    export let shown: string;
+    export let fallback: string? = nil;
+    export let early: string = "e";
+    export let later: string = early + "!";
+    export const init = func(text: string, count: int) {
+        super.init(count * 2);
+        name = text;
+        name = name + base_label;
+        instance.shown = prefix + name;
+        let copy = keep(instance);
+        let label = describe() + banner();
+        let read = func() -> string => instance.name + copy + label;
+        shown = read();
+    } or func(flag: bool) {
+        super.init(1);
+        if (flag) {
+            name = "yes";
+        } else {
+            name = "no";
+        }
+        shown = name;
+        banner();
+    };
+    export const banner = func() -> string => "[" + name + "]";
+);
+const Plain = class (
+    export let count: int = 0;
+    export const init = func() {
+        bump();
+        let self = instance;
+    };
+    export const bump = func() { count = count + 1; };
+);

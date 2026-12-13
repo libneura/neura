@@ -1,0 +1,29 @@
+// An interface that extends Convertible<T> may give 'convert' a default,
+// which implements the conformance of a class that declares none.
+import { Convertible } from Std.Core.Convertible;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Described = interface:Convertible<string> (
+    let convert = func() -> string => "default text";
+);
+
+let Plain = class implements Described (
+    export let init = func() {};
+);
+
+let Own = class implements Described (
+    export let init = func() {};
+
+    export let convert = func() -> string => "own text";
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(new Plain() as string);
+        console.print_line(new Own() as string);
+        let described: Described = new Plain();
+        console.print_line(described.convert());
+        return program.ExitCode.Ok;
+    };
+);

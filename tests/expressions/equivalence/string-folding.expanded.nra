@@ -1,12 +1,12 @@
 // The program of string-folding.chain.nra with each chain written as the
 // literal it folds to.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let greeting = func() -> string => "hi there!";
+const greeting = func() -> string => "hi there!";
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("abc");
         console.print_line("abc");
         console.print_line("");

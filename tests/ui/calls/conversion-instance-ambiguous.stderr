@@ -1,0 +1,9 @@
+error[E0409]: ambiguous call of 'convert'
+ --> $DIR/conversion-instance-ambiguous.nra:8:17
+  |
+8 |     let value = both.convert();
+  |                 ^^^^^^^^^^^^^^ Both conforms to Convertible<T> for int64 and string
+  |
+  = note: the requirement of each Convertible<T> returns its T: write 'value as T', or call it where a T is expected
+
+For more information about this error, try `neura explain E0409`.

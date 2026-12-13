@@ -1,0 +1,18 @@
+// status: 139
+// stderr: nil class reference .*unwrap-absent-generic[.]nra:8:
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// In a generic body `o as T` unwraps one layer; the instance at a class
+// type traps as a nil reference does, the instance at int with its own reason.
+const take = func<T>(o: T?) -> T => o as T;
+let Box = class ( export let size: int = 1; );
+
+let UnwrapAbsentGeneric = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(take<int>(3).to_string());
+        let absent: Box? = nil;
+        console.print_line(take<Box>(absent).size.to_string());
+        return program.ExitCode.Ok;
+    };
+);

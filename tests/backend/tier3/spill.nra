@@ -8,10 +8,10 @@
 // its state, which gives `fresh`'s slot the new value: `copy` can have that
 // slot as its home only if the slow path's write-back is taken into
 // account.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let Tier3Spill = module:program.Entry (
     const Mask: int64 = 1048575;
@@ -21,7 +21,7 @@ let Tier3Spill = module:program.Entry (
     };
 
     let spill = func(n: int32) -> int64 {
-        let values: int64[list] = new;
+        let values: List<int64> = new;
         let s0: int64 = 1;
         let s1: int64 = 2;
         let s2: int64 = 3;
@@ -75,7 +75,7 @@ let Tier3Spill = module:program.Entry (
         return (sum + (values.length as int64)) & Mask;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let size = 40;
         if (args.length > 0) {
             size = result.value_or<int32>(int32s.parse(args[0]), 40);

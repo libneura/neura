@@ -1,9 +1,9 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: exit status
-let program = import:Std.Program;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (args.length == 0) {
             return program.ExitCode.Status(-1);
         }

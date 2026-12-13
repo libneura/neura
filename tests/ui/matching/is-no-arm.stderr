@@ -1,7 +1,7 @@
-error[E0411]: match.is requires at least one arm
+error[E0411]: match requires at least one arm
   --> $DIR/is-no-arm.nra:15:5
    |
-15 |     match.is (value) { }
-   |     ^^^^^^^^^^^^^^^^^^^^
+15 |     match (value) { }
+   |     ^^^^^^^^^^^^^^^^^
 
 For more information about this error, try `neura explain E0411`.

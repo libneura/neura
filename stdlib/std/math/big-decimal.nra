@@ -1,11 +1,13 @@
-let.promote big_integer = import:Std.Math.BigInteger;
-let.promote _ = import:Std.Core.Comparable;
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Ordering;
-let.promote result = import:Std.Core.Result;
-let rounding = import:Std.Math.Internal.FloatRounding;
+import Std.Math.BigInteger as big_integer;
+import * from Std.Math.BigInteger;
+import * from Std.Core.Comparable;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import Std.Core.Optional as optional;
+import * from Std.Core.Ordering;
+import Std.Core.Result as result;
+import * from Std.Core.Result;
+import Std.Math.Internal.FloatRounding as rounding;
 
 /// @brief An immutable decimal number: an unscaled BigInteger and an int scale, representing unscaled *
 /// 10^(-scale) (Stdlib.md section 10.3).
@@ -13,43 +15,40 @@ let rounding = import:Std.Math.Internal.FloatRounding;
 /// add, subtract, and multiply are exact. Division takes an explicit result scale and RoundingMode. equals and
 /// compare_to are numeric, so 2.0 equals 2.00; hash_code is computed on the form with trailing zeros stripped.
 /// A scale that leaves the int range traps (reason 1), from checked int arithmetic or conversion.
-/// @see [Std.Math.BigDecimal](https://github.com/Kayyo321/neura/wiki/Stdlib-Math-BigDecimal)
-#Since("0.1.0")
+/// @see [Std.Math.BigDecimal](https://github.com/libneura/neura/wiki/Stdlib-Math-BigDecimal)
+.Since("0.1.0")
 export let BigDecimal = module (
     /// @brief Java's rounding modes: Up and Down round away from and toward zero, Ceiling and Floor toward
     /// positive and negative infinity, and the Half modes round to the nearest neighbour with ties away from
     /// zero, toward zero, or to the even neighbour.
-    export let RoundingMode = enum (Up, Down, Ceiling, Floor, HalfUp, HalfDown, HalfEven);
+    export const RoundingMode = enum (Up, Down, Ceiling, Floor, HalfUp, HalfDown, HalfEven);
 
     /// @brief An immutable decimal represented by an unscaled integer times ten raised to the negative scale.
-    #[Final, NoDiscard]
-    export let BigDecimal = class implements Comparable<BigDecimal> (
+    .[NoDiscard]
+    export const BigDecimal = class implements Comparable<BigDecimal> (
         /// @brief The integer coefficient, the unscaled value.
         export last unscaled: BigInteger;
         /// @brief The number of digits after the decimal point; negative for a multiple of a power of ten.
         export last scale: int;
 
-        /// @brief The value unscaled * 10^(-scale). A nil unscaled value traps.
-        export let init = func(unscaled_part: BigInteger, scale_part: int) {
-            if (unscaled_part == nil) {
-                trap_with_message("invalid argument: unscaled value is nil");
-            }
+        /// @brief The value unscaled * 10^(-scale).
+        export const init = func(unscaled_part: BigInteger, scale_part: int) {
             unscaled = unscaled_part;
             scale = scale_part;
         };
 
         /// @brief Returns minus one, zero, or one according to the coefficient's sign.
-        #Pure
-        export let sign = func -> int => unscaled.sign();
+        .Pure
+        export const sign = func -> int => unscaled.sign();
 
         /// @brief Reverses the sign and preserves the scale.
-        export let negate = func -> BigDecimal => new(unscaled.negate(), scale);
+        export const negate = func -> BigDecimal => new(unscaled.negate(), scale);
 
         /// @brief Returns the absolute value and preserves the scale.
-        export let abs = func -> BigDecimal => new(unscaled.abs(), scale);
+        export const abs = func -> BigDecimal => new(unscaled.abs(), scale);
 
         /// @brief Exact; the result has the larger scale.
-        export let add = func(other: BigDecimal) -> BigDecimal {
+        export const add = func(other: BigDecimal) -> BigDecimal {
             if (scale == other.scale) {
                 return new(unscaled.add(other.unscaled), scale);
             }
@@ -62,16 +61,16 @@ export let BigDecimal = module (
         };
 
         /// @brief Exact; the result has the larger scale.
-        export let subtract = func(other: BigDecimal) -> BigDecimal => add(other.negate());
+        export const subtract = func(other: BigDecimal) -> BigDecimal => add(other.negate());
 
         /// @brief Exact; the result's scale is the sum of the scales.
-        #Pure
-        export let multiply = func(other: BigDecimal) -> BigDecimal =>
+        .Pure
+        export const multiply = func(other: BigDecimal) -> BigDecimal =>
             new(unscaled.multiply(other.unscaled), scale + other.scale);
 
         /// @brief this / other rounded to `result_scale` digits after the point with `mode`. A zero divisor
         /// traps (reason 1) in the BigInteger division.
-        export let divide = func(other: BigDecimal, result_scale: int, mode: RoundingMode) -> BigDecimal {
+        export const divide = func(other: BigDecimal, result_scale: int, mode: RoundingMode) -> BigDecimal {
             if (other.unscaled.is_zero()) {
                 let _ = unscaled.divide(other.unscaled);
             }
@@ -90,7 +89,7 @@ export let BigDecimal = module (
 
         /// @brief The same value with `new_scale` digits after the point, rounded with `mode` when digits are
         /// dropped.
-        export let set_scale = func(new_scale: int, mode: RoundingMode) -> BigDecimal {
+        export const set_scale = func(new_scale: int, mode: RoundingMode) -> BigDecimal {
             if (new_scale >= scale) {
                 return new(times_power_of_ten(unscaled, (new_scale as int64) - (scale as int64)), new_scale);
             }
@@ -100,7 +99,7 @@ export let BigDecimal = module (
 
         /// @brief The value rounded to `precision` significant digits with `mode`. A precision of 0 returns the
         /// value unchanged; a negative precision traps.
-        export let round = func(precision: int, mode: RoundingMode) -> BigDecimal {
+        export const round = func(precision: int, mode: RoundingMode) -> BigDecimal {
             if (precision < 0) {
                 trap_with_message("invalid argument: negative precision");
             }
@@ -120,24 +119,24 @@ export let BigDecimal = module (
         };
 
         /// @brief The numerically equal value with no trailing zeros in the unscaled value; zero has scale 0.
-        export let strip_trailing_zeros = func -> BigDecimal {
+        export const strip_trailing_zeros = func -> BigDecimal {
             if (unscaled.is_zero()) {
                 return new(big_integer.of_int64(0), 0);
             }
             let value = unscaled;
             let new_scale = scale as int64;
             last billion = big_integer.of_int64(1000000000);
-            do {
-                let [quotient, rest] = value.divide_and_remainder(billion);
-                if (not rest.is_zero()) {
+            loop {
+                let (quotient, rest) = value.divide_and_remainder(billion);
+                if (!rest.is_zero()) {
                     break;
                 }
                 value = quotient;
                 new_scale -= 9;
             }
-            do {
-                let [quotient, rest] = value.divide_and_remainder(big_integer.of_int64(10));
-                if (not rest.is_zero()) {
+            loop {
+                let (quotient, rest) = value.divide_and_remainder(big_integer.of_int64(10));
+                if (!rest.is_zero()) {
                     break;
                 }
                 value = quotient;
@@ -148,8 +147,8 @@ export let BigDecimal = module (
 
         /// @brief this^exponent exactly, with scale * exponent. pow(0) is 1 with scale 0; a negative exponent
         /// traps.
-        #Pure
-        export let pow = func(exponent: int) -> BigDecimal {
+        .Pure
+        export const pow = func(exponent: int) -> BigDecimal {
             if (exponent < 0) {
                 trap_with_message("invalid argument: negative exponent");
             }
@@ -157,11 +156,11 @@ export let BigDecimal = module (
         };
 
         /// @brief The integer part rounded with `mode`.
-        export let to_big_integer = func(mode: RoundingMode) -> BigInteger =>
+        export const to_big_integer = func(mode: RoundingMode) -> BigInteger =>
             set_scale(0, mode).unscaled;
 
         /// @brief The nearest float64, ties to even; infinities beyond the range and signed zeros below it.
-        export let to_float64 = func -> float64 {
+        export const to_float64 = func -> float64 {
             last s = unscaled.sign();
             if (s == 0) {
                 return 0.0;
@@ -188,18 +187,18 @@ export let BigDecimal = module (
             } else {
                 denominator = d.shift_left(-shift);
             }
-            let [quotient, rest] = numerator.divide_and_remainder(denominator);
+            let (quotient, rest) = numerator.divide_and_remainder(denominator);
             last top = optional.expect<int64>(quotient.to_int64(), "quotient below 2^63") as uint64;
-            return rounding.compose(negative, top, -shift, not rest.is_zero());
+            return rounding.compose(negative, top, -shift, !rest.is_zero());
         };
 
         /// @brief Compares numerical values independently of scale without aligning widely separated scales.
-        #Pure
-        export let compare_to = func(other: BigDecimal) -> Ordering {
+        .Pure
+        export const compare_to = func(other: BigDecimal) -> Ordering {
             last sa = unscaled.sign();
             last sb = other.unscaled.sign();
             if (sa != sb) {
-                return if (sa < sb) -> Ordering.Less else -> Ordering.Greater;
+                return if (sa < sb) Ordering.Less else Ordering.Greater;
             }
             if (sa == 0) {
                 return Ordering.Equal;
@@ -211,7 +210,7 @@ export let BigDecimal = module (
                 last ea = (digit_count(unscaled) as int64) - (scale as int64);
                 last eb = (digit_count(other.unscaled) as int64) - (other.scale as int64);
                 if (ea != eb) {
-                    return if ((ea < eb) == (sa > 0)) -> Ordering.Less else -> Ordering.Greater;
+                    return if ((ea < eb) == (sa > 0)) Ordering.Less else Ordering.Greater;
                 }
             }
             if (gap >= 0) {
@@ -222,15 +221,15 @@ export let BigDecimal = module (
 
         /// @brief Numeric equality: 2.0 equals 2.00.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: BigDecimal) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: BigDecimal) {
                 return false;
             }
             return compare_to(that) == Ordering.Equal;
         };
 
         /// @brief From 17, combines the hashes of the stripped form's unscaled value and scale.
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             last stripped = strip_trailing_zeros();
             last h = hashing.combine(17, stripped.unscaled.hash_code());
             return hashing.combine(h, stripped.scale.hash_code());
@@ -238,36 +237,36 @@ export let BigDecimal = module (
 
         /// @brief Plain notation: exactly `scale` digits after the point when the scale is positive, and -scale
         /// appended zeros when it is negative. Zero with a negative scale prints as 0.
-        export let.override to_string = func -> string {
+        export override const to_string = func -> string {
             last digits = unscaled.abs().to_string();
             let text = "";
             if (unscaled.sign() < 0) {
                 text = "-";
             }
             if (scale <= 0) {
-                return if (unscaled.is_zero()) -> "0" else -> text + digits + zeros_text(-(scale as int64));
+                return if (unscaled.is_zero()) "0" else text + digits + zeros_text(-(scale as int64));
             }
             last length = digits.byte_length;
             if (length > scale) {
-                return text .. digits.slice(0, length - scale) .. "." .. digits.slice(length - scale, length);
+                return text + digits.slice(0, length - scale) + "." + digits.slice(length - scale, length);
             }
-            return text .. "0." .. zeros_text((scale - length) as int64) .. digits;
+            return text + "0." + zeros_text((scale - length) as int64) + digits;
         };
     );
 
     /// @brief Constructs an exact decimal from an int64 at scale zero.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of_int64 = func(value: int64) -> BigDecimal =>
         new(big_integer.of_int64(value), 0);
 
     /// @brief Constructs a decimal from its unscaled integer and scale.
-    #Pure
+    .Pure
     export let of_big_integer = func(value: BigInteger, scale: int) -> BigDecimal =>
         new(value, scale);
 
     /// @brief The exact binary value of v with the smallest scale that holds it: 0.5 has scale 1 and 2.0 has
     /// scale 0. NaN and the infinities trap.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of_float64 = func(v: float64) -> BigDecimal {
         last bits = v.to_bits();
         last field = ((bits >> 52) & 2047) as int;
@@ -305,7 +304,7 @@ export let BigDecimal = module (
     ///
     /// The scale is the number of fraction digits minus the exponent; one outside the int range fails with
     /// OutOfRange.
-    #NoDiscard
+    .NoDiscard
     export let parse = func(text: string) -> Result<BigDecimal> {
         last length = text.byte_length;
         if (length == 0) {
@@ -366,7 +365,7 @@ export let BigDecimal = module (
         }
         let digits = text.slice(integer_start, integer_end) + text.slice(fraction_start, fraction_end);
         if (negative) {
-            digits = "-" .. digits;
+            digits = "-" + digits;
         }
         last unscaled_part = result.expect<BigInteger>(big_integer.parse(digits), "digits");
         return Result<BigDecimal>.Ok(new BigDecimal(unscaled_part, new_scale as int));
@@ -401,13 +400,13 @@ export let BigDecimal = module (
 
     /// @brief value * 10^k for k >= 0; k beyond the int range traps (reason 1).
     let times_power_of_ten = func(value: BigInteger, k: int64) -> BigInteger {
-        return if (k == 0 || value.is_zero()) -> value else -> value.multiply(power_of_ten(k as int));
+        return if (k == 0 || value.is_zero()) value else value.multiply(power_of_ten(k as int));
     };
 
     /// @brief The number of decimal digits of |value|; 1 for zero.
     let digit_count = func(value: BigInteger) -> int {
         last text = value.to_string();
-        return if (value.sign() < 0) -> text.byte_length - 1 else -> text.byte_length;
+        return if (value.sign() < 0) text.byte_length - 1 else text.byte_length;
     };
 
     /// @brief value / 10^k rounded with mode, for k >= 0. When 10^k has more digits than value the quotient is
@@ -425,7 +424,7 @@ export let BigDecimal = module (
 
     /// @brief numerator / denominator rounded with mode; the denominator is nonzero.
     let divide_rounded = func(numerator: BigInteger, denominator: BigInteger, mode: RoundingMode) -> BigInteger {
-        let [quotient, rest] = numerator.divide_and_remainder(denominator);
+        let (quotient, rest) = numerator.divide_and_remainder(denominator);
         if (rest.is_zero()) {
             return quotient;
         }
@@ -444,7 +443,7 @@ export let BigDecimal = module (
         } else if (mode == RoundingMode.Down) {
             away = false;
         } else if (mode == RoundingMode.Ceiling) {
-            away = not negative;
+            away = !negative;
         } else if (mode == RoundingMode.Floor) {
             away = negative;
         } else if (mode == RoundingMode.HalfUp) {
@@ -452,9 +451,9 @@ export let BigDecimal = module (
         } else if (mode == RoundingMode.HalfDown) {
             away = half == Ordering.Greater;
         } else {
-            away = half == Ordering.Greater || (half == Ordering.Equal && not truncated.is_even());
+            away = half == Ordering.Greater || (half == Ordering.Equal && !truncated.is_even());
         }
-        return truncated unless away;
+        return unless (away) truncated;
         if (negative) {
             return truncated.subtract(big_integer.of_int64(1));
         }

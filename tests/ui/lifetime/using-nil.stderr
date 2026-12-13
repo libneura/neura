@@ -1,7 +1,7 @@
 error[E0474]: the resource is nil
-  --> $DIR/using-nil.nra:11:16
+  --> $DIR/using-nil.nra:11:22
    |
-11 |     using (x = nil) { }
-   |                ^^^ 'using' closes the object it binds, and nil has nothing to close
+11 |     using (const x = nil) { }
+   |                      ^^^ 'using' closes the object it binds, and nil has nothing to close
 
 For more information about this error, try `neura explain E0474`.

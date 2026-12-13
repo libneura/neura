@@ -1,0 +1,14 @@
+// `require` of a key that is absent fails with `no such element`.
+import Std.Io.Console as console;
+import Std.Collections.Map as map;
+import Std.Program as program;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let items = map.create<int, string>();
+        items.set(1, "one");
+        console.print_line(items.require(1));
+        console.print_line(items.require(2));
+        return program.ExitCode.Ok;
+    };
+);

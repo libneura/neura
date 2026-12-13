@@ -3,22 +3,22 @@
 // "Finite aggregates").
 let Accepted = module (
     let Node = class (
-        export let next: Shape;
+        export let next: Shape = Shape.Empty;
     );
 
-    let Shape = enum (
+    const Shape = enum (
         Empty,
-        Many(Shape[list]),
+        Many(List<Shape>),
         Fixed(Shape[]),
         Linked(Node),
         Named(string),
         Later(func(int) -> Shape),
-        Pair([int, string]),
+        Pair((int, string)),
     );
 
-    let Box = enum<T> (Empty, Full(T));
+    const Box = enum<T> (Empty, Full(T));
     export let Nested = Box<Box<int>>;
 
     // A generic enum that would contain itself, never instantiated.
-    let Chain = enum<T> (End, Link(T, Chain<T>));
+    const Chain = enum<T> (End, Link(T, Chain<T>));
 );

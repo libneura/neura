@@ -24,6 +24,11 @@ constexpr std::string_view boolean_attributes =
 constexpr std::string_view numeric_attributes =
     "colspan rowspan min max step width height tabindex maxlength minlength size rows cols start span";
 constexpr std::string_view url_attributes = "href src poster cite action formaction";
+// The functions an SVG presentation value may call, in ASCII lowercase; url only as url(#name).
+constexpr std::string_view presentation_functions =
+    "url rgb rgba hsl hsla hwb lab lch oklab oklch color color-mix matrix translate translatex translatey scale "
+    "scalex scaley rotate skew skewx skewy blur brightness contrast drop-shadow grayscale hue-rotate invert opacity "
+    "saturate sepia calc min max clamp";
 
 bool contains(std::string_view words, std::string_view word) {
     for (auto pos = words.find(word); pos != std::string_view::npos; pos = words.find(word, pos + 1)) {
@@ -47,22 +52,22 @@ std::string_view local_attributes(std::string_view name, bool svg) {
         {"a", "href target rel download hreflang type referrerpolicy"},
         {"audio", "src controls loop muted preload crossorigin"},
         {"blockquote", "cite"},
-        {"button", "type name value disabled form formaction formenctype formmethod formnovalidate formtarget"},
+        {"button", "type name value disabled formaction formenctype formmethod formnovalidate formtarget"},
         {"col", "span"}, {"colgroup", "span"}, {"data", "value"}, {"del", "cite datetime"}, {"details", "open name"},
-        {"dialog", "open"}, {"fieldset", "disabled form name"},
+        {"dialog", "open"}, {"fieldset", "disabled name"},
         {"form", "accept-charset action autocomplete enctype method name novalidate rel target"},
         {"img", "src srcset sizes alt width height loading decoding crossorigin referrerpolicy fetchpriority"},
         {"input", "type name value placeholder disabled checked readonly required multiple accept alt autocomplete "
-                  "capture dirname form formaction formenctype formmethod formnovalidate formtarget height width "
+                  "capture dirname formaction formenctype formmethod formnovalidate formtarget height width "
                   "list max maxlength min minlength pattern size src step"},
-        {"ins", "cite datetime"}, {"label", "for form"}, {"li", "value"}, {"meter", "value min max low high optimum"},
+        {"ins", "cite datetime"}, {"label", "for"}, {"li", "value"}, {"meter", "value min max low high optimum"},
         {"ol", "reversed start type"}, {"optgroup", "label disabled"}, {"option", "value label disabled selected"},
-        {"output", "for form name"}, {"progress", "max value"}, {"q", "cite"},
-        {"select", "name autocomplete disabled form multiple required size"},
+        {"output", "for name"}, {"progress", "max value"}, {"q", "cite"},
+        {"select", "name autocomplete disabled multiple required size"},
         {"source", "src srcset sizes media type width height"},
         {"td", "colspan rowspan headers"},
         {"textarea", "name value placeholder disabled readonly required maxlength minlength rows cols wrap "
-                     "autocomplete dirname form"},
+                     "autocomplete dirname"},
         {"th", "colspan rowspan headers scope abbr"}, {"time", "datetime"},
         {"track", "src kind srclang label default"},
         {"video", "src poster controls loop muted playsinline preload width height crossorigin"},
@@ -123,6 +128,34 @@ bool allowed_url(std::string_view value) {
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     }
     return contains("http https mailto tel", scheme);
+}
+
+// What an SVG presentation value may not hold, or nothing: an empty string for a quote or a backslash, or the
+// name of a function, as written, that presentation_functions does not list or that is url( other than url(#name),
+// the name matching [A-Za-z][A-Za-z0-9_-]*. A function's name is the run of name characters, ASCII or not,
+// before its '('.
+std::optional<std::string> refused_presentation(std::string_view value) {
+    if (value.find_first_of("\"'\\") != std::string_view::npos) return std::string{};
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    const auto word_char = [&](char c) { return letter(c) || (c >= '0' && c <= '9') || c == '_' || c == '-'; };
+    const auto name_char = [&](char c) { return word_char(c) || static_cast<unsigned char>(c) >= 0x80; };
+    for (auto open = value.find('('); open != std::string_view::npos; open = value.find('(', open + 1)) {
+        auto begin = open;
+        while (begin > 0 && name_char(value[begin - 1])) --begin;
+        if (begin == open) continue;
+        const std::string name(value.substr(begin, open - begin));
+        std::string folded = name;
+        for (auto& c : folded) c = lower(c);
+        if (!contains(presentation_functions, folded)) return name;
+        if (folded != "url") continue;
+        auto end = open + 1;
+        if (end + 1 >= value.size() || value[end] != '#' || !letter(value[end + 1])) return name;
+        end += 2;
+        while (end < value.size() && word_char(value[end])) ++end;
+        if (end >= value.size() || value[end] != ')') return name;
+    }
+    return std::nullopt;
 }
 
 } // namespace html_bindings

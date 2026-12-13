@@ -1,0 +1,7 @@
+// A tuple type after `as` parses, with a comment and a line break inside;
+// lowering then reports the cast it does not make.
+const f = func(pair: (int32, int32)) {
+    let cast = pair as (int32,
+                        // the second
+                        int32);
+};

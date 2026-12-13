@@ -1,0 +1,6 @@
+// A multiple declaration declares values, never definitions: at file level
+// a function literal for a name without a written type would be a function
+// definition, as `const twice = func ...;` is, so it is E0204 whatever the
+// declaring word.
+const twice, thrice = func(x: int) -> int => x * 2, func(x: int) -> int => x * 3;
+let half, count = func(x: int) -> int => x / 2, 0;

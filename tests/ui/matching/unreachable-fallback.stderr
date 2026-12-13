@@ -1,0 +1,12 @@
+error[E0491]: unreachable match arm
+  --> $DIR/unreachable-fallback.nra:13:5
+   |
+12 |     s: Shape => s.sides,
+   |     -------- this earlier arm covers every value it matches
+13 |     _ => 0,
+   |     ^ no value reaches this arm
+   |
+   = help: remove the arm, or move it before the arms that cover it
+help: remove the arm: the arms before it cover every value
+
+For more information about this error, try `neura explain E0491`.

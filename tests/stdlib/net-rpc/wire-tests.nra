@@ -1,21 +1,21 @@
-let duration = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let framing = import:Std.Net.Rpc.Framing;
-let hex = import:Std.Encoding.Hex;
-let meta = import:Std.Net.Rpc.Metadata;
-let optional = import:Std.Core.Optional;
-let statuses = import:Std.Net.Rpc.Status;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let timeouts = import:Std.Net.Rpc.Timeout;
-let unit = import:Std.Core.Unit;
-let web = import:Std.Net.Rpc.GrpcWeb;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.Framing as framing;
+import Std.Encoding.Hex as hex;
+import Std.Net.Rpc.Metadata as meta;
+import Std.Core.Optional as optional;
+import Std.Net.Rpc.Status as statuses;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Rpc.Timeout as timeouts;
+import Std.Core.Unit as unit;
+import Std.Net.Rpc.GrpcWeb as web;
 
 // Framing, gRPC-Web, status, metadata and grpc-timeout. Vectors from `python3 -I vec2.py` (std-net-rpc scratch,
 // recorded in notes-rpc.md): frame(flags, p) = bytes([flags]) + struct.pack('>I', len(p)) + p;
 // base64.b64encode; pe(s) = ''.join(chr(b) if 0x20<=b<=0x7e and b!=0x25 else '%%%02X'%b for b in s.encode()).
 let WireTests = module (
-    let bytes_of = func(text: string) -> uint8[list] => test.assert_ok<uint8[list]>(hex.decode(text));
+    let bytes_of = func(text: string) -> List<uint8> => test.assert_ok<List<uint8>>(hex.decode(text));
 
     let code_of = func(e: errors.Error) -> int => statuses.number(statuses.of_error(e).code);
 
@@ -30,12 +30,12 @@ let WireTests = module (
         last stream = bytes_of("0000000003089601" + "0000000000" + "0000000002abcd");
         // Feed one byte at a time.
         last decoder = new framing.MessageDecoder(framing.DefaultMaxMessageSize, false);
-        last got: framing.Frame[list] = new;
+        last got: List<framing.Frame> = new;
         for (let b in stream) {
-            last one: uint8[list] = new;
+            last one: List<uint8> = new;
             one.append(b);
             decoder.push(one);
-            match (test.assert_ok<optional.Optional<framing.Frame>>(decoder.next())) {
+            match (test.assert_ok<framing.Frame?>(decoder.next())) {
                 optional.Optional.Some(frame) => {
                     got.append(frame);
                 },
@@ -54,26 +54,26 @@ let WireTests = module (
         // Oversize: rejected from the header alone, RESOURCE_EXHAUSTED (8).
         last small = new framing.MessageDecoder(4, false);
         small.push(bytes_of("0000000005"));
-        test.assert_equal<int>(8, code_of(test.assert_err<optional.Optional<framing.Frame>>(small.next())));
+        test.assert_equal<int>(8, code_of(test.assert_err<framing.Frame?>(small.next())));
         // Stays failed.
-        test.assert_err<optional.Optional<framing.Frame>>(small.next());
+        test.assert_err<framing.Frame?>(small.next());
         // A length that does not fit int is still just too large.
         last huge = new framing.MessageDecoder(4, false);
         huge.push(bytes_of("00ffffffff"));
-        test.assert_equal<int>(8, code_of(test.assert_err<optional.Optional<framing.Frame>>(huge.next())));
+        test.assert_equal<int>(8, code_of(test.assert_err<framing.Frame?>(huge.next())));
         // Flags 2 and 0x80 on native gRPC: INTERNAL (13).
         last bad = new framing.MessageDecoder(100, false);
         bad.push(bytes_of("0200000000"));
-        test.assert_equal<int>(13, code_of(test.assert_err<optional.Optional<framing.Frame>>(bad.next())));
-        test.assert_err<framing.Frame[list]>(framing.decode_all(bytes_of("8000000000"), 100, false));
-        test.assert_ok<framing.Frame[list]>(framing.decode_all(bytes_of("8000000000"), 100, true));
+        test.assert_equal<int>(13, code_of(test.assert_err<framing.Frame?>(bad.next())));
+        test.assert_err<List<framing.Frame>>(framing.decode_all(bytes_of("8000000000"), 100, false));
+        test.assert_ok<List<framing.Frame>>(framing.decode_all(bytes_of("8000000000"), 100, true));
         // Truncated body at end of stream.
-        test.assert_equal<int>(13, code_of(test.assert_err<framing.Frame[list]>(
+        test.assert_equal<int>(13, code_of(test.assert_err<List<framing.Frame>>(
             framing.decode_all(bytes_of("00000000050102"), 100, false))));
         // Compressed flag on an identity call.
         last compressed = new framing.Frame(1, bytes_of("01"));
-        test.assert_equal<int>(13, code_of(test.assert_err<uint8[list]>(
-            framing.message_of(compressed, framing.Compression.Identity))));
+        test.assert_equal<int>(13, code_of(test.assert_err<List<uint8>>(
+            framing.message_of(compressed, framing.Compression.Identity, 100))));
     };
 
     // python3: v(3)+b'abc' 03616263; v(300) ac02
@@ -81,26 +81,78 @@ let WireTests = module (
         test.assert_equal_string("03616263", hex.encode(framing.encode_delimited(strings.to_bytes("abc"))));
         last decoder = new framing.DelimitedDecoder(1000);
         decoder.push(bytes_of("0361"));
-        test.assert_none<uint8[list]>(test.assert_ok<optional.Optional<uint8[list]>>(decoder.next()));
+        test.assert_none<List<uint8>>(test.assert_ok<List<uint8>?>(decoder.next()));
         decoder.push(bytes_of("6263" + "00"));
-        test.assert_equal_string("616263", hex.encode(test.assert_some<uint8[list]>(
-            test.assert_ok<optional.Optional<uint8[list]>>(decoder.next()))));
-        test.assert_equal<int>(0, test.assert_some<uint8[list]>(
-            test.assert_ok<optional.Optional<uint8[list]>>(decoder.next())).length);
+        test.assert_equal_string("616263", hex.encode(test.assert_some<List<uint8>>(
+            test.assert_ok<List<uint8>?>(decoder.next()))));
+        test.assert_equal<int>(0, test.assert_some<List<uint8>>(
+            test.assert_ok<List<uint8>?>(decoder.next())).length);
         last limited = new framing.DelimitedDecoder(299);
         limited.push(bytes_of("ac02"));
-        test.assert_equal<int>(8, code_of(test.assert_err<optional.Optional<uint8[list]>>(limited.next())));
+        test.assert_equal<int>(8, code_of(test.assert_err<List<uint8>?>(limited.next())));
         last long = new framing.DelimitedDecoder(10);
         long.push(bytes_of("ffffffffffffffffffff01"));
-        test.assert_err<optional.Optional<uint8[list]>>(long.next());
+        test.assert_err<List<uint8>?>(long.next());
     };
 
     export let test_compression_names = func {
         test.assert_equal_string("gzip", framing.compression_name(test.assert_some<framing.Compression>(
             framing.compression_of("gzip"))));
         test.assert_none<framing.Compression>(framing.compression_of("snappy"));
-        test.assert_equal_string("01", hex.encode(test.assert_ok<uint8[list]>(
+        test.assert_equal_string("01", hex.encode(test.assert_ok<List<uint8>>(
             framing.compress(framing.Compression.Identity, bytes_of("01")))));
+    };
+
+    // python3: gzip.compress(d, mtime=0), zlib.compress(d) and a raw DEFLATE stream of d = b"hello grpc hello grpc".
+    export let test_gzip_and_deflate_messages = func {
+        last text = "hello grpc hello grpc";
+        last gzip = framing.Compression.Gzip;
+        last deflate = framing.Compression.Deflate;
+        test.assert_equal_string(text, strings.from_bytes_lossy(test.assert_ok<List<uint8>>(framing.decompress(gzip,
+            bytes_of("1f8b08000000000002ffcb48cdc9c957482f2a4856c8803301da6b114d15000000"), 100))));
+        // deflate is the zlib format (doc/compression.md; RFC 9110 section 8.4.1.2) ...
+        test.assert_equal_string(text, strings.from_bytes_lossy(test.assert_ok<List<uint8>>(framing.decompress(deflate,
+            bytes_of("789ccb48cdc9c957482f2a4856c880330156d507e1"), 100))));
+        // ... so raw DEFLATE is refused with INTERNAL ("MUST NOT send raw deflate data").
+        test.assert_equal<int>(13, code_of(test.assert_err<List<uint8>>(framing.decompress(deflate,
+            bytes_of("cb48cdc9c957482f2a4856c8803301"), 100))));
+        // What this library sends: a gzip member and a zlib stream (78 9C), each read back.
+        last message = strings.to_bytes(text);
+        last zipped = test.assert_ok<List<uint8>>(framing.compress(gzip, message));
+        test.assert_equal_string("1f8b0800", hex.encode(slice(zipped, 0, 4)));
+        test.assert_equal_string(text, strings.from_bytes_lossy(test.assert_ok<List<uint8>>(
+            framing.decompress(gzip, zipped, 100))));
+        last wrapped = test.assert_ok<List<uint8>>(framing.compress(deflate, message));
+        test.assert_equal_string("789c", hex.encode(slice(wrapped, 0, 2)));
+        test.assert_equal_string(text, strings.from_bytes_lossy(test.assert_ok<List<uint8>>(
+            framing.decompress(deflate, wrapped, 100))));
+        // The decompressed size is bounded by the receive limit: RESOURCE_EXHAUSTED, as for a framed message
+        // over the limit; malformed data is INTERNAL.
+        last zeros: List<uint8> = new;
+        for (let i = 0; i < 100000; i++) {
+            zeros.append(0);
+        }
+        last bomb = test.assert_ok<List<uint8>>(framing.compress(gzip, zeros));
+        test.assert(bomb.length < 1000);
+        test.assert_equal<int>(8, code_of(test.assert_err<List<uint8>>(framing.decompress(gzip, bomb, 1000))));
+        test.assert_equal<int>(8, code_of(test.assert_err<List<uint8>>(framing.message_of(new framing.Frame(1, bomb),
+            gzip, 1000))));
+        test.assert_equal<int>(100000, test.assert_ok<List<uint8>>(framing.decompress(gzip, bomb, 100000)).length);
+        test.assert_equal<int>(13, code_of(test.assert_err<List<uint8>>(framing.decompress(gzip, bytes_of("1f8b0800"),
+            100))));
+        // A compressed frame on a gzip call is decompressed; an uncompressed one is taken as it is.
+        test.assert_equal_string(text, strings.from_bytes_lossy(test.assert_ok<List<uint8>>(framing.message_of(
+            new framing.Frame(1, zipped), gzip, 100))));
+        test.assert_equal_string(text, strings.from_bytes_lossy(test.assert_ok<List<uint8>>(framing.message_of(
+            new framing.Frame(0, message), gzip, 100))));
+    };
+
+    let slice = func(bytes: List<uint8>, start: int, end: int) -> List<uint8> {
+        last out: List<uint8> = new;
+        for (let i = start; i < end; i++) {
+            out.append(bytes[i]);
+        }
+        return out;
     };
 
     // python3: frame(0x80, b'grpc-status: 0\r\ngrpc-message: ok\r\n')
@@ -129,18 +181,18 @@ let WireTests = module (
         test.assert_equal_string("AAAAAAJoaYAAAAAQZ3JwYy1zdGF0dXM6IDANCg==", web.encode_text(body));
         // Two flushes, padding mid-stream, delivered in odd chunks.
         last decoder = new web.TextDecoder();
-        last out: uint8[list] = new;
+        last out: List<uint8> = new;
         for (let chunk in ["AAAAAA", "JoaQ==gAA", "AABBncnBjLXN0YXR1czogMA0K"]) {
-            for (let b in test.assert_ok<uint8[list]>(decoder.push(chunk))) {
+            for (let b in test.assert_ok<List<uint8>>(decoder.push(chunk))) {
                 out.append(b);
             }
         }
         test.assert(decoder.is_complete());
         test.assert_equal_string(hex.encode(body), hex.encode(out));
-        test.assert_err<uint8[list]>(web.decode_text("AAAAAAJ"));
-        test.assert_err<uint8[list]>(web.decode_text("AA*A"));
+        test.assert_err<List<uint8>>(web.decode_text("AAAAAAJ"));
+        test.assert_err<List<uint8>>(web.decode_text("AA*A"));
         // A multi-byte character across a group boundary is rejected, not sliced.
-        test.assert_err<uint8[list]>(web.decode_text("aaaéaaa"));
+        test.assert_err<List<uint8>>(web.decode_text("aaaéaaa"));
     };
 
     export let test_status_codes_and_names = func {
@@ -227,14 +279,29 @@ let WireTests = module (
         test.assert_err<unit.Unit>(m.add("x-bin", "v"));
         test.assert_err<unit.Unit>(m.add("ok", "tab\there"));
         test.assert_err<unit.Unit>(m.add_binary("nobin", new));
+        // Names the call itself sends are reserved: custom `grpc-timeout: 1n` or a second `grpc-status`.
+        for (let reserved in ["grpc-timeout", "GRPC-Status", "content-type", "te", "user-agent", "connection",
+            "transfer-encoding", "upgrade", "keep-alive", "proxy-connection"]) {
+            test.assert_err<unit.Unit>(m.add(reserved, "1n"));
+        }
+        test.assert_err<unit.Unit>(m.add_binary("grpc-status-details-bin", new));
+        test.assert_ok<unit.Unit>(m.add("grpcx-ok", "1"));
+        // Padding is at most two `=`, and only to complete a group of four.
+        test.assert_err<List<List<uint8>>>(meta.decode_binary("AAAA====="));
+        test.assert_err<List<List<uint8>>>(meta.decode_binary("AAAA=="));
+        test.assert_err<List<List<uint8>>>(meta.decode_binary("AA==="));
+        test.assert_equal<int>(1, test.assert_ok<List<List<uint8>>>(meta.decode_binary("AA=="))[0].length);
+        test.assert_equal<int>(2, test.assert_ok<List<List<uint8>>>(meta.decode_binary("AAA="))[0].length);
+        test.assert_equal<int>(1, test.assert_ok<List<List<uint8>>>(meta.decode_binary("AA"))[0].length);
+        test.assert_equal<int>(1, m.remove("grpcx-ok"));
         // Padded and unpadded, and comma-joined values.
-        last received: [string, string][list] = new;
-        received.append(["Trace-Bin", "AAH+/w==,AAH+/w"]);
-        received.append([":path", "/x/y"]);
-        received.append(["bad", "line\nbreak"]);
+        last received: List<(string, string)> = new;
+        received.append(("Trace-Bin", "AAH+/w==,AAH+/w"));
+        received.append((":path", "/x/y"));
+        received.append(("bad", "line\nbreak"));
         last parsed = meta.from_entries(received);
         test.assert_equal<int>(1, parsed.size());
-        last parts = test.assert_ok<uint8[list][list]>(parsed.get_binary("trace-bin"));
+        last parts = test.assert_ok<List<List<uint8>>>(parsed.get_binary("trace-bin"));
         test.assert_equal<int>(2, parts.length);
         test.assert_equal_string("0001feff", hex.encode(parts[1]));
         test.assert_equal<int>(1, m.remove("x-trace"));

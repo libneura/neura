@@ -1,0 +1,7 @@
+error[E0425]: nil requires an optional type
+ --> $DIR/typeof-nil.nra:3:24
+  |
+3 | let described = typeof(nil);
+  |                        ^^^ no optional type is expected here
+
+For more information about this error, try `neura explain E0425`.

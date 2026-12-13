@@ -34,6 +34,8 @@ struct ConversionOptions {
     // counts and image bytes. SMAP then names the statement whose effects
     // have not yet happened, rather than a later failure in a merged block.
     bool debug_statements = false;
+    // Re-prove non-nil receiver uses on this exact executable IR.
+    bool elide_nil_checks = false;
 };
 
 // What an image function implements.
@@ -51,7 +53,13 @@ struct FunctionOrigin {
         Concatenate,
         // Bytewise polynomial hash of a text value.
         HashText,
+        // The UTF-8 text of one character, a Unicode scalar value.
+        CharText,
         ValueEquals, ValueHash, ValueText,
+        // `==` of a record (value_record.hpp): its components compared as
+        // `==` compares them, floats by IEEE 754 and class references by
+        // identity, at any depth of inline values.
+        ValueCompare,
         // Program start: runs top-level statements and module initializers
         // that are not literals, then calls the entry function `symbol`.
         Start,
@@ -82,7 +90,8 @@ struct Conversion {
 
 // The source map label of `file`: its path below the standard library root
 // for a trusted library file, and otherwise its path relative to the deepest
-// directory that contains every program (non-library) file.
+// directory that contains every program (non-library) file. A module generated
+// for a C import is labeled <c-import>/<file name> (see c_import_directory).
 std::string source_label(const IrProgram& program, const std::string& file);
 
 // IRtoNeuronConversion. Converts verified, optimized NeuraIR into an NVR
@@ -96,6 +105,7 @@ struct BuildOptions {
     bool source_map = true;
     bool lift_hints = true;
     bool debug_statements = false;
+    bool elide_nil_checks = true;
 };
 
 // The pipeline shared by `neura build` from source and from .nir: verify the

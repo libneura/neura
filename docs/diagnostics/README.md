@@ -1,10 +1,10 @@
 # Diagnostic codes
 
-Each error that the compiler reports has a code: `E` and four digits, whose hundreds digit names the area of the compiler. Each warning has a code, `W` and four digits, and a name that `-W<name>`, `-Wno-<name>`, `#Allow`, and `#Deny` accept. `neura explain <CODE>` prints the page of a code, and `neura explain --list` lists the codes with their titles. [Tooling](../lang/Tooling.md#diagnostics) describes the formats in which diagnostics are printed.
+Each error that the compiler reports has a code: `E` and four digits, whose hundreds digit names the area of the compiler. Each warning has a code, `W` and four digits, and a name that `-W<name>`, `-Wno-<name>`, `.Allow`, and `.Deny` accept. `neura explain <CODE>` prints the page of a code, and `neura explain --list` lists the codes with their titles. [Tooling](../lang/Tooling.md#diagnostics) describes the formats in which diagnostics are printed.
 
 A page states the rule, shows a program that breaks it with the error it gets, and shows the program fixed. The examples are compiled by the `doc-examples` test: a failing example must fail with its code, and a fixed one must compile. A few errors cannot be caused by a single source file; their pages say why, and show only the fix.
 
-E0924 to E0929 are free for later tags, and W0006 to W0009 for later warnings.
+E0924 to E0929 are free for later tags, and W0008 and W0009 for later warnings.
 
 ## E01xx: Lexer
 
@@ -17,6 +17,8 @@ Errors about characters, literals, and comments.
 | [E0103](E0103.md) | unterminated string literal |
 | [E0104](E0104.md) | invalid escape or character in a string literal |
 | [E0105](E0105.md) | malformed numeric literal |
+| [E0106](E0106.md) | misplaced digit separator |
+| [E0107](E0107.md) | integer suffix on a floating-point literal |
 
 ## E02xx: Parser
 
@@ -38,14 +40,16 @@ Errors about the grammar.
 | [E0212](E0212.md) | braces that do not enclose a range |
 | [E0213](E0213.md) | malformed binding clause |
 | [E0214](E0214.md) | parameter without a type |
-| [E0215](E0215.md) | malformed class hook clause |
-| [E0216](E0216.md) | class hook outside a declared class |
+| [E0215](E0215.md) | retired malformed class hook clause |
+| [E0216](E0216.md) | retired class hook outside a declared class |
 | [E0217](E0217.md) | malformed startup block |
 | [E0218](E0218.md) | misplaced startup block |
 | [E0219](E0219.md) | malformed defer statement |
 | [E0220](E0220.md) | malformed using statement |
 | [E0221](E0221.md) | malformed generator or yield |
 | [E0222](E0222.md) | yield outside a generator |
+| [E0223](E0223.md) | retired conversion declaration |
+| [E0224](E0224.md) | retired listed destructuring |
 | [E0225](E0225.md) | positional argument after a named argument |
 | [E0226](E0226.md) | default value on a parameter that takes none |
 | [E0227](E0227.md) | malformed interpolated string |
@@ -74,21 +78,51 @@ Errors about declarations, scopes, and name resolution.
 
 | Code | Error |
 | --- | --- |
-| [E0230](E0230.md) | malformed match.is |
+| [E0230](E0230.md) | malformed match.is (retired) |
 | [E0231](E0231.md) | pattern form that is not supported |
 | [E0232](E0232.md) | postfix ? that needs parentheses |
 | [E0233](E0233.md) | malformed optional access |
-| [E0260](E0260.md) | character literal that is not one byte |
+| [E0234](E0234.md) | retired tag .Final |
+| [E0260](E0260.md) | byte literal that is not one byte |
 | [E0261](E0261.md) | malformed character literal |
 | [E0262](E0262.md) | ..= statement whose destination is not a string |
 | [E0263](E0263.md) | range or chain of the wrong shape |
 | [E0264](E0264.md) | malformed return if |
 | [E0265](E0265.md) | narrowing binding outside the condition of an if |
-| [E0266](E0266.md) | is not narrowing inside an && chain |
+| [E0266](E0266.md) | !is narrowing inside an && chain |
 | [E0267](E0267.md) | typeof without a value or a type |
 | [E0268](E0268.md) | invalid Unicode escape |
 | [E0269](E0269.md) | Unicode escape that is not a scalar value |
 | [E0270](E0270.md) | string literal escapes that are not valid UTF-8 |
+| [E0271](E0271.md) | dot tag without a name or group |
+| [E0272](E0272.md) | retired '#' tag sigil |
+| [E0273](E0273.md) | retired dot modifier |
+| [E0274](E0274.md) | modifier written twice or in a combination that does not apply |
+| [E0275](E0275.md) | retired import expression |
+| [E0276](E0276.md) | retired tuple in square brackets |
+| [E0277](E0277.md) | retired 'not' operator |
+| [E0278](E0278.md) | retired conditional operator |
+| [E0279](E0279.md) | retired 'return if' arrows |
+| [E0280](E0280.md) | retired 'return ... unless' guard |
+| [E0281](E0281.md) | retired bare 'do' loop |
+| [E0282](E0282.md) | retired 'using' binding without 'const' |
+| [E0283](E0283.md) | retired 'new with' |
+| [E0284](E0284.md) | reserved word used as a name |
+| [E0285](E0285.md) | '&' outside an argument, an initializer, a returned value or an assigned value |
+| [E0286](E0286.md) | place bound as a reference without '&' |
+| [E0287](E0287.md) | retired string chain or '..=' statement |
+| [E0288](E0288.md) | retired tuple literal in square brackets |
+| [E0289](E0289.md) | block arm of an if expression |
+| [E0290](E0290.md) | retired character literal |
+| [E0291](E0291.md) | retired 'is not' |
+| [E0292](E0292.md) | retired comparison chain |
+| [E0293](E0293.md) | '&' not bound as a reference |
+| [E0294](E0294.md) | retired modifier tag |
+| [E0295](E0295.md) | removed class hook clause |
+| [E0296](E0296.md) | retired constructor shorthand |
+| [E0298](E0298.md) | retired anonymous class |
+| [E0297](E0297.md) | retired list suffix |
+| [E0299](E0299.md) | retired match.is |
 | [E0301](E0301.md) | duplicate local binding |
 | [E0302](E0302.md) | duplicate declaration |
 | [E0303](E0303.md) | duplicate parameter or field name |
@@ -114,7 +148,7 @@ Errors about types, values, calls, and statements.
 | [E0401](E0401.md) | assignment to a constant binding |
 | [E0402](E0402.md) | invalid assignment target |
 | [E0403](E0403.md) | mismatched types |
-| [E0404](E0404.md) | local binding without an initializer |
+| [E0404](E0404.md) | binding without an initializer |
 | [E0405](E0405.md) | missing return |
 | [E0406](E0406.md) | return does not match the function's result type |
 | [E0407](E0407.md) | wrong number of arguments |
@@ -135,7 +169,7 @@ Errors about types, values, calls, and statements.
 | [E0422](E0422.md) | expected a value |
 | [E0423](E0423.md) | expression is not callable |
 | [E0424](E0424.md) | literal out of range |
-| [E0425](E0425.md) | type cannot be inferred |
+| [E0425](E0425.md) | nil requires an optional type |
 | [E0426](E0426.md) | tuple arity mismatch |
 | [E0427](E0427.md) | invalid enum variant use |
 | [E0428](E0428.md) | invalid primitive reference |
@@ -154,7 +188,7 @@ Errors about types, values, calls, and statements.
 | [E0443](E0443.md) | a closure captures a 'last' binding before it is assigned |
 | [E0444](E0444.md) | a deferred 'last' binding without a type |
 | [E0445](E0445.md) | a 'last' field assigned outside 'init' |
-| [E0446](E0446.md) | a constructor that does not assign a 'last' field |
+| [E0446](E0446.md) | a constructor that does not assign a field that needs a value |
 | [E0447](E0447.md) | a deferred 'last' binding that is not a local or an instance field |
 | [E0448](E0448.md) | a value type that contains itself |
 | [E0449](E0449.md) | a value type larger than its inline limit |
@@ -162,6 +196,14 @@ Errors about types, values, calls, and statements.
 | [E0451](E0451.md) | an array escapes its owner |
 | [E0452](E0452.md) | a primitive borrow escapes its owner |
 | [E0453](E0453.md) | an escaping closure requires explicit construction |
+| [E0460](E0460.md) | use of a moved UniquePointer |
+| [E0461](E0461.md) | a UniquePointer copied out of a place the compiler cannot follow |
+| [E0462](E0462.md) | a UniquePointer's lent target escapes its callback |
+| [E0463](E0463.md) | a UniquePointer used while it is borrowed |
+| [E0464](E0464.md) | a UniquePointer callback not written at the call |
+| [E0465](E0465.md) | pointer constructed from a value that may be referred to elsewhere |
+| [E0466](E0466.md) | a UniquePointer where it could be copied |
+| [E0467](E0467.md) | a with_read callback that changes its target |
 | [E0470](E0470.md) | return in a startup block |
 | [E0471](E0471.md) | deferred call with a result |
 | [E0472](E0472.md) | defer or using outside a function |
@@ -184,7 +226,7 @@ Errors about types, values, calls, and statements.
 
 ## E05xx: Classes and lifecycle
 
-Errors about inheritance, interfaces, construction, destruction, field accessors, and anonymous classes.
+Errors about inheritance, interfaces, construction, destruction, field accessors, and records.
 
 | Code | Error |
 | --- | --- |
@@ -194,9 +236,10 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0493](E0493.md) | operation is not defined for any |
 | [E0494](E0494.md) | optional access on a receiver that is never absent |
 | [E0495](E0495.md) | invalid operands of ?? |
-| [E0496](E0496.md) | ? on a value that is not a Result |
-| [E0497](E0497.md) | ? outside a function that returns a Result |
+| [E0496](E0496.md) | ? on a value that is not a Result or an optional |
+| [E0497](E0497.md) | ? outside a function that returns a Result or an optional |
 | [E0498](E0498.md) | any at a boundary that would box it |
+| [E0499](E0499.md) | a name in a pattern that names a type |
 | [E0501](E0501.md) | invalid static member |
 | [E0502](E0502.md) | invalid override |
 | [E0503](E0503.md) | invalid inheritance |
@@ -221,6 +264,7 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0522](E0522.md) | setter on a field named value |
 | [E0523](E0523.md) | accessor on a primitive reference field |
 | [E0524](E0524.md) | reference to a field with accessors |
+| [E0525](E0525.md) | target-typed new of a class that cannot be named |
 | [E0530](E0530.md) | anonymous class field initializer that never runs |
 | [E0531](E0531.md) | anonymous class uses an enclosing type parameter |
 | [E0532](E0532.md) | unexported field in a fields-only anonymous class |
@@ -228,18 +272,18 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0534](E0534.md) | untyped field in a fields-only anonymous class |
 | [E0536](E0536.md) | destructuring declared with last |
 | [E0537](E0537.md) | constructor shorthand names no instance field |
-| [E0538](E0538.md) | duplicate class hook clause |
-| [E0539](E0539.md) | class hook replaces an inherited one without `.override` |
-| [E0540](E0540.md) | `.override` on a class hook that overrides nothing |
-| [E0541](E0541.md) | class hook on a class with synchronized methods |
-| [E0542](E0542.md) | class hook that does not yield its class |
-| [E0543](E0543.md) | class hook that returns a new object |
-| [E0544](E0544.md) | class hook that may suspend |
-| [E0545](E0545.md) | hooked class storage without an initializer |
-| [E0546](E0546.md) | hooked class reference at a bodyless function |
+| [E0538](E0538.md) | retired duplicate class hook clause |
+| [E0539](E0539.md) | retired class hook replaces an inherited one without `override` |
+| [E0540](E0540.md) | retired `override` on a class hook that overrides nothing |
+| [E0541](E0541.md) | retired class hook on a class with synchronized methods |
+| [E0542](E0542.md) | retired class hook that does not yield its class |
+| [E0543](E0543.md) | retired class hook that returns a new object |
+| [E0544](E0544.md) | retired class hook that may suspend |
+| [E0545](E0545.md) | retired hooked class storage without an initializer |
+| [E0546](E0546.md) | retired hooked class reference at a bodyless function |
 | [E0550](E0550.md) | event emitted under a monitor guard |
 | [E0560](E0560.md) | parameter names differ from the overridden method |
-| [E0561](E0561.md) | defaults differ from the overridden method |
+| [E0561](E0561.md) | incompatible default in an override or implementation |
 | [E0570](E0570.md) | invalid record declaration |
 | [E0571](E0571.md) | record field of a type a record cannot hold |
 | [E0572](E0572.md) | copy construction of a value that is not a record |
@@ -250,9 +294,26 @@ Errors about inheritance, interfaces, construction, destruction, field accessors
 | [E0577](E0577.md) | ambiguous static requirement |
 | [E0578](E0578.md) | conformance declared by a module |
 | [E0579](E0579.md) | unknown or misplaced derivation |
+| [E0585](E0585.md) | a record constructed with new |
+| [E0586](E0586.md) | an empty collection literal needs an expected type |
 | [E0590](E0590.md) | unsupported JSON codec shape |
+| [E0591](E0591.md) | override on a member that replaces nothing |
+| [E0592](E0592.md) | a member read or call through an optional |
+| [E0593](E0593.md) | use of a partly constructed instance |
+| [E0594](E0594.md) | overridable code run on a constructor's instance |
+| [E0595](E0595.md) | static field without an initializer |
+| [E0597](E0597.md) | identity comparison of a value |
+| [E0598](E0598.md) | a place assigned twice in one multiple assignment |
+| [E0587](E0587.md) | retired class Character |
+| [E0596](E0596.md) | a record converted to a class or interface reference |
+| [E0599](E0599.md) | overlapping borrows in one call |
 | [E0580](E0580.md) | type is not deeply immutable |
 | [E0581](E0581.md) | frozen storage is exposed or changed |
+| [E0582](E0582.md) | let on a declaration that is closed |
+| [E0583](E0583.md) | const on an interface |
+| [E0589](E0589.md) | declaration takes a built-in type name |
+| [E0584](E0584.md) | argument relies on an implicit conversion |
+| [E0588](E0588.md) | conversion to a type the value already has |
 
 ## E06xx: Concurrency
 
@@ -267,9 +328,9 @@ Errors about tasks, scopes, and isolation.
 | [E0605](E0605.md) | scope-bound value leaves its scope |
 | [E0606](E0606.md) | invalid select |
 | [E0607](E0607.md) | scope block outside a function body |
-| [E0608](E0608.md) | #ThreadSafe function that is not task-safe |
-| [E0609](E0609.md) | #ThreadSafe class whose instances cannot be shared |
-| [E0610](E0610.md) | #NotThreadSafe class that promises sharing |
+| [E0608](E0608.md) | .ThreadSafe function that is not task-safe |
+| [E0609](E0609.md) | .ThreadSafe class whose instances cannot be shared |
+| [E0610](E0610.md) | .NotThreadSafe class that promises sharing |
 
 ## E07xx: Modules and imports
 
@@ -287,6 +348,8 @@ Errors about imports, artifacts, and C headers.
 | [E0708](E0708.md) | C import failed |
 | [E0709](E0709.md) | C header or library not found |
 | [E0710](E0710.md) | invalid host or scheduler binding |
+| [E0711](E0711.md) | selective import of a name the module does not export |
+| [E0712](E0712.md) | import without the alias it needs |
 | [E0780](E0780.md) | kernel binding outside the standard library |
 | [E0781](E0781.md) | kernel binding does not match its kernel |
 | [E0782](E0782.md) | unknown kernel or kernel ABI version |
@@ -306,6 +369,9 @@ Errors about circuit conversion and the image.
 | [E0806](E0806.md) | external function without a runtime binding |
 | [E0807](E0807.md) | literal not representable in the circuit |
 | [E0808](E0808.md) | generic specialization limit exceeded |
+| [E0809](E0809.md) | syntax nesting limit exceeded |
+| [E0810](E0810.md) | lowering nesting limit exceeded |
+| [E0811](E0811.md) | NeuraIR too deep for a .nir file |
 | [E0899](E0899.md) | internal compiler error |
 
 ## E09xx: Tags
@@ -326,18 +392,18 @@ Errors about `#` tags before declarations ([Tags](../lang/Tags.md)).
 | [E0909](E0909.md) | tags without a declaration |
 | [E0910](E0910.md) | malformed tag |
 | [E0911](E0911.md) | use of an internal declaration outside its library |
-| [E0912](E0912.md) | extension of a final class |
-| [E0913](E0913.md) | override of a final method |
+| [E0912](E0912.md) | extension of a const class |
+| [E0913](E0913.md) | override of a const method |
 | [E0914](E0914.md) | extension of a sealed type outside its module |
 | [E0915](E0915.md) | unknown warning in a tag |
 | [E0916](E0916.md) | result tag on a function without a result |
-| [E0917](E0917.md) | #Pure function that is not pure |
-| [E0918](E0918.md) | assignable field in an #Immutable class |
-| [E0919](E0919.md) | field of a mutable type in an #Immutable class |
-| [E0920](E0920.md) | #Immutable class with a base or subclass that is not #Immutable |
-| [E0921](E0921.md) | #Synchronized on a method without a body to guard |
+| [E0917](E0917.md) | .Pure function that is not pure |
+| [E0918](E0918.md) | assignable field in an .Immutable class |
+| [E0919](E0919.md) | field of a mutable type in an .Immutable class |
+| [E0920](E0920.md) | .Immutable class with a base or subclass that is not .Immutable |
+| [E0921](E0921.md) | `synchronized` on a method without a body to guard |
 | [E0922](E0922.md) | override of a synchronized method that is not synchronized |
-| [E0923](E0923.md) | #HostEffects on a function that is not a host binding without a body |
+| [E0923](E0923.md) | .HostEffects on a function that is not a host binding without a body |
 | [E1100](E1100.md) | string chain operand that is not a string |
 
 ## E10xx: Applications
@@ -393,14 +459,44 @@ Codes reported for `Std.Reflect` ([design](../design/Reflect030.md)).
 | [E1301](E1301.md) | a value a Std.Reflect dynamic value cannot hold |
 | [E1302](E1302.md) | a class with two reflection policies |
 
+## E14xx: Laws and proofs
+
+Errors reported by the law checker. Some codes are reserved for later phases of the [design](../design/Laws031.md).
+
+| Code | Error |
+| --- | --- |
+| [E1401](E1401.md) | reflexivity proof does not match its goal |
+| [E1402](E1402.md) | rewrite motive does not match its goal |
+| [E1403](E1403.md) | proof leaves a goal undischarged |
+| [E1404](E1404.md) | concrete module leaves an inherited law unproven |
+| [E1405](E1405.md) | law statement cannot be overridden |
+| [E1406](E1406.md) | override invalidates an inherited proof |
+| [E1407](E1407.md) | proof match does not cover every case |
+| [E1408](E1408.md) | invalid witness for a constructor or contradiction proof |
+| [E1409](E1409.md) | law or proof term has the wrong type |
+| [E1410](E1410.md) | law uses an impure or forbidden operation |
+| [E1411](E1411.md) | total equality uses an operation that can trap |
+| [E1412](E1412.md) | proof does not establish its trap claim |
+| [E1413](E1413.md) | recursive proof does not decrease |
+| [E1414](E1414.md) | law dependencies form a cycle |
+| [E1415](E1415.md) | proof normalization fuel exhausted |
+| [E1416](E1416.md) | closed unit contains an abstract law |
+| [E1417](E1417.md) | class invariant field is writable without its guard |
+| [E1418](E1418.md) | mutable reference escapes an invariant field |
+| [E1419](E1419.md) | independent proof checker disagrees with the compiler |
+| [E1420](E1420.md) | axiom declared outside the trusted standard library |
+| [E1421](E1421.md) | law feature unavailable |
+
 ## Warnings
 
-Warnings do not stop compilation unless `-Werror` or a `#Deny` tag makes them errors. Warnings in the standard library are hidden unless `--warn-library` is given.
+Warnings do not stop compilation unless `-Werror` or a `.Deny` tag makes them errors. Warnings in the standard library are hidden unless `--warn-library` is given.
 
 | Code | Name | Warning |
 | --- | --- | --- |
 | [W0001](W0001.md) | `deprecated` | use of a deprecated declaration |
 | [W0002](W0002.md) | `experimental` | use of an experimental declaration |
-| [W0003](W0003.md) | `unused-result` | discarded result of a #NoDiscard call |
-| [W0004](W0004.md) | `inline` | #Inline(always: true) function that cannot be inlined |
+| [W0003](W0003.md) | `unused-result` | discarded result of a .NoDiscard call |
+| [W0004](W0004.md) | `inline` | .Inline(always: true) function that cannot be inlined |
 | [W0005](W0005.md) | `setter-never-stores` | setter that never stores its field |
+| [W0006](W0006.md) | `nil-access` | retired access through a reference that may be nil |
+| [W0007](W0007.md) | `nil-argument` | retired maybe-nil value for a non-nil contract |

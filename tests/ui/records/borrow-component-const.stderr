@@ -1,0 +1,15 @@
+error[E0402]: a record's component is borrowed through a writable place, and 'p' is a constant binding
+ --> $DIR/borrow-component-const.nra:7:8
+  |
+6 |     const p = P(1, Q(2));
+  |           - declared here
+7 |     g(&p.inner);
+  |        ^^^^^^^
+  |        - cannot be changed
+  |
+help: consider declaring it with 'let'
+  |
+6 |     let p = P(1, Q(2));
+  |     ~~~
+
+For more information about this error, try `neura explain E0402`.

@@ -1,0 +1,11 @@
+// A header's components are bound before the body's initializers run, and
+// an initializer may read a reference component. A reference field of the
+// body is bound by 'init', which runs after the initializers: reading it in
+// an initializer is E0513.
+const View = class (
+    let value: &int;
+    export let doubled: int = value * 2;
+    export const init = func(storage: &int) {
+        value = &storage;
+    };
+);

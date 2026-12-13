@@ -21,8 +21,8 @@ std::string quoted(const std::string& name) { return "'" + name + "'"; }
 
 std::string display(const IrType& type) {
     if (type.kind == TypeKind::Array || type.kind == TypeKind::List) {
-        return (type.arguments.empty() ? std::string("?") : display(type.arguments.front())) +
-               (type.kind == TypeKind::Array ? "[]" : "[list]");
+        const auto element = type.arguments.empty() ? std::string("?") : display(type.arguments.front());
+        return type.kind == TypeKind::Array ? element + "[]" : "List<" + element + ">";
     }
     return type.name.empty() ? std::string("value") : type.name;
 }
@@ -96,7 +96,7 @@ std::optional<MemberProblem> monitor_problem(const IrProgram& program, SymbolId 
     }
     const auto& item = program.symbols[cls];
     if (!has_synchronized_methods(program, cls)) {
-        return MemberProblem{"it has no #Synchronized method", item.span};
+        return MemberProblem{"it has no 'synchronized' method", item.span};
     }
     if (valid(program, item.base) && !umbrella_class(program, item.base)) {
         if (const auto problem = monitor_problem(program, item.base)) {
@@ -140,23 +140,23 @@ void declare_checked_tags(IrProgram& program, SymbolId first, const std::functio
         const auto at = tag_or(id, TagId::Synchronized);
         const auto owner = item.owner;
         const auto reject = [&](const std::string& why, const std::string& help) {
-            throw Diagnostic(at, "#Synchronized method " + quoted(item.name) + " " + why).with_code("E0921")
-                .label("#Synchronized given here").label(name_span(id), "declared here").help(help);
+            throw Diagnostic(at, "'synchronized' method " + quoted(item.name) + " " + why).with_code("E0921")
+                .label("'synchronized' given here").label(name_span(id), "declared here").help(help);
         };
         if (!valid(program, owner) || program.symbols[owner].kind == SymbolKind::Interface) {
             reject("has no body to synchronize: it is an interface method",
-                   "mark the implementations #Synchronized instead");
+                   "mark the implementations 'synchronized' instead");
         }
         if (is_static_scope(program.symbols[owner]) || program.symbols[owner].kind != SymbolKind::Class) {
             reject("is static: it has no receiver whose guard it could take",
-                   "remove #Synchronized, or make it an instance method");
+                   "remove 'synchronized', or make it an instance method");
         }
-        if (item.name == "init") reject("is a constructor", "a constructor runs before any other task can reach the object; remove #Synchronized");
-        if (item.name == "deinit") reject("is a destructor", "remove #Synchronized");
+        if (item.name == "init") reject("is a constructor", "a constructor runs before any other task can reach the object; remove 'synchronized'");
+        if (item.name == "deinit") reject("is a destructor", "remove 'synchronized'");
         if (item.host_binding || kernel_bound(item)) {
-            reject("is bound to a host service or a kernel and has no body to synchronize", "remove #Synchronized");
+            reject("is bound to a host service or a kernel and has no body to synchronize", "remove 'synchronized'");
         }
-        if (!item.has_body) reject("has no body to synchronize", "remove #Synchronized");
+        if (!item.has_body) reject("has no body to synchronize", "remove 'synchronized'");
         set_attribute(program.symbols[id], AttributeId::Synchronized, attribute_bool(true));
     }
     // #HostEffects on a host binding: the contract that its summary takes.
@@ -165,9 +165,9 @@ void declare_checked_tags(IrProgram& program, SymbolId first, const std::functio
         if (item.kind != SymbolKind::Function || !has_tag(item, TagId::HostEffects)) continue;
         if (!item.host_binding || item.has_body || !item.external) {
             throw Diagnostic(tag_or(id, TagId::HostEffects),
-                             "#HostEffects on " + quoted(item.name) + ", which is not a host binding without a body")
-                .with_code("E0923").label("#HostEffects given here").label(name_span(id), "declared here")
-                .help("a function with a body is summarized from its body; remove #HostEffects");
+                             ".HostEffects on " + quoted(item.name) + ", which is not a host binding without a body")
+                .with_code("E0923").label(".HostEffects given here").label(name_span(id), "declared here")
+                .help("a function with a body is summarized from its body; remove .HostEffects");
         }
         const auto flag = [&](std::string_view argument) {
             return tag_text(item, TagId::HostEffects, argument).value_or("true") != "false";
@@ -209,14 +209,14 @@ void declare_checked_tags(IrProgram& program, SymbolId first, const std::functio
                  base = program.symbols[base].overrides) {
                 if (!synchronized_method(program.symbols[base])) continue;
                 auto error = Diagnostic(name_span(id), "method " + quoted(item.name) +
-                                                           " overrides a synchronized method and is not #Synchronized")
+                                                           " overrides a synchronized method and is not 'synchronized'")
                     .with_code("E0922").label("not synchronized");
                 if (const auto tag = tag_span(program.symbols[base], TagId::Synchronized)) {
                     error.label(*tag, quoted(program.symbols[base].name) + " is synchronized here");
                 } else {
                     error.label(program.symbols[base].span, quoted(program.symbols[base].name) + " is synchronized");
                 }
-                error.help("mark the override #Synchronized, so that every implementation runs under the guard");
+                error.help("mark the override 'synchronized', so that every implementation runs under the guard");
                 throw error;
             }
         }
@@ -236,17 +236,17 @@ void declare_checked_tags(IrProgram& program, SymbolId first, const std::functio
                 const auto declined = tag_or(marked, TagId::NotThreadSafe);
                 const auto here = marked == id ? std::string("here") : "on " + quoted(program.symbols[marked].name);
                 const auto conflict = [&](const Span& at, const std::string& what, const std::string& label) {
-                    return Diagnostic(at, "class " + quoted(item.name) + " is #NotThreadSafe and " + what)
-                        .with_code("E0610").label(label).label(declined, "#NotThreadSafe given " + here)
-                        .note("the instances of a #NotThreadSafe class stay in the task that holds them, so tasks "
+                    return Diagnostic(at, "class " + quoted(item.name) + " is .NotThreadSafe and " + what)
+                        .with_code("E0610").label(label).label(declined, ".NotThreadSafe given " + here)
+                        .note("the instances of a .NotThreadSafe class stay in the task that holds them, so tasks "
                               "never share one")
-                        .help("remove #NotThreadSafe, or the promise that tasks may share the instances");
+                        .help("remove .NotThreadSafe, or the promise that tasks may share the instances");
                 };
                 if (const auto tag = tag_span(item, TagId::ThreadSafe); tag && marked != id) {
-                    throw conflict(*tag, "cannot be #ThreadSafe", "#ThreadSafe given here");
+                    throw conflict(*tag, "cannot be .ThreadSafe", ".ThreadSafe given here");
                 }
                 if (const auto tag = tag_span(item, TagId::Immutable); tag && marked != id) {
-                    throw conflict(*tag, "cannot be #Immutable", "#Immutable given here");
+                    throw conflict(*tag, "cannot be .Immutable", ".Immutable given here");
                 }
                 for (SymbolId member = 0; member < count; ++member) {
                     const auto& function = program.symbols[member];
@@ -259,8 +259,8 @@ void declare_checked_tags(IrProgram& program, SymbolId first, const std::functio
                     auto at = tag_span(function, TagId::Synchronized);
                     if (!at) at = tag_span(program.symbols[function.owner], TagId::Synchronized);
                     throw conflict(at.value_or(function.span),
-                                   "cannot be a monitor: method " + quoted(function.name) + " is #Synchronized",
-                                   "#Synchronized given here");
+                                   "cannot be a monitor: method " + quoted(function.name) + " is 'synchronized'",
+                                   "'synchronized' given here");
                 }
             }
         }
@@ -269,22 +269,22 @@ void declare_checked_tags(IrProgram& program, SymbolId first, const std::functio
         if (valid(program, item.base) && !umbrella_class(program, item.base)) {
             const auto& base = program.symbols[item.base];
             if (immutable && !has_tag(base, TagId::Immutable)) {
-                throw Diagnostic(tag_or(id, TagId::Immutable), "#Immutable class " + quoted(item.name) +
+                throw Diagnostic(tag_or(id, TagId::Immutable), ".Immutable class " + quoted(item.name) +
                                                                    " extends " + quoted(base.name) +
-                                                                   ", which is not #Immutable")
-                    .with_code("E0920").label("marked #Immutable here")
+                                                                   ", which is not .Immutable")
+                    .with_code("E0920").label("marked .Immutable here")
                     .label(base.span, quoted(base.name) + " is declared here")
                     .note("an inherited field could change after construction")
-                    .help("mark " + quoted(base.name) + " #Immutable, or do not extend it");
+                    .help("mark " + quoted(base.name) + " .Immutable, or do not extend it");
             }
             if (!immutable && has_tag(base, TagId::Immutable)) {
-                auto error = Diagnostic(name_span(id), "class " + quoted(item.name) + " extends the #Immutable class " +
-                                                           quoted(base.name) + " and is not #Immutable")
-                    .with_code("E0920").label("not #Immutable");
+                auto error = Diagnostic(name_span(id), "class " + quoted(item.name) + " extends the .Immutable class " +
+                                                           quoted(base.name) + " and is not .Immutable")
+                    .with_code("E0920").label("not .Immutable");
                 if (const auto tag = tag_span(base, TagId::Immutable))
-                    error.label(*tag, quoted(base.name) + " is marked #Immutable here");
+                    error.label(*tag, quoted(base.name) + " is marked .Immutable here");
                 error.note("a value of type " + quoted(base.name) + " may be an instance of any subclass");
-                error.help("mark " + quoted(item.name) + " #Immutable");
+                error.help("mark " + quoted(item.name) + " .Immutable");
                 throw error;
             }
         }
@@ -293,24 +293,24 @@ void declare_checked_tags(IrProgram& program, SymbolId first, const std::functio
                 const auto& member = program.symbols[field];
                 if (member.kind != SymbolKind::Field || member.owner != id) continue;
                 if (!member.constant) {
-                    throw Diagnostic(name_span(field), "field " + quoted(member.name) + " of #Immutable class " +
+                    throw Diagnostic(name_span(field), "field " + quoted(member.name) + " of .Immutable class " +
                                                            quoted(item.name) + " can be assigned after construction")
                         .with_code("E0918").label("declared with let, so it can be assigned again")
-                        .label(tag_or(id, TagId::Immutable), quoted(item.name) + " is marked #Immutable here")
+                        .label(tag_or(id, TagId::Immutable), quoted(item.name) + " is marked .Immutable here")
                         .help("declare the field with last or const");
                 }
                 const bool frozen_storage = frozen_field(member) && member.type.kind == TypeKind::List &&
                                             member.type.arguments.size() == 1 &&
                                             immutable_type(program, member.type.arguments.front());
                 if (!frozen_storage && !immutable_type(program, member.type)) {
-                    throw Diagnostic(name_span(field), "field " + quoted(member.name) + " of #Immutable class " +
+                    throw Diagnostic(name_span(field), "field " + quoted(member.name) + " of .Immutable class " +
                                                            quoted(item.name) + " has the mutable type " +
                                                       display(member.type))
                         .with_code("E0919").label("its value can change after construction")
-                        .label(tag_or(id, TagId::Immutable), quoted(item.name) + " is marked #Immutable here")
+                        .label(tag_or(id, TagId::Immutable), quoted(item.name) + " is marked .Immutable here")
                         .note("immutable types are bool, numbers, string, tuples and enums of immutable types, and "
-                              "classes marked #Immutable")
-                        .help("store an immutable value, or mark its class #Immutable");
+                              "classes marked .Immutable")
+                        .help("store an immutable value, or mark its class .Immutable");
                 }
             }
         }
@@ -429,7 +429,12 @@ private:
         const auto copy = program_.symbols.size();
         {
             auto item = program_.symbols[original];
-            item.name = "$locked." + item.name;
+            // Copies dispatch by name among themselves, as their originals do;
+            // the copy of a private method names its original, so that no
+            // other copy shares its name (dispatch.hpp).
+            item.name = private_member(program_, original)
+                            ? "$locked." + std::to_string(original) + "." + item.name
+                            : "$locked." + item.name;
             item.exported = false;
             item.attributes.clear();
             item.overload_group = no_symbol;

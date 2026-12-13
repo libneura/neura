@@ -1,4 +1,4 @@
-// Fields are not grouped.
+// Fields are not grouped: a member declares one name (E0202).
 let Point = class (
     export let x, y: int;
 );

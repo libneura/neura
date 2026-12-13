@@ -1,13 +1,13 @@
 // status: 134
 // stderr: collection modified during iteration \(trap reason 5\) .* at for-each-append\.nra:12:9
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // Appending to a list while a for-each loop visits it fails at the loop
 // before the next element is visited.
 let Grow = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        let queue: string[list] = new(["first", "second"]);
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let queue: List<string> = new(["first", "second"]);
         let seen: int32 = 0;
         for (let item in queue) {
             console.print_line("visit " + item);

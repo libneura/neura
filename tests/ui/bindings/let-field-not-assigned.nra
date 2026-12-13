@@ -1,0 +1,9 @@
+let Counter = class (
+    export let count: int;
+
+    export let init = func(start: int) {
+        if (start > 0) {
+            count = start;
+        }
+    };
+);

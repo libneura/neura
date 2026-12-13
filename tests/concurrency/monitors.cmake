@@ -6,7 +6,7 @@
 # default quantum gives the recorded <name>.expected. Then: schedule
 # exploration, record and replay, a monitor exported by a prebuilt .nir
 # module, the compile-time rejections, and a program without tasks, where
-# the tag costs nothing.
+# the tag costs nothing. A run that does not end fails at its timeout.
 if(NOT DEFINED NEURA OR NOT DEFINED SOURCE_DIR OR NOT DEFINED TEST_DIR)
     message(FATAL_ERROR "Provide NEURA, SOURCE_DIR, and TEST_DIR")
 endif()
@@ -56,15 +56,21 @@ endfunction()
 
 # name, expected status, and a pattern the standard error of a run must
 # match (empty: standard error must be empty).
-set(fixtures counter cancel deadlock trap)
+set(fixtures counter multiple cancel deadlock trap pure-reads borrowed-local)
 set(status_counter 0)
+# A synchronized method borrows a local copy of a field, not the field.
+set(status_borrowed-local 0)
+# Synchronized methods that assign several of the receiver's fields at once.
+set(status_multiple 0)
 set(status_cancel 0)
+# A pure function that reads a monitor another task changes reads each change.
+set(status_pure-reads 0)
 # Two monitors that call each other: the deadlock report shows both guards.
 set(status_deadlock 134)
 set(stderr_deadlock "trap: deadlock: all tasks are parked\nwait chain: task 0 \\(parked: join of task 1\\) -> task 1 \\(parked: guard 2 \\(held by task 2\\)\\) -> task 2 \\(parked: guard 1 \\(held by task 1\\)\\)\n")
 # A trap inside a synchronized method ends the run, naming the task.
 set(status_trap 136)
-set(stderr_trap "trap: source arithmetic failure \\(trap reason 1\\): \\(task 3 spawned at trap.nra:26:25 by task 0\\)[^\n]* at trap.nra:13:16\n$")
+set(stderr_trap "trap: source arithmetic failure \\(trap reason 1\\): \\(task 3 spawned at trap.nra:25:25 by task 0\\)[^\n]* at trap.nra:12:16\n$")
 
 set(quanta 1 2 3 7 64 1024)
 foreach(name IN LISTS fixtures)
@@ -139,9 +145,12 @@ if(NOT must_stdout STREQUAL recorded)
 endif()
 
 # A program without tasks: the methods stay plain, so the run takes the same
-# steps and cells with and without the tag, and the image has no guard.
+# steps and cells with and without the word, and the image has no guard.
 file(READ "${programs}/plain.nra" plain_source)
-string(REPLACE "#Synchronized\n" "// untagged\n" untagged_source "${plain_source}")
+string(REPLACE "synchronized let Account" "let Account" untagged_source "${plain_source}")
+if(untagged_source STREQUAL plain_source)
+    message(FATAL_ERROR "plain: no 'synchronized' to remove")
+endif()
 file(WRITE "${TEST_DIR}/untagged.nra" "${untagged_source}")
 must("plain" build "${programs}/plain.nra" -o plain.nvr)
 must("plain" build untagged.nra -o untagged.nvr)
@@ -165,8 +174,7 @@ endif()
 # tag is part of the module's interface.
 file(WRITE "${TEST_DIR}/lib.nra" [=[
 let Lib = module (
-    #Synchronized
-    export let Counter = class (
+    export synchronized let Counter = class (
         let count: int64 = 0;
         export let add = func(amount: int64) -> int64 {
             count = count + amount;
@@ -175,7 +183,7 @@ let Lib = module (
         export let total = func -> int64 => count;
     );
 
-    #Immutable
+    .Immutable
     export let Point = class (
         export last x: int64;
         export let init = func(value: int64) {
@@ -183,7 +191,7 @@ let Lib = module (
         };
     );
 
-    #Pure
+    .Pure
     export let double = func(value: int64) -> int64 => value * 2;
 
     export let triple = func(value: int64) -> int64 => value * 3;
@@ -197,17 +205,17 @@ foreach(attribute IN ITEMS "\"Synchronized\"" "@class.shareable\\(true\\)" "@syn
     endif()
 endforeach()
 file(WRITE "${TEST_DIR}/app.nra" [=[
-let lib = import:"lib.nir";
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import "lib.nir" as lib;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-#Pure
-let quadruple = func(value: int64) -> int64 => lib.double(lib.double(value));
+.Pure
+const quadruple = func(value: int64) -> int64 => lib.double(lib.double(value));
 
-let work = func(counter: lib.Counter, point: lib.Point) -> int64 => counter.add(quadruple(point.x));
+const work = func(counter: lib.Counter, point: lib.Point) -> int64 => counter.add(quadruple(point.x));
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let counter = new lib.Counter();
         scope {
             for (let i: int64 = 1; i <= 4; i++) {
@@ -232,16 +240,16 @@ endforeach()
 file(READ "${TEST_DIR}/app.nra" app_source)
 string(REPLACE "lib.double(lib.double(value))" "lib.triple(value)" untagged_app "${app_source}")
 file(WRITE "${TEST_DIR}/untagged-app.nra" "${untagged_app}")
-reject("library" "untagged-app.nra:5:1: error\\[E0917\\]: #Pure function 'quadruple' is not pure: it reaches 'triple', which is declared in a prebuilt module without #Pure" untagged-app.nra)
+reject("library" "untagged-app.nra:5:1: error\\[E0917\\]: .Pure function 'quadruple' is not pure: it reaches 'triple', which is declared in a prebuilt module without .Pure" untagged-app.nra)
 
-# Without #Synchronized the spawn is rejected, naming the member that keeps
+# Without 'synchronized' the spawn is rejected, naming the member that keeps
 # the class from being shared; a state access through another instance does
 # too.
 file(READ "${programs}/counter.nra" counter_source)
-string(REPLACE "    export let total = func -> int64 => count;" "    export let total = func -> int64 => count;\n\n    #Synchronized\n    export let peek = func -> int64 => count;" with_peek "${counter_source}")
-string(REPLACE "#Synchronized\nlet Tally" "let Tally" unsynchronized "${with_peek}")
-string(REPLACE "    export let add = func" "    #Synchronized\n    export let add = func" unsynchronized "${unsynchronized}")
-string(REPLACE "    #Synchronized\n    export let peek" "    export let peek" unsynchronized "${unsynchronized}")
+string(REPLACE "    export let total = func -> int64 => count;" "    export let total = func -> int64 => count;\n\n    export synchronized let peek = func -> int64 => count;" with_peek "${counter_source}")
+string(REPLACE "synchronized let Tally" "let Tally" unsynchronized "${with_peek}")
+string(REPLACE "    export let add = func" "    export synchronized let add = func" unsynchronized "${unsynchronized}")
+string(REPLACE "    export synchronized let peek" "    export let peek" unsynchronized "${unsynchronized}")
 file(WRITE "${TEST_DIR}/unsynchronized.nra" "${unsynchronized}")
 reject("unsynchronized" "unsynchronized.nra:[0-9]+:[0-9]+: error\\[E0602\\]: a value of type Tally is not transferable" unsynchronized.nra)
 neura(rendered check unsynchronized.nra)
@@ -249,8 +257,7 @@ if(NOT rendered_stderr MATCHES "'Tally' is not shareable: method 'add_twice' is 
     message(FATAL_ERROR "unsynchronized: the reason is not labelled\n${rendered_stderr}")
 endif()
 file(WRITE "${TEST_DIR}/stray.nra" [=[
-#Synchronized
-let Account = class (
+synchronized let Account = class (
     let balance: int64 = 0;
 
     export let take_all = func(other: Account) -> int64 {
@@ -260,9 +267,9 @@ let Account = class (
     };
 );
 
-let work = func(account: Account) {};
+const work = func(account: Account) {};
 
-let run = func() {
+const run = func() {
     let account = new Account();
     scope {
         spawn work(account);
@@ -278,10 +285,9 @@ endif()
 # An #Immutable class's instances are shared by tasks; a parallel item gets a
 # copy, but a monitor cannot enter one.
 file(WRITE "${TEST_DIR}/items.nra" [=[
-let parallel = import:Std.Concurrent.Parallel;
+import Std.Concurrent.Parallel as parallel;
 
-#Synchronized
-let Counter = class (
+synchronized let Counter = class (
     let count: int64 = 0;
     export let add = func -> int64 {
         count = count + 1;
@@ -289,8 +295,52 @@ let Counter = class (
     };
 );
 
-let use = func(counter: Counter) -> int64 => 1;
+const use = func(counter: Counter) -> int64 => 1;
 
-let run = func(counters: Counter[]) -> int64[] => parallel.map<Counter, int64>(counters, use, parallel.limits(1000, 1000));
+const run = func(counters: Counter[]) -> int64[] => parallel.map<Counter, int64>(counters, use, parallel.limits(1000, 1000));
 ]=])
 reject("items" "error\\[E0602\\]: a value of type Counter is not transferable, so it cannot be given to a parallel item" items.nra)
+
+# A borrowed field is kept in a reference box that tasks cannot share, so a
+# class with one is not a monitor. check and build agree: each program of
+# tests/ui/concurrency that shares such a class is rejected by build, from
+# source and through a .nir file, with the diagnostic that check gives and not
+# with the loader's message about an unmarked layout.
+file(GLOB borrowed_fields "${SOURCE_DIR}/tests/ui/concurrency/monitor-borrowed-*.nra"
+    "${SOURCE_DIR}/tests/ui/concurrency/thread-safe-borrowed-field.nra")
+list(FILTER borrowed_fields EXCLUDE REGEX "monitor-borrowed-local[.]nra$")
+list(LENGTH borrowed_fields borrowed_count)
+if(borrowed_count LESS 19)
+    message(FATAL_ERROR "borrowed fields: expected the UI programs, found ${borrowed_count}")
+endif()
+foreach(source IN LISTS borrowed_fields)
+    get_filename_component(name "${source}" NAME_WE)
+    neura(checked check --error-format=short "${source}")
+    string(REGEX MATCH "error\\[E060[29]\\][^\n]*" expected_error "${checked_stderr}")
+    if(NOT checked_status STREQUAL "1" OR expected_error STREQUAL "")
+        message(FATAL_ERROR "${name}: check did not reject the program\n${checked_stderr}")
+    endif()
+    neura(built build --error-format=short "${source}" -o "${name}.nvr")
+    must("${name}" emit-ir "${source}" -o "${name}.nir")
+    neura(from_nir build --error-format=short "${name}.nir" -o "${name}.from-nir.nvr")
+    foreach(route IN ITEMS built from_nir)
+        string(FIND "${${route}_stderr}" "${expected_error}" found)
+        if(NOT ${route}_status STREQUAL "1" OR found EQUAL -1 OR
+           ${route}_stderr MATCHES "not transferable\n|must be a transferable type")
+            message(FATAL_ERROR "${name}, ${route}: expected '${expected_error}'\n${${route}_stderr}")
+        endif()
+    endforeach()
+endforeach()
+
+# The rewrite of borrowed-local runs at each tier, optimized and not, and
+# every run gives the exact total.
+foreach(image IN ITEMS borrowed-local.nvr borrowed-local.unoptimized.nvr)
+    foreach(tier IN ITEMS 0 1 2)
+        foreach(attempt IN ITEMS 1 2 3)
+            neura(tiered run --tier=${tier} --task-quantum 1 "${image}")
+            if(NOT tiered_status STREQUAL "0" OR NOT tiered_stdout STREQUAL "1000\n")
+                message(FATAL_ERROR "${image}, tier ${tier}: expected 1000\n${tiered_stdout}\n${tiered_stderr}")
+            endif()
+        endforeach()
+    endforeach()
+endforeach()

@@ -1,0 +1,8 @@
+let Leaf = class ( export let n: int = 1; );
+let Config = class ( export let loose: Leaf? = nil; );
+const read = func(c: Config) -> int {
+    if (c.loose != nil) {
+        return c.loose.n;
+    }
+    return 0;
+};

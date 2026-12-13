@@ -1,2 +1,2 @@
 // A destructuring annotation that is not a tuple type (E0437).
-let [low, high]: int = 1, 9;
+let (low, high): int = 1, 9;

@@ -1,31 +1,31 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Pki.Oid;
-let der = import:Std.Crypto.Pki.Der;
-let oid_module = import:Std.Crypto.Pki.Oid;
-let oids = import:Std.Crypto.Pki.Oids;
-let writer = import:Std.Crypto.Pki.DerWriter;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Pki.Oid;
+import Std.Crypto.Pki.Der as der;
+import Std.Crypto.Pki.Oid as oid_module;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Pki.DerWriter as writer;
 
 /// @brief The X.509 AlgorithmIdentifier and the RSASSA-PSS parameters of RFC 4055 (Stdlib.md section 21.10).
-/// @see [Std.Crypto.Pki.AlgorithmIdentifier](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Pki-AlgorithmIdentifier)
-#Since("0.3.0")
+/// @see [Std.Crypto.Pki.AlgorithmIdentifier](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Pki-AlgorithmIdentifier)
+.Since("0.3.0")
 export let AlgorithmIdentifier = module (
     /// @brief An algorithm OID with its optional parameters, kept as DER.
-    #[Final, Since("0.3.0")]
-    export let AlgorithmIdentifier = class (
+    .[Since("0.3.0")]
+    export const AlgorithmIdentifier = class (
         /// @brief The algorithm.
         export last oid: Oid;
         /// @brief The DER encoding of the parameters; empty when they are absent.
-        export last parameters: uint8[list];
+        export last parameters: List<uint8>;
         /// @brief The DER encoding of the whole AlgorithmIdentifier.
-        export last der_bytes: uint8[list];
+        export last der_bytes: List<uint8>;
 
         /// @brief An identifier with the OID and the DER of its parameters (empty for none).
-        export let init = func(algorithm: Oid, parameter_der: uint8[list]) {
+        export const init = func(algorithm: Oid, parameter_der: List<uint8>) {
             oid = algorithm;
             parameters = parameter_der;
-            let items: uint8[list][list] = new([writer.oid(algorithm)]);
+            let items: List<List<uint8>> = new([writer.oid(algorithm)]);
             if (parameter_der.length > 0) {
                 items.append(parameter_der);
             }
@@ -33,16 +33,16 @@ export let AlgorithmIdentifier = module (
         };
 
         /// @brief Whether parameters are present.
-        export let has_parameters = func -> bool => parameters.length > 0;
+        export const has_parameters = func -> bool => parameters.length > 0;
 
         /// @brief Whether the parameters are exactly NULL.
-        export let has_null_parameters = func -> bool => parameters.length == 2 && parameters[0] == 5
+        export const has_null_parameters = func -> bool => parameters.length == 2 && parameters[0] == 5
             && parameters[1] == 0;
 
         /// @brief The RSASSA-PSS parameters, when this is id-RSASSA-PSS.
-        #NoDiscard
-        export let pss_parameters = func -> Result<RsaPssParameters> {
-            if (not oid.matches(oids.RsaSsaPss)) {
+        .NoDiscard
+        export const pss_parameters = func -> Result<RsaPssParameters> {
+            if (!oid.matches(oids.RsaSsaPss)) {
                 return fail<RsaPssParameters>(0, "not an RSASSA-PSS identifier");
             }
             if (parameters.length == 0) {
@@ -51,22 +51,22 @@ export let AlgorithmIdentifier = module (
             return parse_pss(der.parse(parameters)?);
         };
 
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: AlgorithmIdentifier) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: AlgorithmIdentifier) {
                 return false;
             }
             return same_bytes(der_bytes, that.der_bytes);
         };
 
-        export let.override hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
+        export override const hash_code = func -> uint32 => der.hash_range(der_bytes, 0, der_bytes.length);
 
         /// @brief "AlgorithmIdentifier(<name>)".
-        export let.override to_string = func -> string => "AlgorithmIdentifier(" .. oids.name_of(oid.dotted) .. ")";
+        export override const to_string = func -> string => "AlgorithmIdentifier(" + oids.name_of(oid.dotted) + ")";
     );
 
     /// @brief RSASSA-PSS-params (RFC 4055, section 3.1), with the defaults filled in.
-    #[Final, Since("0.3.0")]
-    export let RsaPssParameters = class (
+    .[Since("0.3.0")]
+    export const RsaPssParameters = class (
         /// @brief The message digest (default SHA-1).
         export last hash: Oid;
         /// @brief The mask generation function (MGF1).
@@ -78,7 +78,7 @@ export let AlgorithmIdentifier = module (
         /// @brief The trailer field (must be 1).
         export last trailer_field: int;
 
-        export let init = func(digest: Oid, mgf: Oid, mgf_digest: Oid, salt: int, trailer: int) {
+        export const init = func(digest: Oid, mgf: Oid, mgf_digest: Oid, salt: int, trailer: int) {
             hash = digest;
             mask_generation = mgf;
             mask_hash = mgf_digest;
@@ -86,8 +86,8 @@ export let AlgorithmIdentifier = module (
             trailer_field = trailer;
         };
 
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: RsaPssParameters) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: RsaPssParameters) {
                 return false;
             }
             return hash.equals(that.hash) && mask_generation.equals(that.mask_generation)
@@ -95,19 +95,19 @@ export let AlgorithmIdentifier = module (
                 && trailer_field == that.trailer_field;
         };
 
-        export let.override hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             ((hash.hash_code() as uint64 * 31 + mask_hash.hash_code() as uint64
                 + salt_length.hash_code() as uint64) & 4294967295) as uint32;
 
         /// @brief "RsaPssParameters(<hash>, MGF1 <hash>, salt <n>)".
-        export let.override to_string = func -> string =>
+        export override const to_string = func -> string =>
             $"RsaPssParameters({hash.dotted}, MGF1 {mask_hash.dotted}, salt {salt_length})";
     );
 
     let fail = func<T>(offset: int, message: string) -> Result<T> =>
         Result<T>.Err(Error.Parse { kind: ParseErrorKind.Syntax, offset: offset, message: message });
 
-    let same_bytes = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same_bytes = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -120,14 +120,14 @@ export let AlgorithmIdentifier = module (
     };
 
     /// @brief Reads an AlgorithmIdentifier: SEQUENCE { OBJECT IDENTIFIER, parameters ANY OPTIONAL }.
-    #[NoDiscard, Since("0.3.0")]
+    .[NoDiscard, Since("0.3.0")]
     export let parse = func(e: der.Element) -> Result<AlgorithmIdentifier> {
-        if (not e.is_universal(der.TagSequence)) {
+        if (!e.is_universal(der.TagSequence)) {
             return fail<AlgorithmIdentifier>(e.offset, "AlgorithmIdentifier must be a SEQUENCE");
         }
         let r = e.reader();
         last algorithm = (r.next_universal(der.TagOid, "algorithm")?).oid()?;
-        let parameters: uint8[list] = new;
+        let parameters: List<uint8> = new;
         if (r.has_more()) {
             parameters = (r.next()?).encoded();
         }
@@ -136,26 +136,26 @@ export let AlgorithmIdentifier = module (
     };
 
     /// @brief The identifier with no parameters (EdDSA, ML-DSA, SLH-DSA, ECDSA signatures).
-    #[NoDiscard, Since("0.3.0")]
+    .[NoDiscard, Since("0.3.0")]
     export let without_parameters = func(dotted: string) -> AlgorithmIdentifier =>
         new AlgorithmIdentifier(oid_module.of(dotted), new);
 
     /// @brief The identifier with NULL parameters (the RSA PKCS #1 v1.5 signatures and rsaEncryption).
-    #[NoDiscard, Since("0.3.0")]
+    .[NoDiscard, Since("0.3.0")]
     export let with_null = func(dotted: string) -> AlgorithmIdentifier =>
         new AlgorithmIdentifier(oid_module.of(dotted), writer.null());
 
     let hash_of = func(e: der.Element) -> Result<Oid> {
         // HashAlgorithm: AlgorithmIdentifier whose parameters are NULL or absent.
         last id = parse(e)?;
-        if (id.has_parameters() && not id.has_null_parameters()) {
+        if (id.has_parameters() && !id.has_null_parameters()) {
             return fail<Oid>(e.offset, "hash parameters must be NULL or absent");
         }
         return Result<Oid>.Ok(id.oid);
     };
 
     let parse_pss = func(e: der.Element) -> Result<RsaPssParameters> {
-        if (not e.is_universal(der.TagSequence)) {
+        if (!e.is_universal(der.TagSequence)) {
             return fail<RsaPssParameters>(e.offset, "RSASSA-PSS-params must be a SEQUENCE");
         }
         let hash = oid_module.of(oids.Sha1);
@@ -174,7 +174,7 @@ export let AlgorithmIdentifier = module (
             Optional.Some(m) => {
                 last mgf_id = parse(m.explicit_inner()?)?;
                 mgf = mgf_id.oid;
-                if (not mgf.matches(oids.Mgf1) || mgf_id.parameters.length == 0) {
+                if (!mgf.matches(oids.Mgf1) || mgf_id.parameters.length == 0) {
                     return fail<RsaPssParameters>(m.offset, "mask generation must be MGF1 with a hash");
                 }
                 mgf_hash = hash_of(der.parse(mgf_id.parameters)?)?;

@@ -1,7 +1,7 @@
-let alpn = import:Std.Net.Http.Alpn;
-let alt = import:Std.Net.Http.AltSvc;
-let.promote _ = import:Std.Core.Optional;
-let test = import:Std.Test;
+import Std.Net.Http.Alpn as alpn;
+import Std.Net.Http.AltSvc as alt;
+import * from Std.Core.Optional;
+import Std.Test as test;
 
 // Std.Net.Http.AltSvc. Field values and the protocol-id escaping table are copied from RFC 7838 section 3
 // (h2=":8000"; h2="new.example.org:80"; w=x:y#z <-> w%3Dx%3Ay#z; x%y <-> x%25y; h2="alt.example.com:8000",
@@ -9,7 +9,7 @@ let test = import:Std.Test;
 let AltSvcTests = module (
     let parsed = func(text: string) -> alt.AltSvc => test.assert_ok<alt.AltSvc>(alt.parse(text));
 
-    let text_of = func(bytes: uint8[list]) -> string => string.from_utf8(bytes)[1];
+    let text_of = func(bytes: List<uint8>) -> string => string.from_utf8(bytes)[1];
 
     export let test_section_3_examples = func {
         last same_host = parsed("h2=\":8000\"");
@@ -34,19 +34,19 @@ let AltSvcTests = module (
         test.assert_equal_string("w%3Dx%3Ay#z", alt.encode_protocol_id(alpn.bytes_of("w=x:y#z")));
         test.assert_equal_string("x%25y", alt.encode_protocol_id(alpn.bytes_of("x%y")));
         test.assert_equal_string("w=x:y#z",
-            text_of(test.assert_ok<uint8[list]>(alt.decode_protocol_id("w%3Dx%3Ay#z"))));
-        test.assert_equal_string("x%y", text_of(test.assert_ok<uint8[list]>(alt.decode_protocol_id("x%25y"))));
+            text_of(test.assert_ok<List<uint8>>(alt.decode_protocol_id("w%3Dx%3Ay#z"))));
+        test.assert_equal_string("x%y", text_of(test.assert_ok<List<uint8>>(alt.decode_protocol_id("x%25y"))));
         // Lowercase hex digits are accepted on input.
-        test.assert_equal_string("w=x", text_of(test.assert_ok<uint8[list]>(alt.decode_protocol_id("w%3dx"))));
-        test.assert_err<uint8[list]>(alt.decode_protocol_id("x%2"));
-        test.assert_err<uint8[list]>(alt.decode_protocol_id("x%zz"));
-        test.assert_err<uint8[list]>(alt.decode_protocol_id("a:b"));
-        test.assert_err<uint8[list]>(alt.decode_protocol_id(""));
+        test.assert_equal_string("w=x", text_of(test.assert_ok<List<uint8>>(alt.decode_protocol_id("w%3dx"))));
+        test.assert_err<List<uint8>>(alt.decode_protocol_id("x%2"));
+        test.assert_err<List<uint8>>(alt.decode_protocol_id("x%zz"));
+        test.assert_err<List<uint8>>(alt.decode_protocol_id("a:b"));
+        test.assert_err<List<uint8>>(alt.decode_protocol_id(""));
         // A non-UTF-8 byte round-trips as an escape.
-        last raw: uint8[list] = new;
+        last raw: List<uint8> = new;
         raw.append(255);
         test.assert_equal_string("%FF", alt.encode_protocol_id(raw));
-        test.assert_equal<uint8>(255, test.assert_ok<uint8[list]>(alt.decode_protocol_id("%FF"))[0]);
+        test.assert_equal<uint8>(255, test.assert_ok<List<uint8>>(alt.decode_protocol_id("%FF"))[0]);
         last escaped = parsed("w%3Dx%3Ay#z=\":443\"");
         test.assert_equal_string("w%3Dx%3Ay#z", escaped.at(0).protocol_id);
         test.assert_equal_string("w=x:y#z", text_of(escaped.at(0).protocol));
@@ -95,7 +95,7 @@ let AltSvcTests = module (
 
     export let test_preferred = func {
         last value = parsed("h3=\"alt.example.com:443\", h2=\":443\", http%2F1.1=\":80\"");
-        last supported: uint8[list][list] = new;
+        last supported: List<List<uint8>> = new;
         supported.append(alpn.h2());
         supported.append(alpn.http11());
         last choice = test.assert_some<alt.Alternative>(alt.preferred(value, supported));
@@ -103,10 +103,10 @@ let AltSvcTests = module (
         supported.append(alpn.h3());
         test.assert_equal_string("alt.example.com",
             test.assert_some<alt.Alternative>(alt.preferred(value, supported)).host);
-        last only_old: uint8[list][list] = new;
+        last only_old: List<List<uint8>> = new;
         only_old.append(alpn.http11());
         test.assert_equal<int>(80, test.assert_some<alt.Alternative>(alt.preferred(value, only_old)).port);
-        last nothing: uint8[list][list] = new;
+        last nothing: List<List<uint8>> = new;
         nothing.append(alpn.bytes_of("spdy/3"));
         test.assert_none<alt.Alternative>(alt.preferred(value, nothing));
         test.assert_none<alt.Alternative>(alt.preferred(parsed("clear"), supported));

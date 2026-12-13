@@ -1,0 +1,17 @@
+// The one-line layouts of an unreachable plain fallback '_' (E0491): with a
+// comma, without one, and before the closing brace of a block body.
+let Shape = class (
+    export let sides: int = 0;
+);
+let Circle = class : Shape (
+    export let radius: int = 1;
+);
+const comma = func(shape: Shape) -> int => match (shape) { t: Shape => 1, _ => 0, };
+const bare = func(shape: Shape) -> int => match (shape) { t: Shape => 1, _ => 0 };
+const tight = func(shape: Shape) -> int => match (shape) { Shape => 2, _ => -1 };
+const only = func(shape: Shape) -> int => match (shape) { Shape => 2,
+    _ => -1, };
+const block = func(shape: Shape) -> int {
+    match (shape) { Shape => { return 2; }, _ => { return 1; }, }
+    return 3;
+};

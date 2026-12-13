@@ -1,0 +1,7 @@
+error[E1007]: URL not allowed
+ --> $DIR/bad-presentation-function.nra:1:80
+  |
+1 | ... viewBox="0 0 10 10"><rect width="10" height="10" mask="image-set(x.png 1x)"></rect></svg> };
+  |                                                           ^^^^^^^^^^^^^^^^^^^^^ a presentation attribute cannot call 'image-set('
+
+For more information about this error, try `neura explain E1007`.

@@ -1,0 +1,44 @@
+error[E0234]: the tag '.Final' is retired; a class or method is declared 'const'
+ --> $DIR/retired-final-declined.nra:5:6
+  |
+5 |     .Final
+  |      ^^^^^ retired tag
+  |
+  = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+  = note: no fix: '.Final' applied to a class or a method only
+
+error[E0234]: the tag '.Final' is retired; a class or method is declared 'const'
+ --> $DIR/retired-final-declined.nra:7:29
+  |
+7 |     export let take = func(.Final count: int) -> int => count;
+  |                             ^^^^^ retired tag
+  |
+  = note: no fix: '.Final' applied to a class or a method only
+
+error[E0234]: the tag '.Final' is retired; a class or method is declared 'const'
+  --> $DIR/retired-final-declined.nra:11:6
+   |
+11 |     .Final
+   |      ^^^^^ retired tag
+   |
+   = note: no fix: '.Final' applied to a class or a method only
+
+error[E0234]: the tag '.Final' is retired; a class or method is declared 'const'
+  --> $DIR/retired-final-declined.nra:16:2
+   |
+16 | .Final
+   |  ^^^^^ retired tag
+   |
+   = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+   = note: no fix: '.Final' applied to a class or a method only
+
+error[E0234]: the tag '.Final' is retired; declare the class 'const'
+  --> $DIR/retired-final-declined.nra:19:2
+   |
+19 | .Final(true)
+   |  ^^^^^ retired tag
+   |
+   = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+   = note: no fix: the tag has arguments, which '.Final' never took
+
+For more information about this error, try `neura explain E0234`.

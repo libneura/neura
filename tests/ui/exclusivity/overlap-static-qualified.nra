@@ -1,0 +1,8 @@
+// E0599: a static reached through an instance and through its class is one place.
+let C = class (
+    export static let s: int = 1;
+);
+const add = func(total: &int, amount: &int) { total += amount; };
+const f = func(c: C) {
+    add(&c.s, &C.s);
+};

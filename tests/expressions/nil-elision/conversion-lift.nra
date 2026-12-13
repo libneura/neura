@@ -1,0 +1,43 @@
+// Optionals made by conversion (Types.md, Conversions; Characters): `65 as
+// char?` adapts the literal and lifts it; `k as Kelvin?` calls the conformance
+// to Kelvin and lifts its class result. Their presence tests and the reads
+// through the lifted class are kept or proven: each build and tier gives the
+// same output, and the last unwrap of an absent value traps as specified.
+import { Convertible } from Std.Core.Convertible;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Kelvin = class (
+    export let degrees: int = 0;
+);
+
+let Celsius = class implements Convertible<Kelvin> (
+    export let degrees: int = 0;
+    export let convert = func() -> Kelvin {
+        let result = new Kelvin();
+        result.degrees = degrees + 273;
+        return result;
+    };
+);
+
+const lift = func(c: Celsius) -> Kelvin? => c as Kelvin?;
+
+const letter = func(present: bool) -> char? => if (present) 65 as char? else nil;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let warm = new Celsius();
+        warm.degrees = 21;
+        let lifted = lift(warm);
+        console.print_line(if (lifted == nil) "absent" else (lifted as Kelvin).degrees.to_string());
+        let direct: Kelvin? = warm as Kelvin?;
+        console.print_line(((direct ?? new Kelvin()).degrees + 1).to_string());
+        let code = letter(true);
+        console.print_line((code ?? 'z').to_string() + " " + ((code as char) as uint32).to_string());
+        let none = letter(args.length > 0);
+        console.print_line((none ?? 'z').to_string());
+        let unwrapped = none as char; // trap: unwrap
+        console.print_line(unwrapped.to_string());
+        return program.ExitCode.Ok;
+    };
+);

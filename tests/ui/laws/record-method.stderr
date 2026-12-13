@@ -1,0 +1,7 @@
+error[E1409]: Phase 1 laws require statically resolved pure calls
+  --> $DIR/record-method.nra:13:18
+   |
+13 |         claim: { make(flag).get() == flag : bool };
+   |                  ^^^^^^^^^^
+
+For more information about this error, try `neura explain E1409`.

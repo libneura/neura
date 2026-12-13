@@ -1,0 +1,6 @@
+// A deferred call runs at the scope's exit, where nothing is narrowed.
+const use = func(value: int) { };
+const f = func(x: int?) {
+    if (x == nil) { return; }
+    defer use(x);
+};

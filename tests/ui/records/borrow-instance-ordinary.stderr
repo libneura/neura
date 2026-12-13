@@ -1,0 +1,9 @@
+error[E0293]: '&' stands before something that is not a place
+ --> $DIR/borrow-instance-ordinary.nra:3:46
+  |
+3 |     export const read = func() -> int { one(&instance); return x; };
+  |                                              ^^^^^^^^ a reference reaches a variable or a field
+  |
+  = note: &P requires mutable storage of type P
+
+For more information about this error, try `neura explain E0293`.

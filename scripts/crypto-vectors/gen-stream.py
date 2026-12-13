@@ -15,15 +15,25 @@ same way). The AEADs are those of the Python `cryptography` package; for
 XChaCha20-Poly1305 the HChaCha20 subkey is derived from `cryptography`'s
 ChaCha20 as in gen-symmetric.py.
 
+The keyed form derives each stream's key: the header is 0x01 || a 32-byte salt, the stream key is
+HKDF-SHA256 (RFC 5869, `cryptography`'s HKDF) of the caller's key with that salt, the info
+b"Neura STREAM v1 " + the AEAD's algorithm name, and the caller's key length, and the prefix is all zero.
+The salt comes from a seeded ChaCha20 DRBG, implemented here from its description in
+stdlib/std/crypto/random/cha-cha20-drbg.nra, as in gen-drbg.py.
+
     python3 scripts/crypto-vectors/gen-stream.py
 """
+
+import hashlib
 
 import struct
 import sys
 
 import cryptography
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM, AESGCMSIV, ChaCha20Poly1305
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from nra_vectors import pattern, write_module
 
@@ -52,6 +62,24 @@ def seal_stream(aead, prefix: bytes, aad: bytes, segments: list[bytes]) -> list[
     return out
 
 
+class Drbg:
+    def __init__(self, seed: bytes):
+        self.key = hashlib.sha256(b"Neura ChaCha20-DRBG seed" + seed).digest()
+
+    def fill(self, count: int) -> bytes:
+        stream = Cipher(algorithms.ChaCha20(self.key, bytes(16)), mode=None).encryptor().update(bytes(32 + count))
+        self.key = stream[:32]
+        return stream[32:]
+
+
+def seal_keyed(make, name: str, key: bytes, nonce_length: int, seed: bytes, aad: bytes,
+               segments: list[bytes]) -> list[bytes]:
+    salt = Drbg(seed).fill(32)
+    stream_key = HKDF(algorithm=hashes.SHA256(), length=len(key), salt=salt,
+                      info=b"Neura STREAM v1 " + name.encode()).derive(key)
+    return [b"\x01" + salt] + seal_stream(make(stream_key), bytes(nonce_length - 5), aad, segments)
+
+
 def main() -> int:
     rows = []
     cases = [
@@ -71,12 +99,30 @@ def main() -> int:
         sealed = seal_stream(make(key), prefix, aad, segments)
         rows.append([name, key.hex(), prefix.hex(), aad.hex(), str(len(segments)),
                      ":".join(s.hex() for s in segments), ":".join(s.hex() for s in sealed)])
+    keyed = []
+    keyed_cases = [
+        ("aes-gcm", "Aes128Gcm", AESGCM, 16, 12, [0]),
+        ("aes-gcm", "Aes256Gcm", AESGCM, 32, 12, [16, 16, 5]),
+        ("aes-gcm-siv", "Aes256GcmSiv", AESGCMSIV, 32, 12, [20, 3]),
+        ("chacha20-poly1305", "ChaCha20Poly1305", ChaCha20Poly1305, 32, 12, [64, 64, 0]),
+        ("xchacha20-poly1305", "XChaCha20Poly1305", XChaCha20Poly1305, 32, 24, [100, 37]),
+    ]
+    for index, (label, name, make, key_length, nonce_length, lengths) in enumerate(keyed_cases):
+        key = pattern(key_length, 59, index + 1)
+        seed = pattern(32, 61, index)
+        aad = pattern(index * 2, 7, 3)
+        segments = [pattern(n, 79, index + k) for k, n in enumerate(lengths)]
+        sealed = seal_keyed(make, name, key, nonce_length, seed, aad, segments)
+        keyed.append([label, key.hex(), seed.hex(), aad.hex(), str(len(segments)),
+                      ":".join(s.hex() for s in segments), ":".join(s.hex() for s in sealed)])
     print(write_module(
         "crypto-symmetric", "stream-vectors.nra", "StreamVectors",
         ["python3 scripts/crypto-vectors/gen-stream.py: an independent Python reference of the STREAM",
          f"construction over cryptography {cryptography.__version__} AEADs (no standard vectors exist)."],
         [("streams", ["algorithm", "key", "nonce prefix", "associated data", "segment count",
-                      "plaintext segments joined by ':'", "sealed segments joined by ':'"], rows)]))
+                      "plaintext segments joined by ':'", "sealed segments joined by ':'"], rows),
+         ("keyed", ["algorithm", "key", "DRBG seed of the salt", "associated data", "segment count",
+                    "plaintext segments joined by ':'", "header and sealed segments joined by ':'"], keyed)]))
     return 0
 
 

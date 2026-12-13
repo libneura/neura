@@ -1,10 +1,10 @@
 // The 0.3.0 expression forms (docs/design/Expressions030.md): `not` and
 // `is not`, `typeof`, character literals and escapes, inclusive ranges,
-// string chains and `..=`, `!==`, `return if` and `return ... unless`.
-// Narrowing in `if` is shown in docs/lang/Types.md: it lowers as `match.is`
+// string chains and `..=`, `!=` on a record, `return if` and `return ... unless`.
+// Narrowing in `if` is shown in docs/lang/Types.md: it lowers as `match`
 // does, which the optimizer simplifies, and the examples hold only code the
 // structural passes leave alone (ir-optimization-structure).
-let reflect = import:Std.Reflect.Core.TypeInfo;
+import Std.Reflect.Core.TypeInfo as reflect;
 
 let Expressions = module (
     export let Shape = class (
@@ -16,27 +16,27 @@ let Expressions = module (
     );
 
     /// @brief Whether a shape is present.
-    export let present = func(value: Shape) -> bool => value != nil;
+    export let present = func(value: Shape?) -> bool => value != nil;
 
     /// @brief Describes a shape.
     /// @param value The shape to describe, or nil.
     /// @return A short description.
     export let describe = func(value: Shape) -> string {
-        return "nothing" unless present(value);
+        return unless (present(value)) "nothing";
         if (value is Circle) {
-            return "circle of radius " .. (value as Circle).radius.to_string();
+            return "circle of radius " + (value as Circle).radius.to_string();
         }
-        return if (value.sides > 4) -> "polygon";
-        else -> typeof(value).name;
+        return if (value.sides > 4) "polygon"
+        else typeof(value).name;
     };
 
     /// @brief Whether the value is not a circle, written with `is not`.
-    export let is_plain = func(value: Shape) -> bool => value is not Circle;
+    export let is_plain = func(value: Shape) -> bool => value !is Circle;
 
     /// @brief Appends an exclamation mark with one allocation.
     export let shout = func(text: string) -> string {
         let result = text;
-        result ..= "!";
+        result += "!";
         return result;
     };
 
@@ -44,25 +44,25 @@ let Expressions = module (
     export let digits = func(text: string) -> int32 {
         let count = 0;
         for (let value: byte in text.to_bytes()) {
-            if (not (value < '0' || value > '9')) {
+            if (!(value < b'0' || value > b'9')) {
                 count += 1;
             }
         }
         return count;
     };
 
-    /// @brief The squares of 0 through `last`, with an inclusive range.
-    export let squares = func(last: int32) -> int32[list] {
-        let result: int32[list] = new();
-        for (let value in 0 ..= last) {
+    /// @brief The squares of 0 through `upper`, with an inclusive range.
+    export let squares = func(upper: int32) -> List<int32> {
+        let result: List<int32> = new();
+        for (let value in 0 ..= upper) {
             result.append(value * value);
         }
         return result;
     };
 
     /// @brief Whether two descriptions differ by value.
-    export let differ = func(left: reflect.TypeInfo, right: reflect.TypeInfo) -> bool => left !== right;
+    export let differ = func(left: reflect.TypeInfo, right: reflect.TypeInfo) -> bool => left != right;
 
     /// @brief A greeting with a code point escape.
-    export let wave = func(name: string) -> string => "Hello, " .. name .. " \u{1F44B}";
+    export let wave = func(name: string) -> string => "Hello, " + name + " \u{1F44B}";
 );

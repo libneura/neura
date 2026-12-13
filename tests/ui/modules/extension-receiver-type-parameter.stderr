@@ -1,8 +1,8 @@
 error[E0488]: invalid extension function
- --> $DIR/extension-receiver-type-parameter.nra:2:30
+ --> $DIR/extension-receiver-type-parameter.nra:2:32
   |
-2 | let.extension show = func<T>(value: T) -> T => value;
-  |                              ^^^^^ the receiver cannot be a bare type parameter without a bound
+2 | extension const show = func<T>(value: T) -> T => value;
+  |                                ^^^^^ the receiver cannot be a bare type parameter without a bound
   |
   = help: an extension function extends one type, named by its first parameter
 

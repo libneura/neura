@@ -1,0 +1,9 @@
+// A file global of a type that is never absent has no value to start with,
+// so E0404 offers no fix: `= nil` would not type.
+let Box = class (
+    export let n: int = 1;
+);
+
+let current: Box;
+
+const read = func() -> int => current.n;

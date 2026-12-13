@@ -1,0 +1,4 @@
+first: stream 0
+second: quic.stream_limit: QUIC stream open failed: the connection holds 1 open streams, its limit; close streams or raise the limit
+accept: quic.stream_limit: QUIC stream accept failed: the connection holds 1 open streams, its limit; close streams or raise the limit
+bound: QuicEndpoint(127.0.0.1:4433)

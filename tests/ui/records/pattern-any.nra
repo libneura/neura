@@ -1,0 +1,7 @@
+// A record pattern on an `any`: no `any` holds a record (E0492), so the
+// pattern never matches.
+const P = record (x: int, y: string);
+const f = func(a: any) -> int => match (a) {
+    P(x, _) => x,
+    _ => 0,
+};

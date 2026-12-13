@@ -4,9 +4,14 @@
 #include "backend/converter.hpp"
 #include "decompiler/assembly.hpp"
 #include "lift/hints.hpp"
+#include "nvm/tier1.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdlib>
 #include <fstream>
+#include <iostream>
+#include <utility>
 
 namespace neura::testing {
 
@@ -145,7 +150,7 @@ Image logic_model() {
     return image;
 }
 
-// Types: 0 void, 1 bool, 2 int32, 3 text, 4 text[], 5 int32[list], 6 uint64.
+// Types: 0 void, 1 bool, 2 int32, 3 text, 4 text[], 5 List<int32>, 6 uint64.
 Image version_model() {
     Image image;
     image.minor_version = 1;
@@ -338,11 +343,22 @@ nvr::Image aggregate_cells_image(const Environment& environment) {
     return decompiler::assemble(text);
 }
 
+nvr::Image uninitialized_field_image(const Environment& environment) {
+    std::ifstream file(backend_dir(environment) / "traps" / "uninitialized-field.nvra");
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    return decompiler::assemble(text);
+}
+
 const std::vector<CorpusImage>& image_corpus(const Environment& environment) {
     static std::vector<CorpusImage> corpus;
     if (!corpus.empty()) {
         return corpus;
     }
+    using Clock = std::chrono::steady_clock;
+    const bool profile = std::getenv("NEURA_DECOMPILER_CORPUS_PROFILE") != nullptr;
+    const auto now = [profile] { return profile ? Clock::now() : Clock::time_point{}; };
+    const auto started = now();
+    Clock::duration lowering{};
     struct Program {
         std::string label;
         std::vector<fs::path> files;
@@ -357,7 +373,8 @@ const std::vector<CorpusImage>& image_corpus(const Environment& environment) {
             }
         }
     }
-    for (const auto* fixture : {"arithmetic", "both", "shared-multiplier", "structures", "floats", "generics"}) {
+    for (const auto* fixture : {"arithmetic", "both", "shared-multiplier", "structures", "floats", "generics",
+                                 "enum-spine"}) {
         programs.push_back({std::string("fixtures/") + fixture, {backend / "fixtures" / (std::string(fixture) + ".nra")}, {}});
     }
     programs.push_back({"initialization", {backend / "initialization" / "main.nra"}, {}});
@@ -372,16 +389,22 @@ const std::vector<CorpusImage>& image_corpus(const Environment& environment) {
                         {examples / "modules" / "multi-file"}});
     std::sort(programs.begin(), programs.end(), [](const Program& a, const Program& b) { return a.label < b.label; });
     for (const auto& program : programs) {
+        auto roots = program.roots;
+        for (const auto& file : program.files) {
+            roots.push_back(file.parent_path());
+        }
+        const auto lower_started = now();
+        auto lowered = lower_files(program.files, roots);
+        lowering += now() - lower_started;
         for (const bool optimize : {true, false}) {
             for (const bool source_map : {true, false}) {
                 backend::BuildOptions options;
                 options.optimize = optimize;
                 options.source_map = source_map;
-                auto roots = program.roots;
-                for (const auto& file : program.files) {
-                    roots.push_back(file.parent_path());
-                }
-                const auto conversion = backend::build(lower_files(program.files, roots), options);
+                // Build mutates its own copy. The final variant can take the
+                // original lowered program once no other variant needs it.
+                const auto conversion = (optimize || source_map) ? backend::build(lowered, options)
+                                                                 : backend::build(std::move(lowered), options);
                 corpus.push_back({program.label + (optimize ? "" : " unoptimized") + (source_map ? "" : " no-map"),
                                   nvr::encode(conversion.image), true, optimize, source_map});
             }
@@ -393,7 +416,42 @@ const std::vector<CorpusImage>& image_corpus(const Environment& environment) {
     auto extra = nvr_bytes::hello_sections();
     extra.push_back({"XTRA", 0, {1, 2, 3}});
     corpus.push_back({"fixture with an unknown optional section", nvr_bytes::assemble(extra), false, false, false});
+    if (profile) {
+        const auto ms = [](Clock::duration elapsed) {
+            return std::chrono::duration<double, std::milli>(elapsed).count();
+        };
+        std::cout << "  image-corpus programs=" << programs.size() << " images=" << corpus.size()
+                  << " lowering_ms=" << ms(lowering) << " preparation_ms=" << ms(now() - started) << '\n';
+    }
     return corpus;
+}
+
+std::size_t corpus_stride() {
+    const char* setting = std::getenv("NEURA_TEST_CORPUS_STRIDE");
+    if (!setting) {
+        return 1;
+    }
+    const auto stride = static_cast<std::size_t>(std::strtoull(setting, nullptr, 10));
+    check(stride >= 1 && stride <= 16, "NEURA_TEST_CORPUS_STRIDE must be a number from 1 to 16");
+    return stride;
+}
+
+const std::vector<CorpusImage>& sampled_image_corpus(const Environment& environment) {
+    const auto& corpus = image_corpus(environment);
+    const auto stride = corpus_stride();
+    if (stride == 1) {
+        return corpus;
+    }
+    static std::vector<CorpusImage> sampled;
+    if (sampled.empty()) {
+        std::size_t compiled = 0;
+        for (const auto& item : corpus) {
+            if (!item.compiled || compiled++ % stride == 0) {
+                sampled.push_back(item);
+            }
+        }
+    }
+    return sampled;
 }
 
 CapturingConsole::CapturingConsole(std::optional<std::size_t> capacity)
@@ -426,6 +484,27 @@ nvr::Image build_program(const std::vector<fs::path>& files, const std::vector<f
     auto image = backend::build(lower_files(files, roots), options).image;
     // Every image a test runs goes through the encoder and the loader first.
     return nvr::load(nvr::encode(image));
+}
+
+void at_every_tier(const nvr::Image& image, nvm::RunLimits limits,
+                   const std::function<void(const nvm::RunLimits&, const std::string&)>& run) {
+    limits.tier = 0;
+    limits.tier_cache = nullptr;
+    run(limits, "tier 0");
+    for (const std::uint8_t tier : {std::uint8_t{1}, std::uint8_t{2}}) {
+        nvm::TierCache cache(image, {});
+        limits.tier = tier;
+        limits.tier_cache = &cache;
+        run(limits, "tier " + std::to_string(tier));
+    }
+    nvm::TierOptions options;
+    options.hint_after = options.search_after = options.region_after = options.native_after = 1;
+    options.programs = nvm::TierOptions::Programs::On;
+    options.tier3 = nvm::TierOptions::Tier3::Native;
+    nvm::TierCache cache(image, options);
+    limits.tier = 2;
+    limits.tier_cache = &cache;
+    run(limits, "tier 3 machine code");
 }
 
 std::string describe_trap(const nvm::RunResult& result, const nvr::Image& image) {

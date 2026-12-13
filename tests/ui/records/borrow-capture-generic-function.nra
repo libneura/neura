@@ -1,0 +1,3 @@
+// In a generic function, a lambda that captures a record borrow is refused at the declaration.
+const P = record (let x: int, let y: int);
+const tag = func<T>(p: &P, t: T) -> func() -> T { return new func() -> T { p.x += 1; return t; }; };

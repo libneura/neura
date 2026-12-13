@@ -1,0 +1,13 @@
+// absent-any-without-variant.nra with an unused import of Std.Reflect.Dynamic.Variant, which changes
+// nothing.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last none: any? = nil;
+        console.print_line(types.of_value(none).ordinal.to_string());
+        return program.ExitCode.Ok;
+    };
+);

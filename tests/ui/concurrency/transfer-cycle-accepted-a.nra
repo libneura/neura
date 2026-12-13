@@ -1,0 +1,26 @@
+// Two enums that hold each other with transferable payloads only: both are
+// transferable, and the answer does not depend on which is asked about first.
+// `peek` asks about A first.
+let Cycle = module (
+    const A = enum (Nil, X(B), Y(int));
+    const B = enum (Z(A), W(int));
+
+    const g: A = A.Nil;
+
+    let peek = func() -> int => match (g) {
+        A.Nil => 0,
+        _ => 1,
+    };
+
+    let take_a = func(value: A) -> int => 0;
+    let take_b = func(value: B) -> int => 0;
+
+    export let run = func() -> int {
+        let n = peek();
+        scope {
+            spawn take_a(A.X(B.W(1)));
+            spawn take_b(B.Z(A.Y(2)));
+        }
+        return n;
+    };
+);

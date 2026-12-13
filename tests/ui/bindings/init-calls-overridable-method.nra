@@ -1,0 +1,19 @@
+// A constructor of a class that can be subclassed calls a method that a
+// subclass can override, which would read the subclass's fields before its
+// constructor assigns them.
+let Base = class (
+    export let label: string;
+    export let init = func() {
+        label = "base";
+        label = describe();
+    };
+    export let describe = func() -> string => "base";
+);
+let Derived = class:Base (
+    export let name: string;
+    export let init = func(text: string) {
+        super.init();
+        name = text;
+    };
+    export override let describe = func() -> string => name;
+);

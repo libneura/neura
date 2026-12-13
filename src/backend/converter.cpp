@@ -5,6 +5,7 @@
 #include "circuit/circuit.hpp"
 #include "circuit/float_circuit.hpp"
 #include "ir-optimization/analysis.hpp"
+#include "ir-optimization/nil_proof.hpp"
 #include "lift/hints.hpp"
 #include "lift/lowered_block.hpp"
 #include "lift/proof.hpp"
@@ -12,10 +13,10 @@
 #include "neura-ir/aggregate.hpp"
 #include "neura-ir/any.hpp"
 #include "neura-ir/attributes.hpp"
-#include "neura-ir/class_hooks.hpp"
+#include "neura-ir/conversion.hpp"
+#include "neura-ir/dispatch.hpp"
 #include "neura-ir/float.hpp"
 #include "neura-ir/host_binding.hpp"
-#include "neura-ir/containment.hpp"
 #include "neura-ir/initialization_order.hpp"
 #include "neura-ir/inline_limit.hpp"
 #include "neura-ir/integer.hpp"
@@ -25,11 +26,15 @@
 #include "neura-ir/scheduler_ops.hpp"
 #include "neura-ir/specialize.hpp"
 #include "neura-ir/storage.hpp"
+#include "neura-ir/pointer_safety.hpp"
 #include "neura-ir/task_analysis.hpp"
+#include "neura-ir/optional_layout.hpp"
 #include "neura-ir/value_layout.hpp"
+#include "neura-ir/value_record.hpp"
 #include "neura-ir/verifier.hpp"
 #include "nvr/format.hpp"
 #include "nvr/names.hpp"
+#include "nvr/records.hpp"
 
 #include <algorithm>
 #include <tuple>
@@ -46,6 +51,18 @@
 #include <utility>
 
 namespace neura::backend {
+namespace {
+
+// The payload of an instance of the library's Optional, as specialization
+// recorded it (IrProgram::optional_instances).
+std::optional<IrType> optional_instance_payload(const IrProgram& program, SymbolId symbol) {
+    const auto found = program.optional_instances.find(symbol);
+    if (found == program.optional_instances.end()) return std::nullopt;
+    return found->second;
+}
+
+} // namespace
+
 namespace {
 
 using nvr::absent;
@@ -167,7 +184,7 @@ private:
 
     // Effects that end a block.
     Operand state(nvr::StateOp operation, std::uint32_t immediate, std::vector<Operand> arguments,
-                  std::uint32_t result_type, const Span& span);
+                  std::uint32_t result_type, const Span& span, bool receiver_non_nil = false);
     Operand invoke(const FunctionOrigin& callee, std::vector<Operand> arguments, std::uint32_t result_type,
                    const Span& span, bool poll = false);
     // A call whose result is the given words: a tuple's words land in
@@ -182,14 +199,20 @@ private:
     // types of all the value's words.
     Values read_words(nvr::StateOp operation, std::uint32_t base, std::vector<Operand> arguments,
                       const std::vector<std::uint32_t>& types, const std::vector<std::size_t>& positions,
-                      const Span& span);
+                      const Span& span, bool receiver_non_nil = false);
     void write_words(nvr::StateOp operation, std::uint32_t base, std::vector<Operand> prefix, Values words,
-                     const Span& span, bool atomic = false);
+                     const Span& span, bool receiver_non_nil = false);
     // An inline value at a one-word runtime boundary: allocated into its
     // heap layout, and read back from it.
     Operand box(const IrType& value, Values words, const Span& span);
     Values unbox(const IrType& value, Operand handle, const Span& span);
     Operand box_words(const IrType& value, const Values& words, std::size_t& cursor, const Span& span);
+    // A boxed payload of a recursive enum (docs/Backend.md, "Recursive
+    // enums"): the object that holds the payload's words, and those words
+    // read back. The words must be in slots already.
+    Operand box_payload(const IrType& payload, const Values& words, const Span& span);
+    Values unbox_payload(const IrType& payload, Operand handle, const std::vector<std::size_t>& positions,
+                         const Span& span);
     // A scheduler operation (NVR 1.5). `target` is the function of a spawn.
     Operand scheduler(nvr::SchedulerOp operation, std::uint32_t target, std::vector<Operand> arguments,
                       std::uint32_t result_type, const Span& span);
@@ -209,6 +232,8 @@ private:
     void release_region(const ExitWork& entry, const Span& span);
     bool has_cleanup(std::size_t depth = 0) const;
     void return_statement(const IrNode& node);
+    void return_arms(const IrNode& node, const IrNode& select);
+    void return_value(Values value, const IrNode& node);
     Values pending_values(const IrNode& node);
     // Generators: the resume chain at the start of a `$resume` method, and
     // a Yield, which stores its index and returns true.
@@ -220,20 +245,20 @@ private:
     // takes back to after falling off the block's end.
     std::size_t enter_scope(bool allocate_region, const IrNode* task_scope, const Span& span);
     void end_scope(std::size_t depth, const Span& span);
-    void lexical_region(const std::vector<IrNode>& statements, const Span& span);
+    void lexical_region(const std::vector<IrNode>& statements, const Span& span, std::size_t from = 0);
     Operand region_token();
     bool has_array_word(const std::vector<std::uint32_t>& types) const;
     bool owns_result(const FunctionOrigin& origin, const std::vector<std::uint32_t>& types) const;
 
     // Statements and expressions.
-    void region(const std::vector<IrNode>& statements);
+    void region(const std::vector<IrNode>& statements, std::size_t from = 0);
     void statement(const IrNode& node);
     void store(const IrNode& node);
-    void store_hook(const IrNode& destination, const IrNode& admission);
-    Values previous_words(nvr::StateOp op, std::uint32_t base, const Values& place,
-                          const IrType& type, const Span& span);
     void branch_statement(const IrNode& node);
     void loop(const IrNode& node);
+    const IrNode* do_while_condition(const IrNode& node) const;
+    void debug_do_while(const IrNode& node, const IrNode& condition);
+    void batch_list_run(const IrNode& node, std::uint32_t head, std::uint32_t body, std::uint32_t latch);
     void destroy(const IrNode& node);
     Operand expression(const IrNode& node);
     // The words of a node: `expression` for a node that is not inline.
@@ -241,16 +266,7 @@ private:
     Values pack_any(const IrNode& node);
     Values unpack_any(const IrNode& node);
     Values reference_cast(const IrNode& node);
-    Values fit_reference(Values words, const IrType& destination);
-    Operand repeat_hooked(const IrNode& node);
-    Values hook_event(const IrNode& node, Values incoming, Values previous = {});
-    Operand policy_of(const Values& reference, const Operand& fallback, const Span& span);
-    Operand present(const Operand& value);
-    Operand same_word(const Operand& left, const Operand& right);
     Operand choose(const Operand& condition, const Operand& yes, const Operand& no);
-    Values snapshot(Values words, const Span& span);
-    Values normalize_hook_result(Values value, const IrNode& source, const Span& span);
-    std::vector<std::pair<std::uint32_t, SymbolId>> policies(const IrType& view, HookKind kind, const Span& span);
     std::set<SymbolId> deferred_;
 
     // The words of an inline node at `positions`, in that order. Reading a
@@ -278,13 +294,15 @@ private:
     Values call(const IrNode& node);
     Values virtual_call(const IrNode& node);
     Values dispatch_call(SymbolId cls, SymbolId method, std::vector<Operand> operands,
-                         const std::vector<std::uint32_t>& result_types, const Span& span, bool poll = false);
+                         const std::vector<std::uint32_t>& result_types, const Span& span, bool poll = false,
+                         bool receiver_non_nil = false);
     Operand spawn(const IrNode& node, bool handle = true);
     Values scheduler_call(const IrNode& node);
     // The operands of a node that carries one word for each value, evaluated
     // left to right, an inline value boxed.
     std::vector<Operand> boxed_operands(const IrNode& node);
-    Operand value_member(IrOp op, const IrType& type, std::vector<Operand> operands, const Span& span);
+    Operand value_member(IrOp op, const IrType& type, std::vector<Operand> operands, const Span& span,
+                         bool compare = false);
     Values external_call(const IrNode& node);
     Values bound_host_call(const IrNode& node);
     Values kernel_call(const IrNode& node);
@@ -301,6 +319,11 @@ private:
     // empty text (a text word always names a live entry).
     Operand zero_word(std::uint32_t type, const Span& span);
     Values select_values(const IrNode& node);
+    // A select_value stored into a frame slot assigns the slot in each arm.
+    bool assigns_in_arms(const IrNode& select, const IrType& destination) const;
+    void assign_arms(std::uint32_t slot, const IrNode& select);
+    void assign_arm_tree(std::uint32_t slot, const IrNode& select,
+                         std::uint32_t join);
     Operand to_index(const Operand& index, const IrType& type, const Span& span);
     Operand receiver_value(const IrNode& node);
     SymbolId module_of(const IrNode& receiver) const;
@@ -313,7 +336,8 @@ private:
     void compile_destructor();
     void compile_concatenate();
     void compile_hash_text();
-    void compile_value_member(IrOp op);
+    void compile_char_text();
+    void compile_value_member(IrOp op, bool compare = false);
     void compile_boundary();
     void compile_unbox_collection();
     void append_text_bytes(const Operand& buffer, const Operand& text, const Span& span);
@@ -363,11 +387,22 @@ private:
 class Converter : public BlockTables {
 public:
     Converter(const IrProgram& program, const ConversionOptions& options)
-        : program_(program), options_(options), value_layouts_(program) {}
+        : program_(program), options_(options), value_layouts_(program),
+          retained_arrays_(retained_view_arrays(program)) {
+        if (options.elide_nil_checks) nil_proof_.emplace(program);
+    }
 
     Conversion run();
 
     const IrProgram& program() const { return program_; }
+    bool proves_non_nil(const IrNode& value) const { return nil_proof_ && nil_proof_->proves_non_nil(value); }
+    bool proves_check_redundant(const IrNode& branch) const {
+        return nil_proof_ && nil_proof_->proves_check_redundant(branch);
+    }
+    bool has_managed_backing(const IrNode& array) const { return retained_arrays_.contains(&array); }
+    bool uses_region(const IrNode& array) const {
+        return array.type.kind == TypeKind::Array && !has_managed_backing(array);
+    }
     const IrSymbol& symbol(SymbolId id) const { return program_.symbols.at(id); }
     std::string qualified(SymbolId id) const;
 
@@ -394,6 +429,7 @@ public:
     // collection element by element as objects, so it cannot cross a host
     // call or a callback unconverted.
     bool holds_collection_of_inline(const IrType& type, const Span& where);
+    bool holds_collection_of_inline(const IrType& type, const Span& where, std::set<std::string>& visited);
     // The heap layout of an inline value that crosses a one-word runtime
     // boundary: a channel message, a task result, a host call, a kernel
     // result. The value is otherwise a run of value words (word_types),
@@ -409,6 +445,13 @@ public:
     // or an aggregate of its words for an inline value of two or more.
     std::uint32_t element_type(const IrType& element, const Span& where);
     std::uint32_t aggregate_type(const std::vector<std::uint32_t>& components, bool class_reference);
+    // True when payload `position` of `variant` is one box word: its type
+    // holds its own enum by value (ValueLayouts::boxed).
+    bool boxed(SymbolId variant, std::size_t position) const { return value_layouts_.boxed(variant, position); }
+    // The object type of a boxed payload: one field for each of the
+    // payload's value words, a box word among them a reference to another
+    // payload box. An enum payload uses the enum's own box layout.
+    std::uint32_t payload_box_type(const IrType& payload, const Span& where);
     // The positions among an enum's words of payload `position` of `variant`.
     const std::vector<std::size_t>& payload_words(const IrType& enumeration, SymbolId variant, std::size_t position,
                                                   const Span& where);
@@ -428,7 +471,7 @@ public:
     std::uint32_t kernel_entry(SymbolId function, const Span& where);
     std::uint32_t function(const FunctionOrigin& origin);
     FunctionOrigin constructor(SymbolId cls, SymbolId selected = no_symbol) const;
-    FunctionOrigin value_function(IrOp op, const IrType& type, const Span& span);
+    FunctionOrigin value_function(IrOp op, const IrType& type, const Span& span, bool compare = false);
     // The function that a one-word boundary calls for `origin`: itself, or a
     // boundary function when it takes or returns an inline value.
     FunctionOrigin boundary_origin(const FunctionOrigin& origin);
@@ -455,6 +498,10 @@ public:
     std::optional<std::uint64_t> literal(const IrNode& node, std::uint32_t type);
     // True for a global initializer that becomes an image constant.
     bool constant_initializer(const IrNode& node) const;
+    // True for the absent value of a static of an optional type without an
+    // initializer, which the static scope keeps: the image holds it, one
+    // constant for each word, so no read finds the static pending.
+    bool absent_static(SymbolId global, const IrNode& value) const;
     struct Startup {
         const IrNode* node;
         // The module whose members the node refers to through receivers.
@@ -471,14 +518,42 @@ public:
     void set_function(std::uint32_t index, nvr::Function function, std::vector<std::optional<Span>> spans,
                       std::vector<std::uint32_t> placeholders);
     void name_slots(std::uint32_t index, std::vector<std::string> names) { slot_names_[index] = std::move(names); }
+    // A record or a `T?` of a record stored at `first` of a place: a
+    // placement of the RECD section. Any other type is not recorded.
+    void note_record_place(nvr::RecordPlace place, std::uint32_t owner, std::uint32_t first, const IrType& type,
+                           const Span& where);
+    // Whether the declaration `id` of type `type` may be nil, for the OPTN
+    // section: only for a class, interface or `any` type or an optional of
+    // one; nothing for any other type.
+    std::optional<bool> declared_nullability(SymbolId id, const IrType& type) const;
+    void note_receiver(std::uint32_t function, std::uint32_t slot) {
+        nullability_.push_back({nvr::NullableKind::Parameter, function, slot, false});
+    }
+    void note_parameter(std::uint32_t function, std::uint32_t slot, SymbolId parameter) {
+        if (const auto nil = declared_nullability(parameter, symbol(parameter).type))
+            nullability_.push_back({nvr::NullableKind::Parameter, function, slot, *nil});
+    }
     bool lift_hints() const { return options_.lift_hints; }
     bool debug_statements() const { return options_.debug_statements; }
     void add_hint(std::uint32_t function, std::uint32_t block, lift::LiftedForm form) {
         hints_[{function, block}] = std::move(form);
     }
+    // A block of the debugger's build that holds only a `break` or
+    // `continue`: it does no work, but it is where that statement stops, so
+    // jump threading keeps it.
+    void keep_stop(std::uint32_t function, std::uint32_t block) { kept_stops_.insert({function, block}); }
     const nvr::Function& converted(std::uint32_t index) const { return image_.functions.at(index); }
     const nvr::Type& type_at(std::uint32_t index) const { return image_.types.at(index); }
     const nvr::Global& global_at(std::uint32_t index) const { return image_.globals.at(index); }
+    bool constant_graph(const nvr::Block& block) const {
+        return block.inputs.empty() && image_.graphs[block.graph].nodes.empty();
+    }
+    bool jump_only(const nvr::Block& block) const {
+        // Polling changes scheduler state, so keep a block that polls.
+        return constant_graph(block) && block.exits.size() == 1 &&
+               block.exits.front().kind == nvr::ExitKind::Continue && block.exits.front().assignments.empty() &&
+               !block.exits.front().poll;
+    }
 
 private:
     void index_program();
@@ -491,12 +566,15 @@ private:
     void remove_unreachable_blocks();
     void lift_hint_section();
     void source_map();
+    static bool value_member(Role role);
     void names();
     std::string label(const std::string& file) const;
 
     const IrProgram& program_;
     ConversionOptions options_;
     ValueLayouts value_layouts_;
+    std::set<const IrNode*> retained_arrays_;
+    std::optional<optimization::NilProof> nil_proof_;
     std::vector<std::pair<IrType, Span>> value_types_;
     nvr::Image image_;
     std::map<nvr::Type, std::uint32_t, decltype([](const nvr::Type& a, const nvr::Type& b) {
@@ -508,6 +586,9 @@ private:
     std::map<SymbolId, std::uint32_t> layouts_;
     std::optional<std::uint32_t> empty_root_layout_;
     std::vector<std::pair<IrType, std::uint32_t>> box_layouts_;
+    // The flat boxes of tuple payloads of recursive enums: one field per
+    // value word, unlike the boundary box of the same tuple (box_layouts_).
+    std::vector<std::pair<IrType, std::uint32_t>> payload_boxes_;
     std::map<std::vector<std::uint32_t>, std::uint32_t> aggregates_;
     std::map<std::vector<std::uint32_t>, std::uint32_t> reference_aggregates_;
     // The aggregate element type of each inline element type, and those whose
@@ -517,6 +598,24 @@ private:
     std::map<std::string, std::uint32_t> reserved_elements_;
     std::map<SymbolId, std::uint32_t> fields_;
     std::map<SymbolId, std::uint32_t> globals_;
+    // The RECD section (nvr/records.hpp): each record once, by type
+    // identity, after the records it holds, and the places holding one.
+    std::map<std::string, std::uint32_t> record_indexes_;
+    nvr::RecordDescriptors record_descriptors_;
+    std::set<nvr::RecordPlacement> record_placements_;
+    std::uint32_t record_descriptor(const IrType& record, const Span& where);
+    // A record or a `T?` of one: the record, whether it is the `T?`, and the
+    // positions among the value's words of the tag word (for a `T?`) and
+    // then of each of the record's words in its order. The pooling of
+    // payload words can put a `T?`'s record words out of component order.
+    struct RecordShape {
+        IrType record;
+        bool optional = false;
+        std::vector<std::uint32_t> words;
+    };
+    // The shape of `type`, or nothing for any other type.
+    std::optional<RecordShape> record_shape(const IrType& type, const Span& where);
+    void record_descriptor_section();
     std::map<std::string, std::uint32_t> graphs_;
     std::map<std::pair<std::string, std::uint32_t>, std::uint32_t> imports_;
     std::map<std::pair<std::string, std::uint32_t>, std::uint32_t> kernels_;
@@ -526,11 +625,16 @@ private:
     std::vector<std::vector<std::optional<Span>>> spans_;
     std::vector<std::vector<std::uint32_t>> placeholders_;
     std::map<std::uint32_t, std::vector<std::string>> slot_names_;
+    std::vector<nvr::Nullability> nullability_;
     // Lifted forms by (function, block) for the LIFT section.
     std::map<std::pair<std::uint32_t, std::uint32_t>, lift::LiftedForm> hints_;
+    std::set<std::pair<std::uint32_t, std::uint32_t>> kept_stops_;
 
     // Members by owner and name, in symbol order; a name can repeat (member_for).
     std::multimap<std::pair<SymbolId, std::string>, SymbolId> members_;
+    // The functions of each class that implement a Convertible<T>
+    // conformance, one for each T (member_for).
+    std::map<SymbolId, std::vector<SymbolId>> conversions_;
     std::map<SymbolId, std::vector<SymbolId>> constructors_;
     std::map<SymbolId, const std::vector<IrNode>*> bodies_;
     std::map<SymbolId, std::vector<const IrNode*>> field_initializers_;
@@ -611,6 +715,10 @@ std::uint32_t Converter::type_of(const IrType& type, const Span& where) {
         return scalar(nvr::TypeKind::Void);
     case TypeKind::Bool:
         return scalar(nvr::TypeKind::Bool);
+    case TypeKind::Char:
+        // A character is its code point, one uint32 word (docs/lang/Types.md,
+        // Characters): no tier knows the type.
+        return scalar(nvr::TypeKind::Unsigned, 32);
     case TypeKind::Integer: {
         const auto format = specified_integer_format(type);
         if (!format) {
@@ -645,6 +753,8 @@ std::uint32_t Converter::type_of(const IrType& type, const Span& where) {
             }
             return type_index({nvr::TypeKind::Object, 0, *empty_root_layout_});
         }
+        // A boxed payload's word refers to the object that holds its words.
+        if (const auto* payload = boxed_payload(type)) return payload_box_type(*payload, where);
         if (!type.arguments.empty() || !symbol(type.symbol).generics.empty()) {
             throw Diagnostic(where, "generic class '" + symbol(type.symbol).name +
                                         "' is not supported: IRtoNeuronConversion does not specialize generics")
@@ -661,6 +771,7 @@ std::uint32_t Converter::type_of(const IrType& type, const Span& where) {
             .with_code("E0801");
     case TypeKind::Any:
     case TypeKind::Tuple:
+    case TypeKind::Record:
     case TypeKind::Module:
     case TypeKind::Callable:
         break;
@@ -749,13 +860,23 @@ const std::vector<std::size_t>& Converter::payload_words(const IrType& enumerati
 }
 
 bool Converter::holds_collection_of_inline(const IrType& type, const Span& where) {
+    std::set<std::string> visited;
+    return holds_collection_of_inline(type, where, visited);
+}
+
+bool Converter::holds_collection_of_inline(const IrType& type, const Span& where, std::set<std::string>& visited) {
     if (inline_value(type)) {
+        // A recursive enum holds itself through a boxed payload; what the
+        // payload holds is already being asked about.
+        if (!visited.insert(type_identity(type)).second) return false;
         const auto parts = value_layout(type, where).parts;
-        return std::ranges::any_of(parts, [&](const IrType& part) { return holds_collection_of_inline(part, where); });
+        return std::ranges::any_of(parts, [&](const IrType& part) {
+            return holds_collection_of_inline(part, where, visited);
+        });
     }
     if (type.kind != TypeKind::Array && type.kind != TypeKind::List) return false;
     const auto& element = type.arguments.front();
-    return inline_value(element) || holds_collection_of_inline(element, where);
+    return inline_value(element) || holds_collection_of_inline(element, where, visited);
 }
 
 std::uint32_t Converter::box_layout(const IrType& type, const Span& where) {
@@ -769,13 +890,29 @@ std::uint32_t Converter::box_layout(const IrType& type, const Span& where) {
     // One field for each element, an element that is inline being a box of
     // its own, or for each word of an enum.
     for (const auto& field : parts)
-        result.fields.push_back(type.kind == TypeKind::Tuple && inline_value(field) ? boxed_type(field, where) : type_of(field, where));
+        result.fields.push_back(is_aggregate(type) && inline_value(field) ? boxed_type(field, where) : type_of(field, where));
     image_.layouts[index] = std::move(result);
     return index;
 }
 
 std::uint32_t Converter::boxed_type(const IrType& value, const Span& where) {
     return type_index({nvr::TypeKind::Object, 0, box_layout(value, where)});
+}
+
+std::uint32_t Converter::payload_box_type(const IrType& payload, const Span& where) {
+    // An enum's box layout is already one field per value word.
+    if (!is_aggregate(payload)) return boxed_type(payload, where);
+    const auto existing = std::ranges::find(payload_boxes_, payload, &std::pair<IrType, std::uint32_t>::first);
+    if (existing != payload_boxes_.end()) return type_index({nvr::TypeKind::Object, 0, existing->second});
+    // Reserve the index first: a field may be a box word of this payload.
+    const auto words = value_layout(payload, where).words;
+    const auto index = static_cast<std::uint32_t>(image_.layouts.size());
+    payload_boxes_.emplace_back(payload, index);
+    image_.layouts.emplace_back();
+    nvr::Layout result;
+    for (const auto& word : words) result.fields.push_back(type_of(word, where));
+    image_.layouts[index] = std::move(result);
+    return type_index({nvr::TypeKind::Object, 0, index});
 }
 
 std::uint32_t Converter::wire_type(const IrType& type, const Span& where) {
@@ -799,6 +936,104 @@ std::vector<std::uint32_t> Converter::word_types(const IrType& type, const Span&
     std::vector<std::uint32_t> result;
     for (const auto& word : value_layout(type, where).words) result.push_back(type_of(word, where));
     return result;
+}
+
+std::optional<Converter::RecordShape> Converter::record_shape(const IrType& type, const Span& where) {
+    if (type.kind == TypeKind::Record) {
+        RecordShape shape{type, false, {}};
+        for (std::size_t i = 0; i < value_layout(type, where).size(); ++i)
+            shape.words.push_back(static_cast<std::uint32_t>(i));
+        return shape;
+    }
+    if (type.kind != TypeKind::Enum || type.symbol >= program_.symbols.size()) return std::nullopt;
+    const auto payload = library_optional_payload(program_, type.symbol);
+    if (!payload || payload->kind != TypeKind::Record) return std::nullopt;
+    const auto& layout = value_layout(type, where);
+    const auto& record = value_layout(*payload, where);
+    if (layout.form != ValueLayout::Form::Enum || layout.size() != record.size() + 1) return std::nullopt;
+    // The tag is word 0; the one variant with a payload holds the record,
+    // whose words are pooled by type (value_layout.hpp), so a record whose
+    // components repeat a word type apart is not in component order.
+    RecordShape shape{*payload, true, {0}};
+    for (std::size_t v = 0; v < layout.variants.size(); ++v) {
+        if (layout.payloads[v].empty()) continue;
+        if (shape.words.size() != 1 || layout.payloads[v].size() != 1) return std::nullopt;
+        for (const auto at : layout.payloads[v].front()) shape.words.push_back(static_cast<std::uint32_t>(at));
+    }
+    if (shape.words.size() != record.size() + 1) return std::nullopt;
+    // A boxed payload is one reference word, not the record's words.
+    for (std::size_t k = 0; k < record.size(); ++k)
+        if (type_of(layout.words[shape.words[k + 1]], where) != type_of(record.words[k], where)) return std::nullopt;
+    return shape;
+}
+
+std::uint32_t Converter::record_descriptor(const IrType& record, const Span& where) {
+    auto key = type_identity(record);
+    if (const auto found = record_indexes_.find(key); found != record_indexes_.end()) return found->second;
+    nvr::RecordDescriptor descriptor;
+    descriptor.name = describe_shape(program_, record);
+    const auto fields = record_fields(program_, record.symbol);
+    const auto types = record_component_types(program_, record);
+    for (std::size_t i = 0; i < fields.size() && i < types.size(); ++i) {
+        nvr::RecordComponent component;
+        component.name = symbol(fields[i]).name;
+        if (const auto shape = record_shape(types[i], where)) {
+            component.record = record_descriptor(shape->record, where);
+            if (shape->optional) {
+                component.kind = nvr::RecordComponentKind::OptionalRecord;
+                component.types.push_back(scalar(nvr::TypeKind::Unsigned, 32));
+                component.words = shape->words;
+            } else {
+                component.kind = nvr::RecordComponentKind::Record;
+            }
+        } else {
+            component.types = word_types(types[i], where);
+        }
+        descriptor.components.push_back(std::move(component));
+    }
+    const auto index = static_cast<std::uint32_t>(record_descriptors_.records.size());
+    record_descriptors_.records.push_back(std::move(descriptor));
+    record_indexes_.emplace(std::move(key), index);
+    if (nvr::record_word_types(record_descriptors_, index) != word_types(record, where))
+        throw std::logic_error("the descriptor of record " + describe_shape(program_, record) +
+                               " does not match its words");
+    return index;
+}
+
+void Converter::note_record_place(nvr::RecordPlace place, std::uint32_t owner, std::uint32_t first,
+                                  const IrType& type, const Span& where) {
+    const auto shape = record_shape(type, where);
+    if (!shape || shape->words.empty()) return;
+    std::vector<std::uint32_t> words;
+    for (const auto at : shape->words) words.push_back(first + at);
+    record_placements_.insert({place, owner, std::move(words), record_descriptor(shape->record, where), shape->optional});
+}
+
+// The RECD section, when the image holds a record anywhere: the fields of
+// every class layout and the globals; the slots and elements were noted as
+// their functions and element types were built.
+void Converter::record_descriptor_section() {
+    for (const auto& [cls, layout] : layouts_) {
+        for (auto scope = cls; scope != no_symbol; scope = symbol(scope).base) {
+            for (const auto& [field, index] : fields_) {
+                if (symbol(field).owner != scope) continue;
+                note_record_place(nvr::RecordPlace::Field, layout, index, symbol(field).type, symbol(field).span);
+            }
+        }
+    }
+    for (const auto& [global, index] : globals_)
+        note_record_place(nvr::RecordPlace::Global, 0, index, symbol(global).type, symbol(global).span);
+    if (record_placements_.empty()) return;
+    // Two bindings of one slot run describe it once: the first placement
+    // that names a word of a place keeps it.
+    std::map<std::pair<nvr::RecordPlace, std::uint32_t>, std::set<std::uint32_t>> taken;
+    for (const auto& placement : record_placements_) {
+        auto& words = taken[{placement.place, placement.owner}];
+        if (std::ranges::any_of(placement.words, [&](std::uint32_t at) { return words.contains(at); })) continue;
+        words.insert(placement.words.begin(), placement.words.end());
+        record_descriptors_.placements.push_back(placement);
+    }
+    image_.other_sections.push_back(nvr::encode_record_descriptors(record_descriptors_));
 }
 
 std::uint32_t Converter::aggregate_type(const std::vector<std::uint32_t>& components, bool class_reference) {
@@ -825,7 +1060,7 @@ std::uint32_t Converter::element_type(const IrType& element, const Span& where) 
     if (const auto found = element_types_.find(key); found != element_types_.end()) return found->second;
     if (!building_elements_.insert(key).second) {
         // A component is a collection of this element, as in an enum with a
-        // payload Node[list]: the aggregate is named before its components
+        // payload List<Node>: the aggregate is named before its components
         // are known, and they are filled in below.
         const auto layout_index = static_cast<std::uint32_t>(image_.layouts.size());
         image_.layouts.push_back({absent, {}, {}});
@@ -836,10 +1071,26 @@ std::uint32_t Converter::element_type(const IrType& element, const Span& where) 
     }
     const auto components = word_types(element, where);
     building_elements_.erase(key);
+    // A record's elements have an aggregate of their own, which its
+    // descriptor names; a tuple of the same words shares another.
+    if (record_shape(element, where) && !reserved_elements_.contains(key)) {
+        const auto layout_index = static_cast<std::uint32_t>(image_.layouts.size());
+        image_.layouts.push_back({absent, components, {}});
+        const auto type = type_index({nvr::TypeKind::Aggregate, 0, layout_index});
+        element_types_.emplace(std::move(key), type);
+        note_record_place(nvr::RecordPlace::Element, type, 0, element, where);
+        return type;
+    }
     if (const auto reserved = reserved_elements_.find(key); reserved != reserved_elements_.end()) {
         image_.layouts[reserved->second].fields = components;
-        aggregates_.emplace(components, reserved->second);
-        return element_types_.at(key);
+        const auto type = element_types_.at(key);
+        // A record's aggregate stays its own, as above.
+        if (record_shape(element, where)) {
+            note_record_place(nvr::RecordPlace::Element, type, 0, element, where);
+        } else {
+            aggregates_.emplace(components, reserved->second);
+        }
+        return type;
     }
     const auto type = aggregate_type(components, element.kind == TypeKind::Object);
     element_types_.emplace(std::move(key), type);
@@ -898,9 +1149,25 @@ std::uint32_t Converter::global(SymbolId id, const Span& where) {
     nvr::Global result;
     result.type = words.front();
     const auto init = global_initializers_.find(id);
+    // The words aggregate_value gives a variant without a payload: its
+    // ordinal, then the zero of each other word.
+    std::vector<std::uint32_t> absent_words;
+    if (init != global_initializers_.end() && absent_static(id, *init->second)) {
+        const auto& absent_value = *init->second;
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            const auto t = image_.types[words[i]];
+            if (i == 0) absent_words.push_back(constant(words[i], immediate_payload(t, ordinal(absent_value.symbol))));
+            else if (t.kind == nvr::TypeKind::Text) absent_words.push_back(text_constant("", absent_value.span));
+            else if (t.kind == nvr::TypeKind::Array || t.kind == nvr::TypeKind::List)
+                absent_words.push_back(constant(words[i], {}));
+            else absent_words.push_back(constant(words[i], immediate_payload(t, 0)));
+        }
+    }
     if (init == global_initializers_.end()) {
         if (item.owner == no_symbol || !is_static_scope(symbol(item.owner)))
             throw Diagnostic(where, "global '" + item.name + "' has no initializer").with_code("E0899");
+    } else if (!absent_words.empty()) {
+        result.initializer = absent_words.front();
     } else if (words.size() == 1) {
         const auto& node = *init->second;
         if (node.op == IrOp::String) {
@@ -914,7 +1181,8 @@ std::uint32_t Converter::global(SymbolId id, const Span& where) {
     // The IR assigns other globals during startup or through a class guard.
     const auto index = static_cast<std::uint32_t>(image_.globals.size());
     image_.globals.push_back(result);
-    for (std::size_t i = 1; i < words.size(); ++i) image_.globals.push_back({words[i], absent});
+    for (std::size_t i = 1; i < words.size(); ++i)
+        image_.globals.push_back({words[i], absent_words.empty() ? absent : absent_words[i]});
     globals_.emplace(id, index);
     return index;
 }
@@ -956,11 +1224,18 @@ std::optional<std::uint32_t> Converter::external_import(SymbolId function, const
     // with a uint32 code (docs/runtime/NVM.md, Host calls).
     const auto& item = symbol(function);
     if (!host_import(item)) return std::nullopt;
+    // A starting binding's service answers with the T of its Started<T>
+    // (NeuraIR 1.20); any other binding's with its Ok payload.
+    const bool started = started_binding(item);
+    const auto started_value = started ? std::optional(started_success(program_, item)) : std::nullopt;
+    const auto success_payloads = started
+        ? (started_value->kind == TypeKind::Void ? std::vector<IrType>{} : std::vector<IrType>{*started_value})
+        : symbol(host_variants(program_, item.type).value().success).payload_types;
     // The runtime builds and reads a host collection element by element, as
     // objects; a collection of tuples would need its elements converted.
     if (std::ranges::any_of(item.parameters, [&](SymbolId parameter) {
             return holds_collection_of_inline(symbol(parameter).type, where);
-        }) || std::ranges::any_of(symbol(host_variants(program_, item.type).value().success).payload_types,
+        }) || std::ranges::any_of(success_payloads,
                                   [&](const IrType& type) { return holds_collection_of_inline(type, where); }))
         throw Diagnostic(where, "a collection of tuples cannot cross the host call '" + item.host_binding->name +
                                     "': IRtoNeuronConversion does not convert its elements")
@@ -971,8 +1246,7 @@ std::optional<std::uint32_t> Converter::external_import(SymbolId function, const
     for (const auto parameter : item.parameters) {
         import.parameter_types.push_back(wire_type(symbol(parameter).type, where));
     }
-    const auto variants = host_variants(program_, item.type).value();
-    const auto& payload = symbol(variants.success).payload_types;
+    const auto& payload = success_payloads;
     // The host sees one word for each parameter and for the result: a tuple is boxed.
     import.success_type = payload.empty() ? scalar(nvr::TypeKind::Void) : wire_type(payload.front(), where);
     import.error_type = scalar(nvr::TypeKind::Unsigned, 32);
@@ -1013,12 +1287,12 @@ std::uint32_t Converter::kernel_entry(SymbolId function, const Span& where) {
     return index;
 }
 
-FunctionOrigin Converter::value_function(IrOp op, const IrType& type, const Span& span) {
+FunctionOrigin Converter::value_function(IrOp op, const IrType& type, const Span& span, bool compare) {
     using Entry = std::pair<IrType, Span>;
     const auto found = std::ranges::find(value_types_, type, &Entry::first);
     const auto id = static_cast<SymbolId>(found - value_types_.begin());
     if (found == value_types_.end()) value_types_.emplace_back(type, span);
-    const auto role = op == IrOp::ValueEquals ? Role::ValueEquals :
+    const auto role = op == IrOp::ValueEquals ? (compare ? Role::ValueCompare : Role::ValueEquals) :
         op == IrOp::ValueHash ? Role::ValueHash : Role::ValueText;
     return {role, id, no_symbol};
 }
@@ -1033,7 +1307,32 @@ FunctionOrigin Converter::boundary_origin(const FunctionOrigin& origin) {
 
 std::vector<std::string> Converter::word_names(const std::string& name, const IrType& type) {
     std::vector<std::string> names;
-    for (const auto& suffix : value_layout(type, Span{}).suffixes) names.push_back(name + suffix);
+    const auto& layout = value_layout(type, Span{});
+    for (std::size_t i = 0; i < layout.suffixes.size(); ++i) {
+        names.push_back(name + layout.suffixes[i]);
+        // A `char` word is a uint32 in the image; the marker lets the
+        // debugger show it as a character (docs/runtime/NVR.md, Names).
+        if (i >= layout.words.size()) continue;
+        if (layout.characters[i]) names.back() += nvr::char_name_marker;
+        // An array or list of characters, nested or not.
+        // A single word may be stored as its handle: the binding's type says
+        // what it holds.
+        const auto* element = layout.suffixes.size() == 1 ? &type : &layout.words[i];
+        const auto* const word = element;
+        while ((element->kind == TypeKind::Array || element->kind == TypeKind::List) && !element->arguments.empty())
+            element = &element->arguments.front();
+        if (element == word) continue;
+        if (element->kind == TypeKind::Char) {
+            names.back() += nvr::char_elements_marker;
+        } else if (inline_value(*element)) {
+            // A tuple element: the positions of its char words.
+            std::string positions;
+            const auto& characters = value_layout(*element, Span{}).characters;
+            for (std::size_t w = 0; w < characters.size(); ++w)
+                if (characters[w]) positions += (positions.empty() ? "" : ",") + std::to_string(w);
+            if (!positions.empty()) names.back() += std::string(nvr::char_elements_marker) + "@" + positions;
+        }
+    }
     return names;
 }
 
@@ -1061,25 +1360,39 @@ SymbolId Converter::member(SymbolId owner, const std::string& name) const {
 }
 
 SymbolId Converter::member_for(SymbolId scope, SymbolId declared) const {
+    // A conversion (neura-ir/conversion.hpp): the alternative of the
+    // scope's `convert` with the declared result type, or none, so that the
+    // walk goes on to the base class.
+    if (const auto group = conversions_.find(scope);
+        group != conversions_.end() && conversion_member(program_, declared)) {
+        for (const auto id : group->second)
+            if (symbol(id).type == symbol(declared).type) return id;
+        return no_symbol;
+    }
     const auto [first, last] = members_.equal_range({scope, symbol(declared).name});
-    if (first == last) return no_symbol;
-    if (std::next(first) == last) return first->second;
+    // Only the members the call may run (neura-ir/dispatch.hpp): a private
+    // declared member runs itself, and no call selects a private namesake.
+    std::vector<SymbolId> candidates;
+    for (auto it = first; it != last; ++it)
+        if (may_select(program_, declared, it->second)) candidates.push_back(it->second);
+    if (candidates.empty()) return no_symbol;
+    if (candidates.size() == 1) return candidates.front();
     // Several members share the name: the declared one itself, then the one
     // that overrides it, then the one with its signature.
-    for (auto it = first; it != last; ++it)
-        if (it->second == declared) return declared;
-    for (auto it = first; it != last; ++it)
-        for (auto base = symbol(it->second).overrides; base != no_symbol; base = symbol(base).overrides)
-            if (base == declared) return it->second;
+    for (const auto candidate : candidates)
+        if (candidate == declared) return declared;
+    for (const auto candidate : candidates)
+        for (auto base = symbol(candidate).overrides; base != no_symbol; base = symbol(base).overrides)
+            if (base == declared) return candidate;
     const auto signature = [&](SymbolId id) {
         std::vector<IrType> types{symbol(id).type};
         for (const auto parameter : symbol(id).parameters) types.push_back(symbol(parameter).type);
         return types;
     };
     const auto wanted = signature(declared);
-    for (auto it = first; it != last; ++it)
-        if (signature(it->second) == wanted) return it->second;
-    return first->second;
+    for (const auto candidate : candidates)
+        if (signature(candidate) == wanted) return candidate;
+    return candidates.front();
 }
 
 FunctionOrigin Converter::constructor(SymbolId cls, SymbolId selected) const {
@@ -1121,7 +1434,7 @@ SymbolId Converter::implementation(SymbolId cls, SymbolId method) const {
         if (!seen.insert(scope).second) continue;
         const auto& type = symbol(scope);
         if (type.kind == SymbolKind::Interface) {
-            if (const auto found = member(scope, name); found != no_symbol)
+            if (const auto found = member(scope, name); found != no_symbol && may_select(program_, method, found))
                 candidates.push_back(found);
         }
         if (type.base != no_symbol) pending.push_back(type.base);
@@ -1185,6 +1498,9 @@ void Converter::index_program() {
             (item.kind == SymbolKind::Function || item.kind == SymbolKind::Global || item.kind == SymbolKind::Field)) {
             members_.emplace(std::make_pair(item.owner, item.name), id);
         }
+        if (item.kind == SymbolKind::Function && item.owner != no_symbol &&
+            symbol(item.owner).kind == SymbolKind::Class && conversion_member(program_, id))
+            conversions_[item.owner].push_back(id);
         if (item.kind == SymbolKind::Function && item.name == "init" && item.has_body &&
             item.owner != no_symbol && symbol(item.owner).kind == SymbolKind::Class) {
             constructors_[item.owner].push_back(id);
@@ -1212,6 +1528,12 @@ void Converter::index_program() {
             }
         }
     }
+}
+
+bool Converter::absent_static(SymbolId global, const IrNode& value) const {
+    const auto& target = symbol(global);
+    return target.kind == SymbolKind::Global && target.owner != no_symbol && is_static_scope(symbol(target.owner)) &&
+           value.op == IrOp::EnumConstruct && value.operands.empty();
 }
 
 bool Converter::constant_initializer(const IrNode& node) const {
@@ -1246,8 +1568,12 @@ void Converter::order_initialization() {
                 continue;
             }
             for (const auto& instruction : body.instructions) {
+                // A temporary of a file-level statement is a local: it has
+                // no image-loaded value, so it is initialized in order.
                 if (instruction.op == IrOp::Initialize && !instruction.operands.empty() &&
-                    constant_initializer(instruction.operands.front())) {
+                    symbol(instruction.symbol).kind != SymbolKind::Local &&
+                    (constant_initializer(instruction.operands.front()) ||
+                     absent_static(instruction.symbol, instruction.operands.front()))) {
                     continue;
                 }
                 Startup item{&instruction, kind == SymbolKind::Module ? body.owner : no_symbol};
@@ -1362,6 +1688,7 @@ FunctionOrigin Converter::target(const Dispatch& dispatch, SymbolId cls) const {
 }
 
 Conversion Converter::run() {
+    if (!retained_arrays_.empty()) image_.minor_version = nvr::pointer_minor_version;
     index_program();
     order_initialization();
     if (!options_.entries.empty()) {
@@ -1416,6 +1743,7 @@ Conversion Converter::run() {
     if (concurrent_) {
         mark_transferable_layouts();
     }
+    record_descriptor_section();
     if (options_.source_map) {
         source_map();
         names();
@@ -1433,11 +1761,14 @@ void Converter::mark_transferable_layouts() {
     std::set<std::uint32_t> marked;
     for (const auto& [id, index] : layouts_) {
         const auto& item = symbol(id);
-        if (item.kind == SymbolKind::Enum ? analysis.transferable(item.type) : analysis.transferable_class(id)) {
+        if (item.kind == SymbolKind::Enum ? analysis.transferable(item.type) : analysis.transferable_class(id))
             marked.insert(index);
-        }
     }
     for (const auto& [type, index] : box_layouts_) {
+        if (analysis.transferable(type)) marked.insert(index);
+    }
+    // A payload box is transferable when its payload is (Concurrency.md 5.1).
+    for (const auto& [type, index] : payload_boxes_) {
         if (analysis.transferable(type)) marked.insert(index);
     }
     std::vector<std::uint32_t> pending(marked.begin(), marked.end());
@@ -1447,6 +1778,9 @@ void Converter::mark_transferable_layouts() {
         if (parent != absent && marked.insert(parent).second) pending.push_back(parent);
     }
     image_.transferable_layouts = std::vector<std::uint32_t>(marked.begin(), marked.end());
+    // No transferable class retains Cell storage since ConstPointer stopped
+    // crossing tasks, so new images list no TRNS cell layouts. The loader
+    // and the scheduler still accept them in an image that lists them.
 }
 
 void Converter::add_reached_callbacks() {
@@ -1589,24 +1923,20 @@ void Converter::build_dispatch(const Dispatch& dispatch) {
 // target instead, and the bypassed blocks become unreachable. A chain that
 // loops back on itself is left alone, so an empty endless loop still runs.
 void Converter::thread_jumps() {
-    for (auto& function : image_.functions) {
+    for (std::uint32_t f = 0; f < image_.functions.size(); ++f) {
+        auto& function = image_.functions[f];
         const auto count = static_cast<std::uint32_t>(function.blocks.size());
-        const auto jump_only = [&](std::uint32_t index) {
-            const auto& block = function.blocks[index];
-            // A poll is an effect of the exit that carries it, so a block that
-            // only polls and continues stays.
-            return block.inputs.empty() && image_.graphs[block.graph].nodes.empty() && block.exits.size() == 1 &&
-                   block.exits.front().kind == nvr::ExitKind::Continue && block.exits.front().assignments.empty() &&
-                   !block.exits.front().poll;
+        const auto bypassed = [&](std::uint32_t b) {
+            return jump_only(function.blocks[b]) && !kept_stops_.contains({f, b});
         };
         std::vector<std::uint32_t> forward(count);
         for (std::uint32_t b = 0; b < count; ++b) {
             auto target = b;
-            for (std::uint32_t hops = 0; hops <= count && jump_only(target); ++hops) {
+            for (std::uint32_t hops = 0; hops <= count && bypassed(target); ++hops) {
                 target = function.blocks[target].exits.front().resume;
             }
             // A chain that does not reach a block with work cycles; keep it.
-            forward[b] = jump_only(target) ? b : target;
+            forward[b] = bypassed(target) ? b : target;
         }
         for (auto& block : function.blocks) {
             for (auto& exit : block.exits) {
@@ -1760,6 +2090,13 @@ std::string source_label(const IrProgram& program, const std::string& file) {
         }
         root = common;
     }
+    // A module generated for a C import is named <c-import>/<header path>.<Module>.nra
+    // (the source loader): its label keeps the file name and not the header's
+    // directories, which belong to the machine that built the image.
+    if (file.starts_with(c_import_directory) && file.size() > c_import_directory.size() &&
+        file[c_import_directory.size()] == '/') {
+        return std::string(c_import_directory) + "/" + fs::path(file).filename().generic_string();
+    }
     const auto path = fs::path(file);
     if (!root || root->empty()) {
         return path.filename().generic_string();
@@ -1802,7 +2139,9 @@ void Converter::names() {
         case Role::Destructor: names.functions.push_back(qualified(origin.symbol) + ".deinit"); break;
         case Role::Concatenate: names.functions.push_back("string +"); break;
         case Role::HashText: names.functions.push_back("string hash_code"); break;
+        case Role::CharText: names.functions.push_back("char to_string"); break;
         case Role::ValueEquals: names.functions.push_back("aggregate equals"); break;
+        case Role::ValueCompare: names.functions.push_back("record =="); break;
         case Role::ValueHash: names.functions.push_back("aggregate hash_code"); break;
         case Role::ValueText: names.functions.push_back("aggregate to_string"); break;
         case Role::Start: names.functions.push_back("start " + qualified(origin.symbol)); break;
@@ -1812,12 +2151,18 @@ void Converter::names() {
     }
     names.layouts.resize(image_.layouts.size());
     names.fields.resize(image_.layouts.size());
+    // The fields read through a getter, own or inherited, for the debugger,
+    // which shows a field's storage and so refuses one whose getter it
+    // would have to call, even when the image no longer has the getter.
+    std::vector<nvr::FieldWord> getter_reads;
     for (const auto& [cls, layout] : layouts_) {
         names.layouts[layout] = qualified(cls);
         names.fields[layout].resize(image_.layouts[layout].fields.size());
         for (auto scope = cls; scope != no_symbol; scope = symbol(scope).base) {
             for (const auto& [field, index] : fields_) {
                 if (symbol(field).owner != scope) continue;
+                if (find_attribute(symbol(field), AttributeId::AccessorGet))
+                    getter_reads.push_back({layout, static_cast<std::uint32_t>(index)});
                 const auto words = word_names(symbol(field).name, symbol(field).type);
                 for (std::size_t i = 0; i < words.size(); ++i) {
                     if (index + i < names.fields[layout].size()) names.fields[layout][index + i] = words[i];
@@ -1833,6 +2178,12 @@ void Converter::names() {
         names.fields[layout] = word_names("", type);
         for (auto& field : names.fields[layout]) field.erase(0, 1);
     }
+    // A tuple payload's box is named by the tuple, its fields as words.
+    for (const auto& [type, layout] : payload_boxes_) {
+        names.layouts[layout] = describe_shape(program_, type);
+        names.fields[layout] = word_names("", type);
+        for (auto& field : names.fields[layout]) field.erase(0, 1);
+    }
     names.globals.resize(image_.globals.size());
     for (const auto& [global, index] : globals_) {
         const auto words = word_names(qualified(global), symbol(global).type);
@@ -1842,7 +2193,65 @@ void Converter::names() {
     for (auto& [function, slots] : slot_names_) {
         names.slots[function] = std::move(slots);
     }
+    // A NAME section that marks a char word declares NVR 1.18, so a tool
+    // from before the marker does not read it as part of the name.
+    const auto marked = [](const std::vector<std::string>& list) {
+        return std::ranges::any_of(list, [](const std::string& name) {
+            return name.ends_with(nvr::char_name_marker) || name.find(nvr::char_elements_marker) != std::string::npos;
+        });
+    };
+    if (marked(names.globals) || std::ranges::any_of(names.fields, marked) || std::ranges::any_of(names.slots, marked))
+        image_.minor_version = std::max(image_.minor_version, nvr::char_names_minor_version);
     image_.other_sections.push_back(nvr::encode_names(names));
+    // Whether each declaration of a class, interface or any type may be nil,
+    // for tools (the OPTN section); execution never reads it.
+    for (std::uint32_t f = 0; f < origins_.size(); ++f) {
+        if (origins_[f].role != Role::Function) continue;
+        const auto id = origins_[f].symbol;
+        if (const auto nil = declared_nullability(id, symbol(id).type))
+            nullability_.push_back({nvr::NullableKind::Result, f, 0, *nil});
+    }
+    for (const auto& [cls, layout] : layouts_) {
+        for (auto scope = cls; scope != no_symbol; scope = symbol(scope).base) {
+            for (const auto& [field, index] : fields_) {
+                if (symbol(field).owner != scope) continue;
+                if (const auto nil = declared_nullability(field, symbol(field).type))
+                    nullability_.push_back({nvr::NullableKind::Field, layout, index, *nil});
+            }
+        }
+    }
+    for (const auto& [global, index] : globals_) {
+        if (const auto nil = declared_nullability(global, symbol(global).type))
+            nullability_.push_back({nvr::NullableKind::Global, index, 0, *nil});
+    }
+    std::ranges::sort(nullability_);
+    nullability_.erase(std::ranges::unique(nullability_, [](const nvr::Nullability& a, const nvr::Nullability& b) {
+        return a.kind == b.kind && a.index == b.index && a.sub == b.sub;
+    }).begin(), nullability_.end());
+    if (!nullability_.empty()) image_.other_sections.push_back(nvr::encode_nullability(nullability_));
+    std::ranges::sort(getter_reads);
+    const auto [repeated, end] = std::ranges::unique(getter_reads);
+    getter_reads.erase(repeated, end);
+    if (!getter_reads.empty()) image_.other_sections.push_back(nvr::encode_getter_reads(getter_reads));
+}
+
+std::optional<bool> Converter::declared_nullability(SymbolId id, const IrType& type) const {
+    if (program_.one_word_optional_seen != no_symbol && id >= program_.one_word_optional_seen) return std::nullopt;
+    if (std::ranges::binary_search(program_.one_word_optional_symbols, id)) return true;
+    const std::function<bool(const IrType&)> referenced = [&](const IrType& candidate) {
+        if (candidate.kind == TypeKind::Any || (candidate.kind == TypeKind::Object && !candidate.name.starts_with('&')))
+            return true;
+        if (candidate.kind != TypeKind::Enum) return false;
+        const auto payload = optional_instance_payload(program_, candidate.symbol);
+        return payload && referenced(*payload);
+    };
+    if (!referenced(type)) return std::nullopt;
+    return type.kind == TypeKind::Enum;
+}
+
+bool Converter::value_member(Role role) {
+    return role == Role::ValueEquals || role == Role::ValueCompare || role == Role::ValueHash ||
+           role == Role::ValueText;
 }
 
 void Converter::source_map() {
@@ -1852,6 +2261,21 @@ void Converter::source_map() {
         return static_cast<std::uint32_t>(std::min<std::size_t>(value, std::numeric_limits<std::uint32_t>::max()));
     };
     for (std::uint32_t f = 0; f < spans_.size(); ++f) {
+        // A generated value member (aggregate ===, hash_code, to_string) has
+        // no source line of its own: its blocks carry the span of the type's
+        // first use, which can be another line than the call. Mapping them
+        // would make a debugger see a new visit of that line each time the
+        // member runs, so its blocks get no entry.
+        if (f < origins_.size() && value_member(origins_[f].role)) continue;
+        // In the debugger's build the constructor of a generated function
+        // value class (`$closure…`, `$signature…`) has no entry either: its
+        // blocks carry the line that makes the value, which the frame
+        // making it is already visiting, so each would be a second visit
+        // of that line (a `spawn` line stopped three times).
+        if (debug_statements() && f < origins_.size() && origins_[f].role == Role::Constructor &&
+            (symbol(origins_[f].symbol).name.starts_with("$closure") ||
+             symbol(origins_[f].symbol).name.starts_with("$signature")))
+            continue;
         for (std::uint32_t b = 0; b < spans_[f].size(); ++b) {
             const auto& span = spans_[f][b];
             if (!span || span->file.empty()) {
@@ -2010,7 +2434,11 @@ void FunctionCompiler::assign(std::uint32_t slot, Operand operand) {
 }
 
 void FunctionCompiler::operation_at(const Span& span) {
-    current().operation_span = span;
+    // In the debugger's build an operation without a position (a
+    // fall-through region release) leaves the block's position to its other
+    // operations. An ordinary image keeps the rule it had: the block's last
+    // operation decides, and one without a position defers to the statement.
+    if (!span.file.empty() || !c_.debug_statements()) current().operation_span = span;
 }
 
 lift::ExpressionPtr FunctionCompiler::form_of(const Operand& original) {
@@ -2161,6 +2589,16 @@ void FunctionCompiler::finish() {
         }
         close({exit});
     }
+    // A slot run holding a record is described when its words are the
+    // record's (a counter slot of the same symbol is not).
+    for (const auto& [symbol, slot] : slots_) {
+        const auto& item = c_.symbol(symbol);
+        if (item.type.kind != TypeKind::Record && item.type.kind != TypeKind::Enum) continue;
+        const auto words = c_.word_types(item.type, item.span);
+        if (slot <= function_.frame_types.size() && words.size() <= function_.frame_types.size() - slot &&
+            std::equal(words.begin(), words.end(), function_.frame_types.begin() + slot))
+            c_.note_record_place(nvr::RecordPlace::Slot, index_, slot, item.type, item.span);
+    }
     std::vector<std::string> slot_names(function_.frame_types.size());
     for (const auto& [symbol, slot] : slots_) {
         if (c_.symbol(symbol).name.starts_with("$")) continue;
@@ -2173,17 +2611,27 @@ void FunctionCompiler::finish() {
     if (self_slot_ != absent && self_slot_ < slot_names.size()) {
         slot_names[self_slot_] = "this";
     }
+    for (const auto& [symbol, slot] : slots_) {
+        const auto& item = c_.symbol(symbol);
+        if (item.kind == SymbolKind::Parameter && !item.name.starts_with("$") && slot < function_.parameter_count)
+            c_.note_parameter(index_, slot, symbol);
+    }
+    // The receiver of a method or constructor is never nil.
+    if (self_slot_ != absent && self_slot_ < function_.parameter_count &&
+        c_.type_at(function_.frame_types[self_slot_]).kind == nvr::TypeKind::Object)
+        c_.note_receiver(index_, self_slot_);
     c_.name_slots(index_, std::move(slot_names));
     c_.set_function(index_, std::move(function_), std::move(spans_), std::move(placeholders_));
 }
 
 Operand FunctionCompiler::state(nvr::StateOp operation, std::uint32_t immediate, std::vector<Operand> arguments,
-                                std::uint32_t result_type, const Span& span) {
+                                std::uint32_t result_type, const Span& span, bool receiver_non_nil) {
     const auto result_slot = c_.type_at(result_type).kind == nvr::TypeKind::Void ? absent : new_slot(result_type);
     const auto resume = new_block();
     ExitSpec exit;
     exit.kind = nvr::ExitKind::State;
     exit.operation = operation;
+    exit.receiver_non_nil = receiver_non_nil;
     exit.immediate = immediate;
     exit.arguments = std::move(arguments);
     exit.result_slot = result_slot;
@@ -2228,7 +2676,7 @@ Values FunctionCompiler::invoke_values(const FunctionOrigin& callee, std::vector
 
 Values FunctionCompiler::read_words(nvr::StateOp operation, std::uint32_t base, std::vector<Operand> arguments,
                                     const std::vector<std::uint32_t>& types, const std::vector<std::size_t>& positions,
-                                    const Span& span) {
+                                    const Span& span, bool receiver_non_nil) {
     // Each read closes the block, so what several reads share is committed first.
     if (positions.size() > 1) {
         for (auto& argument : arguments) spill(argument);
@@ -2237,7 +2685,8 @@ Values FunctionCompiler::read_words(nvr::StateOp operation, std::uint32_t base, 
     for (const auto i : positions) {
         std::vector<Operand> each;
         for (const auto& argument : arguments) each.push_back(resolve(argument));
-        result.push_back(state(operation, base + static_cast<std::uint32_t>(i), std::move(each), types[i], span));
+        result.push_back(state(operation, base + static_cast<std::uint32_t>(i), std::move(each), types[i], span,
+                               receiver_non_nil));
     }
     return result;
 }
@@ -2249,12 +2698,7 @@ Values FunctionCompiler::slots_at(std::uint32_t first, const std::vector<std::si
 }
 
 void FunctionCompiler::write_words(nvr::StateOp operation, std::uint32_t base, std::vector<Operand> prefix,
-                                   Values words, const Span& span, bool atomic) {
-    if (atomic && words.size() > 1) {
-        prefix.insert(prefix.end(), words.begin(), words.end());
-        state(operation, base, std::move(prefix), c_.scalar(nvr::TypeKind::Void), span);
-        return;
-    }
+                                   Values words, const Span& span, bool receiver_non_nil) {
     if (words.size() > 1) {
         for (auto& operand : prefix) spill(operand);
         for (auto& word : words) spill(word);
@@ -2264,7 +2708,7 @@ void FunctionCompiler::write_words(nvr::StateOp operation, std::uint32_t base, s
         std::vector<Operand> arguments;
         for (const auto& operand : prefix) arguments.push_back(resolve(operand));
         arguments.push_back(resolve(words[i]));
-        state(operation, base + static_cast<std::uint32_t>(i), std::move(arguments), nothing, span);
+        state(operation, base + static_cast<std::uint32_t>(i), std::move(arguments), nothing, span, receiver_non_nil);
     }
 }
 
@@ -2272,7 +2716,7 @@ Operand FunctionCompiler::box_words(const IrType& value, const Values& words, st
     std::vector<Operand> fields;
     const auto parts = c_.box_fields(value, span);
     for (const auto& part : parts) {
-        if (value.kind == TypeKind::Tuple && c_.inline_value(part)) fields.push_back(box_words(part, words, cursor, span));
+        if (is_aggregate(value) && c_.inline_value(part)) fields.push_back(box_words(part, words, cursor, span));
         else fields.push_back(words[cursor++]);
     }
     const auto type = c_.boxed_type(value, span);
@@ -2295,7 +2739,7 @@ Values FunctionCompiler::unbox(const IrType& value, Operand handle, const Span& 
     const auto parts = c_.box_fields(value, span);
     for (std::size_t i = 0; i < parts.size(); ++i) {
         const auto& part = parts[i];
-        const bool nested = value.kind == TypeKind::Tuple && c_.inline_value(part);
+        const bool nested = is_aggregate(value) && c_.inline_value(part);
         const auto type = nested ? c_.boxed_type(part, span) : c_.type_of(part, span);
         const auto field = state(nvr::StateOp::ReadField, static_cast<std::uint32_t>(i), {resolve(handle)}, type, span);
         if (nested) {
@@ -2306,6 +2750,20 @@ Values FunctionCompiler::unbox(const IrType& value, Operand handle, const Span& 
         }
     }
     return result;
+}
+
+Operand FunctionCompiler::box_payload(const IrType& payload, const Values& words, const Span& span) {
+    const auto type = c_.payload_box_type(payload, span);
+    const auto handle = state(nvr::StateOp::AllocateObject, c_.type_at(type).reference, {}, type, span);
+    const auto nothing = c_.scalar(nvr::TypeKind::Void);
+    for (std::size_t i = 0; i < words.size(); ++i)
+        state(nvr::StateOp::WriteField, static_cast<std::uint32_t>(i), {handle, resolve(words[i])}, nothing, span);
+    return handle;
+}
+
+Values FunctionCompiler::unbox_payload(const IrType& payload, Operand handle, const std::vector<std::size_t>& positions,
+                                       const Span& span) {
+    return read_words(nvr::StateOp::ReadField, 0, {std::move(handle)}, c_.word_types(payload, span), positions, span);
 }
 
 Operand FunctionCompiler::scheduler(nvr::SchedulerOp operation, std::uint32_t target, std::vector<Operand> arguments,
@@ -2365,7 +2823,8 @@ bool FunctionCompiler::owns_result(const FunctionOrigin& origin, const std::vect
 bool FunctionCompiler::needs_region(const IrNode& node) {
     if (node.op == IrOp::Allocate && local_object(node)) return true;
     if (node.op == IrOp::Block || node.op == IrOp::TaskScope || node.op == IrOp::Loop) return false;
-    if ((node.type.kind == TypeKind::Array || node.type.kind == TypeKind::Tuple || node.type.kind == TypeKind::Enum) &&
+    if (!c_.has_managed_backing(node) &&
+        (node.type.kind == TypeKind::Array || is_aggregate(node.type) || node.type.kind == TypeKind::Enum) &&
         (node.op == IrOp::Collection || node.op == IrOp::RepeatCollection || node.op == IrOp::Call ||
          node.op == IrOp::VirtualCall || node.op == IrOp::SchedulerCall) &&
         has_array_word(result_types(node.type, node.span))) return true;
@@ -2375,19 +2834,21 @@ bool FunctionCompiler::needs_region(const IrNode& node) {
     return std::ranges::any_of(node.body, needs) || std::ranges::any_of(node.alternative, needs);
 }
 
-void FunctionCompiler::lexical_region(const std::vector<IrNode>& statements, const Span& span) {
+void FunctionCompiler::lexical_region(const std::vector<IrNode>& statements, const Span& span, std::size_t from) {
+    const auto rest = std::ranges::subrange(statements.begin() + static_cast<std::ptrdiff_t>(from), statements.end());
     const auto depth =
-        enter_scope(std::ranges::any_of(statements, [&](const auto& item) { return needs_region(item); }), nullptr, span);
-    region(statements);
+        enter_scope(std::ranges::any_of(rest, [&](const auto& item) { return needs_region(item); }), nullptr, span);
+    region(statements, from);
     end_scope(depth, span);
 }
 
 // ---------------------------------------------------------------------------
 // Statements
 
-void FunctionCompiler::region(const std::vector<IrNode>& statements) {
+void FunctionCompiler::region(const std::vector<IrNode>& statements, std::size_t from) {
     const auto depth = exit_stack_.size();
-    for (const auto& item : statements) {
+    for (std::size_t index = from; index < statements.size(); ++index) {
+        const auto& item = statements[index];
         if (!open()) {
             // Control cannot reach the rest of the region.
             break;
@@ -2396,10 +2857,15 @@ void FunctionCompiler::region(const std::vector<IrNode>& statements) {
         if (c_.debug_statements() && open()) {
             // Commit this statement's assignments before exposing the next
             // source stop. A state operation can leave an open resume block
-            // whose graph still holds the assignment of its result.
+            // whose graph still holds the assignment of its result. The new
+            // block takes its position from what it runs: the next
+            // statement, or none when the region ends, since after a block
+            // statement (a select, an if, a scope) the header's position
+            // would be a second visit of the header's line. Only the
+            // debugger's build has this block.
             const auto next = new_block();
             jump(next);
-            begin(next, item.span);
+            begin(next, Span{});
         }
     }
     // The Cleanup statements of the block run when it falls off its end.
@@ -2416,9 +2882,8 @@ void FunctionCompiler::statement(const IrNode& node) {
     switch (node.op) {
     case IrOp::Initialize: {
         if (c_.symbol(node.symbol).kind == SymbolKind::Global && origin_.role == Role::Start) {
-            auto value = fit_reference(values(node.operands.front()), c_.symbol(node.symbol).type);
-            write_words(nvr::StateOp::WriteGlobal, c_.global(node.symbol, node.span), {}, std::move(value), node.span,
-                        c_.value_layout(c_.symbol(node.symbol).type, node.span).carries_policy);
+            auto value = values(node.operands.front());
+            write_words(nvr::StateOp::WriteGlobal, c_.global(node.symbol, node.span), {}, std::move(value), node.span);
             return;
         }
         if (c_.symbol(node.symbol).kind != SymbolKind::Local) {
@@ -2437,7 +2902,11 @@ void FunctionCompiler::statement(const IrNode& node) {
             return;
         }
         const auto slot = it->second;
-        auto value = fit_reference(values(node.operands.front()), c_.symbol(node.symbol).type);
+        if (assigns_in_arms(node.operands.front(), c_.symbol(node.symbol).type)) {
+            assign_arms(slot, node.operands.front());
+            return;
+        }
+        auto value = values(node.operands.front());
         for (std::size_t i = 0; i < value.size(); ++i) assign(slot + static_cast<std::uint32_t>(i), value[i]);
         return;
     }
@@ -2486,11 +2955,17 @@ void FunctionCompiler::statement(const IrNode& node) {
         return;
     case IrOp::Break:
         leave_scopes(loops_.back().scopes, node.span, ExitEdge::Jump);
-        if (open()) jump(loops_.back().exit);
+        if (open()) {
+            if (c_.debug_statements()) c_.keep_stop(index_, current().index);
+            jump(loops_.back().exit);
+        }
         return;
     case IrOp::Continue:
         leave_scopes(loops_.back().scopes, node.span, ExitEdge::Jump);
-        if (open()) jump(loops_.back().next, loops_.back().poll_on_continue);
+        if (open()) {
+            if (c_.debug_statements()) c_.keep_stop(index_, current().index);
+            jump(loops_.back().next, loops_.back().poll_on_continue);
+        }
         return;
     case IrOp::Cleanup:
         // Registered from here to every exit of the enclosing block.
@@ -2500,10 +2975,19 @@ void FunctionCompiler::statement(const IrNode& node) {
         yield_statement(node);
         return;
     case IrOp::Fail: {
-        // The only failure NeuraIR names is a list changed during for-each.
         ExitSpec trap;
         trap.kind = nvr::ExitKind::Trap;
-        trap.reason = iteration_failure;
+        if (node.text == "stale-list-view")
+            trap.reason = static_cast<std::uint32_t>(nvr::TrapReason::StaleCollectionView);
+        else if (node.text == "view-bounds")
+            trap.reason = static_cast<std::uint32_t>(nvr::TrapReason::Bounds);
+        else if (node.text == "absent-reference")
+            // The unwrap of a one-word optional (optional_layout.hpp).
+            trap.reason = static_cast<std::uint32_t>(nvr::TrapReason::NilReference);
+        else if (node.text == "absent-optional")
+            trap.reason = static_cast<std::uint32_t>(nvr::TrapReason::AbsentOptional);
+        else
+            trap.reason = iteration_failure;
         operation_at(node.span);
         close({trap});
         return;
@@ -2525,65 +3009,9 @@ void FunctionCompiler::statement(const IrNode& node) {
     }
 }
 
-Values FunctionCompiler::previous_words(nvr::StateOp op, std::uint32_t base, const Values& place,
-                                        const IrType& type, const Span& span) {
-    const auto words = c_.word_types(type, span);
-    Values previous;
-    for (std::size_t i = 0; i < words.size(); ++i) {
-        auto arguments = place;
-        if (op != nvr::StateOp::ReadComponent) arguments.push_back(immediate(words[i], 0));
-        previous.push_back(state(op, base + static_cast<std::uint32_t>(i), std::move(arguments), words[i], span));
-    }
-    return previous;
-}
-
-void FunctionCompiler::store_hook(const IrNode& destination, const IrNode& admission) {
-    const auto& span = destination.span;
-    const auto& type = destination.type;
-    if (destination.op == IrOp::Load && c_.symbol(destination.symbol).kind != SymbolKind::Global) {
-        const auto slot = slots_.at(destination.symbol);
-        auto incoming = snapshot(values(admission.operands.front()), span);
-        auto previous = deferred_.contains(destination.symbol) ? Values{} : slot_values(slot, 2);
-        auto result = hook_event(admission, std::move(incoming), std::move(previous));
-        assign(slot, result[0]);
-        assign(slot + 1, result[1]);
-        return;
-    }
-    nvr::StateOp read, write;
-    std::uint32_t base = 0;
-    Values place;
-    if (destination.op == IrOp::Field) {
-        read = nvr::StateOp::ReadField;
-        write = nvr::StateOp::WriteField;
-        base = c_.field_index(destination.symbol, span);
-        place = snapshot({expression(destination.operands.front())}, span);
-    } else if (destination.op == IrOp::Index) {
-        read = nvr::StateOp::ReadComponent;
-        write = nvr::StateOp::WriteComponent;
-        place = snapshot({expression(destination.operands[0])}, span);
-        auto index = expression(destination.operands[1]);
-        place.push_back(to_index(index, destination.operands[1].type, span));
-        place = snapshot(std::move(place), span);
-    } else if (destination.op == IrOp::Load) {
-        read = nvr::StateOp::ReadGlobal;
-        write = nvr::StateOp::WriteGlobal;
-        base = c_.global(resolve_global(destination), span);
-    } else {
-        throw Diagnostic(span, "unsupported class reference assignment destination").with_code("E0801");
-    }
-    auto incoming = snapshot(values(admission.operands.front()), span);
-    auto previous = previous_words(read, base, place, type, span);
-    auto result = hook_event(admission, std::move(incoming), std::move(previous));
-    write_words(write, base, std::move(place), std::move(result), span, true);
-}
-
 void FunctionCompiler::store(const IrNode& node) {
     const auto& destination = node.operands[0];
     const auto& source = node.operands[1];
-    if (source.op == IrOp::HookAdmit) {
-        store_hook(destination, source);
-        return;
-    }
     if (destination.op == IrOp::Pending) {
         auto value = values(source);
         pending_values(destination);
@@ -2591,18 +3019,21 @@ void FunctionCompiler::store(const IrNode& node) {
             assign(pending_->first + static_cast<std::uint32_t>(i), value[i]);
         return;
     }
-    const bool atomic = c_.value_layout(destination.type, node.span).carries_policy;
     switch (destination.op) {
     case IrOp::Load: {
         const auto kind = c_.symbol(destination.symbol).kind;
         if (kind == SymbolKind::Local || kind == SymbolKind::Parameter) {
             const auto slot = slots_.at(destination.symbol);
+            if (assigns_in_arms(source, destination.type)) {
+                assign_arms(slot, source);
+                return;
+            }
             auto value = values(source);
             for (std::size_t i = 0; i < value.size(); ++i) assign(slot + static_cast<std::uint32_t>(i), value[i]);
             return;
         }
         const auto global = c_.global(resolve_global(destination), destination.span);
-        write_words(nvr::StateOp::WriteGlobal, global, {}, values(source), node.span, atomic);
+        write_words(nvr::StateOp::WriteGlobal, global, {}, values(source), node.span);
         return;
     }
     case IrOp::Field: {
@@ -2614,7 +3045,8 @@ void FunctionCompiler::store(const IrNode& node) {
             check_borrow_owner(destination, object);
         }
         write_words(nvr::StateOp::WriteField, c_.field_index(destination.symbol, destination.span),
-                    {resolve(object)}, std::move(parts[1]), node.span, atomic);
+                    {resolve(object)}, std::move(parts[1]), node.span,
+                    c_.proves_non_nil(destination.operands.front()));
         return;
     }
     case IrOp::Index: {
@@ -2622,7 +3054,7 @@ void FunctionCompiler::store(const IrNode& node) {
         auto index = to_index(parts[1].front(), destination.operands[1].type, destination.span);
         // A tuple of several words is one aggregate element: each word is a component.
         if (parts[2].size() > 1) {
-            write_words(nvr::StateOp::WriteComponent, 0, {parts[0].front(), index}, std::move(parts[2]), node.span, atomic);
+            write_words(nvr::StateOp::WriteComponent, 0, {parts[0].front(), index}, std::move(parts[2]), node.span);
         } else {
             state(nvr::StateOp::WriteElement, 0, {parts[0].front(), index, parts[2].front()},
                   c_.scalar(nvr::TypeKind::Void), node.span);
@@ -2635,6 +3067,9 @@ void FunctionCompiler::store(const IrNode& node) {
 }
 
 void FunctionCompiler::branch_statement(const IrNode& node) {
+    // A trap test `if (L == nil) fail` that the nil proof decides: the
+    // test reads only the slot, and its trap cannot run.
+    if (c_.proves_check_redundant(node)) return;
     const auto condition = expression(node.operands.front());
     const auto then_block = new_block();
     const auto join = new_block();
@@ -2652,10 +3087,82 @@ void FunctionCompiler::branch_statement(const IrNode& node) {
             jump(join);
         }
     }
-    begin(join, node.span);
+    // In the debugger's build the join runs nothing of the statement's own:
+    // a following statement gives it a position, and at the end of a
+    // region it has none, so that the header's line is not visited again
+    // after the body. An ordinary image keeps the header's position.
+    begin(join, c_.debug_statements() ? Span{} : node.span);
+}
+
+// The condition C of a do-while loop as NeuraIR lowers it: a loop whose
+// head tests `$do_first || C` and whose body begins by storing false in
+// `$do_first`, a flag initialized to true before the loop. In a generator
+// the flag has moved into the generator's state, as a field `$temp<N>`.
+// Source cannot spell the `$`, and the flag's loads and the store that
+// clears it carry the loop statement's own span, which no statement inside
+// the loop has.
+const IrNode* FunctionCompiler::do_while_condition(const IrNode& node) const {
+    if (node.operands.size() != 1 || node.body.empty() || !node.alternative.empty()) return nullptr;
+    const auto at_loop = [&](const Span& span) {
+        return span.file == node.span.file && span.line == node.span.line && span.column == node.span.column &&
+               span.offset == node.span.offset && span.length == node.span.length;
+    };
+    const auto flag = [&](const IrNode& value) {
+        if (!at_loop(value.span) || value.symbol == no_symbol) return false;
+        const auto& name = c_.symbol(value.symbol).name;
+        if (value.op == IrOp::Load) return value.operands.empty() && name == "$do_first";
+        return value.op == IrOp::Field && value.operands.size() == 1 && value.operands.front().op == IrOp::Receiver &&
+               name.starts_with("$temp");
+    };
+    const auto& test = node.operands.front();
+    if (test.op != IrOp::ShortCircuit || test.text != "||" || test.operands.size() != 1 || test.body.size() != 1 ||
+        !flag(test.operands.front()))
+        return nullptr;
+    const auto& clear = node.body.front();
+    if (clear.op != IrOp::Store || !at_loop(clear.span) || clear.operands.size() != 2 ||
+        !flag(clear.operands.front()) || clear.operands.front().symbol != test.operands.front().symbol ||
+        clear.operands.back().op != IrOp::Boolean || clear.operands.back().text != "false")
+        return nullptr;
+    return &test.body.front();
+}
+
+// A do-while loop in the debugger's build. The ordinary form tests the flag
+// and the condition at the head, on the `do` line, and clears the flag at
+// the start of the body, also on the `do` line, so the `do` line was
+// visited once more than the body and the `while` line never. Here the
+// first pass enters the body directly, and the body's end and `continue`
+// go to a block on the condition's own position that tests it: the `do`
+// line is visited once, where the flag is initialized before the loop, and
+// the `while` line once per test. The flag is neither cleared nor read.
+void FunctionCompiler::debug_do_while(const IrNode& node, const IrNode& condition) {
+    const auto test = new_block();
+    const auto body = new_block();
+    const auto exit = new_block();
+    jump(body);
+    loops_.push_back({test, exit, node.poll, exit_stack_.size()});
+    begin(body, node.body.size() > 1 ? node.body[1].span : Span{});
+    lexical_region(node.body, node.span, 1);
+    if (open()) {
+        jump(test, node.poll);
+    }
+    loops_.pop_back();
+    begin(test, condition.span);
+    const auto depth = enter_scope(needs_region(condition), nullptr, condition.span);
+    auto value = expression(condition);
+    if (exit_stack_.back().token) spill(value);
+    end_scope(depth, condition.span);
+    value = resolve(value);
+    branch(value, body, exit);
+    begin(exit, node.span);
 }
 
 void FunctionCompiler::loop(const IrNode& node) {
+    if (c_.debug_statements()) {
+        if (const auto* condition = do_while_condition(node)) {
+            debug_do_while(node, *condition);
+            return;
+        }
+    }
     const auto head = new_block();
     jump(head);
     begin(head, node.span);
@@ -2687,7 +3194,207 @@ void FunctionCompiler::loop(const IrNode& node) {
             jump(head, node.poll);
         }
     }
+    batch_list_run(node, head, body, latch);
     begin(exit, node.span);
+}
+
+void FunctionCompiler::batch_list_run(const IrNode& node, std::uint32_t head, std::uint32_t body,
+                                      std::uint32_t latch) {
+    if (origin_.role != Role::Function || c_.debug_statements() || node.poll) return;
+    const auto& function = c_.symbol(origin_.symbol);
+    auto file = function.owner;
+    while (file != no_symbol && c_.symbol(file).kind != SymbolKind::File) file = c_.symbol(file).owner;
+    if (file == no_symbol) return;
+    const auto& library = c_.symbol(file).library_path;
+    const bool repeat = library == "std/collections/lists.nra" && function.name.starts_with("filled<");
+    const bool copy = library == "std/io/internal/bytes.nra" && function.name == "append_range";
+    const bool builder = library == "std/core/string-builder.nra" && function.name == "append";
+    const bool join = library == "std/text/strings.nra" && function.name == "append_bytes";
+    if (!repeat && !copy && !builder && !join) return;
+
+    // Match the typed loop even for the standard-library helpers. Its
+    // only effects must be the appends and updates to its integer index.
+    const auto local = [&](const IrNode& value) {
+        return value.op == IrOp::Load && slots_.contains(value.symbol);
+    };
+    const auto offset = [&](const IrNode& value, std::string_view op, std::string_view number) {
+        return value.op == IrOp::Binary && value.text == op && local(value.operands[0]) &&
+            value.operands[1].op == IrOp::Integer && value.operands[1].text == number;
+    };
+    const auto plus = [&](const IrNode& value, std::string_view number) { return offset(value, "+", number); };
+    const auto& test = node.operands.front();
+    if (test.op != IrOp::Binary) return;
+    const bool quad_test = join && test.text == "<=";
+    const bool advanced_index = quad_test && plus(test.operands[0], "4");
+    const bool reduced_end = quad_test && offset(test.operands[1], "-", "4");
+    const bool quad = advanced_index || reduced_end;
+    if (!quad && test.text != "<") return;
+    const auto& cursor = advanced_index ? test.operands[0].operands[0] : test.operands[0];
+    const auto& limit_operand = reduced_end ? test.operands[1].operands[0] : test.operands[1];
+    if (!local(cursor) || !local(limit_operand)) return;
+    const auto cursor_slot = slots_.at(cursor.symbol);
+    const auto end_slot = slots_.at(limit_operand.symbol);
+    const auto i32 = c_.scalar(nvr::TypeKind::Signed, 32);
+    if (cursor_slot == end_slot || function_.frame_types[cursor_slot] != i32 ||
+        function_.frame_types[end_slot] != i32) return;
+
+    const auto group = quad ? 4U : 1U;
+    const auto stride = (quad ? "4" : "1");
+    auto previous_index = cursor.symbol;
+    const IrNode* increment;
+    if (builder) {
+        // The for-loop latch's postfix increment saves its old value in
+        // one hidden local that the loop never observes after the latch.
+        if (node.body.size() != 1 || node.alternative.size() != 1 || latch == head) return;
+        const auto& discarded = node.alternative.front();
+        if (discarded.op != IrOp::Discard || discarded.operands.front().op != IrOp::ScopedValue) return;
+        const auto& scope = discarded.operands.front().body;
+        if (scope.size() != 3 || scope[0].op != IrOp::Initialize || scope[0].operands.size() != 1 ||
+            !local(scope[0].operands.front()) || scope[0].operands.front().symbol != cursor.symbol ||
+            !local(scope[2]) || scope[2].symbol != scope[0].symbol) return;
+        previous_index = scope[0].symbol;
+        increment = &scope[1];
+    } else {
+        if (node.body.size() != group + 1 || !node.alternative.empty()) return;
+        const auto& block = node.body.back();
+        if (block.op != IrOp::Block || block.body.size() != 1) return;
+        increment = &block.body.front();
+    }
+    if (increment->op != IrOp::Store || !local(increment->operands[0]) ||
+        increment->operands[0].symbol != cursor.symbol || !plus(increment->operands[1], stride) ||
+        increment->operands[1].operands[0].symbol != previous_index) return;
+
+    SymbolId destination = no_symbol;
+    SymbolId source = no_symbol;
+    for (std::size_t i = 0; i < group; ++i) {
+        const auto& discarded = node.body[i];
+        if (discarded.op != IrOp::Discard || discarded.operands.front().op != IrOp::Append) return;
+        const auto& operands = discarded.operands.front().operands;
+        const auto& list = operands[0];
+        if (builder) {
+            if (list.op != IrOp::Field || list.operands.front().op != IrOp::Receiver) return;
+        } else if (!local(list)) {
+            return;
+        }
+        if (i != 0 && list.symbol != destination) return;
+        destination = list.symbol;
+        const auto& value = operands[1];
+        if (repeat) {
+            if (!local(value) || cursor.symbol == value.symbol) return;
+            continue;
+        }
+        if (value.op != (copy ? IrOp::Index : IrOp::TextByteAt) || !local(value.operands[0]) ||
+            value.type.kind != TypeKind::Integer || value.type.name != "uint8") return;
+        if (i != 0 && source != value.operands[0].symbol) return;
+        source = value.operands[0].symbol;
+        const auto& access = value.operands[1];
+        if (i == 0) {
+            if (!local(access) || access.symbol != cursor.symbol) return;
+        } else if (!plus(access, std::to_string(i)) || access.operands[0].symbol != cursor.symbol) {
+            return;
+        }
+    }
+
+    // Keep the first checked access and the original continuation. Check
+    // the emitted topology as well: a different lowering may split any of
+    // these expressions into more blocks and need a different step charge.
+    const auto& test_exits = function_.blocks[head].exits;
+    if (test_exits.size() != (quad ? 3U : 2U) || test_exits[0].kind != nvr::ExitKind::Continue ||
+        test_exits[0].resume != body) return;
+    const auto state_exit = [&](std::uint32_t block, nvr::StateOp op) -> nvr::Exit* {
+        auto& exits = function_.blocks[block].exits;
+        if (exits.empty() || exits.front().kind != nvr::ExitKind::State || exits.front().operation != op ||
+            !exits.front().assignments.empty()) return nullptr;
+        return &exits.front();
+    };
+    if (builder) {
+        const auto* field = state_exit(body, nvr::StateOp::ReadField);
+        if (!field) return;
+        body = field->resume;
+    }
+    nvr::Exit* run = nullptr;
+    std::uint32_t append_block = nvr::absent;
+    for (std::size_t i = 0; i < group; ++i) {
+        if (!repeat) {
+            const auto* read = state_exit(body, nvr::StateOp::ReadElement);
+            if (!read) return;
+            body = read->resume;
+        }
+        if (function_.blocks[body].exits.size() != 1) return;
+        append_block = body;
+        run = state_exit(body, nvr::StateOp::AppendElement);
+        if (!run) return;
+        body = run->resume;
+    }
+    if (builder && body != latch) {
+        // Normal conversion removes the empty jump from the append to
+        // the for-loop latch. It contributes no step to the final image.
+        const auto& jump = function_.blocks[body];
+        if (!c_.jump_only(jump) || jump.exits.front().resume != latch) return;
+        body = latch;
+    }
+    const auto& back = function_.blocks[body].exits;
+    if (back.empty() || back.front().kind != nvr::ExitKind::Continue || back.front().resume != head ||
+        back.front().assignments.size() != (builder ? 2U : 1U) ||
+        !std::ranges::any_of(back.front().assignments, [&](const auto& a) { return a.slot == cursor_slot; })) return;
+
+    const nvr::Value index{nvr::ValueKind::Slot, i32, cursor_slot};
+    const nvr::Value limit{nvr::ValueKind::Slot, i32, end_slot};
+    const auto original = *run;
+    run->arguments.insert(run->arguments.begin() + 1, {index, limit});
+    if (!repeat) {
+        const auto source_slot = slots_.at(source);
+        run->arguments.push_back({nvr::ValueKind::Slot, function_.frame_types[source_slot], source_slot});
+    }
+    const auto kind = repeat ? nvr::AppendRunKind::Repeat : copy ? nvr::AppendRunKind::ByteRange :
+        builder ? nvr::AppendRunKind::TextFieldRange : quad ? nvr::AppendRunKind::TextQuadRange :
+        nvr::AppendRunKind::TextRange;
+    run->operation = nvr::StateOp::AppendRun;
+    run->immediate = static_cast<std::uint32_t>(kind);
+    run->result_slot = cursor_slot;
+
+    // For common short byte appends, keep the existing inline native
+    // operation. Select it in the append block, without charging an extra
+    // block or moving the original checked read after the selection.
+    auto& block = function_.blocks[append_block];
+    if (repeat || !c_.constant_graph(block) ||
+        std::ranges::any_of(original.arguments, [](const auto& v) { return v.kind != nvr::ValueKind::Slot; })) return;
+
+    const auto frame_operand = [](const nvr::Value& value) {
+        Operand operand;
+        operand.kind = Operand::Kind::Slot;
+        operand.type = value.type;
+        operand.index = value.index;
+        return operand;
+    };
+    BlockSynthesizer synth(c_);
+    const auto end = synth.lanes(frame_operand(limit));
+    const auto start = synth.lanes(frame_operand(index));
+    constexpr std::uint32_t minimum_run = 16;
+    const auto remaining = subtract(synth.circuit(), end, start, true).value;
+    const auto small = less(synth.circuit(), remaining, constant_word(minimum_run, 32), true);
+    const auto exit_for = [&](const nvr::Exit& exit, Signal selected) {
+        ExitSpec spec;
+        spec.kind = exit.kind;
+        spec.operation = exit.operation;
+        spec.immediate = exit.immediate;
+        spec.result_slot = exit.result_slot;
+        spec.resume = exit.resume;
+        spec.when = selected;
+        for (const auto& argument : exit.arguments) spec.arguments.push_back(frame_operand(argument));
+        return spec;
+    };
+    block = synth.close({exit_for(*run, Circuit::logical_not(small)), exit_for(original, small)});
+    if (c_.lift_hints()) {
+        const auto boolean = c_.scalar(nvr::TypeKind::Bool);
+        auto difference = lift::binary("-~", i32, lift::input(i32, 0), lift::input(i32, 1));
+        lift::LiftedForm form;
+        form.shared = true;
+        form.exit_when_true = 0;
+        form.condition = lift::binary(">=", boolean, std::move(difference), lift::immediate(i32, minimum_run));
+        form.schedule.push_back(form.condition);
+        c_.add_hint(index_, append_block, std::move(form));
+    }
 }
 
 void FunctionCompiler::destroy(const IrNode& node) {
@@ -2731,11 +3438,19 @@ bool FunctionCompiler::graph_only(const IrNode& node) const {
     }
     case IrOp::Unary:
         return graph_only(node.operands.front());
+    case IrOp::EnumConstruct:
+    case IrOp::EnumProject:
+        // A boxed payload is built with an allocation and read from its box.
+        if (node.op == IrOp::EnumProject) {
+            if (c_.boxed(node.symbol, aggregate_index(node.text).value())) return false;
+        } else {
+            for (std::size_t p = 0; p < c_.symbol(node.symbol).payload_types.size(); ++p)
+                if (c_.boxed(node.symbol, p)) return false;
+        }
+        [[fallthrough]];
     case IrOp::Tuple:
     case IrOp::Project:
-    case IrOp::EnumConstruct:
     case IrOp::EnumTag:
-    case IrOp::EnumProject:
         // Words of a tuple or an enum are operands; selecting and gathering
         // them touches no state.
         return std::all_of(node.operands.begin(), node.operands.end(),
@@ -2827,15 +3542,6 @@ Operand FunctionCompiler::integer_literal(const IrNode& node) {
     return immediate(type, c_.literal(node, type).value());
 }
 
-// The policy word is zero on a live reference and layout + 1 on a typed nil.
-Operand FunctionCompiler::present(const Operand& value) {
-    return bits(c_.scalar(nvr::TypeKind::Bool), {current().synth.circuit().any(lanes(value))});
-}
-
-Operand FunctionCompiler::same_word(const Operand& left, const Operand& right) {
-    return bits(c_.scalar(nvr::TypeKind::Bool), {equal(current().synth.circuit(), lanes(left), lanes(right))});
-}
-
 Operand FunctionCompiler::choose(const Operand& condition, const Operand& yes, const Operand& no) {
     const auto test = lanes(condition).front();
     auto word = lanes(yes);
@@ -2845,192 +3551,10 @@ Operand FunctionCompiler::choose(const Operand& condition, const Operand& yes, c
     return bits(yes.type, std::move(word));
 }
 
-Values FunctionCompiler::snapshot(Values words, const Span& span) {
-    // Capture mutable slots as well as graph values before another operand
-    // can change their source. The fresh slots are initialized on one exit.
-    if (std::ranges::all_of(words, [](const auto& word) {
-            return word.kind == Operand::Kind::Immediate || word.kind == Operand::Kind::Constant;
-        })) return words;
-    std::vector<std::uint32_t> slots;
-    for (const auto& word : words) {
-        slots.push_back(new_slot(word.type));
-        assign(slots.back(), word);
-    }
-    const auto next = new_block();
-    jump(next);
-    begin(next, span);
-    for (std::size_t i = 0; i < words.size(); ++i) words[i] = slot_operand(slots[i]);
-    return words;
-}
-
-Operand FunctionCompiler::policy_of(const Values& reference, const Operand& fallback, const Span& span) {
-    if (reference.front().kind == Operand::Kind::Immediate && reference.front().bits == 0)
-        return reference.size() == 1 ? fallback : choose(present(reference[1]), reference[1], fallback);
-    const auto result = new_slot(fallback.type);
-    const auto live = new_block(), nil = new_block(), done = new_block();
-    branch(present(reference.front()), live, nil);
-    begin(live, span);
-    const auto tag = state(nvr::StateOp::ReadTag, 0, {reference.front()}, fallback.type, span);
-    assign(result, bits(fallback.type, add(current().synth.circuit(), lanes(tag), constant_word(1, 32), false).value));
-    jump(done);
-    begin(nil, span);
-    assign(result, reference.size() == 1 ? fallback : choose(present(reference[1]), reference[1], fallback));
-    jump(done);
-    begin(done, span);
-    return slot_operand(result);
-}
-
-std::vector<std::pair<std::uint32_t, SymbolId>> FunctionCompiler::policies(const IrType& view, HookKind kind,
-                                                                         const Span& span) {
-    std::vector<std::pair<std::uint32_t, SymbolId>> result;
-    for (SymbolId cls = 0; cls < c_.program().symbols.size(); ++cls) {
-        const auto& item = c_.symbol(cls);
-        if (item.kind == SymbolKind::Class && item.generics.empty() && effective_hook(c_.program(), cls, kind) != no_symbol &&
-            c_.derives(cls, view.symbol))
-            result.emplace_back(c_.layout(cls, span) + 1, cls);
-    }
-    std::ranges::sort(result);
-    return result;
-}
-
-Operand FunctionCompiler::repeat_hooked(const IrNode& node) {
-    const auto& span = node.span;
-    const auto& admission = node.operands[1];
-    const auto length = snapshot(values(node.operands[0]), span).front();
-    const auto fill = snapshot(values(admission.operands.front()), span);
-    const auto words = c_.word_types(admission.type, span);
-    const auto type = c_.type_of(node.type, span);
-    const bool region = node.type.kind == TypeKind::Array;
-    Values arguments{length, immediate(words[0], 0), immediate(words[1], 0)};
-    if (region) arguments.insert(arguments.begin(), region_token());
-    const auto collection = state(region ? nvr::StateOp::RegionRepeat : nvr::StateOp::RepeatCollection,
-                                  type, std::move(arguments), type, span);
-    const auto position = new_slot(length.type);
-    assign(position, immediate(length.type, 0));
-    const auto head = new_block(), body = new_block(), done = new_block();
-    jump(head);
-    begin(head, span);
-    branch(same_word(slot_operand(position), length), done, body);
-    begin(body, span);
-    auto value = hook_event(admission, fill);
-    write_words(nvr::StateOp::WriteComponent, 0, {collection, slot_operand(position)}, std::move(value), span, true);
-    assign(position, bits(length.type, add(current().synth.circuit(), lanes(slot_operand(position)), constant_word(1, 64), false).value));
-    jump(head);
-    begin(done, span);
-    return collection;
-}
-
-Values FunctionCompiler::fit_reference(Values words, const IrType& destination) {
-    if (destination.kind == TypeKind::Object) {
-        if (c_.inline_value(destination) && words.size() == 1)
-            words.push_back(immediate(c_.scalar(nvr::TypeKind::Unsigned, 32), 0));
-        else if (!c_.inline_value(destination) && words.size() == 2) words.resize(1);
-    }
-    return words;
-}
-
 Values FunctionCompiler::reference_cast(const IrNode& node) {
     auto inputs = values(node.operands.front());
-    if (inputs.size() == 2) spill(inputs[1]);
     const auto type = c_.type_of(node.type, node.span);
-    auto result = state(nvr::StateOp::ClassCast, c_.layout(node.type.symbol, node.span), inputs, type, node.span);
-    if (!c_.inline_value(node.type)) return {result};
-    return {result, inputs.size() == 2 ? resolve(inputs[1]) : immediate(c_.scalar(nvr::TypeKind::Unsigned, 32), 0)};
-}
-
-Values FunctionCompiler::hook_event(const IrNode& node, Values incoming, Values previous) {
-    const auto& span = node.span;
-    const auto kind = node.op == IrOp::HookRead ? HookKind::Get : HookKind::Set;
-    const auto words = c_.word_types(node.type, span);
-    const auto zero = immediate(words[1], 0);
-    incoming = snapshot(std::move(incoming), span);
-    if (incoming.size() == 1) incoming.push_back(zero);
-    const bool has_previous = !previous.empty();
-    if (!has_previous) previous = {immediate(words[0], 0), zero};
-    previous = snapshot(std::move(previous), span);
-    const auto& declared = c_.symbol(node.type.symbol);
-    auto fallback = immediate(words[1], declared.kind == SymbolKind::Class && declared.name != "$class" ?
-                                         c_.layout(node.type.symbol, span) + 1 : 0);
-    auto selected = policy_of(incoming, zero, span);
-    // Read the previous object's header only if the incoming value supplies
-    // no policy. A getter has no previous destination.
-    const auto selected_slot = new_slot(words[1]);
-    const auto use_previous = new_block(), ready = new_block();
-    assign(selected_slot, selected);
-    branch(present(selected), ready, use_previous);
-    begin(use_previous, span);
-    assign(selected_slot, kind == HookKind::Set ? policy_of(previous, fallback, span) : fallback);
-    jump(ready);
-    begin(ready, span);
-    selected = slot_operand(selected_slot);
-    const auto result = new_slots(words);
-    const auto done = new_block();
-    for (const auto& [policy, cls] : policies(node.type, kind, span)) {
-        const auto target = effective_hook(c_.program(), cls, kind);
-        const auto owner = hook_owner(c_.symbol(target));
-        const auto type = c_.type_of(c_.symbol(owner).type, span);
-        const auto layout = c_.layout(owner, span);
-        const auto call_block = new_block(), next = new_block();
-        branch(same_word(selected, immediate(words[1], policy)), call_block, next);
-        begin(call_block, span);
-        Values arguments{type == incoming[0].type ? incoming[0] :
-                         state(nvr::StateOp::ClassCast, layout, {incoming[0]}, type, span)};
-        arguments.push_back(choose(present(arguments[0]), zero, selected));
-        if (kind == HookKind::Set && !has_previous) {
-            arguments.push_back(immediate(type, 0));
-            arguments.push_back(selected);
-        } else if (kind == HookKind::Set) {
-            spill(arguments[1]);
-            const auto matches = state(nvr::StateOp::ClassIs, layout, {previous[0]}, c_.scalar(nvr::TypeKind::Bool), span);
-            const auto compatible = choose(matches, previous[0], immediate(previous[0].type, 0));
-            auto old = state(nvr::StateOp::ClassCast, layout, {compatible}, type, span);
-            arguments.push_back(old);
-            arguments.push_back(choose(present(old), zero, selected));
-        }
-        for (auto& arg : arguments) arg = resolve(arg);
-        arguments.push_back(selected);
-        auto returned = invoke_values({Role::Function, target, cls}, std::move(arguments),
-                                      {type, words[1]}, span);
-        auto handle = returned.front();
-        if (handle.type != words[0]) handle = state(nvr::StateOp::ClassCast, c_.layout(node.type.symbol, span),
-                                                    {handle}, words[0], span);
-        assign(result, handle);
-        assign(result + 1, returned[1]);
-        jump(done);
-        begin(next, span);
-    }
-    assign(result, incoming[0]);
-    assign(result + 1, choose(present(incoming[0]), zero, selected));
-    jump(done);
-    begin(done, span);
-    return slot_values(result, 2);
-}
-
-Values FunctionCompiler::normalize_hook_result(Values value, const IrNode& source, const Span& span) {
-    const auto& function = c_.symbol(origin_.symbol);
-    const auto selected = slot_operand(slots_.at(function.parameters.back()));
-    const auto zero = immediate(selected.type, 0);
-    value = snapshot(std::move(value), span);
-    // The incoming handle has the selected policy by construction. A setter's
-    // previous instance may be a sibling with the same inherited clause.
-    if (source.op != IrOp::Nil && !(source.op == IrOp::Load && source.symbol == function.parameters.front())) {
-        const auto live = new_block(), success = new_block(), bad = new_block();
-        branch(present(value.front()), live, success);
-        begin(live, span);
-        const auto tag = state(nvr::StateOp::ReadTag, 0, {value.front()}, selected.type, span);
-        const auto actual = bits(selected.type, add(current().synth.circuit(), lanes(tag), constant_word(1, 32), false).value);
-        branch(same_word(actual, selected), success, bad);
-        begin(bad, span);
-        ExitSpec trap;
-        trap.kind = nvr::ExitKind::MessageTrap;
-        const auto text = c_.scalar(nvr::TypeKind::Text);
-        const auto name = c_.symbol(origin_.receiver).name;
-        trap.arguments = {{Operand::Kind::Constant, text, c_.text_constant("class hook result is not a " + name, span), 0, {}}};
-        close({trap});
-        begin(success, span);
-    }
-    state(nvr::StateOp::HookLeave, 0, {}, c_.scalar(nvr::TypeKind::Void), span);
-    return {value.front(), choose(present(value.front()), zero, selected)};
+    return {state(nvr::StateOp::ClassCast, c_.layout(node.type.symbol, node.span), inputs, type, node.span)};
 }
 
 // Every inactive handle is overwritten. The collector sees precisely the
@@ -3045,7 +3569,6 @@ Values FunctionCompiler::pack_any(const IrNode& node) {
     packed[0] = immediate(types[0], tag);
     if (operand.type.kind == TypeKind::Object) {
         packed[3] = source.front();
-        if (source.size() == 2) packed[4] = source[1];
     } else if (operand.type.kind == TypeKind::String) {
         packed[2] = source.front();
     } else {
@@ -3073,24 +3596,8 @@ Values FunctionCompiler::values(const IrNode& node) {
     switch (node.op) {
     case IrOp::AnyPack: return pack_any(node);
     case IrOp::AnyUnpack: return unpack_any(node);
-    case IrOp::HookAdmit:
-    case IrOp::HookRead:
-        return hook_event(node, values(node.operands.front()));
-    case IrOp::ClassCast:
-        return reference_cast(node);
-    case IrOp::Allocate:
-    case IrOp::Receiver:
-    case IrOp::Nil: {
-        const auto type = c_.type_of(node.type, node.span);
-        const auto handle = node.op == IrOp::Allocate ? allocate(node) :
-                            node.op == IrOp::Receiver ? receiver_value(node) : immediate(type, 0);
-        return {handle, immediate(c_.scalar(nvr::TypeKind::Unsigned, 32), 0)};
-    }
     case IrOp::Tuple: {
-        auto fields = groups(node.operands);
-        for (std::size_t i = 0; i < fields.size(); ++i)
-            fields[i] = fit_reference(std::move(fields[i]), node.type.arguments[i]);
-        return flatten(fields);
+        return flatten(groups(node.operands));
     }
     case IrOp::EnumConstruct:
         return aggregate_value(node.type, node.symbol, groups(node.operands), node.text, node.span);
@@ -3151,12 +3658,18 @@ Values FunctionCompiler::select(const IrNode& node, const std::vector<std::size_
     case IrOp::Field: {
         auto object = expression(node.operands.front());
         return read_words(nvr::StateOp::ReadField, c_.field_index(node.symbol, node.span), {object}, types, positions,
-                          node.span);
+                          node.span, c_.proves_non_nil(node.operands.front()));
     }
     case IrOp::EnumProject: {
         // The payload's words are at their pooled positions in the enum.
         const auto& base = node.operands.front();
-        const auto& payload = c_.payload_words(base.type, node.symbol, aggregate_index(node.text).value(), node.span);
+        const auto position = aggregate_index(node.text).value();
+        const auto& payload = c_.payload_words(base.type, node.symbol, position, node.span);
+        // A boxed payload is one word, and its words are the box's fields.
+        // A projection of a variant that is not active reads a nil box and
+        // traps; lowering projects only after testing the variant.
+        if (c_.boxed(node.symbol, position))
+            return unbox_payload(node.type, select(base, {payload.front()}).front(), positions, node.span);
         std::vector<std::size_t> inner;
         for (const auto position : positions) inner.push_back(payload.at(position));
         return select(base, inner);
@@ -3180,7 +3693,6 @@ Values FunctionCompiler::select(const IrNode& node, const std::vector<std::size_
 }
 
 Operand FunctionCompiler::expression(const IrNode& node) {
-    if (node.type.kind == TypeKind::Object && c_.inline_value(node.type)) return values(node).front();
     if (c_.inline_value(node.type))
         throw std::logic_error("an inline value reached the one-word path at " + node.span.file + ":" +
                                std::to_string(node.span.line));
@@ -3191,7 +3703,9 @@ Operand FunctionCompiler::expression(const IrNode& node) {
     case IrOp::ValueEquals:
     case IrOp::ValueHash:
     case IrOp::ValueText:
-        return value_member(node.op, node.operands.front().type, sequence(node.operands), node.span);
+        // A ValueEquals whose text is "==" is a structural `==` (a record's).
+        return value_member(node.op, node.operands.front().type, sequence(node.operands), node.span,
+                            node.op == IrOp::ValueEquals && node.text == "==");
     case IrOp::Nil:
         return immediate(c_.type_of(node.type, node.span), 0);
     case IrOp::ClassHash:
@@ -3240,7 +3754,7 @@ Operand FunctionCompiler::expression(const IrNode& node) {
             check_borrow_owner(node, object);
         }
         return state(nvr::StateOp::ReadField, c_.field_index(node.symbol, node.span), {resolve(object)},
-                     c_.type_of(node.type, node.span), node.span);
+                     c_.type_of(node.type, node.span), node.span, c_.proves_non_nil(node.operands.front()));
     }
     case IrOp::Reference: {
         const auto type = c_.type_of(node.type, node.span);
@@ -3294,17 +3808,16 @@ Operand FunctionCompiler::expression(const IrNode& node) {
     case IrOp::Collection: {
         auto elements = sequence(node.operands);
         const auto type = c_.type_of(node.type, node.span);
-        if (node.type.kind == TypeKind::Array) {
+        if (c_.uses_region(node)) {
             elements.insert(elements.begin(), region_token());
             return state(nvr::StateOp::RegionCollection, type, std::move(elements), type, node.span);
         }
         return state(nvr::StateOp::AllocateCollection, type, std::move(elements), type, node.span);
     }
     case IrOp::RepeatCollection: {
-        if (node.operands[1].op == IrOp::HookAdmit) return repeat_hooked(node);
         auto arguments = sequence(node.operands);
         const auto type = c_.type_of(node.type, node.span);
-        if (node.type.kind == TypeKind::Array) {
+        if (c_.uses_region(node)) {
             arguments.insert(arguments.begin(), region_token());
             return state(nvr::StateOp::RegionRepeat, type, std::move(arguments), type, node.span);
         }
@@ -3364,6 +3877,18 @@ Operand FunctionCompiler::expression(const IrNode& node) {
     case IrOp::ReinterpretFloat: {
         auto input = expression(node.operands.front());
         return bits(c_.type_of(node.type, node.span), lanes(input));
+    }
+    case IrOp::RetainCellStorage: {
+        auto cell = expression(node.operands.front());
+        return state(nvr::StateOp::RetainCellStorage, 0, {cell}, cell.type, node.span);
+    }
+    case IrOp::RetainObjectStorage: {
+        auto target = expression(node.operands.front());
+        return state(nvr::StateOp::RetainObjectStorage, 0, {target}, target.type, node.span);
+    }
+    case IrOp::RegisterSoftCell: {
+        auto soft = expression(node.operands.front());
+        return state(nvr::StateOp::RegisterSoftCell, 0, {soft}, soft.type, node.span);
     }
     case IrOp::CollectionVersion: {
         auto list = expression(node.operands.front());
@@ -3673,6 +4198,8 @@ Operand FunctionCompiler::scalar_member(IrOp op, const IrType& type, std::vector
     }
     if (op == IrOp::ValueText) {
         const auto text = c_.scalar(nvr::TypeKind::Text);
+        if (type.kind == TypeKind::Char)
+            return invoke({Role::CharText, no_symbol, no_symbol}, std::move(operands), text, span);
         if (type.kind == TypeKind::Enum) {
             for (const auto& variant : c_.program().symbols) {
                 if (variant.kind != SymbolKind::Variant || variant.owner != type.symbol) continue;
@@ -3923,7 +4450,7 @@ Values FunctionCompiler::virtual_call(const IrNode& node) {
             throw Diagnostic(node.span, "module '" + c_.symbol(module).name + "' does not implement '" + name + "'")
                 .with_code("E0434")
                 .label("this call runs in module '" + c_.symbol(module).name + "', where '" + name + "' has no body")
-                .help("implement '" + name + "' with `let.override` in '" + c_.symbol(module).name +
+                .help("implement '" + name + "' with `override let` in '" + c_.symbol(module).name +
                       "', or in a module that inherits it and that the call goes through");
         }
         auto arguments = sequence(node.operands, 1);
@@ -3934,24 +4461,14 @@ Values FunctionCompiler::virtual_call(const IrNode& node) {
     if (receiver.type.kind != TypeKind::Object) {
         throw Diagnostic(receiver.span, "unsupported method receiver").with_code("E0801");
     }
-    const auto& last = node.operands.back();
-    if (last.op == IrOp::HookAdmit && last.symbol != no_symbol && c_.symbol(last.symbol).kind == SymbolKind::Field) {
-        auto place = snapshot({expression(receiver)}, node.span);
-        auto incoming = snapshot(values(last.operands.front()), node.span);
-        auto previous = previous_words(nvr::StateOp::ReadField, c_.field_index(last.symbol, node.span), place,
-                                       last.type, node.span);
-        auto admitted = hook_event(last, std::move(incoming), std::move(previous));
-        place.insert(place.end(), admitted.begin(), admitted.end());
-        return dispatch_call(receiver.type.symbol, node.symbol, std::move(place), results, node.span, node.poll);
-    }
     auto parts = groups(node.operands);
-    parts.front().resize(1);
     return dispatch_call(receiver.type.symbol, node.symbol, flatten(parts), results, node.span,
-                         node.poll);
+                         node.poll, c_.proves_non_nil(receiver));
 }
 
 Values FunctionCompiler::dispatch_call(SymbolId cls, SymbolId method, std::vector<Operand> operands,
-                                       const std::vector<std::uint32_t>& results, const Span& span, bool poll) {
+                                       const std::vector<std::uint32_t>& results, const Span& span, bool poll,
+                                       bool receiver_non_nil) {
     if (has_array_word(results)) operands.push_back(region_token());
     for (auto& operand : operands) {
         spill(operand);
@@ -3977,6 +4494,7 @@ Values FunctionCompiler::dispatch_call(SymbolId cls, SymbolId method, std::vecto
     ExitSpec read_tag;
     read_tag.kind = nvr::ExitKind::State;
     read_tag.operation = nvr::StateOp::ReadTag;
+    read_tag.receiver_non_nil = receiver_non_nil;
     read_tag.arguments = {operands.front()};
     read_tag.result_slot = tag_slot;
     read_tag.resume = dispatch_block;
@@ -3997,20 +4515,30 @@ Values FunctionCompiler::dispatch_call(SymbolId cls, SymbolId method, std::vecto
 // The source spelling of a value member's operand type, for diagnostics.
 std::string describe_value_type(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1) {
-        return describe_value_type(type.arguments.front()) + (type.kind == TypeKind::Array ? "[]" : "[list]");
+        return type.kind == TypeKind::Array ? describe_value_type(type.arguments.front()) + "[]"
+                                            : "List<" + describe_value_type(type.arguments.front()) + ">";
     }
     if (type.kind == TypeKind::Tuple) {
-        std::string text = "[";
+        std::string text = "(";
         for (std::size_t i = 0; i < type.arguments.size(); ++i) {
             text += (i == 0 ? "" : ", ") + describe_value_type(type.arguments[i]);
         }
-        return text + "]";
+        return text + (type.arguments.size() == 1 ? ",)" : ")");
     }
     return type.name;
 }
 
-Operand FunctionCompiler::value_member(IrOp op, const IrType& type, std::vector<Operand> operands, const Span& span) {
+Operand FunctionCompiler::value_member(IrOp op, const IrType& type, std::vector<Operand> operands, const Span& span,
+                                       bool compare) {
     const bool equality = op == IrOp::ValueEquals;
+    // A class or interface reference in a structural `==` (`compare`) calls
+    // its `equals`, as class `==` does (Types.md, Equality): the path below.
+    if (compare && type.kind == TypeKind::Float) {
+        const auto boolean = c_.scalar(nvr::TypeKind::Bool);
+        return described(bits(boolean, {float_compare(current().synth.circuit(), lanes(operands[0]), lanes(operands[1]),
+                                                      float_of(type), FloatComparison::Equal)}),
+                         binary_form("==", boolean, operands[0], operands[1]));
+    }
     // A generic value member reaches conversion with its specialized operand
     // type. Only reachable code is converted, so an unused generic member,
     // such as an interface method copied for dispatch, is not rejected.
@@ -4024,7 +4552,7 @@ Operand FunctionCompiler::value_member(IrOp op, const IrType& type, std::vector<
     // An inline value or a collection is compared, hashed and printed by a
     // function over its words or elements.
     if ((type.kind != TypeKind::Object && c_.inline_value(type)) || type.kind == TypeKind::Array || type.kind == TypeKind::List)
-        return invoke(c_.value_function(op, type, span), std::move(operands), result_type, span);
+        return invoke(c_.value_function(op, type, span, compare), std::move(operands), result_type, span);
     if (type.kind != TypeKind::Object) return scalar_member(op, type, std::move(operands), span);
 
     if (c_.inline_value(type)) operands.erase(operands.begin() + 1);
@@ -4107,6 +4635,12 @@ Values FunctionCompiler::bound_host_call(const IrNode& node) {
     auto arguments = boxed_operands(node);
     for (auto& argument : arguments) argument = resolve(argument);
     const auto import_index = c_.external_import(node.symbol, node.span).value();
+    if (started_binding(c_.symbol(node.symbol))) {
+        // NVR 1.14 request-start: the request is issued without waiting and
+        // the call yields its uint64 handle (lowering made the Started<T>).
+        return {scheduler(nvr::SchedulerOp::RequestStart, import_index, std::move(arguments),
+                          c_.type_of(node.type, node.span), node.span)};
+    }
     const auto& import = c_.import_at(import_index);
     const auto variants = host_variants(c_.program(), node.type).value();
     const auto success_type = import.success_type;
@@ -4147,7 +4681,30 @@ Values FunctionCompiler::bound_host_call(const IrNode& node) {
     return slot_values(result, c_.value_layout(node.type, node.span).size());
 }
 
+// The tag of a one-word optional (optional_layout.hpp) is a select of two
+// integer constants on a nil test of the reference. It is a choice in the
+// current graph, not a branch to two blocks, so a match on `C?` costs the
+// steps of a match on an enum. Other selects keep their blocks, which the
+// tiers above 0 lift on their own.
+bool constant_arms(const IrNode& select) {
+    const auto constant = [](const std::vector<IrNode>& arms) {
+        return arms.size() == 1 && arms.front().op == IrOp::Integer;
+    };
+    if (select.op != IrOp::SelectValue || select.operands.size() != 1 || !constant(select.body) ||
+        !constant(select.alternative) || select.type.kind != TypeKind::Integer)
+        return false;
+    const auto& test = select.operands.front();
+    return test.op == IrOp::Binary && (test.text == "==" || test.text == "!=") && test.operands.size() == 2 &&
+           (test.operands[0].op == IrOp::Nil || test.operands[1].op == IrOp::Nil);
+}
+
 Values FunctionCompiler::select_values(const IrNode& node) {
+    if (constant_arms(node)) {
+        const auto condition = expression(node.operands.front());
+        const auto yes = expression(node.body.front());
+        const auto no = expression(node.alternative.front());
+        return {choose(condition, yes, no)};
+    }
     auto condition = expression(node.operands.front());
     const auto when_true = new_block();
     const auto when_false = new_block();
@@ -4157,7 +4714,7 @@ Values FunctionCompiler::select_values(const IrNode& node) {
     branch(condition, when_true, when_false);
     const auto emit_arm = [&](std::uint32_t block, const IrNode& arm) {
         begin(block, arm.span);
-        auto value = fit_reference(values(arm), node.type);
+        auto value = values(arm);
         for (std::size_t i = 0; i < value.size(); ++i) assign(result + static_cast<std::uint32_t>(i), value[i]);
         jump(join);
     };
@@ -4165,6 +4722,49 @@ Values FunctionCompiler::select_values(const IrNode& node) {
     emit_arm(when_false, node.alternative.front());
     begin(join, node.span);
     return slot_values(result, types.size());
+}
+
+// A select_value that initializes or is stored into a local's (or a
+// parameter's) frame slots assigns those slots in each arm, as the same
+// body written as an `if` with an assignment in each arm does: the
+// condition, then the chosen arm, then the assignment, and one join after
+// the whole select, nested selects included. There is no result slot and no
+// copy. An arm reads the slot before the assignment, as before. Taken only
+// when each select's type is the destination's, so that no fit beyond each
+// arm's to its select is needed; every other store keeps select_values.
+bool FunctionCompiler::assigns_in_arms(const IrNode& select, const IrType& destination) const {
+    if (select.op != IrOp::SelectValue || constant_arms(select)) return false;
+    if (select.type != destination) return false;
+    for (const auto* arms : {&select.body, &select.alternative}) {
+        if (arms->size() != 1) return false;
+        const auto& arm = arms->front();
+        if (arm.op == IrOp::SelectValue && !assigns_in_arms(arm, destination)) return false;
+    }
+    return true;
+}
+
+void FunctionCompiler::assign_arms(std::uint32_t slot, const IrNode& select) {
+    const auto join = new_block();
+    assign_arm_tree(slot, select, join);
+    begin(join, select.span);
+}
+
+void FunctionCompiler::assign_arm_tree(std::uint32_t slot, const IrNode& select, std::uint32_t join) {
+    auto condition = expression(select.operands.front());
+    const auto when_true = new_block();
+    const auto when_false = new_block();
+    branch(condition, when_true, when_false);
+    for (const auto& [block, arm] : {std::pair{when_true, &select.body.front()}, {when_false, &select.alternative.front()}}) {
+        begin(block, arm->span);
+        if (arm->op == IrOp::SelectValue) {
+            assign_arm_tree(slot, *arm, join);
+            continue;
+        }
+        auto value = values(*arm);
+        for (std::size_t i = 0; i < value.size(); ++i) assign(slot + static_cast<std::uint32_t>(i), value[i]);
+        // An arm that left (a `?` that returned) has closed its block.
+        if (open()) jump(join);
+    }
 }
 
 // An enum value is its words: the variant's tag, then the words of each
@@ -4177,6 +4777,21 @@ Values FunctionCompiler::aggregate_value(const IrType& value_type, SymbolId vari
     std::vector<std::optional<Operand>> words(types.size());
     words[0] = immediate(c_.scalar(nvr::TypeKind::Unsigned, 32), c_.ordinal(variant));
     const auto order = enum_field_order(field_order, fields.size()).value();
+    // The payloads were evaluated in written order. Each boxed payload is
+    // then boxed, in declaration order; every word waits in a slot, so an
+    // allocation that collects loses none of them.
+    const bool boxing = std::ranges::any_of(order, [&](std::size_t position) { return c_.boxed(variant, position); });
+    if (boxing) {
+        for (auto& field : fields)
+            for (auto& word : field) spill(word);
+    }
+    for (std::size_t position = 0; boxing && position < order.size(); ++position) {
+        if (!c_.boxed(variant, position)) continue;
+        const auto i = static_cast<std::size_t>(std::ranges::find(order, position) - order.begin());
+        auto handle = box_payload(c_.symbol(variant).payload_types.at(position), fields[i], span);
+        spill(handle);
+        fields[i] = {handle};
+    }
     for (std::size_t i = 0; i < fields.size(); ++i) {
         const auto& positions = c_.payload_words(value_type, variant, order[i], span);
         for (std::size_t word = 0; word < fields[i].size(); ++word) words[positions.at(word)] = fields[i][word];
@@ -4221,11 +4836,11 @@ void FunctionCompiler::set_borrow_owner(SymbolId box, Operand handle, std::optio
     if (field == no_symbol) return;
     const auto type = c_.type_of(c_.symbol(field).type, span);
     Values words{owner ? *owner : zero_word(type, span)};
-    if (c_.inline_value(c_.symbol(field).type)) words.push_back(immediate(c_.scalar(nvr::TypeKind::Unsigned, 32), 0));
-    write_words(nvr::StateOp::WriteField, c_.field_index(field, span), {handle}, std::move(words), span, true);
+    write_words(nvr::StateOp::WriteField, c_.field_index(field, span), {handle}, std::move(words), span);
 }
 
 void FunctionCompiler::check_borrow_owner(const IrNode& field, const Operand& box) {
+    if (field.text == retained_cell_field) return;
     const auto owner_field = c_.member(field.operands.front().type.symbol, "$owner");
     if (owner_field == no_symbol) return;
     const auto type = c_.type_of(c_.symbol(owner_field).type, field.span);
@@ -4319,8 +4934,7 @@ void FunctionCompiler::field_initializers(SymbolId cls) {
         }
         auto value = values(initializer->operands.front());
         write_words(nvr::StateOp::WriteField, c_.field_index(initializer->symbol, initializer->span),
-                    {slot_operand(self_slot_)}, std::move(value), initializer->span,
-                    c_.value_layout(c_.symbol(initializer->symbol).type, initializer->span).carries_policy);
+                    {slot_operand(self_slot_)}, std::move(value), initializer->span);
     }
 }
 
@@ -4336,9 +4950,7 @@ void FunctionCompiler::compile_function() {
                                c_.symbol(owner).kind == SymbolKind::Interface)) {
         self_parameter(owner);
     } else if (owner != no_symbol && c_.symbol(owner).kind == SymbolKind::Module) {
-        // An inherited clause is compiled for the concrete event policy, but
-        // its static names still belong to the declaring class.
-        receiver_module_ = hook_owner(function) == no_symbol ? origin_.receiver : owner;
+        receiver_module_ = origin_.receiver;
     }
     parameters(origin_.symbol);
     // A tuple result is several words (NVR 1.7): the first is the result type.
@@ -4347,18 +4959,17 @@ void FunctionCompiler::compile_function() {
     function_.parameter_count = static_cast<std::uint32_t>(function_.frame_types.size());
     function_.result_type = results.front();
     function_.more_results.assign(results.begin() + 1, results.end());
-    begin(new_block(), function.span);
-    if (hook_owner(function) != no_symbol) {
-        const auto kind = function.parameters.size() == 3 ? HookKind::Set : HookKind::Get;
-        const auto text = c_.scalar(nvr::TypeKind::Text);
-        Operand name{Operand::Kind::Constant, text, c_.text_constant(c_.symbol(origin_.receiver).name, function.span), 0, {}};
-        state(nvr::StateOp::HookEnter, static_cast<std::uint32_t>(kind),
-              {slot_operand(slots_.at(function.parameters.back())), slot_operand(slots_.at(function.parameters.front())), name},
-              c_.scalar(nvr::TypeKind::Void), function.span);
-    }
+    // The locked copy of a synchronized method runs the method's body for
+    // the method, which has taken the guard on the declaration's line in
+    // its caller's frame below. In the debugger's build its entry, such as
+    // entering the body's storage region, has no position, so the line is
+    // not visited twice in one call: the copy's first position is its
+    // body's. Source cannot spell the `$` of the copy's name.
+    const auto entry = c_.debug_statements() && function.name.starts_with("$locked.") ? Span{} : function.span;
+    begin(new_block(), entry);
     static_initializer_ = is_static_initializer(function);
     resume_chain();
-    lexical_region(c_.body(origin_.symbol), function.span);
+    lexical_region(c_.body(origin_.symbol), entry);
     finish();
 }
 
@@ -4479,12 +5090,20 @@ void FunctionCompiler::append_text_bytes(const Operand& buffer, const Operand& s
     begin(next, span);
 }
 
-void FunctionCompiler::compile_value_member(IrOp op) {
+void FunctionCompiler::compile_value_member(IrOp op, bool compare) {
     const auto [type, span] = c_.value_type(origin_.symbol);
     const bool equality = op == IrOp::ValueEquals;
     const bool hashing = op == IrOp::ValueHash;
     const bool inline_value = c_.inline_value(type);
     const bool enumeration = type.kind == TypeKind::Enum;
+    const bool tuple = is_aggregate(type);
+    // A record (value_record.hpp) prints as `Name(x: 1, y: 2)`, with its
+    // qualified name, as its type's text does.
+    const bool record = type.kind == TypeKind::Record;
+    std::vector<std::string> component_names;
+    if (record)
+        for (const auto field : record_fields(c_.program(), type.symbol))
+            component_names.push_back(c_.symbol(field).name);
     // An inline value arrives as its words, and an equality takes the words
     // of both operands; a collection arrives as one handle.
     const auto input = inline_value ? c_.word_types(type, span) : std::vector<std::uint32_t>{c_.type_of(type, span)};
@@ -4507,7 +5126,12 @@ void FunctionCompiler::compile_value_member(IrOp op) {
     if (!equality && !hashing) {
         const auto list = c_.type_index({nvr::TypeKind::List, 0, byte});
         Values contents;
-        if (!enumeration) contents.push_back(immediate(byte, '['));
+        // A tuple is written as the source spells it, `(1, "a")` and `(7,)`;
+        // an array or a list in brackets.
+        if (record)
+            for (const char ch : record_qualified_name(c_.program(), type.symbol))
+                contents.push_back(immediate(byte, static_cast<unsigned char>(ch)));
+        if (!enumeration) contents.push_back(immediate(byte, tuple ? '(' : '['));
         buffer = state(nvr::StateOp::AllocateCollection, list, std::move(contents), list, span);
     }
     const auto append = [&](unsigned char value) {
@@ -4520,7 +5144,7 @@ void FunctionCompiler::compile_value_member(IrOp op) {
     };
     // One element or component of the operand(s): its words, left then right.
     const auto process = [&](const IrType& field, Values operands) {
-        const auto value = value_member(op, field, std::move(operands), span);
+        const auto value = value_member(op, field, std::move(operands), span, compare);
         if (equality) {
             require_equal(value);
         } else if (hashing) {
@@ -4535,16 +5159,125 @@ void FunctionCompiler::compile_value_member(IrOp op) {
             append_text_bytes(buffer, value, span);
         }
     };
-    const auto component = [&](const IrType& field, const std::vector<std::size_t>& positions) {
-        auto operands = slots_at(left, positions);
+    const auto component = [&](const IrType& field, const std::vector<std::size_t>& positions, bool boxed = false) {
+        // A boxed payload is one word; the member reads the payload's words
+        // from the box, of each operand, as if they were inline.
+        const auto words = [&](std::uint32_t first) {
+            if (!boxed) return slots_at(first, positions);
+            return unbox_payload(field, slots_at(first, positions).front(),
+                                 every_word(c_.value_layout(field, span).size()), span);
+        };
+        auto operands = words(left);
         if (equality) {
-            const auto other = slots_at(right, positions);
+            const auto other = words(right);
             operands.insert(operands.end(), other.begin(), other.end());
         }
         process(field, std::move(operands));
     };
     if (enumeration) {
         const auto layout = c_.value_layout(type, span);
+        const bool printing = !equality && !hashing;
+        // The spine of a recursive enum: a variant's last payload, boxed and
+        // of the enum's own type, as the tail of a list. The member walks it
+        // with a loop instead of calling itself once for each node, so its
+        // depth costs no frames; any other payload of the enum's type is
+        // still a call. The result is the recursive one: equality compares
+        // node by node; hash_code, whose node is h * 31 + hash(tail), adds
+        // each node's h * 31 to an accumulator and the last node's hash; and
+        // to_string writes each node's prefix and pushes its closing
+        // bracket, written in reverse after the last node.
+        std::vector<std::optional<std::size_t>> spine(layout.variants.size());
+        for (std::size_t i = 0; i < layout.variants.size(); ++i) {
+            const auto& variant = c_.symbol(layout.variants[i]);
+            if (variant.payload_types.empty()) continue;
+            const auto field = variant.payload_types.size() - 1;
+            if (variant.payload_types[field] == type && c_.boxed(layout.variants[i], field)) spine[i] = field;
+        }
+        const bool walks = std::ranges::any_of(spine, [](const auto& field) { return field.has_value(); });
+        const auto times_31 = [&](const Operand& value) {
+            auto word = lanes(value);
+            Word times_32(5, Signal::of(0));
+            times_32.insert(times_32.end(), word.begin(), word.end() - 5);
+            return subtract(current().synth.circuit(), times_32, word, false).value;
+        };
+        const auto bytes = c_.type_index({nvr::TypeKind::List, 0, byte});
+        const auto accumulated = walks && hashing ? new_slot(hash_type) : absent;
+        const auto optional_payload = optional_instance_payload(c_.program(), type.symbol);
+        // The payload of a present optional. Its own text, unless the payload
+        // is an optional that is absent at its innermost layer (absent, or
+        // present with such a payload): then the payload's text in Some(...),
+        // so that C??, int??? and deeper keep every value apart (Some(nil),
+        // Some(Some(nil)), ...).
+        const auto print_optional_payload = [&](const IrType& field, const IrType& written,
+                                                const std::vector<std::size_t>& positions, bool boxed) {
+            const auto words = boxed ? unbox_payload(field, slots_at(left, positions).front(),
+                                                     every_word(c_.value_layout(field, span).size()), span)
+                                     : slots_at(left, positions);
+            const auto wrap = new_block();
+            const auto plain = new_block();
+            const auto printed = new_block();
+            IrType layer = field;
+            IrType layer_written = written;
+            Values layer_words = words;
+            while (true) {
+                const auto inner = layer_written.kind == TypeKind::Enum
+                    ? optional_instance_payload(c_.program(), layer_written.symbol) : std::nullopt;
+                if (!inner) {
+                    jump(plain);
+                    break;
+                }
+                const auto& word = layer_words.front();
+                if (layer.kind != TypeKind::Enum) {
+                    // A one-word optional: absent is nil, and its payload is
+                    // not an optional.
+                    auto absent_layer = described(
+                        bits(boolean, {Circuit::logical_not(current().synth.circuit().any(lanes(word)))}),
+                        binary_form("==", boolean, word, immediate(word.type, 0)));
+                    branch(absent_layer, wrap, plain);
+                    break;
+                }
+                const auto inner_layout = c_.value_layout(layer, span);
+                std::size_t none = 0, some = 0;
+                for (std::size_t v = 0; v < inner_layout.variants.size(); ++v) {
+                    if (c_.symbol(inner_layout.variants[v]).name == "None") none = v;
+                    if (c_.symbol(inner_layout.variants[v]).name == "Some") some = v;
+                }
+                auto absent_layer = described(
+                    bits(boolean, {equal(current().synth.circuit(), lanes(word), lanes(immediate(word.type, none)))}),
+                    binary_form("==", boolean, word, immediate(word.type, none)));
+                const auto deeper = new_block();
+                branch(absent_layer, wrap, deeper);
+                begin(deeper, span);
+                const auto& payload_type = c_.symbol(inner_layout.variants[some]).payload_types.front();
+                const auto& payload_positions = inner_layout.payloads[some].front();
+                Values next;
+                for (const auto position : payload_positions) next.push_back(layer_words.at(position));
+                if (c_.boxed(inner_layout.variants[some], 0))
+                    next = unbox_payload(payload_type, next.front(),
+                                         every_word(c_.value_layout(payload_type, span).size()), span);
+                layer_words = std::move(next);
+                layer = payload_type;
+                layer_written = *inner;
+            }
+            begin(wrap, span);
+            for (const char ch : std::string_view("Some(")) append(ch);
+            process(field, words);
+            append(')');
+            jump(printed);
+            begin(plain, span);
+            process(field, words);
+            jump(printed);
+            begin(printed, span);
+        };
+        Operand closers;
+        auto head_of_walk = absent;
+        if (walks) {
+            if (hashing) assign(accumulated, immediate(hash_type, 0));
+            if (printing) closers = state(nvr::StateOp::AllocateCollection, bytes, {}, bytes, span);
+            head_of_walk = new_block();
+            jump(head_of_walk);
+            begin(head_of_walk, span);
+        }
         const auto tag = slot_operand(left);
         const auto same_tag = [&](const Operand& other) {
             auto same = bits(boolean, {equal(current().synth.circuit(), lanes(tag), lanes(other))});
@@ -4563,8 +5296,25 @@ void FunctionCompiler::compile_value_member(IrOp op) {
             }
             const auto& variant = c_.symbol(layout.variants[i]);
             const bool named = !variant.payload_names.empty();
-            const bool printing = !equality && !hashing;
-            if (hashing) assign(hash, immediate(hash_type, i + 1));
+            // An optional hashes as its payload when present and to 0 when
+            // absent (Types.md, Optional types); another enum starts from
+            // its variant's ordinal plus one.
+            if (hashing) assign(hash, immediate(hash_type, optional_payload ? 0 : i + 1));
+            if (printing && optional_payload) {
+                // An optional prints the shortest text that denotes it: nil
+                // when absent, its payload's text when present, and Some(nil)
+                // when present with an absent payload, so C?? keeps its three
+                // values apart.
+                if (variant.payload_types.empty()) {
+                    for (const char ch : std::string_view("nil")) append(ch);
+                } else {
+                    print_optional_payload(variant.payload_types.front(), *optional_payload,
+                                           layout.payloads[i].front(), c_.boxed(layout.variants[i], 0));
+                }
+                jump(done);
+                if (!last) begin(next, span);
+                continue;
+            }
             if (printing) {
                 for (const char ch : variant.name) append(ch);
                 if (!variant.payload_types.empty()) append(named ? '{' : '(');
@@ -4578,18 +5328,75 @@ void FunctionCompiler::compile_value_member(IrOp op) {
                         append(' ');
                     }
                 }
-                component(variant.payload_types[field], layout.payloads[i][field]);
+                if (spine[i] == field) break;
+                component(variant.payload_types[field], layout.payloads[i][field],
+                          c_.boxed(layout.variants[i], field));
+            }
+            if (spine[i]) {
+                // Down the spine: the tail's words replace the node's, of
+                // each operand, and the loop runs again.
+                const auto words = every_word(c_.value_layout(type, span).size());
+                const auto& positions = layout.payloads[i][*spine[i]];
+                const auto tail = unbox_payload(type, slots_at(left, positions).front(), words, span);
+                const auto other = equality ? unbox_payload(type, slots_at(right, positions).front(), words, span) : Values{};
+                if (hashing) {
+                    auto sum = add(current().synth.circuit(), lanes(slot_operand(accumulated)),
+                                   times_31(slot_operand(hash)), false).value;
+                    assign(accumulated, bits(hash_type, std::move(sum)));
+                }
+                if (printing) state(nvr::StateOp::AppendElement, 0, {closers, immediate(byte, named ? '}' : ')')}, none, span);
+                for (std::size_t word = 0; word < tail.size(); ++word) {
+                    assign(left + static_cast<std::uint32_t>(word), tail[word]);
+                    if (equality) assign(right + static_cast<std::uint32_t>(word), other[word]);
+                }
+                jump(head_of_walk);
+                if (!last) begin(next, span);
+                continue;
             }
             if (printing && !variant.payload_types.empty()) append(named ? '}' : ')');
             jump(done);
             if (!last) begin(next, span);
         }
         begin(done, span);
+        if (walks && hashing) {
+            auto sum = add(current().synth.circuit(), lanes(slot_operand(accumulated)), lanes(slot_operand(hash)), false).value;
+            assign(hash, bits(hash_type, std::move(sum)));
+        }
+        if (walks && printing) {
+            // The closing brackets, last pushed first.
+            const auto remaining = new_slot(count);
+            assign(remaining, state(nvr::StateOp::ReadLength, 0, {closers}, count, span));
+            const auto check = new_block();
+            const auto write = new_block();
+            const auto written = new_block();
+            jump(check);
+            begin(check, span);
+            const auto left_over = current().synth.circuit().any(lanes(slot_operand(remaining)));
+            branch(described(bits(boolean, {left_over}),
+                             binary_form("!=", boolean, slot_operand(remaining), immediate(count, 0))),
+                   write, written);
+            begin(write, span);
+            const auto lowered = [&] {
+                auto lower = subtract(current().synth.circuit(), lanes(slot_operand(remaining)), constant_word(1, 64), false);
+                return described(bits(count, lower.value),
+                                 binary_form("-~", count, slot_operand(remaining), immediate(count, 1)));
+            };
+            const auto bracket = state(nvr::StateOp::ReadElement, 0, {closers, lowered()}, byte, span);
+            state(nvr::StateOp::AppendElement, 0, {buffer, bracket}, none, span);
+            assign(remaining, lowered());
+            jump(check);
+            begin(written, span);
+        }
     } else if (inline_value) {
         const auto layout = c_.value_layout(type, span);
         for (std::size_t i = 0; i < layout.parts.size(); ++i) {
             if (!equality && !hashing && i != 0) {
                 append(',');
+                append(' ');
+            }
+            if (!equality && !hashing && record && i < component_names.size()) {
+                for (const char ch : component_names[i]) append(static_cast<unsigned char>(ch));
+                append(':');
                 append(' ');
             }
             component(layout.parts[i], layout.elements[i]);
@@ -4662,7 +5469,8 @@ void FunctionCompiler::compile_value_member(IrOp op) {
     } else if (hashing) {
         return_value(slot_operand(hash));
     } else {
-        if (!enumeration) append(']');
+        if (type.kind == TypeKind::Tuple && type.arguments.size() == 1) append(',');
+        if (!enumeration) append(tuple ? ')' : ']');
         return_value(state(nvr::StateOp::ConstructText, text, {buffer}, text, span));
     }
     finish();
@@ -4835,6 +5643,66 @@ void FunctionCompiler::compile_hash_text() {
     finish();
 }
 
+// The UTF-8 text of a character: one to four bytes by its code point, which
+// is a Unicode scalar value (lowering lets no other value be a `char`).
+void FunctionCompiler::compile_char_text() {
+    const auto text = c_.scalar(nvr::TypeKind::Text);
+    const auto u8 = c_.scalar(nvr::TypeKind::Unsigned, 8);
+    const auto u32 = c_.scalar(nvr::TypeKind::Unsigned, 32);
+    const auto bytes = c_.type_index({nvr::TypeKind::Array, 0, u8});
+    const auto boolean = c_.scalar(nvr::TypeKind::Bool);
+    const auto source = new_slot(u32);
+    function_.parameter_count = 1;
+    function_.result_type = text;
+    const Span none;
+    // A byte whose high bits are `prefix`, `prefix_bits` of them, and whose
+    // low bits are the code point's bits from `low` on.
+    const auto byte = [&](unsigned prefix, unsigned prefix_bits, unsigned low) {
+        const auto code = lanes(slot_operand(source));
+        Word word;
+        const auto payload = 8 - prefix_bits;
+        for (unsigned bit = 0; bit < payload; ++bit) word.push_back(code[low + bit]);
+        // Lanes run from the least significant bit, so the prefix's own
+        // low bit comes first.
+        for (unsigned bit = 0; bit < prefix_bits; ++bit) word.push_back(Signal::of((prefix >> bit) & 1U));
+        return bits(u8, std::move(word));
+    };
+    const auto text_of = [&](Values contents) {
+        const auto buffer = state(nvr::StateOp::AllocateCollection, bytes, std::move(contents), bytes, none);
+        ExitSpec exit;
+        exit.kind = nvr::ExitKind::Return;
+        exit.arguments = {state(nvr::StateOp::ConstructText, text, {buffer}, text, none)};
+        close({exit});
+    };
+    const auto below = [&](std::uint32_t bound, std::uint32_t yes, std::uint32_t no) {
+        const auto code = lanes(slot_operand(source));
+        const auto test = less(current().synth.circuit(), code, constant_word(bound, 32), false);
+        branch(described(bits(boolean, {test}), binary_form("<", boolean, slot_operand(source), immediate(u32, bound))),
+               yes, no);
+    };
+    begin(new_block(), none);
+    const auto one = new_block();
+    const auto more = new_block();
+    below(0x80, one, more);
+    begin(one, none);
+    text_of({byte(0, 1, 0)});
+    begin(more, none);
+    const auto two = new_block();
+    const auto wider = new_block();
+    below(0x800, two, wider);
+    begin(two, none);
+    text_of({byte(0b110, 3, 6), byte(0b10, 2, 0)});
+    begin(wider, none);
+    const auto three = new_block();
+    const auto four = new_block();
+    below(0x10000, three, four);
+    begin(three, none);
+    text_of({byte(0b1110, 4, 12), byte(0b10, 2, 6), byte(0b10, 2, 0)});
+    begin(four, none);
+    text_of({byte(0b11110, 5, 18), byte(0b10, 2, 12), byte(0b10, 2, 6), byte(0b10, 2, 0)});
+    finish();
+}
+
 void FunctionCompiler::compile_start() {
     // start(args): the initialization sequence, then `return main(args)`,
     // or for a test, the test's call and `return 0`.
@@ -4930,7 +5798,9 @@ void FunctionCompiler::compile() {
     case Role::Destructor: compile_destructor(); break;
     case Role::Concatenate: compile_concatenate(); break;
     case Role::HashText: compile_hash_text(); break;
+    case Role::CharText: compile_char_text(); break;
     case Role::ValueEquals: compile_value_member(IrOp::ValueEquals); break;
+    case Role::ValueCompare: compile_value_member(IrOp::ValueEquals, true); break;
     case Role::ValueHash: compile_value_member(IrOp::ValueHash); break;
     case Role::ValueText: compile_value_member(IrOp::ValueText); break;
     case Role::Start: compile_start(); break;
@@ -4948,7 +5818,7 @@ Conversion convert(const IrProgram& program, const ConversionOptions& options) {
 Conversion build(IrProgram program, const BuildOptions& options) {
     // Specialization needs verified IR, and the result is verified again:
     // by the optimizer, or directly when optimization is off.
-    require_valid_ir(program, "before specialization");
+    require_valid_lowered_ir(program, "before specialization");
     specialize(program);
     // A generic `using` whose Result carries an array once specialized
     // (docs/design/Lifetime030.md): E0473 at the `using`, before the storage
@@ -4956,11 +5826,10 @@ Conversion build(IrProgram program, const BuildOptions& options) {
     check_using_results(program);
     check_storage(program, StorageStage::Specialized);
     materialize_reference_storage(program);
-    // Tuples and payload enums are stored inline: a value type may not
-    // contain itself (E0448), and its shape has a limit (E0449).
-    check_containment(program);
-    check_inline_limit(program);
-    elaborate_class_hooks(program);
+    // Tuples and payload enums are stored inline, a recursive payload boxed,
+    // and an inline shape has a limit (E0449), reported in generic code at
+    // the program's site that instantiated it.
+    check_inline_limit(program, program.instantiation_sites);
     if (options.optimize) {
         optimize(program);
     } else {
@@ -4970,6 +5839,7 @@ Conversion build(IrProgram program, const BuildOptions& options) {
     conversion.source_map = options.source_map;
     conversion.lift_hints = options.lift_hints;
     conversion.debug_statements = options.debug_statements;
+    conversion.elide_nil_checks = options.optimize && options.elide_nil_checks;
     return convert(program, conversion);
 }
 

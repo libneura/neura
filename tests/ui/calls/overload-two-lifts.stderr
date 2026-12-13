@@ -1,0 +1,7 @@
+error[E0409]: ambiguous overload of 'g'
+ --> $DIR/overload-two-lifts.nra:4:9
+  |
+4 | let r = g(new Derived());
+  |         ^^^^^^^^^^^^^^^^
+
+For more information about this error, try `neura explain E0409`.

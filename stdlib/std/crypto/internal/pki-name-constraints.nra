@@ -1,20 +1,20 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Crypto.Pki.Extensions;
-let.promote _ = import:Std.Crypto.Pki.GeneralName;
-let host_name = import:Std.Crypto.Pki.HostName;
-let utf8 = import:Std.Encoding.Utf8;
+import * from Std.Core.Optional;
+import * from Std.Crypto.Pki.Extensions;
+import * from Std.Crypto.Pki.GeneralName;
+import Std.Crypto.Pki.HostName as host_name;
+import Std.Encoding.Utf8 as utf8;
 
 /// @brief Name-constraint matching for RFC 5280 path validation (sections 4.2.1.10 and 6.1.3 (b), (c)).
 /// Internal: only library source may import it.
 ///
 /// `matches` answers 1 (the name is in the subtree), 0 (it is not) or -1 (the name or the constraint is
 /// malformed, so the constraint cannot be evaluated, which validation treats as a failure).
-#Since("0.3.0")
+.Since("0.3.0")
 export let PkiNameConstraints = module (
     /// @brief Whether every name satisfies one layer of constraints: no name in an excluded subtree, and every
     /// name of a type that has permitted subtrees in one of them. A name of a type this module cannot evaluate
     /// (otherName, x400Address, ediPartyName, registeredID) fails when the layer constrains that type.
-    export let satisfies = func(names: GeneralName[list], constraints: NameConstraints) -> bool {
+    export let satisfies = func(names: List<GeneralName>, constraints: NameConstraints) -> bool {
         for (let name in names) {
             for (let subtree in constraints.excluded) {
                 if (subtree.base.kind == name.kind) {
@@ -37,7 +37,7 @@ export let PkiNameConstraints = module (
                     }
                 }
             }
-            if (constrained && not permitted) {
+            if (constrained && !permitted) {
                 return false;
             }
         }
@@ -64,7 +64,7 @@ export let PkiNameConstraints = module (
                     Optional.Some(n) => {
                         match (base.directory) {
                             Optional.Some(b) => {
-                                return n.starts_with(b) ? 1 : 0;
+                                return if (n.starts_with(b)) 1 else 0;
                             },
                             Optional.None => {
                                 return -1;
@@ -85,10 +85,10 @@ export let PkiNameConstraints = module (
 
     /// @brief ASCII lowercase, byte by byte (other bytes unchanged).
     let lower = func(text: string) -> string {
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         for (let i = 0; i < text.byte_length; i++) {
             last c = text.byte_at(i);
-            out.append(c >= 65 && c <= 90 ? c + 32 : c);
+            out.append(if (c >= 65 && c <= 90) c + 32 else c);
         }
         return utf8.decode_lossy(out);
     };
@@ -99,17 +99,17 @@ export let PkiNameConstraints = module (
     /// @brief DNS: a constraint "c" covers "c" and every name ending in ".c"; the empty constraint covers every
     /// name. A leading period is malformed for DNS (RFC 5280 allows it only for URI and e-mail constraints).
     let dns = func(name: string, constraint: string, excluding: bool) -> int {
-        if (not host_name.is_dns_name(name, true)) {
+        if (!host_name.is_dns_name(name, true)) {
             return -1;
         }
         if (constraint.byte_length == 0) {
             return 1;
         }
         last bare = constraint;
-        if (not host_name.is_dns_name(bare, false)) {
+        if (!host_name.is_dns_name(bare, false)) {
             return -1;
         }
-        if (name == bare || ends_with(name, "." .. bare)) {
+        if (name == bare || ends_with(name, "." + bare)) {
             return 1;
         }
         // A wildcard name "*.s" stands for every one-label name under s: for exclusion it matches a constraint
@@ -133,8 +133,8 @@ export let PkiNameConstraints = module (
     };
 
     /// @brief IP: the constraint is an address followed by a contiguous mask of the same family.
-    let ip = func(address: uint8[list], constraint: uint8[list]) -> int {
-        if (not (address.length == 4 || address.length == 16) || not (constraint.length == 8 || constraint.length == 32)) {
+    let ip = func(address: List<uint8>, constraint: List<uint8>) -> int {
+        if (!(address.length == 4 || address.length == 16) || !(constraint.length == 8 || constraint.length == 32)) {
             return -1;
         }
         last half = constraint.length / 2;
@@ -146,7 +146,7 @@ export let PkiNameConstraints = module (
                 if (set && zero_seen) {
                     return -1;
                 }
-                if (not set) {
+                if (!set) {
                     zero_seen = true;
                 }
             }
@@ -190,19 +190,19 @@ export let PkiNameConstraints = module (
         }
         last local = address.slice(0, at);
         last host = lower(address.slice(at + 1, address.byte_length));
-        if (not host_name.is_dns_name(host, false)) {
+        if (!host_name.is_dns_name(host, false)) {
             return -1;
         }
         last c_at = last_at(constraint);
         if (c_at >= 0) {
             last c_host = lower(constraint.slice(c_at + 1, constraint.byte_length));
-            return local == constraint.slice(0, c_at) && host == c_host ? 1 : 0;
+            return if (local == constraint.slice(0, c_at) && host == c_host) 1 else 0;
         }
         last c = lower(constraint);
         if (c.byte_length > 0 && c.byte_at(0) == 46) {
-            return ends_with(host, c) ? 1 : 0;
+            return if (ends_with(host, c)) 1 else 0;
         }
-        return host == c ? 1 : 0;
+        return if (host == c) 1 else 0;
     };
 
     /// @brief URI: the constraint applies to the host of the URI's authority; ".host" covers subdomains only.
@@ -238,12 +238,12 @@ export let PkiNameConstraints = module (
             }
         }
         last host = lower(authority);
-        if (not host_name.is_dns_name(host, false)) {
+        if (!host_name.is_dns_name(host, false)) {
             return -1;
         }
         if (constraint.byte_length > 0 && constraint.byte_at(0) == 46) {
-            return ends_with(host, constraint) ? 1 : 0;
+            return if (ends_with(host, constraint)) 1 else 0;
         }
-        return host == constraint ? 1 : 0;
+        return if (host == constraint) 1 else 0;
     };
 );

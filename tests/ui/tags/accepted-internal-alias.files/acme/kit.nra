@@ -1,0 +1,10 @@
+let Kit = module (
+    .Internal
+    export let Secret = class (
+        export let v: int32 = 9;
+    );
+
+    export let Open = Secret;
+
+    export let take = func(s: Secret) -> int32 => s.v;
+);

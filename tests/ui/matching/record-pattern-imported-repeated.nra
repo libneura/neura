@@ -1,0 +1,7 @@
+// A braced pattern on a record of another file names each component once
+// (E0427).
+import Lib.Pub as pub;
+
+const read = func(a: pub.Account) -> int => match (a) {
+    pub.Account { id, id: _ } => id,
+};

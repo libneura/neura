@@ -1,0 +1,13 @@
+error[E0403]: expected bool or an optional class or interface reference, got int32?
+ --> $DIR/condition-value-optional.nra:2:9
+  |
+2 |     if (value) {
+  |         ^^^^^ expected bool or an optional class or interface reference
+  |
+  = note: only an optional class or interface reference stands for its presence
+help: test for presence
+  |
+2 |     if (value != nil) {
+  |              +++++++
+
+For more information about this error, try `neura explain E0403`.

@@ -1,7 +1,7 @@
 // Tests for guide/core.nra. Run them with:
 //     neura test -I examples/guide examples/testing/math-tests.nra
-let test = import:Std.Test;
-let core = import:Core;
+import Std.Test as test;
+import Core as core;
 
 let MathTests = module (
     export let test_sum_to = func() -> void {

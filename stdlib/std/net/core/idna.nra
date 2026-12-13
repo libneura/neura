@@ -1,113 +1,158 @@
-let.promote _ = import:Std.Core.Error;
-let punycode = import:Std.Net.Core.Punycode;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import * from Std.Core.Error;
+import Std.Net.Core.Internal.IdnaMapping as mapping;
+import Std.Net.Core.Punycode as punycode;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Internationalized domain names: conversion between Unicode labels and their ASCII `xn--` form
-/// (RFC 5890 and RFC 5891, processing in the manner of UTS 46 section 4 without its mapping table).
+/// (RFC 5890 and RFC 5891, and the mapping and normalization steps of UTS 46).
 ///
 /// Labels are separated by `.` or one of the IDNA dot variants U+3002, U+FF0E, U+FF61; the output always uses
 /// `.`. ASCII letters are lowercased. A label with a non-ASCII scalar is checked and Punycode-encoded with the
-/// `xn--` prefix. A label already in `xn--` form must decode and re-encode to itself and must hold a non-ASCII
-/// scalar. Hyphen rules (UTS 46 CheckHyphens): no label starts or ends with `-`, and only an `xn--` label has
-/// `--` in its third and fourth positions. Lengths are measured on the ASCII form: 1 to 63 bytes per label and
-/// at most 253 bytes for the name without a final root `.`, which is kept.
+/// `xn--` prefix. A label already in `xn--` form must be ASCII, must decode and re-encode to itself, and must
+/// hold a non-ASCII scalar; its decoded form is checked like any other label. Lengths are measured on the ASCII
+/// form: 1 to 63 bytes per label and at most 253 bytes for the name without a final root `.`, which is kept.
 ///
-/// Limitation: the UTS 46 mapping step (the IdnaMappingTable, case folding beyond ASCII, NFC) needs Unicode
-/// data tables that this library does not carry, so `to_ascii` requires input that is already mapped:
-/// lowercase and in NFC. It rejects the scalars it can identify as needing that mapping or as disallowed
-/// (controls, uppercase Latin-1, Greek and Cyrillic letters, the halfwidth and fullwidth forms block,
-/// noncharacters, U+FFFD), but it cannot detect every unmapped or disallowed scalar. `map_uts46` is a stub.
-/// @see [Std.Net.Core.Idna](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-Idna)
-#Since("0.3.0")
+/// The checks are the UTS 46 section 4.1 validity criteria for nontransitional processing, with Unicode 17.0.0
+/// data: the label is in NFC; CheckHyphens (no `-` first or last, no `--` in the third and fourth positions of
+/// the U-label); no `.`; no leading combining mark; every scalar valid or deviation, and no ASCII control;
+/// CheckJoiners (U+200C and U+200D as RFC 5892 appendix A allows); and CheckBidi (in a name with a label holding
+/// R, AL or AN, every label meets RFC 5893 section 2). Unicode's IdnaTestV2.txt 17.0.0 is a test of
+/// to_ascii_strict after map_uts46. Its two rows with surrogates, which no Neura string holds, are skipped, and
+/// its 68 rows whose only error is A4_2 for a final root dot differ because the root label is kept.
+///
+/// Call map_uts46 to map and normalize a name before to_ascii.
+/// @see [Std.Net.Core.Idna](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-Idna)
+.Since("0.3.0")
 export let Idna = module (
     /// @brief The longest label in bytes of its ASCII form (RFC 1035 section 2.3.4).
     export const MaxLabelLength: int = 63;
     /// @brief The longest name in bytes of its ASCII form, without a final root dot.
     export const MaxNameLength: int = 253;
 
+    const ZeroWidthNonJoiner: uint32 = 8204;
+    const ZeroWidthJoiner: uint32 = 8205;
+    const Virama: uint32 = 9;
+    // Joining_Type and Bidi_Class numbers of the IdnaMapping tables.
+    const JoiningL: uint32 = 1;
+    const JoiningD: uint32 = 2;
+    const JoiningR: uint32 = 3;
+    const JoiningT: uint32 = 4;
+    const BidiL: uint32 = 0;
+    const BidiR: uint32 = 1;
+    const BidiAL: uint32 = 2;
+    const BidiAN: uint32 = 3;
+    const BidiEN: uint32 = 4;
+    const BidiES: uint32 = 5;
+    const BidiCS: uint32 = 6;
+    const BidiET: uint32 = 7;
+    const BidiON: uint32 = 8;
+    const BidiBN: uint32 = 9;
+    const BidiNSM: uint32 = 10;
+
     /// @brief The ASCII (A-label) form of a domain name whose labels are already UTS 46-mapped.
     ///
     /// Errors (Parse, offset is the byte offset in the input of the failing label): Empty for an empty name
-    /// or an empty label other than a final root label; InvalidCharacter for a scalar that needs UTS 46
-    /// mapping or is disallowed, or a hyphen rule violation; Syntax for an `xn--` label that is not valid
-    /// Punycode of a non-ASCII label; OutOfRange for a label over 63 bytes or a name over 253 bytes.
-    #[NoDiscard, Pure, ThreadSafe]
+    /// or an empty label other than a final root label; InvalidCharacter for a label that fails a validity
+    /// criterion (a scalar that needs UTS 46 mapping or is disallowed, a hyphen rule, NFC, a leading mark, a
+    /// joiner or a bidirectional rule); Syntax for an `xn--` label that is not valid Punycode of a non-ASCII
+    /// label; OutOfRange for a label over 63 bytes or a name over 253 bytes.
+    .[NoDiscard, Pure, ThreadSafe]
     export let to_ascii = func(domain: string) -> Result<string> => convert_to_ascii(domain, std3: false);
 
     /// @brief to_ascii with the STD3 ASCII rules (UTS 46 UseSTD3ASCIIRules): an ASCII scalar in a label must
     /// also be a letter, a digit, or `-`, as in a host name (RFC 1123 section 2.1). Errors as in to_ascii.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let to_ascii_strict = func(domain: string) -> Result<string> => convert_to_ascii(domain, std3: true);
 
     /// @brief The Unicode (U-label) form of a domain name: ASCII letters lowercased, each `xn--` label
     /// Punycode-decoded, dot variants replaced by `.`, a final root dot kept.
     ///
-    /// Errors (Parse, offset of the failing label): Empty as in to_ascii; Syntax for an `xn--` label that does
-    /// not decode.
-    #[NoDiscard, Pure, ThreadSafe]
+    /// The name must pass to_ascii first, so every decoded label meets the same validity criteria (UTS 46
+    /// section 4 step 4 applies them to the labels ToUnicode decodes): a decoded label never holds a dot, a
+    /// disallowed or unmapped scalar, a bidirectional control or a joiner out of place, and a name with a
+    /// right-to-left label meets CheckBidi. Like to_ascii it expects a UTS 46-mapped name; call map_uts46 first
+    /// for other input. Errors (Parse, offset of the failing label): those of to_ascii, so Syntax for an `xn--`
+    /// label that does not decode and InvalidCharacter for a decoded label that fails a criterion.
+    .[NoDiscard, Pure, ThreadSafe]
     export let to_unicode = func(domain: string) -> Result<string> {
+        // Since 0.3.1 the decoded labels are checked; the text is still built from the input below.
+        last checked = convert_to_ascii(domain, std3: false)?;
         last labels = split_labels(domain)?;
         let text = "";
         for (let i = 0; i < labels.length; i++) {
             last label = labels[i];
             if (i > 0) {
-                text ..= ".";
+                text += ".";
             }
             last lowered = strings.to_ascii_lower(label.text);
             if (strings.starts_with(lowered, "xn--")) {
                 last decoded = punycode.decode_text(lowered.slice(4, lowered.byte_length));
                 match (decoded) {
                     Result.Ok(value) => {
-                        text ..= value;
+                        text += value;
                     },
                     Result.Err(e) => {
                         return failed(ParseErrorKind.Syntax, label.offset, "invalid punycode in xn-- label");
                     },
                 }
             } else {
-                text ..= lowered;
+                text += lowered;
             }
         }
         if (ends_with_root(domain)) {
-            text ..= ".";
+            text += ".";
         }
         return Result<string>.Ok(text);
     };
 
-    /// @brief The UTS 46 mapping step (IdnaMappingTable lookup, case folding, NFC) of a domain name.
-    /// @stub needs the Unicode IdnaMappingTable and NFC data tables, which the library does not carry
-    #[NoDiscard, Pure, ThreadSafe]
-    export let map_uts46 = func(domain: string) -> string {
-        trap_with_message("unsupported: Std.Net.Core.Idna.map_uts46 is not implemented in Neura 0.3.0 (needs the Unicode IdnaMappingTable and NFC data tables, which the library does not carry)");
+    /// @brief Maps a name with the Unicode 17.0.0 UTS 46 nontransitional profile and normalizes it to NFC.
+    /// Retains deviation and disallowed scalars for subsequent label validation. This call does not
+    /// decode A-labels or validate the mapped name.
+    .[NoDiscard, Pure, ThreadSafe]
+    export let map_uts46 = func(domain: string) -> string => mapping.map_name(domain);
+
+    /// @brief Tests whether one UTS 46-mapped label passes to_ascii's checks as a name of its own: a label with
+    /// no dot, valid by the UTS 46 validity criteria (CheckBidi applies when the label itself holds R, AL or
+    /// AN), and 1 to 63 bytes in its ASCII form. An `xn--` label is decoded and checked.
+    .[NoDiscard, Pure, ThreadSafe]
+    export let is_valid_label = func(label: string) -> bool {
+        for (let scalar in strings.scalars(label)) {
+            if (is_dot(scalar)) {
+                return false;
+            }
+        }
+        return label.byte_length > 0 && match (to_ascii(label)) {
+            Result.Ok(value) => true,
+            Result.Err(e) => false,
+        };
     };
 
     /// @brief Tests whether a scalar is `.` or one of the IDNA dot variants U+3002, U+FF0E, U+FF61.
-    #[Pure, ThreadSafe]
-    export let is_dot = func(scalar: uint32) -> bool => scalar == 46 or 12290 or 65294 or 65377;
+    .[Pure, ThreadSafe]
+    export let is_dot = func(scalar: uint32) -> bool => scalar == 46 || scalar == 12290 || scalar == 65294 || scalar == 65377;
 
     // Internal helpers.
 
     /// @brief One label of the input and the byte offset where it starts.
-    #Final
-    let Label = class (
+    const Label = class (
         export last text: string;
         export last offset: int;
 
-        export let init = func(label_text: string, label_offset: int) {
+        export const init = func(label_text: string, label_offset: int) {
             text = label_text;
             offset = label_offset;
         };
 
-        export let.override to_string = func -> string => text;
+        export override const to_string = func -> string => text;
     );
 
     /// @brief Splits on dots; a final empty label (the root) is dropped and reported by its absence.
-    let split_labels = func(domain: string) -> Result<Label[list]> {
-        last labels: Label[list] = new;
+    let split_labels = func(domain: string) -> Result<List<Label>> {
+        last labels: List<Label> = new;
         last length = domain.byte_length;
         if (length == 0) {
-            return Result<Label[list]>.Err(Error.Parse {
+            return Result<List<Label>>.Err(Error.Parse {
                 kind: ParseErrorKind.Empty, offset: 0, message: "empty domain name"
             });
         }
@@ -118,7 +163,7 @@ export let Idna = module (
             last scalar = strings.scalar_at(domain, i);
             if (is_dot(scalar)) {
                 if (i == start) {
-                    return Result<Label[list]>.Err(Error.Parse {
+                    return Result<List<Label>>.Err(Error.Parse {
                         kind: ParseErrorKind.Empty, offset: i, message: "empty label"
                     });
                 }
@@ -130,7 +175,7 @@ export let Idna = module (
         if (start < length) {
             labels.append(new Label(domain.slice(start, length), start));
         }
-        return Result<Label[list]>.Ok(labels);
+        return Result<List<Label>>.Ok(labels);
     };
 
     /// @brief Tests whether the name ends with a dot variant (a root label).
@@ -147,17 +192,30 @@ export let Idna = module (
     let convert_to_ascii = func(domain: string, std3: bool) -> Result<string> {
         last labels = split_labels(domain)?;
         let text = "";
+        let bidi_domain = false;
         for (let i = 0; i < labels.length; i++) {
             if (i > 0) {
-                text ..= ".";
+                text += ".";
             }
-            text ..= label_to_ascii(labels[i], std3)?;
+            text += label_to_ascii(labels[i], std3)?;
+            for (let s in unicode_scalars(labels[i])) {
+                last kind = mapping.bidi_class(s);
+                if (kind == BidiR || kind == BidiAL || kind == BidiAN) {
+                    bidi_domain = true;
+                }
+            }
+        }
+        // UTS 46 CheckBidi: in a name with a right-to-left label, every label meets RFC 5893 section 2.
+        if (bidi_domain) {
+            for (let label in labels) {
+                check_bidi(unicode_scalars(label), label.offset)?;
+            }
         }
         if (text.byte_length > MaxNameLength) {
             return failed(ParseErrorKind.OutOfRange, 0, "domain name longer than 253 bytes");
         }
         if (ends_with_root(domain)) {
-            text ..= ".";
+            text += ".";
         }
         return Result<string>.Ok(text);
     };
@@ -171,63 +229,177 @@ export let Idna = module (
             if (s >= 128) {
                 ascii = false;
             }
-            if (needs_mapping(s)) {
-                return failed(ParseErrorKind.InvalidCharacter, label.offset,
-                    "U+" .. hex4(s) .. " needs UTS 46 mapping or is disallowed");
-            }
-            if (std3 && s < 128 && not is_ldh(s)) {
-                return failed(ParseErrorKind.InvalidCharacter, label.offset,
-                    "STD3 rules allow only letters, digits, and '-'");
-            }
         }
-        last is_ace = ascii && strings.starts_with(lowered, "xn--");
-        check_hyphens(scalars, is_ace, label.offset)?;
         last result: string;
-        if (ascii) {
-            if (is_ace) {
-                check_ace(lowered, label.offset)?;
+        if (strings.starts_with(lowered, "xn--")) {
+            if (!ascii) {
+                return failed(ParseErrorKind.InvalidCharacter, label.offset, "non-ASCII scalar in an xn-- label");
             }
+            check_label(decode_ace(lowered, label.offset)?, std3, label.offset)?;
             result = lowered;
         } else {
-            match (punycode.encode(scalars)) {
+            check_label(scalars, std3, label.offset)?;
+            if (ascii) {
+                result = lowered;
+            } else {
+                match (punycode.encode(scalars)) {
+                    Result.Ok(value) => {
+                        result = "xn--" + value;
+                    },
+                    Result.Err(e) => {
+                        return failed(ParseErrorKind.OutOfRange, label.offset, "label too long to encode");
+                    },
+                }
+            }
+        }
+        return if (result.byte_length > MaxLabelLength) failed(ParseErrorKind.OutOfRange, label.offset, "label longer than 63 bytes")
+            else Result<string>.Ok(result);
+    };
+
+    /// @brief The U-label scalars of a label that label_to_ascii accepted: an `xn--` label decoded.
+    let unicode_scalars = func(label: Label) -> List<uint32> {
+        last lowered = strings.to_ascii_lower(label.text);
+        if (strings.starts_with(lowered, "xn--")) {
+            match (punycode.decode(lowered.slice(4, lowered.byte_length))) {
                 Result.Ok(value) => {
-                    result = "xn--" .. value;
+                    return value;
                 },
                 Result.Err(e) => {
-                    return failed(ParseErrorKind.OutOfRange, label.offset, "label too long to encode");
+                    return new;
                 },
             }
         }
-        return if (result.byte_length > MaxLabelLength) -> failed(ParseErrorKind.OutOfRange, label.offset, "label longer than 63 bytes")
-            else -> Result<string>.Ok(result);
+        return strings.scalars(lowered);
     };
 
-    /// @brief UTS 46 CheckHyphens on a label's scalars.
-    let check_hyphens = func(scalars: uint32[list], is_ace: bool, offset: int) -> Result<int> {
+    /// @brief UTS 46 section 4.1 validity criteria (nontransitional) on a U-label's scalars, and the STD3 rules
+    /// when std3 is set. Every failure is InvalidCharacter at the label's offset.
+    let check_label = func(scalars: List<uint32>, std3: bool, offset: int) -> Result<int> {
+        // Criterion 1: the label is in NFC. Scalars below U+0300, where the combining marks begin, are always NFC.
+        let below_marks = true;
+        for (let s in scalars) {
+            below_marks = below_marks && s < 768;
+        }
+        if (!below_marks) {
+            last normalized = mapping.nfc(scalars);
+            let same = normalized.length == scalars.length;
+            for (let i = 0; same && i < scalars.length; i++) {
+                same = normalized[i] == scalars[i];
+            }
+            if (!same) {
+                return invalid(offset, "label is not in Unicode Normalization Form C");
+            }
+        }
+        // Criteria 2 and 3: CheckHyphens.
         last count = scalars.length;
         if (scalars[0] == 45 || scalars[count - 1] == 45) {
-            return Result<int>.Err(Error.Parse {
-                kind: ParseErrorKind.InvalidCharacter, offset: offset, message: "label starts or ends with '-'"
-            });
+            return invalid(offset, "label starts or ends with '-'");
         }
-        if (not is_ace && count >= 4 && scalars[2] == 45 && scalars[3] == 45) {
-            return Result<int>.Err(Error.Parse {
-                kind: ParseErrorKind.InvalidCharacter, offset: offset, message: "'--' in the third and fourth positions"
-            });
+        if (count >= 4 && scalars[2] == 45 && scalars[3] == 45) {
+            return invalid(offset, "'--' in the third and fourth positions");
+        }
+        // Criterion 5: no leading combining mark.
+        if (mapping.is_mark(scalars[0])) {
+            return invalid(offset, "label starts with a combining mark");
+        }
+        for (let i = 0; i < count; i++) {
+            last s = scalars[i];
+            // Criterion 4: no full stop, which only a decoded xn-- label can hold.
+            if (s == 46) {
+                return invalid(offset, "'.' in a decoded xn-- label");
+            }
+            // Criterion 6: valid or deviation. ASCII controls are refused even without the STD3 rules.
+            if (!mapping.is_valid(s) || s < 32 || s == 127) {
+                return invalid(offset, "U+" + hex4(s) + " needs UTS 46 mapping or is disallowed");
+            }
+            if (std3 && s < 128 && !is_ldh(s)) {
+                return invalid(offset, "STD3 rules allow only letters, digits, and '-'");
+            }
+            // Criterion 7: CheckJoiners (RFC 5892 appendices A.1 and A.2).
+            if ((s == ZeroWidthNonJoiner || s == ZeroWidthJoiner) && !joiner_allowed(scalars, i)) {
+                return invalid(offset, "U+" + hex4(s) + " is not allowed in this context");
+            }
         }
         return Result<int>.Ok(0);
     };
 
-    /// @brief An `xn--` label must decode to a non-ASCII label that encodes back to the same text.
-    let check_ace = func(lowered: string, offset: int) -> Result<int> {
+    /// @brief RFC 5892 CONTEXTJ: a joiner after a virama, or a ZWNJ in (L|D) T* ZWNJ T* (R|D) joining types.
+    let joiner_allowed = func(scalars: List<uint32>, index: int) -> bool {
+        if (index > 0 && mapping.combining_of(scalars[index - 1]) == Virama) {
+            return true;
+        }
+        if (scalars[index] != ZeroWidthNonJoiner) {
+            return false;
+        }
+        let before = index - 1;
+        while (before >= 0 && mapping.joining_type(scalars[before]) == JoiningT) {
+            before--;
+        }
+        if (before < 0) {
+            return false;
+        }
+        last before_type = mapping.joining_type(scalars[before]);
+        if (before_type != JoiningL && before_type != JoiningD) {
+            return false;
+        }
+        let after = index + 1;
+        while (after < scalars.length && mapping.joining_type(scalars[after]) == JoiningT) {
+            after++;
+        }
+        if (after >= scalars.length) {
+            return false;
+        }
+        last after_type = mapping.joining_type(scalars[after]);
+        return after_type == JoiningR || after_type == JoiningD;
+    };
+
+    /// @brief RFC 5893 section 2, rules 1 to 6, on one label of a name with a right-to-left label.
+    let check_bidi = func(scalars: List<uint32>, offset: int) -> Result<int> {
+        last count = scalars.length;
+        last first = mapping.bidi_class(scalars[0]);
+        if (!(first == BidiL || first == BidiR || first == BidiAL)) {
+            return invalid(offset, "a label in a right-to-left name starts with a weak or neutral scalar");
+        }
+        last rtl = first != BidiL;
+        let last_strong = count - 1;
+        while (last_strong > 0 && mapping.bidi_class(scalars[last_strong]) == BidiNSM) {
+            last_strong--;
+        }
+        let has_en = false;
+        let has_an = false;
+        for (let i = 0; i < count; i++) {
+            last kind = mapping.bidi_class(scalars[i]);
+            last allowed = if (rtl)
+                (kind == BidiR || kind == BidiAL || kind == BidiAN || kind == BidiEN || kind == BidiES || kind == BidiCS || kind == BidiET || kind == BidiON || kind == BidiBN || kind == BidiNSM)
+                else (kind == BidiL || kind == BidiEN || kind == BidiES || kind == BidiCS || kind == BidiET || kind == BidiON || kind == BidiBN || kind == BidiNSM);
+            if (!allowed) {
+                return invalid(offset, "U+" + hex4(scalars[i]) + " has a bidirectional class this label cannot hold");
+            }
+            has_en = has_en || kind == BidiEN;
+            has_an = has_an || kind == BidiAN;
+        }
+        last end = mapping.bidi_class(scalars[last_strong]);
+        last end_allowed = if (rtl) (end == BidiR || end == BidiAL || end == BidiEN || end == BidiAN) else (end == BidiL || end == BidiEN);
+        if (!end_allowed) {
+            return invalid(offset, "a label in a right-to-left name ends with a scalar of the wrong direction");
+        }
+        if (rtl && has_en && has_an) {
+            return invalid(offset, "a right-to-left label holds both European and Arabic digits");
+        }
+        return Result<int>.Ok(0);
+    };
+
+    /// @brief The scalars of an `xn--` label: valid Punycode of a non-ASCII label that encodes back to the same
+    /// text. Errors are Syntax.
+    let decode_ace = func(lowered: string, offset: int) -> Result<List<uint32>> {
         last body = lowered.slice(4, lowered.byte_length);
-        last decoded: uint32[list];
+        last decoded: List<uint32>;
         match (punycode.decode(body)) {
             Result.Ok(value) => {
                 decoded = value;
             },
             Result.Err(e) => {
-                return Result<int>.Err(Error.Parse {
+                return Result<List<uint32>>.Err(Error.Parse {
                     kind: ParseErrorKind.Syntax, offset: offset, message: "invalid punycode in xn-- label"
                 });
             },
@@ -237,43 +409,23 @@ export let Idna = module (
             if (s >= 128) {
                 non_ascii = true;
             }
-            if (needs_mapping(s) || (s >= 65 && s <= 90)) {
-                return Result<int>.Err(Error.Parse {
-                    kind: ParseErrorKind.Syntax, offset: offset, message: "xn-- label decodes to an unmapped label"
-                });
-            }
         }
-        last again = punycode.encode(decoded);
-        last same = match (again) {
+        last same = match (punycode.encode(decoded)) {
             Result.Ok(value) => value == body,
             Result.Err(e) => false,
         };
-        if (not non_ascii || not same) {
-            return Result<int>.Err(Error.Parse {
+        if (!non_ascii || !same) {
+            return Result<List<uint32>>.Err(Error.Parse {
                 kind: ParseErrorKind.Syntax, offset: offset,
                 message: "xn-- label is not a canonical encoding of a non-ASCII label"
             });
         }
-        return Result<int>.Ok(0);
+        return Result<List<uint32>>.Ok(decoded);
     };
 
-    /// @brief Scalars that UTS 46 maps or disallows and that this library can recognize without its tables.
-    let needs_mapping = func(s: uint32) -> bool {
-        if (s < 32 || (s >= 127 && s <= 159)) {
-            return true;
-        }
-        // Latin-1 uppercase letters U+00C0-U+00DE except U+00D7.
-        if (s >= 192 && s <= 222 && s != 215) {
-            return true;
-        }
-        // Greek capitals U+0391-U+03A9 and Cyrillic capitals U+0400-U+042F.
-        if ((s >= 913 && s <= 937) || (s >= 1024 && s <= 1071)) {
-            return true;
-        }
-        // Halfwidth and fullwidth forms U+FF00-U+FFEF, noncharacters U+FDD0-U+FDEF, U+FFFD, and U+xxFFFE/F.
-        return if ((s >= 65280 && s <= 65519) || (s >= 64976 && s <= 65007) || s == 65533) -> true
-            else -> (s & 65534) == 65534;
-    };
+    /// @brief A validity failure.
+    let invalid = func(offset: int, message: string) -> Result<int> =>
+        Result<int>.Err(Error.Parse { kind: ParseErrorKind.InvalidCharacter, offset: offset, message: message });
 
     /// @brief A letter, digit, or hyphen.
     let is_ldh = func(s: uint32) -> bool => (s >= 97 && s <= 122) || (s >= 48 && s <= 57) || s == 45;
@@ -286,8 +438,8 @@ export let Idna = module (
         if (lead < 224) {
             return 2;
         }
-        return if (lead < 240) -> 3
-            else -> 4;
+        return if (lead < 240) 3
+            else 4;
     };
 
     /// @brief At least four uppercase hex digits.
@@ -297,11 +449,11 @@ export let Idna = module (
         let value = s;
         while (value > 0) {
             last d = (value % 16) as int;
-            text = digits.slice(d, d + 1) .. text;
+            text = digits.slice(d, d + 1) + text;
             value = value / 16;
         }
         while (text.byte_length < 4) {
-            text = "0" .. text;
+            text = "0" + text;
         }
         return text;
     };

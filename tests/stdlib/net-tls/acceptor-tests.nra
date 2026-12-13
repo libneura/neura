@@ -1,14 +1,14 @@
 // test-options: --allow-net
-let config = import:Std.Net.Tls.TlsConfig;
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let socket_addr = import:Std.Net.Core.SocketAddr;
-let tcp_socket = import:Std.Net.Socket.TcpSocket;
-let test = import:Std.Test;
-let tls_acceptor = import:Std.Net.Tls.TlsAcceptor;
-let tls_connector = import:Std.Net.Tls.TlsConnector;
-let tls_stream = import:Std.Net.Tls.TlsStream;
-let unit = import:Std.Core.Unit;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Socket.TcpSocket as tcp_socket;
+import Std.Test as test;
+import Std.Net.Tls.TlsAcceptor as tls_acceptor;
+import Std.Net.Tls.TlsConnector as tls_connector;
+import Std.Net.Tls.TlsStream as tls_stream;
+import Std.Core.Unit as unit;
 
 // The TLS endpoints on the loopback interface. A handshake needs neura.net.tls.*, which only a build configured
 // with NEURA_ENABLE_SERVER_TLS has, and its connect and accept services block every task, so one program cannot

@@ -1,0 +1,2 @@
+// A declaration with modifiers declares one name (E0202).
+export let x, y = 1, 2;

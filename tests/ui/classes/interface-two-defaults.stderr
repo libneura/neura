@@ -1,0 +1,9 @@
+error[E0504]: more than one interface gives 'm' a default; the class must declare 'm' itself
+  --> $DIR/interface-two-defaults.nra:11:1
+   |
+11 | let C = class implements A, B ();
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: declare 'm' in 'C', without 'override': it implements the requirement and replaces no inherited member
+
+For more information about this error, try `neura explain E0504`.

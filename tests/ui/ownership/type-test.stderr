@@ -1,0 +1,10 @@
+error[E0466]: a value of type UniquePointer<Point> cannot be tested with a type
+  --> $DIR/type-test.nra:17:12
+   |
+17 |     return owner is UniquePointer<Point>;
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a type test could bind this owner under another type
+   |
+   = note: a UniquePointer has one owner at a time; its type is known, so it needs no test
+   = help: use the UniquePointer directly, or test the target inside a with_read callback
+
+For more information about this error, try `neura explain E0466`.

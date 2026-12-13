@@ -1,0 +1,12 @@
+error[E0913]: method 'name' overrides a method declared 'const'
+  --> $DIR/const-module-function.nra:10:25
+   |
+ 5 |     export const name = func -> string => "base";
+   |            ----- 'name' is declared 'const' here
+...
+10 |     export override let name = func -> string => "derived";
+   |                         ^^^^ overrides a method declared 'const'
+   |
+   = help: give the method another name, or declare the base method with 'let'
+
+For more information about this error, try `neura explain E0913`.

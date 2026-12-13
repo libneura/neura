@@ -1,0 +1,14 @@
+// E0464: with_mut taken as a function value would run a callback that is
+// not written at a call.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const run = func(owner: UniquePointer<Point>) {
+    let change = owner.with_mut;
+    change(func(point: Point) {
+        point.x = 1;
+    });
+};

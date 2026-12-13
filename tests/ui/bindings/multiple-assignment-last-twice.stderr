@@ -1,0 +1,14 @@
+error[E0440]: cannot assign twice to 'a'
+ --> $DIR/multiple-assignment-last-twice.nra:6:5
+  |
+3 |     last a: int;
+  |          - declared here
+4 |     let b = 0;
+5 |     a = 1;
+  |     - first assigned here
+6 |     a, b = 2, 3;
+  |     ^ second assignment
+  |
+  = help: consider declaring it with 'let', with an initial value, if it should change
+
+For more information about this error, try `neura explain E0440`.

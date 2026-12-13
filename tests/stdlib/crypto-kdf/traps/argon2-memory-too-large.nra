@@ -1,0 +1,12 @@
+// status: 134
+// stderr: explicit program failure \(trap reason 3\): invalid argument: Argon2 memory
+import Std.Crypto.Kdf.Argon2 as argon2;
+import Std.Program as program;
+
+// 16 GiB of memory is more words than one list holds: refused when the parameters are made.
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let _ = new argon2.Argon2Params(16777216, 1, 1, 32);
+        return program.ExitCode.Ok;
+    };
+);

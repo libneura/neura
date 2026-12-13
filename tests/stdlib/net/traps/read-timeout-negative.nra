@@ -1,14 +1,14 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: negative timeout
 // run-options: --allow-net
-let duration = import:Std.Time.Duration;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let tcp_listener = import:Std.Net.TcpListener;
-let tcp_stream = import:Std.Net.TcpStream;
+import Std.Time.Duration as duration;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpStream as tcp_stream;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let listener = result.expect<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0), "bind");
         let stream = result.expect<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", listener.local_port, duration.of_seconds(5)), "connect");
         stream.read_timeout = duration.of_millis(-5);

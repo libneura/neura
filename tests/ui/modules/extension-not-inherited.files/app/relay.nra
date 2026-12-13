@@ -1,4 +1,5 @@
-let.extensions words = import:App.Words;
+import App.Words as words;
+import extensions from App.Words;
 let Relay = module (
     export let prefix = "!".shout();
 );

@@ -1,0 +1,1 @@
+let view = html() { <svg><path d="M0 0" PathLength="3"></path></svg> };

@@ -4,16 +4,20 @@ import createNvm from './nvm.mjs';
 import { NvmExecution, browserHost } from './nvm.js';
 import { FetchHost } from './fetch.mjs';
 import { HistoryHost, UiHost } from './ui.mjs';
+import { domMembers as dom } from './dom.mjs';
 
 const page = globalThis.document;
+// A program's named forms shadow the document's own members (dom.mjs), so the page is read through them.
+const element = id => dom.getElementById(page, id);
+const state = () => dom.documentElement(page).dataset;
 
 function fail(message) {
-    const banner = page.getElementById('neura-failure');
+    const banner = element('neura-failure');
     if (banner) {
         banner.textContent = message;
         banner.hidden = false;
     }
-    page.documentElement.dataset.neuraState = 'failed';
+    state().neuraState = 'failed';
 }
 
 // The adapter needs WebAssembly exception handling and 64-bit integers as BigInt (Apps030.md, "Browsers").
@@ -32,10 +36,10 @@ async function fetchVerified(path, digest) {
 }
 
 async function start() {
-    const config = JSON.parse(page.getElementById('neura-boot').textContent);
+    const config = JSON.parse(element('neura-boot').textContent);
     if (!supported()) {
-        page.getElementById('neura-unsupported').hidden = false;
-        page.documentElement.dataset.neuraState = 'unsupported';
+        element('neura-unsupported').hidden = false;
+        state().neuraState = 'unsupported';
         return;
     }
     const [image, module] = await Promise.all([
@@ -62,15 +66,15 @@ async function start() {
     // limit); the runtime's default of 100,000,000 steps would stop a busy page after a number of interactions.
     const execution = new NvmExecution(module, new Uint8Array(image),
                                        { host: browserHost({ ui, history, http }), maxSteps: 2n ** 64n - 1n });
-    page.documentElement.dataset.neuraState = 'running';
+    state().neuraState = 'running';
     try {
         const event = await execution.run({ hasPendingEvents: () => ui.queued > 0 });
-        page.documentElement.dataset.neuraStatus = String(event.status);
+        state().neuraStatus = String(event.status);
         if (event.kind === 'trapped') {
             // A trap ends the execution; no component can catch it (Html030.md, "Commit").
             fail(`The application stopped: ${event.diagnostic}`);
         } else {
-            page.documentElement.dataset.neuraState = 'completed';
+            state().neuraState = 'completed';
         }
     } finally {
         execution.close();

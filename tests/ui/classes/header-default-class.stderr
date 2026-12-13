@@ -1,0 +1,9 @@
+error[E0485]: a default is a literal, nil, or a variant without payload
+ --> $DIR/header-default-class.nra:5:43
+  |
+5 | const Holder = class (export node: Node = new Node(3));
+  |                                           ^^^^^^^^^^^ not a constant
+  |
+  = help: declare it in the class body instead of the header: 'export last node: Node = new Node(3);'
+
+For more information about this error, try `neura explain E0485`.

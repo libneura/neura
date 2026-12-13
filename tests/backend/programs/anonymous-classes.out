@@ -3,11 +3,10 @@ seven 8
 point=5
 made=9
 body=99
-class(x: int32, label: string)#1
-bare=1
+record (label: string, x: int32)(label: made, x: 3)
+made
 n11
 3 14
 2
 9
-Main.class(count: int32)@anonymous-classes.nra:42:18#2
 true

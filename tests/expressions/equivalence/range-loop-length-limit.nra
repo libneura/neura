@@ -3,11 +3,11 @@
 // cells the built range would need (the previous compiler ran out of them)
 // (docs/lang/CoreLanguage.md, Loops). The body prints and leaves, so a
 // missing length check shows as output instead of a long loop.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         let top = 2147483647;
         for (let value in 0 ..= top - 1) {

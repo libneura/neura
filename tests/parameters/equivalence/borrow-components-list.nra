@@ -1,0 +1,30 @@
+// Port to the collections of 0.3.1 (List<P>): a borrow of a list element's
+// scalar component is taken when its argument is evaluated, with the list's
+// version. A later argument that only assigns the element leaves the borrow
+// valid, and the callee sees the new element; one that appends to the list
+// or removes from it changes the version, so the callee's first access
+// through the borrow traps with reason 5, as a for-each loop does.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Q = record (let n: int);
+const P = record (let x: int, let inner: Q);
+const look = func(v: &int, seen: int) -> string => v.to_string() + " after " + seen.to_string();
+const assign = func(all: List<P>) -> int {
+    all[0] = P(7, Q(8));
+    return all.length;
+};
+const grow = func(all: List<P>) -> int {
+    all.append(P(5, Q(6)));
+    return all.length;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let xs: List<P> = new([P(1, Q(2)), P(3, Q(4))]);
+        console.print_line("assigned " + look(&xs[0].inner.n, assign(xs)));
+        console.print_line("appended " + look(&xs[1].x, grow(xs)));
+        console.print_line("not reached");
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,0 +1,6 @@
+// 'invariant' before 'law' and again after a dot (E0274).
+let C = class (
+    let Ready = invariant law.invariant (
+        holds: true;
+    );
+);

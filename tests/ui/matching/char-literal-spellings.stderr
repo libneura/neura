@@ -1,0 +1,11 @@
+error[E0491]: unreachable match arm
+ --> $DIR/char-literal-spellings.nra:5:5
+  |
+4 |     'b' => 1,
+  |     --- this earlier arm covers every value it matches
+5 |     '\u{62}' => 2,
+  |     ^^^^^^^^ no value reaches this arm
+  |
+  = help: remove the arm, or move it before the arms that cover it
+
+For more information about this error, try `neura explain E0491`.

@@ -1,7 +1,7 @@
 // Functions compared against the NeuraIR reference evaluator on the same
 // inputs. Operations that trap, such as overflow, a zero divisor, or an
 // out-of-range conversion, must trap with reason 1 in the compiled image.
-let program = import:Std.Program;
+import Std.Program as program;
 
 let Arithmetic = module (
     export let add_i8 = func(a: int8, b: int8) -> int8 {
@@ -134,7 +134,7 @@ let Arithmetic = module (
 );
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );

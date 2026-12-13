@@ -1,28 +1,28 @@
-let cell = import:Std.Core.Cell;
-let.promote _ = import:Std.Collections.Deque;
-let hashing = import:Std.Core.Hash;
-let iterators = import:Std.Collections.Iterator;
-let.promote _ = import:Std.Collections.MutableList;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let sequences = import:Std.Collections.Sequence;
-let sorting = import:Std.Collections.Sorting;
+import Std.Core.Cell as cell;
+import * from Std.Collections.Deque;
+import Std.Core.Hash as hashing;
+import Std.Collections.Iterator as iterators;
+import * from Std.Collections.MutableList;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Collections.Sequence as sequences;
+import Std.Collections.Sorting as sorting;
 
 /// @brief A doubly linked list of separately allocated nodes (Stdlib.md section
 /// 9.5) following both the list and the deque contracts. Missing neighbors
 /// are nil. A removed node's links are cleared, so an iterator holding it
 /// does not keep the rest of the chain reachable.
-/// @see [Std.Collections.LinkedList](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-LinkedList)
-#Since("0.1.0")
+/// @see [Std.Collections.LinkedList](https://github.com/libneura/neura/wiki/Stdlib-Collections-LinkedList)
+.Since("0.1.0")
 export let LinkedList = module (
     /// @brief An element and its links to its immediate neighbors.
     let Node = class<T> (
         /// @brief The element stored in the node.
         export let value: T;
         /// @brief The next node, or `nil` at the end.
-        export let next: Node<T> = nil;
+        export let next: Node<T>? = nil;
         /// @brief The previous node, or `nil` at the front.
-        export let previous: Node<T> = nil;
+        export let previous: Node<T>? = nil;
 
         /// @brief Creates a detached node holding `item`.
         export let init = func(item: T) {
@@ -30,16 +30,16 @@ export let LinkedList = module (
         };
 
         /// @brief Names the node and its value.
-        export let.override to_string = func -> string => "Node(" .. value.to_string() .. ")";
+        export override let to_string = func -> string => "Node(" + value.to_string() + ")";
     );
 
     /// @brief A doubly linked list that also supports queue and deque operations.
-    #NotThreadSafe
+    .NotThreadSafe
     export let LinkedList = class<T> implements MutableList<T>, Deque<T> (
         /// @brief The first node, or `nil` when the list is empty.
-        let head: Node<T> = nil;
+        let head: Node<T>? = nil;
         /// @brief The last node, or `nil` when the list is empty.
-        let tail: Node<T> = nil;
+        let tail: Node<T>? = nil;
         /// @brief The number of linked nodes.
         let count: int = 0;
         /// @brief The structural modification count shared with iterators.
@@ -61,30 +61,37 @@ export let LinkedList = module (
             if (index < count / 2) {
                 let node = head;
                 let i = 0;
-                while (i < index) {
+                while (i < index && node != nil) {
                     node = node.next;
                     i += 1;
+                }
+                if (node == nil) {
+                    trap_with_message("invalid state: linked list missing node");
                 }
                 return node;
             }
             let node = tail;
             let i = count - 1;
-            while (i > index) {
+            while (i > index && node != nil) {
                 node = node.previous;
                 i -= 1;
+            }
+            if (node == nil) {
+                trap_with_message("invalid state: linked list missing node");
             }
             return node;
         };
 
         /// @brief Links a new node before `successor`, or at the end for nil.
-        let link_before = func(successor: Node<T>, value: T) {
+        let link_before = func(value: T, successor: Node<T>? = nil) {
             last node = new Node<T>(value);
             if (successor == nil) {
-                node.previous = tail;
-                if (tail == nil) {
+                last previous = tail;
+                node.previous = previous;
+                if (previous == nil) {
                     head = node;
                 } else {
-                    tail.next = node;
+                    previous.next = node;
                 }
                 tail = node;
             } else {
@@ -142,74 +149,80 @@ export let LinkedList = module (
 
         /// @brief Returns the first element. Traps with `no such element` when empty.
         export let first = func -> T {
-            if (head == nil) {
+            last node = head;
+            if (node == nil) {
                 trap_with_message("no such element");
             }
-            return head.value;
+            return node.value;
         };
 
         /// @brief Returns the last element. Traps with `no such element` when empty.
         export let last = func -> T {
-            if (tail == nil) {
+            last node = tail;
+            if (node == nil) {
                 trap_with_message("no such element");
             }
-            return tail.value;
+            return node.value;
         };
 
         /// @brief Returns the first element as `Some`, or `None` when empty.
-        #NoDiscard
-        export let first_or_none = func -> optional.Optional<T> {
-            return if (head == nil) -> optional.Optional<T>.None else -> optional.Optional<T>.Some(head.value);
+        .NoDiscard
+        export let first_or_none = func -> T? {
+            last node = head;
+            return if (node == nil) optional.Optional<T>.None else optional.Optional<T>.Some(node.value);
         };
 
         /// @brief Returns the last element as `Some`, or `None` when empty.
-        #NoDiscard
-        export let last_or_none = func -> optional.Optional<T> {
-            return if (tail == nil) -> optional.Optional<T>.None else -> optional.Optional<T>.Some(tail.value);
+        .NoDiscard
+        export let last_or_none = func -> T? {
+            last node = tail;
+            return if (node == nil) optional.Optional<T>.None else optional.Optional<T>.Some(node.value);
         };
 
         /// @brief The first element, or None when empty.
-        #NoDiscard
-        export let peek = func -> optional.Optional<T> => first_or_none();
+        .NoDiscard
+        export let peek = func -> T? => first_or_none();
 
         /// @brief Appends `value` and returns true.
         export let add = func(value: T) -> bool {
-            link_before(nil, value);
+            link_before(value);
             return true;
         };
 
         /// @brief Appends `value` at the back.
         export let add_last = func(value: T) {
-            link_before(nil, value);
+            link_before(value);
         };
 
         /// @brief Appends `value` at the back.
         export let enqueue = func(value: T) {
-            link_before(nil, value);
+            link_before(value);
         };
 
         /// @brief Inserts `value` at the front.
         export let add_first = func(value: T) {
-            link_before(head, value);
+            last successor = head;
+            link_before(value, successor);
         };
 
         /// @brief Inserts before `index` or appends if the index equals the size. Traps
         /// with "invalid argument: index out of range" otherwise.
         export let add_at = func(index: int, value: T) {
             if (index == count) {
-                link_before(nil, value);
+                link_before(value);
                 return;
             }
-            link_before(node_at(index), value);
+            last successor = node_at(index);
+            link_before(value, successor);
         };
 
         /// @brief Appends each element in order, reading by position up to the
         /// starting length.
-        export let add_all = func(items: T[list]) {
+        export let add_all = func(items: List<T>) {
             last total = items.length;
             let i = 0;
             while (i < total) {
-                link_before(nil, items[i]);
+                link_before(items[i]);
                 i += 1;
             }
         };
@@ -219,29 +232,32 @@ export let LinkedList = module (
 
         /// @brief Removes and returns the first element. Traps with `no such element` when empty.
         export let remove_first = func -> T {
-            if (head == nil) {
+            last node = head;
+            if (node == nil) {
                 trap_with_message("no such element");
             }
-            return unlink(head);
+            return unlink(node);
         };
 
         /// @brief Removes and returns the last element. Traps with `no such element` when empty.
         export let remove_last = func -> T {
-            if (tail == nil) {
+            last node = tail;
+            if (node == nil) {
                 trap_with_message("no such element");
             }
-            return unlink(tail);
+            return unlink(node);
         };
 
         /// @brief Removes and returns the first element. Traps with `no such element` when empty.
         export let dequeue = func -> T => remove_first();
 
         /// @brief Removes the first element and returns it as `Some`, or returns `None` when empty.
-        export let try_dequeue = func -> optional.Optional<T> {
-            if (head == nil) {
+        export let try_dequeue = func -> T? {
+            last node = head;
+            if (node == nil) {
                 return optional.Optional<T>.None;
             }
-            return optional.Optional<T>.Some(unlink(head));
+            return optional.Optional<T>.Some(unlink(node));
         };
 
         /// @brief Exchanges the values in two nodes without invalidating iterators.
@@ -260,6 +276,9 @@ export let LinkedList = module (
             let right = tail;
             let steps = count / 2;
             while (steps > 0) {
+                if (left == nil || right == nil) {
+                    trap_with_message("invalid state: linked list missing node");
+                }
                 let value = left.value;
                 left.value = right.value;
                 right.value = value;
@@ -289,7 +308,11 @@ export let LinkedList = module (
                 trap_with_message("invalid argument: size above current size");
             }
             while (count > size) {
-                unlink(tail);
+                last node = tail;
+                if (node == nil) {
+                    trap_with_message("invalid state: linked list missing node");
+                }
+                unlink(node);
             }
         };
 
@@ -320,9 +343,12 @@ export let LinkedList = module (
             if (start == end) {
                 return result;
             }
-            let node = node_at(start);
+            let node: Node<T>? = node_at(start);
             let i = start;
             while (i < end) {
+                if (node == nil) {
+                    trap_with_message("invalid state: linked list missing node");
+                }
                 result.add_last(node.value);
                 node = node.next;
                 i += 1;
@@ -331,8 +357,8 @@ export let LinkedList = module (
         };
 
         /// @brief A new built-in list in order.
-        export let to_list = func -> T[list] {
-            last result: T[list] = new;
+        export let to_list = func -> List<T> {
+            last result: List<T> = new;
             let node = head;
             while (node != nil) {
                 result.append(node.value);
@@ -342,11 +368,11 @@ export let LinkedList = module (
         };
 
         /// @brief Returns a fail-fast iterator from the first node to the last.
-        export let iterator = func -> iterators.Iterator<T> => new LinkedListIterator<T>(head, modifications);
+        export let iterator = func -> iterators.Iterator<T> => new LinkedListIterator<T>(modifications, head);
 
         /// @brief A lazy pipeline over this list's fail-fast iterator (Stdlib.md
         /// section 9.12): a structural change while it runs traps.
-        export let sequence = func -> sequences.Sequence<T> => sequences.from_iterator<T>(iterator());
+        export let sequence = func -> sequences.Sequence<T> => sequences.from_iterator<T>(instance.iterator());
 
         /// @brief Calls `action` in list order.
         /// @pre The action leaves the list structure unchanged.
@@ -456,7 +482,7 @@ export let LinkedList = module (
             let node = head;
             let i = 0;
             while (node != nil) {
-                if (value === node.value) {
+                if (value.equals(node.value)) {
                     return i;
                 }
                 node = node.next;
@@ -470,7 +496,7 @@ export let LinkedList = module (
             let node = tail;
             let i = count - 1;
             while (node != nil) {
-                if (value === node.value) {
+                if (value.equals(node.value)) {
                     return i;
                 }
                 node = node.previous;
@@ -483,7 +509,7 @@ export let LinkedList = module (
         export let remove = func(value: T) -> bool {
             let node = head;
             while (node != nil) {
-                if (value === node.value) {
+                if (value.equals(node.value)) {
                     unlink(node);
                     return true;
                 }
@@ -495,17 +521,20 @@ export let LinkedList = module (
         /// @brief Traps with "invalid state: ..." on a broken endpoint, reciprocal
         /// link, or count.
         export let validate = func {
-            if ((head == nil) != (tail == nil)) {
+            last first_node = head;
+            last last_node = tail;
+            if ((first_node == nil) != (last_node == nil)) {
                 trap_with_message("invalid state: linked list endpoints");
             }
-            if (head != nil && (head.previous != nil || tail.next != nil)) {
+            if ((first_node != nil && first_node.previous != nil) ||
+                (last_node != nil && last_node.next != nil)) {
                 trap_with_message("invalid state: linked list endpoints");
             }
             let walked = 0;
-            let previous: Node<T> = nil;
+            let previous: Node<T>? = nil;
             let node = head;
             while (node != nil) {
-                if (node.previous != previous) {
+                if (node.previous !== previous) {
                     trap_with_message("invalid state: linked list reciprocal links");
                 }
                 walked += 1;
@@ -515,15 +544,15 @@ export let LinkedList = module (
                 previous = node;
                 node = node.next;
             }
-            if (previous != tail || walked != count) {
+            if (previous !== tail || walked != count) {
                 trap_with_message("invalid state: linked list count");
             }
         };
 
         /// @brief Another LinkedList with the same element type, size, and equal
         /// elements at each index.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: LinkedList<T>) {
+        export override let equals = func(other: class) -> bool {
+            if (other !is that: LinkedList<T>) {
                 return false;
             }
             if (that.size() != count) {
@@ -532,14 +561,14 @@ export let LinkedList = module (
             last theirs = that.iterator();
             let node = head;
             while (node != nil) {
-                return false unless node.value.equals(theirs.next());
+                return unless (node.value.equals(theirs.next())) false;
                 node = node.next;
             }
             return true;
         };
 
         /// @brief Folds the element hashes in list order from 1, multiplying by 31 before each addition with 32-bit wraparound.
-        export let.override hash_code = func -> uint32 {
+        export override let hash_code = func -> uint32 {
             let result: uint32 = 1;
             let node = head;
             while (node != nil) {
@@ -551,7 +580,7 @@ export let LinkedList = module (
 
         /// @brief Formats the list as `[a, b, c]`. The list prints "(this collection)" where its own text
         /// reaches it again.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (printing) {
                 return "(this collection)";
             }
@@ -566,14 +595,14 @@ export let LinkedList = module (
     /// count before every step.
     let LinkedListIterator = class<T> implements iterators.Iterator<T> (
         /// @brief The next node to visit, or `nil` at exhaustion.
-        let current: Node<T>;
+        let current: Node<T>?;
         /// @brief The live modification counter shared with the source collection.
         last modifications: cell.Cell<uint64>;
         /// @brief The source version recorded when the iterator was created.
         last expected: uint64;
 
         /// @brief Captures the starting node and current modification count.
-        export let init = func(start: Node<T>, counter: cell.Cell<uint64>) {
+        export let init = func(counter: cell.Cell<uint64>, start: Node<T>? = nil) {
             current = start;
             modifications = counter;
             expected = counter.value;
@@ -595,21 +624,21 @@ export let LinkedList = module (
             if (current == nil) {
                 trap_with_message("no such element");
             }
-            let value = current.value;
-            current = current.next;
+            let value = (current as Node<T>).value;
+            current = (current as Node<T>).next;
             return value;
         };
 
         /// @brief Names the iterator and whether elements remain.
-        export let.override to_string = func -> string =>
-            "LinkedListIterator(" .. (current == nil ? "exhausted" : "pending") .. ")";
+        export override let to_string = func -> string =>
+            "LinkedListIterator(" + (if (current == nil) "exhausted" else "pending") + ")";
     );
 
     /// @brief Creates an empty linked list.
     export let create = func<T> -> LinkedList<T> => new;
 
     /// @brief Copies `items`.
-    export let of = func<T>(items: T[list]) -> LinkedList<T> {
+    export let of = func<T>(items: List<T>) -> LinkedList<T> {
         last result = new LinkedList<T>();
         result.add_all(items);
         return result;

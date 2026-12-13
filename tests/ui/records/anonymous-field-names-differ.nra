@@ -1,0 +1,4 @@
+const call = func() -> int {
+    let point: record (x: int, y: int) = record { x: 1, z: 2 };
+    return point.x;
+};

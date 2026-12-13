@@ -1,13 +1,13 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid state: heap order
-let console = import:Std.Io.Console;
-let ordering = import:Std.Core.Ordering;
-let priority_queue = import:Std.Collections.PriorityQueue;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Core.Ordering as ordering;
+import Std.Collections.PriorityQueue as priority_queue;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        let flip: bool[list] = new([false]);
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let flip: List<bool> = new([false]);
         let items = priority_queue.create<int>(new func(a: int, b: int) -> ordering.Ordering {
             if (flip[0]) {
                 if (a > b) {

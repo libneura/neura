@@ -1,9 +1,13 @@
-let.promote _ = import:Std.Time.Clock;
-let durations = import:Std.Time.Duration;
-let messages = import:Std.Net.Dns.Message;
-let.promote _ = import:Std.Core.Result;
-let string_maps = import:Std.Collections.StringMap;
-let.promote _ = import:Std.Core.Optional;
+import * from Std.Time.Clock;
+import Std.Time.Duration as durations;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import * from Std.Core.Result;
+import Std.Collections.TreeMap as tree_maps;
+import Std.Core.Int64 as int64s;
+import Std.Core.Ordering as ordering;
+import Std.Text.Strings as strings;
+import * from Std.Core.Optional;
 
 /// @brief A TTL cache of DNS answers over an injected clock, with negative caching (RFC 2308) and a size bound.
 ///
@@ -16,12 +20,13 @@ let.promote _ = import:Std.Core.Optional;
 ///   `max_negative_ttl`. A name error (NXDOMAIN) is keyed by `<QNAME, QCLASS>` and so answers every type; a no-data
 ///   answer (NODATA) is keyed by `<QNAME, QTYPE, QCLASS>`. A negative response without an SOA is not cached.
 /// - **Size**: at most `capacity` entries. Inserting into a full cache first drops expired entries, then the
-///   least recently used entry (a hit counts as a use). Eviction order is an explicit recency list, never the
-///   hash table's order.
+///   least recently used entry (a hit counts as a use). The entries are held in maps ordered by key, by last use
+///   and by expiry, so a lookup, a store and an eviction each cost a few ordered-map operations, whatever the
+///   capacity and whatever hash codes the names share.
 ///
 /// A clock failure makes `get` miss and `put_*` store nothing.
-/// @see [Std.Net.Dns.DnsCache](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-DnsCache)
-#Since("0.3.0")
+/// @see [Std.Net.Dns.DnsCache](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-DnsCache)
+.Since("0.3.0")
 export let DnsCache = module (
     /// @brief The default capacity.
     export const DefaultCapacity: int = 1024;
@@ -31,39 +36,59 @@ export let DnsCache = module (
     export const DefaultMaxTtl: int64 = 86400;
     /// @brief The default cap on negative TTLs in seconds (three hours, the upper end RFC 2308 section 5 suggests).
     export const DefaultMaxNegativeTtl: int64 = 10800;
+    /// @brief The largest TTL clamp a cache takes, in seconds: 2^32 - 1, the largest TTL a record carries.
+    .Since("0.3.1")
+    export const MaxTtl: int64 = 4294967295;
 
     /// @brief What a lookup found.
-    export let CacheResult = enum (
+    export const CacheResult = enum (
         Miss,
-        Answer(messages.ResourceRecord[list]),
+        Answer(List<messages.ResourceRecord>),
         NameError,
         NoData
     );
 
+    /// @brief Orders by the first number, then the second.
+    let earlier = func(a: (int64, int64), b: (int64, int64)) -> ordering.Ordering {
+        if (a[0] != b[0]) {
+            return if (a[0] < b[0]) ordering.Ordering.Less else ordering.Ordering.Greater;
+        }
+        if (a[1] != b[1]) {
+            return if (a[1] < b[1]) ordering.Ordering.Less else ordering.Ordering.Greater;
+        }
+        return ordering.Ordering.Equal;
+    };
+
     /// @brief One cached entry.
-    #[Final, NotThreadSafe]
-    let Entry = class (
+    .[NotThreadSafe]
+    const Entry = class (
         /// @brief Answer, NameError or NoData.
         export last result: CacheResult;
         /// @brief The monotonic time it was stored, in nanoseconds.
         export last stored_at: int64;
         /// @brief The monotonic time it expires, in nanoseconds.
         export last expires_at: int64;
+        /// @brief Its number in store order, which tells apart entries that expire at the same time.
+        export last serial: int64;
+        /// @brief Its place in the recency order: higher is more recently used.
+        export let used: int64;
 
         /// @brief An entry.
-        export let init = func(found: CacheResult, stored: int64, expires: int64) {
+        export const init = func(found: CacheResult, stored: int64, expires: int64, number: int64) {
             result = found;
             stored_at = stored;
             expires_at = expires;
+            serial = number;
+            used = number;
         };
 
         /// @brief Text such as "Entry(expires 300000000000)".
-        export let.override to_string = func -> string => "Entry(expires " .. expires_at.to_string() .. ")";
+        export override const to_string = func -> string => "Entry(expires " + expires_at.to_string() + ")";
     );
 
     /// @brief The cache.
-    #[Final, NotThreadSafe]
-    export let DnsCache = class (
+    .[NotThreadSafe]
+    export const DnsCache = class (
         /// @brief The time source.
         last clock: Clock;
         /// @brief The most entries kept.
@@ -75,10 +100,14 @@ export let DnsCache = module (
         /// @brief The cap on negative TTLs in seconds.
         export last max_negative_ttl: int64;
         /// @brief The entries by key.
-        last entries: string_maps.StringMap<Entry> = string_maps.create<Entry>();
-        /// @brief The keys from least to most recently used.
-        let recency: string[list] = new;
-        /// @brief Lookups that found an entry.
+        last entries: tree_maps.TreeMap<string, Entry> = tree_maps.create<string, Entry>(strings.compare);
+        /// @brief The keys by last use, least recent first.
+        last recency: tree_maps.TreeMap<int64, string> = tree_maps.create<int64, string>(int64s.compare);
+        /// @brief The keys by expiry time and serial, soonest first.
+        last by_expiry: tree_maps.TreeMap<(int64, int64), string> = tree_maps.create<(int64, int64), string>(earlier);
+        /// @brief The next use number; it orders stores and hits alike.
+        let next_use: int64 = 0;
+        /// @brief Lookups that found an entry; this and the other counts stop at the largest int.
         let hit_count: int = 0;
         /// @brief Lookups that found none.
         let miss_count: int = 0;
@@ -86,15 +115,17 @@ export let DnsCache = module (
         let eviction_count: int = 0;
 
         /// @brief A cache over `time` with the defaults; or with a capacity and TTL clamps (seconds). A capacity
-        /// below 1, a negative clamp or `min` above `max` traps with "invalid argument: cache".
-        export let init = func(time: Clock) {
+        /// below 1, a negative clamp, `min` above `max`, or a clamp above `MaxTtl` (2^32 - 1, the largest TTL a
+        /// record carries) traps with "invalid argument: cache".
+        export const init = func(time: Clock) {
             clock = time;
             capacity = DefaultCapacity;
             min_ttl = DefaultMinTtl;
             max_ttl = DefaultMaxTtl;
             max_negative_ttl = DefaultMaxNegativeTtl;
         } or func(time: Clock, most: int, lowest_ttl: int64, highest_ttl: int64, highest_negative_ttl: int64) {
-            if (most < 1 || lowest_ttl < 0 || highest_ttl < lowest_ttl || highest_negative_ttl < 0) {
+            if (most < 1 || lowest_ttl < 0 || highest_ttl < lowest_ttl || highest_negative_ttl < 0
+                || highest_ttl > MaxTtl || highest_negative_ttl > MaxTtl) {
                 trap_with_message("invalid argument: cache");
             }
             clock = time;
@@ -105,35 +136,35 @@ export let DnsCache = module (
         };
 
         /// @brief The entries held, expired ones included until they are dropped.
-        #NoDiscard
-        export let size = func -> int => entries.size();
+        .NoDiscard
+        export const size = func -> int => entries.size();
 
         /// @brief Lookups that found an entry.
-        #NoDiscard
-        export let hits = func -> int => hit_count;
+        .NoDiscard
+        export const hits = func -> int => hit_count;
 
         /// @brief Lookups that found none.
-        #NoDiscard
-        export let misses = func -> int => miss_count;
+        .NoDiscard
+        export const misses = func -> int => miss_count;
 
         /// @brief Entries dropped to make room.
-        #NoDiscard
-        export let evictions = func -> int => eviction_count;
+        .NoDiscard
+        export const evictions = func -> int => eviction_count;
 
         /// @brief The cached result for a question: a name error for its name and class, otherwise the answer or
         /// no-data entry for its name, type and class; Miss when none is live.
-        #NoDiscard
-        export let get = func(question: messages.Question) -> CacheResult {
+        .NoDiscard
+        export const get = func(question: messages.Question) -> CacheResult {
             last now = now_nanos();
             if (now < 0) {
-                miss_count++;
+                miss_count = more(miss_count);
                 return CacheResult.Miss;
             }
             last name_key = name_error_key(question);
             match (live(name_key, now)) {
                 Optional.Some(entry) => {
-                    touch(name_key);
-                    hit_count++;
+                    touch(name_key, entry);
+                    hit_count = more(hit_count);
                     return entry.result;
                 },
                 Optional.None => {
@@ -142,8 +173,8 @@ export let DnsCache = module (
             last type_key = answer_key(question);
             match (live(type_key, now)) {
                 Optional.Some(entry) => {
-                    touch(type_key);
-                    hit_count++;
+                    touch(type_key, entry);
+                    hit_count = more(hit_count);
                     return match (entry.result) {
                         CacheResult.Answer(records) => CacheResult.Answer(aged(records, now - entry.stored_at)),
                         _ => entry.result,
@@ -152,20 +183,20 @@ export let DnsCache = module (
                 Optional.None => {
                 },
             }
-            miss_count++;
+            miss_count = more(miss_count);
             return CacheResult.Miss;
         };
 
         /// @brief Caches `records` as the answer to `question` for their smallest TTL, clamped. An empty list
         /// stores nothing. Returns the TTL used in seconds, or -1 when nothing was stored.
-        export let put_answer = func(question: messages.Question, records: messages.ResourceRecord[list]) -> int64 {
+        export const put_answer = func(question: messages.Question, records: List<messages.ResourceRecord>) -> int64 {
             if (records.length == 0) {
                 return -1;
             }
             let ttl = records[0].ttl;
-            for (let record in records) {
-                if (record.ttl < ttl) {
-                    ttl = record.ttl;
+            for (let resource_record in records) {
+                if (resource_record.ttl < ttl) {
+                    ttl = resource_record.ttl;
                 }
             }
             ttl = clamp(ttl, min_ttl, max_ttl);
@@ -175,41 +206,42 @@ export let DnsCache = module (
         /// @brief Caches a negative answer from the authority section of a response (RFC 2308 section 5):
         /// `name_error` true for NXDOMAIN, false for NODATA. Returns the TTL used, or -1 when the authority section
         /// has no SOA and nothing was stored.
-        export let put_negative = func(question: messages.Question, name_error: bool,
-            authority: messages.ResourceRecord[list]) -> int64 {
-            last ttl = negative_ttl(authority);
+        export const put_negative = func(question: messages.Question, name_error: bool,
+            authority: List<messages.ResourceRecord>) -> int64 {
+            last ttl = negative_ttl(question.name, authority);
             if (ttl < 0) {
                 return -1;
             }
-            last capped = ttl > max_negative_ttl ? max_negative_ttl : ttl;
-            return if (name_error) -> store(name_error_key(question), CacheResult.NameError, capped)
-                else -> store(answer_key(question), CacheResult.NoData, capped);
+            last capped = if (ttl > max_negative_ttl) max_negative_ttl else ttl;
+            return if (name_error) store(name_error_key(question), CacheResult.NameError, capped)
+                else store(answer_key(question), CacheResult.NoData, capped);
         };
 
         /// @brief Drops every entry for the question's name, type and class, and its name error.
-        export let remove = func(question: messages.Question) {
+        export const remove = func(question: messages.Question) {
             drop(answer_key(question));
             drop(name_error_key(question));
         };
 
         /// @brief Drops everything.
-        export let clear = func {
+        export const clear = func {
             entries.clear();
-            recency = new;
+            recency.clear();
+            by_expiry.clear();
         };
 
         /// @brief Text such as "DnsCache(3 of 1024 entries)".
-        export let.override to_string = func -> string =>
-            "DnsCache(" .. entries.size().to_string() .. " of " .. capacity.to_string() .. " entries)";
+        export override const to_string = func -> string =>
+            "DnsCache(" + entries.size().to_string() + " of " + capacity.to_string() + " entries)";
 
         /// @brief The monotonic time in nanoseconds, or -1 when the clock fails.
-        let now_nanos = func -> int64 => match (clock.monotonic()) {
+        const now_nanos = func -> int64 => match (clock.monotonic()) {
             Result.Ok(span) => span.to_nanos(),
             Result.Err(_) => -1,
         };
 
         /// @brief The entry for a key unless it is missing or expired (an expired one is dropped).
-        let live = func(key: string, now: int64) -> Optional<Entry> {
+        const live = func(key: string, now: int64) -> Entry? {
             match (entries.get(key)) {
                 Optional.Some(entry) => {
                     if (now >= entry.expires_at) {
@@ -225,79 +257,75 @@ export let DnsCache = module (
         };
 
         /// @brief Stores an entry for `ttl` seconds, making room first. A TTL of 0 stores nothing.
-        let store = func(key: string, found: CacheResult, ttl: int64) -> int64 {
+        const store = func(key: string, found: CacheResult, ttl: int64) -> int64 {
             last now = now_nanos();
             if (now < 0 || ttl <= 0) {
-                return ttl <= 0 ? 0 : -1;
+                return if (ttl <= 0) 0 else -1;
             }
             drop(key);
             if (entries.size() >= capacity) {
                 drop_expired(now);
             }
-            while (entries.size() >= capacity && recency.length > 0) {
-                last oldest = recency[0];
+            while (entries.size() >= capacity && recency.size() > 0) {
+                const (_, oldest) = recency.first();
                 drop(oldest);
-                eviction_count++;
+                eviction_count = more(eviction_count);
             }
-            entries.set(key, new Entry(found, now, now + ttl * 1000000000));
-            recency.append(key);
+            last number = next_use;
+            next_use++;
+            last entry = new Entry(found, now, now + ttl * 1000000000, number);
+            entries.set(key, entry);
+            recency.set(number, key);
+            by_expiry.set((entry.expires_at, number), key);
             return ttl;
         };
 
-        /// @brief Drops every expired entry.
-        let drop_expired = func(now: int64) {
-            last keys: string[list] = new;
-            for (let key in recency) {
-                keys.append(key);
-            }
-            for (let key in keys) {
-                match (entries.get(key)) {
-                    Optional.Some(entry) => {
-                        if (now >= entry.expires_at) {
-                            drop(key);
-                        }
-                    },
-                    Optional.None => {
-                    },
+        /// @brief Drops every expired entry, soonest first.
+        const drop_expired = func(now: int64) {
+            while (by_expiry.size() > 0) {
+                const (when, key) = by_expiry.first();
+                if (now < when[0]) {
+                    return;
                 }
+                drop(key);
             }
         };
 
-        /// @brief Removes a key from the table and the recency list.
-        let drop = func(key: string) {
-            if (not entries.delete(key)) {
-                return;
+        /// @brief Removes a key from the table and both orders.
+        const drop = func(key: string) {
+            match (entries.get(key)) {
+                Optional.Some(entry) => {
+                    entries.delete(key);
+                    recency.delete(entry.used);
+                    by_expiry.delete((entry.expires_at, entry.serial));
+                },
+                Optional.None => {
+                },
             }
-            last kept: string[list] = new;
-            for (let other in recency) {
-                if (other != key) {
-                    kept.append(other);
-                }
-            }
-            recency = kept;
         };
 
-        /// @brief Moves a key to the most recently used end.
-        let touch = func(key: string) {
-            last kept: string[list] = new;
-            for (let other in recency) {
-                if (other != key) {
-                    kept.append(other);
-                }
-            }
-            kept.append(key);
-            recency = kept;
+        /// @brief Makes `entry`, held under `key`, the most recently used.
+        const touch = func(key: string, entry: Entry) {
+            recency.delete(entry.used);
+            entry.used = next_use;
+            next_use++;
+            recency.set(entry.used, key);
         };
     );
 
-    /// @brief The negative TTL of an authority section: the smaller of the first SOA record's TTL and its
-    /// MINIMUM (RFC 2308 sections 3 and 5), or -1 when there is no SOA.
-    #NoDiscard
-    export let negative_ttl = func(authority: messages.ResourceRecord[list]) -> int64 {
-        for (let record in authority) {
-            match (record.data) {
+    /// @brief The negative TTL of an authority section for `name`: the smaller of the TTL and the MINIMUM of the
+    /// first SOA record whose owner is `name` or an ancestor of it (RFC 2308 sections 3 and 5), or -1 when there is
+    /// no such SOA. An SOA for another zone does not count. A MINIMUM with the top bit set counts as 0, as such a
+    /// TTL does (RFC 2181 section 8).
+    .NoDiscard
+    export let negative_ttl = func(name: names.DnsName, authority: List<messages.ResourceRecord>) -> int64 {
+        for (let resource_record in authority) {
+            match (resource_record.data) {
                 messages.RecordData.Soa { mname, rname, serial, refresh, retry, expire, minimum } => {
-                    return record.ttl < minimum ? record.ttl : minimum;
+                    if (name.is_within(resource_record.name)) {
+                        last floor = if (minimum > 2147483647) 0 else minimum;
+                        return if (resource_record.ttl < floor) resource_record.ttl else floor;
+                    }
                 },
                 _ => {
                 },
@@ -307,27 +335,30 @@ export let DnsCache = module (
     };
 
     /// @brief Records with their TTL lowered by `elapsed` nanoseconds (whole seconds, never below 0).
-    let aged = func(records: messages.ResourceRecord[list], elapsed: int64) -> messages.ResourceRecord[list] {
+    let aged = func(records: List<messages.ResourceRecord>, elapsed: int64) -> List<messages.ResourceRecord> {
         last seconds = elapsed / 1000000000;
-        last out: messages.ResourceRecord[list] = new;
-        for (let record in records) {
-            last left = record.ttl - seconds;
-            out.append(record.with_ttl(left < 0 ? 0 : left));
+        last out: List<messages.ResourceRecord> = new;
+        for (let resource_record in records) {
+            last left = resource_record.ttl - seconds;
+            out.append(resource_record.with_ttl(if (left < 0) 0 else left));
         }
         return out;
     };
 
     /// @brief `value` limited to `[low, high]`.
     let clamp = func(value: int64, low: int64, high: int64) -> int64 {
-        return if (value < low) -> low
-            else -> value > high ? high : value;
+        return if (value < low) low
+            else if (value > high) high else value;
     };
 
     /// @brief The key of an answer or no-data entry.
     let answer_key = func(question: messages.Question) -> string =>
-        question.name.key() .. " " .. question.qtype.to_string() .. " " .. question.qclass.to_string();
+        question.name.key() + " " + question.qtype.to_string() + " " + question.qclass.to_string();
 
     /// @brief The key of a name-error entry.
     let name_error_key = func(question: messages.Question) -> string =>
-        question.name.key() .. " NXDOMAIN " .. question.qclass.to_string();
+        question.name.key() + " NXDOMAIN " + question.qclass.to_string();
+
+    /// @brief `count` plus one, stopping at the largest int.
+    let more = func(count: int) -> int => if (count == 2147483647) count else count + 1;
 );

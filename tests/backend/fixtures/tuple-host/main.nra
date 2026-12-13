@@ -1,10 +1,10 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let tuples = import:Std.Probe.Tuples;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Probe.Tuples as tuples;
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        let sent: [int, [string, bool]] = [7, ["seven", true]];
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let sent: (int, (string, bool)) = [7, ["seven", true]];
         match (tuples.send(sent)) {
             tuples.Reply.Ok(value) => {
                 console.print_line(value[1][0] + value[0].to_string() + value[1][1].to_string());

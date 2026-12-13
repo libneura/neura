@@ -1,0 +1,43 @@
+// Constructors of classes that extend a library class whose constructor takes
+// no arguments (ObjectLifecycle.md). A class that declares no `init` needs no
+// explicit base constructor call: `new` runs the base's constructor without
+// arguments, then the class's field initializers. Down a chain of a program
+// class, a program class and the library class, each constructor runs once,
+// base first.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Codec.Walk as walk;
+
+let Plain = class : walk.WalkEngine (
+    export let extra: int = 7;
+);
+
+let Middle = class : walk.WalkEngine (
+    export let init = func {
+        super.init();
+        console.print_line("Middle.init");
+    };
+);
+
+let Top = class : Middle (
+    export let init = func {
+        super.init();
+        console.print_line("Top.init");
+    };
+);
+
+let Bare = class : Middle (
+    export let extra: int = 8;
+);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last plain = new Plain();
+        console.print_line("Plain " + plain.extra.to_string() + " " + plain.to_string());
+        last top = new Top();
+        console.print_line("Top " + top.to_string());
+        last bare = new Bare();
+        console.print_line("Bare " + bare.extra.to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,0 +1,1 @@
+let view = html() { <svg viewBox="0 0 10 10"><rect width="10" height="10" mask="image-set(&#34;https://example.com/x.png&#34; 1x)"></rect></svg> };

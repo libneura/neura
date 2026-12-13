@@ -1,0 +1,10 @@
+error[E0403]: expected string, got int32
+ --> $DIR/grouped-parameter-field-type.nra:8:26
+  |
+4 |     export let owner: string;
+  |                ----- 'owner' is declared here with type string
+...
+8 |         instance.owner = owner;
+  |                          ^^^^^ expected string, found int32
+
+For more information about this error, try `neura explain E0403`.

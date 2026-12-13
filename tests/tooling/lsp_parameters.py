@@ -9,31 +9,34 @@ import subprocess
 
 from lsp_protocol import BINARY, Client, params
 
-GROUPED = ('let distance = func(a, b: float64, label: string) -> string {\n'
+GROUPED = ('const distance = func(a, b: float64, label: string) -> string {\n'
            '    return label;\n'
            '};\n'
-           'let use = func() -> string {\n'
+           'const use = func() -> string {\n'
            '    return distance(1.0, 2.0, "x");\n'
            '};\n')
 
-SHORTHAND = ('let Point = class (\n'
-             '    export last x: int;\n'
-             '    export last y: int;\n'
-             '    export let init = func(x, y: int) => set;\n'
-             ');\n')
+SHORTHAND = 'let Point = class (export x: int, export y: int);\n'
 
 
-CALLS = ('let schedule = func(job: string, retries: int = 3, urgent: bool = false) -> string {\n'
+CALLS = ('const schedule = func(job: string, retries: int = 3, urgent: bool = false) -> string {\n'
          '    return job;\n'
          '};\n'
-         'let use = func(retries: int) -> string {\n'
+         'const use = func(retries: int) -> string {\n'
          '    let total = 2;\n'
          '    let text = $"{total} and {retries:>4}";\n'
          '    return schedule(urgent: true, job: nameof(total), retries: retries) + text;\n'
          '};\n')
 
-EXTENSIONS = ('let.extension shout = func(text: string, marks: int = 1) -> string => text + "!";\n'
-              'let use = func(word: string) -> string {\n'
+MULTIPLE = ('let width, height: int64 = 1, 2;\n'
+            'const use = func() -> int64 {\n'
+            '    let a, b = 1, "x";\n'
+            '    a, b = 2, "y";\n'
+            '    return width + height;\n'
+            '};\n')
+
+EXTENSIONS = ('extension const shout = func(text: string, marks: int = 1) -> string => text + "!";\n'
+              'const use = func(word: string) -> string {\n'
               '    return word.shout();\n'
               '};\n')
 
@@ -68,34 +71,99 @@ class ParameterEditorTests(unittest.TestCase):
         symbols = self.client.request('textDocument/documentSymbol', params(path))
         children = [child['name'] for child in symbols[0]['children']]
         self.assertEqual(children, ['a', 'b', 'label'])
-        for column, name in ((20, 'a'), (23, 'b')):
+        for column, name in ((22, 'a'), (25, 'b')):
             hover = self.client.request('textDocument/hover', params(path, 0, column))
             self.assertIn(name + ': float64', hover['contents']['value'])
         semantic = self.client.request('textDocument/semanticTokens/full', params(path))['data']
         self.assertEqual(len(semantic) % 5, 0)
 
-    def test_shorthand_parameters_are_symbols_and_hover(self):
+    def test_each_name_of_a_multiple_declaration_hovers_with_its_type(self):
+        path = self.open(MULTIPLE)
+        for line, column, text in ((0, 5, 'width: int64'), (0, 12, 'height: int64'), (2, 9, 'a: int32'),
+                                   (2, 12, 'b: string')):
+            hover = self.client.request('textDocument/hover', params(path, line, column))
+            self.assertIn(text, hover['contents']['value'], (line, column))
+        # The group's one written type is one token, not one per name.
+        semantic = self.client.request('textDocument/semanticTokens/full', params(path))['data']
+        tokens, line, start = [], 0, 0
+        for index in range(0, len(semantic), 5):
+            line += semantic[index]
+            start = semantic[index + 1] if semantic[index] else start + semantic[index + 1]
+            tokens.append((line, start, semantic[index + 2]))
+        self.assertEqual([token for token in tokens if token[0] == 0 and token[1] == 19], [(0, 19, 5)])
+
+    def test_each_name_of_a_multiple_declaration_navigates_and_renames(self):
+        # Definition, references and rename on each name, at its declaration
+        # and at a use: a file-level group, a local group with a single tuple,
+        # and names a multiple assignment assigns.
+        source = ('let width, height: int64 = 1, 2;\n'
+                  'const pair = func() -> (int64, string) => (1, "x");\n'
+                  'const use = func() -> int64 {\n'
+                  '    let a, b = pair();\n'
+                  '    a, b = 2, b + "y";\n'
+                  '    return width + height + a;\n'
+                  '};\n')
+        lines = source.splitlines()
+        path = self.open(source)
+
+        def at(line, word, nth=0):
+            column = -1
+            for _ in range(nth + 1):
+                column = lines[line].index(word, column + 1)
+            return line, column
+
+        def places(result):
+            return sorted((item['range']['start']['line'], item['range']['start']['character']) for item in result)
+
+        names = {
+            'width': [at(0, 'width'), at(5, 'width')],
+            'height': [at(0, 'height'), at(5, 'height')],
+            'a': [at(3, 'a'), at(4, 'a'), at(5, 'a')],
+            'b': [at(3, 'b'), at(4, 'b'), at(4, 'b', 1)],
+        }
+        for name, uses in names.items():
+            for line, column in uses:
+                definition = self.client.request('textDocument/definition', params(path, line, column))
+                definition = definition if isinstance(definition, list) else [definition]
+                self.assertEqual(places(definition), [uses[0]], (name, line, column))
+                references = self.client.request('textDocument/references',
+                                                 {**params(path, line, column), 'context': {'includeDeclaration': True}})
+                self.assertEqual(places(references), sorted(uses), (name, line, column))
+            rename = self.client.request('textDocument/rename', {**params(path, *uses[-1]), 'newName': name + '2'})
+            edits = rename['documentChanges'][0]['edits']
+            self.assertEqual(places(edits), sorted(uses), name)
+            self.assertTrue(all(edit['newText'] == name + '2' for edit in edits), name)
+
+    def test_header_components_are_symbols_and_hover(self):
+        # A header's components are the class's fields, and the constructor
+        # the header declares is listed under the class, not at file level.
         path = self.open(SHORTHAND)
         symbols = self.client.request('textDocument/documentSymbol', params(path))
-        init = next(child for child in symbols[0]['children'] if child['name'] == 'init')
-        self.assertEqual([child['name'] for child in init['children']], ['x', 'y'])
-        hover = self.client.request('textDocument/hover', params(path, 3, 27))
+        self.assertEqual([item['name'] for item in symbols], ['Point'])
+        children = {child['name']: child['kind'] for child in symbols[0]['children']}
+        self.assertEqual(children, {'init': 6, 'x': 8, 'y': 8})
+        hover = self.client.request('textDocument/hover', params(path, 0, 26))
         self.assertIn('x: int', hover['contents']['value'])
         self.assertIsNotNone(self.client.request('textDocument/semanticTokens/full', params(path)))
 
     def test_incomplete_parameter_lists_do_not_stop_the_server(self):
         cases = [
-            'let f = func(a, ',
-            'let f = func(a, b',
-            'let f = func(a, b:',
-            'let f = func(a, b: int,',
-            'let f = func(a,, b: int) {};',
-            'let f = func(a, items: ...string) {};',
+            'const f = func(a, ',
+            'const f = func(a, b',
+            'const f = func(a, b:',
+            'const f = func(a, b: int,',
+            'const f = func(a,, b: int) {};',
+            'const f = func(a, items: ...string) {};',
             'let C = class (\n export let init = func(x, y: int) =>',
             'let C = class (\n export let init = func(x, y: int) => set',
             'let C = class (\n export let init = func(x, y',
             'let C = class : (\n export let init = func(x, y: int) => set;\n);',
             'let C = class (\n export let init = func(x, y: int) => set;\n',
+            'let C = class (x: int, y',
+            'let C = class (x: int = ',
+            'let C = class (export let x: int) implements',
+            'let C = class (x: int) (\n export let f = func -> int => x;',
+            'let C = class<T> (.SerialName("a") x: T,',
         ]
         for source in cases:
             path = self.open(source)
@@ -112,7 +180,7 @@ class ParameterEditorTests(unittest.TestCase):
 
     def test_documentation_index_names_every_grouped_parameter(self):
         path = self.root / 'documented.nra'
-        path.write_text('/// Distance.\n/// @param a first\nlet distance = func(a, b: float64, label: string) -> string {\n'
+        path.write_text('/// Distance.\n/// @param a first\nconst distance = func(a, b: float64, label: string) -> string {\n'
                         '    return label;\n};\n')
         result = subprocess.run([str(BINARY), 'docs', str(path)], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -138,7 +206,7 @@ class ParameterEditorTests(unittest.TestCase):
 
     def test_hover_shows_defaults(self):
         path = self.open(CALLS)
-        hover = self.client.request('textDocument/hover', params(path, 0, 6))
+        hover = self.client.request('textDocument/hover', params(path, 0, 8))
         self.assertIn('retries: int32 = 3', hover['contents']['value'])
         self.assertIn('urgent: bool = false', hover['contents']['value'])
 
@@ -157,7 +225,7 @@ class ParameterEditorTests(unittest.TestCase):
 
     def test_renaming_a_parameter_renames_its_labels(self):
         path = self.open(CALLS)
-        rename = self.client.request('textDocument/rename', {**params(path, 0, 34), 'newName': 'attempts'})
+        rename = self.client.request('textDocument/rename', {**params(path, 0, 36), 'newName': 'attempts'})
         edits = rename['documentChanges'][0]['edits']
         places = sorted((edit['range']['start']['line'], edit['range']['start']['character']) for edit in edits)
         line = CALLS.splitlines()[6]
@@ -189,7 +257,7 @@ class ParameterEditorTests(unittest.TestCase):
         # Edge case 38: the recovering parser keeps the call with its label,
         # and signature help marks the labelled parameter.
         for tail in ('retries: ', 'retries:)'):
-            source = CALLS.split('let use')[0] + 'let x = schedule("a", ' + tail
+            source = CALLS.split('const use')[0] + 'let x = schedule("a", ' + tail
             path = self.open(source)
             column = len('let x = schedule("a", retries:') + (1 if tail.endswith(' ') else 0)
             help = self.client.request('textDocument/signatureHelp', params(path, 3, column))
@@ -197,9 +265,9 @@ class ParameterEditorTests(unittest.TestCase):
 
     def test_documentation_index_shows_defaults(self):
         path = self.root / 'defaults.nra'
-        path.write_text('/// Schedules a job.\nlet schedule = func(job: string, retries: int = -3, '
+        path.write_text('/// Schedules a job.\nconst schedule = func(job: string, retries: int = -3, '
                         'mode: Mode = Mode.Fast) -> string {\n    return job;\n};\n'
-                        'let Mode = enum (Fast, Careful);\n')
+                        'const Mode = enum (Fast, Careful);\n')
         result = subprocess.run([str(BINARY), 'docs', str(path)], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         signature = json.loads(result.stdout)['files'][0]['symbols'][0]['signature']
@@ -210,20 +278,29 @@ class ParameterEditorTests(unittest.TestCase):
 
     def test_renaming_a_field_renames_its_shorthand_parameter(self):
         path = self.open(SHORTHAND)
-        rename = self.client.request('textDocument/rename', {**params(path, 1, 16), 'newName': 'left'})
+        rename = self.client.request('textDocument/rename', {**params(path, 0, 26), 'newName': 'left'})
         edits = rename['documentChanges'][0]['edits']
-        lines = sorted(edit['range']['start']['line'] for edit in edits)
-        # The field, and the parameter of `init` that sets it.
-        self.assertEqual(lines, [1, 3])
-        parameter = next(edit for edit in edits if edit['range']['start']['line'] == 3)
-        self.assertEqual(parameter['range']['start']['character'], 27)
+        # A header component is the field and the parameter of the constructor that sets it:
+        # one declaration, so one edit.
+        self.assertEqual([(edit['range']['start']['line'], edit['range']['start']['character']) for edit in edits],
+                         [(0, 26)])
 
-    def test_renaming_only_a_shorthand_parameter_is_refused(self):
-        path = self.open(SHORTHAND)
-        with self.assertRaises(AssertionError) as refused:
-            self.client.request('textDocument/rename', {**params(path, 3, 27), 'newName': 'left'})
-        self.assertIn('not an instance field', str(refused.exception))
-        self.assertTrue(self.client.request('textDocument/documentSymbol', params(path)))
+    def test_renaming_a_header_component_renames_its_field_and_parameter(self):
+        # The field and the constructor's parameter are one component, so a
+        # rename from the declaration or from a use reaches the field's
+        # uses and the constructor's labels alike.
+        path = self.open('let Point = class (export x: int, export y: int) (\n'
+                         '    export let sum = func -> int => x + y;\n'
+                         ');\n'
+                         'const make = func -> Point => new Point(x: 1, y: 2);\n'
+                         'const read = func(p: Point) -> int => p.x;\n')
+        expected = [(0, 26), (1, 36), (3, 40), (4, 40)]
+        for at in ((0, 26), (4, 40), (3, 40)):
+            with self.subTest(at=at):
+                rename = self.client.request('textDocument/rename', {**params(path, *at), 'newName': 'left'})
+                edits = rename['documentChanges'][0]['edits']
+                self.assertEqual(sorted((edit['range']['start']['line'], edit['range']['start']['character'])
+                                        for edit in edits), expected)
 
 
 if __name__ == '__main__':

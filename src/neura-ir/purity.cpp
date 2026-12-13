@@ -1,14 +1,18 @@
 #include "purity.hpp"
-#include "class_hooks.hpp"
+#include "value_record.hpp"
+#include "pointer_safety.hpp"
 #include "frozen.hpp"
 
 #include "host_binding.hpp"
 #include "integer.hpp"
 #include "kernel_signature.hpp"
+#include "law_program.hpp"
 #include "attributes.hpp"
 #include "tags.hpp"
+#include "util/work_counts.hpp"
 
 #include <algorithm>
+#include <utility>
 #include <string>
 
 namespace neura {
@@ -30,8 +34,8 @@ bool comparison(const std::string& op) {
 
 std::string display(const IrType& type) {
     if (type.kind == TypeKind::Array || type.kind == TypeKind::List) {
-        return (type.arguments.empty() ? std::string("?") : display(type.arguments.front())) +
-               (type.kind == TypeKind::Array ? "[]" : "[list]");
+        const auto element = type.arguments.empty() ? std::string("?") : display(type.arguments.front());
+        return type.kind == TypeKind::Array ? element + "[]" : "List<" + element + ">";
     }
     return type.name.empty() ? std::string("value") : type.name;
 }
@@ -41,13 +45,28 @@ bool is_local(const IrProgram& program, SymbolId id) {
            (program.symbols[id].kind == SymbolKind::Local || program.symbols[id].kind == SymbolKind::Parameter);
 }
 
-std::string type_key(const IrType& type) {
-    auto key = std::to_string(static_cast<int>(type.kind)) + ":" + std::to_string(type.symbol) + ":" + type.name;
+// Appends to `key`, so that a type nested d deep takes time in its size,
+// not in d times its size as a key returned from each level would.
+void append_type_key(std::string& key, const IrType& type) {
+    key += std::to_string(static_cast<int>(type.kind));
+    key += ':';
+    key += std::to_string(type.symbol);
+    key += ':';
+    key += type.name;
     if (!type.arguments.empty()) {
-        key += "<";
-        for (const auto& argument : type.arguments) key += type_key(argument) + ",";
-        key += ">";
+        key += '<';
+        for (const auto& argument : type.arguments) {
+            append_type_key(key, argument);
+            key += ',';
+        }
+        key += '>';
     }
+}
+
+std::string type_key(const IrType& type) {
+    std::string key;
+    append_type_key(key, type);
+    work::add(work::Count::TypeKeyCharacters, key.size());
     return key;
 }
 
@@ -61,6 +80,7 @@ bool immutable_type(const IrProgram& program, const IrType& type) {
         switch (item.kind) {
         case TypeKind::Bool:
         case TypeKind::Integer:
+        case TypeKind::Char:
         case TypeKind::Float:
         case TypeKind::String:
         case TypeKind::TypeParameter:
@@ -69,12 +89,23 @@ bool immutable_type(const IrProgram& program, const IrType& type) {
             return std::ranges::all_of(item.arguments, check);
         case TypeKind::Enum: {
             if (item.symbol >= program.symbols.size()) return false;
+            // A generic enum's payloads name its type parameters: an
+            // application such as Optional<C> is immutable only when its
+            // type arguments are.
+            if (!std::ranges::all_of(item.arguments, check)) return false;
             if (!visiting.insert(item.symbol).second) return true;
             for (const auto& variant : program.symbols) {
                 if (variant.kind != SymbolKind::Variant || variant.owner != item.symbol) continue;
                 if (!std::ranges::all_of(variant.payload_types, check)) return false;
             }
             return true;
+        }
+        case TypeKind::Record: {
+            // A record is a value, as immutable as its components' types.
+            if (!record_declaration(program, item.symbol) || !std::ranges::all_of(item.arguments, check)) return false;
+            if (!visiting.insert(item.symbol).second) return true;
+            return std::ranges::all_of(record_fields(program, item.symbol),
+                                       [&](SymbolId field) { return check(program.symbols[field].type); });
         }
         case TypeKind::Object: {
             // A class marked #Immutable, with immutable type arguments; a
@@ -122,7 +153,7 @@ bool PurityAnalysis::Summary::same(const Summary& other) const {
         allocates.has_value() != other.allocates.has_value() || allocation_unknown != other.allocation_unknown ||
         traps.has_value() != other.traps.has_value() || host.has_value() != other.host.has_value() ||
         scheduler.has_value() != other.scheduler.has_value() ||
-        class_init.has_value() != other.class_init.has_value() || hooks.has_value() != other.hooks.has_value() ||
+        class_init.has_value() != other.class_init.has_value() ||
         !(optimizer == other.optimizer) || !(escapes == other.escapes) || !(leaks == other.leaks) ||
         !(shared_graph == other.shared_graph)) {
         return false;
@@ -225,7 +256,7 @@ private:
         return roots;
     }
     Roots typed(const IrType& type, Roots roots) const {
-        return type.kind == TypeKind::Void || a_.immutable(type) ? Roots{} : roots;
+        return type.kind == TypeKind::Void || a_.untracked(type) ? Roots{} : roots;
     }
     // `renders` is true for the reasons that rendering allows (Html030.md,
     // "Typing and ownership"): reads of reassignable or mutable bindings, the
@@ -318,7 +349,6 @@ private:
         take(out_.host, callee->host);
         take(out_.scheduler, callee->scheduler);
         take(out_.class_init, callee->class_init);
-        take(out_.hooks, callee->hooks);
     }
     // The optimizer's view of a call: only a function with a body is known.
     void merge_optimizer(SymbolId target) {
@@ -362,6 +392,12 @@ private:
                         SymbolId callee = no_symbol, std::size_t first = 0) {
         for (std::size_t i = first; i < slots.size(); ++i) leak(slots[i], what, at, callee);
     }
+    // Code the analysis cannot see may write every object reachable from
+    // what it is given (default-deny).
+    void write_arguments(const std::vector<Roots>& slots, const std::string& what, const Span& at,
+                         SymbolId callee = no_symbol, std::size_t first = 0) {
+        for (std::size_t i = first; i < slots.size(); ++i) write(graph(slots[i]), Reason{what, at, callee, std::nullopt});
+    }
 
     Roots receiver(const IrNode& node) const {
         if (node.type.kind == TypeKind::Module) return unknown();
@@ -389,6 +425,13 @@ private:
             const auto* summary = a_.summary(target);
             if (!summary) {
                 leak_arguments(slots, "passes it to '" + name(target) + "', which has no body or contract", span, target);
+                // Code whose summary is not built here (an opaque body) may
+                // write what it is given. A class or a declaration without a
+                // body runs nothing.
+                const auto& callee = a_.symbol(target);
+                if (callee.kind == SymbolKind::Function && (callee.has_body || callee.external))
+                    write_arguments(slots, "passes it to '" + name(target) + "', whose body the analysis cannot see",
+                                    span);
                 // A function without a body runs nothing, unless it is bound
                 // to something outside the program.
                 if (a_.symbol(target).external) {
@@ -588,7 +631,7 @@ private:
             break;
         case IrOp::Binary: {
             const auto operand = node.operands.empty() ? TypeKind::Void : node.operands.front().type.kind;
-            const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer;
+            const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer || operand == TypeKind::Char;
             const bool safe = scalar && (comparison(node.text) || (is_bitwise_binary(node.text) && !is_shift(node.text)));
             if (!safe) trap(node, "applies '" + node.text + "'");
             if (operand == TypeKind::String) allocate(node, "builds a string");
@@ -624,6 +667,9 @@ private:
             break;
         case IrOp::String:
         case IrOp::Allocate:
+        case IrOp::RetainCellStorage:
+        case IrOp::RetainObjectStorage:
+        case IrOp::RegisterSoftCell:
         case IrOp::Collection:
         case IrOp::RepeatCollection:
         case IrOp::Tuple:
@@ -656,14 +702,6 @@ private:
         case IrOp::CallClosure:
             unknown_operation(node, "calls a function value");
             break;
-        case IrOp::HookRead:
-        case IrOp::HookAdmit:
-            // An event calls each clause it may run; its facts join in eval.
-            if (const auto targets = a_.hook_targets(node); !targets.empty()) {
-                trap(node, "runs a class hook, which may reach the frame-depth limit");
-                for (const auto target : targets) merge_optimizer(target);
-            }
-            break;
         case IrOp::ExternalCall:
             if (a_.valid(node.symbol) && kernel_bound(a_.symbol(node.symbol))) {
                 out_.optimizer.allocates = out_.optimizer.traps = true;
@@ -690,6 +728,41 @@ private:
             unknown_operation(node, "runs code the analysis does not follow");
             break;
         }
+    }
+
+    // What a call of a function value (slot 0) may return: anything, and
+    // whatever its arguments or its captures reach. Its body cannot name the
+    // function value itself, only what it captured.
+    Roots function_value_result(const std::vector<Roots>& slots) const {
+        Roots result = unknown();
+        for (std::size_t k = 0; k < slots.size(); ++k) result.join(k == 0 ? graph(step(slots[k])) : graph(slots[k]));
+        return result;
+    }
+
+    // Listed: UniquePointer's with_read and with_mut (Std.Core.Pointer) call
+    // their callback once, with the target, keep neither, and write only the
+    // owner's borrow count. Given a closure literal, such a call is that
+    // closure's body run on the target, so its own summary applies, not the
+    // one a function-value call would give. `values` are the operands' roots.
+    bool unique_borrow(const IrNode& node, SymbolId target, const std::vector<Roots>& values, Roots& result) {
+        if (!a_.valid(target) || node.operands.size() != 2 || values.size() != 2) return false;
+        const auto& method = a_.symbol(target);
+        if (!(method.name == "with_mut" || method.name.starts_with("with_read")) ||
+            pointer_class(a_.program_, method.owner) != PointerKind::Unique ||
+            !trusted_pointer_declaration(a_.program_, target))
+            return false;
+        const auto& literal = node.operands.back();
+        if (literal.op != IrOp::Allocate || !a_.valid(literal.symbol)) return false;
+        const auto cls = a_.symbol(literal.symbol).owner;
+        if (!a_.valid(cls) || !a_.symbol(cls).name.starts_with("$closure")) return false;
+        SymbolId invoke = no_symbol;
+        for (const auto member : a_.dispatch_.declared(cls, "$invoke")) invoke = member;
+        if (invoke == no_symbol || !a_.summary(invoke)) return false;
+        write(values.front(), Reason{"counts a borrow of the owner", node.span, target, std::nullopt});
+        result = apply({invoke}, {values.back(), step(values.front())}, node.span);
+        merge_facts(target, node.span);
+        merge_facts(invoke, node.span);
+        return true;
     }
 
 public:
@@ -728,6 +801,8 @@ public:
             for (std::size_t i = 1; i < node.operands.size(); ++i) value.join(eval(node.operands[i]));
             write(list, Reason{"changes a list it did not allocate", node.span});
             if (node.op == IrOp::Append) link(list, value, node.span, "appends it to a list");
+            // remove_at yields an element of the list.
+            if (node.op == IrOp::RemoveAt) return typed(node.type, step(list));
             return {};
         }
         case IrOp::Receiver:
@@ -797,6 +872,10 @@ public:
         }
         case IrOp::Call: {
             const auto slots = operands(node, 1);
+            if (Roots borrowed; unique_borrow(node, node.symbol, {slots.begin() + 1, slots.end()}, borrowed)) {
+                merge_optimizer(node.symbol);
+                return typed(node.type, borrowed);
+            }
             const auto result = typed(node.type, apply({node.symbol}, slots, node.span));
             merge_facts(node.symbol, node.span);
             merge_optimizer(node.symbol);
@@ -805,23 +884,33 @@ public:
         case IrOp::VirtualCall: {
             const auto slots = operands(node, 0);
             if (a_.function_value_call(node)) {
+                // A function value whose body is unknown here may write
+                // everything its arguments and its captures reach, and may
+                // return any of it.
                 precise_unknown("calls a function value", node.span);
                 leak_arguments(slots, "passes it to a function value", node.span, no_symbol, 1);
+                write_arguments(slots, "passes it to a function value, which may change it", node.span);
                 impure(Reason{"calls a function value", node.span});
-                return typed(node.type, unknown());
+                return typed(node.type, function_value_result(slots));
             }
             if (!node.operands.empty() && node.operands.front().type.kind == TypeKind::TypeParameter) {
                 // Known only in a specialization, where it is checked.
                 precise_unknown("calls through a type parameter", node.span);
                 leak_arguments(slots, "passes it through a type parameter", node.span);
+                write_arguments(slots, "passes it through a type parameter", node.span);
                 Roots result = fresh();
                 for (const auto& value : slots) result.join(graph(value));
                 return typed(node.type, result);
             }
             const auto targets = a_.targets(node);
+            if (Roots borrowed; targets.size() == 1 && unique_borrow(node, targets.front(), slots, borrowed)) {
+                may(out_.traps, "calls a method, which may reach the frame-depth limit", node.span);
+                return typed(node.type, borrowed);
+            }
             if (targets.empty()) {
                 precise_unknown("calls a method with no known target", node.span);
                 leak_arguments(slots, "passes it to a call with no known target", node.span);
+                write_arguments(slots, "passes it to a call with no known target", node.span);
             } else {
                 may(out_.traps, "calls a method, which may reach the frame-depth limit", node.span);
             }
@@ -844,6 +933,7 @@ public:
                 } else {
                     precise_unknown("makes a host request that has no contract", node.span);
                     leak_arguments(slots, "passes it to a host request that has no contract", node.span);
+                    write_arguments(slots, "passes it to a host request that has no contract", node.span);
                 }
             }
             may(out_.host, "makes a host request", node.span);
@@ -853,24 +943,6 @@ public:
                 impure(Reason{"makes a host request", node.span});
             }
             return typed(node.type, unknown());
-        case IrOp::HookRead:
-        case IrOp::HookAdmit: {
-            const auto value = node.operands.empty() ? Roots{} : eval(node.operands.front());
-            const auto targets = a_.hook_targets(node);
-            if (targets.empty()) return value;
-            const auto& clause = a_.symbol(targets.front());
-            const auto owner = hook_owner(clause);
-            may(out_.hooks, std::string("runs the '") + (node.op == IrOp::HookRead ? "get" : "set") +
-                                "' hook of '" + (a_.valid(owner) ? a_.symbol(owner).name : clause.name) + "'",
-                node.span);
-            // Slot 1 is the operand (`instance` of a getter, `value` of a
-            // setter); a setter's `instance` is what the destination held.
-            std::vector<Roots> slots{Roots{}, value, unknown(), Roots{}};
-            auto result = typed(node.type, apply(targets, slots, node.span));
-            for (const auto target : targets) merge_facts(target, node.span);
-            result.join(value);
-            return result;
-        }
         case IrOp::ConformanceCall:
             // Deferred, as a value member of a type parameter is: each
             // specialization calls its implementation directly.
@@ -892,8 +964,11 @@ public:
         }
         case IrOp::Spawn:
         case IrOp::TaskScope: {
-            // A task keeps the function value it starts.
-            leak_arguments(operands(node, 0), "starts a task with it", node.span);
+            // A task keeps the function value it starts, and may write what it
+            // captured.
+            const auto started = operands(node, 0);
+            leak_arguments(started, "starts a task with it", node.span);
+            write_arguments(started, "starts a task with it, which may change it", node.span);
             for (const auto& child : node.body) eval(child);
             for (const auto& child : node.alternative) eval(child);
             impure(Reason{"starts or scopes tasks", node.span});
@@ -907,32 +982,57 @@ public:
             impure(Reason{"uses the scheduler operation '" + node.text + "'", node.span});
             return typed(node.type, unknown());
         }
-        case IrOp::CallClosure:
-            leak_arguments(operands(node, 0), "passes it to a function value", node.span, no_symbol, 1);
+        case IrOp::CallClosure: {
+            // As a call of a function value after specialization.
+            const auto slots = operands(node, 0);
+            leak_arguments(slots, "passes it to a function value", node.span, no_symbol, 1);
+            write_arguments(slots, "passes it to a function value, which may change it", node.span);
             for (const auto& child : node.body) eval(child);
             for (const auto& child : node.alternative) eval(child);
             impure(Reason{"calls a function value", node.span});
-            return typed(node.type, unknown());
+            return typed(node.type, function_value_result(slots));
+        }
         case IrOp::ClassHash:
         case IrOp::ClassText:
             children(node);
             impure(Reason{"uses an object's identity", node.span}, true);
             return {};
-        case IrOp::Destroy:
-            // A destructor may keep its receiver.
-            leak_arguments(operands(node, 0), "runs a destructor on it", node.span);
+        case IrOp::Destroy: {
+            // A destructor may keep and change its receiver.
+            const auto destroyed = operands(node, 0);
+            leak_arguments(destroyed, "runs a destructor on it", node.span);
+            write_arguments(destroyed, "runs a destructor on it, which may change it", node.span);
             for (const auto& child : node.body) eval(child);
             for (const auto& child : node.alternative) eval(child);
             impure(Reason{"destroys an object", node.span});
             return {};
-        case IrOp::ReferencePlace:
-            // The local escapes as a mutable reference.
+        }
+        case IrOp::ReferencePlace: {
             children(node);
-            if (a_.valid(node.symbol)) {
-                leak(locals_[node.symbol], "takes a reference to the local that holds it", node.span);
-                assign(node.symbol, unknown());
+            const IrNode* place = node.operands.empty() ? nullptr : &node.operands.front();
+            while (place && place->op == IrOp::ScopedValue && !place->body.empty()) place = &place->body.back();
+            const bool local = place && place->op == IrOp::Load && a_.valid(place->symbol) &&
+                               (a_.symbol(place->symbol).kind == SymbolKind::Local ||
+                                a_.symbol(place->symbol).kind == SymbolKind::Parameter);
+            if (local) {
+                // The local escapes as a mutable reference.
+                leak(locals_[place->symbol], "takes a reference to the local that holds it", node.span);
+                assign(place->symbol, unknown());
+                return unknown();
             }
+            // A reference to a place inside an object holds that object, and a
+            // write through the reference writes it: a field or an element.
+            if (place && (place->op == IrOp::Field || place->op == IrOp::Index) && !place->operands.empty()) {
+                const auto object = eval(place->operands.front());
+                write(object, Reason{"takes a reference into an object, which a write through it changes", node.span});
+                Roots result = unknown();
+                result.join(object);
+                return result;
+            }
+            // Any other place, such as a global: default-deny.
+            impure(Reason{"takes a reference to a place the analysis does not model", node.span});
             return unknown();
+        }
         case IrOp::ScopedValue: {
             Roots value;
             for (std::size_t i = 0; i < node.body.size(); ++i) {
@@ -966,20 +1066,85 @@ public:
         case IrOp::Pending:
             // What a return carries; the Return that set it retained it.
             return typed(node.type, out_.result);
-        default:
+        // Control flow: it runs its parts, whose own operations are
+        // evaluated, and keeps nothing itself.
+        case IrOp::Block:
+        case IrOp::Branch:
+        case IrOp::Loop:
+        case IrOp::Break:
+        case IrOp::Continue:
+        case IrOp::Discard:
+        case IrOp::ShortCircuit:
+        case IrOp::ComparisonChain:
+        // Constants.
+        case IrOp::Integer:
+        case IrOp::Float:
+        case IrOp::String:
+        case IrOp::Boolean:
             children(node);
             return typed(node.type, unknown());
+        // Listed as safe: each reads a number, a tag or a type from its
+        // operands, writes nothing and keeps nothing.
+        case IrOp::Length:
+        case IrOp::CollectionVersion:
+        case IrOp::TextLength:
+        case IrOp::TextByteAt:
+        case IrOp::TextEqual:
+        case IrOp::EnumTag:
+        case IrOp::AnyTag:
+        case IrOp::ClassIs:
+        case IrOp::TypeOf:
+        // Listed as safe: each builds a string, which refers to no object.
+        case IrOp::TextSlice:
+        case IrOp::TextFromUtf8:
+        case IrOp::ConcatText:
+        // Listed as safe: each ends the run with its message.
+        case IrOp::Fail:
+        case IrOp::TrapMessage:
+            children(node);
+            return {};
+        // A pointer's storage: the result is its operand's storage, which the
+        // pointer keeps (Std.Core.Pointer).
+        case IrOp::RetainCellStorage:
+        case IrOp::RetainObjectStorage:
+        case IrOp::RegisterSoftCell: {
+            Roots value;
+            for (const auto& child : node.operands) value.join(eval(child));
+            return typed(node.type, value);
+        }
+        // Listed as safe: each computes a value from its operands and writes
+        // nothing; a result that is an object is one of its operands.
+        case IrOp::Unary:
+        case IrOp::Binary:
+        case IrOp::Convert:
+        case IrOp::ReinterpretFloat: {
+            Roots value;
+            for (const auto& child : node.operands) value.join(eval(child));
+            return typed(node.type, value);
+        }
+        default: {
+            // Default-deny: an operation the analysis does not model may
+            // write and keep everything its operands reach.
+            std::vector<Roots> values;
+            for (const auto& child : node.operands) values.push_back(eval(child));
+            for (const auto& child : node.body) eval(child);
+            for (const auto& child : node.alternative) eval(child);
+            const auto what = "gives it to the operation '" + std::string(ir_op_spelling(node.op)) +
+                              "', which the analysis does not model";
+            leak_arguments(values, what, node.span);
+            write_arguments(values, what, node.span);
+            Roots result = unknown();
+            for (const auto& value : values) result.join(graph(value));
+            return typed(node.type, result);
+        }
         }
     }
 };
 
-std::vector<SymbolId> PurityAnalysis::hook_targets(const IrNode& node) const {
-    return hooks_ ? hooks_->targets(node) : std::vector<SymbolId>{};
-}
-
-PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(SymbolId)> opaque)
+PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(SymbolId)> opaque,
+                               std::set<SymbolId> tracked)
     : program_(program), opaque_(std::move(opaque)), dispatch_(program), modules_(program),
-      hooks_(program.hooks_elaborated ? std::make_shared<const HookIndex>(program) : nullptr) {
+      tracked_(std::move(tracked)) {
     for (const auto& body : program.bodies) bodies_[body.owner].push_back(&body);
     const auto is_opaque = [&](SymbolId id) {
         return opaque_ && valid(id) && symbol(id).kind == SymbolKind::Function && opaque_(id);
@@ -996,7 +1161,7 @@ PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(Symb
                 summary.result.inside.insert(k);
             }
         } else {
-            summary.reason = Reason{"is declared in a prebuilt module without #Pure", symbol(id).span};
+            summary.reason = Reason{"is declared in a prebuilt module without .Pure", symbol(id).span};
         }
         // Whatever a prebuilt module's tag says, its effects are not recorded.
         const Cause why{"is declared in a prebuilt module", symbol(id).span, no_symbol};
@@ -1020,6 +1185,14 @@ PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(Symb
             for (std::size_t k = 1; k <= item.parameters.size(); ++k) {
                 roots.slots.insert(k);
                 roots.inside.insert(k);
+            }
+        };
+        // Default-deny: code outside the program may write what each slot
+        // reaches, the receiver's (slot 0) included.
+        const auto host_writes = [&](const IrSymbol& function, Summary& into) {
+            for (std::size_t k = 0; k <= function.parameters.size(); ++k) {
+                into.writes.emplace(k, Reason{"is code outside the program, which may change it", function.span});
+                into.deep.insert(k);
             }
         };
         if (kernel_bound(item)) {
@@ -1050,11 +1223,15 @@ PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(Symb
                 if (contract->traps) summary.traps = request;
                 if (contract->scheduler) summary.scheduler = request;
                 if (contract->retains) all_slots(summary.escapes);
+                // The contract has no writes flag yet, so a host binding
+                // writes what its arguments reach.
+                host_writes(item, summary);
             } else {
                 summary.allocation_unknown = true;
                 for (auto* fact : {&summary.allocates, &summary.traps, &summary.scheduler, &summary.class_init})
-                    *fact = Cause{"has no #HostEffects contract", item.span, no_symbol};
+                    *fact = Cause{"has no .HostEffects contract", item.span, no_symbol};
                 all_slots(summary.leaks);
+                host_writes(item, summary);
             }
         } else {
             summary.reason = Reason{"is an external function", item.span};
@@ -1063,6 +1240,7 @@ PurityAnalysis::PurityAnalysis(const IrProgram& program, std::function<bool(Symb
                 *fact = Cause{"is an external function with no contract", item.span, no_symbol};
             summary.optimizer = {true, true, true, true};
             all_slots(summary.leaks);
+            host_writes(item, summary);
         }
         summaries_.emplace(id, std::move(summary));
     }
@@ -1113,7 +1291,7 @@ void PurityAnalysis::finish(SymbolId function, Summary& summary) const {
     const std::size_t slots = function_kind ? item.parameters.size() + 1 : 0;
     const auto scalar = [](const IrType& type) {
         return type.kind == TypeKind::Bool || type.kind == TypeKind::Integer || type.kind == TypeKind::Float ||
-               type.kind == TypeKind::Void;
+               type.kind == TypeKind::Char || type.kind == TypeKind::Void;
     };
     Roots held = summary.fresh_graph;
     held.join(summary.shared_graph);
@@ -1125,7 +1303,7 @@ void PurityAnalysis::finish(SymbolId function, Summary& summary) const {
     for (std::size_t k = 0; k < slots; ++k) {
         auto& kind = summary.retention[k];
         if (k == 0 && function_kind && valid(item.owner) && symbol(item.owner).kind == SymbolKind::Class &&
-            immutable(IrType{TypeKind::Object, symbol(item.owner).name, item.owner, {}})) {
+            untracked(IrType{TypeKind::Object, symbol(item.owner).name, item.owner, {}})) {
             // The receiver of an #Immutable class is not tracked either.
             kind = Retention::Unknown;
             summary.retained_at.emplace(0, Cause{"is the receiver of an immutable class, which is not tracked",
@@ -1137,7 +1315,7 @@ void PurityAnalysis::finish(SymbolId function, Summary& summary) const {
             if (scalar(type)) continue;
             // The tracking leaves out immutable values, which may still be
             // kept: they are not described.
-            if (immutable(type)) {
+            if (untracked(type)) {
                 kind = Retention::Unknown;
                 summary.retained_at.emplace(k, Cause{"is a value of an immutable reference type, which is not tracked",
                                                      symbol(item.parameters[k - 1]).span, no_symbol});
@@ -1165,7 +1343,7 @@ void PurityAnalysis::finish(SymbolId function, Summary& summary) const {
         summary.ownership = Ownership::Fresh;
         return;
     }
-    if (immutable(item.type)) {
+    if (untracked(item.type)) {
         summary.ownership = Ownership::Unknown;
         summary.ownership_cause = Cause{"returns an immutable reference type, which is not tracked", item.span, no_symbol};
         return;
@@ -1201,7 +1379,6 @@ std::optional<PurityAnalysis::Cause> PurityAnalysis::origin(SymbolId function, F
         case Fact::Host: found = &current->host; break;
         case Fact::Scheduler: found = &current->scheduler; break;
         case Fact::ClassInit: found = &current->class_init; break;
-        case Fact::Hooks: found = &current->hooks; break;
         }
         if (!found || !*found) break;
         last = &**found;
@@ -1221,6 +1398,7 @@ bool PurityAnalysis::immutable(const IrType& type) const {
     switch (type.kind) {
     case TypeKind::Bool:
     case TypeKind::Integer:
+    case TypeKind::Char:
     case TypeKind::Float:
     case TypeKind::String:
     case TypeKind::TypeParameter:
@@ -1238,6 +1416,69 @@ bool PurityAnalysis::immutable(const IrType& type) const {
     const bool result = immutable_type(program_, type);
     immutable_.emplace(key, result);
     return result;
+}
+
+bool PurityAnalysis::untracked(const IrType& type) const {
+    if (!immutable(type)) return false;
+    if (tracked_.empty()) return true;
+    const auto key = type_key(type);
+    if (const auto found = untracked_.find(key); found != untracked_.end()) return found->second;
+    // Whether a value of the immutable type `item` may be, or refer to, a
+    // value of a tracked class: the class or one it derives from, or a type
+    // whose parts, payloads, fields or type arguments may. A type parameter
+    // may stand for any type.
+    std::set<SymbolId> visiting;
+    const std::function<bool(const IrType&)> holds = [&](const IrType& item) -> bool {
+        switch (item.kind) {
+        case TypeKind::Bool:
+        case TypeKind::Integer:
+        case TypeKind::Float:
+        case TypeKind::String:
+        case TypeKind::Void:
+        case TypeKind::Module:
+            return false;
+        case TypeKind::TypeParameter:
+            return true;
+        default:
+            break;
+        }
+        if (std::ranges::any_of(item.arguments, holds)) return true;
+        if (!valid(item.symbol) || !visiting.insert(item.symbol).second) return false;
+        if (item.kind == TypeKind::Object) {
+            for (const auto cls : tracked_)
+                if (dispatch_.derives(cls, item.symbol)) return true;
+            std::set<SymbolId> chain;
+            for (auto cls = item.symbol; valid(cls) && chain.insert(cls).second; cls = symbol(cls).base) {}
+            for (const auto& field : program_.symbols)
+                if (field.kind == SymbolKind::Field && chain.contains(field.owner) && holds(field.type)) return true;
+        } else if (item.kind == TypeKind::Record) {
+            for (const auto field : record_fields(program_, item.symbol))
+                if (holds(symbol(field).type)) return true;
+        } else if (item.kind == TypeKind::Enum) {
+            for (const auto& variant : program_.symbols)
+                if (variant.kind == SymbolKind::Variant && variant.owner == item.symbol &&
+                    std::ranges::any_of(variant.payload_types, holds))
+                    return true;
+        }
+        return false;
+    };
+    const bool result = !holds(type);
+    untracked_.emplace(key, result);
+    return result;
+}
+
+bool PurityAnalysis::keeps_object(SymbolId function, std::size_t slot) const {
+    const auto* found = summary(function);
+    if (!found) return true;
+    const auto direct = [&](const Roots& roots) { return roots.slots.contains(slot); };
+    bool fresh = found->escapes.fresh || found->leaks.fresh || found->result.fresh;
+    if (direct(found->escapes) || direct(found->leaks) || direct(found->result)) return true;
+    for (const auto& [from, linked] : found->links) {
+        if (from != slot && direct(linked)) return true;
+        fresh = fresh || linked.fresh;
+    }
+    // A new object that refers to it, and is itself kept.
+    return fresh && (direct(found->fresh_graph) || direct(found->shared_graph));
 }
 
 bool PurityAnalysis::pure(SymbolId function) const {
@@ -1280,10 +1521,6 @@ void PurityAnalysis::callees(const IrNode& node, std::vector<SymbolId>& out) con
         break;
     case IrOp::VirtualCall:
         for (const auto id : targets(node)) out.push_back(id);
-        break;
-    case IrOp::HookRead:
-    case IrOp::HookAdmit:
-        for (const auto id : hook_targets(node)) out.push_back(id);
         break;
     case IrOp::BaseInitialize:
         for (const auto id : construction(!node.operands.empty() && node.operands.front().type.kind == TypeKind::Object
@@ -1389,7 +1626,7 @@ bool PurityAnalysis::cannot_trap(const IrNode& node) const {
         return node.text == "!" || node.text == "~";
     case IrOp::Binary: {
         const auto operand = node.operands.empty() ? TypeKind::Void : node.operands.front().type.kind;
-        const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer;
+        const bool scalar = operand == TypeKind::Bool || operand == TypeKind::Integer || operand == TypeKind::Char;
         return scalar && (comparison(node.text) || (is_bitwise_binary(node.text) && !is_shift(node.text)));
     }
     default:
@@ -1431,12 +1668,24 @@ bool PurityAnalysis::total(SymbolId function) const {
     return result;
 }
 
+namespace {
+
+// A function as its source names it: an overload alternative by the name of
+// its group, not the name lowering gives it.
+std::string written_name(const IrProgram& program, SymbolId id) {
+    const auto& item = program.symbols[id];
+    return item.overload_group < program.symbols.size() ? program.symbols[item.overload_group].name : item.name;
+}
+
+} // namespace
+
 void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId)>& opaque, bool specialized) {
     bool any = false;
     for (const auto& item : program.symbols) {
         if (item.kind == SymbolKind::Function && has_tag(item, TagId::Pure)) any = true;
     }
     if (!any) return;
+    const auto requirements = law_purity_requirements(program);
     const auto valid = [&](SymbolId id) { return id < program.symbols.size(); };
     // A generic declaration, or a member of one: after specialization only
     // its specializations run.
@@ -1462,6 +1711,9 @@ void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
         const auto& item = program.symbols[id];
         if (item.kind != SymbolKind::Function || !has_tag(item, TagId::Pure)) continue;
+        // A law may state an obligation for a bodyless requirement. The
+        // proof kernel checks the concrete implementation on fulfillment.
+        if (requirements.contains(id)) continue;
         // A prebuilt module's tag was checked when the module was compiled.
         if (!specialized && opaque && opaque(id)) continue;
         if (specialized && in_template(id)) continue;
@@ -1476,23 +1728,54 @@ void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId
             if (called.kind != SymbolKind::Function || called.name == "$invoke") continue;
             hops.emplace_back(callee, span);
         }
-        auto text = "#Pure " + std::string(method ? "method" : "function") + " '" + item.name + "' is not pure: ";
+        auto text = ".Pure " + std::string(method ? "method" : "function") + " '" + item.name + "' is not pure: ";
         text += hops.empty() ? "it " + reason->operation
-                             : "it reaches '" + program.symbols[hops.back().first].name + "', which " +
+                             : "it reaches '" + written_name(program, hops.back().first) + "', which " +
                                    reason->operation;
         const auto at = tag_span(item, TagId::Pure).value_or(item.span);
-        auto error = Diagnostic(at, std::move(text)).with_code("E0917").label("the function is marked #Pure here");
-        for (const auto& [callee, span] : hops) error.label(span, "calls '" + program.symbols[callee].name + "'");
+        auto error = Diagnostic(at, std::move(text)).with_code("E0917").label("the function is marked .Pure here");
+        for (const auto& [callee, span] : hops) error.label(span, "calls '" + written_name(program, callee) + "'");
         error.label(reason->span, reason->operation + " here");
         if (const auto name = specialized ? specialization(id) : std::nullopt) {
             error.note("in the specialization '" + *name + "': a generic function is checked with the type "
                        "arguments of each specialization, whose members it calls");
         }
-        error.note("a #Pure function may allocate and trap, but it writes only objects it allocates, reads no "
+        error.note("a .Pure function may allocate and trap, but it writes only objects it allocates, reads no "
                    "reassignable state, and calls only pure functions");
-        error.help("remove #Pure, or move the effect to the caller");
+        if (const auto help = formatting_help(program, reason->calls)) error.help(*help);
+        error.help("remove .Pure, or move the effect to the caller");
         throw error;
     }
+}
+
+std::optional<std::string> formatting_help(const IrProgram& program,
+                                           const std::vector<std::pair<SymbolId, Span>>& calls) {
+    const auto valid = [&](SymbolId id) { return id < program.symbols.size(); };
+    const auto library_file = [&](SymbolId id) -> std::string {
+        std::set<SymbolId> seen;
+        for (auto scope = id; valid(scope) && seen.insert(scope).second; scope = program.symbols[scope].owner) {
+            if (program.symbols[scope].kind == SymbolKind::File) return program.symbols[scope].library_path;
+        }
+        return {};
+    };
+    for (const auto& [callee, span] : calls) {
+        if (valid(callee) && program.symbols[callee].name == "vformat" &&
+            library_file(callee) == "std/io/console.nra") {
+            return "an interpolation hole with a format specification is formatted by Std.Io.Console.vformat, "
+                   "which can call any class's to_string: turn the value into text before the interpolation and "
+                   "interpolate the text, or write the hole without a specification";
+        }
+    }
+    if (!calls.empty()) {
+        const auto last = calls.back().first;
+        if (valid(last) && program.symbols[last].name == "to_string" && valid(program.symbols[last].owner) &&
+            program.symbols[program.symbols[last].owner].kind == SymbolKind::Class &&
+            program.symbols[program.symbols[last].owner].name == "$class") {
+            return "a class that does not override to_string writes the object's identity: override to_string "
+                   "in the class, or use a value read from the object";
+        }
+    }
+    return std::nullopt;
 }
 
 void check_render_factories(const IrProgram& program, const std::function<bool(SymbolId)>& opaque,
@@ -1540,13 +1823,13 @@ void check_render_factories(const IrProgram& program, const std::function<bool(S
         const auto at = hops.empty() ? effect->span : hops.front().second;
         auto text = std::string("effect not allowed while rendering: ");
         text += hops.empty() ? "the template " + effect->operation
-                             : "it reaches '" + program.symbols[hops.back().first].name + "', which " +
+                             : "it reaches '" + written_name(program, hops.back().first) + "', which " +
                                    effect->operation;
         auto error = Diagnostic(at, std::move(text)).with_code("E1010");
         for (std::size_t i = 0; i < hops.size(); ++i) {
             const auto& [callee, span] = hops[i];
-            if (i == 0) error.label("calls '" + program.symbols[callee].name + "' while the view is built");
-            else error.label(span, "calls '" + program.symbols[callee].name + "'");
+            if (i == 0) error.label("calls '" + written_name(program, callee) + "' while the view is built");
+            else error.label(span, "calls '" + written_name(program, callee) + "'");
         }
         if (!hops.empty()) error.label(effect->span, effect->operation + " here");
         error.note("a template may allocate and read, but it may not write what it did not create, assign a "

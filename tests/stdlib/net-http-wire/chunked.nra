@@ -1,9 +1,9 @@
-let chunked = import:Std.Net.Http.Chunked;
-let http_headers = import:Std.Net.Http.Headers;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let wire = import:Std.Net.Http.Wire;
+import Std.Net.Http.Chunked as chunked;
+import Std.Net.Http.Headers as http_headers;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Http.Wire as wire;
 
 // Std.Net.Http.Chunked: encoding, decoding and its errors. The messages are
 // built from the grammar of RFC 9112 section 7.1 (chunk, last-chunk,
@@ -17,33 +17,33 @@ let ChunkedTests = module (
 
     const SampleData: string = "Wikipedia in\r\n\r\nchunks.";
 
-    let text = func(bytes: uint8[list]) -> string => strings.from_bytes_lossy(bytes);
+    let text = func(bytes: List<uint8>) -> string => strings.from_bytes_lossy(bytes);
 
     let decode_status = func(body: string, limits: wire.Limits) -> int =>
-        wire.rejection_status(test.assert_err<uint8[list]>(chunked.decode(strings.to_bytes(body), limits)));
+        wire.rejection_status(test.assert_err<List<uint8>>(chunked.decode(strings.to_bytes(body), limits)));
 
     let status = func(body: string) -> int => decode_status(body, new wire.Limits());
 
     export let test_decode_sample = func {
         last decoder = new chunked.ChunkedDecoder();
-        last data = test.assert_ok<uint8[list]>(decoder.feed(strings.to_bytes(Sample)));
+        last data = test.assert_ok<List<uint8>>(decoder.feed(strings.to_bytes(Sample)));
         test.assert_equal_string(SampleData, text(data));
         test.assert(decoder.is_done());
         test.assert_equal_int64(23, decoder.data_length());
         test.assert_equal_string("never", test.assert_some<string>(decoder.trailers().get("expires")));
         test.assert_equal_string("NEXT", text(decoder.remainder()));
         // Bytes fed after the end join the remainder.
-        test.assert_equal<int>(0, test.assert_ok<uint8[list]>(decoder.feed(strings.to_bytes("!"))).length);
+        test.assert_equal<int>(0, test.assert_ok<List<uint8>>(decoder.feed(strings.to_bytes("!"))).length);
         test.assert_equal_string("NEXT!", text(decoder.remainder()));
         test.assert(strings.starts_with(decoder.to_string(), "ChunkedDecoder{"));
     };
 
     export let test_decode_forms = func {
-        test.assert_equal_string("", text(test.assert_ok<uint8[list]>(chunked.decode(strings.to_bytes("0\r\n\r\n"), new wire.Limits()))));
+        test.assert_equal_string("", text(test.assert_ok<List<uint8>>(chunked.decode(strings.to_bytes("0\r\n\r\n"), new wire.Limits()))));
         test.assert_equal_string("0123456789abcdefghijklmnop",
-            text(test.assert_ok<uint8[list]>(chunked.decode(strings.to_bytes("1A\r\n0123456789abcdefghijklmnop\r\n0\r\n\r\n"), new wire.Limits()))));
+            text(test.assert_ok<List<uint8>>(chunked.decode(strings.to_bytes("1A\r\n0123456789abcdefghijklmnop\r\n0\r\n\r\n"), new wire.Limits()))));
         test.assert_equal_string("Wiki",
-            text(test.assert_ok<uint8[list]>(chunked.decode(strings.to_bytes("0004;a\r\nWiki\r\n0;b=c\r\n\r\n"), new wire.Limits()))));
+            text(test.assert_ok<List<uint8>>(chunked.decode(strings.to_bytes("0004;a\r\nWiki\r\n0;b=c\r\n\r\n"), new wire.Limits()))));
     };
 
     export let test_framing_errors = func {
@@ -72,7 +72,7 @@ let ChunkedTests = module (
         test.assert_equal<int>(400, status("4;a b\r\nWiki\r\n0\r\n\r\n"));
         test.assert_equal<int>(400, status("4x\r\nWiki\r\n0\r\n\r\n"));
         test.assert_equal<int>(400, status("4;(a)\r\nWiki\r\n0\r\n\r\n"));
-        test.assert_equal_string("Wiki", text(test.assert_ok<uint8[list]>(chunked.decode(
+        test.assert_equal_string("Wiki", text(test.assert_ok<List<uint8>>(chunked.decode(
             strings.to_bytes("4 ;a\t=\t\"\"\r\nWiki\r\n0\r\n\r\n"), new wire.Limits()))));
     };
 
@@ -80,7 +80,7 @@ let ChunkedTests = module (
     // size is 413 and never overflows.
     export let test_limits = func {
         last small = new wire.Limits(16384, 2, 10, 8, 16, true, ["GET"]);
-        test.assert_equal_string("0123456789", text(test.assert_ok<uint8[list]>(chunked.decode(
+        test.assert_equal_string("0123456789", text(test.assert_ok<List<uint8>>(chunked.decode(
             strings.to_bytes("a\r\n0123456789\r\n0\r\n\r\n"), small))));
         test.assert_equal<int>(413, decode_status("b\r\n0123456789a\r\n0\r\n\r\n", small));
         test.assert_equal<int>(413, decode_status("6\r\nabcdef\r\n5\r\nabcde\r\n0\r\n\r\n", small));
@@ -88,11 +88,11 @@ let ChunkedTests = module (
         test.assert_equal<int>(413, decode_status("8000000000000000\r\n", new wire.Limits(100, 10, 9223372036854775807)));
         test.assert_equal<int>(400, decode_status("7fffffffffffffff\r\n", new wire.Limits(100, 10, 9223372036854775807)));
         // The size line limit counts the digits and extensions (8 here).
-        test.assert_equal_string("Wiki", text(test.assert_ok<uint8[list]>(chunked.decode(
+        test.assert_equal_string("Wiki", text(test.assert_ok<List<uint8>>(chunked.decode(
             strings.to_bytes("4;abcdef\r\nWiki\r\n0\r\n\r\n"), small))));
         test.assert_equal<int>(400, decode_status("4;abcdefg\r\nWiki\r\n0\r\n\r\n", small));
         // The trailer limit (16 bytes here, empty line included) and the field limit (2).
-        test.assert_equal_string("", text(test.assert_ok<uint8[list]>(chunked.decode(
+        test.assert_equal_string("", text(test.assert_ok<List<uint8>>(chunked.decode(
             strings.to_bytes("0\r\nA: 123456789\r\n\r\n"), small))));
         test.assert_equal<int>(431, decode_status("0\r\nA: 1234567890\r\n\r\n", small));
         test.assert_equal<int>(431, decode_status("0\r\nA: 1\r\nB: 2\r\nC: 3\r\n\r\n", new wire.Limits(100, 2, 100)));
@@ -100,16 +100,36 @@ let ChunkedTests = module (
         test.assert_equal<int>(400, decode_status("0\r\n folded\r\n\r\n", small));
     };
 
+    // Framing may total 64 KiB or eight times the data: one-byte chunks with 4,000 bytes of extensions each pass
+    // it after 16 chunks, while plain one-byte chunks (five framing bytes each) never do.
+    export let test_framing_budget = func {
+        let heavy = "";
+        last chunk_ext = ";a=" + strings.repeat("b", 4000);
+        for (let i = 0; i < 20; i++) {
+            heavy += "1" + chunk_ext + "\r\nx\r\n";
+        }
+        test.assert_equal<int>(400, status(heavy + "0\r\n\r\n"));
+        let light = "";
+        for (let i = 0; i < 20000; i++) {
+            light += "1\r\nx\r\n";
+        }
+        last data = test.assert_ok<List<uint8>>(chunked.decode(strings.to_bytes(light + "0\r\n\r\n"), new wire.Limits()));
+        test.assert_equal<int>(20000, data.length);
+        // Within the 64 KiB floor, extensions alone are fine.
+        test.assert_equal<int>(1, test.assert_ok<List<uint8>>(chunked.decode(strings.to_bytes("1" + chunk_ext
+            + "\r\nx\r\n0\r\n\r\n"), new wire.Limits())).length);
+    };
+
     export let test_error_is_sticky = func {
         last decoder = new chunked.ChunkedDecoder();
-        test.assert_equal<int>(400, wire.rejection_status(test.assert_err<uint8[list]>(decoder.feed(strings.to_bytes("z\r\n")))));
-        test.assert_equal<int>(400, wire.rejection_status(test.assert_err<uint8[list]>(decoder.feed(strings.to_bytes("0\r\n\r\n")))));
+        test.assert_equal<int>(400, wire.rejection_status(test.assert_err<List<uint8>>(decoder.feed(strings.to_bytes("z\r\n")))));
+        test.assert_equal<int>(400, wire.rejection_status(test.assert_err<List<uint8>>(decoder.feed(strings.to_bytes("0\r\n\r\n")))));
         test.assert(!decoder.is_done());
     };
 
     export let test_encode = func {
         test.assert_equal_string("4\r\nWiki\r\n", text(chunked.encode_chunk(strings.to_bytes("Wiki"))));
-        test.assert_equal<int>(0, chunked.encode_chunk(new uint8[list]()).length);
+        test.assert_equal<int>(0, chunked.encode_chunk(new List<uint8>()).length);
         test.assert_equal_string("1a\r\n0123456789abcdefghijklmnop\r\n",
             text(chunked.encode_chunk(strings.to_bytes("0123456789abcdefghijklmnop"))));
         test.assert_equal_string("0\r\n\r\n", text(chunked.last_chunk(new http_headers.Headers())));
@@ -117,9 +137,9 @@ let ChunkedTests = module (
             text(chunked.last_chunk(http_headers.of(new(["Expires", "X"]), new(["never", "1"])))));
         test.assert_equal_string("4\r\nWiki\r\n4\r\npedi\r\n1\r\na\r\n0\r\n\r\n",
             text(chunked.encode(strings.to_bytes("Wikipedia"), 4)));
-        test.assert_equal_string("0\r\n\r\n", text(chunked.encode(new uint8[list](), 4)));
+        test.assert_equal_string("0\r\n\r\n", text(chunked.encode(new List<uint8>(), 4)));
         last data = strings.to_bytes(strings.repeat("0123456789", 30));
         last body = chunked.encode(data, 7);
-        test.assert_equal_string(text(data), text(test.assert_ok<uint8[list]>(chunked.decode(body, new wire.Limits()))));
+        test.assert_equal_string(text(data), text(test.assert_ok<List<uint8>>(chunked.decode(body, new wire.Limits()))));
     };
 );

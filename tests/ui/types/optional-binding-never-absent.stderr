@@ -1,0 +1,12 @@
+error[E0415]: an optional type tested on a value that is never absent
+ --> $DIR/optional-binding-never-absent.nra:4:22
+  |
+4 |     if (c is circle: Circle?) {
+  |                      ^^^^^^^ Shape is never absent
+  |
+help: test for the type itself
+  |
+4 |     if (c is circle: Circle?) {
+  |                            -
+
+For more information about this error, try `neura explain E0415`.

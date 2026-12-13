@@ -1,0 +1,11 @@
+// An overlay of any? matches nil too: the subject keeps its optional type
+// (E0403).
+import * from Std.Core.Optional;
+let Box = class ( export let v: int = 7; );
+const MaybeBox = Optional<Box>;
+const AlsoMaybeBox = MaybeBox;
+const MaybeInt = Optional<int>;
+const MaybeAny = Optional<any>;
+const MaybeMaybe = Optional<Box?>;
+const take_any = func(a: any) -> int => 1;
+const anything = func(a: any?) -> int => match (a) { MaybeAny => take_any(a), };

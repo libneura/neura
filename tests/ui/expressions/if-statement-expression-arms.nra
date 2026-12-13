@@ -1,0 +1,7 @@
+// `if` at the start of a statement begins the statement, so arms without
+// blocks are the expected-'{' error, with a help that names both forms.
+let f = func() -> void {};
+let g = func() -> void {};
+let run = func(c: bool) -> void {
+    if (c) f() else g();
+};

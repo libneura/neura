@@ -1,4 +1,4 @@
-error[E0502]: inherited member 'area' requires .override
+error[E0502]: inherited member 'area' requires 'override'
  --> $DIR/missing-override.nra:6:5
   |
 3 |     export let area = func() -> int => 0;
@@ -9,7 +9,7 @@ error[E0502]: inherited member 'area' requires .override
   |
 help: declare it as an override
   |
-6 |     export let.override area = func() -> int => 4;
-  |               +++++++++
+6 |     export override let area = func() -> int => 4;
+  |            +++++++++
 
 For more information about this error, try `neura explain E0502`.

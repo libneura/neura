@@ -1,0 +1,26 @@
+// Private `last` and `const` members of the same name in a base and a
+// subclass are two members: each class's code reads its own.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Base = class (
+    last tag: string = "base";
+    const Limit: int = 1;
+    export let init = func() {};
+    export let base_view = func() -> string => tag + " " + Limit.to_string();
+);
+
+let Derived = class : Base (
+    last tag: string = "derived";
+    const Limit: int = 2;
+    export let init = func() { super.init(); };
+    export let derived_view = func() -> string => tag + " " + Limit.to_string();
+);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last d = new Derived();
+        console.print_line("base sees " + d.base_view() + ", derived sees " + d.derived_view());
+        return program.ExitCode.Ok;
+    };
+);

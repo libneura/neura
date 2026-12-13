@@ -1,0 +1,9 @@
+error[E0403]: expected bool or an optional class or interface reference, got Shape
+ --> $DIR/condition-never-absent.nra:3:9
+  |
+3 |     if (shape) {
+  |         ^^^^^ expected bool or an optional class or interface reference
+  |
+  = note: Shape is never absent, so it is not a condition
+
+For more information about this error, try `neura explain E0403`.

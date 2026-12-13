@@ -1,13 +1,11 @@
 // An inherited static function does not implement a requirement (edge case 99).
 let Additive = interface<T> (
-    static let zero = func() -> T;
-    static let add = func(left: T, right: T) -> T;
+    static const zero = func() -> T;
+    static const add = func(left: T, right: T) -> T;
 );
-let Base = class (
-    export last cents: int64;
-    export let init = func(cents: int64) => set;
-    export static let zero = func() -> Money => new Money(0);
-    export static let add = func(left: Money, right: Money) -> Money => left;
+let Base = class (export cents: int64) (
+    export static const zero = func() -> Money => new Money(0);
+    export static const add = func(left: Money, right: Money) -> Money => left;
 );
 let Money = class : Base implements Additive<Money> (
     export let init = func(cents: int64) {

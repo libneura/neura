@@ -1,0 +1,206 @@
+// Seeded, deterministic mutations of recorded inputs for the net-fuzz tests. Each family's file runs a parser on
+// every truncation of a seed input, on two single-bit flips of every `stride`th byte, and on `rounds` random
+// edits from a linear congruential generator seeded per input: flips, interesting bytes, deleted, duplicated and
+// repeated spans, inserted bytes and large length-like words. A parser must return Ok or Err on each; a trap
+// fails the test. Each input also runs alone, as its own run under a step budget proportional to its length,
+// so that one input whose work is far out of proportion to its length is found (tests/fuzz/README.md,
+// "The HTTP mutation tests"); each file's step limit per test bounds the tests' own runs as well.
+import Std.Encoding.Hex as hex;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+
+export let Mutator = module (
+    /// @brief Bytes a parser is likely to treat specially.
+    let Interesting: int[] = [0, 1, 9, 10, 13, 32, 34, 44, 45, 48, 57, 58, 59, 61, 70, 102, 127, 128, 255];
+
+    /// @brief A linear congruential generator: the same seed gives the same sequence everywhere.
+    .[NotThreadSafe]
+    export const Random = class (
+        let state: int64;
+
+        export const init = func(seed: int64) {
+            state = seed & 2147483647;
+        };
+
+        /// @brief A value in [0, bound), for a positive `bound`.
+        export const below = func(bound: int) -> int {
+            state = (state * 1103515245 + 12345) % 2147483648;
+            return ((state >> 8) % (bound as int64)) as int;
+        };
+    );
+
+    /// @brief Bytes `from` to `to` of `bytes`.
+    export let copy = func(bytes: List<uint8>, from: int, to: int) -> List<uint8> {
+        last out: List<uint8> = new;
+        for (let i = from; i < to; i++) {
+            out.append(bytes[i]);
+        }
+        return out;
+    };
+
+    /// @brief `bytes` split at random points into pieces, for incremental decoders.
+    export let pieces = func(bytes: List<uint8>, random: Random) -> List<List<uint8>> {
+        last out: List<List<uint8>> = new;
+        let at = 0;
+        while (at < bytes.length) {
+            last size = 1 + random.below(if (bytes.length - at < 64) bytes.length - at else 64);
+            out.append(copy(bytes, at, at + size));
+            at += size;
+        }
+        return out;
+    };
+
+    /// @brief One random edit of `bytes`; the result is at most about four times the seed's length.
+    export let edit = func(bytes: List<uint8>, random: Random, limit: int) -> List<uint8> {
+        if (bytes.length == 0) {
+            return new([Interesting[random.below(Interesting.length)] as uint8]);
+        }
+        last at = random.below(bytes.length);
+        last kind = random.below(7);
+        last out = copy(bytes, 0, bytes.length);
+        if (kind == 0) {
+            out[at] = out[at] ^ ((1 << random.below(8)) as uint8);
+        } else if (kind == 1) {
+            out[at] = Interesting[random.below(Interesting.length)] as uint8;
+        } else if (kind == 2) {
+            last end = if (at + 1 + random.below(16) > bytes.length) bytes.length else at + 1 + random.below(16);
+            last kept = copy(bytes, 0, at);
+            for (let i = end; i < bytes.length; i++) {
+                kept.append(bytes[i]);
+            }
+            return kept;
+        } else if (kind == 5) {
+            for (let i = at; i < at + 4 && i < out.length; i++) {
+                out[i] = 255;
+            }
+        } else {
+            // Insert: random bytes (3), a copy of a span (4), or a span repeated up to 32 times (6).
+            last span = 1 + random.below(if (bytes.length - at < 64) bytes.length - at else 64);
+            last times = if (kind == 6) 2 + random.below(31) else 1;
+            last inserted: List<uint8> = new;
+            for (let t = 0; t < times && inserted.length + bytes.length < limit; t++) {
+                for (let i = 0; i < span; i++) {
+                    inserted.append(if (kind == 3) random.below(256) as uint8 else bytes[at + i]);
+                }
+            }
+            last joined = copy(bytes, 0, at);
+            for (let b in inserted) {
+                joined.append(b);
+            }
+            for (let i = at; i < bytes.length; i++) {
+                joined.append(bytes[i]);
+            }
+            return joined;
+        }
+        return out;
+    };
+
+    /// @brief A mutation campaign of a test file: a parser's check run on the inputs made from one seed.
+    export const Campaign = class (
+        /// @brief The name that the per-input step bound reports.
+        export last name: string;
+        /// @brief Makes the seed; a run of one input does not need it.
+        export last seed: func() -> List<uint8>;
+        /// @brief Every `stride`th byte of the seed is flipped.
+        export last stride: int;
+        /// @brief How many inputs of random edits follow.
+        export last rounds: int;
+        /// @brief The seed of the generator of the random edits.
+        export last generator: int64;
+        export last check: func(List<uint8>) -> bool;
+        /// @brief The steps an input may take for each byte of its length class (tests/fuzz/README.md).
+        export last steps_per_byte: int64;
+
+        export const init = func(label: string, bytes: func() -> List<uint8>, flip_stride: int, random_rounds: int,
+            generator_seed: int64, parser: func(List<uint8>) -> bool, per_byte: int64) {
+            name = label;
+            seed = bytes;
+            stride = flip_stride;
+            rounds = random_rounds;
+            generator = generator_seed;
+            check = parser;
+            steps_per_byte = per_byte;
+        };
+    );
+
+    /// @brief The campaign of `campaigns` called `name`.
+    export let named = func(campaigns: List<Campaign>, name: string) -> Campaign {
+        for (let campaign in campaigns) {
+            if (campaign.name == name) {
+                return campaign;
+            }
+        }
+        trap_with_message("no campaign " + name);
+    };
+
+    /// @brief The inputs of `campaign`, in order: every truncation of its seed, two bit flips of every `stride`th
+    /// byte and `rounds` inputs of one to four random edits each.
+    export let inputs = func(campaign: Campaign) -> List<List<uint8>> {
+        last seed = campaign.seed();
+        last out: List<List<uint8>> = new;
+        for (let n = 0; n < seed.length; n++) {
+            out.append(copy(seed, 0, n));
+        }
+        for (let i = 0; i < seed.length; i += campaign.stride) {
+            for (let mask in [1, 128]) {
+                last flipped = copy(seed, 0, seed.length);
+                flipped[i] = flipped[i] ^ (mask as uint8);
+                out.append(flipped);
+            }
+        }
+        last random = new Random(campaign.generator);
+        last limit = 4 * seed.length + 64;
+        for (let r = 0; r < campaign.rounds; r++) {
+            let input = seed;
+            last edits = 1 + random.below(4);
+            for (let e = 0; e < edits; e++) {
+                input = edit(input, random, limit);
+            }
+            out.append(input);
+        }
+        return out;
+    };
+
+    /// @brief Calls the campaign's check on each of its inputs. Returns how many it accepted.
+    export let run = func(campaign: Campaign) -> int {
+        let accepted = 0;
+        for (let input in inputs(campaign)) {
+            if (campaign.check(input)) {
+                accepted++;
+            }
+        }
+        return accepted;
+    };
+
+    /// @brief The entry of a test file's per-input runs (tests/stdlib/net-fuzz/budget.py). `dump` prints, for each
+    /// campaign, a line `campaign <name> <generator> <steps per byte>` and then a line `<name> <hex>` for each
+    /// input, with `""` for the empty one. `<name> <hex>` runs that campaign's check on one input, and `noop`
+    /// runs nothing, which measures what every run costs before its check.
+    export let member = func(campaigns: List<Campaign>, args: string[]) -> program.ExitCode {
+        if (args.length == 1 && args[0] == "noop") {
+            return program.ExitCode.Ok;
+        }
+        if (args.length == 1 && args[0] == "dump") {
+            for (let campaign in campaigns) {
+                console.print_line("campaign " + campaign.name + " " + campaign.generator.to_string() + " "
+                    + campaign.steps_per_byte.to_string());
+                for (let input in inputs(campaign)) {
+                    console.print_line(campaign.name + " " + (if (input.length == 0) "\"\"" else hex.encode(input)));
+                }
+            }
+            return program.ExitCode.Ok;
+        }
+        if (args.length == 2) {
+            match (hex.decode(args[1])) {
+                Result.Ok(bytes) => {
+                    let _ = named(campaigns, args[0]).check(bytes);
+                    return program.ExitCode.Ok;
+                },
+                Result.Err(_) => {},
+            }
+        }
+        console.print_line("usage: dump | noop | <campaign> <hex>");
+        return program.ExitCode.Failure;
+    };
+);

@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief Punycode (RFC 3492): the Bootstring encoding of a sequence of Unicode code points as ASCII letters,
 /// digits, and hyphens, used by IDNA for `xn--` labels.
@@ -10,8 +10,8 @@ let strings = import:Std.Text.Strings;
 /// hostile input fails with OutOfRange instead of overflowing. The encoder writes lowercase digits and does
 /// not produce the optional mixed-case annotation (appendix A); the decoder accepts digits in either case and
 /// copies basic code points as they are.
-/// @see [Std.Net.Core.Punycode](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Core-Punycode)
-#Since("0.3.0")
+/// @see [Std.Net.Core.Punycode](https://github.com/libneura/neura/wiki/Stdlib-Net-Core-Punycode)
+.Since("0.3.0")
 export let Punycode = module (
     const Base: int64 = 36;
     const TMin: int64 = 1;
@@ -29,10 +29,10 @@ export let Punycode = module (
     ///
     /// Errors: Parse OutOfRange at the index of a value that is not a Unicode scalar value (a surrogate
     /// 0xD800-0xDFFF or above 0x10FFFF), or at 0 when the delta arithmetic would pass maxint.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let encode = func(code_points: uint32[list]) -> Result<string> {
+    .[NoDiscard, Pure, ThreadSafe]
+    export let encode = func(code_points: List<uint32>) -> Result<string> {
         last count = code_points.length;
-        last output: uint8[list] = new;
+        last output: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             last c = code_points[i] as int64;
             if (c > MaxScalar || (c >= 55296 && c <= 57343)) {
@@ -94,8 +94,8 @@ export let Punycode = module (
             delta++;
             n++;
         }
-        let [valid, text] = string.from_utf8(output);
-        if (not valid) {
+        let (valid, text) = string.from_utf8(output);
+        if (!valid) {
             trap_with_message("invalid state: punycode output is not ASCII");
         }
         return Result<string>.Ok(text);
@@ -107,10 +107,10 @@ export let Punycode = module (
     /// delimiter or a byte that is not a base-36 digit after it; UnexpectedEnd when the last variable-length
     /// integer is cut short; OutOfRange when the arithmetic passes maxint or a decoded value is basic (below
     /// 0x80), a surrogate, or above 0x10FFFF.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let decode = func(text: string) -> Result<uint32[list]> {
+    .[NoDiscard, Pure, ThreadSafe]
+    export let decode = func(text: string) -> Result<List<uint32>> {
         last length = text.byte_length;
-        last output: uint32[list] = new;
+        last output: List<uint32> = new;
         let delimiter = -1;
         for (let j = 0; j < length; j++) {
             if (text.byte_at(j) == 45) {
@@ -121,7 +121,7 @@ export let Punycode = module (
             for (let j = 0; j < delimiter; j++) {
                 last b = text.byte_at(j);
                 if (b >= 128) {
-                    return failed<uint32[list]>(ParseErrorKind.InvalidCharacter, j,
+                    return failed<List<uint32>>(ParseErrorKind.InvalidCharacter, j,
                         "non-basic code point before the delimiter");
                 }
                 output.append(b as uint32);
@@ -131,22 +131,22 @@ export let Punycode = module (
         let i: int64 = 0;
         let bias = InitialBias;
         // RFC 3492 section 6.2: the last delimiter is consumed only when basic code points precede it.
-        let position = delimiter > 0 ? delimiter + 1 : 0;
+        let position = if (delimiter > 0) delimiter + 1 else 0;
         while (position < length) {
             last old_i = i;
             let w: int64 = 1;
             let k = Base;
             while (true) {
                 if (position >= length) {
-                    return failed<uint32[list]>(ParseErrorKind.UnexpectedEnd, length, "truncated punycode integer");
+                    return failed<List<uint32>>(ParseErrorKind.UnexpectedEnd, length, "truncated punycode integer");
                 }
                 last digit = digit_value(text.byte_at(position));
                 if (digit < 0) {
-                    return failed<uint32[list]>(ParseErrorKind.InvalidCharacter, position, "not a punycode digit");
+                    return failed<List<uint32>>(ParseErrorKind.InvalidCharacter, position, "not a punycode digit");
                 }
                 position++;
                 if (digit > (MaxInt - i) / w) {
-                    return failed<uint32[list]>(ParseErrorKind.OutOfRange, position - 1, "punycode overflow");
+                    return failed<List<uint32>>(ParseErrorKind.OutOfRange, position - 1, "punycode overflow");
                 }
                 i += digit * w;
                 last t = threshold(k, bias);
@@ -154,7 +154,7 @@ export let Punycode = module (
                     break;
                 }
                 if (w > MaxInt / (Base - t)) {
-                    return failed<uint32[list]>(ParseErrorKind.OutOfRange, position - 1, "punycode overflow");
+                    return failed<List<uint32>>(ParseErrorKind.OutOfRange, position - 1, "punycode overflow");
                 }
                 w *= Base - t;
                 k += Base;
@@ -162,26 +162,26 @@ export let Punycode = module (
             last size = (output.length as int64) + 1;
             bias = adapt(i - old_i, size, old_i == 0);
             if (i / size > MaxInt - n) {
-                return failed<uint32[list]>(ParseErrorKind.OutOfRange, position - 1, "punycode overflow");
+                return failed<List<uint32>>(ParseErrorKind.OutOfRange, position - 1, "punycode overflow");
             }
             n += i / size;
             i = i % size;
             if (n < 128 || n > MaxScalar || (n >= 55296 && n <= 57343)) {
-                return failed<uint32[list]>(ParseErrorKind.OutOfRange, position - 1,
+                return failed<List<uint32>>(ParseErrorKind.OutOfRange, position - 1,
                     "decoded value is not a non-basic scalar value");
             }
             insert_at(output, i as int, n as uint32);
             i++;
         }
-        return Result<uint32[list]>.Ok(output);
+        return Result<List<uint32>>.Ok(output);
     };
 
     /// @brief The Punycode encoding of the text's scalar values. Errors as in encode (only overflow can occur).
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let encode_text = func(text: string) -> Result<string> => encode(strings.scalars(text));
 
     /// @brief The text a Punycode string encodes. Errors as in decode.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let decode_text = func(text: string) -> Result<string> {
         last points = decode(text)?;
         return Result<string>.Ok(strings.from_scalars(points));
@@ -194,13 +194,13 @@ export let Punycode = module (
         if (k <= bias) {
             return TMin;
         }
-        return if (k >= bias + TMax) -> TMax
-            else -> k - bias;
+        return if (k >= bias + TMax) TMax
+            else k - bias;
     };
 
     /// @brief Bias adaptation (RFC 3492 section 6.1).
     let adapt = func(delta_in: int64, num_points: int64, first_time: bool) -> int64 {
-        let delta = first_time ? delta_in / Damp : delta_in / 2;
+        let delta = if (first_time) delta_in / Damp else delta_in / 2;
         delta += delta / num_points;
         let k: int64 = 0;
         while (delta > ((Base - TMin) * TMax) / 2) {
@@ -211,7 +211,7 @@ export let Punycode = module (
     };
 
     /// @brief The ASCII byte of a digit value 0-35: a-z then 0-9.
-    let digit_byte = func(d: int64) -> uint8 => d < 26 ? (d + 97) as uint8 : (d + 22) as uint8;
+    let digit_byte = func(d: int64) -> uint8 => if (d < 26) (d + 97) as uint8 else (d + 22) as uint8;
 
     /// @brief The value of a base-36 digit in either case, or -1.
     let digit_value = func(b: uint8) -> int64 {
@@ -221,12 +221,12 @@ export let Punycode = module (
         if (b >= 65 && b <= 90) {
             return (b as int64) - 65;
         }
-        return if (b >= 97 && b <= 122) -> (b as int64) - 97
-            else -> -1;
+        return if (b >= 97 && b <= 122) (b as int64) - 97
+            else -1;
     };
 
     /// @brief Inserts the value at the index, shifting later values right.
-    let insert_at = func(values: uint32[list], index: int, value: uint32) {
+    let insert_at = func(values: List<uint32>, index: int, value: uint32) {
         values.append(value);
         let j = values.length - 1;
         while (j > index) {

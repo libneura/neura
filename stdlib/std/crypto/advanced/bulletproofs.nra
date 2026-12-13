@@ -1,20 +1,20 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let edwards = import:Std.Crypto.Internal.Edwards25519;
-let entropy = import:Std.Crypto.Random.Entropy;
-let error = import:Std.Core.Error;
-let merlin = import:Std.Crypto.Advanced.Merlin;
-let mp = import:Std.Crypto.Internal.Mp;
-let ristretto = import:Std.Crypto.Internal.Ristretto255Core;
-let sha3 = import:Std.Crypto.Hash.Sha3;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Internal.Edwards25519 as edwards;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Core.Error as error;
+import Std.Crypto.Advanced.Merlin as merlin;
+import Std.Crypto.Internal.Mp as mp;
+import Std.Crypto.Internal.Ristretto255Core as ristretto;
+import Std.Crypto.Hash.Sha3 as sha3;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Bulletproofs range proofs for one or more values with Dalek's default ristretto255 generators and Merlin framing.
-/// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
-#Since("0.3.0")
+/// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
+.Since("0.3.0")
 export let Bulletproofs = module (
     let fail = func<T>(message: string) -> Result<T> => Result<T>.Err(error.custom("crypto.bulletproofs", message));
 
@@ -30,16 +30,16 @@ export let Bulletproofs = module (
 
     let check_shape = func(bits, values, blindings: int) {
         check_bits(bits);
-        if (not valid_count(values) || values != blindings) {
+        if (!valid_count(values) || values != blindings) {
             trap_with_message("invalid argument: Bulletproofs needs 1, 2, 4, 8 or 16 values with matching blindings");
         }
     };
 
     let random_length = func(bits, count: int) -> int => 64 * count * (2 * bits + 4);
-    let zero = func -> uint32[list] => mp.zeros(8);
-    let one = func -> uint32[list] => mp.small(1, 8);
+    let zero = func -> List<uint32> => mp.zeros(8);
+    let one = func -> List<uint32> => mp.small(1, 8);
 
-    let append_generator_chain = func(points: edwards.Point[list], prefix: uint8, count, block: int,
+    let append_generator_chain = func(points: List<edwards.Point>, prefix: uint8, count, block: int,
         group: ristretto.Group) {
         let hash: sha3.Shake256 = new;
         hash.update(words.utf8("GeneratorsChain"));
@@ -53,8 +53,8 @@ export let Bulletproofs = module (
         export last group: ristretto.Group;
         export last base: edwards.Point;
         export last blinding: edwards.Point;
-        export last g: edwards.Point[list];
-        export last h: edwards.Point[list];
+        export last g: List<edwards.Point>;
+        export last h: List<edwards.Point>;
 
         export let init = func(bits, blocks: int) {
             crypto_policy.require(Algorithm.Bulletproofs);
@@ -69,25 +69,25 @@ export let Bulletproofs = module (
             }
         };
 
-        export let.override to_string = func -> string => "Bulletproofs Generators";
+        export override let to_string = func -> string => "Bulletproofs Generators";
     );
 
-    let read_scalar = func(group: ristretto.Group, bytes: uint8[list]) -> Result<uint32[list]> {
+    let read_scalar = func(group: ristretto.Group, bytes: List<uint8>) -> Result<List<uint32>> {
         match (group.scalar_canonical(bytes)) {
             Optional.Some(value) => {
-                return Result<uint32[list]>.Ok(value);
+                return Result<List<uint32>>.Ok(value);
             },
             Optional.None => {
-                return fail<uint32[list]>("noncanonical Bulletproofs scalar");
+                return fail<List<uint32>>("noncanonical Bulletproofs scalar");
             },
         }
-        return fail<uint32[list]>("invalid Bulletproofs scalar");
+        return fail<List<uint32>>("invalid Bulletproofs scalar");
     };
 
-    let read_point = func(group: ristretto.Group, bytes: uint8[list], identity_allowed: bool) -> Result<edwards.Point> {
+    let read_point = func(group: ristretto.Group, bytes: List<uint8>, identity_allowed: bool) -> Result<edwards.Point> {
         match (group.decode(bytes)) {
             Optional.Some(point) => {
-                if (not identity_allowed && group.is_identity(point)) {
+                if (!identity_allowed && group.is_identity(point)) {
                     return fail<edwards.Point>("the identity is invalid for a Bulletproofs proof point");
                 }
                 return Result<edwards.Point>.Ok(point);
@@ -110,28 +110,28 @@ export let Bulletproofs = module (
         transcript.append_u64(words.utf8("n"), bits as uint64);
     };
 
-    let absorb = func(transcript: merlin.Transcript, tag: string, bytes: uint8[list]) {
+    let absorb = func(transcript: merlin.Transcript, tag: string, bytes: List<uint8>) {
         transcript.append_message(words.utf8(tag), bytes);
     };
 
-    let challenge = func(group: ristretto.Group, transcript: merlin.Transcript, tag: string) -> Result<uint32[list]> {
+    let challenge = func(group: ristretto.Group, transcript: merlin.Transcript, tag: string) -> Result<List<uint32>> {
         last value = group.scalar_reduce(transcript.challenge_bytes(words.utf8(tag), 64));
         if (mp.is_zero(value) == 1) {
-            return fail<uint32[list]>("a Bulletproofs transcript challenge is zero");
+            return fail<List<uint32>>("a Bulletproofs transcript challenge is zero");
         }
-        return Result<uint32[list]>.Ok(value);
+        return Result<List<uint32>>.Ok(value);
     };
 
-    let random_scalar = func(group: ristretto.Group, bytes: uint8[list], index: int) -> uint32[list] =>
+    let random_scalar = func(group: ristretto.Group, bytes: List<uint8>, index: int) -> List<uint32> =>
         group.scalar_reduce(words.slice(bytes, 64 * index, 64 * (index + 1)));
 
-    let commitment = func(gens: Generators, value: uint32[list], blind: uint32[list]) -> edwards.Point {
+    let commitment = func(gens: Generators, value: List<uint32>, blind: List<uint32>) -> edwards.Point {
         last group = gens.group;
         return group.add(group.multiply(value, gens.base), group.multiply(blind, gens.blinding));
     };
 
-    let inner_product = func(group: ristretto.Group, left: uint32[list][list], left_at: int, right: uint32[list][list],
-        right_at: int, count: int) -> uint32[list] {
+    let inner_product = func(group: ristretto.Group, left: List<List<uint32>>, left_at: int, right: List<List<uint32>>,
+        right_at: int, count: int) -> List<uint32> {
         let total = zero();
         for (let i = 0; i < count; i++) {
             total = group.scalar_add(total, group.scalar_multiply(left[left_at + i], right[right_at + i]));
@@ -140,14 +140,14 @@ export let Bulletproofs = module (
     };
 
     // Each round publishes cross terms and then folds scalar vectors and their generators.
-    let prove_inner_product = func(gens: Generators, transcript: merlin.Transcript, left: uint32[list][list],
-        right: uint32[list][list], inverse_y: uint32[list], w: uint32[list], proof: uint8[list]) -> Result<Unit> {
+    let prove_inner_product = func(gens: Generators, transcript: merlin.Transcript, left: List<List<uint32>>,
+        right: List<List<uint32>>, inverse_y: List<uint32>, w: List<uint32>, proof: List<uint8>) -> Result<Unit> {
         last group = gens.group;
         let count = left.length;
         inner_domain(transcript, count);
         last q = group.multiply(w, gens.base);
         let g = gens.g;
-        let h: edwards.Point[list] = new;
+        let h: List<edwards.Point> = new;
         let power = one();
         for (let i = 0; i < count; i++) {
             h.append(group.multiply(power, gens.h[i]));
@@ -189,18 +189,18 @@ export let Bulletproofs = module (
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    let make_proof = func(gens: Generators, transcript: merlin.Transcript, bits: int, values: uint64[list],
-        blinds: uint32[list][list], random: uint8[list]) -> Result<[uint8[list][list], uint8[list]]> {
+    let make_proof = func(gens: Generators, transcript: merlin.Transcript, bits: int, values: List<uint64>,
+        blinds: List<List<uint32>>, random: List<uint8>) -> Result<(List<List<uint8>>, List<uint8>)> {
         last group = gens.group;
         last blocks = values.length;
         last dimension = bits * blocks;
-        let encoded_values: uint8[list][list] = new;
+        let encoded_values: List<List<uint8>> = new;
         let alpha = zero();
         let rho = zero();
         let a = group.identity();
         let s = group.identity();
-        let left_mask: uint32[list][list] = new;
-        let right_mask: uint32[list][list] = new;
+        let left_mask: List<List<uint32>> = new;
+        let right_mask: List<List<uint32>> = new;
         for (let block = 0; block < blocks; block++) {
             last value = values[block];
             last offset = block * (2 * bits + 2);
@@ -223,7 +223,7 @@ export let Bulletproofs = module (
         a = group.add(a, group.multiply(alpha, gens.blinding));
         s = group.add(s, group.multiply(rho, gens.blinding));
         if (group.is_identity(a) || group.is_identity(s)) {
-            return fail<[uint8[list][list], uint8[list]]>("degenerate Bulletproofs bit commitment");
+            return fail<(List<List<uint8>>, List<uint8>)>("degenerate Bulletproofs bit commitment");
         }
         last encoded_a = group.encode(a);
         last encoded_s = group.encode(s);
@@ -237,8 +237,8 @@ export let Bulletproofs = module (
         last z = challenge(group, transcript, "z")?;
         last z_sq = group.scalar_multiply(z, z);
 
-        let left_constant: uint32[list][list] = new;
-        let right_constant: uint32[list][list] = new;
+        let left_constant: List<List<uint32>> = new;
+        let right_constant: List<List<uint32>> = new;
         let power_y = one();
         let block_z = z_sq;
         let value_blinding = zero();
@@ -277,7 +277,7 @@ export let Bulletproofs = module (
         last t1_commitment = commitment(gens, t1, t1_blind);
         last t2_commitment = commitment(gens, t2, t2_blind);
         if (group.is_identity(t1_commitment) || group.is_identity(t2_commitment)) {
-            return fail<[uint8[list][list], uint8[list]]>("degenerate Bulletproofs polynomial commitment");
+            return fail<(List<List<uint8>>, List<uint8>)>("degenerate Bulletproofs polynomial commitment");
         }
         last encoded_t1 = group.encode(t1_commitment);
         last encoded_t2 = group.encode(t2_commitment);
@@ -302,7 +302,7 @@ export let Bulletproofs = module (
         absorb(transcript, "e_blinding", encoded_e_blind);
         last w = challenge(group, transcript, "w")?;
 
-        let proof: uint8[list] = new;
+        let proof: List<uint8> = new;
         words.append_all(proof, encoded_a);
         words.append_all(proof, encoded_s);
         words.append_all(proof, encoded_t1);
@@ -311,11 +311,11 @@ export let Bulletproofs = module (
         words.append_all(proof, encoded_tx_blind);
         words.append_all(proof, encoded_e_blind);
         let _ = prove_inner_product(gens, transcript, left_constant, right_constant, group.scalar_invert(y), w, proof)?;
-        return Result<[uint8[list][list], uint8[list]]>.Ok([encoded_values, proof]);
+        return Result<(List<List<uint8>>, List<uint8>)>.Ok((encoded_values, proof));
     };
 
-    let word_bytes = func(value: uint64) -> uint8[list] {
-        let bytes: uint8[list] = new;
+    let word_bytes = func(value: uint64) -> List<uint8> {
+        let bytes: List<uint8> = new;
         words.append64_le(bytes, value);
         return bytes;
     };
@@ -330,10 +330,10 @@ export let Bulletproofs = module (
         return count;
     };
 
-    let part = func(bytes: uint8[list], index: int) -> uint8[list] => words.slice(bytes, 32 * index, 32 * (index + 1));
+    let part = func(bytes: List<uint8>, index: int) -> List<uint8> => words.slice(bytes, 32 * index, 32 * (index + 1));
 
-    let delta = func(group: ristretto.Group, bits, blocks: int, y: uint32[list], z: uint32[list], z_sq: uint32[list])
-        -> uint32[list] {
+    let delta = func(group: ristretto.Group, bits, blocks: int, y: List<uint32>, z: List<uint32>, z_sq: List<uint32>)
+        -> List<uint32> {
         let sum_y = zero();
         let sum_2 = zero();
         let sum_z = zero();
@@ -356,15 +356,15 @@ export let Bulletproofs = module (
             group.scalar_multiply(sum_z, sum_2));
     };
 
-    let verification_weights = func(group: ristretto.Group, bits: int, challenges: uint32[list][list],
-        inverses: uint32[list][list]) -> uint32[list][list] {
-        let weights: uint32[list][list] = new;
+    let verification_weights = func(group: ristretto.Group, bits: int, challenges: List<List<uint32>>,
+        inverses: List<List<uint32>>) -> List<List<uint32>> {
+        let weights: List<List<uint32>> = new;
         last rounds = challenges.length;
         for (let i = 0; i < bits; i++) {
             let weight = one();
             for (let j = 0; j < rounds; j++) {
                 last bit = (i >> (rounds - 1 - j)) & 1;
-                last factor = bit == 1 ? challenges[j] : inverses[j];
+                last factor = if (bit == 1) challenges[j] else inverses[j];
                 weight = group.scalar_multiply(weight, factor);
             }
             weights.append(weight);
@@ -372,13 +372,13 @@ export let Bulletproofs = module (
         return weights;
     };
 
-    let verify_proof = func(gens: Generators, transcript: merlin.Transcript, bits: int, encoded_values: uint8[list][list],
-        proof: uint8[list]) -> Result<bool> {
+    let verify_proof = func(gens: Generators, transcript: merlin.Transcript, bits: int, encoded_values: List<List<uint8>>,
+        proof: List<uint8>) -> Result<bool> {
         last group = gens.group;
         last blocks = encoded_values.length;
         last dimension = bits * blocks;
         last rounds = log2_bits(dimension);
-        let values: edwards.Point[list] = new;
+        let values: List<edwards.Point> = new;
         for (let encoded_v in encoded_values) {
             values.append(read_point(group, encoded_v, true)?);
         }
@@ -424,14 +424,14 @@ export let Bulletproofs = module (
         }
         polynomial = group.add(polynomial, group.multiply(group.scalar_subtract(adjustment, tx), gens.base));
         polynomial = group.subtract(polynomial, group.multiply(tx_blind, gens.blinding));
-        if (not group.is_identity(polynomial)) {
+        if (!group.is_identity(polynomial)) {
             return Result<bool>.Ok(false);
         }
 
         inner_domain(transcript, dimension);
         let inner = group.add(a, group.multiply(x, s));
-        let challenges: uint32[list][list] = new;
-        let inverses: uint32[list][list] = new;
+        let challenges: List<List<uint32>> = new;
+        let inverses: List<List<uint32>> = new;
         for (let i = 0; i < rounds; i++) {
             last encoded_l = part(proof, 7 + 2 * i);
             last encoded_r = part(proof, 8 + 2 * i);
@@ -478,28 +478,28 @@ export let Bulletproofs = module (
     /// @brief Proves one value in [0, 2^bits) and returns [commitment, proof] in Dalek's encoding.
     /// Supply one canonical 32-byte blinding scalar and 64 * (2 * bits + 4) independent unpredictable bytes.
     /// See prove_aggregate_with for the supported widths and random material requirements.
-    /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
-    #[NoDiscard, Since("0.3.0")]
+    /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
+    .[NoDiscard, Since("0.3.0")]
     export let prove_with = func(transcript: merlin.Transcript, bits: int, value: uint64,
-        blinding: uint8[list], random: uint8[list]) -> Result<[uint8[list], uint8[list]]> {
+        blinding: List<uint8>, random: List<uint8>) -> Result<(List<uint8>, List<uint8>)> {
         last result = prove_aggregate_with(transcript, bits, new([value]), new([blinding]), random)?;
-        return Result<[uint8[list], uint8[list]]>.Ok([result[0][0], result[1]]);
+        return Result<(List<uint8>, List<uint8>)>.Ok((result[0][0], result[1]));
     };
 
     /// @brief Proves one value using fresh operating system randomness for the proof.
-    /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
-    #[NoDiscard, Since("0.3.0")]
-    export let prove = func(transcript: merlin.Transcript, bits: int, value: uint64, blinding: uint8[list])
-        -> Result<[uint8[list], uint8[list]]> {
+    /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
+    .[NoDiscard, Since("0.3.0")]
+    export let prove = func(transcript: merlin.Transcript, bits: int, value: uint64, blinding: List<uint8>)
+        -> Result<(List<uint8>, List<uint8>)> {
         last result = prove_aggregate(transcript, bits, new([value]), new([blinding]))?;
-        return Result<[uint8[list], uint8[list]]>.Ok([result[0][0], result[1]]);
+        return Result<(List<uint8>, List<uint8>)>.Ok((result[0][0], result[1]));
     };
 
     /// @brief Verifies one Dalek range proof deterministically by checking both group equations.
-    /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
-    #[NoDiscard, Since("0.3.0")]
-    export let verify = func(transcript: merlin.Transcript, bits: int, commitment: uint8[list],
-        proof: uint8[list]) -> bool => verify_aggregate(transcript, bits, new([commitment]), proof);
+    /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
+    .[NoDiscard, Since("0.3.0")]
+    export let verify = func(transcript: merlin.Transcript, bits: int, commitment: List<uint8>,
+        proof: List<uint8>) -> bool => verify_aggregate(transcript, bits, new([commitment]), proof);
 
     /// @brief Produces one Dalek range proof for an ordered list of values in [0, 2^bits).
     /// Returns the list of commitments in input order and then the proof bytes.
@@ -511,10 +511,10 @@ export let Bulletproofs = module (
     /// out-of-range values, and degenerate proof points return errors. The caller's Merlin transcript
     /// is forked. Scalar multiplication of secret values is branch-free in source. The runtime
     /// does not guarantee constant time.
-    /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
-    #[NoDiscard, Since("0.3.0")]
-    export let prove_aggregate_with = func(transcript: merlin.Transcript, bits: int, values: uint64[list],
-        blindings: uint8[list][list], random: uint8[list]) -> Result<[uint8[list][list], uint8[list]]> {
+    /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
+    .[NoDiscard, Since("0.3.0")]
+    export let prove_aggregate_with = func(transcript: merlin.Transcript, bits: int, values: List<uint64>,
+        blindings: List<List<uint8>>, random: List<uint8>) -> Result<(List<List<uint8>>, List<uint8>)> {
         check_shape(bits, values.length, blindings.length);
         if (random.length != random_length(bits, values.length)) {
             trap_with_message("invalid argument: incorrect Bulletproofs randomness length");
@@ -522,12 +522,12 @@ export let Bulletproofs = module (
         if (bits < 64) {
             for (let value in values) {
                 if ((value >> bits) != 0) {
-                    return fail<[uint8[list][list], uint8[list]]>("the value is outside the Bulletproofs range");
+                    return fail<(List<List<uint8>>, List<uint8>)>("the value is outside the Bulletproofs range");
                 }
             }
         }
         let gens: Generators = new(bits, values.length);
-        let scalars: uint32[list][list] = new;
+        let scalars: List<List<uint32>> = new;
         for (let blind in blindings) {
             scalars.append(read_scalar(gens.group, blind)?);
         }
@@ -536,10 +536,10 @@ export let Bulletproofs = module (
 
     /// @brief Produces an aggregate range proof with fresh operating system randomness.
     /// The values and caller-supplied blindings follow the same contract as prove_aggregate_with.
-    /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
-    #[NoDiscard, Since("0.3.0")]
-    export let prove_aggregate = func(transcript: merlin.Transcript, bits: int, values: uint64[list],
-        blindings: uint8[list][list]) -> Result<[uint8[list][list], uint8[list]]> {
+    /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
+    .[NoDiscard, Since("0.3.0")]
+    export let prove_aggregate = func(transcript: merlin.Transcript, bits: int, values: List<uint64>,
+        blindings: List<List<uint8>>) -> Result<(List<List<uint8>>, List<uint8>)> {
         check_shape(bits, values.length, blindings.length);
         let random = entropy.os_bytes(random_length(bits, values.length))?;
         last result = prove_aggregate_with(transcript, bits, values, blindings, random);
@@ -552,13 +552,13 @@ export let Bulletproofs = module (
     /// Widths are 8, 16, 32, and 64. A list contains 1, 2, 4, 8, or 16 commitments in proving order.
     /// An unsupported width traps. Wrong encodings, mismatched transcripts, invalid counts, and failed
     /// group equations return false. The caller's Merlin transcript is forked.
-    /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
-    #[NoDiscard, Since("0.3.0")]
-    export let verify_aggregate = func(transcript: merlin.Transcript, bits: int, commitments: uint8[list][list],
-        proof: uint8[list]) -> bool {
+    /// @see [Std.Crypto.Advanced.Bulletproofs](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Advanced-Bulletproofs)
+    .[NoDiscard, Since("0.3.0")]
+    export let verify_aggregate = func(transcript: merlin.Transcript, bits: int, commitments: List<List<uint8>>,
+        proof: List<uint8>) -> bool {
         check_bits(bits);
         last count = commitments.length;
-        if (not valid_count(count) || proof.length != 32 * (9 + 2 * log2_bits(bits * count))) {
+        if (!valid_count(count) || proof.length != 32 * (9 + 2 * log2_bits(bits * count))) {
             return false;
         }
         for (let encoded in commitments) {

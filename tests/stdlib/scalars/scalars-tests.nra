@@ -1,5 +1,5 @@
-let scalars = import:Std.Text.Scalars;
-let test = import:Std.Test;
+import Std.Text.Scalars as scalars;
+import Std.Test as test;
 
 let ScalarsTests = module (
     // A reference classification of one ASCII value, written as a table of

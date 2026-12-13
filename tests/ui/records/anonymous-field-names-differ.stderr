@@ -1,0 +1,8 @@
+error[E0403]: expected record (x: int32, y: int32), got record (x: int32, z: int32)
+ --> $DIR/anonymous-field-names-differ.nra:2:42
+  |
+2 |     let point: record (x: int, y: int) = record { x: 1, z: 2 };
+  |                                          ^^^^^^^^^^^^^^^^^^^^^ expected record (x: int32, y: int32), found record (x: int32, z: int32)
+  |                ----------------------- expected because of this type
+
+For more information about this error, try `neura explain E0403`.

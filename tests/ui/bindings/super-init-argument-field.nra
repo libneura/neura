@@ -1,0 +1,14 @@
+// The arguments of super.init run before the base exists: a field of the
+// base is not readable there.
+let Base = class (
+    export let seen: int = 1;
+    export let total: int;
+    export let init = func(value: int) {
+        total = value;
+    };
+);
+let Derived = class:Base (
+    export let init = func(n: int) {
+        super.init(seen + n);
+    };
+);

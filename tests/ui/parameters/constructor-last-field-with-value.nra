@@ -1,0 +1,11 @@
+// A 'last' field with an initializer is assigned once already, so the
+// constructor's assignment is a second one (E0401).
+let Point = class (
+    export last x: int = 1;
+    export last y: int;
+
+    export let init = func(x, y: int) {
+        instance.x = x;
+        instance.y = y;
+    };
+);

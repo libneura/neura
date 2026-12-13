@@ -1,0 +1,24 @@
+// A list's element borrowed by an '&R' argument: removing element 0
+// during the call makes the next access through the borrow trap, as a
+// for-each loop does after the list changes length.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (let x: int);
+
+const shrink = func(p: &P, xs: List<P>) {
+    console.print_line("before " + p.x.to_string());
+    xs.remove_at(0);
+    console.print_line("removed " + xs.length.to_string());
+    p.x = 5;
+    console.print_line("not reached");
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let xs: List<P> = new([P(1), P(2)]);
+        shrink(&xs[0], xs);
+        console.print_line("not reached");
+        return program.ExitCode.Ok;
+    };
+);

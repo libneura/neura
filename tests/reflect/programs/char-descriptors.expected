@@ -1,0 +1,4 @@
+char Char char? Enum true false
+char true Char 0
+char? true true
+0:Nil 1:Bool 2:Integer 3:Float 4:String 5:Class 6:Interface 7:Record 8:Enum 9:Tuple 10:Array 11:List 12:Function 13:Any 14:TypeParameter 15:Other 16:Char 17:Other 

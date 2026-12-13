@@ -84,7 +84,8 @@ bool tier_shadow_heap_always() { return false; }
 
 std::string describe(const TierStatistics& s) {
     const auto& steps = s.steps;
-    const auto total = steps.lifted + steps.wired + steps.empty + steps.declined + steps.reference + steps.region + steps.kernel;
+    const auto total = steps.lifted + steps.wired + steps.empty + steps.declined + steps.reference + steps.region +
+                       steps.kernel + steps.list_run;
     const auto percent = [&](std::uint64_t part) {
         char text[32];
         std::snprintf(text, sizeof text, "%.1f%%", total ? 100.0 * static_cast<double>(part) / total : 0.0);
@@ -106,7 +107,8 @@ std::string describe(const TierStatistics& s) {
            " (lifted " + std::to_string(steps.lifted) + ", wired " + std::to_string(steps.wired) + ", empty " +
            std::to_string(steps.empty) + "), tier 0 " + percent(steps.reference + steps.declined) + " (reference " +
            std::to_string(steps.reference) + ", declined " + std::to_string(steps.declined) + ")" +
-           (steps.kernel != 0 ? ", kernel calls " + std::to_string(steps.kernel) : std::string()) + "\n";
+           (steps.kernel != 0 ? ", kernel calls " + std::to_string(steps.kernel) : std::string()) +
+           (steps.list_run != 0 ? ", managed list runs " + std::to_string(steps.list_run) : std::string()) + "\n";
     const auto& r = s.region_counts;
     if (s.regions != 0 || !s.region_rejections.empty()) {
         out += "tier: regions " + std::to_string(s.regions) + " (" + std::to_string(s.region_blocks) +
@@ -155,6 +157,9 @@ std::string describe(const TierStatistics& s) {
                std::to_string(n.references) + ", state traps " + std::to_string(n.state_traps) + ", exits " +
                std::to_string(n.exits) + "; traps in place " + std::to_string(n.traps) + "; steps in native code " +
                std::to_string(n.steps) + "\n";
+        out += "tier: native loop preflight back-offs " + std::to_string(n.loop_preflight_backoffs) + "\n";
+        out += "tier: native OSR programs " + std::to_string(s.native_osr_programs) + ", entered " +
+               std::to_string(n.osr_entries) + "\n";
         out += "tier: native heap: allocations fast " + std::to_string(n.fast_allocations) + ", slow " +
                std::to_string(n.slow_allocations) + "; appends fast " + std::to_string(n.fast_appends) + ", slow " +
                std::to_string(n.slow_appends) + "; checks removed:";
@@ -172,6 +177,14 @@ std::string describe(const TierStatistics& s) {
         for (const auto& [reason, count] : s.native_rejections) {
             out += "tier: no native program " + std::to_string(count) + ": " + reason + "\n";
         }
+        const auto refusals = [&](const std::string& label, const auto& counts) {
+            if (counts.empty()) out += "tier: " + label + "s: none\n";
+            for (const auto& [reason, count] : counts) {
+                out += "tier: " + label + " " + std::to_string(count) + ": " + reason + "\n";
+            }
+        };
+        refusals("inline refusal", s.native_inline_refusals);
+        refusals("loop hoist refusal", s.native_loop_refusals);
         std::vector<std::pair<std::uint64_t, std::pair<std::uint32_t, std::uint32_t>>> ends;
         for (const auto& [block, count] : s.native_deopts) ends.emplace_back(count, block);
         std::sort(ends.begin(), ends.end(), std::greater<>());
@@ -617,6 +630,14 @@ void TierCache::add_steps(const TierSteps& steps) {
     statistics_.steps.reference += steps.reference;
     statistics_.steps.region += steps.region;
     statistics_.steps.kernel += steps.kernel;
+    statistics_.steps.list_run += steps.list_run;
+}
+
+CompileActivity TierCache::compile_activity() const {
+    const std::lock_guard lock(mutex_);
+    return {statistics_.attempted, statistics_.jit_compiled, statistics_.native_programs,
+            statistics_.native_failed, native_lazy_entries_, statistics_.native_osr_programs,
+            statistics_.native_bytes};
 }
 
 TierStatistics TierCache::statistics() const {

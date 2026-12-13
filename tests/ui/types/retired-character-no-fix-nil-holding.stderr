@@ -1,0 +1,19 @@
+error[E0587]: the class Character is retired; write 'char'
+ --> $DIR/retired-character-no-fix-nil-holding.nra:3:11
+  |
+3 | let none: character.Character = nil;
+  |           ^^^^^^^^^^^^^^^^^^^ no fix: the rewrite would not compile
+  |
+  = note: Std.Core.Character's class is retired: a character is the built-in type 'char', whose companion is Std.Core.Character
+  = help: a char is a value, never nil: hold a char?, or a chosen character for none
+
+error[E0425]: nil requires an optional type
+ --> $DIR/retired-character-no-fix-nil-holding.nra:3:33
+  |
+3 | let none: character.Character = nil;
+  |                                 ^^^ expected char, which is never absent
+  |
+  = note: a char is a value, never nil and no class reference; Std.Core.Character's class is retired, and its functions return a char
+
+Some errors have detailed explanations: E0425, E0587.
+For more information about an error, try `neura explain E0425`.

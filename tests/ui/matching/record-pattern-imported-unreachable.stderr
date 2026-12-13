@@ -1,0 +1,11 @@
+error[E0491]: unreachable match arm
+ --> $DIR/record-pattern-imported-unreachable.nra:7:5
+  |
+6 |     pub.Account(id, _) => id,
+  |     ------------------ this earlier arm covers every value it matches
+7 |     pub.Account(1, secret) => secret,
+  |     ^^^^^^^^^^^^^^^^^^^^^^ no value reaches this arm
+  |
+  = help: remove the arm, or move it before the arms that cover it
+
+For more information about this error, try `neura explain E0491`.

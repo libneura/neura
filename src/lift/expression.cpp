@@ -46,6 +46,14 @@ ExpressionPtr binary(std::string op, std::uint32_t type, ExpressionPtr left, Exp
     return e;
 }
 
+ExpressionPtr select(std::uint32_t type, ExpressionPtr condition, ExpressionPtr when_true, ExpressionPtr when_false) {
+    auto e = std::make_shared<Expression>();
+    e->kind = Expression::Kind::Select;
+    e->type = type;
+    e->operands = {std::move(condition), std::move(when_true), std::move(when_false)};
+    return e;
+}
+
 std::vector<std::pair<std::uint32_t, ExpressionPtr>> LiftedForm::computation_order() const {
     if (!order.empty()) {
         return order;
@@ -88,11 +96,12 @@ public:
         if (++nodes_ > 100000) return "too many expressions";
         if (e->type >= image_.types.size()) return "an expression type outside the type table";
         const auto& type = image_.types[e->type];
-        // A reference is an opaque 64-lane handle: it can only pass through
-        // or be compared for identity, with another or with a constant
-        // handle such as nil.
+        // A reference is an opaque 64-lane handle: it can only pass through,
+        // be chosen by a select, or be compared for identity, with another
+        // or with a constant handle such as nil.
         if (!scalar(type) && !(nvr::is_reference(type.kind) && (e->kind == Expression::Kind::Input ||
-                                                                 e->kind == Expression::Kind::Immediate))) {
+                                                                 e->kind == Expression::Kind::Immediate ||
+                                                                 e->kind == Expression::Kind::Select))) {
             return "an expression of a non-scalar type";
         }
         const auto operand = [&](std::size_t i) -> const nvr::Type& { return image_.types[e->operands[i]->type]; };
@@ -136,6 +145,21 @@ public:
             const auto& from = operand(0);
             if (!(is_integer(from) || is_floating(from)) || !(is_integer(type) || is_floating(type))) {
                 return "a conversion between non-numeric types";
+            }
+            break;
+        }
+        case Expression::Kind::Select: {
+            if (e->operands.size() != 3) return "a select without three operands";
+            for (const auto& operand_expression : e->operands) {
+                if (const auto* error = check(operand_expression.get(), depth + 1)) return error;
+            }
+            if (operand(0).kind != nvr::TypeKind::Bool) return "a select on a non-Boolean condition";
+            for (std::size_t i = 1; i < 3; ++i) {
+                const auto& arm = operand(i);
+                const bool fits = nvr::is_reference(type.kind)
+                                      ? nvr::is_reference(arm.kind)
+                                      : same_shape(type, arm);
+                if (!fits) return "a select whose values are not of its type";
             }
             break;
         }

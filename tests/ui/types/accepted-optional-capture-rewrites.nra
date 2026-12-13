@@ -1,0 +1,37 @@
+// The rewrites that E0592 offers for a read of a captured optional, as
+// written in optional-capture-test-outside.nra and
+// optional-capture-last-field.nra.
+let Box = class (
+    export last next: Box? = nil;
+    export let size: int = 1;
+);
+const tested_inside = func(box: Box?) -> int {
+    const size = func() -> int {
+        if (box != nil) { return box.size; }
+        return 0;
+    };
+    return size();
+};
+const copied_under_test = func(box: Box?) -> int {
+    if (box != nil) {
+        const kept = box;
+        const size = func() -> int => kept.size;
+        return size();
+    }
+    return 0;
+};
+const field_tested_inside = func(box: Box) -> int {
+    const size = func() -> int {
+        if (box.next != nil) { return box.next.size; }
+        return 0;
+    };
+    return size();
+};
+const field_copied_under_test = func(box: Box) -> int {
+    if (box.next != nil) {
+        const kept = box.next;
+        const size = func() -> int => kept.size;
+        return size();
+    }
+    return 0;
+};

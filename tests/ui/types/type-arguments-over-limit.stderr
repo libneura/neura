@@ -1,0 +1,10 @@
+error[E0808]: the type arguments of 'Holder<...>' have 4161 parts, more than the limit of 4096
+  --> $DIR/type-arguments-over-limit.nra:11:9
+   |
+11 |         let h = new Holder<(List<(int, int, int, int, int, int, int, int, int, int, int, int...
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ instantiates 'Holder<...>'
+   |
+   = note: a type counts once, with each of its type arguments, at any depth
+   = help: use a smaller type argument, or a class that holds the large value
+
+For more information about this error, try `neura explain E0808`.

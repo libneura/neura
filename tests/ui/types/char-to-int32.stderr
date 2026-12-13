@@ -1,0 +1,10 @@
+error[E0415]: cannot convert char to int32
+ --> $DIR/char-to-int32.nra:2:12
+  |
+2 | let wide = 'A' as int32;
+  |            ^^^^^^^^^^^^
+  |
+  = note: a char converts to and from uint32 only: 'c as uint32' gives its code point, and 'u as char' checks that a uint32 is a Unicode scalar value
+  = help: convert the code point: '(c as uint32) as int32'
+
+For more information about this error, try `neura explain E0415`.

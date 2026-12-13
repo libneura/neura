@@ -1,0 +1,11 @@
+error[E0452]: reference to a local captured by a closure
+ --> $DIR/closure-escape-local.nra:6:12
+  |
+5 |     let r: &int = &n;
+  |     ----------------- borrow starts here
+6 |     return new func() -> int {
+  |            ^^^^^^^^^^^^^^^^^^^...
+  |
+  = help: keep the borrow within the binding's lifetime or use a field of a long-lived owner
+
+For more information about this error, try `neura explain E0452`.

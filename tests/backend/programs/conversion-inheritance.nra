@@ -1,0 +1,72 @@
+// A derived class inherits its base's conversions: it declares the
+// conversions it adds, and those it replaces with 'override'. 'as'
+// resolves by the static type, and the call runs the most derived
+// alternative for the result type.
+import { Convertible } from Std.Core.Convertible;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Number = class implements Convertible<int64> (
+    export let init = func() {};
+
+    export let convert = func() -> int64 => 1;
+);
+
+// Adds a conversion to string, and inherits the one to int64.
+let Named = class:Number implements Convertible<string> (
+    export let init = func() {
+        super.init();
+    };
+
+    export let convert = func() -> string => "named";
+);
+
+// Replaces the conversion to int64 and adds one to string.
+let Counted = class:Number implements Convertible<string> (
+    export let init = func() {
+        super.init();
+    };
+
+    export override let convert = func() -> int64 => 2
+        or func() -> string => "counted";
+);
+
+let Pair = class implements Convertible<int64>, Convertible<string> (
+    export let init = func() {};
+
+    export let convert = func() -> int64 => 3
+        or func() -> string => "pair";
+);
+
+// Replaces one of the two conversions it inherits.
+let Labelled = class:Pair (
+    export let init = func() {
+        super.init();
+    };
+
+    export override let convert = func() -> string => "labelled";
+);
+
+const number = func(item: Convertible<int64>) -> int64 => item.convert();
+const text = func(item: Convertible<string>) -> string => item.convert();
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let named = new Named();
+        let base: Number = named;
+        let direct: int64 = named.convert();
+        console.print_line(named as string);
+        console.print_line(((named as int64) + (base as int64) + direct + number(named)).to_string());
+        let counted = new Counted();
+        let counted_base: Number = counted;
+        console.print_line(counted as string);
+        console.print_line(((counted as int64) + (counted_base as int64) + number(counted)).to_string());
+        let labelled = new Labelled();
+        let pair: Pair = labelled;
+        console.print_line(labelled as string);
+        console.print_line(pair as string);
+        console.print_line(text(labelled));
+        console.print_line(((labelled as int64) + (pair as int64) + number(labelled)).to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,4 +1,4 @@
 [submodule "third_party/neura-libclang"]
 	path = third_party/neura-libclang
-	url = https://github.com/Kayyo321/neura-libclang.git
+	url = https://github.com/libneura/neura-libclang.git
 	shallow = true

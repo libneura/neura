@@ -1,11 +1,11 @@
 // status: 1
 // stderr: diverged: request 1 \(neura\.console\.write_line\) is beyond the recorded trace
 // run-options: --replay @AREA_DIR@/traps/replay-extra-request.trace
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 export let ReplayExtraRequest = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("one");
         console.print_line("two");
         return program.ExitCode.Ok;

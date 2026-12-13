@@ -17,16 +17,23 @@
 
 namespace neura::cli {
 
+// Where an SDK tool runs its command. A tool that parses or lowers source
+// runs it on the compiler's thread (tool::run_on_compiler_stack), and fails
+// when that thread's stack cannot be reserved; a tool that never does (one
+// that disassembles, decompiles or assembles an image, explains a code or a
+// tag, or translates a C header) runs it on the calling thread.
+enum class CommandThread { compiler, caller };
+
 // `arguments[1]` is the command word; the rest are the command's options.
 using OptionsCommand = int (*)(const Options& options);
-int sdk_options_main(std::vector<std::string> arguments, OptionsCommand command);
+int sdk_options_main(std::vector<std::string> arguments, OptionsCommand command, CommandThread thread);
 int core_options_main(std::vector<std::string> arguments, OptionsCommand command);
 
 // Protocol commands own standard output, so nothing else is printed there.
 // The command receives the arguments after the command word and the real
 // path of the running executable.
 using ProtocolCommand = int (*)(const std::vector<std::string>& arguments, const std::filesystem::path& self);
-int sdk_protocol_main(const std::vector<std::string>& arguments, ProtocolCommand command);
+int sdk_protocol_main(const std::vector<std::string>& arguments, ProtocolCommand command, CommandThread thread);
 int core_protocol_main(const std::vector<std::string>& arguments, ProtocolCommand command);
 
 // Commands after which an update notice may appear.

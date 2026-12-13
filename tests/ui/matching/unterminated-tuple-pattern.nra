@@ -1,0 +1,4 @@
+// A tuple pattern left open at the end of the file is E0203 at the end,
+// where its `)` is missing: the comma before it makes it a tuple, not a group.
+let f = func(p: (int, int)) -> int {
+    return match (p) { (a, b

@@ -1,0 +1,5 @@
+// Field initializers run in declaration order: one cannot read a later field.
+let Window = class (
+    export let area: int = width * 2;
+    export let width: int = 4;
+);

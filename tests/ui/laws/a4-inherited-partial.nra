@@ -1,0 +1,27 @@
+.[Immutable]
+const Flag = class (
+    export last enabled: bool = true;
+);
+
+let Base = module (
+    .Pure
+    export let value = func(flag: Flag?) -> bool => true;
+
+    export let ConstantTrue = law (
+        for? flag: Flag;
+        claim: { value(flag) == true : bool };
+    );
+        | proof: {==};
+);
+
+let Derived = module:Base (
+    .Pure
+    export override let value = func(flag: Flag?) -> bool => (flag as Flag).enabled;
+);
+
+let Use = module (
+    let Trivial = law (
+        claim: { true == true : bool };
+    );
+        | proof: Derived.ConstantTrue(nil);
+);

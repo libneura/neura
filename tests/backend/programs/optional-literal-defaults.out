@@ -1,0 +1,14 @@
+x -3 2.5 yes green
+y 4 2.5 yes green
+x 9 2.5 - green
+x -3 2.5 yes -
+- - - - -
+- 1 - - -
+made 7 - - -
+given 7 - - -
+made - - - -
+method - - no red
+method - - no green
+- - - yes red
+none absent fast
+empty absent 4

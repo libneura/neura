@@ -1,17 +1,17 @@
 // test-options: --virtual-time
-let atomics = import:Std.Concurrent.AtomicInt64;
-let budgets = import:Std.Net.Resilience.RetryBudget;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let filters = import:Std.Net.Filter;
-let hedging = import:Std.Net.Resilience.HedgingFilter;
-let result = import:Std.Core.Result;
-let services = import:Std.Net.Service;
-let spawnables = import:Std.Net.Resilience.SpawnableService;
-let system_clock = import:Std.Time.SystemClock;
-let test = import:Std.Test;
-let timers = import:Std.Concurrent.Timer;
-let windows = import:Std.Net.Resilience.LatencyWindow;
+import Std.Concurrent.AtomicInt64 as atomics;
+import Std.Net.Resilience.RetryBudget as budgets;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Filter as filters;
+import Std.Net.Resilience.HedgingFilter as hedging;
+import Std.Core.Result as result;
+import Std.Net.Service as services;
+import Std.Net.Resilience.SpawnableService as spawnables;
+import Std.Time.SystemClock as system_clock;
+import Std.Test as test;
+import Std.Concurrent.Timer as timers;
+import Std.Net.Resilience.LatencyWindow as windows;
 
 // Latency windows and concurrent request hedging. The hedging tests run under virtual time (each test's clock
 // starts at zero and jumps to the next timer when every task waits), so latencies and the winner are exact.
@@ -52,8 +52,8 @@ let HedgingTests = module (
             -> func(string) -> result.Result<string> =>
         new func(request: string) -> result.Result<string> {
             last n = calls.add(1);
-            last finished = pause(n == slow_call ? slow : fast);
-            return result.Result<string>.Ok((finished ? "done " : "cancelled ") + n.to_string());
+            last finished = pause(if (n == slow_call) slow else fast);
+            return result.Result<string>.Ok((if (finished) "done " else "cancelled ") + n.to_string());
         };
 
     let fails_fast = func(request: string) -> result.Result<string> {

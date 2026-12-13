@@ -1,0 +1,25 @@
+error[E0204]: '()' is not a value
+ --> $DIR/tuple-empty-parentheses.nra:2:12
+  |
+2 | let unit = ();
+  |            ^^ a tuple has at least one element
+  |
+  = help: write a one-element tuple with a comma, as in '(x,)'
+
+error[E0204]: '()' is not a type
+ --> $DIR/tuple-empty-parentheses.nra:3:24
+  |
+3 | let take = func(value: ()) { };
+  |                        ^^ a tuple has at least one element
+  |
+  = help: write a one-element tuple with a comma, as in '(x,)'
+
+error[E0204]: '()' is not a pattern
+ --> $DIR/tuple-empty-parentheses.nra:5:5
+  |
+5 |     () => 0,
+  |     ^^ a tuple has at least one element
+  |
+  = help: write a one-element tuple with a comma, as in '(x,)'
+
+For more information about this error, try `neura explain E0204`.

@@ -1,9 +1,9 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): non_zero must not be zero in function [0-9]+ block [0-9]+ at std/core/failure[.]nra:[0-9]+:[0-9]+
 // A setter rejects a value with Std.Core.Failure.trap (Types.md, Accessors).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let failure = import:Std.Core.Failure;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Failure as failure;
 
 let MyData = class (
     export let non_zero = 18000;
@@ -17,7 +17,7 @@ let MyData = class (
 );
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let my_data = new MyData();
         my_data.non_zero = 5;
         console.print_line(my_data.non_zero.to_string());

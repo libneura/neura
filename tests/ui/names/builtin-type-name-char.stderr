@@ -1,0 +1,9 @@
+error[E0589]: 'char' is a built-in type name
+ --> $DIR/builtin-type-name-char.nra:3:7
+  |
+3 | const char = record (code: uint32);
+  |       ^^^^ this names a type, so it cannot take a built-in type name
+  |
+  = help: rename it; 'char' is the built-in type char
+
+For more information about this error, try `neura explain E0589`.

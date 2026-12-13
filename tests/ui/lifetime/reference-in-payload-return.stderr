@@ -1,0 +1,11 @@
+error[E0452]: primitive borrow returned without a long-lived owner (held in a value of type 'Slot')
+ --> $DIR/reference-in-payload-return.nra:8:5
+  |
+7 |     let local: int = 41;
+  |     -------------------- borrow starts here
+8 |     return Slot.Borrow(&local);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: keep the borrow within the binding's lifetime or use a field of a long-lived owner
+
+For more information about this error, try `neura explain E0452`.

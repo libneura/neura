@@ -1,10 +1,10 @@
 // A trap in the body of a `using` block ends the run; nothing is closed
 // (docs/design/Lifetime030.md, edge case 49).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Resource = class implements closeable.Closeable (
     export let close = func -> Result<Unit> {
@@ -15,13 +15,13 @@ let Resource = class implements closeable.Closeable (
 
 let UsingTrap = module:program.Entry (
     let work = func(divisor: int) -> Result<int> {
-        using (source = new Resource()) {
+        using (const source = new Resource()) {
             console.print_line("body");
             return Result<int>.Ok(10 / divisor);
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let first = work(2);
         console.print_line("first done");
         let second = work(0);

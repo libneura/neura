@@ -1,0 +1,10 @@
+error[E0302]: duplicate declaration of 'x'
+ --> $DIR/header-component-twice.nra:2:38
+  |
+2 | let C = class (export x: int, export x: int);
+  |                                      ^ 'x' is declared again here
+  |                       - 'x' is first declared here
+  |
+  = help: rename one of them
+
+For more information about this error, try `neura explain E0302`.

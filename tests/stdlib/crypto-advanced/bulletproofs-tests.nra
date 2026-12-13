@@ -1,22 +1,22 @@
 // test-options: --gpu=off --deny-entropy --max-steps 20000000000
-let bulletproofs = import:Std.Crypto.Advanced.Bulletproofs;
-let hex = import:Std.Encoding.Hex;
-let merlin = import:Std.Crypto.Advanced.Merlin;
-let test = import:Std.Test;
-let uint64s = import:Std.Core.UInt64;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:BulletproofsVectors;
-let.promote _ = import:Std.Core.Error;
+import Std.Crypto.Advanced.Bulletproofs as bulletproofs;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Advanced.Merlin as merlin;
+import Std.Test as test;
+import Std.Core.UInt64 as uint64s;
+import Std.Encoding.Utf8 as utf8;
+import BulletproofsVectors as vectors;
+import * from Std.Core.Error;
 
 let BulletproofsTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_rust_8_bit_proofs = func {
         last rows = vectors.range_cases;
         for (let i = 0; i < 20; i += 10) {
             last value = test.assert_ok(uint64s.parse(rows[i + 1]));
             let transcript: merlin.Transcript = new(decode(rows[i + 3]));
-            let [commitment, proof] = test.assert_ok(bulletproofs.prove_with(transcript, 8, value,
+            let (commitment, proof) = test.assert_ok(bulletproofs.prove_with(transcript, 8, value,
                 decode(rows[i + 2]), decode(rows[i + 4])));
             test.assert_equal_string(rows[i + 5], hex.encode(commitment));
             test.assert_equal_string(rows[i + 6], hex.encode(proof));
@@ -49,7 +49,7 @@ let BulletproofsTests = module (
         valid_proof.append(0);
         test.assert(!bulletproofs.verify(transcript, 8, public_commitment, valid_proof));
         let _ = test.assert_err(bulletproofs.prove_with(transcript, 8, 256, decode(row[2]), decode(row[4])));
-        let zeros: uint8[list] = new;
+        let zeros: List<uint8> = new;
         for (let i = 0; i < 1280; i++) {
             zeros.append(0);
         }

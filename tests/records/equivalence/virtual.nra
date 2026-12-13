@@ -3,8 +3,8 @@
 // interface, the base accessor called statically inside an override, an
 // inherited getter beside an overridden setter, and a compound assignment
 // with a dispatched getter and setter.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Labelled = interface (
     let label: string;
@@ -12,32 +12,32 @@ let Labelled = interface (
 );
 let Shape = class implements Labelled (
     export let label: string = "shape";
-        | get.virtual: label;
-        | set.virtual: {
+        | virtual get: label;
+        | virtual set: {
             console.print_line("Shape stores " + value);
             label = value;
         };
 );
 let Circle = class : Shape (
-    export let.override label: string;
-        | get.override: "circle of " + label;
+    export override let label: string;
+        | override get: "circle of " + label;
     export let describe = func() -> string => "a " + label;
 );
 let Ring = class : Circle (
-    export let.override label: string;
-        | get.override: "ring, " + label;
-        | set.override: {
+    export override let label: string;
+        | override get: "ring, " + label;
+        | override set: {
             console.print_line("Ring sets " + value);
             label = value + "!";
         };
 );
 let Quiet = class : Shape (
-    export let.override label: string;
-        | set.override: label = value + ".";
+    export override let label: string;
+        | override set: label = value + ".";
 );
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let shapes: Shape[] = [new Shape(), new Circle(), new Ring(), new Quiet()];
         for (let shape in shapes) {
             console.print_line(shape.label);

@@ -1,0 +1,13 @@
+// An optional owner, 'UniquePointer<T>?', is an owner that may be absent:
+// storing one in a field moves it, as for 'UniquePointer<T>'.
+import * from Std.Core.Pointer;
+
+let Point = class ( export let x: int64 = 0; );
+const take = func(p: UniquePointer<Point>?) -> int64 => 1;
+let Holder = class ( export let owner: UniquePointer<Point>? = nil; );
+
+const run = func(holder: Holder) -> int64 {
+    let owner: UniquePointer<Point>? = new UniquePointer<Point>(new Point());
+    holder.owner = owner;
+    return take(owner);
+};

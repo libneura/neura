@@ -1,0 +1,42 @@
+// An argument is converted only where 'as T' is written (E0584): the fix
+// writes 'as T' after each argument that relied on the implicit
+// conversion, in parentheses where 'as' would bind to a part of it.
+import { Convertible } from Std.Core.Convertible;
+
+let Meters = class implements Convertible<int64>, Convertible<string> (
+    let value: int64 = 0;
+    export let init = func(initial: int64) {
+        instance.value = initial;
+    };
+    export let convert = func -> int64 => value
+        or func -> string => value.to_string() + " m";
+);
+
+let Box = class (
+    export let held: int64 = 0;
+    export let init = func(held: int64) {
+        instance.held = held;
+    };
+    export let put = func(text: string) -> int64 => text.byte_length as int64;
+);
+
+const wide = func(value: int64) -> int64 => value;
+const both = func(count: int64, text: string) -> int64 => count + text.byte_length as int64;
+const pick = func(value: int64) -> int64 => value
+    or func(value: bool) -> int64 => 0;
+
+const main = func() -> int32 {
+    let near = new Meters(2);
+    let far = new Meters(9);
+    let flag = near as int64 > 1;
+    let a = wide(near as int64);
+    let b = wide(new Meters(3) as int64);
+    let c = wide(if (flag) near as int64 else far as int64);
+    let spare: Meters? = nil;
+    let g = wide((spare ?? far) as int64);
+    let d = both(text: far as string, count: near as int64);
+    let box = new Box(near as int64);
+    let e = box.put(far as string);
+    let f = pick(near as int64);
+    return (a + b + c + d + box.held + e + f + g) as int32;
+};

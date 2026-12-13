@@ -1,0 +1,23 @@
+// A header's constructor comes right after its fields and gives the body's
+// fields their values after it stores them: the class written out with the
+// 'init' after the stored field (order.expanded.nra) builds the same image.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Tally = class (export key: string) (
+    export let count: int = 0;
+    export let total: int = 0;
+    export let add = func(amount: int) {
+        total += amount;
+        count += 1;
+    };
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let t = new Tally("pears");
+        t.add(2);
+        console.print_line($"{t.key} {t.count} {t.total}");
+        return program.ExitCode.Ok;
+    };
+);

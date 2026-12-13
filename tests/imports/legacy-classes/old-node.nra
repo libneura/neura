@@ -1,0 +1,60 @@
+// A library module that the 0.3.0 compiler wrote to old-node.nir as NeuraIR
+// 1.3, before 1.21, when a class type could hold nil (see old-a.nra for how).
+// The file names this source as legacy-classes/old-node.nra.
+export let OldNode = module (
+    export let Node = class (
+        export let value: int = 0;
+        export let next: Node = nil;
+        export let init = func(n: int) {
+            value = n;
+        };
+
+        // The value of `other` plus this one's, or this one's for nil.
+        export let add = func(other: Node) -> int {
+            if (other == nil) {
+                return value;
+            }
+            return value + other.value;
+        };
+    );
+
+    export let Leaf = class:Node (
+        export let init = func(n: int) {
+            super.init(n);
+        };
+    );
+
+    // The value of a node, or -1 for nil.
+    export let value_of = func(node: Node) -> int {
+        if (node == nil) {
+            return -1;
+        }
+        return node.value;
+    };
+
+    // A node after `node`, or nil at the end.
+    export let after = func(node: Node) -> Node => node.next;
+
+    export let link = func(first: Node, second: Node) -> Node {
+        first.next = second;
+        return first;
+    };
+
+    export let find = func(node: Node, value: int) -> Node {
+        let current = node;
+        while (current != nil) {
+            if (current.value == value) {
+                return current;
+            }
+            current = current.next;
+        }
+        return nil;
+    };
+
+    export let leaf = func(node: Node) -> Leaf => node as Leaf;
+    export let is_leaf = func(node: Node) -> bool => node is Leaf;
+    export let same = func(a: Node, b: Node) -> bool => a == b;
+    export let length = func(node: Node) -> int => node.value;
+    export let total = func(node: Node, other: Node) -> int => node.add(other);
+    export let nodes = func(node: Node) -> Node[] => [node, nil, node.next];
+);

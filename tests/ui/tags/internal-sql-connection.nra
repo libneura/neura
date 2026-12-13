@@ -1,0 +1,5 @@
+// Only Pool.acquire makes a Std.Data.Sql.Connection: its constructor is .Internal (E0911), so a program cannot
+// wrap a lease number it chose.
+import Std.Data.Sql as sql;
+
+const forge = func(lease: int64) -> sql.Connection => new sql.Connection("main", lease);

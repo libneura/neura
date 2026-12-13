@@ -1,0 +1,16 @@
+error[E0294]: the tag '.Sealed' is retired; write the word 'sealed'
+ --> $DIR/retired-modifier-tags-comment-tags.nra:5:2
+  |
+5 | .Sealed // only this file extends it
+  |  ^^^^^^ retired tag
+  |
+  = note: 'sealed' and 'synchronized' are modifiers, written before 'let', 'const' or 'last'
+  = note: a comment follows the tag; check that the declaration keeps its documentation
+help: write 'sealed' before the declaration
+  |
+5 | .Sealed // only this file extends it
+  | -------
+7 | sealed let Shape = class ();
+  | +++++++
+
+For more information about this error, try `neura explain E0294`.

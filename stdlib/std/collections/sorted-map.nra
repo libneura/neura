@@ -1,45 +1,45 @@
-let.promote _ = import:Std.Collections.Map;
-let optional = import:Std.Core.Optional;
+import * from Std.Collections.MapView;
+import Std.Core.Optional as optional;
 
 /// @brief Read-only access to a map in comparator order. Navigation can return the
 /// qualifying key or its full entry.
-/// @see [Std.Collections.SortedMap](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-SortedMap)
-#Since("0.1.0")
+/// @see [Std.Collections.SortedMap](https://github.com/libneura/neura/wiki/Stdlib-Collections-SortedMap)
+.Since("0.1.0")
 export let SortedMap = module (
     /// @brief Read-only key navigation and range queries in comparator order.
-    export let SortedMap = interface<K, V>:Map<K, V> (
+    export let SortedMap = interface<K, V>:MapView<K, V> (
         /// @brief Returns the entry with the least key. Traps with `no such element` when empty.
-        let first = func -> [K, V];
+        let first = func -> (K, V);
         /// @brief Returns the entry with the greatest key. Traps with `no such element` when empty.
-        let last = func -> [K, V];
+        let last = func -> (K, V);
         /// @brief Returns a new list of entries in ascending key order from `from` inclusive to `to` exclusive.
         /// Returns an empty list when `to` is at or below `from`.
-        let range = func(from: K, to: K) -> [K, V][list];
+        let range = func(from: K, to: K) -> List<(K, V)>;
         /// @brief Copies entries into a new list in descending key order.
-        let descending = func -> [K, V][list];
+        let descending = func -> List<(K, V)>;
         /// @brief Returns the greatest key at most `key` as `Some`, or `None` when absent.
-        #NoDiscard
-        let floor = func(key: K) -> optional.Optional<K>;
+        .NoDiscard
+        let floor = func(key: K) -> K?;
         /// @brief Returns the least key at least `key` as `Some`, or `None` when absent.
-        #NoDiscard
-        let ceiling = func(key: K) -> optional.Optional<K>;
+        .NoDiscard
+        let ceiling = func(key: K) -> K?;
         /// @brief Returns the greatest key strictly below `key` as `Some`, or `None` when absent.
-        #NoDiscard
-        let lower = func(key: K) -> optional.Optional<K>;
+        .NoDiscard
+        let lower = func(key: K) -> K?;
         /// @brief Returns the least key strictly above `key` as `Some`, or `None` when absent.
-        #NoDiscard
-        let higher = func(key: K) -> optional.Optional<K>;
+        .NoDiscard
+        let higher = func(key: K) -> K?;
         /// @brief Returns the entry with the greatest key at most `key`, or `None` when absent.
-        #NoDiscard
-        let floor_entry = func(key: K) -> optional.Optional<[K, V]>;
+        .NoDiscard
+        let floor_entry = func(key: K) -> (K, V)?;
         /// @brief Returns the entry with the least key at least `key`, or `None` when absent.
-        #NoDiscard
-        let ceiling_entry = func(key: K) -> optional.Optional<[K, V]>;
+        .NoDiscard
+        let ceiling_entry = func(key: K) -> (K, V)?;
         /// @brief Returns the entry with the greatest key strictly below `key`, or `None` when absent.
-        #NoDiscard
-        let lower_entry = func(key: K) -> optional.Optional<[K, V]>;
+        .NoDiscard
+        let lower_entry = func(key: K) -> (K, V)?;
         /// @brief Returns the entry with the least key strictly above `key`, or `None` when absent.
-        #NoDiscard
-        let higher_entry = func(key: K) -> optional.Optional<[K, V]>;
+        .NoDiscard
+        let higher_entry = func(key: K) -> (K, V)?;
     );
 );

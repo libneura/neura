@@ -1,0 +1,24 @@
+// status: 134
+// stderr: reflection: constructor 0 of Random cannot be called dynamically
+// Random's constructor takes a seal, a type declared without `export`, so only
+// the library can build one (docs/design/Reflect030.md, The descriptor model). The seal
+// is not in the reflection universe and the constructor cannot be called
+// dynamically: a Random with a state `seeded` never makes cannot be forged.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Random.Random as random;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Reflect.Dynamic.Variant as variants;
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(if (registry.find_name("Random.Seal") == nil) "no Random.Seal" else "Random.Seal");
+        last real = variants.of(random.seeded(1));
+        last zero: uint64 = 0;
+        last parts: List<variants.Variant> = new([variants.of(zero), variants.of(zero), variants.of(zero),
+            variants.of(zero), variants.of(zero)]);
+        last forged = variants.construct(real.descriptor(), 0, parts).get<random.Random>();
+        console.print_line(forged.next_uint64().to_string());
+        return program.ExitCode.Ok;
+    };
+);

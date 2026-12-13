@@ -1,10 +1,10 @@
 // Inclusive ranges (docs/design/Expressions030.md, Ranges with `..=`, edge
 // cases 29 to 31 and 33): the elements of each form, bounds at the ends of
 // a type's domain, braces, lists, for-each sources and `??` in the stop.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let show = func(values: int[]) -> string {
+const show = func(values: int[]) -> string {
     let text = values.length.to_string() + ":";
     for (let value: int in values) {
         text = text + " " + value.to_string();
@@ -16,10 +16,10 @@ let Limit = class (
     export let stop: int = 0;
 );
 
-let stop_or = func(limit: Limit, fallback: int) -> int[] => 0 ..= limit?.stop ?? fallback;
+const stop_or = func(fallback: int, limit: Limit? = nil) -> int[] => 0 ..= limit?.stop ?? fallback;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(show(0 ..= 5));
         console.print_line(show(5 ..= 0 : -1));
         console.print_line(show(0 ..= 5 : 2));
@@ -30,9 +30,9 @@ export let Main = module : program.Entry (
         console.print_line(show({0 ..= 5}));
         let limit = new Limit();
         limit.stop = 4;
-        console.print_line(show(stop_or(nil, 2)) + " / " + show(stop_or(limit, 2)));
+        console.print_line(show(stop_or(2, nil)) + " / " + show(stop_or(2, limit)));
 
-        let list: int[list] = new(0 ..= 3);
+        let list: List<int> = new(0 ..= 3);
         console.print_line(list.length.to_string() + " " + list[3].to_string());
 
         let total = 0;
@@ -56,7 +56,7 @@ export let Main = module : program.Entry (
         console.print_line(wide.length.to_string() + " " + wide[1].to_string());
         let backwards: int64[] = maximum ..= maximum - 9 : -4;
         console.print_line(backwards.length.to_string() + " " + backwards[2].to_string());
-        let letters = 'a' ..= 'z';
+        let letters = b'a' ..= b'z';
         console.print_line(letters.length.to_string() + " " + letters[25].to_string());
         let bytes: uint32[] = 4294967290 ..= 4294967295 : 2;
         console.print_line(bytes.length.to_string() + " " + bytes[2].to_string());

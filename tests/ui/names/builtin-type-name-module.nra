@@ -1,0 +1,20 @@
+// A module, or an import alias of a module, names no type, so it may take a
+// built-in type name, as `import Std.Core.Int32 as int32;` does; so may a
+// function, a field or a local.
+import App.Pairs as int32;
+import { first as string } from App.Pairs;
+
+let float = module (
+    export let half = func(n: int) -> int => n / 2;
+);
+
+const List = func(n: int) -> int => float.half(n);
+
+let Box = class (
+    export let byte: int = 1;
+);
+
+const use = func -> int {
+    let bool = string(new int32.Pair());
+    return List(bool) + new Box().byte;
+};

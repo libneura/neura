@@ -1,0 +1,12 @@
+error[W0001]: class 'Old' is deprecated since 0.1.0
+  --> $DIR/denied-alias-typeof.nra:20:24
+   |
+16 |     .Deprecated(as_of: "0.1.0")
+   |     --------------------------- 'Old' is marked deprecated here
+...
+19 |     .Deny(deprecated)
+   |     ----------------- the warning is denied here
+20 |     export let Alias = Old;
+   |                        ^^^
+
+For more information about this error, try `neura explain W0001`.

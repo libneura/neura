@@ -1,4 +1,4 @@
-let regex_check = import:RegexCheck;
+import RegexCheck as regex_check;
 
 // Matches of one hand-picked pattern per construct compared with
 // python3's re module.

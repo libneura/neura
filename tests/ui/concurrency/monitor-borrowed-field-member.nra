@@ -1,0 +1,30 @@
+// A monitor whose field holds another monitor with a borrowed field (E0602):
+// the label names the field whose type is not transferable.
+const bump = func(value: &int) {
+    value += 1;
+};
+
+synchronized let Counter = class (
+    let count: int = 0;
+
+    export let add = func {
+        bump(&count);
+    };
+);
+
+synchronized let Pair = class (
+    let first: Counter = new Counter();
+
+    export let add = func {
+        first.add();
+    };
+);
+
+const work = func(pair: Pair) => pair.add();
+
+const run = func() {
+    let pair = new Pair();
+    scope {
+        spawn work(pair);
+    }
+};

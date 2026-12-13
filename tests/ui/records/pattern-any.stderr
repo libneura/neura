@@ -1,0 +1,7 @@
+error[E0490]: a value of type any is never a P
+ --> $DIR/pattern-any.nra:5:5
+  |
+5 |     P(x, _) => x,
+  |     ^^^^^^^ the matched value has type any
+
+For more information about this error, try `neura explain E0490`.

@@ -1,13 +1,13 @@
-let error = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let.promote _ = import:Std.Crypto.Algorithm;
-let chacha = import:Std.Crypto.Internal.ChaCha20;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let entropy = import:Std.Crypto.Random.Entropy;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let words = import:Std.Crypto.Internal.Words;
+import Std.Core.Error as error;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Internal.ChaCha20 as chacha;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Crypto.Random.Entropy as entropy;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief A deterministic random bit generator built on ChaCha20 with fast key erasure (Stdlib.md section 21.3).
 ///
@@ -17,11 +17,11 @@ let words = import:Std.Crypto.Internal.Words;
 /// key, and returns the following `count` bytes. A key therefore never produces output twice, and the state
 /// after a call cannot recompute that call's output. scripts/crypto-vectors/gen-drbg.py is an independent
 /// Python reference of it.
-/// @see [Std.Crypto.Random.ChaCha20Drbg](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Random-ChaCha20Drbg)
-#Since("0.3.0")
+/// @see [Std.Crypto.Random.ChaCha20Drbg](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Random-ChaCha20Drbg)
+.Since("0.3.0")
 export let ChaCha20Drbg = module (
     /// @brief The SHA-256 of the label followed by the parts.
-    let derive = func(label: string, a: uint8[list], b: uint8[list]) -> uint8[list] {
+    let derive = func(label: string, a: List<uint8>, b: List<uint8>) -> List<uint8> {
         let digest = new sha2.Sha256();
         digest.update(words.utf8(label));
         digest.update(a);
@@ -31,18 +31,19 @@ export let ChaCha20Drbg = module (
 
     /// @brief A ChaCha20 generator. Seeded from caller bytes it is reproducible; `from_entropy` seeds it from
     /// the operating system. A fork-safe generator (`fork_safe`) checks Entropy.fork_generation before every
-    /// output and reseeds from the operating system when it changed; that check is a stub until the runtime
-    /// reports fork and VM-clone generations, so a fork-safe generator traps on its first use.
-    #[Final, NotThreadSafe, Since("0.3.0")]
-    export let ChaCha20Drbg = class (
-        let key: uint8[list];
+    /// output and reseeds from the operating system when it changes. It traps on a failed observation or
+    /// reseed before producing output.
+    .[NotThreadSafe, Since("0.3.0")]
+    export const ChaCha20Drbg = class (
+        let key: List<uint8>;
         let check_forks: bool = false;
         let generation: uint64 = 0;
-        let zero_nonce: uint8[list] = words.zeros(12);
+        let zero_nonce: List<uint8> = words.zeros(12);
+        let wiped: bool = false;
 
         /// @brief A generator seeded with the bytes; a seed shorter than 32 bytes traps with "invalid argument:
         /// seed must be at least 32 bytes".
-        export let init = func(seed: uint8[list]) {
+        export const init = func(seed: List<uint8>) {
             crypto_policy.require(Algorithm.ChaCha20Drbg);
             if (seed.length < 32) {
                 trap_with_message("invalid argument: seed must be at least 32 bytes");
@@ -50,16 +51,18 @@ export let ChaCha20Drbg = module (
             key = derive("Neura ChaCha20-DRBG seed", seed, new);
         };
 
-        /// @brief Mixes more material into the key.
-        export let reseed = func(material: uint8[list]) {
+        /// @brief Mixes more material into the key. Traps with "invalid state: generator wiped" after `wipe`.
+        export const reseed = func(material: List<uint8>) {
+            require_live();
             last next = derive("Neura ChaCha20-DRBG reseed", key, material);
             words.wipe(key);
             key = next;
         };
 
-        /// @brief Mixes 32 bytes from the operating system into the key.
-        #NoDiscard
-        export let reseed_from_entropy = func -> Result<Unit> {
+        /// @brief Mixes 32 bytes from the operating system into the key. Traps after `wipe`.
+        .NoDiscard
+        export const reseed_from_entropy = func -> Result<Unit> {
+            require_live();
             match (entropy.os_bytes(32)) {
                 Result.Ok(bytes) => {
                     reseed(bytes);
@@ -74,26 +77,27 @@ export let ChaCha20Drbg = module (
 
         /// @brief Turns on fork detection: from now on every output first compares Entropy.fork_generation with
         /// the value it saw last and reseeds from the operating system when it changed.
-        #Internal
-        export let enable_fork_checks = func {
+        .Internal
+        export const enable_fork_checks = func(initial: uint64) {
+            generation = initial;
             check_forks = true;
-            generation = entropy.fork_generation();
         };
 
-        /// @brief `count` random bytes. A negative count traps.
-        export let fill = func(count: int) -> uint8[list] {
+        /// @brief `count` random bytes. A negative count traps, and so does every call after `wipe`.
+        export const fill = func(count: int) -> List<uint8> {
+            require_live();
             if (count < 0) {
                 trap_with_message("invalid argument: negative length");
             }
             if (check_forks) {
                 last now = entropy.fork_generation();
                 if (now != generation) {
-                    generation = now;
                     match (reseed_from_entropy()) {
                         Result.Ok(_) => {
+                            generation = now;
                         },
                         Result.Err(e) => {
-                            trap_with_message("invalid state: reseed after fork failed: " .. error.message(e));
+                            trap_with_message("invalid state: reseed after fork failed: " + error.message(e));
                         },
                     }
                 }
@@ -107,14 +111,14 @@ export let ChaCha20Drbg = module (
         };
 
         /// @brief Four random bytes, little-endian.
-        export let next_uint32 = func -> uint32 => words.load32_le(fill(4), 0);
+        export const next_uint32 = func -> uint32 => words.load32_le(fill(4), 0);
 
         /// @brief Eight random bytes, little-endian.
-        export let next_uint64 = func -> uint64 => words.load64_le(fill(8), 0);
+        export const next_uint64 = func -> uint64 => words.load64_le(fill(8), 0);
 
         /// @brief Uniform in 0 up to but excluding `bound`, by rejection of 32-bit draws above the largest
         /// multiple of `bound`. A bound below 1 traps.
-        export let next_below = func(bound: int) -> int {
+        export const next_below = func(bound: int) -> int {
             if (bound < 1) {
                 trap_with_message("invalid argument: bound must be positive");
             }
@@ -127,18 +131,26 @@ export let ChaCha20Drbg = module (
             return (draw % range) as int;
         };
 
-        /// @brief Overwrites the key. Later output traps.
-        export let wipe = func {
+        /// @brief Overwrites the key. The generator stays wiped: every later `fill`, `next_uint32`, `next_uint64`,
+        /// `next_below`, `reseed` and `reseed_from_entropy` traps with "invalid state: generator wiped".
+        export const wipe = func {
             words.wipe(key);
             key = new;
+            wiped = true;
+        };
+
+        const require_live = func {
+            if (wiped) {
+                trap_with_message("invalid state: generator wiped");
+            }
         };
 
         /// @brief A fixed placeholder, never the key.
-        export let.override to_string = func -> string => "ChaCha20Drbg(<redacted>)";
+        export override const to_string = func -> string => "ChaCha20Drbg(<redacted>)";
     );
 
     /// @brief A generator seeded with 32 bytes from the operating system. Fails as Entropy.os_bytes does.
-    #[NoDiscard, Since("0.3.0")]
+    .[NoDiscard, Since("0.3.0")]
     export let from_entropy = func -> Result<ChaCha20Drbg> {
         match (entropy.os_bytes(32)) {
             Result.Ok(seed) => {
@@ -153,17 +165,14 @@ export let ChaCha20Drbg = module (
     };
 
     /// @brief A generator seeded from the operating system that checks for fork and VM clones before every
-    /// output (see the class). Traps while Entropy.fork_generation is a stub.
-    #[NoDiscard, Since("0.3.0")]
+    /// output (see the class). Requires the entropy capability throughout use.
+    .[NoDiscard, Since("0.3.0")]
     export let fork_safe = func -> Result<ChaCha20Drbg> {
-        match (from_entropy()) {
-            Result.Ok(drbg) => {
-                drbg.enable_fork_checks();
-                return Result<ChaCha20Drbg>.Ok(drbg);
-            },
-            Result.Err(e) => {
-                return Result<ChaCha20Drbg>.Err(e);
-            },
-        }
+        // Observe before seeding so a generation change while the seed is
+        // acquired is checked again before the first output.
+        last generation = entropy.try_fork_generation()?;
+        last drbg = from_entropy()?;
+        drbg.enable_fork_checks(generation);
+        return Result<ChaCha20Drbg>.Ok(drbg);
     };
 );

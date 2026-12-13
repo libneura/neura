@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Net.Tls.TlsStream`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Net.Tls.TlsStream`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -18,38 +18,46 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **TlsStream** · [`export let TlsStream = class implements StreamSocket<SocketAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L27)
-  One TLS stream. Tagged `#Final`, `#NoDiscard(reason: "a stream must be closed")`, `#NotThreadSafe`.
-- **TlsStream.TlsStream** · [`export last alpn: string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L35)
+- **TlsStream** · [`export const TlsStream = class implements StreamSocket<SocketAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L56)
+  One TLS stream. Made by `TlsConnector.connect`, `TlsAcceptor.accept` and `adopt` of this module; its constructor is internal. Tagged `.NoDiscard(reason: "a stream must be closed")`, `.NotThreadSafe`.
+- **TlsStream.TlsStream** · [`export last alpn: string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L64)
   The ALPN protocol the handshake selected; empty when none.
-- **TlsStream.TlsStream** · [`export let init = func(opened: socket.Handle, dialed: Optional<SocketAddr>, selected: string)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L42)
-  Use `TlsConnector` or `TlsAcceptor`; the handle comes from the library.
-- **TlsStream.TlsStream** · [`export let read = func(max: int) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L52)
-  Up to `max` decrypted bytes; an empty list once the peer has closed the stream. A maximum below 1 traps. Tagged `#NoDiscard`.
-- **TlsStream.TlsStream** · [`export let write = func(data: uint8[list]) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L65)
-  Encrypts and writes every byte, repeating partial host writes. Tagged `#NoDiscard`.
-- **TlsStream.TlsStream** · [`export let receive = func -> Result<Optional<uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L89)
-  The next decrypted bytes (at most `ReceiveChunk`), or `None` at the end of the peer's data. Tagged `#NoDiscard`.
-- **TlsStream.TlsStream** · [`export let send = func(data: uint8[list]) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L97)
-  Sends every byte; the `Std.Net.Transport` form of `write`. Tagged `#NoDiscard`.
-- **TlsStream.TlsStream** · [`export let read_timeout = func -> Duration`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L100)
-  The longest a read waits; zero waits without limit.
-- **TlsStream.TlsStream** · [`export let set_read_timeout = func(timeout: Duration)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L103)
+- **TlsStream.TlsStream** · [`export const read = func(max: int) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L103)
+  Up to `max` decrypted bytes; an empty list once the peer has closed the stream. A maximum below 1 traps. Tagged `.NoDiscard`.
+- **TlsStream.TlsStream** · [`export const write = func(data: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L119)
+  Encrypts and writes every byte, repeating partial host writes. Tagged `.NoDiscard`.
+- **TlsStream.TlsStream** · [`export const receive = func -> Result<List<uint8>?>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L146)
+  The next decrypted bytes (at most `ReceiveChunk`), or `None` at the end of the peer's data. Tagged `.NoDiscard`.
+- **TlsStream.TlsStream** · [`export const send = func(data: List<uint8>) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L154)
+  Sends every byte; the `Std.Net.Transport` form of `write`. Tagged `.NoDiscard`.
+- **TlsStream.TlsStream** · [`export const read_timeout = func -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L157)
+  The longest a read waits; zero uses the thirty-second provider default.
+- **TlsStream.TlsStream** · [`export const set_read_timeout = func(timeout: Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L160)
   Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
-- **TlsStream.TlsStream** · [`export let peer_address = func -> Optional<SocketAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L108)
-  The dialed peer, or `None` for an accepted stream (not reported by the host).
-- **TlsStream.TlsStream** · [`export let local_address = func -> Result<SocketAddr>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L112)
-  The local address, from the host; traps in Neura 0.3.0 (no local-address service). Tagged `#NoDiscard`.
-- **TlsStream.TlsStream** · [`export let shutdown = func(how: Shutdown) -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L124)
-  Ends reading, writing or both of the underlying TCP connection. Traps in Neura 0.3.0: the runtime has no shutdown service. `close` sends `close_notify`. Tagged `#NoDiscard`.
-- **TlsStream.TlsStream** · [`export let enable_kernel_offload = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L136)
-  Moves symmetric record encryption into the kernel (kTLS, and the NIC where it supports it). Traps in Neura 0.3.0: no runtime offers kTLS. Tagged `#NoDiscard`.
-- **TlsStream.TlsStream** · [`export let close = func -> Result<Unit>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L146)
-  Sends `close_notify` and releases the stream. Closing again returns Ok; the stream is closed even when the host reports an error.
-- **TlsStream.TlsStream** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L158)
+- **TlsStream.TlsStream** · [`export const set_write_timeout = func(timeout: Duration)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L166)
+  Sets a positive timeout for each host write or write shutdown; zero or negative traps. Since 0.3.1.
+- **TlsStream.TlsStream** · [`export const write_timeout = func -> Duration`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L176)
+  The timeout of each host write or write shutdown (30 seconds unless `set_write_timeout` changed it). Tagged `.NoDiscard`. Since 0.3.1.
+- **TlsStream.TlsStream** · [`export const peer_certificate_chain = func -> Result<List<List<uint8>>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L181)
+  The verified peer chain as DER certificates, leaf first, including the trust anchor. A server stream without client certificate verification returns PermissionDenied. Tagged `.NoDiscard`. Since 0.3.1.
+- **TlsStream.TlsStream** · [`export const peer_address = func -> SocketAddr?`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L192)
+  The dialed peer; for a stream adopted from `TlsAcceptor.accept_handle`, the peer its accept reported; `None` for a stream from `TlsAcceptor.accept`, whose host service reports no peer.
+- **TlsStream.TlsStream** · [`export const local_address = func -> Result<SocketAddr>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L196)
+  The underlying socket's local address. Tagged `.NoDiscard`.
+- **TlsStream.TlsStream** · [`export const shutdown = func(how: Shutdown) -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L208)
+  Sends authenticated `close_notify` for Write within the write timeout. Read and Both return Unsupported without changing state. Tagged `.NoDiscard`.
+- **TlsStream.TlsStream** · [`export const enable_kernel_offload = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L233)
+  Requires kernel record processing in both directions. Set `TlsConfigBuilder.set_kernel_offload` before the handshake. Returns Unsupported when the build, OS or negotiated cipher cannot offload. Tagged `.NoDiscard`.
+- **TlsStream.TlsStream** · [`export const close = func -> Result<Unit>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L243)
+  Releases the stream, sending `close_notify` if the record layer is still usable. Closing again returns Ok; the stream is closed even when the host reports an error.
+- **TlsStream.TlsStream** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L255)
   Text such as "TlsStream(to 192.0.2.1:443, alpn h2)".
+- **TlsStream** · [`export let adopt = func(connection: AcceptedConnection) -> Result<TlsStream>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/tls-stream.nra#L273)
+  The TLS server stream of a connection another task accepted with `TlsAcceptor.accept_handle` (Concurrency.md section 8.4). It claims the connection once, as `TcpStream.adopt` does, then runs the server handshake in the calling task with the acceptor's settings and within its handshake deadline; the wait overlaps and is cancellable. A failed handshake closes the connection and fails this call alone: with PermissionDenied when the client's certificate is missing or not trusted, TimedOut past the deadline, and the I/O error otherwise. A handle of `TcpListener.accept_handle` fails with `AcceptedConnection.KindCode` and stays unadopted. The stream uses the overlapped read, write and shutdown services, so its waits let other tasks run; a read timeout of zero means 30 seconds. Needs the net and fs capabilities. Tagged `.NoDiscard`. Since 0.3.1.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
 
-The contract of this module is [section 11.4 `Std.Net`](Stdlib-Design#114-stdnet) of the standard library specification, under its package, together with the module's source comments. This module was added in 0.3.0 and is proposed: it was implemented by autonomous agents and awaits the owner's confirmation. A member marked `@stub` in the source traps as unsupported in 0.3.0. The design note [`docs/design/Net030.md`](https://github.com/Kayyo321/neura/blob/main/docs/design/Net030.md) in the repository records how each item of the networking specification is provided, the tests, and the host service each stub needs. The source and the [language status](Status) identify shipped behavior.
+`close` sends TLS `close_notify` and releases the stream. A write half-close sends `close_notify` and leaves the stream open for reading. `enable_kernel_offload` checks both directions after a handshake that requested offload. It returns typed `Unsupported` where the kernel, OpenSSL build or negotiated parameters cannot offload.
+
+See [section 11.4 `Std.Net`](Stdlib-Design#114-stdnet) and the source comments for the complete module contract.

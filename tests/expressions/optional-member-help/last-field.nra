@@ -1,0 +1,8 @@
+// A 'last' field read through a parameter, which a test narrows.
+let Owner = class (
+    export let name: string = "";
+);
+let Pet = class (
+    export last owner: Owner? = nil;
+);
+const name = func(pet: Pet) -> string => pet.owner.name;

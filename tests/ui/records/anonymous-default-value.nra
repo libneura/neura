@@ -1,0 +1,1 @@
+const origin = func(point: record (x: int, y: int = 0)) -> int => point.x;

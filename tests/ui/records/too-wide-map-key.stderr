@@ -1,0 +1,13 @@
+error[E0449]: the tuple (Wide, One) has 65 value words, more than the inline limit of 64
+  --> $DIR/too-wide-map-key.nra:10:5
+   |
+10 |     let map = hash_map.create<Wide, One>();
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ instantiated here
+  ::: $ROOT/stdlib/std/collections/iterator.nra:10:9
+   |
+10 |         let next = func -> T;
+   |         --------------------- the generic code stores this type inline here
+   |
+   = help: hold the elements in a class, which is a reference, or group them in smaller tuples held by a class
+
+For more information about this error, try `neura explain E0449`.

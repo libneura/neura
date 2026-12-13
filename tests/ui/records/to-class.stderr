@@ -1,0 +1,10 @@
+error[E0596]: a record is not converted to class
+ --> $DIR/to-class.nra:3:34
+  |
+3 | const f = func(p: P) -> class => p;
+  |                                  ^ P is a value, and class is a reference
+  |                         ----- expected because of this result type
+  |
+  = help: hold the record in a class field, or take a type parameter bound by the interface
+
+For more information about this error, try `neura explain E0596`.

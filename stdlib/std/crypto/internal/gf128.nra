@@ -1,4 +1,4 @@
-let words = import:Std.Crypto.Internal.Words;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief GHASH of NIST SP 800-38D and POLYVAL of RFC 8452 over GF(2^128). Internal.
 ///
@@ -6,7 +6,7 @@ let words = import:Std.Crypto.Internal.Words;
 /// coefficient of x^0). The multiplication runs 128 steps that each select with a mask, never with a branch on
 /// the data. POLYVAL is computed through GHASH as RFC 8452, Appendix A shows: POLYVAL(H, X) =
 /// ByteReverse(GHASH(mulX_GHASH(ByteReverse(H)), ByteReverse(X))).
-#Since("0.3.0")
+.Since("0.3.0")
 export let Gf128 = module (
     /// @brief A running GHASH or POLYVAL: absorb blocks, then read the 16-byte result.
     export let Hasher = class (
@@ -15,10 +15,10 @@ export let Gf128 = module (
         let yh: uint64 = 0;
         let yl: uint64 = 0;
         last polyval: bool;
-        let pending: uint8[list] = new;
+        let pending: List<uint8> = new;
 
         /// @brief GHASH under the 16-byte key H, or POLYVAL when `use_polyval` is true.
-        export let init = func(h: uint8[list], use_polyval: bool) {
+        export let init = func(h: List<uint8>, use_polyval: bool) {
             polyval = use_polyval;
             if (use_polyval) {
                 last reversed = reverse(h, 0);
@@ -36,14 +36,14 @@ export let Gf128 = module (
 
         /// @brief Absorbs the bytes, zero padded to a multiple of 16 (the padding the AEADs apply to each
         /// field). Bytes are buffered only within one call.
-        export let update_padded = func(bytes: uint8[list]) {
+        export let update_padded = func(bytes: List<uint8>) {
             let i = 0;
             while (i + 16 <= bytes.length) {
                 block(bytes, i);
                 i += 16;
             }
             if (i < bytes.length) {
-                let tail: uint8[list] = new;
+                let tail: List<uint8> = new;
                 while (i < bytes.length) {
                     tail.append(bytes[i]);
                     i++;
@@ -56,7 +56,7 @@ export let Gf128 = module (
         };
 
         /// @brief Absorbs one 16-byte block at the offset.
-        export let block = func(bytes: uint8[list], offset: int) {
+        export let block = func(bytes: List<uint8>, offset: int) {
             let xh: uint64 = 0;
             let xl: uint64 = 0;
             if (polyval) {
@@ -77,7 +77,7 @@ export let Gf128 = module (
             let vh = hh;
             let vl = hl;
             for (let i = 0; i < 128; i++) {
-                last bit = i < 64 ? (xh >> (63 - i)) & 1 : (xl >> (127 - i)) & 1;
+                last bit = if (i < 64) (xh >> (63 - i)) & 1 else (xl >> (127 - i)) & 1;
                 last mask = bit * 18446744073709551615;
                 zh = zh ^ (vh & mask);
                 zl = zl ^ (vl & mask);
@@ -90,19 +90,19 @@ export let Gf128 = module (
         };
 
         /// @brief The 16-byte result so far.
-        export let digest = func -> uint8[list] {
-            let out: uint8[list] = new;
+        export let digest = func -> List<uint8> {
+            let out: List<uint8> = new;
             words.append64_be(out, yh);
             words.append64_be(out, yl);
-            return polyval ? reverse(out, 0) : out;
+            return if (polyval) reverse(out, 0) else out;
         };
 
-        export let.override to_string = func -> string => "Gf128.Hasher(<redacted>)";
+        export override let to_string = func -> string => "Gf128.Hasher(<redacted>)";
     );
 
     /// @brief The 16 bytes at the offset in reverse order.
-    let reverse = func(bytes: uint8[list], offset: int) -> uint8[list] {
-        let out: uint8[list] = new;
+    let reverse = func(bytes: List<uint8>, offset: int) -> List<uint8> {
+        let out: List<uint8> = new;
         for (let i in 15 ..= 0 : -1) {
             out.append(bytes[offset + i]);
         }

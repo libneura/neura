@@ -1,0 +1,6 @@
+neura-trace 1
+request neura.net.connect 2 ["127.0.0.1", 9, 1000000000]
+error 15
+request neura.console.write_line 1 ["Cancelled: connect failed (127.0.0.1:9)"]
+ok 0
+outcome completed 0

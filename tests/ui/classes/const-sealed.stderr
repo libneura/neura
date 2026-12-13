@@ -1,0 +1,10 @@
+error[E0907]: 'sealed' conflicts with 'const'
+ --> $DIR/const-sealed.nra:3:1
+  |
+3 | sealed const Shape = class ();
+  | ^^^^^^ 'sealed' given here
+  |        ----- 'const' given here
+  |
+  = help: keep one of them
+
+For more information about this error, try `neura explain E0907`.

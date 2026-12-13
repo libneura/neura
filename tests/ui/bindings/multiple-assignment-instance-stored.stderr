@@ -1,0 +1,10 @@
+error[E0594]: the constructor of 'Published', which can be subclassed, stores 'instance' in a value that can outlive the call
+  --> $DIR/multiple-assignment-instance-stored.nra:12:41
+   |
+12 |         registry.seen, registry.count = instance, 1;
+   |                                         ^^^^^^^^ here, while a subclass's fields are still unassigned
+   |
+   = note: a subclass's own fields are assigned only after its base's constructor returns, so code it supplies would read them unassigned
+   = help: declare 'Published' 'const' so that it has no subclasses, or pass 'instance' to this code after construction, from the caller
+
+For more information about this error, try `neura explain E0594`.

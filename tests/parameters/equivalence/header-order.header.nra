@@ -1,0 +1,22 @@
+// A class header's constructor stores the components, and then the body's
+// field initializers run, in order, so they read the components: the class
+// is the one whose 'init' stores the components and then gives each of
+// those fields its value (header-order.expanded.nra), with a 'const' field
+// assigned once as a 'last' field is.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Range = class (export low: int, export let high: int = 10) (
+    export let width: int = high - low;
+    export last label: string = $"{low}..{high}";
+    export const twice: int = width * 2;
+    export let describe = func -> string => $"{label} {width} {twice}";
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(new Range(3).describe());
+        console.print_line(new Range(1, 4).describe());
+        return program.ExitCode.Ok;
+    };
+);

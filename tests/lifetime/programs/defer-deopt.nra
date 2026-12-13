@@ -4,8 +4,8 @@
 // native code compiled for the first class leaves at a class test while
 // deferred calls are pending; the saved values are frame slots, and the
 // frame states rebuild them.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class (
     export let area = func() -> int {
@@ -20,7 +20,7 @@ let Square = class:Shape (
         side = length;
     };
 
-    export let.override area = func() -> int {
+    export override let area = func() -> int {
         return side * side;
     };
 );
@@ -32,7 +32,7 @@ let Strip = class:Shape (
         length = size;
     };
 
-    export let.override area = func() -> int {
+    export override let area = func() -> int {
         return length + 1;
     };
 );
@@ -56,12 +56,12 @@ let DeferDeopt = module:program.Entry (
         return area % 11;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let sum = 0;
         let square: Shape = new Square(3);
         let strip: Shape = new Strip(4);
         for (let index = 0; index < 40000; index++) {
-            let shape = index < 30000 || index % 2 == 0 ? square : strip;
+            let shape = if (index < 30000 || index % 2 == 0) square else strip;
             sum = sum + step(shape, index);
         }
         console.print_line("sum " + sum.to_string());

@@ -1,0 +1,8 @@
+error[E0403]: expected any?, got Box??
+ --> $DIR/two-layers-into-optional-any.nra:3:40
+  |
+3 | const keep = func(b: Box??) -> any? => b;
+  |                                        ^ expected any?, found Box??
+  |                                ---- expected because of this result type
+
+For more information about this error, try `neura explain E0403`.

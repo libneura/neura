@@ -1,4 +1,4 @@
-// Edge case 14 of docs/design/Expressions030.md: an 'is not' narrowing inside an '&&' chain is E0266.
+// Edge case 14 of docs/design/Expressions030.md: a '!is' narrowing inside an '&&' chain is E0266.
 let Shape = class (
     export let sides: int = 0;
 );
@@ -9,7 +9,7 @@ let Other = class (
     export let value: int = 0;
 );
 let check = func(shape: Shape, ready: bool) -> int {
-    if (shape is not circle: Circle && ready) {
+    if (shape !is circle: Circle && ready) {
         return 1;
     }
     return 0;

@@ -1,0 +1,19 @@
+error[E0917]: .Pure function 'describe' is not pure: it reaches 'print_line', which makes the host request neura.console.write_line
+  --> $DIR/pure-interpolation-open-class-impure-override.nra:24:1
+   |
+16 |         console.print_line("loud runs");
+   |         ------------------------------- calls 'print_line'
+...
+24 | .Pure
+   | ^^^^^ the function is marked .Pure here
+25 | const describe = func(size: Size) -> string => $"[{size}]";
+   |                                                    ---- calls 'to_string'
+  ::: $ROOT/stdlib/std/io/console.nra:74:16
+   |
+74 |         match (write_line(s)) {
+   |                ------------- makes the host request neura.console.write_line here
+   |
+   = note: a .Pure function may allocate and trap, but it writes only objects it allocates, reads no reassignable state, and calls only pure functions
+   = help: remove .Pure, or move the effect to the caller
+
+For more information about this error, try `neura explain E0917`.

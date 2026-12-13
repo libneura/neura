@@ -1,0 +1,43 @@
+// The HTTP/2 server's preface and idle timeouts over TLS, driven by tests/stdlib/net-tls/loopback.py (every other
+// test of them runs over h2c). A gRPC server on a TLS acceptor serves two connections with a preface timeout of
+// 300 ms and an idle timeout of 600 ms, then prints "done". Usage: CERT KEY.
+import Std.Net.Tls.TlsAcceptor as acceptors;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Net.Http.H2 as h2;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Rpc.GrpcServer as serving;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Core.Unit as unit;
+
+const make_server = func() -> grpc.GrpcServer => new grpc.GrpcServer(4194304);
+
+const run = func(certificate: string, key: string) -> result.Result<unit.Unit> {
+    last builder = config.builder();
+    builder.set_certificate(certificate, key);
+    builder.set_alpn(new(["h2"]));
+    last acceptor = acceptors.bind(socket_addr.parse("127.0.0.1:0")?, builder.build_server()?)?;
+    console.print_line(acceptor.address().to_string());
+    last settings = new h2.H2Settings().with_timeouts(duration.of_millis(300), duration.of_millis(600));
+    last served = serving.serve_tls_on(acceptor, make_server, new serving.ServeSettings(settings, 1), 2);
+    let _ = acceptor.close();
+    return served;
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        match (run(args[0], args[1])) {
+            result.Result.Ok(_) => {
+                console.print_line("done");
+                return program.ExitCode.Ok;
+            },
+            result.Result.Err(problem) => {
+                console.print_line("failed: " + problem.to_string());
+                return program.ExitCode.Failure;
+            },
+        }
+    };
+);

@@ -1,0 +1,27 @@
+// status: 134
+// stderr: reflection: constructor 0 of Uri cannot be called dynamically
+// Uri's constructor takes a seal; only the parser builds one, so a Uri's parts
+// always parse back (docs/design/Reflect030.md, The descriptor model). Dynamically
+// the constructor cannot be called, so a host holding CRLF cannot be forged.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Optional as optional;
+import Std.Reflect.Core.TypeRegistry as registry;
+import Std.Core.Result as result;
+import Std.Net.Core.Uri as uri;
+import Std.Reflect.Dynamic.Variant as variants;
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(if (registry.find_name("Uri.Seal") == nil) "no Uri.Seal" else "Uri.Seal");
+        last real = result.expect<uri.Uri>(uri.parse("http://example.com/a"), "parse");
+        last none = optional.Optional<string>.None;
+        last parts: List<variants.Variant> = new([variants.of(0 as int32),
+            variants.of(optional.Optional<string>.Some("http")), variants.of(none),
+            variants.of(optional.Optional<string>.Some("example.com\r\nX-Injected: 1")),
+            variants.of(optional.Optional<int>.None), variants.of("/"), variants.of(none), variants.of(none)]);
+        last forged = variants.construct(variants.of(real).descriptor(), 0, parts).get<uri.Uri>();
+        console.print_line(forged.to_string());
+        return program.ExitCode.Ok;
+    };
+);

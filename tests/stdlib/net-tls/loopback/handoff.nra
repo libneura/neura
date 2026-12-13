@@ -1,0 +1,127 @@
+// The TLS half of the connection hand-off (Concurrency.md section 8.4), driven
+// by tests/stdlib/net-tls/loopback.py. TlsAcceptor.accept_handle takes only the
+// TCP connection; a task of its own runs each handshake with TlsStream.adopt.
+//
+//   pair CERT KEY    The first client connects and stays silent; the second
+//                    completes TLS and sends "ping". The second is served while
+//                    the first handshake still waits, which a handshake in the
+//                    accepting task could not do. The driver then closes the
+//                    first client, whose handshake fails in its own task.
+//   silent CERT KEY  One silent client: its handshake times out after the
+//                    acceptor's one-second handshake timeout, in the adopting task.
+//   badkey CERT KEY  The key file does not exist: the adoption fails and closes
+//                    the connection, which the client sees end.
+import Std.Net.AcceptedConnection as accepted;
+import Std.Net.Tls.TlsAcceptor as acceptors;
+import Std.Concurrent.Channel as channels;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Tls.TlsStream as streams;
+import Std.Net.TcpStream as tcp_streams;
+
+const describe = func(failure: errors.Error) -> string => match (failure) {
+    errors.Error.Custom(detail) => detail.code(),
+    errors.Error.Io { kind, message: _, path: _ } => kind.to_string(),
+    _ => "other",
+};
+
+// Adopts the connection, reads "ping" and answers "pong"; reports on `out`.
+const serve = func(name: string, connection: accepted.AcceptedConnection, out: channels.Sender<string>) {
+    match (streams.adopt(connection)) {
+        result.Result.Err(failure) => {
+            out.send(name + " handshake: " + describe(failure));
+        },
+        result.Result.Ok(stream) => {
+            let got: List<uint8> = new;
+            let failed = "";
+            while (got.length < 4 && failed == "") {
+                match (stream.receive()) {
+                    result.Result.Ok(optional.Optional.Some(chunk)) => {
+                        for (let b in chunk) {
+                            got.append(b);
+                        }
+                    },
+                    result.Result.Ok(optional.Optional.None) => {
+                        failed = "end";
+                    },
+                    result.Result.Err(failure) => {
+                        failed = describe(failure);
+                    },
+                }
+            }
+            if (failed == "") {
+                let pong: List<uint8> = new([b'p', b'o', b'n', b'g']);
+                let _ = stream.write(pong);
+                // The peer comes from the accept that accept_handle made (neura.net.accept version 3).
+                last peer = match (stream.peer_address()) {
+                    optional.Optional.Some(address) => " from " + address.to_string(),
+                    optional.Optional.None => " from an unknown peer",
+                };
+                out.send(name + " served " + got.length.to_string() + " bytes over " + stream.alpn + peer);
+            } else {
+                out.send(name + " read: " + failed);
+            }
+            let _ = stream.close();
+        },
+    }
+};
+
+const next = func(incoming: channels.Receiver<string>) -> string => match (incoming.receive()) {
+    channels.Received.Value(text) => text,
+    _ => "nothing",
+};
+
+const run = func(mode: string, certificate: string, key: string) -> result.Result<string> {
+    last builder = config.builder();
+    builder.set_certificate(certificate, if (mode == "badkey") key + ".missing" else key);
+    builder.set_alpn(new(["h2"]));
+    builder.set_handshake_timeout(duration.of_seconds(if (mode == "silent") 1 else 30));
+    last listener = acceptors.bind(socket_addr.parse("127.0.0.1:0")?, builder.build_server()?)?;
+    console.print_line(listener.address().to_string());
+    let (reports, reported, _) = channels.open<string>(2);
+    scope {
+        last silent = listener.accept_handle()?;
+        if (mode == "pair") {
+            // A TLS handle is not a TCP stream; the failed attempt leaves it unadopted.
+            match (tcp_streams.adopt(silent)) {
+                result.Result.Ok(_) => {
+                    console.print_line("a TLS handle became a TCP stream");
+                },
+                result.Result.Err(failure) => {
+                    console.print_line("as TCP: " + describe(failure));
+                },
+            }
+        }
+        spawn serve(if (mode == "pair") "silent" else mode, silent, reports);
+        if (mode == "pair") {
+            last speaking = listener.accept_handle()?;
+            spawn serve("speaking", speaking, reports);
+            console.print_line(next(reported));
+            // The driver closes the silent client once it sees the line above.
+        }
+        console.print_line(next(reported));
+    }
+    let _ = listener.close();
+    return result.Result<string>.Ok("done");
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        match (run(args[0], args[1], args[2])) {
+            result.Result.Ok(text) => {
+                console.print_line(text);
+                return program.ExitCode.Ok;
+            },
+            result.Result.Err(failure) => {
+                console.print_line("failed: " + describe(failure) + " " + failure.to_string());
+                return program.ExitCode.Failure;
+            },
+        }
+    };
+);

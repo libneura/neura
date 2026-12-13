@@ -1,17 +1,22 @@
-let.promote _ = import:Std.Net.Quic.CongestionController;
+import Std.Core.Error as errors;
+import * from Std.Net.Quic.CongestionController;
+import * from Std.Core.Result;
 
-/// @brief BBR version 3: planned, not part of Neura 0.3.0.
+/// @brief BBR version 3: not available, as a typed `Unsupported`.
 ///
-/// BBRv3 is described by an IETF Internet-Draft (draft-ietf-ccwg-bbr) that is still changing; without a
-/// stable published specification there is nothing to test an implementation against, so `bbr3` traps. Use
-/// `Cubic`, `NewReno` or `Ledbat`.
-/// @see [Std.Net.Quic.Bbr](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-Bbr)
-#Since("0.3.0")
+/// Two reasons, both outside the library: the pinned QUIC stack (OpenSSL 4.1) exposes no congestion-control hook,
+/// so no controller of this library drives a connection's sending, and BBRv3 is still an IETF Internet-Draft
+/// (draft-ietf-ccwg-bbr) with no stable published specification to implement and test against. Use `NewReno`,
+/// which the stack runs, or `Cubic` and `Ledbat` as state machines.
+/// @see [Std.Net.Quic.Bbr](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-Bbr)
+.Since("0.3.0")
 export let Bbr = module (
-    /// @brief A BBRv3 controller for a path with this maximum datagram size.
-    /// @stub no stable published BBRv3 specification to implement and test against
-    #NoDiscard
-    export let bbr3 = func(max_datagram_size: int64) -> CongestionController {
-        trap_with_message("unsupported: Std.Net.Quic.Bbr.bbr3 is not implemented in Neura 0.3.0 (no stable published BBRv3 specification to implement and test against)");
-    };
+    /// @brief A BBRv3 controller for a path with this maximum datagram size: always `Err` with
+    /// `IoErrorKind.Unsupported`, naming the two reasons. Before 0.3.1 it trapped.
+    /// @stub the pinned QUIC stack exposes no congestion-control hook, and BBRv3 is still an IETF draft
+    .NoDiscard
+    export let bbr3 = func(max_datagram_size: int64) -> Result<CongestionController> =>
+        Result<CongestionController>.Err(errors.Error.Io { kind: errors.IoErrorKind.Unsupported,
+            message: "BBRv3 is not available: the pinned QUIC stack exposes no congestion-control hook, and BBRv3 "
+            + "is still an IETF draft", path: "" });
 );

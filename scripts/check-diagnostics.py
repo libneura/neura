@@ -14,7 +14,11 @@ sources and documents only, so it needs no build:
     (`Diagnostic::warning(...)`) have a name and take a `W....` code with
     `.with_code`, which is not checked.
   * Every code given in src/ is registered, and every registered code is
-    given somewhere in src/.
+    given somewhere in src/. An explicitly reserved code has a reference page
+    and no emitting site until the release that implements its condition. A
+    retired code (`NEURA_RETIRED_DIAGNOSTIC`, or `NEURA_RETIRED_WARNING` for a
+    warning, whose name stays accepted), whose form the language no longer
+    has, keeps its entry and its page, and no site may give it.
   * The registry also lists warnings, `NEURA_WARNING(W...., "name", "title")`;
     they follow the same rules as errors below.
   * Every registered code has its explain page, docs/diagnostics/<CODE>.md,
@@ -28,6 +32,11 @@ sources and documents only, so it needs no build:
     and a UI test shows `warning[<CODE>]`. A page whose code no single source file can cause says so with
     `<!-- diagnostic: not reproducible: <reason> -->` instead of a failing
     example, and is then exempt; the reason is required.
+  * A page whose smallest failing program is too large to show (thousands of
+    nested levels) names a UI test as its failing example instead, with
+    `<!-- diagnostic: failing example: tests/ui/<area>/<name>.nra -->`. The
+    file must exist, and the first diagnostic of its `.stderr` must have the
+    page's code; the UI test checks that the compiler still reports it.
   * Every page has at least one example that compiles (`check`, `run`, or
     `test`) or a fragment with its reason: the fix.
 
@@ -43,6 +52,9 @@ import sys
 from pathlib import Path
 
 ENTRY = re.compile(r'^NEURA_(?:DIAGNOSTIC\((E\d{4})|WARNING\((W\d{4}), "[a-z0-9-]+"), "([^"]*)"\)', re.MULTILINE)
+RESERVED = re.compile(r'^NEURA_RESERVED_DIAGNOSTIC\((E\d{4}), "([^"]*)"\)', re.MULTILINE)
+RETIRED = re.compile(r'^NEURA_RETIRED_(?:DIAGNOSTIC\((E\d{4})|WARNING\((W\d{4}), "[a-z0-9-]+"), "([^"]*)"\)',
+                     re.MULTILINE)
 CONSTRUCTION = re.compile(r"(?<![\w:.])(?:Diagnostic|MissingPrimitiveWrapper)\(")
 DECLARATION = re.compile(r"(?<![\w:.])(?:Diagnostic|MissingPrimitiveWrapper)\s+(\w+)\(")
 WITH_CODE = re.compile(r'\s*\.with_code\("(E\d{4})"\)')
@@ -50,6 +62,7 @@ CODE_GIVEN = re.compile(r'with_code\("([EW]\d{4})"\)')
 EXEMPT = re.compile(r"//\s*diagnostic-code:\s*none:\s*\S")
 FAILING = re.compile(r"<!--\s*example:\s*(?:error|warning):\s*([EW]\d{4})\s*-->")
 UNREPRODUCIBLE = re.compile(r"<!--\s*diagnostic:\s*not reproducible:\s*(.*?)\s*-->")
+UI_EXAMPLE = re.compile(r"<!--\s*diagnostic:\s*failing example:\s*(.*?)\s*-->")
 FIX = re.compile(r"<!--\s*example:\s*(check|run|test|fragment:\s*\S.*?)\s*-->")
 UI_CODE = re.compile(r"^(?:error|warning)\[([EW]\d{4})\]", re.MULTILINE)
 PARAMETER = re.compile(r"^\s*(?:const\s+)?[A-Za-z_][\w:<>]*(?:<[^()]*>)?\s*[&*]*\s+[A-Za-z_]\w*\s*(?:,|=|$)")
@@ -113,6 +126,23 @@ def exempt(lines: list[str], line: int) -> bool:
     return any(EXEMPT.search(lines[i]) for i in (line - 1, line - 2) if 0 <= i < len(lines))
 
 
+def ui_example_problem(root: Path, pointer: str, code: str) -> str | None:
+    """Why `pointer`, a page's UI test named as its failing example, is not
+    one for `code`, or None when it is."""
+    path = Path(pointer)
+    if path.is_absolute() or path.parts[:2] != ("tests", "ui") or ".." in path.parts or path.suffix != ".nra":
+        return "is not a .nra file under tests/ui"
+    if not (root / path).is_file():
+        return "does not exist"
+    stderr = (root / path).with_suffix(".stderr")
+    first = UI_CODE.search(stderr.read_text(encoding="utf-8")) if stderr.is_file() else None
+    if not first:
+        return f"has no {stderr.name} with a diagnostic code"
+    if first.group(1) != code:
+        return f"reports {first.group(1)} first, not {code}"
+    return None
+
+
 def check_sources(root: Path, registered: dict[str, str]) -> tuple[list[str], set[str]]:
     problems, given = [], set()
     for path in sorted((root / "src").rglob("*")):
@@ -154,11 +184,18 @@ def main() -> int:
     root = parser.parse_args().root.resolve()
 
     registry = root / "src/util/diagnostic_codes.def"
-    registered = {error or warning: title
-                  for error, warning, title in ENTRY.findall(registry.read_text(encoding="utf-8"))}
+    entries = registry.read_text(encoding="utf-8")
+    active = {error or warning: title for error, warning, title in ENTRY.findall(entries)}
+    reserved = dict(RESERVED.findall(entries))
+    retired = {error or warning: title for error, warning, title in RETIRED.findall(entries)}
+    registered = active | reserved | retired
     problems, given = check_sources(root, registered)
-    for code in sorted(set(registered) - given):
+    for code in sorted(set(active) - given):
         problems.append(f"{registry.relative_to(root).as_posix()}:1: {code} is registered but no diagnostic uses it")
+    for code in sorted(set(reserved) & (set(active) | given)):
+        problems.append(f"{registry.relative_to(root).as_posix()}:1: {code} is reserved but is declared active or emitted")
+    for code in sorted(set(retired) & (set(active) | given)):
+        problems.append(f"{registry.relative_to(root).as_posix()}:1: {code} is retired but is declared active or emitted")
 
     pages = root / "docs/diagnostics"
     exercised = set()
@@ -186,6 +223,13 @@ def main() -> int:
         failing = FAILING.findall(text)
         if any(found != code for found in failing):
             problems.append(f"{name}:1: a failing example expects another code than {code}")
+        for pointer in UI_EXAMPLE.findall(text):
+            problem = ui_example_problem(root, pointer, code)
+            if problem:
+                problems.append(f"{name}:1: the failing example {pointer or '(no path)'} {problem}")
+            else:
+                failing.append(code)
+                exercised.add(code)
         unreproducible = UNREPRODUCIBLE.search(text)
         if unreproducible and not unreproducible.group(1):
             problems.append(f"{name}:1: `diagnostic: not reproducible` needs a reason")

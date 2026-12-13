@@ -1,110 +1,141 @@
-let calendar = import:Std.Time.Internal.Calendar;
-let.promote _ = import:Std.Core.Comparable;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
+import Std.Time.Internal.Calendar as calendar;
+import * from Std.Core.Comparable;
+import Std.Core.Hash as hashing;
+import Std.Core.Int64 as int64s;
+import * from Std.Core.Optional;
+import * from Std.Core.Ordering;
+import Std.Core.Result as result;
 
 /// @brief A signed count of nanoseconds in one int64, about 292 years either way (Stdlib.md section 12.1).
 ///
-/// Every factory and member uses checked arithmetic: a result outside int64 traps with reason 1.
-/// @see [Std.Time.Duration](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-Duration)
-#Since("0.1.0")
+/// Every factory and member uses checked arithmetic: a result outside int64 traps with reason 1. The `checked_`
+/// members return `None` instead, and the `saturating_` members clamp to `Min` or `Max`, for amounts a program
+/// does not control, such as a timeout or a date a peer sent.
+/// @see [Std.Time.Duration](https://github.com/libneura/neura/wiki/Stdlib-Time-Duration)
+.Since("0.1.0")
 export let Duration = module (
     /// @brief An immutable signed duration represented as an exact count of nanoseconds.
-    #[Final, NoDiscard, Immutable, ThreadSafe]
-    export let Duration = class implements Comparable<Duration> (
+    .[NoDiscard, Immutable, ThreadSafe]
+    export const Duration = class implements Comparable<Duration> (
         /// @brief The signed number of nanoseconds.
         last total: int64;
 
         /// @brief Stores the signed nanosecond count.
-        export let init = func(nanos: int64) {
+        export const init = func(nanos: int64) {
             total = nanos;
         };
 
         /// @brief Adds two durations with checked nanosecond arithmetic.
-        #Pure
-        export let plus = func(other: Duration) -> Duration => new(total + other.total);
+        .Pure
+        export const plus = func(other: Duration) -> Duration => new(total + other.total);
 
         /// @brief Subtracts another duration with checked nanosecond arithmetic.
-        #Pure
-        export let minus = func(other: Duration) -> Duration => new(total - other.total);
+        .Pure
+        export const minus = func(other: Duration) -> Duration => new(total - other.total);
+
+        /// @brief The sum, or `None` when it falls outside int64 nanoseconds.
+        .[Pure, NoDiscard, Since("0.3.1")]
+        export const checked_plus = func(other: Duration) -> Duration? => wrap(int64s.checked_add(total, other.total));
+
+        /// @brief The difference, or `None` when it falls outside int64 nanoseconds.
+        .[Pure, NoDiscard, Since("0.3.1")]
+        export const checked_minus = func(other: Duration) -> Duration? =>
+            wrap(int64s.checked_sub(total, other.total));
+
+        /// @brief The product, or `None` when it falls outside int64 nanoseconds.
+        .[Pure, NoDiscard, Since("0.3.1")]
+        export const checked_multiplied_by = func(factor: int64) -> Duration? =>
+            wrap(int64s.checked_mul(total, factor));
+
+        /// @brief The sum, clamped to `Min` or `Max`.
+        .[Pure, Since("0.3.1")]
+        export const saturating_plus = func(other: Duration) -> Duration => new(int64s.saturating_add(total, other.total));
+
+        /// @brief The difference, clamped to `Min` or `Max`.
+        .[Pure, Since("0.3.1")]
+        export const saturating_minus = func(other: Duration) -> Duration => new(int64s.saturating_sub(total, other.total));
+
+        /// @brief The product, clamped to `Min` or `Max`.
+        .[Pure, Since("0.3.1")]
+        export const saturating_multiplied_by = func(factor: int64) -> Duration =>
+            new(int64s.saturating_mul(total, factor));
 
         /// @brief Scales the duration by an integer. Overflow traps.
-        #Pure
-        export let multiplied_by = func(factor: int64) -> Duration => new(total * factor);
+        .Pure
+        export const multiplied_by = func(factor: int64) -> Duration => new(total * factor);
 
         /// @brief Truncates toward zero. A zero divisor traps (reason 1), as does the most negative duration
         /// divided by -1.
-        #Pure
-        export let divided_by = func(divisor: int64) -> Duration => new(total / divisor);
+        .Pure
+        export const divided_by = func(divisor: int64) -> Duration => new(total / divisor);
 
         /// @brief Reverses the sign. The most negative duration cannot be negated.
-        #Pure
-        export let negated = func -> Duration => new(-total);
+        .Pure
+        export const negated = func -> Duration => new(-total);
 
         /// @brief Returns the nonnegative magnitude. The most negative duration traps.
-        #Pure
-        export let abs = func -> Duration {
-            return if (total < 0) -> new(-total) else -> new(total);
+        .Pure
+        export const abs = func -> Duration {
+            return if (total < 0) new(-total) else new(total);
         };
 
         /// @brief Reports whether the nanosecond count is zero.
-        #Pure
-        export let is_zero = func -> bool => total == 0;
+        .Pure
+        export const is_zero = func -> bool => total == 0;
 
         /// @brief Reports whether the nanosecond count is below zero.
-        #Pure
-        export let is_negative = func -> bool => total < 0;
+        .Pure
+        export const is_negative = func -> bool => total < 0;
 
         /// @brief Returns the exact signed nanosecond count.
-        #Pure
-        export let to_nanos = func -> int64 => total;
+        .Pure
+        export const to_nanos = func -> int64 => total;
 
         /// @brief The to_ conversions truncate toward zero.
-        #Pure
-        export let to_micros = func -> int64 => total / 1000;
+        .Pure
+        export const to_micros = func -> int64 => total / 1000;
 
         /// @brief Returns whole milliseconds, truncating toward zero.
-        #Pure
-        export let to_millis = func -> int64 => total / 1000000;
+        .Pure
+        export const to_millis = func -> int64 => total / 1000000;
 
         /// @brief Returns whole seconds, truncating toward zero.
-        #Pure
-        export let to_seconds = func -> int64 => total / calendar.NanosPerSecond;
+        .Pure
+        export const to_seconds = func -> int64 => total / calendar.NanosPerSecond;
 
         /// @brief The nanoseconds converted to float64, divided by 10^9. Exact conversion, so correctly
         /// rounded, while the count is at most 2^53.
-        #Pure
-        export let to_seconds_float64 = func -> float64 => (total as float64) / 1000000000.0;
+        .Pure
+        export const to_seconds_float64 = func -> float64 => (total as float64) / 1000000000.0;
 
         /// @brief Orders durations by their signed nanosecond counts.
-        #Pure
-        export let compare_to = func(other: Duration) -> Ordering {
+        .Pure
+        export const compare_to = func(other: Duration) -> Ordering {
             if (total < other.total) {
                 return Ordering.Less;
             }
-            return if (total > other.total) -> Ordering.Greater else -> Ordering.Equal;
+            return if (total > other.total) Ordering.Greater else Ordering.Equal;
         };
 
         /// @brief Tests equality of signed nanosecond counts.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: Duration) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: Duration) {
                 return false;
             }
             return total == that.total;
         };
 
         /// @brief Hashes the signed nanosecond count.
-        #Pure
-        export let.override hash_code = func -> uint32 => hashing.combine(17, hashing.of_int64(total));
+        .Pure
+        export override const hash_code = func -> uint32 => hashing.combine(17, hashing.of_int64(total));
 
         /// @brief ISO 8601: PT, then hours, minutes, and seconds with their unit letters, zero units omitted,
         /// the fraction trimmed of trailing zeros.
         ///
         /// Zero is PT0S; a negative duration is - and the text of its magnitude.
-        #Pure
-        export let.override to_string = func -> string {
+        .Pure
+        export override const to_string = func -> string {
             last magnitude = magnitude_of(total);
             if (magnitude == 0) {
                 return "PT0S";
@@ -117,48 +148,72 @@ export let Duration = module (
             last nanos = rest % 1000000000;
             let text = "PT";
             if (hours > 0) {
-                text ..= hours.to_string() .. "H";
+                text += hours.to_string() + "H";
             }
             if (minutes > 0) {
-                text ..= minutes.to_string() .. "M";
+                text += minutes.to_string() + "M";
             }
             if (seconds > 0 || nanos > 0) {
-                text ..= seconds.to_string() .. trimmed_fraction(nanos) .. "S";
+                text += seconds.to_string() + trimmed_fraction(nanos) + "S";
             }
-            return total < 0 ? "-" .. text : text;
+            return if (total < 0) "-" + text else text;
         };
     );
 
     /// @brief The duration of zero nanoseconds.
     export const Zero: Duration = new Duration(0);
 
+    /// @brief The longest duration, 2^63 - 1 nanoseconds (about 292 years).
+    .Since("0.3.1")
+    export const Max: Duration = new Duration(9223372036854775807);
+
+    /// @brief The most negative duration, -2^63 nanoseconds.
+    .Since("0.3.1")
+    export const Min: Duration = new Duration(-9223372036854775807 - 1);
+
     /// @brief Constructs a duration from an exact nanosecond count.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of_nanos = func(nanos: int64) -> Duration => new(nanos);
 
     /// @brief Converts microseconds to nanoseconds. Overflow traps.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of_micros = func(micros: int64) -> Duration => new(micros * 1000);
 
     /// @brief Converts milliseconds to nanoseconds. Overflow traps.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of_millis = func(millis: int64) -> Duration => new(millis * 1000000);
 
     /// @brief Converts seconds to nanoseconds. Overflow traps.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of_seconds = func(seconds: int64) -> Duration => new(seconds * calendar.NanosPerSecond);
 
     /// @brief Converts 60-second minutes to nanoseconds. Overflow traps.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of_minutes = func(minutes: int64) -> Duration => new(minutes * calendar.NanosPerMinute);
 
     /// @brief Converts 60-minute hours to nanoseconds. Overflow traps.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of_hours = func(hours: int64) -> Duration => new(hours * calendar.NanosPerHour);
 
     /// @brief A day is 24 hours.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of_days = func(days: int64) -> Duration => new(days * calendar.NanosPerDay);
+
+    /// @brief Converts seconds to nanoseconds, clamped to `Min` or `Max`: for a count of seconds a peer sent, such
+    /// as `Max-Age` or `Retry-After`.
+    .[Pure, ThreadSafe, Since("0.3.1")]
+    export let saturating_of_seconds = func(seconds: int64) -> Duration =>
+        new(int64s.saturating_mul(seconds, calendar.NanosPerSecond));
+
+    /// @brief Converts milliseconds to nanoseconds, clamped to `Min` or `Max`.
+    .[Pure, ThreadSafe, Since("0.3.1")]
+    export let saturating_of_millis = func(millis: int64) -> Duration => new(int64s.saturating_mul(millis, 1000000));
+
+    /// @brief A count of nanoseconds in `Some` as a duration.
+    let wrap = func(value: int64?) -> Duration? => match (value) {
+        Optional.Some(count) => Optional<Duration>.Some(new Duration(count)),
+        Optional.None => Optional<Duration>.None,
+    };
 
     /// @brief An optional sign, P, an optional day count with D, then optionally T and at least one of hours
     /// (H), minutes (M), and seconds (S) in that order; seconds may have a fraction of one through nine digits.
@@ -166,7 +221,7 @@ export let Duration = module (
     /// At least one component is required, and letters are uppercase. The to_string form always parses. Errors:
     /// Empty; InvalidCharacter or UnexpectedEnd at the first byte that does not fit; OutOfRange at the first
     /// digit of the component that leaves int64.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string) -> result.Result<Duration> {
         last scan = new calendar.Scanner(text);
         let negative = false;
@@ -177,12 +232,12 @@ export let Duration = module (
         }
         scan.expect(80, "'P'");
         // The magnitude may reach 2^63 only for a negative duration.
-        last limit: uint64 = negative ? 9223372036854775808 : 9223372036854775807;
+        last limit: uint64 = if (negative) 9223372036854775808 else 9223372036854775807;
         last state = new Accumulator(limit);
         let has_days = false;
         if (scan.peek_digit()) {
             last start = scan.position();
-            let [days, _] = scan.digits();
+            let (days, _) = scan.digits();
             scan.expect(68, "'D'");
             state.add(scan, start, days, 86400000000000, 0);
             has_days = true;
@@ -193,7 +248,7 @@ export let Duration = module (
             let more = true;
             while (more && scan.ok()) {
                 last start = scan.position();
-                let [value, _] = scan.digits();
+                let (value, _) = scan.digits();
                 let nanos = 0;
                 if (scan.accept(46)) {
                     nanos = scan.fraction();
@@ -218,11 +273,11 @@ export let Duration = module (
                     more = false;
                 }
             }
-        } else if (not has_days) {
+        } else if (!has_days) {
             scan.unexpected("digit or 'T'");
         }
         scan.finish();
-        return result.Result<Duration>.Err(scan.failure()) unless scan.ok();
+        return unless (scan.ok()) result.Result<Duration>.Err(scan.failure());
         return result.Result<Duration>.Ok(new Duration(signed_of(state.magnitude, negative)));
     };
 
@@ -240,7 +295,7 @@ export let Duration = module (
 
         /// @brief Adds value * unit + extra, or reports OutOfRange at `start`.
         export let add = func(scan: calendar.Scanner, start: int, value: uint64, unit: uint64, extra: uint64) {
-            if (not scan.ok()) {
+            if (!scan.ok()) {
                 return;
             }
             if (value > (limit - extra) / unit) {
@@ -256,7 +311,7 @@ export let Duration = module (
         };
 
         /// @brief Names the accumulator and its magnitude.
-        export let.override to_string = func -> string => "Accumulator(" .. magnitude.to_string() .. ")";
+        export override let to_string = func -> string => "Accumulator(" + magnitude.to_string() + ")";
     );
 
     /// @brief Returns the valid time-unit suffixes at the current parser stage.
@@ -264,18 +319,18 @@ export let Duration = module (
         if (stage == 0) {
             return "'H', 'M', 'S', or '.'";
         }
-        return if (stage == 1) -> "'M', 'S', or '.'" else -> "'S' or '.'";
+        return if (stage == 1) "'M', 'S', or '.'" else "'S' or '.'";
     };
 
     /// @brief |value| as uint64; the most negative value needs no negation.
     let magnitude_of = func(value: int64) -> uint64 {
-        return if (value >= 0) -> value as uint64 else -> ((-(value + 1)) as uint64) + 1;
+        return if (value >= 0) value as uint64 else ((-(value + 1)) as uint64) + 1;
     };
 
     /// @brief The inverse of magnitude_of; the magnitude is within the sign's limit.
     let signed_of = func(magnitude: uint64, negative: bool) -> int64 {
-        return magnitude as int64 unless negative;
-        return if (magnitude == 0) -> 0 else -> -((magnitude - 1) as int64) - 1;
+        return unless (negative) magnitude as int64;
+        return if (magnitude == 0) 0 else -((magnitude - 1) as int64) - 1;
     };
 
     /// @brief Nine digits without trailing zeros, after a point; empty for zero.
@@ -288,6 +343,6 @@ export let Duration = module (
         while (digits.byte_at(end - 1) == 48) {
             end--;
         }
-        return "." .. digits.slice(0, end);
+        return "." + digits.slice(0, end);
     };
 );

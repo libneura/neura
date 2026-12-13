@@ -1,9 +1,7 @@
-error[E0230]: malformed match.is: expected '(' before the subject
-  --> $DIR/is-no-parentheses.nra:14:54
+error[E0202]: expected '('
+  --> $DIR/is-no-parentheses.nra:14:51
    |
-14 | let classify = func(value: Shape) -> int => match.is value {
-   |                                                      ^^^^^ expected '(', found 'value'
-   |
-   = help: write the subject in parentheses, as in 'match.is (value) { ... }'
+14 | let classify = func(value: Shape) -> int => match value {
+   |                                                   ^^^^^ expected '(', found 'value'
 
-For more information about this error, try `neura explain E0230`.
+For more information about this error, try `neura explain E0202`.

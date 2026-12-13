@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-REPOSITORY = "Kayyo321/neura"
+REPOSITORY = "libneura/neura"
 DEFAULT_BRANCH = "main"
 
 # docs path (relative to the repository root) -> wiki page name.
@@ -56,6 +56,7 @@ GENERATED: dict[str, str] = {
     "docs/lang/ForeignInterop.md": "ForeignInterop",
     "docs/lang/GpuExecution.md": "GpuExecution",
     "docs/lang/Modules.md": "Modules",
+    "docs/lang/Laws.md": "Laws",
     "docs/lang/Numbers.md": "Numbers",
     "docs/lang/ObjectLifecycle.md": "ObjectLifecycle",
     "docs/lang/Overview.md": "Overview",
@@ -93,11 +94,20 @@ GENERATED: dict[str, str] = {
 # it is. The website publishes every docs page itself.
 REPOSITORY_ONLY = (
     "docs/Wiki.md",
+    # Proposals for 0.3.1-rc.2: on the site, and in the wiki once implemented.
+    "docs/lang/Comptime.md",
+    "docs/lang/ModuleInterfaces.md",
+    "docs/lang/FullStack.md",
     "docs/Site.md",
     "docs/SiteDesign.md",
     "docs/design/Concurrency.md",
     "docs/design/GpuExecution.md",
     "docs/design/Release030.md",
+    "docs/design/Laws031.md",
+    "docs/design/FrameLayout031.md",
+    "docs/design/MemorySafety031.md",
+    "docs/design/WorkerSandbox031.md",
+    "docs/lang/Neura0.3.1.md",
     "docs/design/Representation030.md",
     "docs/design/Parameters030.md",
     "docs/design/Products030.md",
@@ -139,9 +149,9 @@ MODULE_PAGE = re.compile(r"^Stdlib-[A-Z][A-Za-z0-9]*(?:-[A-Z][A-Za-z0-9]*){0,4}$
 # The generated-file comment, and the header under each title.
 COMMENT = "<!-- Generated from {path} by scripts/generate-wiki.py. Edit that file, not this one. -->"
 NAVIGATION = (
-    "[Wiki home](https://github.com/Kayyo321/neura/wiki) · "
-    "[Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · "
-    "[Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)"
+    "[Wiki home](https://github.com/libneura/neura/wiki) · "
+    "[Language overview](https://github.com/libneura/neura/wiki/Overview) · "
+    "[Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)"
 )
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -155,10 +165,17 @@ def is_hand_written(name: str) -> bool:
     return name in HAND_WRITTEN or bool(MODULE_PAGE.match(name))
 
 
-def rewrite_target(target: str, source: str, root: Path, repository: str) -> str:
-    """The wiki spelling of one link target found in the docs page `source`."""
+def rewrite_target(target: str, source: str, root: Path, repository: str, same_page: str | None = None) -> str:
+    """The wiki spelling of one link target found in the docs page `source`.
+
+    A same-page link is left alone, unless `same_page` names the wiki page that the text is copied
+    to: then it points at that page, as a module page's copy of a section of `docs/lang/Stdlib.md`
+    must link to the section on `Stdlib-Design`.
+    """
     angle = target.startswith("<") and target.endswith(">")
     inner = target[1:-1] if angle else target
+    if same_page and inner.startswith("#"):
+        return f"<{same_page}{inner}>" if angle else f"{same_page}{inner}"
     parts = urlsplit(inner)
     if parts.scheme or parts.netloc or not parts.path:
         return target
@@ -179,7 +196,7 @@ def rewrite_target(target: str, source: str, root: Path, repository: str) -> str
     return f"<{result}>" if angle else result
 
 
-def rewrite_prose(prose: str, source: str, root: Path, repository: str) -> str:
+def rewrite_prose(prose: str, source: str, root: Path, repository: str, same_page: str | None = None) -> str:
     """Prose with its links rewritten; code spans are left alone.
 
     The prose is rewritten as a whole, not line by line, because the text of a
@@ -190,11 +207,11 @@ def rewrite_prose(prose: str, source: str, root: Path, repository: str) -> str:
     for pattern in (REFERENCE_DEFINITION, INLINE_LINK, HTML_REFERENCE):
         spans.extend(match.span(1) for match in pattern.finditer(masked))
     for start, end in sorted(spans, reverse=True):
-        prose = prose[:start] + rewrite_target(prose[start:end], source, root, repository) + prose[end:]
+        prose = prose[:start] + rewrite_target(prose[start:end], source, root, repository, same_page) + prose[end:]
     return prose
 
 
-def rewrite_links(text: str, source: str, root: Path, repository: str) -> str:
+def rewrite_links(text: str, source: str, root: Path, repository: str, same_page: str | None = None) -> str:
     """The text with links rewritten for the wiki; fenced blocks are untouched."""
     output: list[str] = []
     prose: list[str] = []
@@ -202,7 +219,7 @@ def rewrite_links(text: str, source: str, root: Path, repository: str) -> str:
 
     def flush() -> None:
         if prose:
-            output.append(rewrite_prose("\n".join(prose), source, root, repository))
+            output.append(rewrite_prose("\n".join(prose), source, root, repository, same_page))
             prose.clear()
 
     for line in text.split("\n"):

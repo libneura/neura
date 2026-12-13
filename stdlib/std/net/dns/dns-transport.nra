@@ -1,8 +1,10 @@
-let errors = import:Std.Core.Error;
-let messages = import:Std.Net.Dns.Message;
-let names = import:Std.Net.Dns.Name;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Error as errors;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Time.Clock;
+import Std.Time.Duration as durations;
 
 /// @brief The contract of a DNS transport (a query message in, the response message out) and `MemoryTransport`,
 /// an in-memory authoritative fake for tests.
@@ -12,17 +14,17 @@ let.promote _ = import:Std.Core.Result;
 /// retries over a stream transport. Implementations: `TcpDnsTransport` (RFC 1035 section 4.2.2, real),
 /// `UdpDnsTransport` (needs `neura.net.udp.*`), `DohTransport` (RFC 8484 over `Std.Net.Http.Client`),
 /// `DotTransport` (RFC 7858) and `DoqTransport` (RFC 9250).
-/// @see [Std.Net.Dns.DnsTransport](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Dns-DnsTransport)
-#Since("0.3.0")
+/// @see [Std.Net.Dns.DnsTransport](https://github.com/libneura/neura/wiki/Stdlib-Net-Dns-DnsTransport)
+.Since("0.3.0")
 export let DnsTransport = module (
     /// @brief Sends a query and returns the response.
     export let DnsTransport = interface (
         /// @brief One exchange. Err for a transport failure (timeout, connection error, undecodable reply).
-        #NoDiscard
+        .NoDiscard
         let exchange = func(query: messages.Message) -> Result<messages.Message>;
         /// @brief Whether the transport is a stream (TCP, TLS, HTTPS, QUIC), whose responses are never truncated
         /// for size.
-        #NoDiscard
+        .NoDiscard
         let is_stream = func -> bool;
     );
 
@@ -34,18 +36,18 @@ export let DnsTransport = module (
     /// through `Message.encode` and `decode`. As a datagram transport it truncates (TC set, sections emptied) a
     /// response longer than 512 bytes, or the query's EDNS payload size. It can be told to fail the next exchanges
     /// with TimedOut, to answer with a wrong ID, or to answer with a fixed RCODE.
-    #[Final, NotThreadSafe]
-    export let MemoryTransport = class implements DnsTransport (
+    .[NotThreadSafe]
+    export const MemoryTransport = class implements DnsTransport (
         /// @brief The zone data.
-        last zone: messages.ResourceRecord[list] = new;
+        last zone: List<messages.ResourceRecord> = new;
         /// @brief Whether this behaves as a stream.
         last stream: bool;
         /// @brief The name used in `to_string`.
         export last label: string;
         /// @brief The SOA record for negative answers.
-        let soa: Optional<messages.ResourceRecord> = Optional<messages.ResourceRecord>.None;
+        let soa: messages.ResourceRecord? = Optional<messages.ResourceRecord>.None;
         /// @brief The queries received, in order.
-        export last received: messages.Message[list] = new;
+        export last received: List<messages.Message> = new;
         /// @brief Exchanges still to fail with TimedOut.
         export let fail_next: int = 0;
         /// @brief Exchanges still to answer with the query's ID plus one.
@@ -54,30 +56,30 @@ export let DnsTransport = module (
         export let forced_rcode: int = -1;
 
         /// @brief A transport named `name`; a stream when `is_stream_transport` is true.
-        export let init = func(name: string, is_stream_transport: bool) {
+        export const init = func(name: string, is_stream_transport: bool) {
             label = name;
             stream = is_stream_transport;
         };
 
         /// @brief Adds a record to the zone.
-        export let add = func(record: messages.ResourceRecord) {
-            zone.append(record);
+        export const add = func(resource_record: messages.ResourceRecord) {
+            zone.append(resource_record);
         };
 
         /// @brief Sets the SOA record for negative answers (it must hold SOA data).
-        export let set_soa = func(record: messages.ResourceRecord) {
-            soa = Optional<messages.ResourceRecord>.Some(record);
+        export const set_soa = func(resource_record: messages.ResourceRecord) {
+            soa = Optional<messages.ResourceRecord>.Some(resource_record);
         };
 
         /// @brief The number of queries received.
-        #NoDiscard
-        export let query_count = func -> int => received.length;
+        .NoDiscard
+        export const query_count = func -> int => received.length;
 
         /// @brief Whether this behaves as a stream.
-        export let is_stream = func -> bool => stream;
+        export const is_stream = func -> bool => stream;
 
         /// @brief Answers from the zone.
-        export let exchange = func(query: messages.Message) -> Result<messages.Message> {
+        export const exchange = func(query: messages.Message) -> Result<messages.Message> {
             // Exercise the codec on the way in too.
             last wire_query = messages.decode(messages.encode(query)?)?;
             received.append(wire_query);
@@ -100,11 +102,11 @@ export let DnsTransport = module (
             }
             let bytes = messages.encode(response)?;
             last limit = match (wire_query.edns) {
-                Optional.Some(extra) => extra.udp_payload_size < messages.MaxUdpSize ? messages.MaxUdpSize
-                    : extra.udp_payload_size,
+                Optional.Some(extra) => if (extra.udp_payload_size < messages.MaxUdpSize) messages.MaxUdpSize
+                    else extra.udp_payload_size,
                 Optional.None => messages.MaxUdpSize,
             };
-            if (not stream && bytes.length > limit) {
+            if (!stream && bytes.length > limit) {
                 last cut = messages.response_to(wire_query, response.header.rcode);
                 cut.header.authoritative = true;
                 cut.header.recursion_available = true;
@@ -116,39 +118,109 @@ export let DnsTransport = module (
         };
 
         /// @brief Text such as "MemoryTransport(primary, 3 records)".
-        export let.override to_string = func -> string =>
-            "MemoryTransport(" .. label .. ", " .. zone.length.to_string() .. " records)";
+        export override const to_string = func -> string =>
+            "MemoryTransport(" + label + ", " + zone.length.to_string() + " records)";
 
         /// @brief Fills the sections of `response` for `question`.
-        let answer = func(question: messages.Question, response: messages.Message) {
+        const answer = func(question: messages.Question, response: messages.Message) {
             let owner_known = false;
-            for (let record in zone) {
-                if (record.name.equals(question.name)) {
+            for (let resource_record in zone) {
+                if (resource_record.name.equals(question.name)) {
                     owner_known = true;
-                    if (record.rtype == question.qtype || question.qtype == messages.TypeAny) {
-                        response.answers.append(record);
+                    if (resource_record.rtype == question.qtype || question.qtype == messages.TypeAny) {
+                        response.answers.append(resource_record);
                     }
                 }
             }
             if (response.answers.length > 0) {
                 return;
             }
-            for (let record in zone) {
-                if (record.name.equals(question.name) && record.rtype == messages.TypeCname) {
-                    response.answers.append(record);
+            for (let resource_record in zone) {
+                if (resource_record.name.equals(question.name) && resource_record.rtype == messages.TypeCname) {
+                    response.answers.append(resource_record);
                     return;
                 }
             }
-            if (not owner_known) {
+            if (!owner_known) {
                 response.header.rcode = messages.RcodeNameError;
             }
             match (soa) {
-                Optional.Some(record) => {
-                    response.authorities.append(record);
+                Optional.Some(resource_record) => {
+                    response.authorities.append(resource_record);
                 },
                 Optional.None => {
                 },
             }
         };
     );
+
+    /// @brief The most waits an exchange may make when the clock capability is denied: each then gets the whole
+    /// limit, so an exchange waits at most this many times the limit.
+    .Since("0.3.1")
+    export const WaitsWithoutClock: int = 32;
+
+    /// @brief One time limit for a whole exchange, shared by its connect, writes, and every datagram or read it
+    /// waits for: each wait gets only the time that remains, and when none remains the exchange fails with Io
+    /// TimedOut, however many datagrams or bytes a peer keeps sending. The limit is measured on the clock's
+    /// monotonic reading. When that reading fails (the clock capability is denied) each wait gets the whole limit
+    /// and the exchange may wait at most `WaitsWithoutClock` times. A zero limit means no limit.
+    .[NotThreadSafe, Since("0.3.1")]
+    export const ExchangeDeadline = class (
+        /// @brief The limit in nanoseconds; zero or less: none.
+        last limit: int64;
+        /// @brief The clock the limit is measured on.
+        last clock: Clock;
+        /// @brief The monotonic reading when the exchange began.
+        let start: int64 = 0;
+        /// @brief Whether the clock could be read when the exchange began.
+        let measured: bool = false;
+        /// @brief The waits so far.
+        let waits: int = 0;
+
+        /// @brief A deadline `budget` after now on `time`.
+        export const init = func(budget: durations.Duration, time: Clock) {
+            limit = budget.to_nanos();
+            clock = time;
+            match (time.monotonic()) {
+                Result.Ok(now) => {
+                    start = now.to_nanos();
+                    measured = true;
+                },
+                Result.Err(_) => {
+                },
+            }
+        };
+
+        /// @brief The nanoseconds the next wait may take (zero: no limit), or Io TimedOut when the exchange has
+        /// none left. `what` names the exchange in the error.
+        .NoDiscard
+        export const next_wait = func(what: string) -> Result<int64> {
+            if (limit <= 0) {
+                return Result<int64>.Ok(0);
+            }
+            waits++;
+            if (measured) {
+                match (clock.monotonic()) {
+                    Result.Ok(now) => {
+                        last left = limit - (now.to_nanos() - start);
+                        return if (left <= 0) Result<int64>.Err(timed_out(what)) else Result<int64>.Ok(left);
+                    },
+                    Result.Err(_) => {
+                    },
+                }
+            }
+            return if (waits > WaitsWithoutClock) Result<int64>.Err(timed_out(what)) else Result<int64>.Ok(limit);
+        };
+
+        /// @brief `next_wait` as a Duration.
+        .NoDiscard
+        export const next_wait_duration = func(what: string) -> Result<durations.Duration> {
+            last nanos = next_wait(what)?;
+            return Result<durations.Duration>.Ok(durations.of_nanos(nanos));
+        };
+    );
+
+    /// @brief The error of an exchange whose time ran out.
+    let timed_out = func(what: string) -> errors.Error => errors.Error.Io { kind: errors.IoErrorKind.TimedOut,
+        message: "dns exchange timed out", path: what };
 );

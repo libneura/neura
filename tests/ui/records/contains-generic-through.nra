@@ -1,0 +1,3 @@
+// A generic record that holds itself through another generic record and a tuple, whatever its type argument.
+const Pair = record <A, B> (a: A, b: B?);
+const N = record <T> (v: T, p: (int, Pair<T, N<T>>));

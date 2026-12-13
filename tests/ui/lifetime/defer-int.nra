@@ -1,7 +1,7 @@
 // Edge case 12: a deferred call returns nothing.
-let compute = func() -> int {
+const compute = func() -> int {
     return 1;
 };
-let work = func() -> void {
+const work = func() -> void {
     defer compute();
 };

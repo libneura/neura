@@ -1,0 +1,7 @@
+error[E0402]: assignment requires a mutable binding, field, or element
+ --> $DIR/narrowing-let-multiple-assignment.nra:8:9
+  |
+8 |         (x, y) = (y, x);
+  |         ^^^^^^
+
+For more information about this error, try `neura explain E0402`.

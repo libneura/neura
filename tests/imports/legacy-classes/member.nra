@@ -1,0 +1,5 @@
+// A result of type Node from old-node.nir is a Node?: reading its member
+// without a test is E0592.
+import "old-node.nir".OldNode as old;
+
+const read = func() -> int => old.after(new old.Node(1)).value;

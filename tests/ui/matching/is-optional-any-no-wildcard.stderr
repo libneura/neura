@@ -1,0 +1,14 @@
+error[E0410]: non-exhaustive match, 'Optional.Some(_)' is not covered
+ --> $DIR/is-optional-any-no-wildcard.nra:5:46
+  |
+5 | const describe = func(value: any?) -> int => match (value) {
+  |                                              ^^^^^ 'Optional.Some(_)' is not covered
+  |
+  = note: a guarded arm covers no value; a match without a '_' arm needs an unguarded arm for every value
+  = help: add an arm for 'Optional.Some(_)', or a '_' arm
+help: insert the '_' arm before the closing brace
+  |
+8 |     _ => <value>,
+  |     +++++++++++++
+
+For more information about this error, try `neura explain E0410`.

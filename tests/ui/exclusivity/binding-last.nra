@@ -1,0 +1,7 @@
+// E0402: a '&T' binding takes a 'let' component only.
+const P = record (let x: int, y: int);
+const f = func() -> int {
+    let p = P(1, 2);
+    let r: &int = &p.y;
+    return r;
+};

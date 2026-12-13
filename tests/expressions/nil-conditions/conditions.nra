@@ -1,0 +1,93 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Readable = interface (
+    export let read = func() -> int;
+);
+
+let Item = class implements Readable (
+    export last value: int = 7;
+    export let read = func() -> int => value;
+);
+
+const guard_return = func(item: Item? = nil) -> int {
+    if (!item) {
+        return 0;
+    }
+    return item.value;
+};
+
+const guard_trap = func(item: Item?) -> int {
+    if (!item) {
+        trap_with_message("missing item");
+    }
+    return item.value;
+};
+
+let Entry = module:program.Entry (
+    let calls: int = 0;
+
+    let read_once = func(value: Readable? = nil) -> Readable? {
+        calls += 1;
+        return value;
+    };
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last live: Item? = new Item();
+        let missing: Item? = nil;
+        let iface: Readable? = live;
+        let total = 0;
+
+        if (live) {
+            total += live.value;
+        }
+        if (!iface) {
+            trap_with_message("missing interface");
+        } else {
+            total += iface.read();
+        }
+
+        let both = !missing && !missing;
+        let either = !live || !missing;
+        if (both && either && !(nil as Item?)) {
+            total += guard_return(missing) + guard_return(live) + guard_trap(live);
+        }
+
+        while (read_once(iface)) {
+            iface = nil;
+        }
+        for (let index = 0; live; index += 1) {
+            if (!iface) {
+                iface = live;
+                continue;
+            }
+            total += iface.read() + index;
+            break;
+        }
+        do {
+            iface = nil;
+        } while (iface);
+
+        for (let index = 0; index < 2; index += 1) {
+            let item = if (index == 0) missing else live;
+            if (!item) {
+                continue;
+            }
+            total += item.value;
+        }
+        while (true) {
+            if (!missing) {
+                break;
+            }
+            total += missing.value;
+        }
+
+        if (let item = read_once(live); item) {
+            total += item.read();
+        }
+        let score = if (live) total else 0;
+        console.print_line(score.to_string());
+        console.print_line(calls.to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,0 +1,10 @@
+// Five enums in the order that once made supports_value_members answer true
+// for H<J, M>: deciding J numbers K and P, K becomes provisional, and M must
+// not reuse K's number. J holds a function value, so J, K, P and M support
+// no value members, and neither does H<J, M>.
+const J = enum (A(K), B(M), C(func() -> int));
+const K = enum (A(P), B(J));
+const P = enum (A(K));
+const M = enum (A(P));
+const H = enum<X, Y> (V(Y));
+const Plain = enum (Stop, Next(Plain, int));

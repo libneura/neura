@@ -5,19 +5,19 @@
 /// numbers the host issued to this run and checks on every call. `next_events` and `next_path` overlap in a
 /// program with tasks and can be cancelled (error 15). `focus` and `link_path` were added to the group in 0.3.0
 /// as `neura.ui.focus` and `neura.history.link`, version 1.
-#Internal
-#Since("0.3.0")
+.Internal
+.Since("0.3.0")
 export let Host = module (
     /// @brief A root or template handle, or a host error code.
-    export let HandleOutcome = enum (Ok(int64), Error(uint32));
+    export const HandleOutcome = enum (Ok(int64), Error(uint32));
     /// @brief Success without a value, or a host error code.
-    export let DoneOutcome = enum (Ok, Error(uint32));
+    export const DoneOutcome = enum (Ok, Error(uint32));
     /// @brief An encoded event batch, or a host error code.
-    export let BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
+    export const BytesOutcome = enum (Ok(List<uint8>), Error(uint32));
     /// @brief Managed nodes, listeners, template handles and queued events of a root, or a host error code.
-    export let StatsOutcome = enum (Ok([int64, int64, int64, int64]), Error(uint32));
+    export const StatsOutcome = enum (Ok((int64, int64, int64, int64)), Error(uint32));
     /// @brief A path, or a host error code.
-    export let PathOutcome = enum (Ok(string), Error(uint32));
+    export const PathOutcome = enum (Ok(string), Error(uint32));
 
     /// @brief Opens a root on the element the selector names.
     export let open_root = func(selector: string) -> HandleOutcome host("neura.ui.root.open", 1);
@@ -28,7 +28,7 @@ export let Host = module (
         host("neura.ui.template", 1);
 
     /// @brief Applies one encoded commit, all or nothing for a rejected batch.
-    export let commit = func(root: int64, operations: uint8[list]) -> DoneOutcome host("neura.ui.commit", 1);
+    export let commit = func(root: int64, operations: List<uint8>) -> DoneOutcome host("neura.ui.commit", 1);
     /// @brief Waits for at least one event of the root and returns at most `max` of them, encoded.
     export let next_events = func(root: int64, max: int) -> BytesOutcome host("neura.ui.event.next", 1);
     /// @brief Reads the root's counters.

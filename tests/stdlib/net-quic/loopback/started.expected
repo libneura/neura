@@ -1,0 +1,10 @@
+server read 100000 bytes, checksum 374862085
+first read: hello
+blocking read while a started one is pending: <quic.busy>
+second started read: <quic.busy>
+the pending started read: late
+a cancelled started read: <Cancelled>
+a read after the cancelled one was waited: again
+a read after a dropped started read: <quic.busy>
+client wrote 1000 chunks of 100 bytes, checksum 374862085, failed writes 0
+started done

@@ -1,0 +1,193 @@
+import * from Std.Core.Error;
+import Std.Fs.Fs as fs;
+import Std.Net.Http.H2 as h2;
+import Std.Encoding.Hex as hex;
+import Std.Net.Http.Internal.Hpack as hpack;
+import Std.Net.Http.Internal.Huffman as huffman;
+import Std.Core.Int32 as int32;
+import Std.Fs.Path as path;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+
+/// @brief Test-only bridge to the internal modules Std.Net.Http.Internal.Huffman and Std.Net.Http.Internal.Hpack.
+/// tests/backend/hpack.cmake installs it as Std.TestSupport.HpackHarness in a scratch copy of the standard
+/// library, so a test program can reach them; ordinary programs cannot (E0702).
+///
+/// `run` reads a manifest of one operation per line, `operation input output arguments...`. Inputs and outputs
+/// are files. A frames file is a sequence of frames, each a 4-byte big-endian length and that many octets. A
+/// field list is a frames file of alternating names and values. A failure of a whole operation writes
+/// `output.error` instead of `output`: "encoding OFFSET MESSAGE" or "custom CODE MESSAGE".
+///
+/// - `huff-encode IN OUT`: OUT is the Huffman coding of IN.
+/// - `huff-decode IN OUT LIMIT`: OUT is the decoding of IN.
+/// - `hpack-decode IN OUT TABLE LIMIT`: IN is a frames file of header blocks, decoded in order by one Decoder
+///   with table size TABLE and list limit LIMIT. OUT has a line per block: `ok`, then ` NAME:VALUE` for each
+///   field, then ` | USED/LIMIT`, then ` NAME:VALUE` for each table entry, newest first (names and values in
+///   hex); or `error CODE` for a failed block, after which a COMPRESSION_ERROR ends the output.
+/// - `hpack-encode IN OUT`: IN is a frames file of field lists, encoded in order by one Encoder; OUT is a frames
+///   file of the blocks.
+/// - `nghttp2-decode IN OUT`: as `hpack-decode`, but each block decoded on its own by `H2.hpack_decode_fields`
+///   (the host's nghttp2), without the table part; `unsupported` when the runtime has no HTTP/2.
+/// - `nghttp2-encode IN OUT`: as `hpack-encode`, with `H2.hpack_encode_fields`.
+export let HpackHarness = module (
+    /// @brief Runs every operation of the manifest and returns how many ran.
+    export let run = func(manifest: string) -> Result<int> {
+        last text = fs.read_text(path.of(manifest))?;
+        let count = 0;
+        for (let line in strings.lines(text)) {
+            if (line.byte_length == 0) {
+                continue;
+            }
+            last fields = strings.split(line, " ");
+            last input = fs.read_bytes(path.of(fields[1]))?;
+            match (perform(fields[0], input, fields)?) {
+                Result.Ok(bytes) => {
+                    fs.write_bytes(path.of(fields[2]), bytes)?;
+                },
+                Result.Err(failure) => {
+                    fs.write_text(path.of(fields[2] + ".error"), describe(failure))?;
+                },
+            }
+            count++;
+        }
+        return Result<int>.Ok(count);
+    };
+
+    /// @brief The result of one operation; the outer Result fails only for a malformed manifest line.
+    let perform = func(operation: string, input: List<uint8>, fields: List<string>) -> Result<Result<List<uint8>>> {
+        if (operation == "huff-encode") {
+            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Ok(huffman.encode(input)));
+        }
+        if (operation == "huff-decode") {
+            return Result<Result<List<uint8>>>.Ok(huffman.decode(input, int32.parse(fields[3])?));
+        }
+        if (operation == "hpack-decode") {
+            last decoder = new hpack.Decoder(int32.parse(fields[3])?);
+            last limit = int32.parse(fields[4])?;
+            let out = "";
+            for (let block in frames(input)) {
+                match (decoder.decode(block, limit)) {
+                    Result.Ok(list) => {
+                        out += "ok" + field_text(list) + " | " + decoder.table_octets().to_string() + "/"
+                            + decoder.table_limit().to_string();
+                        for (let i = 1; i <= decoder.entries(); i++) {
+                            let (name, value) = decoder.entry(i);
+                            out += " " + hex_of(name) + ":" + hex_of(value);
+                        }
+                        out += "\n";
+                    },
+                    Result.Err(failure) => {
+                        last code = code_of(failure);
+                        out += "error " + code + "\n";
+                        if (code == hpack.CompressionErrorCode) {
+                            break;
+                        }
+                    },
+                }
+            }
+            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Ok(strings.to_bytes(out)));
+        }
+        if (operation == "hpack-encode" || operation == "nghttp2-encode") {
+            last encoder = new hpack.Encoder();
+            last out: List<uint8> = new;
+            for (let list in frames(input)) {
+                last pairs = pairs_of(list)?;
+                if (operation == "hpack-encode") {
+                    append_frame(out, encoder.encode(pairs));
+                } else {
+                    match (h2.hpack_encode_fields(pairs)) {
+                        Result.Ok(block) => {
+                            append_frame(out, block);
+                        },
+                        Result.Err(failure) => {
+                            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Err(failure));
+                        },
+                    }
+                }
+            }
+            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Ok(out));
+        }
+        if (operation == "nghttp2-decode") {
+            let out = "";
+            for (let block in frames(input)) {
+                match (h2.hpack_decode_fields(block)) {
+                    Result.Ok(list) => {
+                        out += "ok" + field_text(list) + "\n";
+                    },
+                    Result.Err(failure) => {
+                        out += "error " + code_of(failure) + "\n";
+                    },
+                }
+            }
+            return Result<Result<List<uint8>>>.Ok(Result<List<uint8>>.Ok(strings.to_bytes(out)));
+        }
+        return Result<Result<List<uint8>>>.Err(custom("test.hpack", "unknown operation " + operation));
+    };
+
+    /// @brief " NAME:VALUE" in hex for each field.
+    let field_text = func(list: List<(string, string)>) -> string {
+        let out = "";
+        for (let field in list) {
+            let (name, value) = field;
+            out += " " + hex_of(name) + ":" + hex_of(value);
+        }
+        return out;
+    };
+
+    /// @brief The hex of a string's octets.
+    let hex_of = func(text: string) -> string => hex.encode(strings.to_bytes(text));
+
+    /// @brief The name and value pairs of a field list frame.
+    let pairs_of = func(list: List<uint8>) -> Result<List<(string, string)>> {
+        last parts = frames(list);
+        last pairs: List<(string, string)> = new;
+        for (let i = 0; i + 1 < parts.length; i += 2) {
+            pairs.append((strings.from_bytes(parts[i])?, strings.from_bytes(parts[i + 1])?));
+        }
+        return Result<List<(string, string)>>.Ok(pairs);
+    };
+
+    /// @brief The Custom error's code, "unsupported" for an Unsupported I/O error, or the error's text.
+    let code_of = func(failure: Error) -> string => match (failure) {
+        Error.Custom(detail) => detail.code(),
+        Error.Io { kind, message: _, path: _ } => if (kind == IoErrorKind.Unsupported) "unsupported" else "io",
+        _ => "other",
+    };
+
+    /// @brief The frames of a frames file.
+    let frames = func(data: List<uint8>) -> List<List<uint8>> {
+        let out: List<List<uint8>> = new;
+        let at = 0;
+        while (at + 4 <= data.length) {
+            last length = ((data[at] as int) << 24) | ((data[at + 1] as int) << 16) | ((data[at + 2] as int) << 8)
+                | (data[at + 3] as int);
+            at += 4;
+            let frame: List<uint8> = new;
+            for (let i = 0; i < length; i++) {
+                frame.append(data[at + i]);
+            }
+            at += length;
+            out.append(frame);
+        }
+        return out;
+    };
+
+    /// @brief Appends a frame: its 4-byte big-endian length, then its octets.
+    let append_frame = func(out: List<uint8>, bytes: List<uint8>) {
+        last length = bytes.length;
+        out.append(((length >> 24) & 255) as uint8);
+        out.append(((length >> 16) & 255) as uint8);
+        out.append(((length >> 8) & 255) as uint8);
+        out.append((length & 255) as uint8);
+        for (let b in bytes) {
+            out.append(b);
+        }
+    };
+
+    /// @brief The failure as one line for the driver.
+    let describe = func(failure: Error) -> string => match (failure) {
+        Error.Encoding { offset, message } => "encoding " + offset.to_string() + " " + message,
+        Error.Custom(detail) => "custom " + detail.code() + " " + detail.message(),
+        _ => "other " + failure.to_string(),
+    };
+);

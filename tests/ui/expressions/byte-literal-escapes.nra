@@ -1,0 +1,10 @@
+// A byte literal has the escapes of a character literal except \u{...}
+// (docs/lang/CoreLanguage.md, Byte literals): a Unicode escape is E0261 with
+// a help that writes \xHH, and a character outside ASCII is E0260.
+let unicode = b'\u{41}';
+let above = b'\u{100}';
+let accent = b'é';
+let unknown = b'\q';
+let short = b'\x4';
+let empty = b'';
+let several = b'ab';

@@ -1,0 +1,26 @@
+error[E0292]: a comparison chain is retired; write each comparison
+ --> $DIR/retired-chain-parse-error.nra:3:38
+  |
+3 | let before = func(x: int) -> bool => x == 1 or 2;
+  |                                      ^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+  |
+  = note: the fix comes from lowering, which knows whether the subject may be read twice; it did not run on this file
+  = help: write 'x == a || x == b' for 'x == a or b', and 'x != a && x != b' for 'x != a and b'
+
+error[E0204]: expected an expression
+ --> $DIR/retired-chain-parse-error.nra:4:14
+  |
+4 | let broken = ;
+  |              ^ expected an expression, found ';'
+
+error[E0292]: a comparison chain is retired; write each comparison
+ --> $DIR/retired-chain-parse-error.nra:5:37
+  |
+5 | let after = func(x: int) -> bool => x != 3 and 4;
+  |                                     ^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+  |
+  = note: the fix comes from lowering, which knows whether the subject may be read twice; it did not run on this file
+  = help: write 'x == a || x == b' for 'x == a or b', and 'x != a && x != b' for 'x != a and b'
+
+Some errors have detailed explanations: E0204, E0292.
+For more information about an error, try `neura explain E0204`.

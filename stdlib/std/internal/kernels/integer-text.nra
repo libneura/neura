@@ -14,11 +14,11 @@ export let IntegerText = module (
 
     /// @brief Int64.parse_radix.
     /// Step charge: `1 + text / 16`.
-    export let parse_i64 = func(text: string, radix: int64) -> [uint32, int64, int64]
+    export let parse_i64 = func(text: string, radix: int64) -> (uint32, int64, int64)
         kernel("neura.integer.parse_i64", 1);
 
     /// @brief UInt64.parse_radix.
     /// Step charge: `1 + text / 16`.
-    export let parse_u64 = func(text: string, radix: int64) -> [uint32, int64, uint64]
+    export let parse_u64 = func(text: string, radix: int64) -> (uint32, int64, uint64)
         kernel("neura.integer.parse_u64", 1);
 );

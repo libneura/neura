@@ -1,7 +1,7 @@
 // test-options: --deny-env
-let error = import:Std.Core.Error;
-let program = import:Std.Program;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Program as program;
+import Std.Test as test;
 
 // With --deny-env every lookup fails with CapabilityDenied.
 let EnvironmentDeniedTests = module (

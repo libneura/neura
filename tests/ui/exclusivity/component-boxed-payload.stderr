@@ -1,0 +1,12 @@
+error[E0452]: reference to a local stored in a boxed payload (held in a value of type 'T')
+ --> $DIR/component-boxed-payload.nra:8:13
+  |
+7 |     let p = P(5, 6);
+  |     ---------------- borrow starts here
+8 |     let t = T.Node(T.Node(T.Leaf, &p.x), &G);
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this payload holds its own enum, so it is kept on the heap
+  |
+  = note: a borrow of a component or an element is held by the function that writes it, whatever holds the place, so it ends when that function returns
+  = help: keep the component's value rather than a borrow of it, and assign it back to the component where it changes
+
+For more information about this error, try `neura explain E0452`.

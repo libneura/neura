@@ -1,0 +1,25 @@
+// A local '&int' binding to a component reached through 'instance',
+// '&instance.p.inner.x', borrows the field 'p', so the class is not
+// shareable (E0602), from 'check' as from 'build'.
+const In = record (let x: int, let y: int);
+const P = record (let k: int, let inner: In) (
+    export mut const bump = func() { add(&instance.inner.x); add(&k); };
+);
+
+const add = func(v: &int) { v += 1; };
+
+let H = class (
+    let p: P = P(1, In(1, 2));
+    export synchronized const work = func() { let r: &int = &instance.p.inner.x; r += 1; };
+);
+
+const run = func(h: H) { h.work(); };
+
+const main = func() -> int32 {
+    let h = new H();
+    scope {
+        spawn run(h);
+        spawn run(h);
+    }
+    return 0;
+};

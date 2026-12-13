@@ -1,0 +1,12 @@
+error[E0402]: a 'last' component of a record cannot be borrowed
+ --> $DIR/borrow-component-last.nra:7:8
+  |
+2 | const P = record (let x: int, inner: Q);
+  |                               ----- declared here
+...
+7 |     g(&p.inner);
+  |        ^^^^^^^
+  |
+  = help: build a changed copy with 'with(p) { inner: ... }'
+
+For more information about this error, try `neura explain E0402`.

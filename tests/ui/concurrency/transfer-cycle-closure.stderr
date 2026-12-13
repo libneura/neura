@@ -1,0 +1,10 @@
+error[E0602]: a value of type func() -> int32 is not transferable, so it cannot be given to a spawned task
+  --> $DIR/transfer-cycle-closure.nra:35:24
+   |
+24 |             match (e) {
+   |                    - a function value of this type captures a value of type E here
+...
+35 |             spawn call(f);
+   |                        ^ not transferable
+
+For more information about this error, try `neura explain E0602`.

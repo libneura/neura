@@ -1,7 +1,9 @@
-error[E0204]: expected an expression
-  --> $DIR/is-empty-subject.nra:14:55
+error[E0204]: '()' is not a value
+  --> $DIR/is-empty-subject.nra:14:51
    |
-14 | let classify = func(value: Shape) -> int => match.is () {
-   |                                                       ^ expected an expression, found ')'
+14 | let classify = func(value: Shape) -> int => match () {
+   |                                                   ^^ a tuple has at least one element
+   |
+   = help: write a one-element tuple with a comma, as in '(x,)'
 
 For more information about this error, try `neura explain E0204`.

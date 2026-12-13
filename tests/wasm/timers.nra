@@ -2,23 +2,23 @@
 // 200 ms each and overlap, a scope deadline cancels a long sleep, and a
 // connection the browser does not grant fails at once with CapabilityDenied.
 // Three sleeps in turn would take 600 ms; overlapped they take a little over 200 ms.
-let channels = import:Std.Concurrent.Channel;
-let console = import:Std.Io.Console;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let streams = import:Std.Net.TcpStream;
-let system_clock = import:Std.Time.SystemClock;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.TcpStream as streams;
+import Std.Time.SystemClock as system_clock;
 
-let describe = func(label: string, problem: errors.Error) -> string {
+const describe = func(label: string, problem: errors.Error) -> string {
     return match (problem) {
         errors.Error.Io { kind, message, path } => label + ": " + errors.io_kind_name(kind),
         _ => label + ": another error",
     };
 };
 
-let sleeper = func(label: int, millis: int64, out: channels.Sender<string>) {
+const sleeper = func(label: int, millis: int64, out: channels.Sender<string>) {
     match (system_clock.create().sleep(durations.of_millis(millis))) {
         result.Result.Ok(_) => {
             out.send("slept " + label.to_string());
@@ -29,7 +29,7 @@ let sleeper = func(label: int, millis: int64, out: channels.Sender<string>) {
     }
 };
 
-let connector = func(out: channels.Sender<string>) {
+const connector = func(out: channels.Sender<string>) {
     match (streams.connect("127.0.0.1", 9, durations.of_seconds(5))) {
         result.Result.Ok(stream) => {
             out.send("connect: connected");
@@ -41,14 +41,14 @@ let connector = func(out: channels.Sender<string>) {
     }
 };
 
-let now = func -> int64 {
+const now = func -> int64 {
     return match (system_clock.create().monotonic()) {
         result.Result.Ok(reading) => reading.to_nanos(),
         result.Result.Err(_) => 0,
     };
 };
 
-let show = func(results: channels.Receiver<string>) {
+const show = func(results: channels.Receiver<string>) {
     match (results.receive()) {
         channels.Received.Value(text) => {
             console.print_line(text);
@@ -60,7 +60,7 @@ let show = func(results: channels.Receiver<string>) {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let woke = channels.open<string>(3);
         let started = now();
         scope {

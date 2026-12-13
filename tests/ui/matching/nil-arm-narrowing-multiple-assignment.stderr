@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+  --> $DIR/nil-arm-narrowing-multiple-assignment.nra:14:20
+   |
+14 |             return c.size + k;
+   |                    ^^^^^^
+   |                    - this has type Box?, which may be absent
+   |
+   = help: test it first: inside 'if (c != nil) { ... }' it is a Box
+help: unwrap it, which traps when it is absent
+   |
+14 |             return (c as Box).size + k;
+   |                    + ++++++++
+
+For more information about this error, try `neura explain E0592`.

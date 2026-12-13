@@ -1,0 +1,17 @@
+error[E0525]: this 'new' would construct 'Deep', which cannot be named here
+  --> $DIR/inferred-new-unexported-owner.nra:4:34
+   |
+ 4 | let total: int32 = kit.take_deep(new);
+   |                                  ^^^ 'Deep' is declared in 'Inner', which is not exported
+  ::: $DIR/acme/kit.nra:6:9
+   |
+ 6 |     let Inner = module (
+   |         ----- 'Inner' is declared here without 'export'
+...
+13 |     export let take_deep = func(d: Inner.Deep) -> int32 => d.v;
+   |                                 - parameter 'd' is declared here
+   |
+   = note: 'new' without a class constructs only a class whose name could be written in its place
+   = help: get a value of 'Deep' from the library that declares it
+
+For more information about this error, try `neura explain E0525`.

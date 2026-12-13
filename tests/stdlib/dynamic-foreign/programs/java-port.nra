@@ -1,21 +1,21 @@
 // run-options: --allow-native
 // args: @NATIVE_DIR@/libmathops.so
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let arenas = import:Std.DynamicForeign.Arena;
-let descriptors = import:Std.DynamicForeign.FunctionDescriptor;
-let layouts = import:Std.DynamicForeign.ValueLayout;
-let linkers = import:Std.DynamicForeign.Linker;
-let lookups = import:Std.DynamicForeign.SymbolLookup;
-let segments = import:Std.DynamicForeign.MemorySegment;
-let values = import:Std.DynamicForeign.ForeignValue;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.DynamicForeign.Arena as arenas;
+import Std.DynamicForeign.FunctionDescriptor as descriptors;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.Linker as linkers;
+import Std.DynamicForeign.SymbolLookup as lookups;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.ForeignValue as values;
 
 // The Java FFM example: load a C library, find `add`, describe int(int, int),
 // link it, and call it.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let arena = arenas.of_confined();
         let lib = result.expect<lookups.SymbolLookup>(lookups.library_lookup(args[0], arena), "load libmathops");
         let function = optional.expect<segments.MemorySegment>(lib.find("add"), "find add");

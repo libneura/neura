@@ -1,0 +1,12 @@
+error[E0304]: unknown name 'a'
+ --> $DIR/multiple-declaration-scope.nra:3:19
+  |
+3 |     let a, b = 1, a;
+  |                   ^ not found in this scope
+  |
+help: there is a binding with a similar name: 'f'
+  |
+3 |     let a, b = 1, f;
+  |                   ~
+
+For more information about this error, try `neura explain E0304`.

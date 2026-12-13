@@ -1,0 +1,13 @@
+error[E0460]: use of a moved UniquePointer 'owner'
+  --> $DIR/moved-before-break.nra:24:17
+   |
+19 |             take(owner);
+   |                  ----- moved here on some paths
+...
+24 |     return take(owner);
+   |                 ^^^^^ 'owner' may have moved before this use
+   |
+   = note: a UniquePointer has one owner at a time; a use as a value, such as an argument, a return or an assignment, moves it, and so does move()
+   = help: use the owner that move() returned, or give 'owner' a new owner before this use
+
+For more information about this error, try `neura explain E0460`.

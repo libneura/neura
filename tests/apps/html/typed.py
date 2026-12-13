@@ -13,8 +13,8 @@ NEURA = Path(sys.argv[1]).resolve()
 ENV = dict(os.environ, NEURA_GPU="off")
 
 PREFIX = """\
-let ui = import:Std.Ui;
-let optional = import:Std.Core.Optional;
+import Std.Ui as ui;
+import Std.Core.Optional as optional;
 
 let child = html(title: string) { <span>{title}</span> };
 
@@ -23,7 +23,7 @@ export let Pages = module (
                            receive: func(ui.ClickEvent) -> void)
 """
 FRAGMENT = """
-        <section title={optional.Optional<string>.Some(title)} hidden={flag} aria-hidden={flag}>
+        <section title={title} hidden={flag} aria-hidden={flag}>
             <button on:click.prevent_default={receive}>Café</button>
             <a href={ui.url("/items")} var:--space={ui.length(2.0, "px")}>Items</a>
             {child("ready")}
@@ -39,37 +39,45 @@ FRAGMENT = """
         </section>
     """
 MAIN = """\
-let ui = import:Std.Ui;
-let program = import:Std.Program;
-let pages = import:"./pages.nir".Pages;
+import Std.Ui as ui;
+import Std.Program as program;
+import "./pages.nir".Pages as pages;
 
 let App = module:program.Entry (
     let receive = func(event: ui.ClickEvent) { };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let parts: int32[] = [0, -1, 2];
-        last rendered = pages.show(false, parts, "title", receive);
-        return rendered == nil ? program.ExitCode.Failure : program.ExitCode.Ok;
+        pages.show(false, parts, "title", receive);
+        return program.ExitCode.Ok;
     };
 );
 """
 OVERLOAD = """\
-let program = import:Std.Program;
+import Std.Program as program;
 let view = html(value: int32) { <p>{value}</p> }
     or html(value: string) { <p>{value}</p> };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        last numeric = view(42);
-        last text = view("text");
-        return numeric == nil || text == nil ? program.ExitCode.Failure : program.ExitCode.Ok;
+    export override let main = func(args: string[]) -> program.ExitCode {
+        view(42);
+        view("text");
+        return program.ExitCode.Ok;
     };
 );
 """
 
 
+# The limit of one command follows NEURA_TEST_TIMEOUT_SCALE, which comes from
+# CMake (docs/ContinuousIntegration.md): under the sanitizers one build runs
+# many times longer.
+TIMEOUT_SCALE = int(os.environ.get('NEURA_TEST_TIMEOUT_SCALE', '1'))
+COMMAND_TIMEOUT = 60 * TIMEOUT_SCALE
+
+
 def neura(root, *arguments, error=None):
-    process = subprocess.run([NEURA, *arguments], cwd=root, env=ENV, capture_output=True, text=True, timeout=60)
+    process = subprocess.run([NEURA, *arguments], cwd=root, env=ENV, capture_output=True, text=True,
+                             timeout=COMMAND_TIMEOUT)
     if error:
         if process.returncode != 1 or error not in process.stderr:
             raise AssertionError(f"{arguments}: expected {error}\n{process.stderr}")
@@ -114,7 +122,7 @@ def check_descriptor(dump):
 
 
 def build_routes(root, prefix):
-    (root / "app.nra").write_text(MAIN.replace('import:"./pages.nir".Pages', "import:Pages"), encoding="utf-8")
+    (root / "app.nra").write_text(MAIN.replace('import "./pages.nir".Pages', "import Pages"), encoding="utf-8")
     neura(root, "build", "app.nra", "pages.nra", "-o", f"{prefix}-source.nvr")
     neura(root, "build", "--no-source-map", "app.nra", "pages.nra", "-o", f"{prefix}-stripped.nvr")
     neura(root, "emit-ir", "app.nra", "pages.nra", "-o", "program.nir")
@@ -183,14 +191,88 @@ def file_boundaries(root):
         neura(root, "check", "--error-format=short", source.name, error="E1011")
 
 
+def retired_forms(root):
+    # A retired form in a standalone template file is reported in the template's coordinates, and
+    # `check --fix` rewrites the template: the 'not' (E0277). The character literal beside it is a
+    # `char` and stays.
+    source = root / "retired.nra"
+    source.write_text('let view = html(on: bool) from "./retired.html";\n', encoding="utf-8")
+    template = root / "retired.html"
+    template.write_text("<p>{'A'.to_string()} @if (not on) {<b>x</b>}</p>\n", encoding="utf-8")
+    message = neura(root, "check", "--error-format=short", source.name, error="E0277")
+    if "retired.html:1:27: error[E0277]" not in message or "error[E0290]" in message:
+        raise AssertionError(f"expected E0277 alone\n{message}")
+    neura(root, "check", "--fix", source.name)
+    if template.read_text(encoding="utf-8") != "<p>{'A'.to_string()} @if (!on) {<b>x</b>}</p>\n":
+        raise AssertionError(f"E0277's fix in the template\n{template.read_text(encoding='utf-8')}")
+    neura(root, "check", source.name)
+    if source.read_text(encoding="utf-8") != 'let view = html(on: bool) from "./retired.html";\n':
+        raise AssertionError("the fixes changed the file that reads the template")
+
+
+
+def retired_tuples(root):
+    # A tuple in square brackets in a standalone template file: the type (E0276) stops the parse, and after its
+    # fix lowering reports the literal it makes a tuple (E0288); `check --fix` writes parentheses for each.
+    source = root / "tuples.nra"
+    reader = ('const id = func<T>(value: T) -> T => value;\n'
+              'const take = func(p: (int32, string)) -> int32 => p[0];\n'
+              'let view = html(count: int32) from "./tuples.html";\n')
+    source.write_text(reader, encoding="utf-8")
+    template = root / "tuples.html"
+    template.write_text('<p>{take([count, "a"])} {id<[int32, string]>((count, "b"))[0]}</p>\n', encoding="utf-8")
+    message = neura(root, "check", "--error-format=short", source.name, error="E0276")
+    if "tuples.html:1:29: error[E0276]" not in message:
+        raise AssertionError(f"expected E0276 in the template\n{message}")
+    neura(root, "check", "--fix", "--fix-only=E0276", source.name, error="E0288")
+    if template.read_text(encoding="utf-8") != '<p>{take([count, "a"])} {id<(int32, string)>((count, "b"))[0]}</p>\n':
+        raise AssertionError(f"E0276's fix in the template\n{template.read_text(encoding='utf-8')}")
+    message = neura(root, "check", "--error-format=short", source.name, error="E0288")
+    if "tuples.html:1:10: error[E0288]" not in message:
+        raise AssertionError(f"expected E0288 in the template\n{message}")
+    neura(root, "check", "--fix", source.name)
+    if template.read_text(encoding="utf-8") != '<p>{take((count, "a"))} {id<(int32, string)>((count, "b"))[0]}</p>\n':
+        raise AssertionError(f"E0288's fix in the template\n{template.read_text(encoding='utf-8')}")
+    neura(root, "check", source.name)
+    if source.read_text(encoding="utf-8") != reader:
+        raise AssertionError("the fixes changed the file that reads the template")
+
+def nesting(root):
+    # A hole continues the count of the element that holds it, and reports the limit as E0809 at the construct
+    # that passes it. An external template counts from its own first element; an inline one is three levels
+    # deeper, inside its statement, declaration and initializer.
+    def hole(depth):
+        return "<p>{" + "(" * depth + "1" + ")" * depth + "}</p>"
+
+    external = root / "deep.nra"
+    external.write_text('let view = html() from "./deep.html";\n', encoding="utf-8")
+    template = root / "deep.html"
+    template.write_text(hole(4094), encoding="utf-8")
+    neura(root, "check", "--error-format=short", external.name)
+    for depth in (4095, 40960):
+        template.write_text(hole(depth), encoding="utf-8")
+        message = neura(root, "check", "--error-format=short", external.name, error="E0809")
+        if "deep.html:1:4100" not in message:
+            raise AssertionError(f"expected the first level past the limit in the external source\n{message}")
+    inline = root / "deep-inline.nra"
+    inline.write_text("let view = html() { " + hole(4091) + " };\n", encoding="utf-8")
+    neura(root, "check", "--error-format=short", inline.name)
+    for depth in (4092, 40960):
+        inline.write_text("let view = html() { " + hole(depth) + " };\n", encoding="utf-8")
+        message = neura(root, "check", "--error-format=short", inline.name, error="E0809")
+        if "deep-inline.nra:1:4117" not in message:
+            raise AssertionError(f"expected the first level past the limit in the inline source\n{message}")
+    template.unlink()
+
+
 def library_values(root):
     source = root / "values.nra"
     program = """\
-let ui = import:Std.Ui;
-let program = import:Std.Program;
+import Std.Ui as ui;
+import Std.Program as program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {{
+    export override let main = func(args: string[]) -> program.ExitCode {{
         {body}
         return program.ExitCode.Ok;
     }};
@@ -199,10 +281,7 @@ let App = module:program.Entry (
     source.write_text(program.format(body="""\
 last urls = [ui.url("./item"), ui.url("HTTPS://example.org/item"), ui.url("http://example.org/item"),
                         ui.url("mailto:hello@example.org"), ui.url("tel:+15550100")];
-        last numbers = [ui.length(2.0, "rem"), ui.color(10682368), ui.number(-0.5), ui.percent(100.0)];
-        if (urls[1] == nil || numbers[3] == nil) {
-            return program.ExitCode.Failure;
-        }"""), encoding="utf-8")
+        last numbers = [ui.length(2.0, "rem"), ui.color(10682368), ui.number(-0.5), ui.percent(100.0)];"""), encoding="utf-8")
     neura(root, "build", source.name, "-o", "values.nvr")
     neura(root, "run", "values.nvr")
     for body, error in (
@@ -214,7 +293,7 @@ last urls = [ui.url("./item"), ui.url("HTTPS://example.org/item"), ui.url("http:
         source.write_text(program.format(body=body), encoding="utf-8")
         neura(root, "build", source.name, "-o", "values.nvr")
         run = subprocess.run([NEURA, "run", "values.nvr"], cwd=root, env=ENV, capture_output=True, text=True,
-                             timeout=60)
+                             timeout=COMMAND_TIMEOUT)
         if run.returncode == 0 or error not in run.stderr:
             raise AssertionError(f"expected trap containing {error!r}\n{run.stderr}")
 
@@ -234,6 +313,9 @@ def main():
         root.mkdir()
         compare_views(root)
         file_boundaries(root)
+        retired_forms(root)
+        retired_tuples(root)
+        nesting(root)
         library_values(root)
         descriptor_limits(root)
         (root / "overload.nra").write_text(OVERLOAD, encoding="utf-8")

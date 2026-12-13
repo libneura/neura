@@ -2,7 +2,7 @@
 let First = interface ();
 let Second = interface ();
 let OnlyFirst = class implements First ();
-let both = func<T: [First, Second]>() -> void {};
-let use = func() -> void {
+const both = func<T: [First, Second]>() -> void {};
+const use = func() -> void {
     both<OnlyFirst>();
 };

@@ -1,0 +1,23 @@
+// A borrow of a loop variable kept in a binding outside the loop (E0452).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const S = enum (Empty, Borrow(&int));
+
+const peek = func(s: S) -> int => match (s) {
+    S.Borrow(value) => value,
+    S.Empty => 0,
+};
+
+let total: int = 5;
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let kept: S = S.Empty;
+        for (let i: int = 40; i < 42; i++) {
+            kept = S.Borrow(&i);
+        }
+        console.print_line(peek(kept).to_string());
+        return program.ExitCode.Ok;
+    };
+);

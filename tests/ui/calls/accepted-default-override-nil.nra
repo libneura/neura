@@ -1,0 +1,21 @@
+// An override or an interface implementation that omits a base's literal
+// nil default of an optional parameter takes it: a call through either
+// static type leaves the argument absent.
+let Entry = class (
+    export let ready: bool = true;
+);
+let Finder = interface (
+    export let find = func(key: Entry? = nil) -> bool;
+);
+let Base = class (
+    export let look = func(key: Entry? = nil) -> bool => key == nil;
+);
+let Derived = class : Base (
+    export override let look = func(key: Entry?) -> bool => key != nil;
+);
+let Index = class implements Finder (
+    export let find = func(key: Entry?) -> bool => key == nil;
+);
+
+const through_derived = func(value: Derived) -> bool => value.look();
+const through_index = func(value: Index) -> bool => value.find();

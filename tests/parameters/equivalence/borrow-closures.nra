@@ -1,0 +1,55 @@
+// A closure that captures a borrow is governed by the escape rules (E0452 and
+// the regions), not by exclusivity: a borrow of a class field kept by an owned
+// closure stays valid after the function that took it returns; a borrow of a
+// local is used by a closure that does not escape; an '&int' parameter kept by
+// an owned closure is passed a global. A lambda's capture of a local is a copy
+// taken when the lambda is made, so it does not see a later write through a
+// borrow of that local: 'local' prints 7 (6 + the copy 1), not 12.
+import Std.Io.Console as console;
+import Std.Program as program;
+let C = class ( export let count: int = 0; );
+const add = func(total: &int, amount: &int) { total += amount; };
+const counter = func(c: C) -> func() -> int {
+    let r: &int = &c.count;
+    return new func() -> int {
+        r += 1;
+        return r;
+    };
+};
+const local_use = func() -> int {
+    let n = 1;
+    let r: &int = &n;
+    const l = func() {
+        r += 5;
+        r += n;
+    };
+    l();
+    return n;
+};
+let g: int = 1;
+const escape = func(x: &int) -> func() -> int {
+    return new func() -> int {
+        x += 1;
+        return x;
+    };
+};
+const param_use = func(x: &int) {
+    const l = func() { x += 2; };
+    l();
+};
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const c = new C();
+        const next = counter(c);
+        next();
+        next();
+        console.print_line("field " + c.count.to_string() + " " + next().to_string());
+        console.print_line("local " + local_use().to_string());
+        param_use(&g);
+        console.print_line("param " + g.to_string());
+        const later = escape(&g);
+        later();
+        console.print_line("kept " + g.to_string() + " " + later().to_string());
+        return program.ExitCode.Ok;
+    };
+);

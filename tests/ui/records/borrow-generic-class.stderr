@@ -1,0 +1,10 @@
+error[E0428]: '&' borrows a Boolean, numeric, character, string or record type, and C is none of them
+  --> $DIR/borrow-generic-class.nra:5:10
+   |
+ 5 |     set(&held, value);
+   |          ^^^^
+...
+11 |     replace(new C(2));
+   |     ----------------- instantiated here
+
+For more information about this error, try `neura explain E0428`.

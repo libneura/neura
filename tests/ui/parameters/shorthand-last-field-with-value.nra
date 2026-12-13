@@ -1,6 +1,0 @@
-let Point = class (
-    export last x: int = 1;
-    export last y: int;
-
-    export let init = func(x, y: int) => set;
-);

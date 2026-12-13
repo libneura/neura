@@ -1,0 +1,56 @@
+// An adopted TLS stream in an image without tasks, driven by
+// tests/stdlib/net-tls/loopback.py with CERT KEY: the driver's client sends
+// "ping", and the program reads it from the stream. The driver records the
+// run, edits the read's answer to error 15 (Cancelled), and checks that the
+// replay refuses it: nothing cancels a request of an image without tasks,
+// so not even the TLS overlapped read, whose 15 can otherwise come from an
+// earlier cancel on its stream, answers 15 there.
+import Std.Net.Tls.TlsAcceptor as acceptors;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Tls.TlsStream as streams;
+
+const describe = func(failure: errors.Error) -> string => match (failure) {
+    errors.Error.Io { kind, message: _, path: _ } => kind.to_string(),
+    _ => "other",
+};
+
+const run = func(certificate: string, key: string) -> result.Result<string> {
+    last builder = config.builder();
+    builder.set_certificate(certificate, key);
+    builder.set_handshake_timeout(duration.of_seconds(10));
+    last listener = acceptors.bind(socket_addr.parse("127.0.0.1:0")?, builder.build_server()?)?;
+    console.print_line(listener.address().to_string());
+    last stream = streams.adopt(listener.accept_handle()?)?;
+    match (stream.read(16)) {
+        result.Result.Ok(chunk) => {
+            console.print_line("read: " + chunk.length.to_string() + " bytes");
+        },
+        result.Result.Err(failure) => {
+            console.print_line("read: " + describe(failure));
+        },
+    }
+    let _ = stream.close();
+    let _ = listener.close();
+    return result.Result<string>.Ok("done");
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        match (run(args[0], args[1])) {
+            result.Result.Ok(text) => {
+                console.print_line(text);
+                return program.ExitCode.Ok;
+            },
+            result.Result.Err(failure) => {
+                console.print_line("failed: " + failure.to_string());
+                return program.ExitCode.Failure;
+            },
+        }
+    };
+);

@@ -1,0 +1,4 @@
+// `let` names need values (E0404).
+const f = func() {
+    let a, b: int;
+};

@@ -1,0 +1,77 @@
+// A recursive enum crosses each boundary between tasks as any payload enum does: boxed to one word at the boundary
+// and unboxed after (inline-enums-tasks.nra). Its own payload boxes go with it. In one heap, a spawn, a join and a
+// channel share them, which nothing can observe because a box never changes after it is built (Concurrency.md 8.1).
+// A parallel item copies them into the worker's heap and back, keeping the sharing inside the value.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guarded;
+import Std.Concurrent.Parallel as parallel;
+
+const Tree = enum (Leaf(int), Node(Tree, Tree));
+const A = enum (Stop, X(B));
+const B = enum (Y(A), Z(int));
+
+const sum = func(tree: Tree) -> int => match (tree) {
+    Tree.Leaf(value) => value,
+    Tree.Node(left, right) => sum(left) + sum(right),
+};
+
+const grow = func(tree: Tree) -> Tree => Tree.Node(tree, tree);
+
+const build = func(depth: int) -> Tree {
+    let tree = Tree.Leaf(1);
+    for (let i in 0 .. depth) {
+        tree = Tree.Node(tree, Tree.Leaf(i));
+    }
+    return tree;
+};
+
+const count_b = func(value: B) -> int => match (value) {
+    B.Y(A.X(inner)) => 2 + count_b(inner),
+    B.Y(A.Stop) => 1,
+    B.Z(n) => n,
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let tree = Tree.Node(Tree.Leaf(1), Tree.Node(Tree.Leaf(2), Tree.Leaf(3)));
+        scope {
+            // An argument and a result.
+            let grown = spawn grow(tree);
+            let summed = spawn sum(tree);
+            console.print_line("grown " + sum(grown.join()).to_string() + " summed " + summed.join().to_string());
+            // A mutually recursive pair crosses a spawn.
+            let counted = spawn count_b(B.Y(A.X(B.Y(A.X(B.Z(5))))));
+            console.print_line("counted " + counted.join().to_string());
+        }
+
+        // Channel messages.
+        let (out, inbox, closer) = channels.open<Tree>(2);
+        out.send(tree);
+        out.send(build(1000));
+        for (let i: int = 0; i < 2; i++) {
+            match (inbox.receive()) {
+                channels.Received.Value(value) => {
+                    console.print_line("received " + sum(value).to_string());
+                },
+                _ => {
+                    console.print_line("no message");
+                },
+            }
+        }
+        closer.close();
+
+        // A guard whose state is a recursive enum.
+        let guard = guarded.create<Tree>(func() -> Tree => Tree.Node(Tree.Leaf(4), Tree.Leaf(5)));
+        console.print_line("guard " + guard.with<int>(func(state: Tree) -> int => sum(state)).to_string());
+
+        // Parallel items: copied into each worker's heap and back.
+        let items: Tree[] = [tree, build(500), Tree.Leaf(9)];
+        let grown_items = parallel.map<Tree, Tree>(items, grow, parallel.limits(1000000, 1000000));
+        for (let item: Tree in grown_items) {
+            console.print_line("item " + sum(item).to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

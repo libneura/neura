@@ -1,0 +1,9 @@
+// A guarded 'nil' arm does not match every absent value, so the arms after
+// it do not narrow the subject: its read there is still optional (E0592).
+let Entry = class (
+    export last ready = true;
+);
+const guarded = func(e: Entry?, skip: bool) -> bool => match (e) {
+    nil if skip => false,
+    _ => e.ready,
+};

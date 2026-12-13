@@ -1,0 +1,8 @@
+// E0599: a call of a class's method that a subclass may override.
+let C = class (
+    export let add = func(total: &int, amount: &int) { total += amount; };
+);
+const f = func(c: C) {
+    let n = 1;
+    c.add(&n, &n);
+};

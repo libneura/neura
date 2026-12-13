@@ -1,0 +1,30 @@
+// A private field of the same name in a subclass is another field with a
+// slot of its own: each class's code reads and writes its own.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Base = class (
+    let count: int = 1;
+    export let init = func() {};
+    export let base_count = func() -> int => count;
+    export let bump_base = func() { count = count + 10; };
+);
+
+let Derived = class : Base (
+    let count: int = 2;
+    export let init = func() { super.init(); };
+    export let derived_count = func() -> int => count;
+    export let set_derived = func() { count = 100; };
+);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last d = new Derived();
+        console.print_line("before: base " + d.base_count().to_string() + " derived " + d.derived_count().to_string());
+        d.set_derived();
+        console.print_line("after derived set: base " + d.base_count().to_string() + " derived " + d.derived_count().to_string());
+        d.bump_base();
+        console.print_line("after base bump: base " + d.base_count().to_string() + " derived " + d.derived_count().to_string());
+        return program.ExitCode.Ok;
+    };
+);

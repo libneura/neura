@@ -1,0 +1,10 @@
+error[E0602]: a value of type func() -> void is not transferable, so it cannot be given to a spawned task
+  --> $DIR/monitor-borrowed-field-capture.nra:24:20
+   |
+21 |         counter.add();
+   |         ------- a function value of this type captures a value of type Counter here
+...
+24 |         spawn call(action);
+   |                    ^^^^^^ not transferable
+
+For more information about this error, try `neura explain E0602`.

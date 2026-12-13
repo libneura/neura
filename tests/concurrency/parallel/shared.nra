@@ -1,19 +1,19 @@
 // Shared state across tasks: an atomic counter, a semaphore that bounds how
 // many tasks hold a permit, and a map behind a guard.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let atomics = import:Std.Concurrent.AtomicInt64;
-let semaphores = import:Std.Concurrent.Semaphore;
-let guards = import:Std.Concurrent.Guarded;
-let maps = import:Std.Collections.HashMap;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.AtomicInt64 as atomics;
+import Std.Concurrent.Semaphore as semaphores;
+import Std.Concurrent.Guarded as guards;
+import Std.Collections.Map as maps;
 
-let bump = func(counter: atomics.AtomicInt64, rounds: int) {
+const bump = func(counter: atomics.AtomicInt64, rounds: int) {
     for (let i: int = 0; i < rounds; i++) {
         counter.add(1);
     }
 };
 
-let limited = func(permits: semaphores.Semaphore, active: atomics.AtomicInt64, peak: atomics.AtomicInt64) {
+const limited = func(permits: semaphores.Semaphore, active: atomics.AtomicInt64, peak: atomics.AtomicInt64) {
     match (permits.acquire()) {
         semaphores.AcquireOutcome.Acquired => { },
         semaphores.AcquireOutcome.Cancelled => { return; },
@@ -27,38 +27,38 @@ let limited = func(permits: semaphores.Semaphore, active: atomics.AtomicInt64, p
     permits.release();
 };
 
-let record = func(table: guards.Guarded<maps.HashMap<string, int>>, key: string, rounds: int) {
+const record_ = func(table: guards.Guarded<maps.Map<string, int>>, key: string, rounds: int) {
     for (let i: int = 0; i < rounds; i++) {
-        table.with<bool>(func(entries: maps.HashMap<string, int>) -> bool {
+        table.with<bool>(func(entries: maps.Map<string, int>) -> bool {
             entries.set(key, entries.get_or(key, 0) + 1);
             return true;
         });
     }
 };
 
-let wait_for_permit = func(permits: semaphores.Semaphore) -> bool => match (permits.acquire()) {
+const wait_for_permit = func(permits: semaphores.Semaphore) -> bool => match (permits.acquire()) {
     semaphores.AcquireOutcome.Acquired => true,
     semaphores.AcquireOutcome.Cancelled => false,
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let counter = atomics.create(0);
         let permits = semaphores.create(2);
         let active = atomics.create(0);
         let peak = atomics.create(0);
-        let table = guards.create<maps.HashMap<string, int>>(func -> maps.HashMap<string, int> => maps.create<string, int>());
+        let table = guards.create<maps.Map<string, int>>(func -> maps.Map<string, int> => maps.create<string, int>());
         scope {
             for (let i: int = 0; i < 4; i++) {
                 spawn bump(counter, 2500);
                 spawn limited(permits, active, peak);
-                spawn record(table, "k" + (i % 2).to_string(), 300);
+                spawn record_(table, "k" + (i % 2).to_string(), 300);
             }
         }
         console.print_line("counter " + counter.load().to_string());
         console.print_line("most permits held " + peak.load().to_string());
-        let k0 = table.with<int>(func(entries: maps.HashMap<string, int>) -> int => entries.get_or("k0", 0));
-        let k1 = table.with<int>(func(entries: maps.HashMap<string, int>) -> int => entries.get_or("k1", 0));
+        let k0 = table.with<int>(func(entries: maps.Map<string, int>) -> int => entries.get_or("k0", 0));
+        let k1 = table.with<int>(func(entries: maps.Map<string, int>) -> int => entries.get_or("k1", 0));
         console.print_line("k0 " + k0.to_string() + " k1 " + k1.to_string());
         console.print_line("swapped " + counter.compare_exchange(10000, 7).to_string() + " " +
                            counter.compare_exchange(10000, 8).to_string() + " now " + counter.load().to_string());
@@ -75,8 +75,8 @@ export let Main = module : program.Entry (
             permits.release();
         }
         if (args.length > 0 && args[0] == "reenter") {
-            table.with<int>(func(entries: maps.HashMap<string, int>) -> int =>
-                table.with<int>(func(inner: maps.HashMap<string, int>) -> int => 1));
+            table.with<int>(func(entries: maps.Map<string, int>) -> int =>
+                table.with<int>(func(inner: maps.Map<string, int>) -> int => 1));
         }
         if (args.length > 0 && args[0] == "overflow") {
             counter.store(9223372036854775807);

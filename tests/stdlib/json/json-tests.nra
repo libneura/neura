@@ -1,10 +1,10 @@
-let big_decimals = import:Std.Math.BigDecimal;
-let error = import:Std.Core.Error;
-let json = import:Std.Encoding.Json;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Math.BigDecimal as big_decimals;
+import Std.Core.Error as error;
+import Std.Encoding.Json as json;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // JSON (RFC 8259) as Stdlib.md section 13.1 specifies it. The y_ and n_
 // tests follow JSONTestSuite's categories (must accept, must reject) with
@@ -134,11 +134,11 @@ let JsonTests = module (
                 if (i > 0) {
                     expected = expected + ",";
                 }
-                let last = i;
+                let last_ = i;
                 if (i + 25 < 40) {
-                    last = i + 25;
+                    last_ = i + 25;
                 }
-                expected = expected + "\"k" + i.to_string() + "\":" + last.to_string();
+                expected = expected + "\"k" + i.to_string() + "\":" + last_.to_string();
             }
         }
         accept(source + "}", expected + "}");
@@ -403,7 +403,7 @@ let JsonTests = module (
     };
 
     export let test_write_escapes = func() -> void {
-        let controls: uint32[list] = new;
+        let controls: List<uint32> = new;
         for (let c: uint32 = 0; c < 32; c = c + 1) {
             controls.append(c);
         }
@@ -420,7 +420,7 @@ let JsonTests = module (
             _ => "not text",
         });
         // Member names are escaped the same way.
-        let members: [string, json.JsonValue][list] = new([["a\"b\n", json.JsonValue.Null]]);
+        let members: List<(string, json.JsonValue)> = new([("a\"b\n", json.JsonValue.Null)]);
         test.assert_equal_string("{\"a\\\"b\\n\":null}", json.write(json.JsonValue.Object(members)));
     };
 
@@ -434,7 +434,7 @@ let JsonTests = module (
         test.assert_equal_string("[]", json.write_pretty(parsed("[]"), 4));
         test.assert_equal_string("\"s\"", json.write_pretty(parsed("\"s\""), 4));
         // Every member is written, including repeated names.
-        let members: [string, json.JsonValue][list] = new([["k", json.number_of_int64(1)], ["k", json.number_of_int64(2)]]);
+        let members: List<(string, json.JsonValue)> = new([("k", json.number_of_int64(1)), ("k", json.number_of_int64(2))]);
         test.assert_equal_string("{\"k\":1,\"k\":2}", json.write(json.JsonValue.Object(members)));
         test.assert_equal_string("{\n \"k\": 1,\n \"k\": 2\n}", json.write_pretty(json.JsonValue.Object(members), 1));
     };
@@ -454,8 +454,8 @@ let JsonTests = module (
     };
 
     export let test_member = func() -> void {
-        let members: [string, json.JsonValue][list] = new([
-            ["a", json.number_of_int64(1)], ["b", json.JsonValue.Null], ["a", json.number_of_int64(2)]
+        let members: List<(string, json.JsonValue)> = new([
+            ("a", json.number_of_int64(1)), ("b", json.JsonValue.Null), ("a", json.number_of_int64(2))
         ]);
         test.assert(json.equals(json.number_of_int64(1), test.assert_some<json.JsonValue>(json.member(members, "a"))));
         test.assert(json.equals(json.JsonValue.Null, test.assert_some<json.JsonValue>(json.member(members, "b"))));
@@ -577,16 +577,16 @@ let JsonTests = module (
     export let test_repeated_names_equality = func() -> void {
         let one = json.number_of_int64(1);
         let two = json.number_of_int64(2);
-        let a: [string, json.JsonValue][list] = new([["x", one], ["x", two]]);
-        let b: [string, json.JsonValue][list] = new([["x", two], ["x", one]]);
+        let a: List<(string, json.JsonValue)> = new([("x", one), ("x", two)]);
+        let b: List<(string, json.JsonValue)> = new([("x", two), ("x", one)]);
         same(json.JsonValue.Object(a), json.JsonValue.Object(b));
-        let c: [string, json.JsonValue][list] = new([["x", one], ["x", one], ["x", two]]);
-        let d: [string, json.JsonValue][list] = new([["x", one], ["x", two], ["x", two]]);
+        let c: List<(string, json.JsonValue)> = new([("x", one), ("x", one), ("x", two)]);
+        let d: List<(string, json.JsonValue)> = new([("x", one), ("x", two), ("x", two)]);
         same(json.JsonValue.Object(c), json.JsonValue.Object(d));
-        let e: [string, json.JsonValue][list] = new([["x", one], ["x", json.number_of_int64(3)]]);
+        let e: List<(string, json.JsonValue)> = new([("x", one), ("x", json.number_of_int64(3))]);
         different(json.JsonValue.Object(a), json.JsonValue.Object(e));
-        let f: [string, json.JsonValue][list] = new([["x", one], ["x", one]]);
-        let g: [string, json.JsonValue][list] = new([["x", one], ["y", one]]);
+        let f: List<(string, json.JsonValue)> = new([("x", one), ("x", one)]);
+        let g: List<(string, json.JsonValue)> = new([("x", one), ("y", one)]);
         different(json.JsonValue.Object(f), json.JsonValue.Object(g));
         different(json.JsonValue.Object(f), json.JsonValue.Object(a));
         same(json.JsonValue.Object(f), json.JsonValue.Object(f));
@@ -611,15 +611,25 @@ let JsonTests = module (
     };
 
     export let test_index = func() -> void {
-        let members: [string, json.JsonValue][list] = new([
-            ["a", json.number_of_int64(1)], ["b", json.JsonValue.Null], ["a", json.number_of_int64(2)]
+        let members: List<(string, json.JsonValue)> = new([
+            ("a", json.number_of_int64(1)), ("b", json.JsonValue.Null), ("a", json.number_of_int64(2))
         ]);
         let map = json.index(members);
         test.assert_equal_int32(2, map.size());
         test.assert(json.equals(json.number_of_int64(2), test.assert_some<json.JsonValue>(map.get("a"))));
         test.assert(json.equals(json.JsonValue.Null, test.assert_some<json.JsonValue>(map.get("b"))));
         test.assert_none<json.JsonValue>(map.get("c"));
-        test.assert_equal<string[list]>(new(["a", "b"]), map.keys());
+        test.assert_equal<List<string>>(new(["a", "b"]), map.keys());
         test.assert_equal_int32(0, json.index(new).size());
+        // Ordered by name, not by member order or hash code: "Aa" and "BB" have the same hash code.
+        let colliding: List<(string, json.JsonValue)> = new([
+            ("BB", json.number_of_int64(1)), ("Aa", json.number_of_int64(2)), ("AaBB", json.number_of_int64(3)),
+            ("BBAa", json.number_of_int64(4))
+        ]);
+        let ordered = json.index(colliding);
+        test.assert_equal<List<string>>(new(["Aa", "AaBB", "BB", "BBAa"]), ordered.keys());
+        let (least, _) = ordered.first();
+        test.assert_equal_string("Aa", least);
+        test.assert(json.equals(json.number_of_int64(4), test.assert_some<json.JsonValue>(ordered.get("BBAa"))));
     };
 );

@@ -1,4 +1,4 @@
-// A member that replaces an inherited one without '.override' (E0502).
+// A member that replaces an inherited one without 'override' (E0502).
 let Shape = class (
     export let area = func() -> int => 0;
 );

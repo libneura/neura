@@ -1,0 +1,10 @@
+error[E0492]: a value of type func(int32) -> int32 cannot be held in any
+ --> $DIR/function-value-generic.nra:8:17
+  |
+8 |         let _ = describe(func(x: int) -> int => x + 1);
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a function value reaches Std.Reflect's any through this call
+  |
+  = note: Std.Reflect would hold a function value in an any, which does not hold one
+  = help: hold the function in a class and reflect the reference
+
+For more information about this error, try `neura explain E0492`.

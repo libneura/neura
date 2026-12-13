@@ -1,0 +1,10 @@
+error[E0587]: the class Character is retired; convert with 'as char'
+ --> $DIR/retired-character-no-fix-not-scalar.nra:6:17
+  |
+6 | let surrogate = new character.Character(55296);
+  |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no fix: the rewrite would not compile
+  |
+  = note: Std.Core.Character's class is retired: a character is the built-in type 'char', whose companion is Std.Core.Character
+  = help: 55296 is not a Unicode scalar value, so '55296 as char' would not build (E0424)
+
+For more information about this error, try `neura explain E0587`.

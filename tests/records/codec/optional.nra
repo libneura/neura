@@ -1,0 +1,46 @@
+// The JSON forms of the optional types (Types.md, Deriving a JSON codec): a
+// T? field omits absence and decodes a missing member or null to nil; a T??
+// field writes Some(nil) as null and decodes null to it; a field that is not
+// optional fails with json.codec.missing on a missing member or null.
+import Std.Encoding.Json as json;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+
+const User = record (id: int, name: string);
+const Team = record (lead: User?, deputy: User??, size: int);
+let TeamJson = derive json.Codec<Team>;
+
+const show = func(text: string) -> string => match (TeamJson.decode(text)) {
+    Result.Ok(team) => (if (team.lead == nil) "lead absent" else "lead present") + ", " + match (team.deputy) {
+        nil => "deputy absent",
+        Optional.Some(nil) => "deputy null",
+        Optional.Some(Optional.Some(user)) => "deputy " + user.name,
+    } + ", size " + team.size.to_string(),
+    Result.Err(error) => "error " + error.to_string(),
+};
+
+const written = func(team: Team) -> string => match (TeamJson.encode(team)) {
+    Result.Ok(text) => text,
+    Result.Err(error) => "error " + error.to_string(),
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let ada = User(1, "Ada");
+        let none: User?? = nil;
+        let inner: User?? = Optional<User?>.Some(nil);
+        let both: User?? = ada as User?;
+        console.print_line(written(Team(nil, none, 1)));
+        console.print_line(written(Team(ada, inner, 2)));
+        console.print_line(written(Team(nil, both, 3)));
+        console.print_line(show("{\"size\":1}"));
+        console.print_line(show("{\"lead\":null,\"deputy\":null,\"size\":2}"));
+        console.print_line(show("{\"lead\":{\"id\":1,\"name\":\"Ada\"},\"deputy\":{\"id\":2,\"name\":\"Bo\"},\"size\":3}"));
+        console.print_line(show("{\"lead\":null}"));
+        console.print_line(show("{\"size\":null}"));
+        console.print_line(show("null"));
+        return program.ExitCode.Ok;
+    };
+);

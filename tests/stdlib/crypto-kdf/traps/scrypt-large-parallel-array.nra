@@ -1,0 +1,12 @@
+// status: 134
+// stderr: explicit program failure \(trap reason 3\): invalid argument: scrypt parameters
+import Std.Program as program;
+import Std.Crypto.Kdf.Scrypt as scrypt;
+
+// r * p is below 2^30, but the 128 * r * p bytes of the B array are 2 GiB: refused before allocating.
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let _ = scrypt.derive(new([1]), new([2]), 2, 1, 16777216, 16);
+        return program.ExitCode.Ok;
+    };
+);

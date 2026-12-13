@@ -1,0 +1,45 @@
+// Reflection of optional records: `R?` is one optional layer over the
+// record and `R??` two, a component of type `R?` and one of type `C?` are
+// described as such, and every component of a held record reads back,
+// present or absent.
+import * from Std.Core.Optional;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+import Std.Reflect.Type.TypeDescriptor as types;
+
+let Box = class (export let v: int = 1);
+const Point = record (x: int, y: int);
+const Holder = record (p: Point?, c: Box?, n: int);
+
+const layers = func(d: types.TypeDescriptor) -> string {
+    let text = d.kind.to_string() + " " + d.name + (if (d.standard_optional) " optional" else "");
+    if (d.generic_origin != "") {
+        text = text + " of " + d.generic_origin;
+    }
+    for (let a in d.generic_arguments) {
+        text = text + " [" + a + "]";
+    }
+    return text;
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(layers(types.of<Point?>()));
+        console.print_line(layers(types.of<Point??>()));
+        let h = types.of<Holder>();
+        for (let f in h.fields) {
+            console.print_line(f.name + ": " + f.type_name() + " = " + layers(types.of_ordinal(f.type_ordinal)));
+        }
+        let held = variants.of(Holder(Point(1, 2), new Box(), 3));
+        console.print_line((held.field(0).get<Point?>() ?? Point(0, 0)).to_string() + " " +
+            (held.field(1).get<Box?>()?.v ?? -1).to_string() + " " + held.field(2).get<int>().to_string());
+        let empty = variants.of(Holder(nil, nil, 4));
+        console.print_line(((empty.field(0).get<Point?>()) == nil).to_string() + " " + (empty.field(1).get<Box?>() == nil).to_string());
+        let twice: Point?? = Optional<Point?>.Some(nil);
+        let outer = variants.of(twice);
+        console.print_line(outer.descriptor().name + " " + (outer.get<Point??>() == nil).to_string() + " " +
+            ((outer.get<Point??>() ?? Point(9, 9)) == nil).to_string());
+        return program.ExitCode.Ok;
+    };
+);

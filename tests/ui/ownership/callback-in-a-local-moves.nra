@@ -1,0 +1,24 @@
+// E0460: a function value that is not a callback written at a with_read or
+// with_mut call moves the owners it captures when it is made.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const make = func -> UniquePointer<Point> {
+    let made: UniquePointer<Point> = new(new Point());
+    return made;
+};
+
+const run = func -> int64 {
+    let first = make();
+    let second = make();
+    let peek = func(point: Point) {
+        point.x = second.with_read<int64>(func(other: Point) -> int64 => other.x);
+    };
+    peek(new Point());
+    return take(second);
+};

@@ -1,0 +1,7 @@
+error[E0427]: unknown or repeated record component 'z'
+ --> $DIR/record-pattern-component.nra:4:16
+  |
+4 |     Point { x, z } => x,
+  |                ^ Point has no other component of this name
+
+For more information about this error, try `neura explain E0427`.

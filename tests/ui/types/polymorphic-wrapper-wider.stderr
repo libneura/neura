@@ -1,0 +1,11 @@
+error[E0808]: generic specialization does not terminate: the type arguments of 'W<...>' grow past 4096 parts
+ --> $DIR/polymorphic-wrapper-wider.nra:4:29
+  |
+4 | const E = enum<T> (Leaf(T), Node(E<W<W<T, T>, W<T, T>>>));
+  |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ instantiates 'W<...>' with larger type arguments
+5 | let x = E<int>.Leaf(1);
+  | ----------------------- in this instantiation of 'E<int32>'
+  |
+  = note: each instantiation here instantiates one with larger type arguments, so specialization would never finish
+
+For more information about this error, try `neura explain E0808`.

@@ -1,0 +1,59 @@
+import Std.Io.Console as console;
+import Std.Math.Math as math;
+import Std.Program as program;
+
+const sum_roots = func(values: float64[], left: int, right: int, rounds: int, report: bool) -> uint64 {
+    let total = -0.0;
+    for (let round = 0; round < rounds; round = round + 1) {
+        total = total + math.sqrt(values[left]);
+    }
+    // The cold host path leaves native code between the two loops.
+    if (report) {
+        console.print_line("between loops");
+    }
+    for (let round = 0; round < rounds; round = round + 1) {
+        total = total + math.sqrt(values[right]);
+    }
+    return total.to_bits();
+};
+
+let FunctionEntryLoops = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let nan = float64.from_bits(9'223'092'407'043'655'969u64);
+        let values = [4.0, 9.0, -0.0, nan];
+        let choice = "";
+        if (args.length > 0) {
+            choice = args[0];
+        }
+        // Exercise the special values during warmup so a bounded frame
+        // recovery trace can see them before the output boundary.
+        let left = 0;
+        let right = 1;
+        if (choice == "nan") {
+            left = 3;
+        } else if (choice == "zero") {
+            left = 2;
+            right = 2;
+        }
+        let checksum = 0u64;
+        for (let warmup = 0; warmup < 256; warmup = warmup + 1) {
+            checksum = checksum ^ sum_roots(values, left, right, 4, false);
+        }
+        console.println("{:x}", checksum);
+
+        if (choice == "resume") {
+            console.println("{:x}", sum_roots(values, 0, 1, 4, true));
+        } else if (choice == "before") {
+            console.println("{:x}", sum_roots(values, values.length, 1, 4, true));
+        } else if (choice == "after") {
+            console.println("{:x}", sum_roots(values, 0, values.length, 4, true));
+        } else if (choice == "nan") {
+            console.println("{:x}", sum_roots(values, 3, 1, 4, true));
+        } else if (choice == "zero") {
+            console.println("{:x}", sum_roots(values, 2, 2, 4, true));
+        } else {
+            console.println("{:x}", sum_roots(values, 0, 1, 4, false));
+        }
+        return program.ExitCode.Ok;
+    };
+);

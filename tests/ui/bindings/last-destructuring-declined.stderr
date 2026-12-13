@@ -1,0 +1,21 @@
+error[E0536]: a destructuring declaration cannot use 'last'
+ --> $DIR/last-destructuring-declined.nra:5:5
+  |
+5 |     last ( // the names
+  |     ^^^^ 'last' does not take a tuple apart
+  |     -------------------... these names are destructured
+  |
+  = note: 'last' is a contextual word: followed by '(' it is a call of a binding named 'last'
+  = help: declare the names without parentheses, as in 'last a, b = x, y;' (a comment stands where the fix would write)
+
+error[E0536]: a destructuring declaration cannot use 'last'
+  --> $DIR/last-destructuring-declined.nra:11:5
+   |
+11 |     last (c, d) = 1, 2, 3;
+   |     ^^^^ 'last' does not take a tuple apart
+   |     ----------- these names are destructured
+   |
+   = note: 'last' is a contextual word: followed by '(' it is a call of a binding named 'last'
+   = help: declare the names without parentheses, as in 'last a, b = x, y;' (the number of values differs from the number of names)
+
+For more information about this error, try `neura explain E0536`.

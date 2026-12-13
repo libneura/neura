@@ -1,0 +1,4 @@
+// A template's @for head binds one name and does not destructure a tuple.
+let view = html(rows: (int32, string)[]) {
+    @for (let (number, text) in rows; key: number) { <p>{text}</p> }
+};

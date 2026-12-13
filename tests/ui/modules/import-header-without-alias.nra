@@ -1,0 +1,3 @@
+// A C header has no name of its own: its import statement needs 'as'
+// (E0712, at the ';').
+import c("m.h");

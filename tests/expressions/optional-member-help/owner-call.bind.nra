@@ -1,0 +1,16 @@
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const make = func() -> UniquePointer<Point>? => nil;
+const take = func(p: UniquePointer<Point>) -> int64 => 1;
+
+const run = func() -> int64 {
+    const value = make();
+    if (value != nil) {
+        return take(value.move());
+    }
+    return 0;
+};

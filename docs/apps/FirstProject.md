@@ -1,6 +1,6 @@
 # Your first Neura project
 
-This walkthrough creates a project with a web page, a server and a desktop application that share one contract, builds each target into a bundle, and runs them. Everything here runs in Neura 0.3.0 as it is on this branch. The reference for each step is [Projects and bundles](Projects.md).
+This walkthrough creates a project with a web page, a server and a desktop application that share one contract, builds each target into a bundle, and runs them. Everything here runs in Neura 0.3.1 as it is on this branch. The reference for each step is [Projects and bundles](Projects.md).
 
 ## 1. Create the project
 

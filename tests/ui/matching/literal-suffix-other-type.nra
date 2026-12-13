@@ -1,0 +1,6 @@
+// A literal pattern whose suffix names another type than the value's is a
+// type error (E0403), as an initializer of that type would be.
+const classify = func(value: int8) -> int => match (value) {
+    10u32 => 1,
+    _ => 0,
+};

@@ -1,0 +1,13 @@
+error[E0402]: a record that '&' borrows is not replaced whole through the borrow
+  --> $DIR/borrow-generic-whole.nra:5:36
+   |
+ 5 | const set = func<T>(x: &T, v: T) { x = v; };
+   |                                    ^ this replaces the P that the '&' parameter borrows
+...
+12 |     set(&p, P(2));
+   |     ------------- instantiated here
+   |
+   = note: through a borrow, a function assigns the record's 'let' components; the owner of the place replaces the record
+   = help: assign the components one by one, or return the new record and let the caller assign it
+
+For more information about this error, try `neura explain E0402`.

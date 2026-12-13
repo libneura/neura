@@ -1,11 +1,11 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: NaN bound
-let console = import:Std.Io.Console;
-let floats = import:Std.Core.Float32;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Core.Float32 as floats;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(floats.clamp(floats.NaN, 1.0, 2.0).to_string());
         console.print_line(floats.clamp(1.5, floats.NaN, 2.0).to_string());
         console.print_line("unreachable");

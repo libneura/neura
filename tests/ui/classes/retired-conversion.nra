@@ -1,0 +1,36 @@
+// The conversion declaration 'let.as T' is retired (E0223), once per class:
+// the fix lists a Convertible<T> for each target in the header, names the
+// conversions 'convert' and joins them into one overload group, and
+// imports Convertible among the other imports.
+import Std.Io.Console as console;
+
+let Reading = class (
+    let value: int64 = 0;
+
+    export let init = func(initial: int64) {
+        instance.value = initial;
+    };
+
+    /// The reading as a small integer.
+    export let.as int16 = func -> int16 => value as int16
+        or as int64 = func -> int64 => value;
+
+    export let.as string = func -> string => "reading " + value.to_string();
+);
+
+let Label = interface (
+    let label = func -> string;
+);
+
+let Tagged = class implements Label (
+    export let label = func -> string => "tagged";
+    export let.as string = func -> string => label();
+);
+
+let main = func() -> int32 {
+    let r = new Reading(7);
+    console.print_line(r as string);
+    console.print_line((r as int64).to_string());
+    console.print_line(new Tagged() as string);
+    return (r as int16) as int32;
+};

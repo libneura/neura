@@ -1,17 +1,17 @@
-error[E0261]: control character in character literal
+error[E0261]: control character in byte literal
  --> $DIR/character-control.nra:3:12
   |
-3 | let bell = '�';
-  |            ^^^ a control character is written as an escape
+3 | let bell = b'�';
+  |            ^^^^ a control character is written as an escape
   |
-  = note: the escapes are \n, \r, \t, \0, \\, \', \", \xHH with two hexadecimal digits, and \u{H} with one to six hexadecimal digits and a value up to FF
+  = note: the escapes are \n, \r, \t, \0, \\, \', \", and \xHH with two hexadecimal digits
 
-error[E0261]: control character in character literal
+error[E0261]: control character in byte literal
  --> $DIR/character-control.nra:4:14
   |
-4 | let delete = '�';
-  |              ^^^ a control character is written as an escape
+4 | let delete = b'�';
+  |              ^^^^ a control character is written as an escape
   |
-  = note: the escapes are \n, \r, \t, \0, \\, \', \", \xHH with two hexadecimal digits, and \u{H} with one to six hexadecimal digits and a value up to FF
+  = note: the escapes are \n, \r, \t, \0, \\, \', \", and \xHH with two hexadecimal digits
 
 For more information about this error, try `neura explain E0261`.

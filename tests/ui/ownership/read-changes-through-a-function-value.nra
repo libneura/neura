@@ -1,0 +1,20 @@
+// E0467: a with_read callback hands its target to a
+// function value that writes it.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+    export let next: Point? = nil;
+);
+
+let kept: Point? = nil;
+
+const run = func(owner: UniquePointer<Point>) -> int64 {
+    let poke = func(target: Point) {
+        target.x = 99;
+    };
+    return owner.with_read<int64>(func(point: Point) -> int64 {
+        poke(point);
+        return point.x;
+    });
+};

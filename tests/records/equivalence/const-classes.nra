@@ -1,0 +1,53 @@
+// 'const' closes a class or a method and nothing else: a class declared
+// 'const' is still called through its interface, a 'let' method is
+// overridden, 'override let' stays open, 'override const' closes, and a
+// module's 'const' function is inherited unchanged.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Named = interface (
+    let name = func -> string;
+);
+
+const Fixed = class implements Named (
+    export const name = func -> string => "fixed";
+);
+
+let Shape = class (
+    export let name = func -> string => "shape";
+    export const sides = func -> int => 0;
+    export let corners = func -> int => 0;
+);
+
+let Square = class : Shape (
+    export override let name = func -> string => "square";
+    export override const corners = func -> int => 4;
+);
+
+let Tile = class : Square (
+    export override let name = func -> string => "tile";
+);
+
+let Base = module (
+    export let greet = func -> string => "hello";
+    export const label = func -> string => "base";
+);
+
+let Derived = module : Base (
+    export override let greet = func -> string => "hi";
+);
+
+const describe = func(item: Named) -> string => item.name();
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let fixed: Named = new Fixed();
+        let shapes: Shape[] = [new Shape(), new Square(), new Tile()];
+        console.print_line(describe(fixed));
+        for (let shape in shapes) {
+            console.print_line(shape.name() + " " + $"{shape.sides()} {shape.corners()}");
+        }
+        console.print_line(Derived.greet() + " " + Derived.label() + " " + Base.greet());
+        return program.ExitCode.Ok;
+    };
+);

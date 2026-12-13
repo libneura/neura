@@ -1,0 +1,69 @@
+// gRPC over TLS with ALPN h2, for tests/stdlib/net-http-proto/h2-interop.py. `server CERT KEY` serves one
+// connection with Grpc.serve_tls_on and prints its address first; `client ADDRESS CA` makes a unary call with
+// Grpc.connect_with and prints the reply.
+import Std.Net.Tls.TlsAcceptor as acceptors;
+import Std.Net.Rpc.Call as calls;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Net.Http.H2 as h2;
+import Std.Net.Rpc.Metadata as meta;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Rpc.GrpcServer as serving;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Text.Strings as strings;
+
+const echo_path = func -> calls.MethodPath => new calls.MethodPath("test.v1.Echo", "Say");
+
+const shout = func(message: List<uint8>) -> result.Result<List<uint8>> =>
+    result.Result<List<uint8>>.Ok(strings.to_bytes(strings.to_ascii_upper(strings.from_bytes_lossy(message))));
+
+const make_server = func() -> grpc.GrpcServer {
+    last server = new grpc.GrpcServer(65536);
+    server.add_unary(echo_path(), grpc.unary_handler(shout));
+    return server;
+};
+
+const serve = func(certificate: string, key: string) -> result.Result<int> {
+    last builder = config.builder();
+    builder.set_certificate(certificate, key);
+    builder.set_alpn(new(["h2"]));
+    builder.set_handshake_timeout(duration.of_seconds(5));
+    last acceptor = acceptors.bind(socket_addr.parse("127.0.0.1:0")?, builder.build_server()?)?;
+    console.print_line(acceptor.address().to_string());
+    serving.serve_tls_on(acceptor, make_server, new serving.ServeSettings(), 1)?;
+    let _ = acceptor.close();
+    return result.Result<int>.Ok(0);
+};
+
+const call = func(address: string, ca: string) -> result.Result<int> {
+    last builder = config.builder();
+    builder.set_alpn(new(["h2"]));
+    builder.set_ca_file(ca);
+    builder.set_server_name("localhost");
+    builder.set_handshake_timeout(duration.of_seconds(10));
+    last channel = grpc.connect_with(address, builder.build_client()?, "proto")?;
+    last reply = channel.unary(echo_path(), strings.to_bytes("over tls"), meta.empty(),
+        optional.Optional<duration.Duration>.None)?;
+    console.print_line(strings.from_bytes_lossy(reply));
+    channel.close()?;
+    return result.Result<int>.Ok(0);
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last outcome = if (args[0] == "server") serve(args[1], args[2]) else call(args[1], args[2]);
+        match (outcome) {
+            result.Result.Ok(_) => {
+                return program.ExitCode.Ok;
+            },
+            result.Result.Err(problem) => {
+                console.print_line("failed: " + problem.to_string());
+                return program.ExitCode.Failure;
+            },
+        }
+    };
+);

@@ -17,15 +17,54 @@ namespace neura::nvr {
 inline constexpr std::uint32_t absent = 0xffffffffU;
 inline constexpr std::uint16_t major_version = 1;
 // The highest minor version of major version 1 that this code reads and
-// writes. The writer emits the lowest minor version whose features the image
-// uses, so images that need nothing newer stay byte-identical to 1.0.
-inline constexpr std::uint16_t minor_version = 9;
+// writes.
+inline constexpr std::uint16_t minor_version = 18;
+// The last minor version Neura 0.3.0 released. Neura 0.3.1 added 1.10 to
+// 1.18 one feature at a time and released only 1.18: the definitions of
+// 1.10 to 1.17 changed while 0.3.1 was developed, and only its development
+// builds wrote them (docs/runtime/NVR.md, Released versions).
+inline constexpr std::uint16_t released_minor_version = 9;
+
+// Whether the loader accepts an image of `minor`: a minor that 0.3.0
+// released, or the newest one. An image of 1.10 to 1.17 is refused at its
+// header.
+constexpr bool readable_minor_version(std::uint16_t minor) {
+    return minor <= released_minor_version || minor == minor_version;
+}
+
 // The minor version that adds the class hook operations HookEnter and
-// HookLeave (docs/design/Hooks030.md). The lead may renumber it at merge.
+// HookLeave and the extended reference state forms (docs/design/Hooks030.md).
+// Images of 1.8 and 1.9, which 0.3.0 released, keep them.
 inline constexpr std::uint16_t hooks_minor_version = 8;
 // The minor version that adds ConcatText, the one-allocation string chain
 // (docs/design/Expressions030.md, String chains).
 inline constexpr std::uint16_t concat_minor_version = 9;
+inline constexpr std::uint16_t append_run_minor_version = 10;
+inline constexpr std::uint16_t pointer_minor_version = 11;
+// The minor version that adds RetainObjectStorage, the private storage handle
+// of an object that a shared pointer owns.
+inline constexpr std::uint16_t object_storage_minor_version = 12;
+// The minor version that adds RegisterSoftCell, the soft-pointer cell that
+// the runtime clears when the heap limit would otherwise be exceeded.
+inline constexpr std::uint16_t soft_minor_version = 13;
+// The minor version that adds started host requests: the scheduler
+// operations request-start, request-wait, request-take and request-cancel
+// (26 to 29) and the select arm kind Request (4).
+inline constexpr std::uint16_t started_request_minor_version = 14;
+// The minor version that adds the trap reasons NilReference and
+// AbsentOptional, the unwrap of an absent optional.
+inline constexpr std::uint16_t optional_minor_version = 15;
+// The minor version in which class hooks are gone (0.3.1): an image of it
+// holds neither a hook operation nor an extended reference state form.
+inline constexpr std::uint16_t no_hooks_minor_version = 16;
+// The minor version that adds the RECD section of record descriptors
+// (records.hpp), which an image of this version has.
+inline constexpr std::uint16_t record_descriptors_minor_version = 17;
+// The minor version from which the NAME section marks a word that holds a
+// `char` (names.hpp, char_name_marker). A tool shows such a word as a
+// character only in an image of this version or later; the loader does not
+// read NAME, so the version is all that changes for execution.
+inline constexpr std::uint16_t char_names_minor_version = 18;
 inline constexpr std::uint32_t graph_profile = 1;
 
 enum class TypeKind : std::uint8_t {
@@ -148,10 +187,15 @@ enum class SchedulerOp : std::uint8_t {
     GuardOpen = 21, GuardEnter = 22, GuardExit = 23,
     // An isolated item of a parallel map: start it, then finish it for its
     // result. The target of a start is the function the item runs.
-    ParallelStart = 24, ParallelFinish = 25
+    ParallelStart = 24, ParallelFinish = 25,
+    // NVR 1.14. A started host request: start it without parking (the
+    // target is the import), wait for it, take its success value (the
+    // target is the value's type), ask to cancel it, or drop it. The handle
+    // is the request's sequence number plus 1; 0 names no request.
+    RequestStart = 26, RequestWait = 27, RequestTake = 28, RequestCancel = 29, RequestDrop = 30
 };
 
-inline constexpr std::uint8_t scheduler_op_count = 26;
+inline constexpr std::uint8_t scheduler_op_count = 31;
 
 inline constexpr std::array<std::string_view, scheduler_op_count> scheduler_op_names{
     "scope-enter", "scope-exit", "spawn", "join", "is-finished",
@@ -161,16 +205,22 @@ inline constexpr std::array<std::string_view, scheduler_op_count> scheduler_op_n
     "timer-open", "timer-wait", "select",
     "guard-open", "guard-enter", "guard-exit",
     "parallel-start", "parallel-finish",
+    "request-start", "request-wait", "request-take", "request-cancel", "request-drop",
 };
+
+inline constexpr bool is_request_operation(SchedulerOp operation) {
+    return operation >= SchedulerOp::RequestStart && operation <= SchedulerOp::RequestDrop;
+}
 
 // The uint32 result of an operation that can park or find nothing to do.
 enum class SchedulerOutcome : std::uint32_t { Done = 0, Closed = 1, Cancelled = 2, Full = 3, Empty = 4 };
 
 // The kinds of a select arm, each a uint32 constant that begins the arm's
 // arguments: a receive and a timer wait take the object, a send the object
-// and the value, a join the task.
-enum class SelectArm : std::uint32_t { Receive = 0, Send = 1, Join = 2, Timer = 3 };
-inline constexpr std::uint32_t select_arm_count = 4;
+// and the value, a join the task, and a request (NVR 1.14) the uint64 handle
+// of a started host request.
+enum class SelectArm : std::uint32_t { Receive = 0, Send = 1, Join = 2, Timer = 3, Request = 4 };
+inline constexpr std::uint32_t select_arm_count = 5;
 
 // The deadline of a scope or task that has none.
 inline constexpr std::int64_t no_deadline = INT64_MAX;
@@ -204,21 +254,48 @@ enum class StateOp : std::uint8_t {
     // HookEnter(policy, handle) opens an event of kind `immediate` (0 get,
     // 1 set) on the task's stack of active events; HookLeave closes the
     // newest one, which the same frame opened. A hidden hook function runs
-    // them first and last.
+    // them first and last. Only images before no_hooks_minor_version hold
+    // them, and the numbers are never reused.
     HookEnter = 33, HookLeave = 34,
     // NVR 1.9 (concat_minor_version). ConcatText(text, text, ...) is the
     // text of its two or more text arguments in order, built with one
     // allocation of the total length; immediate zero.
-    ConcatText = 35
+    ConcatText = 35,
+    // NVR 1.10. Keeps the ordinary append continuation, replacing the
+    // current loop index with the last index appended by the run.
+    AppendRun = 36,
+    // NVR 1.11. Produces a managed handle to a Cell's existing object
+    // storage, with its own reachability and without copying its fields.
+    RetainCellStorage = 37,
+    // NVR 1.12. Produces a private managed handle to a class instance's
+    // existing storage, as RetainCellStorage does for a Cell.
+    RetainObjectStorage = 38,
+    // NVR 1.13. Registers a soft-pointer cell: an object of exactly three
+    // fields, the target (any type), the bool `armed`, and the bool
+    // `present`; another operand traps with InvalidHandle. When an
+    // allocation would exceed the heap limit after a collection, the runtime
+    // clears every armed cell (the target to nil when it is a reference,
+    // `armed` and `present` to false), collects again, and traps only if the
+    // request still does not fit. The result is the operand.
+    RegisterSoftCell = 39
 };
 
-inline constexpr std::uint8_t state_op_count = 36;
+enum class AppendRunKind : std::uint32_t {
+    Repeat = 0, ByteRange = 1, TextRange = 2, TextFieldRange = 3, TextQuadRange = 4
+};
+
+inline constexpr std::uint8_t state_op_count = 40;
 
 // The most events a task can have open at once.
 inline constexpr std::size_t max_hook_events = 64;
 
 inline constexpr bool is_hook_operation(StateOp operation) {
     return operation == StateOp::HookEnter || operation == StateOp::HookLeave;
+}
+
+inline constexpr bool has_nil_checked_receiver(StateOp operation) {
+    return operation == StateOp::ReadTag || operation == StateOp::ReadField ||
+           operation == StateOp::WriteField;
 }
 
 // Reserved token of execution-lifetime static storage (NVR 1.7).
@@ -232,7 +309,13 @@ inline constexpr bool is_region_operation(StateOp operation) {
 enum class TrapReason : std::uint32_t {
     Arithmetic = 1, Bounds = 2, ProgramFailure = 3, InvalidDispatch = 4,
     // NVR 1.1.
-    ModifiedDuringIteration = 5
+    ModifiedDuringIteration = 5,
+    // NVR 1.11. A ListPointer lost its collection's structural version.
+    StaleCollectionView = 6,
+    // NVR 1.15 (optional_minor_version). The unwrap of an absent optional:
+    // a one-word reference optional faults as a nil reference does, any
+    // other optional with its own reason.
+    NilReference = 7, AbsentOptional = 8
 };
 
 // One record for every exit kind. Fields that a kind does not use keep their
@@ -259,12 +342,16 @@ struct Exit {
     std::uint32_t error_resume = 0;
     // Trap reason.
     std::uint32_t reason = 0;
+    // Optional NILP hint. The heap lookup and its failure path still apply.
+    bool receiver_non_nil = false;
 
     bool operator==(const Exit&) const = default;
 };
 
 // NVR 1.8 can read an unwritten field/global with a typed fallback, commit
 // a consecutive run of words in one transition, or check a nil cast's policy.
+// These forms of class hooks exist only before no_hooks_minor_version, and
+// their argument counts keep that meaning.
 inline bool extended_reference_state(const Exit& exit) {
     switch (exit.operation) {
     case StateOp::ReadField: case StateOp::ClassCast: return exit.arguments.size() > 1;
@@ -362,6 +449,16 @@ struct RawSection {
     bool operator==(const RawSection&) const = default;
 };
 
+// A ConstPointer's backing storage in TRNS/1.11. A materialized primitive
+// borrow puts the payload in a separate two-field box; its old owner word
+// is lifetime evidence for the ordinary borrow and does not transfer.
+struct TransferableCellLayout {
+    std::uint32_t cell_layout = absent;
+    std::uint32_t box_layout = absent;
+
+    bool operator==(const TransferableCellLayout&) const = default;
+};
+
 struct Image {
     // The minor version recorded in the header. The writer emits at least
     // this version and raises it when the image uses a newer feature.
@@ -379,6 +476,9 @@ struct Image {
     std::optional<NativeLibrary> native_library;
     // NVR 1.5. Required TRNS table for scheduler exits and polls.
     std::optional<std::vector<std::uint32_t>> transferable_layouts;
+    // TRNS in 1.11 lists the backing layouts used by transferable const
+    // views. Ordinary handles of these layouts remain non-transferable.
+    std::vector<TransferableCellLayout> transferable_cell_layouts;
     // NVR 1.6. Required KERN table, present exactly when the image has a
     // kernel exit.
     std::vector<KernelEntry> kernels;
@@ -392,6 +492,15 @@ struct Image {
 
 // The lowest minor version that can represent `image`.
 std::uint16_t required_minor_version(const Image& image);
+// The minor version `encode` writes for `image`: the version it declares,
+// raised to the lowest one that can represent it, kept when 0.3.0 released
+// it and otherwise the newest one (minor_version).
+std::uint16_t written_minor_version(const Image& image);
+// Whether the image holds a class hook operation or an extended reference
+// state form, which only images before no_hooks_minor_version may.
+bool uses_class_hooks(const Image& image);
+// Whether `exit` is a select with a Request arm (NVR 1.14).
+bool selects_a_request(const Image& image, const Exit& exit);
 
 // Whether the image has tasks: a TRNS table, a scheduler exit, or a poll.
 bool concurrent_image(const Image& image);

@@ -1,5 +1,5 @@
 // Short-circuit operations with literal, pure, effectful, and failing operands.
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 let ShortCircuit = module (
     // Requests an external effect, a console write of the argument's

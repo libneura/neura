@@ -979,7 +979,7 @@ std::map<std::string, std::vector<std::uint64_t>> read_math_vectors(const std::s
             current.clear();
             continue;
         }
-        // Only the rows of numbers; skip `let cases: uint64[list] = new([`.
+        // Only the rows of numbers; skip `let cases: List<uint64> = new([`.
         if (line.find_first_not_of("0123456789, ") != std::string::npos) continue;
         std::string digits;
         for (char c : line + ",") {

@@ -1,0 +1,9 @@
+error[E0276]: a tuple pattern in square brackets is retired; write '(p, q)'
+ --> $DIR/retired-tuple-empty-pattern.nra:4:5
+  |
+4 |     [] => 0,
+  |     ^^ a tuple is written in parentheses
+  |
+  = help: a tuple has at least one element
+
+For more information about this error, try `neura explain E0276`.

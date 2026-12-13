@@ -5,6 +5,7 @@
 // `neura runtime ...`, never directly.
 
 #include "cli/tool.hpp"
+#include "platform/host_memory.hpp"
 #include "service/service.hpp"
 
 #include <cstdio>
@@ -17,6 +18,9 @@
 #endif
 
 int main(int argc, char** argv) {
+    // The supervisor and its workers end as every tool does when host
+    // memory runs out (docs/runtime/NVM.md, "Host memory").
+    neura::platform::end_process_when_host_memory_runs_out();
     const std::vector<std::string> arguments(argv + 1, argv + argc);
 #ifdef _WIN32
     // What tool::start sets for every tool (W10, W19): no error dialogs and

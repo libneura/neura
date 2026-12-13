@@ -1,11 +1,11 @@
 // Order of deferred calls (docs/design/Lifetime030.md, `defer`).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Log = class (
-    let lines: string[list];
+    let lines: List<string>;
     export let init = func() -> void {
-        lines = new string[list]();
+        lines = new List<string>();
     };
 
     export let write = func(line: string) -> void {
@@ -57,7 +57,7 @@ let DeferOrder = module:program.Entry (
     // A loop body runs its deferred call at the end of each iteration, and
     // on break and continue.
 
-    let loop = func() -> void {
+    let loop_ = func() -> void {
         for (let index = 0; index < 4; index++) {
             defer show("iteration end", index);
             if (index == 1) {
@@ -104,11 +104,11 @@ let DeferOrder = module:program.Entry (
         show("after lambda", 6);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         two();
         saved();
         show("held", held());
-        loop();
+        loop_();
         branch(true);
         branch(false);
         show("early", early(true));

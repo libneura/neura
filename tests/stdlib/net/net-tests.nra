@@ -1,12 +1,13 @@
 // test-options: --allow-net
-let closeable = import:Std.Io.Closeable;
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let result = import:Std.Core.Result;
-let tcp_listener = import:Std.Net.TcpListener;
-let tcp_stream = import:Std.Net.TcpStream;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpStream as tcp_stream;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // Runs against real sockets on the loopback interface.
 let NetTests = module (
@@ -30,8 +31,8 @@ let NetTests = module (
         return test.assert_ok<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", port, duration.of_seconds(5)));
     };
 
-    let bytes_of = func(text: string) -> uint8[list] {
-        let out: uint8[list] = new;
+    let bytes_of = func(text: string) -> List<uint8> {
+        let out: List<uint8> = new;
         let i = 0;
         while (i < text.byte_length) {
             out.append(text.byte_at(i));
@@ -40,8 +41,8 @@ let NetTests = module (
         return out;
     };
 
-    let text_of = func(data: uint8[list]) -> string {
-        let [valid, text] = string.from_utf8(data);
+    let text_of = func(data: List<uint8>) -> string {
+        let (valid, text) = string.from_utf8(data);
         test.assert(valid);
         return text;
     };
@@ -52,14 +53,14 @@ let NetTests = module (
         let client = connect(listener.local_port);
         let server = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
         test.assert_ok<unit.Unit>(client.write(bytes_of("ping é")));
-        test.assert_equal_string("ping é", text_of(test.assert_ok<uint8[list]>(server.read(64))));
+        test.assert_equal_string("ping é", text_of(test.assert_ok<List<uint8>>(server.read(64))));
         let sink = server.write;
         test.assert_ok<unit.Unit>(sink(bytes_of("pong")));
         let source = client.read;
-        test.assert_equal_string("pong", text_of(test.assert_ok<uint8[list]>(source(64))));
+        test.assert_equal_string("pong", text_of(test.assert_ok<List<uint8>>(source(64))));
         test.assert_ok<unit.Unit>(server.close());
         // The peer closed its side: the stream ends.
-        test.assert_equal_int32(0, test.assert_ok<uint8[list]>(client.read(64)).length);
+        test.assert_equal_int32(0, test.assert_ok<List<uint8>>(client.read(64)).length);
         test.assert_ok<unit.Unit>(client.close());
         test.assert_ok<unit.Unit>(listener.close());
     };
@@ -71,15 +72,16 @@ let NetTests = module (
         test.assert_equal_int64(0, server.read_timeout.to_nanos());
         server.read_timeout = duration.of_millis(30);
         test.assert_equal_int64(30000000, server.read_timeout.to_nanos());
-        let failure = test.assert_err<uint8[list]>(server.read(16));
+        let failure = test.assert_err<List<uint8>>(server.read(16));
         test.assert(kind_of(failure) == error.IoErrorKind.TimedOut);
-        test.assert_equal_string("TimedOut: stream read failed", error.message(failure));
+        // An accepted stream's text is its peer's address and port.
+        test.assert(strings.starts_with(error.message(failure), "TimedOut: stream read failed (127.0.0.1:"));
         test.assert_ok<unit.Unit>(client.write(bytes_of("late")));
-        test.assert_equal_string("late", text_of(test.assert_ok<uint8[list]>(server.read(16))));
+        test.assert_equal_string("late", text_of(test.assert_ok<List<uint8>>(server.read(16))));
         // Zero waits without limit.
         server.read_timeout = duration.of_nanos(0);
         test.assert_ok<unit.Unit>(client.close());
-        test.assert_equal_int32(0, test.assert_ok<uint8[list]>(server.read(16)).length);
+        test.assert_equal_int32(0, test.assert_ok<List<uint8>>(server.read(16)).length);
     };
 
     export let test_connection_refused = func() -> void {
@@ -102,13 +104,13 @@ let NetTests = module (
         let client = test.assert_ok<tcp_stream.TcpStream>(tcp_stream.connect("localhost", listener.local_port, duration.of_seconds(5)));
         let server = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
         test.assert_ok<unit.Unit>(client.write(bytes_of("n")));
-        test.assert_equal_string("n", text_of(test.assert_ok<uint8[list]>(server.read(4))));
+        test.assert_equal_string("n", text_of(test.assert_ok<List<uint8>>(server.read(4))));
     };
 
     export let test_streams_and_listeners_are_closeable = func() -> void {
         let listener = listen();
         let client = connect(listener.local_port);
-        let resources: closeable.Closeable[list] = new([client, listener]);
+        let resources: List<closeable.Closeable> = new([client, listener]);
         for (let resource in resources) {
             test.assert_ok<unit.Unit>(resource.close());
             test.assert_ok<unit.Unit>(resource.close());
@@ -123,7 +125,7 @@ let NetTests = module (
         let server = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
         test.assert_ok<unit.Unit>(client.close());
         test.assert_ok<unit.Unit>(client.close());
-        expect_kind<uint8[list]>(client.read(1), error.IoErrorKind.Closed);
+        expect_kind<List<uint8>>(client.read(1), error.IoErrorKind.Closed);
         expect_kind<unit.Unit>(client.write(bytes_of("x")), error.IoErrorKind.Closed);
         test.assert_ok<unit.Unit>(listener.close());
         test.assert_ok<unit.Unit>(listener.close());
@@ -139,16 +141,16 @@ let NetTests = module (
     export let test_open_socket_limit = func() -> void {
         let listener = listen();
         let port = listener.local_port;
-        let streams: tcp_stream.TcpStream[list] = new;
+        let streams: List<tcp_stream.TcpStream> = new;
         while (streams.length < 1022) {
             streams.append(connect(port));
             streams.append(test.assert_ok<tcp_stream.TcpStream>(listener.accept()));
         }
-        let last = connect(port);
+        let last_ = connect(port);
         expect_kind<tcp_stream.TcpStream>(listener.accept(), error.IoErrorKind.Other);
         expect_kind<tcp_stream.TcpStream>(tcp_stream.connect("127.0.0.1", port, duration.of_seconds(5)), error.IoErrorKind.Other);
         expect_kind<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0), error.IoErrorKind.Other);
-        test.assert_ok<unit.Unit>(last.close());
+        test.assert_ok<unit.Unit>(last_.close());
         let _ = test.assert_ok<tcp_stream.TcpStream>(listener.accept());
     };
 
@@ -157,7 +159,7 @@ let NetTests = module (
     export let test_open_sockets_are_released_after_a_run = func() -> void {
         let listener = listen();
         let port = listener.local_port;
-        let streams: tcp_stream.TcpStream[list] = new;
+        let streams: List<tcp_stream.TcpStream> = new;
         while (streams.length < 1022) {
             streams.append(connect(port));
             streams.append(test.assert_ok<tcp_stream.TcpStream>(listener.accept()));

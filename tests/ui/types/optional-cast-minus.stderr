@@ -1,0 +1,13 @@
+error[E0202]: expected ':'
+ --> $DIR/optional-cast-minus.nra:3:57
+  |
+3 | let shift = func(count: int) -> int => count as int? - 1;
+  |                                                         ^ expected ':', found ';'
+  |
+  = help: for an optional type after 'as', put the operand in parentheses: '(count as int?)'
+help: put the cast in parentheses
+  |
+3 | let shift = func(count: int) -> int => (count as int?) - 1;
+  |                                        +             +
+
+For more information about this error, try `neura explain E0202`.

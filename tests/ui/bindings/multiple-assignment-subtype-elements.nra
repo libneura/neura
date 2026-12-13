@@ -1,0 +1,23 @@
+// A single tuple is checked element by element against the places' types,
+// so an element may be of a subclass of its place's type, as one value may.
+let Point = class (
+    export let x: int = 0;
+);
+
+let Corner = class : Point (
+    export let y: int = 1;
+);
+
+const corners = func() -> (Corner, Corner) {
+    return (new Corner(), new Corner());
+};
+
+const f = func() -> int {
+    let near: Point = new;
+    let far: Corner = new;
+    let any: class = near;
+    near, far = corners();
+    any, _ = corners();
+    _, near = corners();
+    return near.x + far.y;
+};

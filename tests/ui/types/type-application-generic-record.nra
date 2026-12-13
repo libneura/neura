@@ -1,0 +1,4 @@
+// A generic record is not an enum: its type arguments are written where a type
+// is expected, and only a generic enum's instance is named in a value position.
+const Pair = record<A, B> (first: A, second: B);
+const IntPair = Pair<int, int>;

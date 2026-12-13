@@ -1,0 +1,79 @@
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-declarations.nra:5:15
+  |
+5 | let console = import:Std.Io.Console;
+  |               ^^^^^^^^^^^^^^^^^^^^^ retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+help: write 'import Std.Io.Console as console;'
+  |
+5 | import Std.Io.Console as console;
+  | ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-declarations.nra:6:16
+  |
+6 | let Duration = import:Std.Time.Duration;
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^ retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+help: write 'import Std.Time.Duration;'
+  |
+6 | import Std.Time.Duration;
+  | ~~~~~~~~~~~~~~~~~~~~~~~~
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-declarations.nra:7:9
+  |
+7 | let _ = import:Std.Core.Result;
+  |         ^^^^^^^^^^^^^^^^^^^^^^ retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+help: write 'import Std.Core.Result as _;'
+  |
+7 | import Std.Core.Result as _;
+  | ~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-declarations.nra:8:18
+  |
+8 | const optional = import:Std.Core.Optional;
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^^ retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+help: write 'import Std.Core.Optional as optional;'
+  |
+8 | import Std.Core.Optional as optional;
+  | ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-declarations.nra:9:17
+  |
+9 | let.promote _ = import:Std.Time.*;
+  |                 ^^^^^^^^^^^^^^^^^ retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+help: write 'import * from Std.Time.*;'
+  |
+9 | import * from Std.Time.*;
+  | ~~~~~~~~~~~~~~~~~~~~~~~~
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+  --> $DIR/retired-import-declarations.nra:10:22
+   |
+10 | let.promote errors = import:Std.Core.Error;
+   |                      ^^^^^^^^^^^^^^^^^^^^^ retired import form
+   |
+   = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+help: write 'import Std.Core.Error as errors; import * from Std.Core.Error;'
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+  --> $DIR/retired-import-declarations.nra:12:28
+   |
+12 |     let.extensions words = import:App.Words;
+   |                            ^^^^^^^^^^^^^^^^ retired import form
+   |
+   = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+help: write 'import App.Words as words; import extensions from App.Words;'
+
+For more information about this error, try `neura explain E0275`.

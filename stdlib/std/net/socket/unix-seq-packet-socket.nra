@@ -1,0 +1,164 @@
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Time.Duration;
+import Std.Core.Error as errors;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Net.Socket.SeqPacketSocket;
+import Std.Net.Socket.Internal.Support as support;
+import * from Std.Net.Core.UnixAddr;
+import Std.Net.Core.UnixAddr as unix_addrs;
+import * from Std.Core.Unit;
+
+/// @brief A connected Unix-domain sequenced-packet socket (`AF_UNIX`, `SOCK_SEQPACKET`): a
+/// `SeqPacketSocket<UnixAddr>`, reliable and ordered, whose records keep their boundaries. Linux only; on other
+/// systems `connect` and `UnixSeqPacketListener.bind` fail with Unsupported. Needs the net capability.
+///
+/// Each `send` sends one record and each `receive` returns one record. `send` refuses an empty record with
+/// InvalidInput, so two Neura peers never confuse it with the end of the connection; a zero-length record from
+/// another program reads as the end of the connection, as the kernel reports it. A record longer than the
+/// receive limit (`MaxRecord`, or the `max` of `receive_record`) comes back cut, its rest is discarded, and
+/// `truncated` is true until the next receive. A record larger than the socket's send buffer fails. Receiving
+/// overlaps and is cancellable in a program with tasks (`neura.net.unix.seqpacket.receive`); a cancelled
+/// receive takes no record. Sending uses `neura.net.write` version 2. After close every operation except close
+/// fails with Closed.
+/// @see [Std.Net.Socket.UnixSeqPacketSocket](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-UnixSeqPacketSocket)
+.Since("0.3.1")
+export let UnixSeqPacketSocket = module (
+    /// @brief The longest record `receive` returns whole, in bytes: 65,536.
+    export const MaxRecord: int = 65536;
+
+    /// @brief One connected Unix-domain sequenced-packet socket.
+    .[NoDiscard(reason: "a socket must be closed"), NotThreadSafe]
+    export const UnixSeqPacketSocket = class implements SeqPacketSocket<UnixAddr> (
+        /// @brief The host's socket ID.
+        last id: int64;
+        /// @brief The address text used in error messages.
+        last label: string;
+        /// @brief The peer, when known.
+        last peer: UnixAddr?;
+        /// @brief The local address, when known.
+        last known_local: UnixAddr?;
+        /// @brief Tracks whether the socket may still use the host ID.
+        let open_now: bool = true;
+        /// @brief The read timeout in nanoseconds; zero waits without limit.
+        let timeout_nanos: int64 = 0;
+
+        /// @brief Whether the last record received was longer than the limit and came back cut. Read-only.
+        export let truncated: bool = false;
+            | get: truncated;
+
+        /// @brief Use `connect` or `UnixSeqPacketListener.accept`; the ID comes from the library.
+        .Internal
+        export const init = func(opened: int64, text: string, dialed: UnixAddr?, local: UnixAddr?) {
+            id = opened;
+            label = text;
+            peer = dialed;
+            known_local = local;
+        };
+
+        /// @brief The next record, at most `MaxRecord` bytes, or `None` at the end of the connection.
+        .NoDiscard
+        export const receive = func -> Result<List<uint8>?> => receive_record(MaxRecord);
+
+        /// @brief The next record, cut at `max` bytes when longer (then `truncated` is true), or `None` at the end
+        /// of the connection. Fails with TimedOut when no record arrives within the read timeout, and with
+        /// Cancelled when the task's scope is cancelled first. A maximum below 1 traps with "invalid argument: max".
+        .NoDiscard
+        export const receive_record = func(max: int) -> Result<List<uint8>?> {
+            if (max < 1) {
+                trap_with_message("invalid argument: max");
+            }
+            return unless (open_now) Result<List<uint8>?>.Err(bytes.closed("socket", label));
+            return match (host.seqpacket_receive(id, max, timeout_nanos)) {
+                host.RecordOutcome.Ok(received) => record_of(received),
+                host.RecordOutcome.Error(code) => Result<List<uint8>?>.Err(
+                    host_error.io(code, "record receive failed", label)),
+            };
+        };
+
+        /// @brief Sends `data` as one record. Fails with InvalidInput for an empty record, which a peer could not
+        /// tell from the end of the connection.
+        .NoDiscard
+        export const send = func(data: List<uint8>) -> Result<Unit> {
+            return unless (open_now) Result<Unit>.Err(bytes.closed("socket", label));
+            if (data.length == 0) {
+                return Result<Unit>.Err(bytes.io(errors.IoErrorKind.InvalidInput,
+                    "a sequenced-packet record cannot be empty", label));
+            }
+            return match (host.write(id, data)) {
+                host.CountOutcome.Ok(count) => if (count == data.length) bytes.ok()
+                    else Result<Unit>.Err(bytes.no_progress("record send failed", label)),
+                host.CountOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "record send failed", label)),
+            };
+        };
+
+        /// @brief The longest a receive waits; zero waits without limit.
+        export const read_timeout = func -> Duration => of_nanos(timeout_nanos);
+
+        /// @brief Sets the read timeout. A negative timeout traps with "invalid argument: negative timeout".
+        export const set_read_timeout = func(timeout: Duration) {
+            timeout_nanos = support.timeout_nanos(timeout);
+        };
+
+        /// @brief The dialed peer; for an accepted socket, the path its peer bound, or `None` for an unnamed peer.
+        export const peer_address = func -> UnixAddr? => peer;
+
+        /// @brief The listener's address for an accepted socket; otherwise the host's report of the bound address.
+        .NoDiscard
+        export const local_address = func -> Result<UnixAddr> {
+            return unless (open_now) Result<UnixAddr>.Err(bytes.closed("socket", label));
+            return match (known_local) {
+                Optional.Some(address) => Result<UnixAddr>.Ok(address),
+                Optional.None => match (host.local_address(id)) {
+                    host.AddressOutcome.Ok(reported) => reported_address(reported),
+                    host.AddressOutcome.Error(code) => Result<UnixAddr>.Err(
+                        host_error.io(code, "local address failed", label)),
+                },
+            };
+        };
+
+        /// @brief Releases the connection. Closing again returns Ok.
+        export const close = func -> Result<Unit> {
+            return unless (open_now) bytes.ok();
+            open_now = false;
+            return match (host.close(id)) {
+                host.DoneOutcome.Ok => bytes.ok(),
+                host.DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "socket close failed", label)),
+            };
+        };
+
+        /// @brief Text such as "UnixSeqPacketSocket(to @bus)" or "UnixSeqPacketSocket(accepted on @bus)".
+        export override const to_string = func -> string => match (peer) {
+            Optional.Some(address) => "UnixSeqPacketSocket(to " + address.to_string() + ")",
+            Optional.None => "UnixSeqPacketSocket(accepted on " + label + ")",
+        };
+
+        /// @brief A received record: `None` for an empty, whole one (the end), and `truncated` recorded.
+        const record_of = func(received: (List<uint8>, bool)) -> Result<List<uint8>?> {
+            let (data, cut) = received;
+            truncated = cut;
+            return if (data.length == 0 && !cut) Result<List<uint8>?>.Ok(Optional<List<uint8>>.None)
+                else Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(data));
+        };
+    );
+
+    /// @brief Connects to the sequenced-packet listener at `address` (`neura.net.unix.seqpacket.connect`). Fails
+    /// with Unsupported off Linux, and with Busy when the listener's queue is full.
+    .NoDiscard
+    export let connect = func(address: UnixAddr) -> Result<UnixSeqPacketSocket> {
+        last text = address.to_string();
+        return match (host.seqpacket_connect(text)) {
+            host.IdOutcome.Ok(id) => Result<UnixSeqPacketSocket>.Ok(new UnixSeqPacketSocket(id, text,
+                Optional<UnixAddr>.Some(address), Optional<UnixAddr>.None)),
+            host.IdOutcome.Error(code) => Result<UnixSeqPacketSocket>.Err(host_error.io(code, "connect failed", text)),
+        };
+    };
+
+    /// @brief A Unix address from the host's [path, port] pair; `@name` is abstract.
+    let reported_address = func(reported: (string, int)) -> Result<UnixAddr> {
+        let (text, port) = reported;
+        return unix_addrs.parse(text);
+    };
+);

@@ -1,0 +1,33 @@
+// status: 134
+// stderr: reflection: field id of UdpSocket is not exported
+// run-options: --allow-net
+// The field that holds a socket's host ID is not exported, so reflection cannot point a socket at another ID.
+import Std.Io.Console as console;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addrs;
+import Std.Net.Socket.UdpSocket as udp;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        match (socket_addrs.parse("127.0.0.1:0")) {
+            result.Result.Ok(address) => {
+                match (udp.bind(address)) {
+                    result.Result.Ok(socket) => {
+                        last value = variants.of(socket);
+                        console.print_line("exported: " + (value.descriptor().field("id")?.exported ?? true).to_string());
+                        value.set_field(0, variants.of(1 as int64));
+                    },
+                    result.Result.Err(_) => {
+                        console.print_line("bind failed");
+                    },
+                }
+            },
+            result.Result.Err(_) => {
+                console.print_line("no address");
+            },
+        }
+        return program.ExitCode.Ok;
+    };
+);

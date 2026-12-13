@@ -1,0 +1,8 @@
+// A header's constructor runs the body's field initializers on a partly
+// built 'instance': an initializer that calls a method is E0593, so the
+// method cannot read a field that is not stored yet.
+let Gauge = class (export level: int) (
+    export let shown: string = describe();
+    export let label: string = "gauge";
+    export const describe = func() -> string => label + " " + level.to_string();
+);

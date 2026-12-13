@@ -1,26 +1,26 @@
 // The stock desktop child: one window over the web bundle and the native operation parts.export, which
 // answers the starting parts as CSV (Std.Encoding.Csv).
-let csv = import:Std.Encoding.Csv;
-let desktop = import:Std.Desktop;
-let parts = import:Contracts.Parts;
-let program = import:Std.Program;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Encoding.Csv as csv;
+import Std.Desktop as desktop;
+import Contracts.Parts as parts;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Main = module:program.Entry (
     /// @brief The starting parts as CSV with a header row.
-    let export_parts = func(call: desktop.Call) -> Result<uint8[list]> {
-        last rows: string[list][list] = new;
-        last header: string[list] = new;
+    let export_parts = func(call: desktop.Call) -> Result<List<uint8>> {
+        last rows: List<List<string>> = new;
+        last header: List<string> = new;
         header.append("name");
         rows.append(header);
         for (let name: string in parts.starter_names()) {
-            last row: string[list] = new;
+            last row: List<string> = new;
             row.append(name);
             rows.append(row);
         }
-        return Result<uint8[list]>.Ok(strings.to_bytes(csv.write(rows)));
+        return Result<List<uint8>>.Ok(strings.to_bytes(csv.write(rows)));
     };
 
     let start = func(context: desktop.Context) -> Result<Unit> {
@@ -35,6 +35,6 @@ let Main = module:program.Entry (
         return context.run(dispatcher);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode =>
+    export override let main = func(args: string[]) -> program.ExitCode =>
         desktop.run_application(new desktop.Registry(new(["parts.export"])), start);
 );

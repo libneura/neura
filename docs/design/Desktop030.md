@@ -1,5 +1,7 @@
 # Neura 0.3.0: desktop
 
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [Desktop applications](../apps/Desktop.md) states the current form.
+
 This note fixes the desktop contracts before they are implemented: the window host, the renderer that shows the web target's bundle, the native Neura child, the typed bridge between them, windows, menus, dialogs and granted files, and packages for Windows, macOS and Linux. It is one of the notes of [the application platform](Apps030.md), which owns the matrix, the limits (`D-1` and the like), budgets and code ranges referred to here. Rows move to `docs/apps/Desktop.md` and `docs/runtime/Providers.md` in the change that implements them.
 
 The owner approved the A0 design decisions on 2026-11-17. Rows marked *proposed* await implementation and qualification in A5. Later changes to a row are made here, with the reason.
@@ -224,7 +226,7 @@ A 0.2 program has no desktop form to migrate. A prototype that served its UI fro
 11. `MenuActivated` carries window 0 when no runner window has focus.
 12. When focus moves between windows, the old window's `Blurred` and the new window's `Focused` reach the child in the order X reports them, which may be either.
 13. A `.deb` whose `desktop.json` names no maintainer says `Unknown <unknown@invalid>`.
-14. B-D2 is measured as the PSS of the process tree (owner decision 2026-11-18): 276.4 MiB, within the 350 MiB budget. The plain sum of RSS (632.7 MiB), which counts every page the processes share once per process, is reported beside it for comparison only.
+14. B-D2 is measured as the PSS of the process tree: 276.4 MiB, within the 350 MiB budget. The plain sum of RSS (632.7 MiB), which counts every page the processes share once per process, is reported beside it for comparison only.
 15. The notification service answers `Shown` when Electron accepted the notification; on Linux it does not learn whether one was displayed, and never answers `Denied`.
 
 ## Approved design decisions

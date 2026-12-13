@@ -1,0 +1,17 @@
+import "library.nir" as library;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(library.call());
+        console.print_line(library.call(flag: nil, count: 9));
+        console.print_line(library.call(nil, light: nil));
+        console.print_line(new library.Box().label);
+        console.print_line(new library.Box(count: nil).label);
+        let box = new library.Box("given");
+        console.print_line(box.describe());
+        console.print_line(box.describe(light: library.Light.Green));
+        return program.ExitCode.Ok;
+    };
+);

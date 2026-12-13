@@ -1,0 +1,7 @@
+// Outside the library, the value that no arm covers is shown in the
+// positional form, with '_' for an .Internal component (E0410).
+import Lib.Pub as pub;
+
+const read = func(v: pub.Vault) -> int => match (v) {
+    pub.Vault(0, _) => 0,
+};

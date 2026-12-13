@@ -1,0 +1,7 @@
+// The arms on a record of another file cover its values by its components:
+// the value that no arm covers is named by them (E0410).
+import Lib.Pub as pub;
+
+const read = func(a: pub.Account) -> int => match (a) {
+    pub.Account(0, secret) => secret,
+};

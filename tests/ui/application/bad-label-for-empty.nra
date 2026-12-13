@@ -1,0 +1,1 @@
+let view = html() { <div><label for="">Name</label><input id="name"></div> };

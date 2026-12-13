@@ -1,0 +1,4 @@
+// '!==' on a record with a float component (E0597): '!=' would compare the
+// float by IEEE 754, so the fix keeps the comparison '!==' made, by bits.
+const Sample = record (value: float64, label: string);
+const differ = func(a: Sample, b: Sample) -> bool => a !== b;

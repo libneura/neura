@@ -2,9 +2,9 @@
 // stderr: trap: read of an uninitialized global: .*startup-early-read[.]nra:
 // Case 74: a startup block that reads, through a function, a global written
 // below it fails as an uninitialized read.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let read = func() -> string {
+import Std.Io.Console as console;
+import Std.Program as program;
+const read = func() -> string {
     return current;
 };
 static scope {
@@ -13,10 +13,10 @@ static scope {
 }
 let current: string = compute();
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );
-let compute = func() -> string {
+const compute = func() -> string {
     return "computed";
 };

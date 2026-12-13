@@ -1,0 +1,36 @@
+// The classes of header-optional.header.nra written out with an explicit
+// 'init'.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Node = class (
+    export last name: string;
+    export let init = func(name: string) {
+        instance.name = name;
+    };
+);
+
+let Holder = class (
+    export let other: Node?;
+    export let note: string?;
+    export let init = func(other: Node? = nil, note: string?) {
+        instance.other = other;
+        instance.note = note;
+        instance.count = 1;
+        instance.named = instance.other != nil;
+        instance.shown = $"<{instance.note ?? "none"}>";
+    };
+    export let count: int;
+    export let named: bool;
+    export let shown: string;
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let given = new Holder(new Node("given"), "noted");
+        let empty = new Holder(nil, nil);
+        console.print_line($"{given.other?.name ?? "absent"} {given.note ?? "absent"} {given.count} {given.named} {given.shown}");
+        console.print_line($"{empty.other?.name ?? "absent"} {empty.note ?? "absent"} {empty.count} {empty.named} {empty.shown}");
+        return program.ExitCode.Ok;
+    };
+);

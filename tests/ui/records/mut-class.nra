@@ -1,0 +1,8 @@
+// 'mut' marks a method of a record, not of a class.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+    export mut const take = func(o: &P) { x += o.x; };
+);
+const C = class (
+    export mut const m = func() { };
+);

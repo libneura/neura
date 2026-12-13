@@ -1,12 +1,21 @@
 #include "reflect.hpp"
+#include "ownership.hpp"
+
+#include "frozen.hpp"
+#include "pointer_safety.hpp"
 
 #include "aggregate.hpp"
 #include "any.hpp"
 #include "attributes.hpp"
+#include "optional_layout.hpp"
 #include "dispatch.hpp"
+#include "float.hpp"
 #include "host_binding.hpp"
 #include "reference_storage.hpp"
 #include "value_layout.hpp"
+#include "value_record.hpp"
+#include "tags.hpp"
+#include "visibility.hpp"
 
 #include <algorithm>
 #include <deque>
@@ -57,7 +66,7 @@ bool concrete(const IrType& type) {
 // The ordinals of Std.Reflect.Type.TypeKind, in declaration order.
 enum class Kind : int {
     Nil, Bool, Integer, Float, String, Class, Interface, Record, Enum, Tuple, Array, List, Function, Any,
-    TypeParameter, Other
+    TypeParameter, Other, Char
 };
 
 enum class Policy { Strip, Layout, Full };
@@ -75,7 +84,8 @@ std::string escape(const std::string& text) {
 
 class Reflection {
 public:
-    explicit Reflection(IrProgram& program) : program_(program) {}
+    explicit Reflection(IrProgram& program, const InstantiationOrigins* origins = nullptr)
+        : program_(program), origins_(origins) {}
 
     bool prepare() {
         find_intrinsics();
@@ -86,30 +96,55 @@ public:
         return found;
     }
 
+    // An error at a site in a generic's instance is labelled at the
+    // program's call that instantiated it.
     void expand() {
+        try {
+            expand_sites();
+        } catch (Diagnostic& error) {
+            if (origins_ && current_)
+                if (const auto found = site_owners_.find(current_); found != site_owners_.end())
+                    origins_->label(error, program_, found->second);
+            throw;
+        }
+    }
+
+    void expand_sites() {
         std::vector<IrNode*> sites;
-        for (auto& body : program_.bodies) collect_sites(body.instructions, sites);
+        for (auto& body : program_.bodies) {
+            const auto first = sites.size();
+            collect_sites(body.instructions, sites);
+            for (auto i = first; i < sites.size(); ++i) site_owners_.emplace(sites[i], body.owner);
+        }
         for (auto& constant : program_.static_constants) collect_sites_one(constant.value, sites);
         if (sites.empty()) return;
         find_intrinsics();
         if (module_ == no_symbol) throw Diagnostic(sites.front()->span, "reflection needs Std.Reflect.Internal.Intrinsics")
             .with_code("E0899");
         span_ = symbol(module_).span;
+        visibility_.emplace(program_);
+        chains_.emplace(program_);
+        for (const auto& instance : program_.instances) instance_of_.emplace(instance.instance, &instance);
         setup();
         for (auto* site : sites) {
+            current_ = site;
             const bool holds = site->text == "pack" || site->text == "unpack";
             for (const auto& operand : site->operands)
-                if (holds) check_holdable(operand.type, site->span);
+                if (holds && !optional_any(operand.type)) check_holdable(operand.type, site->span);
             for (const auto& argument : site->type_arguments) {
+                if (optional_any(argument)) continue;
                 if (!concrete(argument))
                     throw Diagnostic(site->span, "a reflection operation needs a concrete type").with_code("E1301");
                 if (holds) check_holdable(argument, site->span);
                 ordinal(argument);
             }
             for (const auto& operand : site->operands) {
-                if (concrete(operand.type) && operand.type.kind != TypeKind::Any) ordinal(operand.type);
+                if (concrete(operand.type) && operand.type.kind != TypeKind::Any && !optional_any(operand.type) &&
+                    !any_list(operand.type))
+                    ordinal(operand.type);
             }
         }
+        current_ = nullptr;
         close();
         make_boxes();
         // Every expansion refers to the functions by symbol; they are made once.
@@ -122,16 +157,23 @@ public:
             if (name == "variant") need_variant_ = true;
             if (name == "construct") need_construct_ = true;
             if (name == "invoke") need_invoke_ = true;
+            if (name == "default_argument") need_default_ = true;
         }
         for (auto* site : sites) {
             if (site->text != "proxy") continue;
+            current_ = site;
             const auto& face = site->type_arguments.empty() ? site->type : site->type_arguments.front();
             const auto k = ord_or_any(face);
             if (k < 0) throw Diagnostic(site->span, "this interface cannot be proxied").with_code("E1300");
             make_proxy(k, site->span);
         }
+        current_ = nullptr;
         build_functions();
-        for (auto* site : sites) *site = expand_site(*site);
+        for (auto* site : sites) {
+            current_ = site;
+            *site = expand_site(*site);
+        }
+        current_ = nullptr;
         // The unpack functions are made while sites expand; their bodies hold no
         // Reflect node.
         flush_bodies();
@@ -150,6 +192,13 @@ private:
     };
 
     IrProgram& program_;
+    const InstantiationOrigins* origins_ = nullptr;
+    // The function whose body holds each site, and the site being expanded.
+    std::map<const IrNode*, SymbolId> site_owners_;
+    const IrNode* current_ = nullptr;
+    std::optional<LibraryVisibility> visibility_;
+    std::optional<ConstructorChains> chains_;
+    std::map<SymbolId, const IrInstance*> instance_of_;
     std::set<SymbolId> intrinsics_;
     SymbolId module_ = no_symbol;
     SymbolId root_ = no_symbol;
@@ -168,9 +217,9 @@ private:
     SymbolId ordinal_function_ = no_symbol;
     SymbolId table_function_ = no_symbol;
     SymbolId get_ = no_symbol, set_ = no_symbol, length_ = no_symbol, element_ = no_symbol, variant_ = no_symbol,
-             construct_ = no_symbol, invoke_ = no_symbol;
+             construct_ = no_symbol, invoke_ = no_symbol, default_ = no_symbol;
     bool need_get_ = false, need_set_ = false, need_length_ = false, need_element_ = false, need_variant_ = false,
-         need_construct_ = false, need_invoke_ = false;
+         need_construct_ = false, need_invoke_ = false, need_default_ = false;
 
     IrSymbol& symbol(SymbolId id) { return program_.symbols[id]; }
     const IrSymbol& symbol(SymbolId id) const { return program_.symbols[id]; }
@@ -275,13 +324,76 @@ private:
                 .help("copy the elements into a list and reflect the list");
     }
 
+    // A library-internal type (visibility.hpp) is never in the universe: a
+    // program could not name it, so reflection must not construct it, list
+    // its members or call them. A generic instance with such a type argument
+    // (ArrayList<Seal>) is left out the same way, since its members could
+    // hand out or take the argument's values.
+    bool hidden(const IrType& type) const {
+        return (visibility_ && visibility_->internal(type)) || tagged_type(type);
+    }
+
+    // A standard library declaration tagged `.Internal` cannot be named from
+    // a program (E0911), so reflection treats it as the program sees it: a
+    // tagged type, or one inside a tagged scope, is not in the universe, and a
+    // tagged field, constructor or method is not exported. A project's
+    // `.Internal` limit depends on where a use is written, which reflection
+    // does not know, so it is not applied here.
+    bool library_internal(SymbolId id) const {
+        if (!valid(id)) return false;
+        const auto file = source_file(program_, generic_of(id));
+        if (file == no_symbol || symbol(file).library_path.empty()) return false;
+        // Each step of the walk can be an instance (a member's owner can be
+        // the instance of a generic class), so each step goes to the generic
+        // it copies, whose tags and enclosing scopes are the declaration's.
+        for (auto scope = generic_of(id); valid(scope) && scope != file; scope = generic_of(symbol(scope).owner)) {
+            if (has_tag(symbol(scope), TagId::Internal)) return true;
+            if (symbol(scope).owner == scope) break;
+        }
+        return false;
+    }
+
+    // The generic declaration an instance copies, or the symbol itself.
+    SymbolId generic_of(SymbolId id) const {
+        if (const auto found = instance_of_.find(id); found != instance_of_.end() && found->second->generic != no_symbol)
+            return found->second->generic;
+        return id;
+    }
+
+    // A type that mentions a tagged declaration, in itself, in a type
+    // argument, or in the signature of a function value's class.
+    // Past the depth limit the answer is "hidden": the rule hides, so a type
+    // it cannot decide is left out of the universe.
+    bool tagged_type(const IrType& type, int depth = 0) const {
+        if (depth > 64) return true;
+        if (type.kind == TypeKind::Object || type.kind == TypeKind::Enum || type.kind == TypeKind::Record) {
+            if (library_internal(type.symbol)) return true;
+            if (const auto found = instance_of_.find(type.symbol); found != instance_of_.end() &&
+                std::ranges::any_of(found->second->arguments,
+                                    [&](const IrType& part) { return tagged_type(part, depth + 1); }))
+                return true;
+        }
+        return std::ranges::any_of(type.arguments, [&](const IrType& part) { return tagged_type(part, depth + 1); });
+    }
+
+    // Whether a class reflection lists no constructor for can be allocated
+    // without one, as source's `new D()` can (ConstructorChains): not when a
+    // class up its chain has only constructors that take arguments.
+    bool constructorless(SymbolId cls) const { return !chains_ || chains_->blocking(cls) == no_symbol; }
+
+    // Whether reflection may reach a field, constructor or method.
+    bool exported(SymbolId id) const { return symbol(id).exported && !library_internal(id); }
+
+
     bool reflectable(const IrType& type) const {
-        if (!concrete(type) || scope_bound(type)) return false;
+        if (!concrete(type) || scope_bound(type) || hidden(type)) return false;
         switch (type.kind) {
-        case TypeKind::Bool: case TypeKind::Integer: case TypeKind::Float: case TypeKind::String:
-        case TypeKind::Array: case TypeKind::List: case TypeKind::Tuple:
+        case TypeKind::Bool: case TypeKind::Integer: case TypeKind::Char: case TypeKind::Float:
+        case TypeKind::String: case TypeKind::Array: case TypeKind::List: case TypeKind::Tuple:
             return std::ranges::all_of(type.arguments, [&](const IrType& part) { return reflectable(part); });
         case TypeKind::Enum: return valid(type.symbol) && symbol(type.symbol).generics.empty();
+        // A value record: an instance of a generic record is its own symbol.
+        case TypeKind::Record: return valid(type.symbol) && symbol(type.symbol).generics.empty();
         case TypeKind::Object:
             return valid(type.symbol) && !is_primitive_reference(type) && symbol(type.symbol).generics.empty() &&
                    !symbol(type.symbol).name.starts_with('&');
@@ -292,7 +404,10 @@ private:
     int ordinal(const IrType& type) {
         if (type.kind == TypeKind::Any) return -1;
         if (!reflectable(type)) return -1;
-        if (const auto tag = any_tag(type); tag && type.kind != TypeKind::Object) return static_cast<int>(*tag);
+        // A character's ordinal is not its tag: the table holds it, after
+        // the fixed scalar ordinals, only when the program describes it.
+        if (const auto tag = any_tag(type); tag && type.kind != TypeKind::Object && type.kind != TypeKind::Char)
+            return static_cast<int>(*tag);
         if (type.kind == TypeKind::Object && valid(root_) && type.symbol == root_) return add(symbol(root_).type);
         return add(type);
     }
@@ -340,7 +455,16 @@ private:
 
     std::vector<SymbolId> variants(SymbolId enumeration) const { return children(enumeration, SymbolKind::Variant); }
 
+    // A UniquePointer has one owner; a field or method that reflection could
+    // read, set, pass or return it through would copy it where the ownership
+    // check cannot see (docs/lang/Neura0.3.1.md, UniquePointer).
+    // An optional of one is hidden as the owner itself is, at any depth.
+    bool holds_owner(const IrType& type) const { return holds_unique_owner(program_, type); }
+
     std::vector<Member> fields(SymbolId cls) const {
+        // Pointer backing references and view coordinates are implementation
+        // details and never enter descriptor-driven field or codec walkers.
+        if (pointer_class(program_, cls) != PointerKind::None) return {};
         std::vector<SymbolId> chain;
         for (auto scope = cls; valid(scope) && scope != root_ && chain.size() < 256; scope = symbol(scope).base)
             chain.push_back(scope);
@@ -348,12 +472,12 @@ private:
         for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
             for (const auto id : children(*it, SymbolKind::Field)) {
                 const auto& item = symbol(id);
-                if (item.name.starts_with('$')) continue;
+                if (item.name.starts_with('$') || holds_owner(item.type)) continue;
                 Member member;
                 member.symbol = id;
                 member.name = item.name;
                 member.type = item.type;
-                member.exported = item.exported;
+                member.exported = exported(id);
                 member.constant = item.constant;
                 if (const auto* last = find_attribute(item, AttributeId::BindingLast)) {
                     (void)last;
@@ -369,10 +493,30 @@ private:
 
     bool record(SymbolId cls) const { return has_attribute(symbol(cls), AttributeId::ClassRecord); }
 
+    // A value record type (docs/lang/Types.md, Records). Before records are
+    // erased, reflection reaches one as a class is reached: its components
+    // are its fields, its generated constructor builds it and its methods
+    // take it as their receiver. Its values are copies held in a compiler
+    // box, so nothing reflection does can change the program's record.
+    bool value_record(const IrType& type) const { return type.kind == TypeKind::Record && valid(type.symbol); }
+
+    // A class or a value record: a type with fields, constructors and methods.
+    bool composite(const IrType& type) const {
+        if (value_record(type)) return true;
+        return type.kind == TypeKind::Object && valid(type.symbol) && symbol(type.symbol).kind == SymbolKind::Class &&
+               type.symbol != root_ && !symbol(type.symbol).name.starts_with("$signature");
+    }
+
     std::vector<SymbolId> constructors(SymbolId cls) const {
         std::vector<SymbolId> result;
+        // Reflection neither makes an owner nor passes one to a constructor.
+        if (pointer_class(program_, cls) == PointerKind::Unique) return result;
         for (const auto id : children(cls, SymbolKind::Function))
-            if (symbol(id).name == "init" && symbol(id).generics.empty()) result.push_back(id);
+            if (symbol(id).name == "init" && symbol(id).generics.empty() &&
+                std::ranges::none_of(symbol(id).parameters, [&](SymbolId parameter) {
+                    return valid(parameter) && holds_owner(symbol(parameter).type);
+                }))
+                result.push_back(id);
         return result;
     }
 
@@ -384,24 +528,73 @@ private:
                     bool supplied = false;
                     for (auto lower = cls; valid(lower) && lower != scope; lower = symbol(lower).base)
                         for (const auto other : children(lower, SymbolKind::Function))
-                            if (symbol(other).name == symbol(id).name && symbol(other).has_body) supplied = true;
+                            if (symbol(other).name == symbol(id).name && symbol(other).has_body &&
+                                may_select(program_, id, other))
+                                supplied = true;
                     if (!supplied) return true;
                 }
         return false;
+    }
+
+    // A method as its source names it: an overload alternative by the name of
+    // its group, not the numbered name lowering gives it. No `$` name leaves
+    // the compiler toward reflection data.
+    std::string written(SymbolId method) const {
+        const auto& item = symbol(method);
+        return valid(item.overload_group) ? symbol(item.overload_group).name : item.name;
+    }
+
+    // Whether two methods take the same parameter types and give the same result type.
+    bool same_signature(SymbolId first, SymbolId second) const {
+        const auto& a = symbol(first);
+        const auto& b = symbol(second);
+        if (a.parameters.size() != b.parameters.size() || !(a.type == b.type)) return false;
+        for (std::size_t i = 0; i < a.parameters.size(); ++i)
+            if (!(symbol(a.parameters[i]).type == symbol(b.parameters[i]).type)) return false;
+        return true;
     }
 
     // Instance methods visible on a class or interface: the most-derived
     // declaration of each name, base methods after the type's own.
     std::vector<SymbolId> methods(SymbolId type) const {
         std::vector<SymbolId> result;
-        std::set<std::string> seen;
+        std::map<std::string, std::vector<SymbolId>> seen;
         const auto take = [&](SymbolId scope) {
             for (const auto id : children(scope, SymbolKind::Function)) {
                 const auto& item = symbol(id);
                 if (item.name == "init" || item.name == "deinit" || item.name.starts_with('$') ||
                     item.name.find('<') != std::string::npos || !item.generics.empty())
                     continue;
-                if (seen.insert(item.name).second) result.push_back(id);
+                if (holds_owner(item.type) ||
+                    std::ranges::any_of(item.parameters, [&](SymbolId parameter) {
+                        return valid(parameter) && holds_owner(symbol(parameter).type);
+                    }))
+                    continue;
+                const auto pointer = pointer_class(program_, scope);
+                // A UniquePointer's move and borrows are checked by the
+                // compiler, which cannot see a reflective call: reflection
+                // shows only its to_string. (A Variant cannot hold an owner
+                // either, E0466, so none of them could be invoked.)
+                if (pointer == PointerKind::Unique && item.name != "to_string") continue;
+                if ((pointer == PointerKind::Const && item.name == "read") ||
+                    (pointer == PointerKind::Mutable && item.name == "as_const") ||
+                    (pointer == PointerKind::Locked && item.name == "read")) {
+                    const auto* value = pointer_value_type(program_, scope);
+                    if (!value || mutable_part(program_, *value)) continue;
+                }
+                // A member further down the chain hides one of a base only
+                // when a call of the base's could run it (dispatch.hpp): a
+                // private member and its namesakes are listed apart.
+                auto& taken = seen[written(id)];
+                // The alternatives of a group share a written name and are told apart by their signatures, so a
+                // member hides only one of its own written name and signature (an override, or a conversion
+                // that a subclass redeclares for the same result).
+                if (std::ranges::none_of(taken, [&](SymbolId other) {
+                        return may_select(program_, id, other) && same_signature(id, other);
+                    })) {
+                    taken.push_back(id);
+                    result.push_back(id);
+                }
             }
         };
         if (valid(type) && symbol(type).kind == SymbolKind::Interface) {
@@ -474,7 +667,7 @@ private:
             std::vector<std::pair<std::string, IrType>> parameters;
             for (const auto parameter : symbol(required).parameters)
                 parameters.emplace_back(symbol(parameter).name, symbol(parameter).type);
-            auto method = function(symbol(required).name, symbol(required).type, parameters);
+            auto method = function(written(required), symbol(required).type, parameters);
             symbol(method.id).owner = id;
             symbol(method.id).exported = true;
             symbol(method.id).overrides = required;
@@ -483,7 +676,7 @@ private:
             const auto result = symbol(required).type;
             usable_all = usable_all && (result.kind == TypeKind::Void || usable(result));
             if (!usable_all) {
-                method.body.push_back(trap("reflection: " + describe(face).name + "." + symbol(required).name +
+                method.body.push_back(trap("reflection: " + describe(face).name + "." + written(required) +
                                            " cannot be called through a proxy"));
                 finish(method);
                 continue;
@@ -497,7 +690,9 @@ private:
             }
             auto receiver = make(IrOp::Receiver, span_, symbol(id).type);
             receiver.symbol = id;
-            auto call = make(IrOp::VirtualCall, span_, any_type);
+            // proxy_dispatch gives an any?, absent for nil.
+            const auto given = symbol(dispatcher_).type;
+            auto call = make(IrOp::VirtualCall, span_, given);
             call.symbol = dispatcher_;
             auto qualifier = make(IrOp::Reference, span_, symbol(dispatcher_module_).type);
             qualifier.symbol = dispatcher_module_;
@@ -510,8 +705,12 @@ private:
                 method.body.push_back(with(make(IrOp::Discard, span_), {std::move(call)}));
                 method.body.push_back(make(IrOp::Return, span_));
             } else if (result.kind == TypeKind::Any) {
+                method.body.push_back(ret(optional_any(given) ? call_function(present_any(given), {std::move(call)})
+                                                              : std::move(call)));
+            } else if (optional_any(result) && optional_any(given)) {
                 method.body.push_back(ret(std::move(call)));
             } else {
+                if (optional_any(given)) call = lower_any(std::move(call));
                 method.body.push_back(ret(call_function(unpacker(ord_or_any(result)), {std::move(call)})));
             }
             finish(method);
@@ -545,7 +744,7 @@ private:
 
     std::map<SymbolId, Policy> policies_;
     Policy policy_of(const IrType& type) {
-        if (type.kind != TypeKind::Object || !valid(type.symbol)) return Policy::Full;
+        if ((type.kind != TypeKind::Object && !value_record(type)) || !valid(type.symbol)) return Policy::Full;
         const auto found = policies_.find(type.symbol);
         if (found != policies_.end()) return found->second;
         return policies_[type.symbol] = policy(type.symbol);
@@ -554,6 +753,9 @@ private:
     bool invocable(SymbolId method) {
         const auto& item = symbol(method);
         if (!item.generics.empty() || item.variadic != VariadicKind::None) return false;
+        // A `mut` method borrows its receiver's place, and a reflected record
+        // is a copy with no place of the program's.
+        if (has_attribute(item, AttributeId::FunctionMut)) return false;
         for (const auto parameter : item.parameters)
             if (!usable(symbol(parameter).type)) return false;
         return item.type.kind == TypeKind::Void || usable(item.type);
@@ -569,10 +771,13 @@ private:
                 for (const auto variant : variants(type.symbol))
                     for (const auto& payload : symbol(variant).payload_types) ordinal(payload);
             }
-            if (type.kind == TypeKind::Object && valid(type.symbol)) {
+            if ((type.kind == TypeKind::Object || value_record(type)) && valid(type.symbol)) {
                 const auto id = type.symbol;
                 if (symbol(id).name.starts_with("$signature")) continue;
-                if (valid(symbol(id).base) && symbol(id).base != root_) ordinal(symbol(symbol(id).base).type);
+                // Up to the first base in the universe, past library-internal
+                // ones, which the descriptor skips.
+                for (auto above = symbol(id).base; valid(above) && above != root_; above = symbol(above).base)
+                    if (ordinal(symbol(above).type) >= 0) break;
                 for (const auto& face : symbol(id).interfaces) ordinal(face);
                 if (policy_of(type) == Policy::Strip) continue;
                 for (const auto& field : fields(id)) ordinal(field.type);
@@ -596,11 +801,32 @@ private:
     // Whether dynamic code can hold a value of `type`: an any, or a type of the
     // universe that is held directly or has a box.
     bool usable(const IrType& type) const {
+        // A function value is never held (E0492): its fields read as
+        // "not dynamic", and calls that take or give one are not invocable.
+        if (function_type(type)) return false;
         const auto k = ord_or_any(type);
         if (k == -2) return true;
         if (k < 0) return false;
         return !boxed(type) || boxes_.contains(k);
     }
+
+    // A function type: an object of a `$signature` class (Kind::Function).
+    // Specialization makes one such layout class per callable type and names
+    // it `$signature<n>`; the set it checks with (`function_layout`) is its
+    // own and is not in the IR, so this pass, like the converter, type_of and
+    // purity, tests the name, which no source declaration can have (`$` is
+    // not an identifier character). A hand-edited `.nir` that gives an
+    // ordinary class such a name makes only reflection treat it as a
+    // function: its fields of that type are not dynamic and a dynamic read
+    // of one traps, while direct use, `equals` included, is unchanged.
+    bool function_type(const IrType& type) const {
+        return type.kind == TypeKind::Object && valid(type.symbol) &&
+               symbol(type.symbol).name.starts_with("$signature");
+    }
+
+    // Whether a dynamic read of a field or element of `type` has an arm: a
+    // usable type, or a function type, whose read traps naming it (pack).
+    bool readable(const IrType& type) const { return usable(type) || function_type(type); }
 
     bool boxed(const IrType& type) const {
         if (type.kind == TypeKind::Object) return false;
@@ -654,34 +880,50 @@ private:
         return name;
     }
 
+    // The instance record of a generic instance symbol, if it is one.
+    const IrInstance* instance_of(SymbolId id) const {
+        for (const auto& instance : program_.instances)
+            if (instance.instance == id) return &instance;
+        return nullptr;
+    }
+
     Parts describe(const IrType& type) const {
         switch (type.kind) {
         case TypeKind::Bool: return {Kind::Bool, "bool", "bool"};
         case TypeKind::Integer: return {Kind::Integer, type.name, type.name};
+        case TypeKind::Char: return {Kind::Char, "char", "char"};
         case TypeKind::Float: return {Kind::Float, type.name, type.name};
         case TypeKind::String: return {Kind::String, "string", "string"};
         case TypeKind::Any: return {Kind::Any, "any", "any"};
         case TypeKind::Void: return {Kind::Nil, "nil", "nil"};
         case TypeKind::Array:
         case TypeKind::List: {
-            const auto suffix = type.kind == TypeKind::Array ? "[]" : "[list]";
+            // `T[]` and `List<T>`, as the source writes them.
             const auto element = type.arguments.empty() ? Parts{} : describe(type.arguments.front());
-            return {type.kind == TypeKind::Array ? Kind::Array : Kind::List, element.name + suffix,
-                    element.qualified + suffix};
+            if (type.kind == TypeKind::Array) return {Kind::Array, element.name + "[]", element.qualified + "[]"};
+            return {Kind::List, "List<" + element.name + ">", "List<" + element.qualified + ">"};
         }
         case TypeKind::Tuple: {
-            Parts parts{Kind::Tuple, "[", "["};
+            // As the source spells it: `(A, B)`, and `(A,)` for one element.
+            Parts parts{Kind::Tuple, "(", "("};
             for (std::size_t i = 0; i < type.arguments.size(); ++i) {
                 const auto element = describe(type.arguments[i]);
                 parts.name += (i ? ", " : "") + element.name;
                 parts.qualified += (i ? ", " : "") + element.qualified;
             }
-            parts.name += "]";
-            parts.qualified += "]";
+            const auto close = type.arguments.size() == 1 ? ",)" : ")";
+            parts.name += close;
+            parts.qualified += close;
             return parts;
         }
         case TypeKind::Enum:
             if (!valid(type.symbol)) return {Kind::Enum, type.name, type.name};
+            // The library optional is named as it is written, `T?`, and keeps
+            // the enum kind it has always had.
+            if (const auto payload = library_optional_payload(program_, type.symbol)) {
+                const auto inner = describe(*payload);
+                return {Kind::Enum, inner.name + "?", inner.qualified + "?"};
+            }
             return {Kind::Enum, symbol(type.symbol).name, qualified(type.symbol)};
         case TypeKind::Object: {
             if (!valid(type.symbol)) return {Kind::Other, type.name, type.name};
@@ -691,6 +933,9 @@ private:
             if (item.kind == SymbolKind::Interface) return {Kind::Interface, item.name, qualified(type.symbol)};
             return {record(type.symbol) ? Kind::Record : Kind::Class, item.name, qualified(type.symbol)};
         }
+        case TypeKind::Record:
+            if (!valid(type.symbol)) return {Kind::Record, type.name, type.name};
+            return {Kind::Record, symbol(type.symbol).name, qualified(type.symbol)};
         default: return {Kind::Other, type.name, type.name};
         }
     }
@@ -698,7 +943,8 @@ private:
     std::string identity(const IrType& type) const {
         const auto parts = describe(type);
         std::string result = std::to_string(static_cast<int>(parts.kind)) + ":" + parts.qualified;
-        SymbolId declared = type.kind == TypeKind::Object || type.kind == TypeKind::Enum ? type.symbol : no_symbol;
+        SymbolId declared = type.kind == TypeKind::Object || type.kind == TypeKind::Enum || type.kind == TypeKind::Record
+                                ? type.symbol : no_symbol;
         if (valid(declared)) {
             const auto file = source_file(program_, declared);
             if (file != no_symbol) {
@@ -757,16 +1003,75 @@ private:
     int ord_or_any(const IrType& type) const {
         if (type.kind == TypeKind::Any) return -2;
         if (type.kind == TypeKind::Void) return 0;
-        if (const auto tag = any_tag(type); tag && type.kind != TypeKind::Object) return static_cast<int>(*tag);
+        if (const auto tag = any_tag(type); tag && type.kind != TypeKind::Object && type.kind != TypeKind::Char)
+            return static_cast<int>(*tag);
         const auto found = index_.find(type_identity(type));
         return found == index_.end() ? -1 : found->second;
+    }
+
+    // The constant that a call leaving `parameter` out passes (docs/design/
+    // Calls030.md, Constant defaults), as Lowering::default_value makes it, or
+    // nothing when it has none: a nil default is no default, and the default
+    // of an optional parameter other than its `nil` is lifted.
+    std::optional<IrNode> parameter_default(SymbolId parameter) const {
+        const auto& item = symbol(parameter);
+        const IrType type = item.type;
+        const auto payload = type.kind == TypeKind::Enum && valid(type.symbol)
+                                 ? library_optional_payload(program_, type.symbol) : std::nullopt;
+        const auto lift = [&](IrNode value) {
+            const auto some = variants(type.symbol).at(1);
+            auto result = variant_value(type, some);
+            result.op = IrOp::EnumConstruct;
+            result.operands.push_back(std::move(value));
+            return result;
+        };
+        if (const auto* variant = find_attribute(item, AttributeId::ParameterDefaultVariant)) {
+            const auto id = variant->value.symbol;
+            if (!valid(id)) return std::nullopt;
+            const bool lifted = payload && symbol(id).owner != type.symbol;
+            auto result = variant_value(lifted ? *payload : type, id);
+            if (has_enum_payload(program_, symbol(id).owner)) result.op = IrOp::EnumConstruct;
+            return lifted ? lift(std::move(result)) : result;
+        }
+        const auto* recorded = literal_parameter_default(program_, parameter);
+        if (!recorded || has_nil_parameter_default(program_, parameter) || recorded->items.size() != 2 ||
+            recorded->items[0].integer > 4)
+            return std::nullopt;
+        const auto& at = payload ? *payload : type;
+        const auto& literal = recorded->items[1];
+        IrNode result;
+        switch (recorded->items[0].integer) {
+        case 0:
+            result = make(IrOp::Boolean, span_, at);
+            result.text = literal.integer != 0 ? "true" : "false";
+            break;
+        case 1:
+        case 2:
+            result = make(IrOp::Integer, span_, at);
+            result.text = recorded->items[0].integer == 1 ? std::to_string(attribute_signed_value(literal))
+                                                          : std::to_string(literal.integer);
+            break;
+        case 3: {
+            const auto format = float_format(at);
+            if (!format) return std::nullopt;
+            result = make(IrOp::Float, span_, at);
+            result.text = float_literal_text(literal.integer, *format);
+            break;
+        }
+        default:
+            result = make(IrOp::String, span_, at);
+            result.text = literal.text;
+            break;
+        }
+        return payload ? lift(std::move(result)) : result;
     }
 
     std::string params(SymbolId function) const {
         std::string result;
         for (const auto parameter : symbol(function).parameters) {
+            // Flag d: a call may leave it out, and gets its constant default (default_argument).
             result += "P\t" + escape(symbol(parameter).name) + "\t" + std::to_string(ord_or_any(symbol(parameter).type)) +
-                      "\n" + tags(symbol(parameter));
+                      "\t" + (parameter_default(parameter) ? "d" : "") + "\n" + tags(symbol(parameter));
         }
         return result;
     }
@@ -787,7 +1092,6 @@ private:
             case ValueLayout::Form::Word: form = "word"; break;
             case ValueLayout::Form::Tuple: form = "tuple"; break;
             case ValueLayout::Form::Enum: form = "enum"; break;
-            case ValueLayout::Form::Reference: form = "reference"; break;
             case ValueLayout::Form::Any: form = "any"; break;
             }
             for (const auto& word : layout.words)
@@ -799,6 +1103,7 @@ private:
                 plain = false;
             }
             if (type.kind == TypeKind::Bool) bits = "1";
+            if (type.kind == TypeKind::Char) bits = "32";
             if (type.kind == TypeKind::Integer || type.kind == TypeKind::Float) {
                 std::string digits;
                 for (const char c : type.name)
@@ -813,23 +1118,39 @@ private:
                              (pol == Policy::Strip ? "strip" : pol == Policy::Layout ? "layout" : "full");
         int base = 0;
         std::string origin;
-        if (type.kind == TypeKind::Object && valid(type.symbol)) {
+        if ((type.kind == TypeKind::Object || value_record(type)) && valid(type.symbol)) {
             const auto& item = symbol(type.symbol);
-            if (valid(item.base) && item.base != root_) base = ord_or_any(symbol(item.base).type);
-            const auto open = item.name.find('<');
+            // The nearest base in the universe: a library-internal base is
+            // skipped, as if the class derived from the next one up.
+            for (auto above = item.base; valid(above) && above != root_ && base <= 0; above = symbol(above).base)
+                base = std::max(0, ord_or_any(symbol(above).type));
+            // An anonymous record is no generic instance to the program
+            // (Types.md, Anonymous records): its text names its fields.
+            const auto open = item.name.starts_with(anonymous_record_prefix) ? std::string::npos : item.name.find('<');
             if (open != std::string::npos) origin = item.name.substr(0, open);
         }
         if (type.kind == TypeKind::Enum && valid(type.symbol)) {
             const auto open = symbol(type.symbol).name.find('<');
             if (open != std::string::npos) origin = symbol(type.symbol).name.substr(0, open);
         }
-        result += "\t" + std::to_string(base) + "\t" + escape(origin) + "\n";
-        if (type.kind == TypeKind::Object || type.kind == TypeKind::Enum) {
+        // Whether the type is `T?`, the standard library's optional: the
+        // compiler's own fact (describe names it `T?` on the same test), so a
+        // program's enum of the same name and shape is never taken for it.
+        const bool optional =
+            type.kind == TypeKind::Enum && valid(type.symbol) && library_optional_payload(program_, type.symbol);
+        result += "\t" + std::to_string(base) + "\t" + escape(origin) + "\t" + (optional ? "o" : "-") + "\n";
+        if (type.kind == TypeKind::Object || type.kind == TypeKind::Enum || value_record(type)) {
             // A type's own tags are kept under every policy: the codec reads #Sensitive
             // and #SerialName from them.
             if (valid(type.symbol)) result += tags(symbol(type.symbol));
         }
-        if (!origin.empty()) {
+        const auto* instance = origin.empty() ? nullptr : instance_of(type.symbol);
+        if (instance) {
+            // The written type arguments of a generic instance, each named
+            // as a descriptor names it, so that an optional is `T?`.
+            for (const auto& argument : instance->arguments)
+                result += "G\t" + escape(describe(argument).name) + "\n";
+        } else if (!origin.empty()) {
             // The written type arguments of a generic instance.
             const auto& name = symbol(type.symbol).name;
             const auto inner = name.substr(origin.size() + 1, name.size() - origin.size() - 2);
@@ -859,9 +1180,10 @@ private:
                 }
             }
         }
-        if (type.kind == TypeKind::Object && valid(type.symbol)) {
+        if ((type.kind == TypeKind::Object || value_record(type)) && valid(type.symbol)) {
             const auto id = type.symbol;
-            for (const auto& face : symbol(id).interfaces) result += "I\t" + std::to_string(ord_or_any(face)) + "\n";
+            for (const auto& face : symbol(id).interfaces)
+                if (const auto at = ord_or_any(face); at >= 0) result += "I\t" + std::to_string(at) + "\n";
             if (pol != Policy::Strip && !symbol(id).name.starts_with("$signature")) {
                 for (const auto& field : fields(id)) {
                     std::string flags;
@@ -872,23 +1194,29 @@ private:
                     if (field.setter != no_symbol) flags += 's';
                     // The dynamic layer can read and write it (an any, or a type it can hold).
                     if (usable(field.type)) flags += 'd';
+                    // It has a value at its declaration: a field initializer or a header component's default.
+                    if (const auto* declared = find_attribute(symbol(field.symbol), AttributeId::FieldDefault)) {
+                        flags += 'i';
+                        // That value is not nil (field.default's bool; true in a file before 0.3.1).
+                        if (declared->value.integer != 0) flags += 'n';
+                    }
                     result += "F\t" + escape(field.name) + "\t" + std::to_string(ord_or_any(field.type)) + "\t" + flags +
                               "\n" + tags(symbol(field.symbol));
                 }
                 if (symbol(id).kind == SymbolKind::Class && !abstract(id)) {
                     const auto inits = constructors(id);
                     for (std::size_t j = 0; j < inits.size(); ++j)
-                        result += "C\t" + std::to_string(j) + "\t" + (symbol(inits[j]).exported ? "e" : "") + "\n" +
+                        result += "C\t" + std::to_string(j) + "\t" + (exported(inits[j]) ? "e" : "") + "\n" +
                                   params(inits[j]);
-                    if (inits.empty()) result += "C\t0\te\n";
+                    if (inits.empty()) result += std::string("C\t0\t") + (constructorless(id) ? "e" : "") + "\n";
                 }
                 if (pol == Policy::Full) {
                     for (const auto method : methods(id)) {
                         const auto& item = symbol(method);
                         std::string flags;
-                        if (item.exported) flags += 'e';
-                        if (item.exported && invocable(method)) flags += 'v';
-                        result += "M\t" + escape(item.name) + "\t" + std::to_string(ord_or_any(item.type)) + "\t" +
+                        if (exported(method)) flags += 'e';
+                        if (exported(method) && invocable(method)) flags += 'v';
+                        result += "M\t" + escape(written(method)) + "\t" + std::to_string(ord_or_any(item.type)) + "\t" +
                                   flags + "\n" + tags(item) + params(method);
                     }
                 }
@@ -1037,6 +1365,17 @@ private:
     // The value `node` of `type` as an any: packed, or in a new box.
     IrNode pack(IrNode node, const IrType& type, SymbolId owner) {
         if (type.kind == TypeKind::Any) return node;
+        if (function_type(type)) {
+            // An any never holds a function value (E0492). A dynamic read of
+            // a field, an element or a result of function type traps; the
+            // program's own packing of one is refused when it is compiled.
+            auto scoped = make(IrOp::ScopedValue, span_, any_type);
+            scoped.body.push_back(with(make(IrOp::Discard, span_), {std::move(node)}));
+            scoped.body.push_back(trap("reflection: a value of type " + describe(type).name +
+                                       " cannot be held dynamically"));
+            scoped.body.push_back(with(make(IrOp::AnyPack, span_, any_type), {root_nil()}));
+            return scoped;
+        }
         if (!boxed(type)) return with(make(IrOp::AnyPack, span_, any_type), {std::move(node)});
         const auto k = ord_or_any(type);
         if (k < 0 || !boxes_.contains(k))
@@ -1053,7 +1392,11 @@ private:
 
     // Statements that read the any in the constant local `source` as a value of
     // ordinal `k` and continue with `next` on it; a value of another type
-    // runs `otherwise`. Nil passes as a class reference of any class type.
+    // runs `otherwise`. Nil passes as a class reference of any class type
+    // only where `allow_nil` says so: a field or an argument of a class type
+    // is never absent (Types.md, Optional types), so a write or a call by
+    // reflection refuses nil there with the mismatch, and an optional
+    // destination is an enum, which arrives boxed.
     std::vector<IrNode> unpack_then(SymbolId source, int k, SymbolId owner,
                                     const std::function<std::vector<IrNode>(IrNode)>& next,
                                     const std::vector<IrNode>& otherwise, bool allow_nil) {
@@ -1064,12 +1407,73 @@ private:
             for (auto& item : body) result.push_back(std::move(item));
             return result;
         }
-        if (k >= 1 && k <= 14) {
+        if (const auto none = absent_variant(type); none && boxed(type) && boxes_.contains(k)) {
+            // An optional destination (Types.md, Optional types): its own
+            // value in a box, its payload, which is lifted, or nil, an
+            // absent any?, as its absence. Each case stores the value, and
+            // `next` runs once, on whichever was admitted.
+            const auto payload = *library_optional_payload(program_, type.symbol);
+            const int p = ord_or_any(payload);
+            const auto value = local(owner, "$value", type);
+            symbol(value).constant = false;
+            const auto admitted = local(owner, "$admitted", bool_type);
+            symbol(admitted).constant = false;
+            const auto truth = [&](bool flag) {
+                auto made = make(IrOp::Boolean, span_, bool_type);
+                made.text = flag ? "true" : "false";
+                return made;
+            };
+            const auto take = [&](IrNode chosen) {
+                return std::vector<IrNode>{store(load(value), std::move(chosen)), store(load(admitted), truth(true))};
+            };
+            result.push_back(initialize(value, enum_value(type, *none, {})));
+            result.push_back(initialize(admitted, truth(false)));
+            const auto object = local(owner, "$object", symbol(root_).type);
+            const auto box = boxes_.at(k);
+            const auto is_nil = [&] {
+                auto test = with(make(IrOp::Unary, span_, bool_type), {class_is(load(object), symbol(root_).type)});
+                test.text = "!";
+                return test;
+            };
+            std::vector<IrNode> unboxed{branch(is_nil(), {store(load(admitted), truth(true))})};
+            if (payload.kind == TypeKind::Object)
+                unboxed = {branch(class_is(load(object), payload),
+                                  take(enum_value(type, present_variant(type), {class_cast(load(object), payload)})),
+                                  std::move(unboxed))};
+            // A boxed payload, such as a record, arrives in its own box and
+            // is lifted from it.
+            if (p >= 0 && boxed(payload) && boxes_.contains(p)) {
+                const auto inner = boxes_.at(p);
+                unboxed = {branch(class_is(load(object), symbol(inner).type),
+                                  take(enum_value(type, present_variant(type),
+                                                  {field(class_cast(load(object), symbol(inner).type), box_field_.at(p))})),
+                                  std::move(unboxed))};
+            }
+            std::vector<IrNode> reference;
+            reference.push_back(initialize(object, with(make(IrOp::AnyUnpack, span_, symbol(root_).type), {load(source)})));
+            reference.push_back(branch(class_is(load(object), symbol(box).type),
+                                       take(field(class_cast(load(object), symbol(box).type), box_field_.at(k))),
+                                       std::move(unboxed)));
+            IrNode cases = branch(any_tag_is(source, 0), std::move(reference));
+            // A `char?` takes a char from tag 15 (any.hpp), not from its
+            // descriptor's ordinal.
+            if ((p >= 1 && p <= 14) || payload.kind == TypeKind::Char)
+                cases = branch(any_tag_is(source, payload.kind == TypeKind::Char ? any_char_tag
+                                                                                  : static_cast<std::uint32_t>(p)),
+                               take(enum_value(type, present_variant(type),
+                                               {with(make(IrOp::AnyUnpack, span_, payload), {load(source)})})),
+                               {std::move(cases)});
+            result.push_back(std::move(cases));
+            result.push_back(branch(load(admitted), next(load(value)), otherwise));
+            return result;
+        }
+        if ((k >= 1 && k <= 14) || type.kind == TypeKind::Char) {
             const auto value = local(owner, "$value", type);
             std::vector<IrNode> body;
             body.push_back(initialize(value, with(make(IrOp::AnyUnpack, span_, type), {load(source)})));
             for (auto& item : next(load(value))) body.push_back(std::move(item));
-            result.push_back(branch(any_tag_is(source, static_cast<std::uint32_t>(k)), std::move(body), otherwise));
+            const auto tag = type.kind == TypeKind::Char ? any_char_tag : static_cast<std::uint32_t>(k);
+            result.push_back(branch(any_tag_is(source, tag), std::move(body), otherwise));
             return result;
         }
         const auto object = local(owner, "$object", symbol(root_).type);
@@ -1080,9 +1484,10 @@ private:
             std::vector<IrNode> found;
             auto content = field(class_cast(load(object), symbol(box).type), box_field_.at(k));
             const auto value = local(owner, "$value", type);
+            IrNode admitted = class_is(load(object), symbol(box).type);
             found.push_back(initialize(value, std::move(content)));
             for (auto& item : next(load(value))) found.push_back(std::move(item));
-            inner.push_back(branch(class_is(load(object), symbol(box).type), std::move(found), otherwise));
+            inner.push_back(branch(std::move(admitted), std::move(found), otherwise));
         } else {
             // A class or interface reference; nil is accepted where allowed.
             const auto value = local(owner, "$value", type);
@@ -1150,7 +1555,7 @@ private:
                 auto next = values;
                 next.push_back(std::move(value));
                 return step(i + 1, std::move(next));
-            }, mismatch, true);
+            }, mismatch, false);
             for (auto& item : rest) statements.push_back(std::move(item));
             return statements;
         };
@@ -1189,6 +1594,9 @@ private:
             builder.body.push_back(initialize(source, load(builder.parameters[0])));
             for (std::uint32_t tag = 1; tag <= 14; ++tag)
                 builder.body.push_back(branch(any_tag_is(source, tag), {ret(integer(tag))}));
+            if (const auto found = index_.find(type_identity(IrType{TypeKind::Char, "char", no_symbol, {}}));
+                found != index_.end())
+                builder.body.push_back(branch(any_tag_is(source, any_char_tag), {ret(integer(found->second))}));
             const auto object = local(builder.id, "$object", symbol(root_).type);
             std::vector<IrNode> classes;
             classes.push_back(initialize(object, with(make(IrOp::AnyUnpack, span_, symbol(root_).type), {load(source)})));
@@ -1227,6 +1635,7 @@ private:
         if (need_length_ || need_element_ || need_variant_) build_values();
         if (need_construct_) build_construct();
         if (need_invoke_) build_invoke();
+        if (need_default_) build_default();
     }
 
     IrNode read_member(IrNode object, const Member& member) const {
@@ -1249,12 +1658,12 @@ private:
         const auto set_value = local(set.id, "$value", any_type);
         for (const int k : ordinals()) {
             const auto& type = types_[k];
-            if (type.kind != TypeKind::Object || !valid(type.symbol) || symbol(type.symbol).kind != SymbolKind::Class ||
-                type.symbol == root_ || symbol(type.symbol).name.starts_with("$signature"))
-                continue;
+            if (!composite(type)) continue;
             const auto members = fields(type.symbol);
             const auto pol = policy_of(type);
-            const std::vector<IrNode> nil_target{trap("reflection: the target is nil or not a " + describe(type).name)};
+            const bool copy = value_record(type);
+            const std::vector<IrNode> nil_target{trap(std::string("reflection: the target is ") +
+                                                      (copy ? "not a " : "nil or not a ") + describe(type).name)};
             if (pol == Policy::Strip) {
                 const std::vector<IrNode> stripped{trap("reflection: " + describe(type).name +
                                                         " keeps no members (ReflectPolicy.Strip)")};
@@ -1267,7 +1676,7 @@ private:
                 std::vector<IrNode> statements;
                 statements.push_back(initialize(held, std::move(object)));
                 for (std::size_t i = 0; i < members.size(); ++i) {
-                    if (!usable(members[i].type)) continue;
+                    if (!readable(members[i].type)) continue;
                     const auto selected = binary("==", load(get.parameters[2]), integer(static_cast<std::int64_t>(i)));
                     if (!members[i].exported) {
                         statements.push_back(branch(selected, {trap("reflection: field " + members[i].name + " of " +
@@ -1285,7 +1694,9 @@ private:
                 for (std::size_t i = 0; i < members.size(); ++i) {
                     const auto& member = members[i];
                     const auto selected = binary("==", load(set.parameters[2]), integer(static_cast<std::int64_t>(i)));
-                    const bool writable = pol == Policy::Full || pol == Policy::Layout;
+                    // A record is held as a copy: writing a component of it
+                    // would change nothing the program can see.
+                    const bool writable = !copy && (pol == Policy::Full || pol == Policy::Layout);
                     if (!member.exported) {
                         statements.push_back(branch(selected, {trap("reflection: field " + member.name + " of " +
                                                                     describe(type).name + " is not exported")}));
@@ -1312,7 +1723,7 @@ private:
                         }
                         done.push_back(make(IrOp::Return, span_));
                         return done;
-                    }, mismatch, true);
+                    }, mismatch, false);
                     statements.push_back(branch(selected, std::move(write)));
                 }
                 return statements;
@@ -1379,7 +1790,7 @@ private:
                 length_arms.emplace_back(k, unpack_then(length_source, k, length.id, [&](IrNode value) {
                     return std::vector<IrNode>{ret(with(make(IrOp::Length, span_, int_type), {std::move(value)}))};
                 }, mismatch, false));
-                if (usable(element_type))
+                if (readable(element_type))
                     element_arms.emplace_back(k, unpack_then(element_source, k, element.id, [&](IrNode value) {
                         auto index = with(make(IrOp::Index, span_, element_type), {std::move(value), load(element.parameters[2])});
                         return std::vector<IrNode>{ret(pack(std::move(index), element_type, element.id))};
@@ -1391,7 +1802,7 @@ private:
                     std::vector<IrNode> statements;
                     statements.push_back(initialize(held, std::move(value)));
                     for (std::size_t i = 0; i < type.arguments.size(); ++i) {
-                        if (!usable(type.arguments[i])) continue;
+                        if (!readable(type.arguments[i])) continue;
                         auto project = with(make(IrOp::Project, span_, type.arguments[i]), {load(held)});
                         project.text = std::to_string(i);
                         statements.push_back(branch(binary("==", load(element.parameters[2]), integer(static_cast<std::int64_t>(i))),
@@ -1416,9 +1827,10 @@ private:
                     statements.push_back(initialize(held, std::move(value)));
                     for (auto& item : on_variant(load(held), type, element.id, [&](std::size_t, SymbolId v) {
                              std::vector<IrNode> arms;
-                             const auto& payloads = symbol(v).payload_types;
+                             // Boxing a payload can add a local and move the symbol table.
+                             const auto payloads = symbol(v).payload_types;
                              for (std::size_t j = 0; j < payloads.size(); ++j) {
-                                 if (!usable(payloads[j])) continue;
+                                 if (!readable(payloads[j])) continue;
                                  auto project = with(make(IrOp::EnumProject, span_, payloads[j]), {load(held)});
                                  project.symbol = v;
                                  project.text = std::to_string(j);
@@ -1458,11 +1870,13 @@ private:
             const auto type = types_[k];
             const auto name = describe(type).name;
             std::vector<IrNode> statements;
-            if (type.kind == TypeKind::Object && valid(type.symbol) && symbol(type.symbol).kind == SymbolKind::Class &&
-                type.symbol != root_ && !symbol(type.symbol).name.starts_with("$signature")) {
+            if (composite(type)) {
                 if (policy_of(type) == Policy::Strip || abstract(type.symbol)) continue;
                 const auto inits = constructors(type.symbol);
-                if (inits.empty()) {
+                if (inits.empty() && !constructorless(type.symbol)) {
+                    statements.push_back(branch(binary("==", load(build.parameters[1]), integer(0)),
+                                                {trap("reflection: constructor 0 of " + name + " cannot be called dynamically")}));
+                } else if (inits.empty()) {
                     statements.push_back(branch(binary("==", load(build.parameters[1]), integer(0)),
                                                 with_arguments(arguments, {}, build.id, "new " + name, [&](std::vector<IrNode>) {
                                                     auto allocation = make(IrOp::Allocate, span_, type);
@@ -1476,7 +1890,7 @@ private:
                         kinds.push_back(ord_or_any(symbol(parameter).type));
                         if (!this->usable(symbol(parameter).type)) usable = false;
                     }
-                    if (!usable || !symbol(inits[j]).exported) {
+                    if (!usable || !exported(inits[j])) {
                         statements.push_back(branch(binary("==", load(build.parameters[1]), integer(static_cast<std::int64_t>(j))),
                                                     {trap("reflection: constructor " + std::to_string(j) + " of " + name +
                                                           (usable ? " is not exported" : " cannot be called dynamically"))}));
@@ -1557,7 +1971,7 @@ private:
                                  body.push_back(std::move(step));
                              body.push_back(ret(pack(load(filled), type, build.id)));
                              return body;
-                         }, wrong, true))
+                         }, wrong, false))
                         nonempty.push_back(std::move(item));
                     statements.push_back(branch(binary(">", load(count), integer(0)), std::move(nonempty)));
                     statements.push_back(ret(pack(make(IrOp::Collection, span_, type), type, build.id)));
@@ -1574,7 +1988,7 @@ private:
                 for (auto& item : unpack_then(item_local, element_kind, build.id, [&](IrNode value) {
                          auto append = with(make(IrOp::Append, span_), {load(made), std::move(value)});
                          return std::vector<IrNode>{with(make(IrOp::Discard, span_), {std::move(append)})};
-                     }, wrong, true))
+                     }, wrong, false))
                     loop.body.push_back(std::move(item));
                 loop.body.push_back(store(load(index), binary("+", load(index), integer(1), int_type)));
                 statements.push_back(std::move(loop));
@@ -1587,6 +2001,47 @@ private:
         for (auto& item : dispatch(build.parameters[0], arms, 0, arms.size())) build.body.push_back(std::move(item));
         build.body.push_back(trap("reflection: the type cannot be constructed with these arguments"));
         construct_ = build.id;
+        finish(build);
+    }
+
+    // The constant default of parameter `index` of constructor `selector` of
+    // the class or value record `type`, packed: what a construction passes
+    // when the call leaves the parameter out (a record's header constructor
+    // takes its components' defaults). A parameter without one, and a
+    // constructor reflection cannot call, trap.
+    void build_default() {
+        auto build = function("$reflect_default", any_type,
+                              {{"type", int_type}, {"selector", int_type}, {"index", int_type}});
+        std::vector<std::pair<int, std::vector<IrNode>>> arms;
+        for (const int k : ordinals()) {
+            const auto type = types_[k];
+            if (!composite(type)) continue;
+            if (policy_of(type) == Policy::Strip || abstract(type.symbol)) continue;
+            std::vector<IrNode> statements;
+            const auto inits = constructors(type.symbol);
+            for (std::size_t j = 0; j < inits.size(); ++j) {
+                if (!exported(inits[j])) continue;
+                std::vector<IrNode> cases;
+                const auto& parameters = symbol(inits[j]).parameters;
+                for (std::size_t i = 0; i < parameters.size(); ++i) {
+                    const auto parameter = parameters[i];
+                    if (!usable(symbol(parameter).type)) continue;
+                    auto value = parameter_default(parameter);
+                    if (!value) continue;
+                    const IrType parameter_type = symbol(parameter).type;
+                    cases.push_back(branch(binary("==", load(build.parameters[2]), integer(static_cast<std::int64_t>(i))),
+                                           {ret(pack(std::move(*value), parameter_type, build.id))}));
+                }
+                if (!cases.empty())
+                    statements.push_back(branch(binary("==", load(build.parameters[1]),
+                                                       integer(static_cast<std::int64_t>(j))),
+                                                std::move(cases)));
+            }
+            if (!statements.empty()) arms.emplace_back(k, std::move(statements));
+        }
+        for (auto& item : dispatch(build.parameters[0], arms, 0, arms.size())) build.body.push_back(std::move(item));
+        build.body.push_back(trap("reflection: the parameter has no default"));
+        default_ = build.id;
         finish(build);
     }
 
@@ -1603,7 +2058,7 @@ private:
         for (auto& item : unpack_then(item_local, element_kind, owner, [&](IrNode value) {
                  auto target = with(make(IrOp::Index, span_, element_type), {load(filled), load(index)});
                  return std::vector<IrNode>{store(std::move(target), std::move(value))};
-             }, wrong, true))
+             }, wrong, false))
             loop.body.push_back(std::move(item));
         loop.body.push_back(store(load(index), binary("+", load(index), integer(1), int_type)));
         result.push_back(std::move(loop));
@@ -1617,13 +2072,14 @@ private:
         std::vector<std::pair<int, std::vector<IrNode>>> arms;
         for (const int k : ordinals()) {
             const auto type = types_[k];
-            if (type.kind != TypeKind::Object || !valid(type.symbol) || type.symbol == root_ ||
+            if ((type.kind != TypeKind::Object && !value_record(type)) || !valid(type.symbol) || type.symbol == root_ ||
                 symbol(type.symbol).name.starts_with("$signature") || policy_of(type) != Policy::Full)
                 continue;
             const auto all = methods(type.symbol);
             if (all.empty()) continue;
             const auto name = describe(type).name;
-            const std::vector<IrNode> nil_target{trap("reflection: the receiver is nil or not a " + name)};
+            const std::vector<IrNode> nil_target{trap(std::string("reflection: the receiver is ") +
+                                                      (value_record(type) ? "not a " : "nil or not a ") + name)};
             arms.emplace_back(k, unpack_then(source, k, build.id, [&](IrNode object) {
                 const auto held = local(build.id, "$self", type);
                 std::vector<IrNode> statements;
@@ -1631,20 +2087,20 @@ private:
                 for (std::size_t m = 0; m < all.size(); ++m) {
                     const auto method = all[m];
                     const auto selected = binary("==", load(build.parameters[2]), integer(static_cast<std::int64_t>(m)));
-                    if (!symbol(method).exported) {
-                        statements.push_back(branch(selected, {trap("reflection: method " + symbol(method).name + " of " +
+                    if (!exported(method)) {
+                        statements.push_back(branch(selected, {trap("reflection: method " + written(method) + " of " +
                                                                     name + " is not exported")}));
                         continue;
                     }
                     if (!invocable(method)) {
-                        statements.push_back(branch(selected, {trap("reflection: method " + symbol(method).name + " of " +
+                        statements.push_back(branch(selected, {trap("reflection: method " + written(method) + " of " +
                                                                     name + " cannot be invoked dynamically")}));
                         continue;
                     }
                     std::vector<int> kinds;
                     for (const auto parameter : symbol(method).parameters) kinds.push_back(ord_or_any(symbol(parameter).type));
                     statements.push_back(branch(selected, with_arguments(build.parameters[3], kinds, build.id,
-                                                                          name + "." + symbol(method).name,
+                                                                          name + "." + written(method),
                                                                           [&](std::vector<IrNode> values) {
                         auto call = make(IrOp::VirtualCall, span_, symbol(method).type);
                         call.symbol = method;
@@ -1678,7 +2134,7 @@ private:
         build.body.push_back(initialize(source, load(build.parameters[0])));
         const std::vector<IrNode> wrong{};
         for (auto& item : unpack_then(source, k, build.id, [&](IrNode value) { return std::vector<IrNode>{ret(std::move(value))}; },
-                                      wrong, true))
+                                      wrong, false))
             build.body.push_back(std::move(item));
         build.body.push_back(trap("reflection: the value is not a " + describe(type).name));
         unpackers_[k] = build.id;
@@ -1699,6 +2155,9 @@ private:
             const auto root_ordinal = ord_or_any(symbol(root_).type);
             if (operand.type.kind == TypeKind::Any) {
                 result = call_function(ordinal_function_, {std::move(args.front()), integer(root_ordinal)});
+            } else if (optional_any(operand.type)) {
+                // nil, an absent any?, is 0.
+                result = call_function(ordinal_function_, {lower_any(std::move(args.front())), integer(root_ordinal)});
             } else if (operand.type.kind == TypeKind::Object) {
                 const auto fallback = k < 0 ? root_ordinal : k;
                 result = call_function(ordinal_function_, {with(make(IrOp::AnyPack, span, any_type), {std::move(args.front())}),
@@ -1719,15 +2178,37 @@ private:
         } else if (name == "table") {
             result = call_function(table_function_, {});
         } else if (name == "pack") {
+            // An any? is held as itself, absent when it is: it needs no box
+            // and no place in the universe, which would otherwise depend on
+            // the library aliases the program links. Any other value is
+            // packed, and is present.
             const auto type = args.front().type;
-            result = pack_at_site(std::move(args.front()), type);
+            if (optional_any(type)) {
+                result = optional_any(node.type) ? std::move(args.front()) : lower_any(std::move(args.front()));
+            } else {
+                result = pack_at_site(std::move(args.front()), type);
+                if (optional_any(node.type)) result = enum_value(node.type, present_variant(node.type), {std::move(result)});
+            }
         } else if (name == "unpack") {
             const auto target = node.type_arguments.empty() ? node.type : node.type_arguments.front();
-            const auto k = ord_or_any(target);
-            if (k == -2) {
+            const auto k = optional_any(target) ? -1 : ord_or_any(target);
+            if (optional_any(args.front().type)) {
+                if (optional_any(target)) {
+                    result = std::move(args.front());
+                } else if (k == -2) {
+                    // An any: a present any? as itself; nil is refused.
+                    result = call_function(present_any(args.front().type), {std::move(args.front())});
+                } else {
+                    if (k < 0 || !readable(target))
+                        throw Diagnostic(span, "this type cannot be held dynamically").with_code("E1301");
+                    result = unpack_optional(std::move(args.front()), k);
+                }
+            } else if (k == -2) {
                 result = std::move(args.front());
             } else {
-                if (k < 0 || !usable(target))
+                // A function type is never held, so its unpacking traps as a
+                // mismatch, as it did before such types became unusable.
+                if (k < 0 || !readable(target))
                     throw Diagnostic(span, "this type cannot be held dynamically").with_code("E1301");
                 result = call_function(unpacker(k), {std::move(args.front())});
             }
@@ -1740,12 +2221,179 @@ private:
             if (name == "variant") target = variant_;
             if (name == "construct") target = construct_;
             if (name == "invoke") target = invoke_;
+            if (name == "default_argument") target = default_;
             if (target == no_symbol)
                 throw Diagnostic(span, "unknown reflection intrinsic '" + name + "'").with_code("E0899");
+            for (auto& argument : args) argument = lowered(std::move(argument));
             result = call_function(target, std::move(args));
+            if (optional_any(node.type)) result = raise_any(std::move(result), node.type);
         }
         result.span = span;
         return result;
+    }
+
+    // ---- any? at the boundary ----------------------------------------------
+    //
+    // The library's Variant holds an `any?` (docs/lang/Types.md, The type
+    // any): absent for nil. The functions above keep the representation they
+    // had, an `any` that holds a nil reference for nil, so a site lowers an
+    // `any?` argument to it and raises an `any` result to an `any?`, and a
+    // nil reaches a destination only where it is optional (unpack_then).
+
+    bool optional_any(const IrType& type) const {
+        if (type.kind != TypeKind::Enum || !valid(type.symbol)) return false;
+        const auto payload = library_optional_payload(program_, type.symbol);
+        return payload && payload->kind == TypeKind::Any;
+    }
+
+    bool any_list(const IrType& type) const {
+        return (type.kind == TypeKind::List || type.kind == TypeKind::Array) && type.arguments.size() == 1 &&
+               optional_any(type.arguments.front());
+    }
+
+    // The absent variant of a library optional type, or nothing.
+    std::optional<SymbolId> absent_variant(const IrType& type) const {
+        if (type.kind != TypeKind::Enum || !valid(type.symbol) || !library_optional_payload(program_, type.symbol))
+            return std::nullopt;
+        for (const auto variant : variants(type.symbol))
+            if (symbol(variant).name == "None") return variant;
+        return std::nullopt;
+    }
+
+    SymbolId present_variant(const IrType& type) const {
+        for (const auto variant : variants(type.symbol))
+            if (symbol(variant).name == "Some") return variant;
+        return no_symbol;
+    }
+
+    IrNode enum_value(const IrType& type, SymbolId variant, std::vector<IrNode> payloads) const {
+        IrNode made = variant_value(type, variant);
+        if (has_enum_payload(program_, type.symbol)) {
+            made.op = IrOp::EnumConstruct;
+            made.operands = std::move(payloads);
+        }
+        return made;
+    }
+
+    IrNode present_test(IrNode value, const IrType& type) const {
+        const auto all = variants(type.symbol);
+        const auto at = static_cast<std::int64_t>(std::ranges::find(all, present_variant(type)) - all.begin());
+        return binary("==", enum_tag(std::move(value), type), integer(at, uint32_type));
+    }
+
+    IrNode project_present(IrNode value, const IrType& type) const {
+        auto result = with(make(IrOp::EnumProject, span_, *library_optional_payload(program_, type.symbol)),
+                           {std::move(value)});
+        result.symbol = present_variant(type);
+        result.text = "0";
+        return result;
+    }
+
+    // `$reflect_lower`: an any? as the any the functions take.
+    std::map<SymbolId, SymbolId> lowerers_;
+    IrNode lower_any(IrNode value) {
+        const auto type = value.type;
+        auto found = lowerers_.find(type.symbol);
+        if (found == lowerers_.end()) {
+            auto build = function("$reflect_lower", any_type, {{"value", type}});
+            build.body.push_back(branch(present_test(load(build.parameters[0]), type),
+                                        {ret(project_present(load(build.parameters[0]), type))}));
+            build.body.push_back(ret(with(make(IrOp::AnyPack, span_, any_type), {root_nil()})));
+            found = lowerers_.emplace(type.symbol, build.id).first;
+            finish(build);
+        }
+        return call_function(found->second, {std::move(value)});
+    }
+
+    // `$reflect_raise`: an any a function gave as the any? `type`.
+    std::map<SymbolId, SymbolId> raisers_;
+    IrNode raise_any(IrNode value, const IrType& type) {
+        auto found = raisers_.find(type.symbol);
+        if (found == raisers_.end()) {
+            auto build = function("$reflect_raise", type, {{"value", any_type}});
+            const auto source = local(build.id, "$source", any_type);
+            build.body.push_back(initialize(source, load(build.parameters[0])));
+            auto object = with(make(IrOp::AnyUnpack, span_, symbol(root_).type), {load(source)});
+            build.body.push_back(branch(any_tag_is(source, 0),
+                                        {branch(with(make(IrOp::Unary, span_, bool_type), {class_is(std::move(object), symbol(root_).type)}),
+                                                {ret(enum_value(type, *absent_variant(type), {}))})}));
+            build.body.back().body.front().operands.front().text = "!";
+            build.body.push_back(ret(enum_value(type, present_variant(type), {load(source)})));
+            found = raisers_.emplace(type.symbol, build.id).first;
+            finish(build);
+        }
+        return call_function(found->second, {std::move(value)});
+    }
+
+    // `$reflect_lower_list`: a list of any? as the list of any the
+    // functions take, each element lowered.
+    std::map<SymbolId, SymbolId> list_lowerers_;
+    IrNode lower_list(IrNode value) {
+        const auto type = value.type;
+        const auto element = type.arguments.front();
+        auto found = list_lowerers_.find(element.symbol);
+        if (found == list_lowerers_.end()) {
+            auto build = function("$reflect_lower_list", any_array_type, {{"values", type}});
+            const auto made = local(build.id, "$made", any_array_type);
+            build.body.push_back(initialize(made, make(IrOp::Collection, span_, any_array_type)));
+            const auto count = local(build.id, "$count", int_type);
+            build.body.push_back(initialize(count, with(make(IrOp::Length, span_, int_type), {load(build.parameters[0])})));
+            const auto index = local(build.id, "$index", int_type);
+            symbol(index).constant = false;
+            build.body.push_back(initialize(index, integer(0)));
+            auto loop = with(make(IrOp::Loop, span_), {binary("<", load(index), load(count))});
+            auto item = with(make(IrOp::Index, span_, element), {load(build.parameters[0]), load(index)});
+            auto append = with(make(IrOp::Append, span_), {load(made), lower_any(std::move(item))});
+            loop.body.push_back(with(make(IrOp::Discard, span_), {std::move(append)}));
+            loop.body.push_back(store(load(index), binary("+", load(index), integer(1), int_type)));
+            build.body.push_back(std::move(loop));
+            build.body.push_back(ret(load(made)));
+            found = list_lowerers_.emplace(element.symbol, build.id).first;
+            finish(build);
+        }
+        return call_function(found->second, {std::move(value)});
+    }
+
+    // An argument of a site: an any? or a list of them lowered.
+    IrNode lowered(IrNode value) {
+        if (optional_any(value.type)) return lower_any(std::move(value));
+        if (any_list(value.type)) return lower_list(std::move(value));
+        return value;
+    }
+
+    // `$reflect_present`: a present any? as its any; nil traps.
+    std::map<SymbolId, SymbolId> presenters_;
+    SymbolId present_any(const IrType& type) {
+        auto found = presenters_.find(type.symbol);
+        if (found == presenters_.end()) {
+            auto build = function("$reflect_present", any_type, {{"value", type}});
+            build.body.push_back(branch(present_test(load(build.parameters[0]), type),
+                                        {ret(project_present(load(build.parameters[0]), type))}));
+            build.body.push_back(trap("reflection: the value is nil, not an any"));
+            found = presenters_.emplace(type.symbol, build.id).first;
+            finish(build);
+        }
+        return found->second;
+    }
+
+    // `unpack<T>` of an any?: absent gives an absent `T` when `T` is
+    // optional; anything else the unpacker refuses.
+    std::map<int, SymbolId> optional_unpackers_;
+    IrNode unpack_optional(IrNode value, int k) {
+        const auto& target = types_[k];
+        const auto none = absent_variant(target);
+        if (!none) return call_function(unpacker(k), {lower_any(std::move(value))});
+        auto found = optional_unpackers_.find(k);
+        if (found == optional_unpackers_.end()) {
+            const auto type = value.type;
+            auto build = function("$reflect_unpack_optional" + std::to_string(k), target, {{"value", type}});
+            build.body.push_back(branch(present_test(load(build.parameters[0]), type),
+                                        {ret(call_function(unpacker(k), {project_present(load(build.parameters[0]), type)}))}));
+            build.body.push_back(ret(enum_value(target, *none, {})));
+            found = optional_unpackers_.emplace(k, build.id).first;
+            finish(build);
+        }
+        return call_function(found->second, {std::move(value)});
     }
 
     // `pack` at a site: the box is filled in a ScopedValue with a hidden local of
@@ -1822,6 +2470,8 @@ std::optional<std::string> reflection_hold_problem(const IrProgram& program, con
     return std::nullopt;
 }
 
-void expand_reflection(IrProgram& program) { Reflection(program).expand(); }
+void expand_reflection(IrProgram& program, const InstantiationOrigins* origins) {
+    Reflection(program, origins).expand();
+}
 
 } // namespace neura

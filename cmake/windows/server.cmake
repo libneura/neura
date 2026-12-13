@@ -36,7 +36,8 @@ macro(neura_windows_server_tools)
         "${PROJECT_SOURCE_DIR}/src/server/request_worker.cpp"
         "${PROJECT_SOURCE_DIR}/src/server/worker_zygote.cpp"
         "${PROJECT_SOURCE_DIR}/src/server/sql_channel.cpp"
-        "${PROJECT_SOURCE_DIR}/src/server/sql_host.cpp")
+        "${PROJECT_SOURCE_DIR}/src/server/sql_host.cpp"
+        "${PROJECT_SOURCE_DIR}/src/server/worker_calls.cpp")
     target_include_directories(neura_server_worker PUBLIC "${PROJECT_SOURCE_DIR}/src"
         PRIVATE "${CMAKE_BINARY_DIR}/generated")
     target_link_libraries(neura_server_worker PUBLIC neura_server_worker_wire neura_platform ws2_32)

@@ -1,18 +1,18 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: range
-let ordering = import:Std.Core.Ordering;
-let program = import:Std.Program;
-let sorting = import:Std.Collections.Sorting;
+import Std.Core.Ordering as ordering;
+import Std.Program as program;
+import Std.Collections.Sorting as sorting;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let compare = func(a: int, b: int) -> ordering.Ordering {
             if (a < b) {
                 return ordering.Ordering.Less;
             }
             return ordering.Ordering.Greater;
         };
-        let items: int[list] = new([3, 2, 1]);
+        let items: List<int> = new([3, 2, 1]);
         sorting.sort_range<int>(items, 2, 1, compare);
         return program.ExitCode.Ok;
     };

@@ -1,0 +1,7 @@
+// A target-typed `new` of a class the program can name: an exported class, a class nested in an exported
+// class, and a class that is not exported but has an exported alias. The file names none of them.
+import Acme.Kit as kit;
+
+let shown: int32 = kit.take_shown(new);
+let nested: int32 = kit.take_nested(new);
+let renamed: int32 = kit.take_hidden(new);

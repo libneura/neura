@@ -1,0 +1,4 @@
+// A class that takes no type argument cannot be named `List` either.
+let List = class (
+    export let count: int = 1;
+);

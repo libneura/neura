@@ -1,0 +1,9 @@
+// A `new` assigned to a binding constructs the class of the binding, also when that type was inferred from
+// a value the library gave (E0911).
+import Acme.Kit as kit;
+
+const run = func -> int32 {
+    let held = kit.give();
+    held = new;
+    return kit.take(held);
+};

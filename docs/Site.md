@@ -1,6 +1,6 @@
 # Maintaining the website
 
-The [Neura website](https://kayyo321.github.io/neura/) is published with GitHub Pages from this repository. It has two parts: the pages written for the site in [`site/`](../site/), and the repository's own Markdown documents, which the build renders into the site's documentation. A change to either is a pull request like any other: it is reviewed, checked by [Tier 1](ContinuousIntegration.md#tier-1-pull-request-checks), and published when it is merged into `main`. Nobody edits the published site directly, and there is no second branch or repository to keep in sync.
+The [Neura website](https://libneura.github.io/neura/) is published with GitHub Pages from this repository. It has two parts: the pages written for the site in [`site/`](../site/), and the repository's own Markdown documents, which the build renders into the site's documentation. A change to either is a pull request like any other: it is reviewed, checked by [Tier 1](ContinuousIntegration.md#tier-1-pull-request-checks), and published when it is merged into `main`. Nobody edits the published site directly, and there is no second branch or repository to keep in sync.
 
 Every push to `main` rebuilds and redeploys the site from that commit, so the published documentation is always the documents on `main`: a change to a file in `wiki/`, `docs/`, or a Markdown file at the top of the checkout appears on the site a minute or two after it is merged, with no other step. A new document appears too, in the section `site/contents.toml` gives it or, until it has one, under "More documents". The site does not copy, summarize, or restate the documents.
 
@@ -105,7 +105,7 @@ Because the site has no templates, the build replaces two kinds of comment in a 
 - **Every link in a published document resolves.** It names a file of the repository, a published document, or a wiki page the site publishes, and its `#fragment` names a heading of the document it leads to. A link to a Markdown file that the site does not publish is a problem: add the document to `contents.toml`.
 - **Every listed document, partial, and included section exists.**
 - **No file of `site/` has the path of a page the build generates.**
-- **Links into the repository name something that exists.** A link to `https://github.com/Kayyo321/neura/blob/main/<path>`, to `.../tree/main/<path>`, or to `.../wiki/<page>` names a path or a page in `wiki/` in the same checkout.
+- **Links into the repository name something that exists.** A link to `https://github.com/libneura/neura/blob/main/<path>`, to `.../tree/main/<path>`, or to `.../wiki/<page>` names a path or a page in `wiki/` in the same checkout.
 - **No page has a `<base>` element.** It would change what every relative reference in the page means.
 - **A listing that names its source shows that file.** The text of `<pre data-source="examples/hello-world/hello-world.nra">` equals the file at that path, apart from white space at either end. Elements inside the listing, such as the `<span>` that colors a keyword, do not count as text.
 - **No published file or directory name starts with `.`.** The deployment leaves such files out, so the source view publishes `.github/` as `_github/`.
@@ -190,12 +190,12 @@ python3 scripts/check-repository-settings.py
 A maintainer set them up once, in this order. Turning Pages on with the workflow as its source creates the `github-pages` environment and limits it to the default branch; the second command applies the environment's file, and the third lists its branches, which must be `main` alone:
 
 ```sh
-gh api -X POST repos/Kayyo321/neura/pages -f build_type=workflow
-gh api -X PUT repos/Kayyo321/neura/environments/github-pages --input .github/settings/environment-github-pages.json
-gh api repos/Kayyo321/neura/environments/github-pages/deployment-branch-policies --jq '.branch_policies[].name'
+gh api -X POST repos/libneura/neura/pages -f build_type=workflow
+gh api -X PUT repos/libneura/neura/environments/github-pages --input .github/settings/environment-github-pages.json
+gh api repos/libneura/neura/environments/github-pages/deployment-branch-policies --jq '.branch_policies[].name'
 ```
 
-If the list is empty, add the branch with `gh api -X POST repos/Kayyo321/neura/environments/github-pages/deployment-branch-policies -f name=main -f type=branch`.
+If the list is empty, add the branch with `gh api -X POST repos/libneura/neura/environments/github-pages/deployment-branch-policies -f name=main -f type=branch`.
 
 ## Change how the site is built
 
@@ -213,7 +213,7 @@ Before adding a site generator, a package, or a script from another project, ope
 
 ## The site's address
 
-The address is `https://kayyo321.github.io/neura/`: the account that owns the repository, then the repository's name. No file in `site/` depends on it, apart from comments. The build takes the path from the Pages configuration when it deploys and uses `/neura` otherwise.
+The address is `https://libneura.github.io/neura/`: the account that owns the repository, then the repository's name. No file in `site/` depends on it, apart from comments. The build takes the path from the Pages configuration when it deploys and uses `/neura` otherwise.
 
 Moving the site to a domain of its own is a maintainer's decision. It is configured under Settings, Pages, Custom domain, and needs no file in `site/`. The same pull request then updates the address in this page, in the [README](../README.md), and in the comments in `site/`.
 

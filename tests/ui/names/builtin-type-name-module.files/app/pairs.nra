@@ -1,0 +1,6 @@
+let Pairs = module (
+    export let Pair = class (
+        export let left: int = 0;
+    );
+    export let first = func(p: Pair) -> int => p.left;
+);

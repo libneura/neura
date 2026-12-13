@@ -1,0 +1,9 @@
+error[E0504]: more than one interface gives 'm' a default; the record must declare 'm' itself
+ --> $DIR/default-conflict.nra:9:1
+  |
+9 | const R = record (v: int) implements A, B;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: declare 'm' in 'R', without 'override': it implements the requirement and replaces no inherited member
+
+For more information about this error, try `neura explain E0504`.

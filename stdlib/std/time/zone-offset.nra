@@ -1,50 +1,50 @@
-let calendar = import:Std.Time.Internal.Calendar;
-let.promote _ = import:Std.Core.Comparable;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Ordering;
-let result = import:Std.Core.Result;
+import Std.Time.Internal.Calendar as calendar;
+import * from Std.Core.Comparable;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Ordering;
+import Std.Core.Result as result;
 
 /// @brief A fixed offset from UTC in whole minutes, -18:00 through +18:00 (Stdlib.md section 12.1). There are
 /// no named zones and no daylight-saving rules.
-/// @see [Std.Time.ZoneOffset](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-ZoneOffset)
-#Since("0.1.0")
+/// @see [Std.Time.ZoneOffset](https://github.com/libneura/neura/wiki/Stdlib-Time-ZoneOffset)
+.Since("0.1.0")
 export let ZoneOffset = module (
     /// @brief An immutable fixed offset from UTC with whole-minute resolution.
-    #[Final, NoDiscard, Immutable, ThreadSafe]
-    export let ZoneOffset = class implements Comparable<ZoneOffset> (
+    .[NoDiscard, Immutable, ThreadSafe]
+    export const ZoneOffset = class implements Comparable<ZoneOffset> (
         /// @brief The signed offset in seconds east of UTC: -64,800 through 64,800, a multiple of 60.
         export last total_seconds: int;
 
         /// @brief Stores the supplied offset in seconds.
-        export let init = func(total: int) {
+        export const init = func(total: int) {
             total_seconds = total;
         };
 
         /// @brief By total seconds, west before east.
-        #Pure
-        export let compare_to = func(other: ZoneOffset) -> Ordering {
+        .Pure
+        export const compare_to = func(other: ZoneOffset) -> Ordering {
             if (total_seconds < other.total_seconds) {
                 return Ordering.Less;
             }
-            return if (total_seconds > other.total_seconds) -> Ordering.Greater else -> Ordering.Equal;
+            return if (total_seconds > other.total_seconds) Ordering.Greater else Ordering.Equal;
         };
 
         /// @brief Tests equality of offsets in seconds.
         /// Reading the argument can run its class hook.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: ZoneOffset) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: ZoneOffset) {
                 return false;
             }
             return total_seconds == that.total_seconds;
         };
 
         /// @brief Hashes the offset in seconds.
-        #Pure
-        export let.override hash_code = func -> uint32 => hashing.combine(17, total_seconds.hash_code());
+        .Pure
+        export override const hash_code = func -> uint32 => hashing.combine(17, total_seconds.hash_code());
 
         /// @brief Z for zero; otherwise +HH:MM or -HH:MM.
-        #Pure
-        export let.override to_string = func -> string => calendar.offset_text(total_seconds);
+        .Pure
+        export override const to_string = func -> string => calendar.offset_text(total_seconds);
     );
 
     /// @brief The zero offset from UTC.
@@ -52,7 +52,7 @@ export let ZoneOffset = module (
 
     /// @brief Hours -18 through 18 and minutes -59 through 59 with the same sign (either may be zero), at most
     /// 18:00 from zero. Anything else traps with "invalid argument: invalid zone offset".
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let of_hours_minutes = func(hours: int, minutes: int) -> ZoneOffset {
         if (hours < -18 || hours > 18 || minutes < -59 || minutes > 59 || (hours > 0 && minutes < 0) ||
             (hours < 0 && minutes > 0)) {
@@ -69,12 +69,12 @@ export let ZoneOffset = module (
     ///
     /// Errors: Empty; InvalidCharacter or UnexpectedEnd at the first byte that does not fit; OutOfRange at an
     /// hour above 18 or a minute above 59, or at the sign when the total exceeds 18:00.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string) -> result.Result<ZoneOffset> {
         last scan = new calendar.Scanner(text);
         last total = calendar.read_offset(scan);
         scan.finish();
-        return result.Result<ZoneOffset>.Err(scan.failure()) unless scan.ok();
+        return unless (scan.ok()) result.Result<ZoneOffset>.Err(scan.failure());
         return result.Result<ZoneOffset>.Ok(new ZoneOffset(total));
     };
 );

@@ -1,0 +1,6 @@
+{"name":"box","origin":{"x":1,"why":2.5},"sides":[3,4],"tag":{"first":"t","second":5}}
+Shape(name: box, at: Point(x: 1, y: 2.5), corner: nil, sides: (3, 4), tag: Pair<string, int32>(first: t, second: 5)) true
+{"name":"box","origin":{"x":1,"why":2.5},"corner":{"x":-1,"why":0.5},"sides":[3,4],"tag":{"first":"t","second":5}}
+{"first":7,"second":true}
+Pair<int32, bool>(first: 8, second: false)
+error Custom(json.codec.missing: $.second: missing)

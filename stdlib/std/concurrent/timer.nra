@@ -1,43 +1,43 @@
-let duration = import:Std.Time.Duration;
-let instant = import:Std.Time.Instant;
-let result = import:Std.Core.Result;
-let system_clock = import:Std.Time.SystemClock;
+import Std.Time.Duration as duration;
+import Std.Time.Instant as instant;
+import Std.Core.Result as result;
+import Std.Time.SystemClock as system_clock;
 
 /// @brief A one-shot timer on the monotonic clock (Concurrency.md section 9). Its wait is selectable, which is
 /// how a select gives up on its other arms after a time.
-/// @see [Std.Concurrent.Timer](https://github.com/Kayyo321/neura/wiki/Stdlib-Concurrent-Timer)
-#Since("0.1.0")
+/// @see [Std.Concurrent.Timer](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-Timer)
+.Since("0.1.0")
 export let Timer = module (
     /// @brief What a wait reports.
-    export let TimerOutcome = enum (Fired, Cancelled);
+    export const TimerOutcome = enum (Fired, Cancelled);
 
     /// @brief A timer that fires once, at a reading of the monotonic clock.
-    #[Final, ThreadSafe]
-    export let Timer = class (
+    .[ThreadSafe]
+    export const Timer = class (
         /// @brief A timer that fires when the monotonic clock reads `at` nanoseconds. Use after or at.
-        export let init = func(at: int64) {
+        export const init = func(at: int64) {
             open_timer(instance, at);
         };
 
         /// @brief Waits until the timer has fired. Returns at once when it already has.
-        export let wait = func -> TimerOutcome => wait_selected(wait_timer(instance));
+        export const wait = func -> TimerOutcome => wait_selected(wait_timer(instance));
 
         /// @brief What a select waits on for this timer. Used by the select statement.
-        #[Hidden, Pure]
-        export let select_handle = func -> Timer => instance;
+        .[Hidden, Pure]
+        export const select_handle = func -> Timer => instance;
 
         /// @brief The outcome of a wait that a select committed. Used by the select statement.
-        #[Hidden, Pure]
-        export let wait_selected = func(code: uint32) -> TimerOutcome {
-            return if (code == 0) -> TimerOutcome.Fired else -> TimerOutcome.Cancelled;
+        .[Hidden, Pure]
+        export const wait_selected = func(code: uint32) -> TimerOutcome {
+            return if (code == 0) TimerOutcome.Fired else TimerOutcome.Cancelled;
         };
 
         /// @brief Names the timer.
-        export let.override to_string = func -> string => "Timer";
+        export override const to_string = func -> string => "Timer";
     );
 
     /// @brief A timer that fires once the duration has passed. Needs the clock capability.
-    #NoDiscard
+    .NoDiscard
     export let after = func(span: duration.Duration) -> result.Result<Timer> =>
         match (system_clock.create().monotonic()) {
             result.Result.Ok(now) => result.Result<Timer>.Ok(new Timer(now.to_nanos() + span.to_nanos())),
@@ -45,7 +45,7 @@ export let Timer = module (
         };
 
     /// @brief A timer that fires at the instant. Needs the clock capability.
-    #NoDiscard
+    .NoDiscard
     export let at = func(moment: instant.Instant) -> result.Result<Timer> {
         last clock = system_clock.create();
         return match (clock.now()) {

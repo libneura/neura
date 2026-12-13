@@ -1,0 +1,4 @@
+// A component's default names no member of the class (E0485).
+let Counter = class (step: int = instance.step) (
+    export let next = func -> int => step;
+);

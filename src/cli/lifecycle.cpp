@@ -70,7 +70,7 @@ std::string version_line() {
 
 namespace {
 
-constexpr const char* repository = "Kayyo321/neura";
+constexpr const char* repository = "libneura/neura";
 constexpr std::uintmax_t max_metadata_bytes = std::uintmax_t{1} << 20;
 constexpr std::size_t max_capture_bytes = std::size_t{16} << 20;
 

@@ -1,0 +1,9 @@
+error[E0417]: the generic record Box needs its type arguments here
+  --> $DIR/generic-without-arguments.nra:14:56
+   |
+14 |     export const boxed = func() -> Box<T> { let held = Box(left); return held; };
+   |                                                        ^^^^^^^^^
+   |
+   = help: write them after the name, as in 'Box<int>(...)'
+
+For more information about this error, try `neura explain E0417`.

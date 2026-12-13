@@ -1,0 +1,3 @@
+// A startup block in a function written inside an interpolation hole is
+// reported (E0218), as it is anywhere else in a function body.
+let f = func() -> string => $"{(func() -> int32 { static scope { } return 1; })()}";

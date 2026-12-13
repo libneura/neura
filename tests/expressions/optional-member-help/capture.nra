@@ -1,0 +1,11 @@
+// A test outside a lambda does not narrow the binding it captures.
+let Box = class (
+    export let size: int = 1;
+);
+const run = func(box: Box?) -> int {
+    if (box != nil) {
+        const size = func() -> int => box.size;
+        return size();
+    }
+    return 0;
+};

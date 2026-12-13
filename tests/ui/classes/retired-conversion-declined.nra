@@ -1,0 +1,25 @@
+// A class whose conversions the fix cannot rewrite gets E0223 with no fix,
+// and a note that says why.
+let Hidden = class (
+    let.as int64 = func -> int64 => 1;
+);
+
+let Taking = class (
+    export let.as int64 = func(scale: int64) -> int64 => scale;
+);
+
+let Named = class (
+    export let convert = func -> string => "named";
+    export let.as int64 = func -> int64 => 2;
+);
+
+let Twice = class (
+    export let.as int64 = func -> int64 => 3
+        or as int64 = func -> int64 => 4;
+);
+
+let Commented = class (
+    export let.as int64 = func -> int64 => 5;
+    export let.as string = // the text
+        func -> string => "five";
+);

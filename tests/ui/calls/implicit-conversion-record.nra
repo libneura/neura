@@ -1,0 +1,14 @@
+// A record's argument is converted only where 'as T' is written, as a
+// class's is (E0584): the fix writes 'as T'.
+import { Convertible } from Std.Core.Convertible;
+
+const Meters = record (value: int64) implements Convertible<int64> (
+    export const convert = func -> int64 => value;
+);
+
+const wide = func(value: int64) -> int64 => value;
+
+const main = func() -> int32 {
+    const near = Meters(2);
+    return wide(near) as int32;
+};

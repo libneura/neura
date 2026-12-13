@@ -1,0 +1,4 @@
+// A snippet shows a bidi control escaped, so that the line reads in the
+// order the compiler reads it: here, inside a literal that holds two
+// characters (E0261).
+let a = '‮‮';

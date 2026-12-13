@@ -1,0 +1,59 @@
+// Record patterns in the unified match: by position, by name, on an `R?`
+// subject, an anonymous record by its fields' names, a record inside an
+// enum payload, and a guard.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (x: int, y: string);
+const Shape = enum (Dot(P), Empty);
+const Box = record<T> (value: T, count: int);
+
+const by_position = func(p: P) -> string => match (p) {
+    P(0, y) => "origin " + y,
+    P(x, _) if x < 0 => "negative",
+    P(x, y) => y + x.to_string(),
+};
+
+const by_name = func(p: P) -> string => match (p) {
+    P { x: 1, y } => "one " + y,
+    P { y: "b" } => "b",
+    _ => "other",
+};
+
+const optional_subject = func(p: P?) -> string => match (p) {
+    nil => "absent",
+    P(x, _) => "present " + x.to_string(),
+};
+
+const anonymous = func(r: record (a: int, b: bool)) -> string => match (r) {
+    record { a: 0, b } => "zero " + b.to_string(),
+    record { a, b: _ } => a.to_string(),
+};
+
+const optional_anonymous = func(r: record (a: int)?) -> int => match (r) {
+    record { a } => a,
+    nil => -1,
+};
+
+const shape = func(s: Shape) -> int => match (s) {
+    Shape.Dot(P(x, _)) => x,
+    Shape.Empty => -1,
+};
+
+const generic = func(b: Box<string>) -> string => match (b) {
+    Box { count: 0 } => "empty",
+    Box(value, count) => value + count.to_string(),
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(by_position(P(0, "a")) + " " + by_position(P(-2, "a")) + " " + by_position(P(3, "c")));
+        console.print_line(by_name(P(1, "z")) + " " + by_name(P(2, "b")) + " " + by_name(P(2, "c")));
+        console.print_line(optional_subject(nil) + " " + optional_subject(P(5, "q")));
+        console.print_line(anonymous(record { a: 0, b: true }) + " " + anonymous(record { a: 7, b: false }));
+        console.print_line(optional_anonymous(record { a: 4 }).to_string() + " " + optional_anonymous(nil).to_string());
+        console.print_line(shape(Shape.Dot(P(9, "s"))).to_string() + " " + shape(Shape.Empty).to_string());
+        console.print_line(generic(Box("x", 0)) + " " + generic(Box("y", 2)));
+        return program.ExitCode.Ok;
+    };
+);

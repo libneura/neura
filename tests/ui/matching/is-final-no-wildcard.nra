@@ -1,9 +1,8 @@
-// Edge case 2: a #Final class subject still needs '_'.
-let.promote _ = import:Std.Core.Optional;
+// Edge case 2: on a subject of a class, a type pattern of that class covers
+// every value, so the match needs no '_'.
+import * from Std.Core.Optional;
 let Shape = class ( export let sides: int = 0; );
-#Final
-let Leaf = class ( export let value: int = 0; );
-let classify = func(value: Leaf) -> int => match.is (value) {
+const Leaf = class ( export let value: int = 0; );
+const classify = func(value: Leaf) -> int => match (value) {
     leaf: Leaf => leaf.value,
-    nil => 0,
 };

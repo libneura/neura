@@ -1,0 +1,68 @@
+; expect: 132 text exceeds the int32 byte length limit
+; concat-text whose operands total more than 2^31 - 1 bytes: a 16 MiB text,
+; built by doubling, joined 129 times. The total is checked operand by
+; operand before anything is allocated (gap 13).
+nvr 1.10 profile 1
+entry 0
+
+type 0 text
+type 1 array 0
+type 2 signed 32
+constant 0 type 2 bytes 00000000
+constant 1 type 0 bytes 78 ; "x"
+
+graph 0 inputs 0 outputs [ ]
+
+function 0 parameters 1 result 2 frame [ 1 0 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ constant:0:1 constant:0:1 ] result 1 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 3 assign [ ]
+  block 3 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 4 assign [ ]
+  block 4 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 5 assign [ ]
+  block 5 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 6 assign [ ]
+  block 6 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 7 assign [ ]
+  block 7 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 8 assign [ ]
+  block 8 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 9 assign [ ]
+  block 9 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 10 assign [ ]
+  block 10 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 11 assign [ ]
+  block 11 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 12 assign [ ]
+  block 12 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 13 assign [ ]
+  block 13 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 14 assign [ ]
+  block 14 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 15 assign [ ]
+  block 15 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 16 assign [ ]
+  block 16 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 17 assign [ ]
+  block 17 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 18 assign [ ]
+  block 18 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 19 assign [ ]
+  block 19 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 20 assign [ ]
+  block 20 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 21 assign [ ]
+  block 21 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 22 assign [ ]
+  block 22 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 23 assign [ ]
+  block 23 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 ] result 1 resume 24 assign [ ]
+  block 24 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 slot:0:1 ] result 1 resume 25 assign [ ]
+  block 25 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:0 ] assign [ ]

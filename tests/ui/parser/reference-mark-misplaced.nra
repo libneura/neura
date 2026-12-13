@@ -1,0 +1,9 @@
+// '&' stands only at the start of an argument, a '&T' initializer or a
+// returned value; inside a larger expression it is E0285.
+let increment = func(value: &int) {
+    ++value;
+};
+let run = func {
+    let count = 1;
+    increment(count + &count);
+};

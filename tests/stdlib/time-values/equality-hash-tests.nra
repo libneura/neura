@@ -1,14 +1,14 @@
-let duration = import:Std.Time.Duration;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let local_date = import:Std.Time.LocalDate;
-let local_date_time = import:Std.Time.LocalDateTime;
-let local_time = import:Std.Time.LocalTime;
-let result = import:Std.Core.Result;
-let stopwatch = import:Std.Time.Stopwatch;
-let system_clock = import:Std.Time.SystemClock;
-let test = import:Std.Test;
-let zone_offset = import:Std.Time.ZoneOffset;
+import Std.Time.Duration as duration;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Time.LocalDate as local_date;
+import Std.Time.LocalDateTime as local_date_time;
+import Std.Time.LocalTime as local_time;
+import Std.Core.Result as result;
+import Std.Time.Stopwatch as stopwatch;
+import Std.Time.SystemClock as system_clock;
+import Std.Test as test;
+import Std.Time.ZoneOffset as zone_offset;
 
 let EqualityHashTests = module (
     let agree = func(a: class, b: class) -> void {
@@ -23,10 +23,10 @@ let EqualityHashTests = module (
         agree(instant.of_epoch_seconds(10, 5), instant.of_epoch_seconds(10, 5));
         agree(local_date.of_epoch_day(100), local_date.of_epoch_day(100));
         agree(local_time.of_nano_of_day(5000), local_time.of_nano_of_day(5000));
-        test.assert(not duration.of_seconds(1).equals(duration.of_seconds(2)));
-        test.assert(not duration.of_seconds(1).equals(instant.of_epoch_seconds(1, 0)));
-        test.assert(not local_date.of_epoch_day(1).equals(local_time.of_nano_of_day(1)));
-        test.assert(not zone_offset.of_hours_minutes(1, 0).equals(duration.of_seconds(3600)));
+        test.assert(!duration.of_seconds(1).equals(duration.of_seconds(2)));
+        test.assert(!duration.of_seconds(1).equals(instant.of_epoch_seconds(1, 0)));
+        test.assert(!local_date.of_epoch_day(1).equals(local_time.of_nano_of_day(1)));
+        test.assert(!zone_offset.of_hours_minutes(1, 0).equals(duration.of_seconds(3600)));
     };
 
     export let test_local_date_time_agrees = func() -> void {
@@ -39,7 +39,7 @@ let EqualityHashTests = module (
     export let test_clocks_and_stopwatch_have_names = func() -> void {
         test.assert_equal_string("SystemClock", system_clock.create().to_string());
         last clock = fixed_clock.of(instant.of_epoch_seconds(0, 0));
-        test.assert_equal_string("FixedClock(" .. instant.of_epoch_seconds(0, 0).to_string() .. ")", clock.to_string());
+        test.assert_equal_string("FixedClock(" + instant.of_epoch_seconds(0, 0).to_string() + ")", clock.to_string());
         test.assert_equal_string("Stopwatch(stopped)", stopwatch.create(clock).to_string());
     };
 );

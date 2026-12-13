@@ -1,7 +1,7 @@
 // Integer and Boolean computation, loops, and calls. Each check prints a
 // line only when the computed value matches, so stdout records the results.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Computation = module:program.Entry (
     let sum_to = func(limit: int32) -> int32 {
@@ -54,7 +54,7 @@ let Computation = module:program.Entry (
         return odd;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (sum_to(10) == 55) {
             console.print_line("sum_to(10) = 55");
         }

@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Core.Cell`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/cell.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Core.Cell`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,15 +17,15 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Cell** · [`export let Cell = class<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/cell.nra#L8)
-  A mutable slot shared by holders of the same Cell reference. Tagged `#Final`. Since 0.1.0.
-- **Cell.Cell** · [`export let value: T`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/cell.nra#L10)
+- **Cell** · [`export const Cell = class<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L8)
+  A mutable slot shared by holders of the same Cell reference. Since 0.1.0.
+- **Cell.Cell** · [`export let value: T`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L10)
   The value currently stored in the shared slot.
-- **Cell.Cell** · [`export let init = func(initial: T)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/cell.nra#L13)
+- **Cell.Cell** · [`export const init = func(initial: T)`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L13)
   Initializes the slot with the supplied value.
-- **Cell.Cell** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/cell.nra#L18)
+- **Cell.Cell** · [`export override const to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L18)
   Names the cell and shows its current value.
-- **Cell** · [`export let of = func<T>(value: T) -> Cell<T>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/cell.nra#L22)
+- **Cell** · [`export let of = func<T>(value: T) -> Cell<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/core/cell.nra#L22)
   Creates a new, independent cell containing the value.
 <!-- END SOURCE API -->
 
@@ -50,7 +50,9 @@ The following sections are taken from the [standard library specification](Stdli
 | `Cell<T>` | A class with one mutable field `value`, and the module function `of<T>(value)`. It exists so that closures, which capture by value, can share mutable state. | Yes |
 | `IntRange` | An immutable class with the get-only fields `start` (inclusive), `end` (exclusive), and `step` (nonzero). Module functions `of(start, end)` and `stepped(start, end, step)`; a zero step traps. A negative step counts down while the value is greater than `end`. Members `size()`, `is_empty()`, `contains(value)`, `get(index)`, `to_list()`, and `iterator()`; it implements `Iterable<int>`, so `for (let i in range)` visits the values in order. `size` and iteration are computed in `int64` so that no intermediate overflows. | Yes |
 
-`Pair`, `Entry`, and `Boxed` do not exist: a pair is the native tuple `[A, B]` (`partition` returns `[ArrayList<T>, ArrayList<T>]`, `divide_and_remainder` returns `[BigInteger, BigInteger]`, `enumerate` yields `[int, T]`, and `zip` yields `[T, U]`), and a map entry is the tuple `[K, V]`. No API on this page takes an `Object`.
+The [`Std.Core.Pointer` module](https://github.com/libneura/neura/blob/main/docs/lang/Neura0.3.1.md#stdcorepointer) gives a `Cell<T>` a managed mutable view and a read-only view for deeply immutable values. `ListPointer<T>` provides bounded, mutable views over arrays and lists. The views keep their storage reachable and do not expose addresses. `SharedPointer<T>` shares a target between owner claims that end with `release` or `close`, and `WeakPointer<T>` upgrades until the target expires. `SoftPointer<T>` keeps a target available as a cache after its last owner claim ends, until it is cleared or the runtime drops it at the heap limit. `AtomicPointer<T>` replaces a shared immutable target atomically, and `LockedPointer<T>` guards state that tasks reach one at a time. `UniquePointer<T>` is the one owner of its target: the compiler checks that a moved owner is not used again, that a callback does not keep the target it is lent, and that a `with_read` callback does not change it; a borrow of an owner in a field is checked when it runs.
+
+`Pair`, `Entry`, and `Boxed` do not exist: a pair is the native tuple `(A, B)` (`partition` returns `(ArrayList<T>, ArrayList<T>)`, `divide_and_remainder` returns `(BigInteger, BigInteger)`, `enumerate` yields `(int, T)`, and `zip` yields `(T, U)`), and a map entry is the tuple `(K, V)`. No API on this page takes an `Object`.
 
 Named types are kept where the name carries a contract a tuple cannot: `RegexMatch` (group lookup by name), `FileMetadata` (three fields of unrelated types that will grow), and the value classes of `Std.Time`.
 
@@ -64,14 +66,14 @@ A sequence is two native function values, and each operation is a closure over t
 - **Why closures fit.** An adapter's state is exactly what a closure captures. `map` captures the upstream pair and the mapping function and needs no state of its own. Operations that do keep state (`take`'s remaining count, `filter`'s buffered element, `enumerate`'s index) hold it in a captured `Cell`, because captured locals are copies ([section 5.6](Stdlib-Design#56-callbacks)).
 - **Single use.** Every operation marks the sequence consumed; a second operation on the same sequence traps with `invalid state: sequence already used`.
 - **Evaluation.** Pull-based and sequential. Nothing runs until a terminal operation, and each element passes through the whole pipeline before the next is requested.
-- **Sources.** Module functions `from_list<T>(items: T[list])`, `empty<T>()`, `generate<T>(make: () → T)` (infinite), `iterate<T>(seed, step: (T) → T)` (infinite), and `range(start, end)` for `int`. Each collection's `sequence()` member closes over one of its iterator objects, so the pipeline is fail-fast.
+- **Sources.** Module functions `from_list<T>(items: List<T>)`, `empty<T>()`, `generate<T>(make: () → T)` (infinite), `iterate<T>(seed, step: (T) → T)` (infinite), and `range(start, end)` for `int`. Each collection's `sequence()` member closes over one of its iterator objects, so the pipeline is fail-fast.
 
 | Intermediate | Behavior |
 | --- | --- |
-| `map<U>(f)`, `filter(keep)`, `flat_map<U>(f: (T) → U[list])` | |
+| `map<U>(f)`, `filter(keep)`, `flat_map<U>(f: (T) → List<U>)` | |
 | `take(n)`, `skip(n)`, `take_while(test)`, `skip_while(test)` | A negative `n` traps. `take` stops pulling after `n` elements. |
-| `enumerate() → Sequence<[int, T]>` | Each element with its position from 0. |
-| `zip<U>(other: Sequence<U>) → Sequence<[T, U]>` | Ends with the shorter input. |
+| `enumerate() → Sequence<(int, T)>` | Each element with its position from 0. |
+| `zip<U>(other: Sequence<U>) → Sequence<(T, U)>` | Ends with the shorter input. |
 | `chain(other: Sequence<T>)`, `peek(action)` | |
 | `chunked(n)`, `windowed(n)` | Sequences of built-in lists, each list new. `n` below 1 traps. |
 | `sorted(c)`, `reversed()` | Buffer the whole input when first pulled. `sorted` is stable. |
@@ -80,12 +82,12 @@ A sequence is two native function values, and each operation is a closure over t
 | Terminal | Behavior |
 | --- | --- |
 | `to_list()`, `to_array_list()` | A built-in list; an `ArrayList<T>`. |
-| `partition(test) → [ArrayList<T>, ArrayList<T>]` | Matching elements first. |
+| `partition(test) → (ArrayList<T>, ArrayList<T>)` | Matching elements first. |
 | `fold<A>(initial: A, f: (A, T) → A) → A` | Left to right. |
 | `count() → int`, `for_each(action)` | `count` traps (reason 1) beyond the `int` range. |
 | `any(test)`, `all(test)`, `none(test)` `→ bool` | Stop at the first deciding element. |
 | `reduce(f) → Optional<T>`, `first()`, `last()`, `find(test)`, `min(c)`, `max(c)` | G2. `min` and `max` return the first of several equal extremes. |
-| `to_set()`, `to_map<K, V>(key, value)`, `group_by<K>(key)` | G3, for the default key operations. A duplicate key in `to_map` traps. `group_by` returns a `HashMap<K, ArrayList<T>>` in first-seen key order. |
+| `to_set()`, `to_map<K, V>(key, value)`, `group_by<K>(key)` | G3, for the default key operations. A duplicate key in `to_map` traps. `group_by` returns a `Map<K, ArrayList<T>>` in first-seen key order. |
 
 The module also has functions for sequences of one element type, which a member of a generic class cannot express: `join(s: Sequence<string>, separator: string) → string`, `sum_int32`, `sum_int64` (checked; overflow traps), and `sum_float64` (left-to-right addition).
 
@@ -97,6 +99,7 @@ The module also has functions for sequences of one element type, which a member 
 - **The sink is a function value** of type `(string) → void`, called once per accepted record with the finished line, without a line terminator. `Console.print_line` is a sink. A closure that appends to a captured list is a sink for tests; because a captured list is shared, the test reads the list afterwards. A sink that can fail handles its own failure, typically by counting it in a captured `Cell`.
 - Module functions `create(name: string, sink, level: LogLevel)` and `create_timed(name, sink, level, clock: Clock)`.
 - Each record is one line: with a clock, the instant's text and a space; then the level in uppercase, a space, the name, `: `, and the message. If the clock fails, the timestamp is `-`.
+- In the name and the message, each control character (U+0000 to U+001F and U+007F) and the line and paragraph separators U+2028 and U+2029 are written as `\u` and four uppercase hexadecimal digits, so `"a\nb"` is logged as `a\u000Ab`, and a message cannot begin a record of its own. A backslash is written as `\\`, so `\u000A` in a message is logged as `\\u000A` and cannot pass for an escaped line break. Other text is written as it is.
 - Without a clock there is no timestamp, so log output is deterministic by default.
 - Members: `trace`, `debug`, `info`, `warn`, `error` (each taking a message), `log(level, message)`, `log_lazy(level, make: () → string)` (the function runs only when the level is enabled), `is_enabled(level)`, and the field `level`, which a program assigns to change the logger's level.
 - There is no global logger registry. A logger is passed to the code that uses it.

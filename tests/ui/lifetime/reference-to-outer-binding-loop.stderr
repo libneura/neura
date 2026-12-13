@@ -1,0 +1,11 @@
+error[E0452]: reference to a local assigned to a binding of an outer block (held in a value of type 'S')
+  --> $DIR/reference-to-outer-binding-loop.nra:19:13
+   |
+18 |             let local: int = 40 + i;
+   |             ------------------------ borrow starts here
+19 |             kept = S.Borrow(&local);
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: keep the borrow within the binding's lifetime or use a field of a long-lived owner
+
+For more information about this error, try `neura explain E0452`.

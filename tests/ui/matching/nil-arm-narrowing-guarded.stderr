@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/nil-arm-narrowing-guarded.nra:8:10
+  |
+8 |     _ => e.ready,
+  |          ^^^^^^^
+  |          - this has type Entry?, which may be absent
+  |
+  = help: test it first: inside 'if (e != nil) { ... }' it is an Entry
+help: unwrap it, which traps when it is absent
+  |
+8 |     _ => (e as Entry).ready,
+  |          + ++++++++++
+
+For more information about this error, try `neura explain E0592`.

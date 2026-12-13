@@ -157,6 +157,30 @@
         "tree": [{"tag":"section","attrs":{"aria-busy":"false"},"children":[{"tag":"h1","children":["Parts"]},{"tag":"ul","children":[{"tag":"li","children":["z"]}]}," ",{"tag":"em","children":["m"]}," ",{"tag":"p","vars":{"--gap":"2rem"},"children":["Wide"]},{"tag":"input","attrs":{"type":"text"},"props":{"value":""}},{"tag":"button","attrs":{"type":"button"},"children":["Go"]}]}],
         "ids": [[1,[0]],[2,[0,0]],[3,[0,0,0]],[4,[0,1]],[26,[0,1,0]],[27,[0,1,0,0]],[11,[0,2]],[12,[0,3]],[13,[0,3,0]],[14,[0,4]],[28,[0,5]],[29,[0,5,0]],[17,[0,6]],[30,[0,7]],[31,[0,7,0]]],
         "events": [{"path":[0,7],"event":"click","node":30,"handler":3,"preventDefault":false,"stopPropagation":false}]
+      },
+      {
+        "operations": [
+          {"op":"remove","id":1},
+          {"op":"element","id":32,"parent":0,"before":null,"name":"figure","svg":false},
+          {"op":"element","id":33,"parent":32,"before":null,"name":"svg","svg":true},
+          {"op":"element","id":34,"parent":33,"before":null,"name":"path","svg":true},
+          {"op":"element","id":35,"parent":32,"before":null,"name":"figcaption","svg":false},
+          {"op":"text","id":36,"parent":35,"before":null,"value":"i"},
+          {"op":"attribute","id":33,"name":"viewBox","value":"0 0 4 4"},
+          {"op":"attribute","id":33,"name":"aria-hidden","value":"true"},
+          {"op":"attribute","id":34,"name":"d","value":"M 0 0 L 4 4"}
+        ],
+        "tree": [{"tag":"figure","children":[{"tag":"svg","svg":true,"attrs":{"aria-hidden":"true","viewBox":"0 0 4 4"},"children":[{"tag":"path","svg":true,"attrs":{"d":"M 0 0 L 4 4"}}]},{"tag":"figcaption","children":["i"]}]}],
+        "ids": [[32,[0]],[33,[0,0]],[34,[0,0,0]],[35,[0,1]],[36,[0,1,0]]],
+        "events": []
+      },
+      {
+        "operations": [
+
+        ],
+        "tree": [{"tag":"figure","children":[{"tag":"svg","svg":true,"attrs":{"aria-hidden":"true","viewBox":"0 0 4 4"},"children":[{"tag":"path","svg":true,"attrs":{"d":"M 0 0 L 4 4"}}]},{"tag":"figcaption","children":["i"]}]}],
+        "ids": [[32,[0]],[33,[0,0]],[34,[0,0,0]],[35,[0,1]],[36,[0,1,0]]],
+        "events": []
       }
     ]
   },

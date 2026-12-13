@@ -1,0 +1,12 @@
+// E0599 inside an argument of an overloaded call is reported, not taken as a
+// reason to choose another alternative.
+const add = func(total: &int, amount: &int) -> int {
+    total += amount;
+    return total;
+};
+const show = func(value: int) -> string => "int"
+    or func(value: string) -> string => value;
+const f = func() -> string {
+    let n = 1;
+    return show(add(&n, &n));
+};

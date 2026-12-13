@@ -1,0 +1,11 @@
+// E0599: two arguments of one variadic tail.
+const add = func(total: &int, amounts: ...&int) {
+    for (let a in amounts) {
+        total += a;
+    }
+};
+const f = func() {
+    let n = 1;
+    let m = 2;
+    add(&n, &m, &m);
+};

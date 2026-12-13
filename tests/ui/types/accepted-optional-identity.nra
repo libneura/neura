@@ -1,0 +1,17 @@
+// '==' and '!=' with an optional operand on either side test absence
+// first, and a test that proves an operand present narrows it inside them
+// (Types.md, Optional types; Narrowing).
+let Box = class ( export let n: int = 1; );
+let Node = class (export let value: Box, export let next: Node?);
+const same = func(a: Box, b: Box?) -> bool => a == b && b == a && !(a != b);
+const find = func(head: Node?, value: Box) -> bool {
+    let node = head;
+    while (node != nil) {
+        if (value == node.value) {
+            return true;
+        }
+        node = node.next;
+    }
+    return false;
+};
+const either = func(a: Box?, b: Box?) -> bool => if (a == nil) b == nil else a == b;

@@ -1,0 +1,26 @@
+// A reference already held, passed to an overload group: without '&' the
+// by-value overload takes it by reading it, and needs no mark (no E0286);
+// with '&' the '&T' overload binds it and writes through.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const choose = func(value: int) -> string => "value"
+    or func(value: &int) -> string => "reference";
+const bump = func(value: int) -> int => value + 1
+    or func(value: &int) -> int {
+        ++value;
+        return value;
+    };
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let count = 1;
+        let alias: &int = &count;
+        console.print_line("chosen: " + choose(alias) + " " + choose(&alias));
+        const read = bump(alias);
+        console.print_line("by value: " + read.to_string() + " " + count.to_string());
+        const written = bump(&alias);
+        console.print_line("by reference: " + written.to_string() + " " + count.to_string());
+        return program.ExitCode.Ok;
+    };
+);

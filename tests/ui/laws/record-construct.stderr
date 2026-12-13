@@ -1,0 +1,7 @@
+error[E1409]: type P is not supported in Phase 1 laws
+ --> $DIR/record-construct.nra:7:18
+  |
+7 |         claim: { P(flag, flag).x == flag : bool };
+  |                  ^^^^^^^^^^^^^
+
+For more information about this error, try `neura explain E1409`.

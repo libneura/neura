@@ -295,6 +295,7 @@ void write_entries(std::string& out, const std::vector<TraceEntry>& entries, boo
             out += " task " + std::to_string(entry.task) + " tick " + std::to_string(entry.tick);
             if (entry.mode == 1) out += " overlapping";
             if (entry.mode == 2) out += " cancellable";
+            if (entry.started) out += " started";
         }
         out += '\n';
         for (const auto& callback : entry.callbacks) {
@@ -329,17 +330,30 @@ void write_entries(std::string& out, const std::vector<TraceEntry>& entries, boo
 } // namespace
 
 std::string write_trace(const Trace& trace) {
-    // Version 3 is the trace of an image with tasks. Otherwise version 2 adds
-    // callbacks, and a trace without them stays version 1.
-    const auto version =
-        trace.settings ? trace_tasks_version : has_callbacks(trace.entries) ? trace_callbacks_version : 1;
+    // Version 3 is the trace of an image with tasks, and version 4 one whose
+    // run started a host request. Otherwise version 2 adds callbacks, and a
+    // trace without them stays version 1.
+    const bool started = std::ranges::any_of(trace.entries, [](const TraceEntry& entry) { return entry.started; });
+    if (started && !trace.settings) throw std::invalid_argument("a started request needs the trace of an image with tasks");
+    const auto version = started              ? trace_started_version
+                         : trace.settings     ? trace_tasks_version
+                         : has_callbacks(trace.entries) ? trace_callbacks_version
+                                                        : 1;
     std::string out = "neura-trace " + std::to_string(version) + "\n";
     if (trace.settings) {
         const auto& settings = *trace.settings;
         out += "settings quantum " + std::to_string(settings.quantum) + " max-tasks " +
                std::to_string(settings.max_tasks) + " max-queued-messages " +
                std::to_string(settings.max_queued_messages) + " max-pending-requests " +
-               std::to_string(settings.max_pending_requests) + "\n";
+               std::to_string(settings.max_pending_requests);
+        // Version 4: a --max-held-answer-cells given explicitly (0 is the
+        // run's heap limit, which a replay is given like its own). A run
+        // that started no request held no answer, so the limit was never
+        // exercised; its trace keeps its earlier version and omits it.
+        if (settings.max_held_answer_cells != 0 && version >= trace_started_version) {
+            out += " max-held-answer-cells " + std::to_string(settings.max_held_answer_cells);
+        }
+        out += "\n";
     }
     write_entries(out, trace.entries, trace.settings.has_value());
     for (const auto& event : trace.events) {
@@ -393,7 +407,7 @@ Trace read_trace(std::string_view text) {
                                                        std::to_string(trace_file_version) + "'");
             const auto number = reader.number(reader.word());
             if (number < 1 || number > static_cast<std::uint64_t>(trace_file_version)) {
-                reader.error("unsupported trace version " + std::to_string(number) + "; expected 1, 2, or " +
+                reader.error("unsupported trace version " + std::to_string(number) + "; expected 1 through " +
                              std::to_string(trace_file_version));
             }
             version = static_cast<int>(number);
@@ -414,6 +428,12 @@ Trace read_trace(std::string_view text) {
             settings.max_tasks = field("max-tasks");
             settings.max_queued_messages = field("max-queued-messages");
             settings.max_pending_requests = field("max-pending-requests");
+            reader.skip_spaces();
+            if (!reader.at_end()) {
+                if (version < trace_started_version) reader.error("'max-held-answer-cells' requires trace version 4");
+                settings.max_held_answer_cells = field("max-held-answer-cells");
+                if (settings.max_held_answer_cells == 0) reader.error("max-held-answer-cells must be positive");
+            }
             reader.finish();
             trace.settings = settings;
             settings_seen = true;
@@ -514,10 +534,20 @@ Trace read_trace(std::string_view text) {
                 entry.tick = reader.number(reader.word());
                 reader.skip_spaces();
                 if (!reader.at_end()) {
-                    const auto how = reader.word();
-                    if (how == "overlapping") entry.mode = 1;
-                    else if (how == "cancellable") entry.mode = 2;
-                    else reader.error("expected 'overlapping', 'cancellable', or the end of the line");
+                    auto how = reader.word();
+                    if (how == "overlapping" || how == "cancellable") {
+                        entry.mode = how == "overlapping" ? 1 : 2;
+                        reader.skip_spaces();
+                        how = reader.at_end() ? std::string_view() : reader.word();
+                    }
+                    if (how == "started") {
+                        if (version < trace_started_version) reader.error("'started' requires trace version 4");
+                        entry.started = true;
+                    } else if (!how.empty()) {
+                        reader.error(version < trace_started_version
+                                         ? "expected 'overlapping', 'cancellable', or the end of the line"
+                                         : "expected 'overlapping', 'cancellable', 'started', or the end of the line");
+                    }
                 }
             }
             reader.finish();

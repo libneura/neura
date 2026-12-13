@@ -1,0 +1,4 @@
+// The word 'extension' in a block is one error, as 'let.extension' is.
+let use = func {
+    extension let twice = func(value: int) -> int => value * 2;
+};

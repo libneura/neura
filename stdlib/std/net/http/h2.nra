@@ -1,24 +1,63 @@
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let header_map = import:Std.Net.Http.Headers;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import Std.Core.Optional as optional;
+import Std.Time.SystemClock as system_clock;
+import Std.Net.Tls.TlsConfig as tls_config;
+import Std.Net.Core.Uri as uri;
+import Std.Core.Hash as hashing;
+import Std.Net.Http.Headers as header_map;
+import Std.Net.Http as http;
+import Std.Net.Http.Message as messages;
+import Std.Net.Http.Method as methods;
+import * from Std.Core.Optional;
+import Std.Net.Http.Internal.H2Session as session;
+import Std.Net.Internal.Socket as socket;
+import * from Std.Net.Core.SocketAddr;
+import * from Std.Net.Socket.StreamSocket;
+import Std.Net.TcpStream as tcp;
+import Std.Net.Tls.TlsStream as tls_stream;
+import * from Std.Net.Transport;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
 
 /// @brief HTTP/2 (RFC 9113) wire data: the connection preface, frame types and flags, settings and error codes,
-/// and the codecs of the 9-octet frame header and the SETTINGS payload. Connections and HPACK are stubs.
+/// and the codecs of the 9-octet frame header and the SETTINGS payload, bounded TLS frame output and HPACK.
 ///
 /// The frame header is Length (24), Type (8), Flags (8), Reserved (1), Stream Identifier (31) (section 4.1); the
 /// reserved bit is ignored on receipt and never sent. A SETTINGS payload is a sequence of 6-octet entries, a
 /// 16-bit identifier and a 32-bit value (section 6.5.1); `decode_settings` applies the value checks of section
 /// 6.5.2 and RFC 8441 section 3 and reports a violation as `error.custom(<HTTP/2 error name>, <reason>)`.
 /// Unknown identifiers are kept (receivers ignore them). Opening a connection needs TCP and TLS with ALPN "h2"
-/// from the runtime; HPACK (RFC 7541) header compression is not implemented.
-/// @see [Std.Net.Http.H2](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-H2)
-#Since("0.3.0")
+/// from the runtime. HPACK uses the pinned nghttp2 host codec when HTTP/2 is enabled; otherwise it returns
+/// Unsupported. Each codec call is an independent field section: dynamic table state is not shared across
+/// calls. Connection control and framing stay in the circuit. `H2Connection` is a low-level sender that does
+/// not manage streams or consume peer SETTINGS; it conservatively sends at most the initial 16,384-byte maximum
+/// per frame.
+///
+/// **Connections (0.3.1).** `H2Client` and `serve_connection` run whole HTTP/2 connections in Neura, with a
+/// stateful HPACK of their own (`Std.Net.Http.Internal.Hpack`), so they need no nghttp2 and work wherever TCP, and
+/// for `connect_client`, TLS, does. A client opens with `connect_client` (TLS, ALPN h2), `connect_cleartext`
+/// (h2c with prior knowledge, RFC 9113 section 3.3) or `client_over` (any byte `Transport`); `exchange` sends a
+/// request and reads its whole response, and `open_stream` gives a stream to send and read in parts. A server
+/// serves one connection with `serve_connection`, a request at a time: the streams of one connection are served
+/// in turn, so a slow handler delays the connection's other streams, whose requests wait within their windows.
+/// That is head-of-line blocking per connection; serve connections in tasks of their own (`TcpListener.
+/// accept_handle`) so they do not delay each other. `H2Settings` holds what a connection advertises and enforces:
+/// the header-list limit (16 KiB by default, at most 64 KiB), concurrent streams, the stream window and the body
+/// limit, and the timeouts its reads wait at most. Each connection belongs to one task.
+/// @see [Std.Net.Http.H2](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-H2)
+.Since("0.3.0")
 export let H2 = module (
     /// @brief The client connection preface, "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n" (section 3.4).
     export const Preface: string = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+    /// @brief The body-idle and stream-idle setting that waits without limit: the longest duration, named so that
+    /// no limit is never set by a zero.
+    .Since("0.3.1")
+    export const NoTimeout: duration.Duration = duration.of_nanos(9223372036854775807);
 
     /// @brief The size of a frame header in octets (section 4.1).
     export const FrameHeaderSize: int = 9;
@@ -111,8 +150,8 @@ export let H2 = module (
     export const ErrorHttp11Required: int = 13;
 
     /// @brief A frame header (section 4.1).
-    #[Final, Immutable, ThreadSafe]
-    export let FrameHeader = class (
+    .[Immutable, ThreadSafe]
+    export const FrameHeader = class (
         /// @brief The payload length, 0 through 2^24-1.
         export last length: int;
         /// @brief The frame type, 0 through 255.
@@ -123,7 +162,7 @@ export let H2 = module (
         export last stream_id: int64;
 
         /// @brief Stores the fields; `encode_frame_header` checks their ranges.
-        export let init = func(size: int, kind: int, flag_bits: int, stream: int64) {
+        export const init = func(size: int, kind: int, flag_bits: int, stream: int64) {
             length = size;
             frame_type = kind;
             flags = flag_bits;
@@ -131,11 +170,11 @@ export let H2 = module (
         };
 
         /// @brief Whether every bit of `flag` is set.
-        export let has_flag = func(flag: int) -> bool => (flags & flag) == flag;
+        export const has_flag = func(flag: int) -> bool => (flags & flag) == flag;
 
         /// @brief Equal fields.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: FrameHeader) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: FrameHeader) {
                 return false;
             }
             return length == that.length && frame_type == that.frame_type && flags == that.flags
@@ -143,29 +182,29 @@ export let H2 = module (
         };
 
         /// @brief Combines the fields.
-        export let.override hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override const hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
 
         /// @brief The fields by name.
-        export let.override to_string = func -> string =>
-            "FrameHeader{length=" .. length.to_string() .. ", type=" .. frame_type.to_string() .. ", flags="
-            .. flags.to_string() .. ", stream=" .. stream_id.to_string() .. "}";
+        export override const to_string = func -> string =>
+            "FrameHeader{length=" + length.to_string() + ", type=" + frame_type.to_string() + ", flags="
+            + flags.to_string() + ", stream=" + stream_id.to_string() + "}";
     );
 
     /// @brief The identifiers and values of a SETTINGS frame, in order.
-    #[Final, NotThreadSafe]
-    export let Settings = class (
+    .[NotThreadSafe]
+    export const Settings = class (
         /// @brief The identifiers, 0 through 65,535.
-        export last ids: int[list] = new;
+        export last ids: List<int> = new;
         /// @brief The values, 0 through 2^32-1, parallel to `ids`.
-        export last values: int64[list] = new;
+        export last values: List<int64> = new;
 
         /// @brief An empty list.
-        export let init = func {
+        export const init = func {
         };
 
         /// @brief Appends a setting. Traps with "invalid argument: setting" when the identifier or value does
         /// not fit 16 or 32 bits.
-        export let add = func(id: int, value: int64) {
+        export const add = func(id: int, value: int64) {
             if (id < 0 || id > 65535 || value < 0 || value > 4294967295) {
                 trap_with_message("invalid argument: setting");
             }
@@ -174,7 +213,7 @@ export let H2 = module (
         };
 
         /// @brief The last value of `id` (later entries override earlier ones, section 6.5.3), or `fallback`.
-        export let get_or = func(id: int, fallback: int64) -> int64 {
+        export const get_or = func(id: int, fallback: int64) -> int64 {
             let found = fallback;
             for (let i = 0; i < ids.length; i++) {
                 if (ids[i] == id) {
@@ -185,33 +224,33 @@ export let H2 = module (
         };
 
         /// @brief Equal settings in the same order.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: Settings) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: Settings) {
                 return false;
             }
             return to_string() == that.to_string();
         };
 
         /// @brief The hash of the text form.
-        export let.override hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override const hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
 
         /// @brief "Settings{id=value, ...}".
-        export let.override to_string = func -> string {
+        export override const to_string = func -> string {
             let text = "Settings{";
             for (let i = 0; i < ids.length; i++) {
                 if (i > 0) {
-                    text ..= ", ";
+                    text += ", ";
                 }
-                text ..= ids[i].to_string() .. "=" .. values[i].to_string();
+                text += ids[i].to_string() + "=" + values[i].to_string();
             }
-            return text .. "}";
+            return text + "}";
         };
     );
 
     /// @brief The preface as bytes.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let preface_bytes = func -> uint8[list] {
-        last bytes: uint8[list] = new;
+    .[NoDiscard, Pure, ThreadSafe]
+    export let preface_bytes = func -> List<uint8> {
+        last bytes: List<uint8> = new;
         for (let i = 0; i < Preface.byte_length; i++) {
             bytes.append(Preface.byte_at(i));
         }
@@ -220,14 +259,14 @@ export let H2 = module (
 
     /// @brief The 9 octets of `header`, the reserved bit unset. Traps with "invalid argument: frame header" when
     /// a field is out of range.
-    #[NoDiscard]
-    export let encode_frame_header = func(header: FrameHeader) -> uint8[list] {
+    .[NoDiscard]
+    export let encode_frame_header = func(header: FrameHeader) -> List<uint8> {
         if (header.length < 0 || (header.length as int64) > MaxFrameLength || header.frame_type < 0
             || header.frame_type > 255 || header.flags < 0 || header.flags > 255 || header.stream_id < 0
             || header.stream_id > MaxWindowSize) {
             trap_with_message("invalid argument: frame header");
         }
-        last bytes: uint8[list] = new;
+        last bytes: List<uint8> = new;
         bytes.append((header.length >> 16) as uint8);
         bytes.append(((header.length >> 8) & 255) as uint8);
         bytes.append((header.length & 255) as uint8);
@@ -243,8 +282,8 @@ export let H2 = module (
 
     /// @brief The frame header at `offset`; the reserved bit is ignored. Err (UnexpectedEnd) when fewer than 9
     /// bytes remain.
-    #[NoDiscard]
-    export let decode_frame_header = func(bytes: uint8[list], offset: int) -> Result<FrameHeader> {
+    .[NoDiscard]
+    export let decode_frame_header = func(bytes: List<uint8>, offset: int) -> Result<FrameHeader> {
         if (offset < 0 || offset + FrameHeaderSize > bytes.length) {
             return Result<FrameHeader>.Err(error.Error.Parse {
                 kind: error.ParseErrorKind.UnexpectedEnd, offset: bytes.length, message: "truncated frame header" });
@@ -257,9 +296,9 @@ export let H2 = module (
     };
 
     /// @brief The SETTINGS payload holding `settings` in order (section 6.5.1).
-    #[NoDiscard]
-    export let encode_settings = func(settings: Settings) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    .[NoDiscard]
+    export let encode_settings = func(settings: Settings) -> List<uint8> {
+        last bytes: List<uint8> = new;
         for (let i = 0; i < settings.ids.length; i++) {
             last id = settings.ids[i];
             last value = settings.values[i];
@@ -277,8 +316,8 @@ export let H2 = module (
     /// code: FRAME_SIZE_ERROR for a length that is not a multiple of 6 (section 6.5); PROTOCOL_ERROR for
     /// ENABLE_PUSH or ENABLE_CONNECT_PROTOCOL other than 0 or 1, or MAX_FRAME_SIZE outside 16,384 through
     /// 16,777,215; FLOW_CONTROL_ERROR for INITIAL_WINDOW_SIZE above 2^31-1 (section 6.5.2).
-    #[NoDiscard]
-    export let decode_settings = func(payload: uint8[list]) -> Result<Settings> {
+    .[NoDiscard]
+    export let decode_settings = func(payload: List<uint8>) -> Result<Settings> {
         if (payload.length % 6 != 0) {
             return Result<Settings>.Err(error.custom("FRAME_SIZE_ERROR", "SETTINGS length is not a multiple of 6"));
         }
@@ -289,7 +328,7 @@ export let H2 = module (
                 | ((payload[at + 4] as int64) << 8) | (payload[at + 5] as int64);
             if ((id == SettingEnablePush || id == SettingEnableConnectProtocol) && value > 1) {
                 return Result<Settings>.Err(
-                    error.custom("PROTOCOL_ERROR", "setting " .. id.to_string() .. " must be 0 or 1"));
+                    error.custom("PROTOCOL_ERROR", "setting " + id.to_string() + " must be 0 or 1"));
             }
             if (id == SettingInitialWindowSize && value > MaxWindowSize) {
                 return Result<Settings>.Err(error.custom("FLOW_CONTROL_ERROR", "initial window size above 2^31-1"));
@@ -302,63 +341,2329 @@ export let H2 = module (
         return Result<Settings>.Ok(settings);
     };
 
-    /// @brief An HTTP/2 connection over TLS.
-    #[Final, NotThreadSafe]
-    export let H2Connection = class (
+    const Seal = enum (Value);
+    const EncodedOutcome = enum (Ok(List<uint8>), Error(uint32));
+    const FieldsOutcome = enum (Ok(List<string>), Error(uint32));
+    let encode_fields = func(fields: List<string>) -> EncodedOutcome host("neura.http.hpack.encode", 1);
+    let decode_fields = func(block: List<uint8>) -> FieldsOutcome host("neura.http.hpack.decode", 1);
+    let connect_tls = func(target: string, port: int, timeout: int64, name: string, protocols: List<string>,
+        ca_file: string, minimum: int, maximum: int, certificate: string, key: string, offload: bool) -> host.TlsOutcome
+        host("neura.net.tls.connect_overlapped", 1);
+
+    let write_tls = func(stream: int64, data: List<uint8>, timeout: int64) -> host.CountOutcome
+        host("neura.net.tls.write_overlapped", 1);
+
+    let read_tls = func(stream: int64, maximum: int, timeout: int64) -> host.BytesOutcome
+        host("neura.net.tls.read_overlapped", 1);
+
+    let shutdown_tls = func(stream: int64, timeout: int64) -> host.DoneOutcome
+        host("neura.net.tls.shutdown_write_overlapped", 1);
+
+    /// @brief A low-level HTTP/2 frame sender over a verified TLS connection. It does not read peer frames,
+    /// acknowledge their settings, enforce stream lifecycle, or multiplex requests; `Http.Fetch` owns that driver.
+    /// Made by `connect` of this module; its constructor is internal.
+    .[NotThreadSafe]
+    export const H2Connection = class (
         /// @brief The authority the connection was opened to.
         export last authority: string;
+        last id: int64;
+        last timeout_nanos: int64;
+        let open_now: bool = true;
 
-        /// @brief Records the authority; only `connect` creates connections.
-        export let init = func(target: string) {
+        /// @brief Created only by `connect` or `connect_with`.
+        .Internal
+        export const init = func(seal: Seal, target: string, stream: int64, timeout: int64) {
             authority = target;
+            id = stream;
+            timeout_nanos = timeout;
         };
 
-        /// @brief Writes one frame: its header, then the payload.
-        /// @stub needs TLS transport; connection management is not implemented
-        export let send_frame = func(header: FrameHeader, payload: uint8[list]) -> Result<Unit> =>
-            host_write(encode_frame_header(header), payload);
+        /// @brief Writes one complete frame within the connection's positive per-operation deadline.
+        /// A write waiting on TLS lets other tasks run.
+        /// Length/payload disagreements and fixed-size frame violations return FRAME_SIZE_ERROR; invalid
+        /// stream identifiers return PROTOCOL_ERROR. Frames remain limited to 16,384 payload bytes.
+        .[Since("0.3.1"), NoDiscard]
+        export const send_frame = func(header: FrameHeader, payload: List<uint8>) -> Result<Unit> {
+            return unless (open_now) Result<Unit>.Err(bytes.closed("HTTP/2 connection", authority));
+            validate_frame(header, payload)?;
+            last start = (system_clock.create().monotonic()?).to_nanos();
+            match (write_bytes(id, frame_bytes(header, payload), start, timeout_nanos, authority)) {
+                Result.Ok(_) => {
+                    return bytes.ok();
+                },
+                Result.Err(failure) => {
+                    // A partial frame cannot be retried safely on the same stream.
+                    let _ = abort();
+                    return Result<Unit>.Err(failure);
+                },
+            }
+        };
 
-        /// @brief Sends GOAWAY with `error_code` and closes the connection (section 6.8).
-        /// @stub needs TLS transport; connection management is not implemented
-        export let close = func(error_code: int) -> Result<Unit> => host_close(error_code);
+        /// @brief Sends GOAWAY with last-stream-id zero, sends close_notify and discards inbound data until
+        /// peer close_notify, within one deadline. TLS waits let other tasks run. Releases TLS on success
+        /// or failure. Closing again succeeds.
+        /// A negative `error_code` returns InvalidInput without closing.
+        .[Since("0.3.1"), NoDiscard]
+        export const close = func(error_code: int) -> Result<Unit> {
+            return unless (open_now) bytes.ok();
+            if (error_code < 0) {
+                return Result<Unit>.Err(host_error.io(4, "negative HTTP/2 error code", authority));
+            }
+            last notified = close_wire(error_code);
+            last released = abort();
+            return match (notified) {
+                Result.Ok(_) => released,
+                Result.Err(failure) => Result<Unit>.Err(failure),
+            };
+        };
+
+        const close_wire = func(error_code: int) -> Result<Unit> {
+            last start = (system_clock.create().monotonic()?).to_nanos();
+            last payload: List<uint8> = new([0, 0, 0, 0, (error_code >> 24) as uint8,
+                ((error_code >> 16) & 255) as uint8, ((error_code >> 8) & 255) as uint8, (error_code & 255) as uint8]);
+            last wire = frame_bytes(new FrameHeader(8, FrameGoaway, 0, 0), payload);
+            write_bytes(id, wire, start, timeout_nanos, authority)?;
+            return finish_shutdown(id, start, timeout_nanos, authority);
+        };
+
+        const abort = func -> Result<Unit> {
+            return unless (open_now) bytes.ok();
+            open_now = false;
+            return match (host.tls_close(id)) {
+                host.DoneOutcome.Ok => bytes.ok(),
+                host.DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "TLS close failed", authority)),
+            };
+        };
 
         /// @brief The authority.
-        export let.override to_string = func -> string => "H2Connection{" .. authority .. "}";
+        export override const to_string = func -> string => "H2Connection{" + authority + "}";
     );
 
-    /// @brief Opens an HTTP/2 connection to `authority` (host:port): TCP, TLS with ALPN "h2", the preface and
-    /// a SETTINGS frame holding `settings` (sections 3.2, 3.4).
-    /// @stub needs TLS transport; connection management is not implemented
-    #NoDiscard
-    export let connect = func(authority: string, settings: Settings) -> Result<H2Connection> =>
-        host_connect(authority, encode_settings(settings));
-
-    /// @brief The HPACK encoding of a field section (RFC 7541).
-    /// @stub HPACK (RFC 7541) header compression is not implemented
-    #NoDiscard
-    export let hpack_encode = func(fields: header_map.Headers) -> uint8[list] {
-        trap_with_message("unsupported: Std.Net.Http.H2.hpack_encode is not implemented in Neura 0.3.0 (HPACK (RFC 7541) header compression is not implemented)");
+    let frame_bytes = func(header: FrameHeader, payload: List<uint8>) -> List<uint8> {
+        last wire = encode_frame_header(header);
+        for (let b in payload) {
+            wire.append(b);
+        }
+        return wire;
     };
 
-    /// @brief The field section of an HPACK header block (RFC 7541).
-    /// @stub HPACK (RFC 7541) header compression is not implemented
-    #NoDiscard
-    export let hpack_decode = func(block: uint8[list]) -> Result<header_map.Headers> {
-        trap_with_message("unsupported: Std.Net.Http.H2.hpack_decode is not implemented in Neura 0.3.0 (HPACK (RFC 7541) header compression is not implemented)");
+    let write_bytes = func(id: int64, data: List<uint8>, start: int64, budget: int64, authority: string)
+        -> Result<Unit> {
+        last clock = system_clock.create();
+        let offset = 0;
+        while (offset < data.length) {
+            last remaining_bytes = bytes.copy_range(data, offset, data.length);
+            last remaining = budget - ((clock.monotonic()?).to_nanos() - start);
+            if (remaining <= 0) {
+                return Result<Unit>.Err(host_error.io(12, "HTTP/2 write timed out", authority));
+            }
+            match (write_tls(id, remaining_bytes, remaining)) {
+                host.CountOutcome.Ok(count) => {
+                    if (count <= 0 || count > data.length - offset) {
+                        return Result<Unit>.Err(host_error.io(11, "invalid TLS write count", authority));
+                    }
+                    offset += count;
+                },
+                host.CountOutcome.Error(code) => {
+                    return Result<Unit>.Err(host_error.io(code, "HTTP/2 write failed", authority));
+                },
+            }
+        }
+        return bytes.ok();
     };
 
-    /// @brief Host binding for `connect`: a TLS connection with ALPN h2, then the preface and SETTINGS bytes.
-    let host_connect = func(authority: string, settings_payload: uint8[list]) -> Result<H2Connection> {
-        trap_with_message("unsupported: Std.Net.Http.H2.connect is not implemented in Neura 0.3.0 (needs TLS transport; connection management is not implemented)");
+    let finish_shutdown = func(id: int64, start: int64, budget: int64, authority: string) -> Result<Unit> {
+        last clock = system_clock.create();
+        last shutdown_budget = budget - ((clock.monotonic()?).to_nanos() - start);
+        if (shutdown_budget <= 0) {
+            return Result<Unit>.Err(host_error.io(12, "HTTP/2 close timed out", authority));
+        }
+        match (shutdown_tls(id, shutdown_budget)) {
+            host.DoneOutcome.Error(code) => {
+                return Result<Unit>.Err(host_error.io(code, "HTTP/2 TLS shutdown failed", authority));
+            },
+            host.DoneOutcome.Ok => {},
+        }
+        while (true) {
+            last remaining = budget - ((clock.monotonic()?).to_nanos() - start);
+            if (remaining <= 0) {
+                return Result<Unit>.Err(host_error.io(12, "HTTP/2 close timed out", authority));
+            }
+            match (read_tls(id, 16384, remaining)) {
+                host.BytesOutcome.Ok(data) => {
+                    if (data.length == 0) {
+                        return bytes.ok();
+                    }
+                },
+                host.BytesOutcome.Error(code) => {
+                    return Result<Unit>.Err(host_error.io(code, "HTTP/2 TLS close failed", authority));
+                },
+            }
+        }
     };
 
-    /// @brief Host binding for `H2Connection.send_frame`: writes the bytes to the TLS stream.
-    let host_write = func(header: uint8[list], payload: uint8[list]) -> Result<Unit> {
-        trap_with_message("unsupported: Std.Net.Http.H2.H2Connection.send_frame is not implemented in Neura 0.3.0 (needs TLS transport; connection management is not implemented)");
+    /// @brief Opens verified TLS with ALPN h2 and system trust, then writes the preface and SETTINGS.
+    /// The complete connect operation has a thirty-second deadline. Network waits park the calling task
+    /// while other tasks run. Needs net and clock capabilities.
+    .[Since("0.3.1"), NoDiscard]
+    export let connect = func(authority: string, settings: Settings) -> Result<H2Connection> {
+        last builder = tls_config.builder();
+        builder.set_alpn(new(["h2"]));
+        builder.set_handshake_timeout(duration.of_seconds(30));
+        return connect_with(authority, settings, builder.build_client()?);
     };
 
-    /// @brief Host binding for `H2Connection.close`: sends GOAWAY and closes the TLS stream.
-    let host_close = func(error_code: int) -> Result<Unit> {
-        trap_with_message("unsupported: Std.Net.Http.H2.H2Connection.close is not implemented in Neura 0.3.0 (needs TLS transport; connection management is not implemented)");
+    /// @brief As `connect`, with explicit trust/credentials and a positive total handshake/preface deadline.
+    /// `config` must be a client configuration offering exactly h2. Later sends use the same duration as a
+    /// fresh per-operation deadline. Explicit trust/credential files also require the fs capability.
+    .[Since("0.3.1"), NoDiscard]
+    export let connect_with = func(authority: string, settings: Settings, config: tls_config.TlsConfig)
+        -> Result<H2Connection> {
+        last protocols = config.alpn();
+        last budget = config.handshake_timeout.to_nanos();
+        if (config.role != tls_config.TlsRole.Client || protocols.length != 1 || protocols[0] != "h2" || budget <= 0) {
+            return Result<H2Connection>.Err(error.custom("h2.config", "client ALPN h2 and a positive deadline are required"));
+        }
+        if (settings.ids.length != settings.values.length) {
+            return Result<H2Connection>.Err(error.custom("FRAME_SIZE_ERROR", "settings lists disagree"));
+        }
+        for (let i in 0 .. settings.ids.length) {
+            if (settings.ids[i] < 0 || settings.ids[i] > 65535 || settings.values[i] < 0 || settings.values[i] > 4294967295) {
+                return Result<H2Connection>.Err(error.custom("PROTOCOL_ERROR", "setting outside wire range"));
+            }
+        }
+        last payload = encode_settings(settings);
+        decode_settings(payload)?;
+        validate_frame(new FrameHeader(payload.length, FrameSettings, 0, 0), payload)?;
+        last parsed = uri.parse("https://" + authority + "/")?;
+        if (optional.value_or<string>(parsed.authority(), "") != authority || optional.is_some<string>(parsed.userinfo)
+            || parsed.path != "/" || optional.is_some<string>(parsed.query) || optional.is_some<string>(parsed.fragment)) {
+            return Result<H2Connection>.Err(error.custom("h2.authority", "expected a host and optional port"));
+        }
+        last normalized = parsed.normalize()?;
+        last target = normalized.decoded_host()?;
+        if (target.byte_length == 0) {
+            return Result<H2Connection>.Err(error.custom("h2.authority", "empty host"));
+        }
+        last port = optional.value_or<int>(normalized.port, 443);
+        last name = if (config.server_name.byte_length == 0) target else config.server_name;
+        last clock = system_clock.create();
+        last start = (clock.monotonic()?).to_nanos();
+        last opened = connect_tls(target, port, budget, name, protocols, config.ca_file,
+            if (config.min_version == tls_config.TlsVersion.Tls12) 12 else 13,
+            if (config.max_version == tls_config.TlsVersion.Tls12) 12 else 13,
+            config.certificate_file, config.key_file, config.kernel_offload);
+        match (opened) {
+            host.TlsOutcome.Error(code) => {
+                return Result<H2Connection>.Err(host_error.io(code, "HTTP/2 TLS connect failed", authority));
+            },
+            host.TlsOutcome.Ok(connection) => {
+                let (id, selected) = connection;
+                if (selected != "h2") {
+                    match (clock.monotonic()) {
+                        Result.Ok(now) => {
+                            last remaining = budget - (now.to_nanos() - start);
+                            if (remaining > 0) {
+                                let _ = shutdown_tls(id, remaining);
+                            }
+                        },
+                        Result.Err(_) => {},
+                    }
+                    let _ = host.tls_close(id);
+                    return Result<H2Connection>.Err(error.custom("h2.alpn", "peer did not negotiate h2"));
+                }
+                last wire = preface_bytes();
+                for (let b in frame_bytes(new FrameHeader(payload.length, FrameSettings, 0, 0), payload)) {
+                    wire.append(b);
+                }
+                match (write_bytes(id, wire, start, budget, authority)) {
+                    Result.Ok(_) => {
+                        return Result<H2Connection>.Ok(new H2Connection(Seal.Value, authority, id, budget));
+                    },
+                    Result.Err(failure) => {
+                        let _ = host.tls_close(id);
+                        return Result<H2Connection>.Err(failure);
+                    },
+                }
+            },
+        }
     };
+
+    /// @brief Compresses regular header fields as an independent HPACK block. Names are lowercased.
+    /// Unlike the former stub, encoding returns a Result. See `hpack_encode_fields` for limits and state.
+    .[Since("0.3.1"), NoDiscard]
+    export let hpack_encode = func(fields: header_map.Headers) -> Result<List<uint8>> {
+        last pairs: List<(string, string)> = new;
+        for (let i in 0 .. fields.size()) {
+            pairs.append((strings.to_ascii_lower(fields.name_at(i)), fields.value_at(i)));
+        }
+        return hpack_encode_fields(pairs);
+    };
+
+    /// @brief Decodes regular fields into Headers. A pseudo-header returns PROTOCOL_ERROR rather than
+    /// reaching Headers' token-name trap; use `hpack_decode_fields` for complete HTTP/2 field sections.
+    .[Since("0.3.1"), NoDiscard]
+    export let hpack_decode = func(block: List<uint8>) -> Result<header_map.Headers> {
+        last fields = hpack_decode_fields(block)?;
+        last headers: header_map.Headers = new;
+        for (let field in fields) {
+            let (name, value) = field;
+            if (!header_map.is_token(name) || !header_map.is_valid_value(value)) {
+                return Result<header_map.Headers>.Err(error.custom("PROTOCOL_ERROR", "field cannot be represented by Headers"));
+            }
+            headers.add(name, value);
+        }
+        return Result<header_map.Headers>.Ok(headers);
+    };
+
+    /// @brief Compresses lowercase name/value pairs, including pseudo-header names. Each call uses a new
+    /// encoder with dynamic table size zero and no indexing. At most 256 fields and 65,536 total name/value
+    /// bytes or encoded bytes; a conservative encoder allocation bound also applies. Invalid field text is
+    /// PROTOCOL_ERROR, limits are hpack.limit, and an HTTP/2-disabled provider returns typed Unsupported.
+    .[Since("0.3.1"), NoDiscard]
+    export let hpack_encode_fields = func(fields: List<(string, string)>) -> Result<List<uint8>> {
+        // Host collections carry scalar text elements. Keep tuple conversion
+        // in the library so the public API retains its name/value pairs.
+        last flat: List<string> = new;
+        for (let field in fields) {
+            let (name, value) = field;
+            flat.append(name);
+            flat.append(value);
+        }
+        return match (encode_fields(flat)) {
+            EncodedOutcome.Ok(block) => Result<List<uint8>>.Ok(block),
+            EncodedOutcome.Error(code) => Result<List<uint8>>.Err(codec_error(code, "PROTOCOL_ERROR")),
+        };
+    };
+
+    /// @brief Decodes a complete independent block with an initial 4,096-byte dynamic table, including RFC
+    /// 7541 Huffman strings and table references created within this block. No table state survives a call.
+    /// Bounds are those of `hpack_encode_fields`; malformed text/encoding is COMPRESSION_ERROR.
+    .[Since("0.3.1"), NoDiscard]
+    export let hpack_decode_fields = func(block: List<uint8>) -> Result<List<(string, string)>> {
+        match (decode_fields(block)) {
+            FieldsOutcome.Ok(fields) => {
+                if (fields.length % 2 != 0) {
+                    return Result<List<(string, string)>>.Err(
+                        error.custom("COMPRESSION_ERROR", "HPACK host returned an incomplete name/value pair"));
+                }
+                last pairs: List<(string, string)> = new;
+                for (let i = 0; i < fields.length; i += 2) {
+                    pairs.append((fields[i], fields[i + 1]));
+                }
+                return Result<List<(string, string)>>.Ok(pairs);
+            },
+            FieldsOutcome.Error(code) => {
+                return Result<List<(string, string)>>.Err(codec_error(code, "COMPRESSION_ERROR"));
+            },
+        }
+    };
+
+    let codec_error = func(code: uint32, invalid: string) -> error.Error {
+        if (code == 4) {
+            return error.custom(invalid, "invalid HPACK field section");
+        }
+        if (code == 16) {
+            return error.custom("hpack.limit", "HPACK field section exceeds its size limit");
+        }
+        return host_error.io(code, "HPACK codec unavailable or failed", "");
+    };
+
+    let validate_frame = func(header: FrameHeader, payload: List<uint8>) -> Result<Unit> {
+        if (header.length != payload.length || header.length < 0 || header.length > 16384) {
+            return Result<Unit>.Err(error.custom("FRAME_SIZE_ERROR", "payload length disagrees or exceeds 16,384"));
+        }
+        if (header.frame_type < 0 || header.frame_type > 255 || header.flags < 0 || header.flags > 255
+            || header.stream_id < 0 || header.stream_id > MaxWindowSize) {
+            return Result<Unit>.Err(error.custom("PROTOCOL_ERROR", "frame header outside wire range"));
+        }
+        last kind = header.frame_type;
+        if (((kind == FrameData || kind == FrameHeaders || kind == FramePriority || kind == FrameRstStream
+            || kind == FramePushPromise || kind == FrameContinuation) && header.stream_id == 0)
+            || ((kind == FrameSettings || kind == FramePing || kind == FrameGoaway) && header.stream_id != 0)) {
+            return Result<Unit>.Err(error.custom("PROTOCOL_ERROR", "invalid stream identifier for frame type"));
+        }
+        if ((kind == FramePriority && header.length != 5) || (kind == FrameRstStream && header.length != 4)
+            || (kind == FramePing && header.length != 8) || (kind == FrameGoaway && header.length < 8)
+            || (kind == FrameWindowUpdate && header.length != 4)
+            || (kind == FrameSettings && ((header.has_flag(FlagAck) && header.length != 0) || header.length % 6 != 0))) {
+            return Result<Unit>.Err(error.custom("FRAME_SIZE_ERROR", "invalid fixed-size frame payload"));
+        }
+        if (kind == FrameSettings && !header.has_flag(FlagAck)) {
+            decode_settings(payload)?;
+        }
+        if (kind == FrameWindowUpdate && ((payload[0] & 127) | payload[1] | payload[2] | payload[3]) == 0) {
+            return Result<Unit>.Err(error.custom("PROTOCOL_ERROR", "zero window increment"));
+        }
+        return bytes.ok();
+    };
+
+    /// @brief What an HTTP/2 connection of `H2Client` or `serve_connection` advertises and enforces.
+    .[Immutable, Since("0.3.1")]
+    export const H2Settings = class (
+        /// @brief SETTINGS_MAX_HEADER_LIST_SIZE: the largest header list accepted, measured as RFC 9113 section
+        /// 6.5.2 does; 16,384 by default and at most `MaxHeaderListLimit`, so that gRPC metadata is not refused
+        /// out of the box.
+        export last header_list_limit: int;
+        /// @brief SETTINGS_MAX_CONCURRENT_STREAMS of a server: the streams a client may open at once (100).
+        export last max_streams: int;
+        /// @brief SETTINGS_INITIAL_WINDOW_SIZE: how much the peer may send on a stream before it is read (65,535).
+        export last stream_window: int;
+        /// @brief The largest request body a server buffers per stream (1 MiB); past it the stream is reset.
+        export last max_body: int;
+        /// @brief The most body octets a connection buffers and has not handed on, over all its streams: 8 MiB by
+        /// default; in the four-value form, four times `max_body` or `stream_window` × `max_streams`, whichever is
+        /// more (at least 65,535). It is at most `MaxConnectionBuffer`, never less than `max_body`, so that one
+        /// whole request always fits, and never less than `stream_window` × `max_streams`, so that the windows
+        /// granted at once fit; a server's body limit is therefore at most 64 MiB. DATA that would pass it resets
+        /// its stream: with REFUSED_STREAM on a server, before the handler runs, so the client may retry; with
+        /// CANCEL on a client.
+        export last connection_buffer: int;
+        /// @brief How long a server waits for the client's preface and first SETTINGS as a whole (10 seconds by
+        /// default), so a client that sends nothing, or trickles its preface, gives its connection up. Without the
+        /// clock it bounds each read, and the preface may take at most 16 reads.
+        .Since("0.3.1")
+        export last preface_timeout: duration.Duration;
+        /// @brief How long a connection may stay idle once the preface is done (5 minutes by default), on a
+        /// `TcpTransport` or a `TlsStream`: the time counts from when the connection last had no stream open and
+        /// only while it has none, as grpc-go's MaxConnectionIdle, so PINGs and SETTINGS do not reset it. Past it a
+        /// server ends the connection with GOAWAY NO_ERROR, and a client's read fails with TimedOut. Without the
+        /// clock it bounds each read made while no stream is open, and 64 such reads in a row end the connection.
+        /// Zero waits without limit, which only an explicit `with_timeouts` sets. While streams are open the three
+        /// stall timeouts below bound the reads instead, and a stream's own read timeout or deadline bounds the
+        /// reads made for it.
+        .Since("0.3.1")
+        export last idle_timeout: duration.Duration;
+        /// @brief How long the peer may take to finish a header block it began without END_HEADERS (10 seconds by
+        /// default), counted from the first read after its HEADERS. The block holds the HPACK state, so past it the
+        /// connection ends: a server's with GOAWAY NO_ERROR, the stream not processed, and a client's read fails with
+        /// TimedOut. Zero waits without limit.
+        .Since("0.3.1")
+        export last request_head_timeout: duration.Duration;
+        /// @brief How long a server waits for more of a request body it buffers for a handler (one minute by
+        /// default): counted from the stream's opening or its last DATA with content, for each stream whose body has
+        /// not ended, whose window lets the client send, and that is not queued behind a running handler. Past it
+        /// the stream is reset with CANCEL and fails with `StalledCode`, and the connection goes on. `NoTimeout`
+        /// waits without limit; zero is not a setting.
+        .Since("0.3.1")
+        export last body_idle_timeout: duration.Duration;
+        /// @brief The same for a `serve_streams` stream (five minutes by default), counted from its opening or its
+        /// last DATA with content in either direction, since a server that is sending is not idle. A stream whose
+        /// handler set a read timeout or a deadline is left to those. A bidirectional stream that may stay quiet
+        /// longer must raise this, send heartbeats, or set its own read timeout. `NoTimeout` waits without limit;
+        /// zero is not a setting.
+        .Since("0.3.1")
+        export last stream_idle_timeout: duration.Duration;
+        /// @brief How long `send` waits for the WINDOW_UPDATE it needs (one minute by default), counted from when
+        /// it blocked or the last WINDOW_UPDATE that raised the window it waited for, on a client and a server. Past
+        /// it the stream is reset with CANCEL and fails with `StalledCode`, and the connection goes on. Zero waits
+        /// without limit.
+        .Since("0.3.1")
+        export last window_stall_timeout: duration.Duration;
+
+        /// @brief The defaults.
+        export const init = func {
+            header_list_limit = session.DefaultHeaderListLimit;
+            max_streams = session.DefaultMaxStreams;
+            stream_window = 65535;
+            max_body = 1048576;
+            connection_buffer = 8388608;
+            preface_timeout = duration.of_seconds(10);
+            idle_timeout = duration.of_minutes(5);
+            request_head_timeout = duration.of_seconds(10);
+            body_idle_timeout = duration.of_minutes(1);
+            stream_idle_timeout = duration.of_minutes(5);
+            window_stall_timeout = duration.of_minutes(1);
+        }
+        /// @brief Explicit values, with the connection buffer derived. A header-list limit outside 1 through
+        /// `MaxHeaderListLimit`, streams below 1, a window outside 1 through 2^31-1 or a negative body limit traps
+        /// with "invalid argument: h2 settings", as do a body limit, or `window` × `streams`, above
+        /// `MaxConnectionBuffer`.
+        or func(list_limit: int, streams: int, window: int, body: int) {
+            check_settings(list_limit, streams, window, body, derived_buffer(body, window, streams));
+            header_list_limit = list_limit;
+            max_streams = streams;
+            stream_window = window;
+            max_body = body;
+            connection_buffer = derived_buffer(body, window, streams);
+            preface_timeout = duration.of_seconds(10);
+            idle_timeout = duration.of_minutes(5);
+            request_head_timeout = duration.of_seconds(10);
+            body_idle_timeout = duration.of_minutes(1);
+            stream_idle_timeout = duration.of_minutes(5);
+            window_stall_timeout = duration.of_minutes(1);
+        }
+        /// @brief Explicit values, the connection buffer included; one outside 1 through `MaxConnectionBuffer`, or
+        /// smaller than `body` or than `window` × `streams`, traps too.
+        or func(list_limit: int, streams: int, window: int, body: int, buffer: int) {
+            check_settings(list_limit, streams, window, body, buffer);
+            header_list_limit = list_limit;
+            max_streams = streams;
+            stream_window = window;
+            max_body = body;
+            connection_buffer = buffer;
+            preface_timeout = duration.of_seconds(10);
+            idle_timeout = duration.of_minutes(5);
+            request_head_timeout = duration.of_seconds(10);
+            body_idle_timeout = duration.of_minutes(1);
+            stream_idle_timeout = duration.of_minutes(5);
+            window_stall_timeout = duration.of_minutes(1);
+        }
+        /// @brief Every value, the timeouts included. A preface timeout that is not positive, or a negative idle
+        /// timeout, traps with "invalid argument: h2 settings", as the other values do.
+        or func(list_limit: int, streams: int, window: int, body: int, buffer: int, preface: duration.Duration,
+            idle: duration.Duration) {
+            check_settings(list_limit, streams, window, body, buffer);
+            if (preface.is_zero() || preface.is_negative() || idle.is_negative()) {
+                trap_with_message("invalid argument: h2 settings");
+            }
+            header_list_limit = list_limit;
+            max_streams = streams;
+            stream_window = window;
+            max_body = body;
+            connection_buffer = buffer;
+            preface_timeout = preface;
+            idle_timeout = idle;
+            request_head_timeout = duration.of_seconds(10);
+            body_idle_timeout = duration.of_minutes(1);
+            stream_idle_timeout = duration.of_minutes(5);
+            window_stall_timeout = duration.of_minutes(1);
+        }
+        /// @brief Every value, the stall timeouts included, with the default stream-idle timeout. A negative
+        /// timeout, or a body-idle timeout of zero, traps with "invalid argument: h2 settings", as the other values
+        /// do.
+        or func(list_limit: int, streams: int, window: int, body: int, buffer: int, preface: duration.Duration,
+            idle: duration.Duration, head: duration.Duration, body_idle: duration.Duration, stall: duration.Duration) {
+            check_settings(list_limit, streams, window, body, buffer);
+            check_timeouts(preface, idle, head, body_idle, duration.of_minutes(5), stall);
+            header_list_limit = list_limit;
+            max_streams = streams;
+            stream_window = window;
+            max_body = body;
+            connection_buffer = buffer;
+            preface_timeout = preface;
+            idle_timeout = idle;
+            request_head_timeout = head;
+            body_idle_timeout = body_idle;
+            stream_idle_timeout = duration.of_minutes(5);
+            window_stall_timeout = stall;
+        }
+        /// @brief Every value; a stream-idle timeout of zero traps too.
+        or func(list_limit: int, streams: int, window: int, body: int, buffer: int, preface: duration.Duration,
+            idle: duration.Duration, head: duration.Duration, body_idle: duration.Duration,
+            stream_idle: duration.Duration, stall: duration.Duration) {
+            check_settings(list_limit, streams, window, body, buffer);
+            check_timeouts(preface, idle, head, body_idle, stream_idle, stall);
+            header_list_limit = list_limit;
+            max_streams = streams;
+            stream_window = window;
+            max_body = body;
+            connection_buffer = buffer;
+            preface_timeout = preface;
+            idle_timeout = idle;
+            request_head_timeout = head;
+            body_idle_timeout = body_idle;
+            stream_idle_timeout = stream_idle;
+            window_stall_timeout = stall;
+        };
+
+        /// @brief These settings with the preface and idle timeouts given; zero `idle` waits without limit.
+        .[NoDiscard, Since("0.3.1")]
+        export const with_timeouts = func(preface: duration.Duration, idle: duration.Duration) -> H2Settings =>
+            new H2Settings(header_list_limit, max_streams, stream_window, max_body, connection_buffer, preface, idle,
+                request_head_timeout, body_idle_timeout, stream_idle_timeout, window_stall_timeout);
+
+        /// @brief These settings with the request-head, body-idle and window-stall timeouts given; a zero head or
+        /// stall timeout waits without limit, `NoTimeout` is the body-idle timeout's no limit, and a negative
+        /// timeout or a zero body-idle one traps with "invalid argument: h2 settings".
+        .[NoDiscard, Since("0.3.1")]
+        export const with_stall_timeouts = func(head: duration.Duration, body_idle: duration.Duration,
+            stall: duration.Duration) -> H2Settings => new H2Settings(header_list_limit, max_streams, stream_window,
+            max_body, connection_buffer, preface_timeout, idle_timeout, head, body_idle, stream_idle_timeout, stall);
+
+        /// @brief These settings with the body-idle timeouts of buffered request bodies and of `serve_streams`
+        /// streams given; `NoTimeout` waits without limit, and zero or a negative one traps with "invalid argument:
+        /// h2 settings".
+        .[NoDiscard, Since("0.3.1")]
+        export const with_idle_bodies = func(buffered: duration.Duration, streams: duration.Duration) -> H2Settings =>
+            new H2Settings(header_list_limit, max_streams, stream_window, max_body, connection_buffer, preface_timeout,
+                idle_timeout, request_head_timeout, buffered, streams, window_stall_timeout);
+
+        /// @brief The fields by name.
+        export override const to_string = func -> string => "H2Settings{header_list_limit=" + header_list_limit.to_string()
+            + ", max_streams=" + max_streams.to_string() + ", stream_window=" + stream_window.to_string()
+            + ", max_body=" + max_body.to_string() + ", connection_buffer=" + connection_buffer.to_string()
+            + ", preface_timeout=" + preface_timeout.to_string() + ", idle_timeout=" + idle_timeout.to_string()
+            + ", request_head_timeout=" + request_head_timeout.to_string() + ", body_idle_timeout="
+            + body_idle_timeout.to_string() + ", stream_idle_timeout=" + stream_idle_timeout.to_string()
+            + ", window_stall_timeout=" + window_stall_timeout.to_string() + "}";
+    );
+
+    let check_timeouts = func(preface: duration.Duration, idle: duration.Duration, head: duration.Duration,
+        body_idle: duration.Duration, stream_idle: duration.Duration, stall: duration.Duration) {
+        if (preface.is_zero() || preface.is_negative() || idle.is_negative() || head.is_negative()
+            || body_idle.is_zero() || body_idle.is_negative() || stream_idle.is_zero() || stream_idle.is_negative()
+            || stall.is_negative()) {
+            trap_with_message("invalid argument: h2 settings");
+        }
+    };
+
+    let check_settings = func(list_limit: int, streams: int, window: int, body: int, buffer: int) {
+        if (list_limit < 1 || list_limit > session.HardHeaderListLimit || streams < 1 || window < 1 || body < 0
+            || buffer < 1 || buffer > session.MaxConnectionBuffer || buffer < body
+            || (window as int64) * (streams as int64) > (buffer as int64)) {
+            trap_with_message("invalid argument: h2 settings");
+        }
+    };
+
+    /// @brief Four times the body limit, or what every stream's window takes together if that is more; at least
+    /// 65,535, and at most `MaxConnectionBuffer`; the check then refuses a body limit or windows that do not fit.
+    let derived_buffer = func(body: int, window: int, streams: int) -> int {
+        let wanted = (body as int64) * 4;
+        last windows = (window as int64) * (streams as int64);
+        if (windows > wanted) {
+            wanted = windows;
+        }
+        return if (wanted < 65535) 65535 else if (wanted > (session.MaxConnectionBuffer as int64))
+            session.MaxConnectionBuffer else wanted as int;
+    };
+
+    /// @brief The hard cap of `H2Settings.connection_buffer`, 64 MiB.
+    .Since("0.3.1")
+    export const MaxConnectionBuffer: int = 67108864;
+
+    /// @brief The documented hard cap of `H2Settings.header_list_limit`, 64 KiB.
+    .Since("0.3.1")
+    export const MaxHeaderListLimit: int = 65536;
+
+    /// @brief A `Transport` of bytes over a `TcpStream`, for `client_over` and `serve_connection`.
+    .[NotThreadSafe, Since("0.3.1")]
+    export const TcpTransport = class implements Transport<List<uint8>, List<uint8>> (
+        /// @brief The stream.
+        export last stream: tcp.TcpStream;
+
+        /// @brief Wraps `connection`; closing the transport closes it.
+        export const init = func(connection: tcp.TcpStream) {
+            stream = connection;
+        };
+
+        /// @brief Up to 16,384 bytes, or `None` once the peer closed its side.
+        export const receive = func -> Result<List<uint8>?> {
+            last chunk = stream.read(16384)?;
+            return if (chunk.length == 0)
+                Result<List<uint8>?>.Ok(Optional<List<uint8>>.None)
+                else Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(chunk));
+        };
+
+        /// @brief Writes every byte.
+        export const send = func(data: List<uint8>) -> Result<Unit> => stream.write(data);
+
+        /// @brief Closes the stream.
+        export const close = func -> Result<Unit> => stream.close();
+
+        /// @brief "TcpTransport(STREAM)".
+        export override const to_string = func -> string => "TcpTransport(" + stream.to_string() + ")";
+    );
+
+    /// @brief What `H2Stream.next` returns: the response's header fields, a piece of its body, its trailers, or its
+    /// end.
+    .Since("0.3.1")
+    export const StreamEvent = enum (
+        Fields(List<(string, string)>), Data(List<uint8>), Trailers(List<(string, string)>),
+        End
+    );
+
+    /// @brief One request stream of an `H2Client`, sent and read in parts.
+    .[NotThreadSafe, Since("0.3.1")]
+    export const H2Stream = class (
+        last connection: session.Session;
+        last state: session.Stream;
+        let fields_given: bool = false;
+        let trailers_given: bool = false;
+        let finished: bool = false;
+        let wait: duration.Duration? = Optional<duration.Duration>.None;
+        let deadline: duration.Duration? = Optional<duration.Duration>.None;
+
+        /// @brief Created by `H2Client.open_stream`.
+        export const init = func(seal: Seal, owner: session.Session, opened: session.Stream) {
+            connection = owner;
+            state = opened;
+        }
+        /// @brief Created by `H2Client.open_stream` with a deadline, a monotonic clock reading.
+        or func(seal: Seal, owner: session.Session, opened: session.Stream, until: duration.Duration?) {
+            connection = owner;
+            state = opened;
+            deadline = until;
+        };
+
+        /// @brief The stream identifier.
+        export const id = func -> int => state.id;
+
+        /// @brief Makes each read that `next` and `send` do for this stream wait at most `timeout`, on a connection
+        /// over a `TcpTransport` or a `TlsStream`; other transports keep their own waits. A read that times out
+        /// fails with an Io error of kind TimedOut and leaves the connection usable. Zero restores the transport's
+        /// own read timeout: a TCP stream's when it is not zero (otherwise reads wait without limit), a TLS stream's,
+        /// whose zero is its 30-second default; the transport's timeout is put back after each read. A negative timeout traps with "invalid argument:
+        /// negative timeout".
+        .Since("0.3.1")
+        export const set_read_timeout = func(timeout: duration.Duration) {
+            wait = if (timeout.is_zero()) Optional<duration.Duration>.None else Optional<duration.Duration>.Some(checked_wait(timeout));
+        };
+
+        /// @brief Ends the waits that `next` and `send` make for this stream `budget` from now, on the monotonic
+        /// clock, as one deadline for the whole exchange: each read waits at most what is left of it, a write over
+        /// a `TcpTransport` or a `TlsStream` too, and once it has passed `next` and `send` fail at once with an Io
+        /// error of kind TimedOut, before any wait, leaving the connection usable. A write that the deadline ends
+        /// closes the connection, as any failed write does. Data already received is still returned. Without the
+        /// clock it bounds each read by `budget` instead, as `set_read_timeout`. A negative budget traps with
+        /// "invalid argument: negative timeout".
+        .Since("0.3.1")
+        export const set_deadline = func(budget: duration.Duration) {
+            deadline = deadline_after(budget);
+            if (!optional.is_some<duration.Duration>(deadline)) {
+                set_read_timeout(if (budget.is_zero()) duration.of_nanos(1) else budget);
+            }
+        };
+
+        /// @brief Sends `data`, ending the request when `end_stream`; waits for flow control as needed.
+        .NoDiscard
+        export const send = func(data: List<uint8>, end_stream: bool) -> Result<Unit> {
+            return unless (!is_past(deadline)) Result<Unit>.Err(deadline_passed());
+            last previous = bound_wait(connection, wait, deadline);
+            last sent = connection.send_data(state, data, end_stream);
+            restore_wait(connection, previous);
+            return sent;
+        };
+
+        /// @brief The next event of the response. Reading pumps the connection, so frames of the connection's
+        /// other streams are processed too. After `End` every call returns `End`; a reset stream fails with
+        /// `http.h2_reset`, a stream the server will not process with `http.NotProcessed`.
+        .NoDiscard
+        export const next = func -> Result<StreamEvent> {
+            while (true) {
+                match (state.failure) {
+                    Optional.Some(problem) => {
+                        connection.drop(state);
+                        return Result<StreamEvent>.Err(problem);
+                    },
+                    Optional.None => {},
+                }
+                if (state.has_fields && !fields_given) {
+                    fields_given = true;
+                    return Result<StreamEvent>.Ok(StreamEvent.Fields(state.fields));
+                }
+                if (state.data.length > 0) {
+                    return Result<StreamEvent>.Ok(StreamEvent.Data(connection.take_data(state)));
+                }
+                if (state.ended) {
+                    if (state.trailers.length > 0 && !trailers_given) {
+                        trailers_given = true;
+                        return Result<StreamEvent>.Ok(StreamEvent.Trailers(state.trailers));
+                    }
+                    if (!finished) {
+                        finished = true;
+                        if (state.state == session.StreamState.Closed) {
+                            connection.drop(state);
+                        }
+                    }
+                    return Result<StreamEvent>.Ok(StreamEvent.End);
+                }
+                if (!pump_within(connection, wait, deadline)?) {
+                    return Result<StreamEvent>.Err(error.custom(session.ClosedCode, "the server closed the connection"));
+                }
+            }
+        };
+
+        /// @brief Resets the stream with CANCEL. The peer's late frames on it are discarded, so the connection's
+        /// other streams go on.
+        export const cancel = func {
+            connection.reset(state, session.Cancel);
+        };
+
+        /// @brief The error code of the server's RST_STREAM on the stream (RFC 9113 section 7), or -1 when it sent
+        /// none. A code of 2^31 or more, which no specification defines, reads as INTERNAL_ERROR (2).
+        .Since("0.3.1")
+        export const reset_code = func -> int => state.reset_code;
+
+        /// @brief Whether the whole response arrived and the stream did not fail.
+        export const response_complete = func -> bool => state.has_fields && state.ended && !state.optional_failed();
+
+        /// @brief Gives the stream up after an error of this end: resets it while it is open, and drops it.
+        export const abandon = func {
+            if (state.state == session.StreamState.Closed) {
+                connection.drop(state);
+            } else {
+                connection.reset(state, session.Cancel);
+            }
+        };
+
+        /// @brief "H2Stream(ID)".
+        export override const to_string = func -> string => "H2Stream(" + state.id.to_string() + ")";
+    );
+
+    /// @brief A byte `Transport` over one `H2Stream` whose response has started: received DATA, then `None` at the
+    /// end; `send` writes DATA, and `close` ends this end's side. Extended CONNECT tunnels, such as
+    /// `ExtendedConnect.connect_http2`'s WebSocket, run over it.
+    .[NotThreadSafe, Since("0.3.1")]
+    export const H2StreamTransport = class implements Transport<List<uint8>, List<uint8>> (
+        /// @brief The stream.
+        export last stream: H2Stream;
+        let ended_here: bool = false;
+        /// @brief The connection to close with the stream, when the stream is all it carries.
+        last owner: H2Client?;
+
+        /// @brief Wraps `opened`.
+        export const init = func(opened: H2Stream) {
+            stream = opened;
+            owner = Optional<H2Client>.None;
+        }
+        /// @brief Wraps `opened`, the only stream of `connection`, which `close` closes too.
+        or func(opened: H2Stream, connection: H2Client) {
+            stream = opened;
+            owner = Optional<H2Client>.Some(connection);
+        };
+
+        /// @brief The next received DATA, or `None` once the peer ended the stream; fields and trailers are skipped.
+        export const receive = func -> Result<List<uint8>?> {
+            while (true) {
+                match (stream.next()?) {
+                    StreamEvent.Data(piece) => {
+                        return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(piece));
+                    },
+                    StreamEvent.End => {
+                        return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
+                    },
+                    _ => {},
+                }
+            }
+        };
+
+        /// @brief Sends `data` as DATA.
+        export const send = func(data: List<uint8>) -> Result<Unit> => stream.send(data, false);
+
+        /// @brief Ends this end's side with an empty END_STREAM, and closes the connection when the transport owns
+        /// it. Closing again does nothing.
+        export const close = func -> Result<Unit> {
+            return unless (!ended_here) bytes.ok();
+            ended_here = true;
+            last ended = stream.send(new, true);
+            match (owner) {
+                Optional.Some(connection) => {
+                    last closed = connection.close();
+                    return match (ended) {
+                        Result.Ok(_) => closed,
+                        Result.Err(_) => ended,
+                    };
+                },
+                Optional.None => {
+                    return ended;
+                },
+            }
+        };
+
+        /// @brief "H2StreamTransport(STREAM)".
+        export override const to_string = func -> string => "H2StreamTransport(" + stream.to_string() + ")";
+    );
+
+    /// @brief An HTTP/2 client connection, task-local. Its requests may run one after another, or as several
+    /// `H2Stream`s at once read in any order.
+    .[NotThreadSafe, Since("0.3.1")]
+    export const H2Client = class (
+        last connection: session.Session;
+        /// @brief The authority requests name when they carry no `host` field.
+        export last authority: string;
+        /// @brief "https" or "http".
+        export last scheme: string;
+
+        /// @brief Created by `connect_client`, `connect_cleartext` or `client_over`.
+        export const init = func(seal: Seal, opened: session.Session, target: string, uri_scheme: string) {
+            connection = opened;
+            authority = target;
+            scheme = uri_scheme;
+        };
+
+        /// @brief Reads frames until the server's first SETTINGS has arrived. A client may send before that, but its
+        /// limits, and whether extended CONNECT is allowed, are known only after.
+        .NoDiscard
+        export const await_settings = func -> Result<Unit> {
+            while (!connection.peer_settings_received) {
+                if (!connection.pump()?) {
+                    return Result<Unit>.Err(error.custom(session.ClosedCode, "the server closed the connection"));
+                }
+            }
+            return bytes.ok();
+        };
+
+        /// @brief Whether the server allows extended CONNECT (SETTINGS_ENABLE_CONNECT_PROTOCOL, RFC 8441 section 3),
+        /// as far as its SETTINGS arrived.
+        export const extended_connect = func -> bool => connection.peer_connect_protocol;
+
+        /// @brief Opens a stream with `fields`, pseudo-fields first, all lowercase; it ends the request when
+        /// `end_stream`. The response body is limited to `max_body` octets.
+        .NoDiscard
+        export const open_stream = func(fields: List<(string, string)>, end_stream: bool, max_body: int)
+            -> Result<H2Stream> {
+            last opened = connection.open(fields, end_stream, max_body)?;
+            return Result<H2Stream>.Ok(new H2Stream(Seal.Value, connection, opened));
+        }
+        /// @brief As the other form, with the stream's deadline `budget` from now (`H2Stream.set_deadline`), which
+        /// also bounds the write of the header fields over TLS.
+        or func(fields: List<(string, string)>, end_stream: bool, max_body: int, budget: duration.Duration)
+            -> Result<H2Stream> {
+            last until = deadline_after(budget);
+            last opened = open_until(fields, end_stream, max_body, until)?;
+            return Result<H2Stream>.Ok(bounded_stream(opened, until, budget));
+        };
+
+        /// @brief Opens a stream whose response is read as it arrives, for a streaming call: its body has no total
+        /// limit, and its window comes back only as `H2Stream.next` takes its data, so at most one stream window of
+        /// it is buffered. Otherwise as `open_stream`.
+        .[NoDiscard, Since("0.3.1")]
+        export const open_streaming = func(fields: List<(string, string)>, end_stream: bool) -> Result<H2Stream> {
+            last opened = connection.open(fields, end_stream, 0)?;
+            opened.incremental = true;
+            return Result<H2Stream>.Ok(new H2Stream(Seal.Value, connection, opened));
+        }
+        /// @brief As the other form, with the stream's deadline `budget` from now (`H2Stream.set_deadline`), which
+        /// also bounds the write of the header fields over TLS.
+        or func(fields: List<(string, string)>, end_stream: bool, budget: duration.Duration) -> Result<H2Stream> {
+            last until = deadline_after(budget);
+            last opened = open_until(fields, end_stream, 0, until)?;
+            opened.incremental = true;
+            return Result<H2Stream>.Ok(bounded_stream(opened, until, budget));
+        };
+
+        /// @brief Opens a stream within `until`, when it is set.
+        const open_until = func(fields: List<(string, string)>, end_stream: bool, max_body: int,
+            until: duration.Duration?) -> Result<session.Stream> {
+            return unless (!is_past(until)) Result<session.Stream>.Err(deadline_passed());
+            last previous = bound_wait(connection, Optional<duration.Duration>.None, until);
+            last opened = connection.open(fields, end_stream, max_body);
+            restore_wait(connection, previous);
+            return opened;
+        };
+
+        /// @brief The stream of `opened` with the deadline `until`, or without the clock a per-read `budget`.
+        const bounded_stream = func(opened: session.Stream, until: duration.Duration?, budget: duration.Duration)
+            -> H2Stream {
+            last stream = new H2Stream(Seal.Value, connection, opened, until);
+            if (!optional.is_some<duration.Duration>(until)) {
+                stream.set_read_timeout(if (budget.is_zero()) duration.of_nanos(1) else budget);
+            }
+            return stream;
+        };
+
+        /// @brief Sends `request` and reads its whole response, whose body may be at most `max_body` octets.
+        /// The request's `host` field, or the client's authority, becomes `:authority`; fields an HTTP/2 message
+        /// cannot carry (`connection`, `keep-alive`, `proxy-connection`, `transfer-encoding`, `upgrade`, and `te`
+        /// other than `trailers`) are left out. Informational responses are skipped. Response fields that
+        /// `Headers` cannot hold fail with `PROTOCOL_ERROR`; a body past `max_body` with `http.body_limit`.
+        ///
+        /// Each read waits at most the transport's own read timeout: a TCP stream's when it is not zero (otherwise
+        /// without limit), a TLS stream's, whose zero is its 30-second default. The form with `timeout` bounds the
+        /// whole exchange.
+        .NoDiscard
+        export const exchange = func(request: messages.HttpRequest<List<uint8>>, max_body: int)
+            -> Result<messages.HttpResponse<List<uint8>>> {
+            return exchange_within(request, max_body, duration.of_nanos(0));
+        }
+        /// @brief As the other form, ending the exchange `timeout` from now, as `H2Stream.set_deadline` does: past it
+        /// the call fails with an Io error of kind TimedOut and the stream is abandoned. Zero sets no deadline; a
+        /// negative timeout traps with "invalid argument: negative timeout".
+        or func(request: messages.HttpRequest<List<uint8>>, max_body: int, timeout: duration.Duration)
+            -> Result<messages.HttpResponse<List<uint8>>> {
+            return exchange_within(request, max_body, timeout);
+        };
+
+        const exchange_within = func(request: messages.HttpRequest<List<uint8>>, max_body: int, timeout: duration.Duration)
+            -> Result<messages.HttpResponse<List<uint8>>> {
+            last budget = checked_wait(timeout);
+            last fields: List<(string, string)> = new;
+            last host = request.headers.get("host");
+            fields.append((":method", request.method_name()));
+            fields.append((":scheme", scheme));
+            fields.append((":authority", match (host) {
+                Optional.Some(named) => named,
+                Optional.None => authority,
+            }));
+            fields.append((":path", request.target));
+            append_regular(fields, request.headers);
+            last stream = open_stream(fields, request.body.length == 0, max_body)?;
+            if (!budget.is_zero()) {
+                stream.set_deadline(budget);
+            }
+            match (read_response(stream, request.body)) {
+                Result.Ok(response) => {
+                    return Result<messages.HttpResponse<List<uint8>>>.Ok(response);
+                },
+                Result.Err(problem) => {
+                    stream.abandon();
+                    return Result<messages.HttpResponse<List<uint8>>>.Err(problem);
+                },
+            }
+        };
+
+        /// @brief Sends `body` on `stream`, then reads the response. A complete response that arrived while the
+        /// body was still going out (RFC 9113 section 8.1) is the answer, even if the server then reset the
+        /// stream.
+        const read_response = func(stream: H2Stream, body_out: List<uint8>) -> Result<messages.HttpResponse<List<uint8>>> {
+            if (body_out.length > 0) {
+                match (stream.send(body_out, true)) {
+                    Result.Ok(_) => {},
+                    Result.Err(problem) => {
+                        if (!stream.response_complete()) {
+                            return Result<messages.HttpResponse<List<uint8>>>.Err(problem);
+                        }
+                    },
+                }
+            }
+            let status = 0;
+            last headers: header_map.Headers = new;
+            last body: List<uint8> = new;
+            last trailers: header_map.Headers = new;
+            while (true) {
+                match (stream.next()?) {
+                    StreamEvent.Fields(list) => {
+                        let (_, code) = list[0];
+                        status = int_of(code);
+                        fill(headers, list, 1)?;
+                    },
+                    StreamEvent.Data(piece) => {
+                        for (let b in piece) {
+                            body.append(b);
+                        }
+                    },
+                    StreamEvent.Trailers(list) => {
+                        fill(trailers, list, 0)?;
+                    },
+                    StreamEvent.End => {
+                        last response = new messages.HttpResponse<List<uint8>>(status, headers, body,
+                            messages.Version.Http2);
+                        response.trailers.add_all(trailers);
+                        return Result<messages.HttpResponse<List<uint8>>>.Ok(response);
+                    },
+                }
+            }
+        };
+
+        /// @brief Sends GOAWAY, ends this end's writing side, reads and discards what the server still sends until it
+        /// closes too, for at most `connection_buffer` octets and one second (64 reads without the clock), then
+        /// closes the connection. The GOAWAY write itself is bounded by the transport's own write timeout: over TLS
+        /// the stream's, 30 seconds by default; over h2c the `TcpStream`'s, none unless the program set one. So frames
+        /// left unread, such as a RST_STREAM after a complete answer, do not make this end's system reset the
+        /// connection under the server. Closing again does nothing.
+        .NoDiscard
+        export const close = func -> Result<Unit> {
+            return unless (!connection.closed) bytes.ok();
+            connection.goaway();
+            last wire = connection.transport();
+            drain(wire, connection.limits.connection_buffer);
+            return wire.close();
+        };
+
+        /// @brief "H2Client(SCHEME://AUTHORITY)".
+        export override const to_string = func -> string => "H2Client(" + scheme + "://" + authority + ")";
+    );
+
+    /// @brief An `Http.Transport` over one `H2Client`, so that `Http.Client` runs over HTTP/2. It sends each
+    /// request on a new stream of the connection; a request for another origin than the connection's fails with
+    /// the Custom error `h2.authority`. A request's deadline, when it has one, bounds its exchange, and each read
+    /// waits at most the connection transport's own read timeout, as `H2Client.exchange` says. Response bodies are
+    /// limited to `max_body` octets.
+    .[NotThreadSafe, Since("0.3.1")]
+    export const H2Transport = class implements http.Transport (
+        /// @brief The connection.
+        export last client: H2Client;
+        /// @brief The largest response body accepted.
+        export last max_body: int;
+
+        /// @brief A transport over `connection`.
+        export const init = func(connection: H2Client, limit: int) {
+            client = connection;
+            max_body = limit;
+        };
+
+        /// @brief Sends `request` on a new stream and returns its response.
+        .NoDiscard
+        export const fetch = func(request: http.ClientRequest) -> Result<http.Response> {
+            last parsed = uri.parse(request.url)?;
+            last scheme = optional.value_or<string>(parsed.scheme, "");
+            if (optional.value_or<string>(parsed.authority(), "") != client.authority || scheme != client.scheme) {
+                return Result<http.Response>.Err(error.custom("h2.authority",
+                    request.url + " is not on this connection (" + client.scheme + "://" + client.authority + ")"));
+            }
+            last method = methods.parse(request.method);
+            if (!optional.is_some<methods.HttpMethod>(method)) {
+                return Result<http.Response>.Err(error.custom("h2.method", "invalid method " + request.method));
+            }
+            last target = (if (parsed.path.byte_length == 0) "/" else parsed.path) + match (parsed.query) {
+                Optional.Some(text) => "?" + text,
+                Optional.None => "",
+            };
+            last message = new messages.HttpRequest<List<uint8>>(optional.value_or<methods.HttpMethod>(method,
+                methods.HttpMethod.Get), target, request.headers.copy(), request.body(), messages.Version.Http2);
+            return Result<http.Response>.Ok(http.response_from_message(client.exchange(message, max_body,
+                request.deadline())?));
+        };
+
+        /// @brief "H2Transport(CLIENT)".
+        export override const to_string = func -> string => "H2Transport(" + client.to_string() + ")";
+    );
+
+    /// @brief A client connection over `transport`, already connected to `authority` with prior knowledge of
+    /// HTTP/2: it sends the preface and SETTINGS. `scheme` is "http" or "https".
+    .[NoDiscard, Since("0.3.1")]
+    export let client_over = func(transport: Transport<List<uint8>, List<uint8>>, authority: string, scheme: string,
+        settings: H2Settings) -> Result<H2Client> {
+        last opened = new session.Session(transport, false, limits_of(settings));
+        last guard = new WaitGuard(transport, settings, false, true);
+        guard.attach(opened);
+        opened.guard = Optional<session.TransportGuard>.Some(guard);
+        opened.start()?;
+        return Result<H2Client>.Ok(new H2Client(Seal.Value, opened, authority, scheme));
+    };
+
+    /// @brief An h2c client connection to `host` and `port` with prior knowledge (RFC 9113 section 3.3), within
+    /// `timeout` for the TCP connect. Needs the net capability.
+    .[NoDiscard, Since("0.3.1")]
+    export let connect_cleartext = func(host: string, port: int, timeout: duration.Duration, settings: H2Settings)
+        -> Result<H2Client> {
+        last stream = tcp.connect(host, port, timeout)?;
+        last authority = if (host.byte_length > 0 && strings.index_of(host, ":") >= 0)
+            "[" + host + "]:" + port.to_string() else host + ":" + port.to_string();
+        return client_over(new TcpTransport(stream), authority, "http", settings);
+    }
+    /// @brief As the other form, with `authority` as `host`, `host:port`, or an IPv6 address in brackets with an
+    /// optional `:port` (`[::1]:8080`); the port defaults to 80. A malformed authority fails with the Custom
+    /// error `h2.authority`.
+    or func(authority: string, timeout: duration.Duration, settings: H2Settings) -> Result<H2Client> {
+        let host = authority;
+        let port_text = "";
+        if (authority.byte_length > 0 && authority.byte_at(0) == b'[') {
+            last close = strings.index_of(authority, "]");
+            if (close < 0) {
+                return Result<H2Client>.Err(error.custom("h2.authority", "an IPv6 authority without its closing bracket: "
+                    + authority));
+            }
+            host = authority.slice(1, close);
+            last rest = authority.slice(close + 1, authority.byte_length);
+            if (rest.byte_length > 0) {
+                if (rest.byte_at(0) != b':') {
+                    return Result<H2Client>.Err(error.custom("h2.authority", "text after an IPv6 authority's bracket: "
+                        + authority));
+                }
+                port_text = rest.slice(1, rest.byte_length);
+            }
+        } else {
+            last colon = strings.last_index_of(authority, ":");
+            if (colon >= 0) {
+                host = authority.slice(0, colon);
+                port_text = authority.slice(colon + 1, authority.byte_length);
+            }
+        }
+        let port = 80;
+        if (port_text.byte_length > 0) {
+            match (int32_parse(port_text)) {
+                Optional.Some(value) => {
+                    port = value;
+                },
+                Optional.None => {
+                    return Result<H2Client>.Err(error.custom("h2.authority", "an invalid port in " + authority));
+                },
+            }
+        }
+        return connect_cleartext(host, port, timeout, settings);
+    };
+
+    /// @brief The value of a port of at most five decimal digits, or `None`.
+    let int32_parse = func(text: string) -> int? {
+        if (text.byte_length == 0 || text.byte_length > 5) {
+            return Optional<int>.None;
+        }
+        let value = 0;
+        for (let i = 0; i < text.byte_length; i++) {
+            last b = text.byte_at(i);
+            if (b < b'0' || b > b'9') {
+                return Optional<int>.None;
+            }
+            value = value * 10 + ((b - b'0') as int);
+        }
+        return if (value > 65535) Optional<int>.None else Optional<int>.Some(value);
+    };
+
+    /// @brief A TLS client connection to `authority` with ALPN h2 and system trust, within a thirty-second
+    /// handshake. The TLS stream's waits let other tasks run. Needs the net and clock capabilities.
+    .[NoDiscard, Since("0.3.1")]
+    export let connect_client = func(authority: string, settings: H2Settings) -> Result<H2Client> {
+        last builder = tls_config.builder();
+        builder.set_alpn(new(["h2"]));
+        builder.set_handshake_timeout(duration.of_seconds(30));
+        return connect_client_with(authority, settings, builder.build_client()?);
+    };
+
+    /// @brief As `connect_client`, with explicit trust and credentials. `config` must be a client configuration
+    /// offering exactly h2, with a positive handshake timeout.
+    .[NoDiscard, Since("0.3.1")]
+    export let connect_client_with = func(authority: string, settings: H2Settings, config: tls_config.TlsConfig)
+        -> Result<H2Client> {
+        last protocols = config.alpn();
+        last budget = config.handshake_timeout.to_nanos();
+        if (config.role != tls_config.TlsRole.Client || protocols.length != 1 || protocols[0] != "h2" || budget <= 0) {
+            return Result<H2Client>.Err(error.custom("h2.config", "client ALPN h2 and a positive deadline are required"));
+        }
+        last parsed = uri.parse("https://" + authority + "/")?;
+        if (optional.value_or<string>(parsed.authority(), "") != authority || optional.is_some<string>(parsed.userinfo)) {
+            return Result<H2Client>.Err(error.custom("h2.authority", "expected a host and optional port"));
+        }
+        last normalized = parsed.normalize()?;
+        last target = normalized.decoded_host()?;
+        last port = optional.value_or<int>(normalized.port, 443);
+        last name = if (config.server_name.byte_length == 0) target else config.server_name;
+        match (connect_tls(target, port, budget, name, protocols, config.ca_file,
+            if (config.min_version == tls_config.TlsVersion.Tls12) 12 else 13,
+            if (config.max_version == tls_config.TlsVersion.Tls12) 12 else 13, config.certificate_file, config.key_file,
+            config.kernel_offload)) {
+            host.TlsOutcome.Error(code) => {
+                return Result<H2Client>.Err(host_error.io(code, "HTTP/2 TLS connect failed", authority));
+            },
+            host.TlsOutcome.Ok(connection) => {
+                let (id, selected) = connection;
+                last stream = new tls_stream.TlsStream(new socket.Handle(id, authority), Optional<SocketAddr>.None,
+                    selected, true);
+                if (selected != "h2") {
+                    let _ = stream.close();
+                    return Result<H2Client>.Err(error.custom("h2.alpn", "peer did not negotiate h2"));
+                }
+                return client_over(stream, authority, "https", settings);
+            },
+        }
+    };
+
+    /// @brief Serves one HTTP/2 connection over `transport`: reads the client's preface, then answers each
+    /// request with `handler`, one at a time in stream order, until the client closes the connection. A handler
+    /// `Err` is answered with 500 and an empty body. A request whose header list is over the limit is answered
+    /// with 431; one whose fields `Headers` cannot hold, or whose method is not a token, with 400; a body past
+    /// `settings.max_body` resets the stream. A response's trailers, when it has any, follow its body. Returns
+    /// `Ok` when the client closes the connection, and the connection error otherwise. A client that sent GOAWAY
+    /// has closed the connection, even when its system then resets the connection under this end's late frames,
+    /// on a write or on the next read; a reset that follows neither a GOAWAY nor the end of the client's data ends
+    /// serving with the transport's error. On Windows, a reset discards the client's frames this end has not read
+    /// yet, so a GOAWAY not yet read when the reset arrives is lost, and serving ends with the reset's error.
+    .[NoDiscard, Since("0.3.1")]
+    export let serve_connection = func(transport: Transport<List<uint8>, List<uint8>>,
+        handler: func(messages.HttpRequest<List<uint8>>) -> Result<messages.HttpResponse<List<uint8>>>,
+        settings: H2Settings) -> Result<Unit> {
+        last connection = new session.Session(transport, true, limits_of(settings));
+        if (!begin_serving(connection, transport, settings)?) {
+            return bytes.ok();
+        }
+        while (true) {
+            match (ready_stream(connection)) {
+                Optional.Some(stream) => {
+                    stream.handled = true;
+                    serve_stream(connection, stream, handler)?;
+                    if (connection.closed) {
+                        let _ = ended(connection)?;
+                        return bytes.ok();
+                    }
+                },
+                Optional.None => {
+                    if (!pump_or_end(connection)?) {
+                        return bytes.ok();
+                    }
+                },
+            }
+        }
+    };
+
+    /// @brief Reads the client's preface and first SETTINGS within `settings.preface_timeout` as a whole, then
+    /// counts the idle timeout only while no stream is open; false when the client closed first.
+    let begin_serving = func(connection: session.Session, transport: Transport<List<uint8>, List<uint8>>,
+        settings: H2Settings) -> Result<bool> {
+        last guard = new WaitGuard(transport, settings, true, true);
+        guard.attach(connection);
+        connection.guard = Optional<session.TransportGuard>.Some(guard);
+        match (connection.start()) {
+            Result.Ok(_) => {},
+            Result.Err(problem) => {
+                return if (timed_out(problem)) quiet_end(connection) else Result<bool>.Err(connection.end_after(problem));
+            },
+        }
+        while (!connection.peer_settings_received) {
+            if (!pump_or_end(connection)?) {
+                return Result<bool>.Ok(false);
+            }
+        }
+        guard.preface_done();
+        return Result<bool>.Ok(true);
+    };
+
+    /// @brief How long each read of a connection may wait: the preface and first SETTINGS within the preface timeout
+    /// as a whole (on a server), then the idle timeout, counted as a whole from when the connection last had no
+    /// stream open, and only while it has none (on a server, and on a client when `count_streams`). A stream's own
+    /// wait (`set_read_timeout`) bounds the reads made for it too, and a stream's deadline (`set_deadline`) bounds
+    /// them by what is left of it, as well as the writes made meanwhile over a `TcpTransport` or a `TlsStream`. With
+    /// streams open, a header block left incomplete is timed from its first read, a send waiting for window from when
+    /// it blocked or the window last rose, and on a server each request body from its last DATA with content (a
+    /// `serve_streams` stream's from its last DATA either way, by the stream-idle timeout); a
+    /// limit that passes resets its stream with CANCEL, except the header block's, which ends the connection. A
+    /// client's read with no stream wait also waits at most the transport's own read timeout (a TCP stream's zero is
+    /// no limit, a TLS stream's its 30-second default).
+    /// The transport's read timeout is put back after each read. Without the clock the limits apply per read, the
+    /// preface may take at most 16 reads, and a connection with no stream open at most 64.
+    .[NotThreadSafe]
+    const WaitGuard = class implements session.TransportGuard (
+        last wire: Transport<List<uint8>, List<uint8>>;
+        last preface: duration.Duration;
+        last idle: duration.Duration;
+        last count_streams: bool;
+        last head: duration.Duration;
+        last body_idle: duration.Duration;
+        last stream_idle: duration.Duration;
+        last stall: duration.Duration;
+        /// @brief Whether the guard serves: only a server times request bodies.
+        last serving: bool;
+        /// @brief The session whose streams the stall timeouts watch, once attached.
+        let owner: session.Session? = Optional<session.Session>.None;
+        let in_preface: bool;
+        let preface_reads: int = 0;
+        let idle_reads: int = 0;
+        let started: duration.Duration? = Optional<duration.Duration>.None;
+        let idle_since: duration.Duration? = Optional<duration.Duration>.None;
+        /// @brief The wait of the stream whose operation reads, while it reads.
+        export let stream_wait: duration.Duration? = Optional<duration.Duration>.None;
+        /// @brief The deadline of the stream whose operation reads or writes, a monotonic clock reading; set it
+        /// with `set_deadline`.
+        export let stream_deadline: duration.Duration? = Optional<duration.Duration>.None;
+        /// @brief The transport's own write timeout, read when a stream deadline was set, to put back when it is
+        /// lifted; `None` while no deadline is set or the transport is neither a `TcpTransport` nor a `TlsStream`.
+        /// Zero is a TCP stream's "no limit".
+        let saved_write: duration.Duration? = Optional<duration.Duration>.None;
+        /// @brief The transport's own read timeout, read before each read and put back after it.
+        let saved_read: duration.Duration? = Optional<duration.Duration>.None;
+        /// @brief The header block being timed (the session's count when it was first seen) and since when.
+        let block_seen: int = -1;
+        let block_since: duration.Duration? = Optional<duration.Duration>.None;
+        /// @brief The stream waiting for window, the raises seen then, and since when.
+        let stall_seen: int = 0;
+        let raises_seen: int = -1;
+        let stall_since: duration.Duration? = Optional<duration.Duration>.None;
+        /// @brief The streams waiting for body, the octets each had received and sent when last seen, and since
+        /// when.
+        let body_ids: List<int> = new;
+        let body_received: List<int64> = new;
+        let body_sent: List<int64> = new;
+        let body_since: List<Optional<duration.Duration>> = new;
+        /// @brief A stream whose stall limit passed before a read, and the stream whose limit the read waits for.
+        let due_stream: int = 0;
+        let limit_stream: int = 0;
+
+        /// @brief A guard of `transport` with the timeouts of `settings`; `server` starts in the preface.
+        export const init = func(transport: Transport<List<uint8>, List<uint8>>, settings: H2Settings, server: bool,
+            streams_count: bool) {
+            wire = transport;
+            preface = settings.preface_timeout;
+            idle = settings.idle_timeout;
+            count_streams = streams_count;
+            head = settings.request_head_timeout;
+            body_idle = settings.body_idle_timeout;
+            stream_idle = settings.stream_idle_timeout;
+            stall = settings.window_stall_timeout;
+            serving = server;
+            in_preface = server;
+            started = now_reading();
+        };
+
+        /// @brief Watches the streams of `connection` for the stall timeouts.
+        export const attach = func(connection: session.Session) {
+            owner = Optional<session.Session>.Some(connection);
+        };
+
+        /// @brief Sets the stream deadline, or lifts it with `None`. Setting it remembers the transport's own write
+        /// timeout (a `TcpTransport`'s stream or a `TlsStream`), as the caller has it now; lifting it puts that value
+        /// back. Without a deadline the transport's write timeout is left alone.
+        export const set_deadline = func(deadline: duration.Duration?) {
+            last had = optional.is_some<duration.Duration>(stream_deadline);
+            last has = optional.is_some<duration.Duration>(deadline);
+            if (has && !had) {
+                saved_write = write_timeout_of(wire);
+            } else if (had && !has) {
+                match (saved_write) {
+                    Optional.Some(own) => {
+                        set_write_timeout_of(wire, own);
+                    },
+                    Optional.None => {},
+                }
+                saved_write = Optional<duration.Duration>.None;
+            }
+            stream_deadline = deadline;
+        };
+
+        /// @brief Ends the preface: from now on the idle timeout applies.
+        export const preface_done = func {
+            in_preface = false;
+        };
+
+        /// @brief Sets the next read's wait, or fails it once a limit has passed.
+        export const before_read = func(open_streams: int) -> Result<Unit> {
+            let limit: duration.Duration? = Optional<duration.Duration>.None;
+            if (in_preface) {
+                preface_reads++;
+                match (started) {
+                    Optional.Some(at) => {
+                        last left = remaining(preface, at);
+                        if (left.is_zero() || left.is_negative()) {
+                            return Result<Unit>.Err(waited_too_long("the client's preface took longer than "
+                                + preface.to_string()));
+                        }
+                        limit = Optional<duration.Duration>.Some(left);
+                    },
+                    Optional.None => {
+                        if (preface_reads > 16) {
+                            return Result<Unit>.Err(waited_too_long("the client's preface took more than 16 reads"));
+                        }
+                        limit = Optional<duration.Duration>.Some(preface);
+                    },
+                }
+            } else if (idle.is_zero() || (count_streams && open_streams > 0)) {
+                idle_since = Optional<duration.Duration>.None;
+                idle_reads = 0;
+            } else if (!count_streams) {
+                limit = Optional<duration.Duration>.Some(idle);
+            } else {
+                if (!optional.is_some<duration.Duration>(idle_since)) {
+                    idle_since = now_reading();
+                }
+                match (idle_since) {
+                    Optional.Some(at) => {
+                        last left = remaining(idle, at);
+                        if (left.is_zero() || left.is_negative()) {
+                            return Result<Unit>.Err(waited_too_long("the connection was idle longer than "
+                                + idle.to_string()));
+                        }
+                        limit = Optional<duration.Duration>.Some(left);
+                    },
+                    Optional.None => {
+                        // Without the clock: each read waits at most the idle timeout, and 64 reads with no stream
+                        // open end the connection, so a PING now and then cannot keep it.
+                        idle_reads++;
+                        if (idle_reads > 64) {
+                            return Result<Unit>.Err(waited_too_long("the connection made 64 reads with no stream open"));
+                        }
+                        limit = Optional<duration.Duration>.Some(idle);
+                    },
+                }
+            }
+            due_stream = 0;
+            limit_stream = 0;
+            if (!in_preface) {
+                match (owner) {
+                    Optional.Some(connection) => {
+                        if (connection.in_header_block() && !head.is_zero()) {
+                            if (connection.header_blocks != block_seen) {
+                                block_seen = connection.header_blocks;
+                                block_since = now_reading();
+                            }
+                            last left = left_of(head, block_since);
+                            if (left.is_zero() || left.is_negative()) {
+                                return Result<Unit>.Err(waited_too_long("the peer's header block took longer than "
+                                    + head.to_string()));
+                            }
+                            limit = shorter(limit, left);
+                        }
+                        last stream_limit = stream_stall(connection);
+                        if (due_stream != 0) {
+                            return bytes.ok();
+                        }
+                        match (stream_limit) {
+                            Optional.Some(left) => {
+                                if (!optional.is_some<duration.Duration>(limit)
+                                    || left.to_nanos() < optional.value_or<duration.Duration>(limit, left).to_nanos()) {
+                                    limit = Optional<duration.Duration>.Some(left);
+                                } else {
+                                    limit_stream = 0;
+                                }
+                            },
+                            Optional.None => {},
+                        }
+                    },
+                    Optional.None => {},
+                }
+            }
+            match (stream_wait) {
+                Optional.Some(wait) => {
+                    limit = own_limit(limit, wait);
+                },
+                Optional.None => {
+                    // A client's read without a stream wait waits at most the transport's own read timeout, as the
+                    // transport means it: a TCP stream's zero is no limit, a TLS stream's is its 30-second default.
+                    if (!serving) {
+                        match (client_read_timeout(wire)) {
+                            Optional.Some(own) => {
+                                limit = own_limit(limit, own);
+                            },
+                            Optional.None => {},
+                        }
+                    }
+                },
+            }
+            match (stream_deadline) {
+                Optional.Some(at) => {
+                    last left = left_until(at);
+                    if (left.is_zero() || left.is_negative()) {
+                        return Result<Unit>.Err(deadline_passed());
+                    }
+                    limit = own_limit(limit, left);
+                },
+                Optional.None => {},
+            }
+            saved_read = read_timeout_of(wire);
+            set_wait(wire, optional.value_or<duration.Duration>(limit, duration.of_nanos(0)));
+            return bytes.ok();
+        };
+
+        /// @brief Puts back the transport's own read timeout, as it was before the read.
+        export const after_read = func {
+            match (saved_read) {
+                Optional.Some(own) => {
+                    set_read_timeout_of(wire, own);
+                },
+                Optional.None => {},
+            }
+            saved_read = Optional<duration.Duration>.None;
+        };
+
+        /// @brief The stream whose stall limit passed before the read, or, after a read that timed out, the stream
+        /// whose limit it waited for; 0 when none. Asking clears it.
+        export const stalled_stream = func(timed_out: bool) -> int {
+            if (timed_out) {
+                last id = limit_stream;
+                limit_stream = 0;
+                return id;
+            }
+            last id = due_stream;
+            due_stream = 0;
+            return id;
+        };
+
+        /// @brief `limit` bounded by the stream's own `bound` too; when that is shorter, a timeout is the stream's.
+        const own_limit = func(limit: duration.Duration?, bound: duration.Duration) -> duration.Duration? {
+            match (limit) {
+                Optional.Some(other) => {
+                    if (other.to_nanos() <= bound.to_nanos()) {
+                        return limit;
+                    }
+                },
+                Optional.None => {},
+            }
+            limit_stream = 0;
+            return Optional<duration.Duration>.Some(bound);
+        };
+
+        /// @brief The shortest wait the window-stall and body-idle timeouts leave, setting `limit_stream` to its
+        /// stream, or `due_stream` to a stream whose limit passed already; `None` when none applies.
+        const stream_stall = func(connection: session.Session) -> duration.Duration? {
+            let shortest: duration.Duration? = Optional<duration.Duration>.None;
+            last waiting = connection.window_wait_stream();
+            if (waiting != 0 && !stall.is_zero()) {
+                if (waiting != stall_seen || connection.window_raises != raises_seen) {
+                    stall_seen = waiting;
+                    raises_seen = connection.window_raises;
+                    stall_since = now_reading();
+                }
+                last left = left_of(stall, stall_since);
+                if (left.is_zero() || left.is_negative()) {
+                    due_stream = waiting;
+                    return shortest;
+                }
+                shortest = Optional<duration.Duration>.Some(left);
+                limit_stream = waiting;
+            } else {
+                stall_seen = 0;
+            }
+            if (!serving) {
+                return shortest;
+            }
+            last ids: List<int> = new;
+            last received: List<int64> = new;
+            last sent: List<int64> = new;
+            last since: List<Optional<duration.Duration>> = new;
+            for (let stream in connection.streams) {
+                // A `serve_streams` stream is idle only while no DATA moves either way.
+                last limit = if (stream.incremental) stream_idle else body_idle;
+                if (stream.ended || stream.own_wait || stream.state == session.StreamState.Closed
+                    || stream.receive_window <= 0 || (connection.hold_queued && !stream.handled)
+                    || limit.to_nanos() == NoTimeout.to_nanos()) {
+                    continue;
+                }
+                last out = if (stream.incremental) stream.sent else 0;
+                let from = Optional<duration.Duration>.None;
+                let seen = false;
+                for (let i = 0; i < body_ids.length; i++) {
+                    if (body_ids[i] == stream.id && body_received[i] == stream.received && body_sent[i] == out) {
+                        from = body_since[i];
+                        seen = true;
+                    }
+                }
+                if (!seen) {
+                    from = now_reading();
+                }
+                ids.append(stream.id);
+                received.append(stream.received);
+                sent.append(out);
+                since.append(from);
+                last left = left_of(limit, from);
+                if (left.is_zero() || left.is_negative()) {
+                    due_stream = stream.id;
+                } else if (!optional.is_some<duration.Duration>(shortest)
+                    || left.to_nanos() < optional.value_or<duration.Duration>(shortest, left).to_nanos()) {
+                    shortest = Optional<duration.Duration>.Some(left);
+                    limit_stream = stream.id;
+                }
+            }
+            body_ids = ids;
+            body_received = received;
+            body_sent = sent;
+            body_since = since;
+            return shortest;
+        };
+
+        /// @brief While a stream deadline is set, bounds the next write of a `TcpTransport` or a `TlsStream` by what
+        /// is left of it, at least a millisecond, and never beyond the transport's own write timeout (a TCP stream's
+        /// zero is no limit, so there what is left of the deadline is the bound). Without a deadline it does nothing.
+        export const before_write = func {
+            match (stream_deadline) {
+                Optional.Some(at) => {
+                    match (if (optional.is_some<duration.Duration>(saved_write)) saved_write else write_timeout_of(wire)) {
+                        Optional.Some(own) => {
+                            last left = left_until(at);
+                            let timeout = own;
+                            if (own.is_zero() || left.to_nanos() < own.to_nanos()) {
+                                timeout = if (left.to_nanos() < 1000000) duration.of_millis(1) else left;
+                            }
+                            set_write_timeout_of(wire, timeout);
+                        },
+                        Optional.None => {},
+                    }
+                },
+                Optional.None => {},
+            }
+        };
+
+        /// @brief "WaitGuard".
+        export override const to_string = func -> string => "WaitGuard";
+    );
+
+    /// @brief The write timeout of a `TcpTransport`'s stream (zero: no limit) or a `TlsStream`; `None` for another
+    /// transport, whose writes keep their own bounds.
+    let write_timeout_of = func(transport: Transport<List<uint8>, List<uint8>>) -> duration.Duration? {
+        if (transport is tcp_wire: TcpTransport) {
+            return Optional<duration.Duration>.Some(tcp_wire.stream.write_timeout());
+        }
+        if (transport is tls_wire: tls_stream.TlsStream) {
+            return Optional<duration.Duration>.Some(tls_wire.write_timeout());
+        }
+        return Optional<duration.Duration>.None;
+    };
+
+    /// @brief Sets the write timeout of a `TcpTransport`'s stream or a `TlsStream`; other transports are left alone.
+    let set_write_timeout_of = func(transport: Transport<List<uint8>, List<uint8>>, timeout: duration.Duration) {
+        if (transport is tcp_wire: TcpTransport) {
+            tcp_wire.stream.set_write_timeout(timeout);
+        } else if (transport is tls_wire: tls_stream.TlsStream) {
+            tls_wire.set_write_timeout(timeout);
+        }
+    };
+
+    /// @brief The read timeout of a `TcpTransport`'s stream (zero: no limit) or a `TlsStream`; `None` for another
+    /// transport.
+    let read_timeout_of = func(transport: Transport<List<uint8>, List<uint8>>) -> duration.Duration? {
+        if (transport is tcp_wire: TcpTransport) {
+            return Optional<duration.Duration>.Some(tcp_wire.stream.read_timeout);
+        }
+        if (transport is tls_wire: tls_stream.TlsStream) {
+            return Optional<duration.Duration>.Some(tls_wire.read_timeout());
+        }
+        return Optional<duration.Duration>.None;
+    };
+
+    /// @brief The read timeout a client's read without a stream wait keeps: a `TcpTransport`'s stream's when it is
+    /// not zero (no limit), a `TlsStream`'s, its zero being `TlsDefaultReadTimeout`; `None` otherwise.
+    let client_read_timeout = func(transport: Transport<List<uint8>, List<uint8>>) -> duration.Duration? {
+        if (transport is tcp_wire: TcpTransport) {
+            last own = tcp_wire.stream.read_timeout;
+            return if (own.is_zero()) Optional<duration.Duration>.None else Optional<duration.Duration>.Some(own);
+        }
+        if (transport is tls_wire: tls_stream.TlsStream) {
+            last own = tls_wire.read_timeout();
+            return Optional<duration.Duration>.Some(if (own.is_zero()) TlsDefaultReadTimeout else own);
+        }
+        return Optional<duration.Duration>.None;
+    };
+
+    /// @brief What a `TlsStream`'s read timeout of zero means: its thirty-second default.
+    const TlsDefaultReadTimeout: duration.Duration = duration.of_seconds(30);
+
+    /// @brief Sets the read timeout of a `TcpTransport`'s stream or a `TlsStream` as is; other transports are left
+    /// alone.
+    let set_read_timeout_of = func(transport: Transport<List<uint8>, List<uint8>>, timeout: duration.Duration) {
+        if (transport is tcp_wire: TcpTransport) {
+            tcp_wire.stream.read_timeout = timeout;
+        } else if (transport is tls_wire: tls_stream.TlsStream) {
+            tls_wire.set_read_timeout(timeout);
+        }
+    };
+
+    /// @brief `limit`, or `other` when that is shorter or `limit` is `None`.
+    let shorter = func(limit: duration.Duration?, other: duration.Duration) -> duration.Duration? =>
+        match (limit) {
+            Optional.Some(own) => if (own.to_nanos() <= other.to_nanos()) limit else Optional<duration.Duration>.Some(other),
+            Optional.None => Optional<duration.Duration>.Some(other),
+        };
+
+    /// @brief What is left of `budget` since the reading `since`; the whole budget without one (no clock).
+    let left_of = func(budget: duration.Duration, since: duration.Duration?) -> duration.Duration =>
+        match (since) {
+            Optional.Some(at) => remaining(budget, at),
+            Optional.None => budget,
+        };
+
+    /// @brief The monotonic clock's reading, or `None` without the clock.
+    let now_reading = func -> duration.Duration? => match (system_clock.create().monotonic()) {
+        Result.Ok(now) => Optional<duration.Duration>.Some(now),
+        Result.Err(_) => Optional<duration.Duration>.None,
+    };
+
+    /// @brief What is left of `budget` since the reading `at`; the whole budget without the clock.
+    let remaining = func(budget: duration.Duration, at: duration.Duration) -> duration.Duration =>
+        match (system_clock.create().monotonic()) {
+            Result.Ok(now) => budget.minus(now.minus(at)),
+            Result.Err(_) => budget,
+        };
+
+    /// @brief The wait failure of a limit that passed.
+    let waited_too_long = func(message: string) -> error.Error => error.Error.Io {
+        kind: error.IoErrorKind.TimedOut, message: message, path: "" };
+
+    /// @brief The wait failure of a stream whose deadline passed.
+    let deadline_passed = func -> error.Error => waited_too_long("the stream's deadline passed");
+
+    /// @brief What is left until the monotonic reading `at`; zero when the clock cannot be read.
+    let left_until = func(at: duration.Duration) -> duration.Duration => match (system_clock.create().monotonic()) {
+        Result.Ok(now) => at.minus(now),
+        Result.Err(_) => duration.of_nanos(0),
+    };
+
+    /// @brief The monotonic reading `budget` from now, at most the largest reading, or `None` without the clock. A
+    /// negative budget traps.
+    let deadline_after = func(budget: duration.Duration) -> duration.Duration? {
+        last checked = checked_wait(budget);
+        return match (system_clock.create().monotonic()) {
+            // A budget past the int64 range from now (such as grpc-timeout's largest, 99,999,999 hours) is the
+            // latest reading there is.
+            Result.Ok(now) => Optional<duration.Duration>.Some(if (checked.to_nanos() > 9223372036854775807 - now.to_nanos())
+                duration.of_nanos(9223372036854775807) else now.plus(checked)),
+            Result.Err(_) => Optional<duration.Duration>.None,
+        };
+    };
+
+    /// @brief Whether the monotonic reading `deadline`, when set, has passed.
+    let is_past = func(deadline: duration.Duration?) -> bool {
+        match (deadline) {
+            Optional.Some(at) => {
+                last left = left_until(at);
+                return left.is_zero() || left.is_negative();
+            },
+            Optional.None => {
+                return false;
+            },
+        }
+    };
+
+    /// @brief Sets the read timeout of a `TcpTransport` or a `TlsStream` to `timeout`, zero waiting without limit;
+    /// other transports keep their own.
+    let set_wait = func(transport: Transport<List<uint8>, List<uint8>>, timeout: duration.Duration) {
+        if (transport is tcp_wire: TcpTransport) {
+            tcp_wire.stream.read_timeout = timeout;
+        } else if (transport is tls_wire: tls_stream.TlsStream) {
+            // Zero means 30 seconds to a TLS stream; the largest timeout is no limit to the provider.
+            tls_wire.set_read_timeout(if (timeout.is_zero()) duration.of_nanos(9223372036854775807) else timeout);
+        }
+    };
+
+    /// @brief Reads one frame for a serving loop. A read that timed out (the preface or idle timeout) ends the
+    /// connection as an orderly close, GOAWAY with NO_ERROR, and serving with `Ok`; any other failed wait ends it
+    /// with INTERNAL_ERROR and the error. A connection a failed write closed, before or during the read, ends as
+    /// `ended` says.
+    let pump_or_end = func(connection: session.Session) -> Result<bool> {
+        return unless (!connection.closed) ended(connection);
+        return match (connection.pump()) {
+            Result.Ok(more) => Result<bool>.Ok(more),
+            Result.Err(problem) => if (connection.closed && connection.peer_ended) Result<bool>.Ok(false)
+                else if (timed_out(problem)) quiet_end(connection) else Result<bool>.Err(connection.end_after(problem)),
+        };
+    };
+
+    /// @brief Whether `problem` is an Io TimedOut.
+    let timed_out = func(problem: error.Error) -> bool => match (problem) {
+        error.Error.Io { kind, message: _, path: _ } => kind == error.IoErrorKind.TimedOut,
+        _ => false,
+    };
+
+    /// @brief Closes a connection whose peer stayed silent: GOAWAY NO_ERROR, and serving ends with `Ok`.
+    let quiet_end = func(connection: session.Session) -> Result<bool> {
+        let _ = connection.close();
+        return Result<bool>.Ok(false);
+    };
+
+    /// @brief The oldest complete request not yet handled.
+    let ready_stream = func(connection: session.Session) -> session.Stream? {
+        for (let stream in connection.streams) {
+            if (!stream.handled && stream.complete()) {
+                return Optional<session.Stream>.Some(stream);
+            }
+        }
+        return Optional<session.Stream>.None;
+    };
+
+    /// @brief Answers one complete request. Only a connection error ends serving.
+    let serve_stream = func(connection: session.Session, stream: session.Stream,
+        handler: func(messages.HttpRequest<List<uint8>>) -> Result<messages.HttpResponse<List<uint8>>>)
+        -> Result<Unit> {
+        match (stream.failure) {
+            Optional.Some(problem) => {
+                last code = match (problem) {
+                    error.Error.Custom(detail) => detail.code(),
+                    _ => "",
+                };
+                if (code == "hpack.header_list_size") {
+                    return answer(connection, stream, status_only(431));
+                }
+                // A field that is not UTF-8, or a body past the limit: the request cannot be served.
+                if (!stream.reset_by_peer) {
+                    connection.reset(stream, session.ProtocolError);
+                } else {
+                    connection.drop(stream);
+                }
+                return bytes.ok();
+            },
+            Optional.None => {},
+        }
+        if (stream.reset_by_peer) {
+            connection.drop(stream);
+            return bytes.ok();
+        }
+        let method = "";
+        let path = "";
+        let authority = "";
+        for (let field in stream.fields) {
+            let (name, value) = field;
+            if (name == ":method") {
+                method = value;
+            } else if (name == ":path") {
+                path = value;
+            } else if (name == ":authority") {
+                authority = value;
+            }
+        }
+        last headers: header_map.Headers = new;
+        last request_method = methods.parse(method);
+        if (!optional.is_some<methods.HttpMethod>(request_method) || is_err(fill(headers, stream.fields, 0))) {
+            return answer(connection, stream, status_only(400));
+        }
+        if (authority.byte_length > 0 && !headers.contains("host")) {
+            if (!header_map.is_valid_value(authority)) {
+                return answer(connection, stream, status_only(400));
+            }
+            headers.add("host", authority);
+        }
+        last request = new messages.HttpRequest<List<uint8>>(optional.value_or<methods.HttpMethod>(request_method,
+            methods.HttpMethod.Get), path, headers, connection.take_data(stream), messages.Version.Http2);
+        last response = match (handler(request)) {
+            Result.Ok(reply) => reply,
+            Result.Err(_) => status_only(500),
+        };
+        return answer(connection, stream, response);
+    };
+
+    /// @brief Sends `response` on `stream` and drops it. A stream error (the client reset it) ends only the
+    /// stream.
+    let answer = func(connection: session.Session, stream: session.Stream,
+        response: messages.HttpResponse<List<uint8>>) -> Result<Unit> {
+        last fields: List<(string, string)> = new;
+        fields.append((":status", response.status.to_string()));
+        append_regular(fields, response.headers);
+        last trailer_fields: List<(string, string)> = new;
+        append_regular(trailer_fields, response.trailers);
+        last only_headers = response.body.length == 0 && trailer_fields.length == 0;
+        if (stream.reset_by_peer) {
+            connection.drop(stream);
+            return bytes.ok();
+        }
+        match (send_response(connection, stream, fields, response.body, trailer_fields, only_headers)) {
+            Result.Ok(_) => {
+                // An answer before the request ended (such as a 431): the rest of the request is not wanted, and
+                // its frames are discarded after RST_STREAM NO_ERROR (RFC 9113 section 8.1).
+                if (!stream.ended) {
+                    connection.reset(stream, session.NoError);
+                } else {
+                    connection.drop(stream);
+                }
+                return bytes.ok();
+            },
+            Result.Err(problem) => {
+                if (connection.closed) {
+                    // The client gone in order ends serving with `Ok` (`ended`); any other failure with the error.
+                    return if (connection.peer_ended) bytes.ok() else Result<Unit>.Err(problem);
+                }
+                // The peer reset the stream, or the response could not be sent (such as a header list past the
+                // peer's limit): the stream ends here, with RST_STREAM unless the peer already reset it.
+                if (stream.reset_by_peer) {
+                    connection.drop(stream);
+                } else {
+                    connection.reset(stream, session.InternalError);
+                }
+                return bytes.ok();
+            },
+        }
+    };
+
+    let send_response = func(connection: session.Session, stream: session.Stream, fields: List<(string, string)>,
+        body: List<uint8>, trailer_fields: List<(string, string)>, only_headers: bool) -> Result<Unit> {
+        connection.send_fields(stream, fields, only_headers)?;
+        if (only_headers) {
+            return bytes.ok();
+        }
+        connection.send_data(stream, body, trailer_fields.length == 0)?;
+        if (trailer_fields.length > 0) {
+            connection.send_fields(stream, trailer_fields, true)?;
+        }
+        return bytes.ok();
+    };
+
+    /// @brief The server's side of one stream of `serve_streams`, handed to the handler once the request's header
+    /// fields arrived: the request body is read as it arrives, and the response is sent in parts.
+    .[NotThreadSafe, Since("0.3.1")]
+    export const H2ServerStream = class (
+        last connection: session.Session;
+        last state: session.Stream;
+        let wait: duration.Duration? = Optional<duration.Duration>.None;
+        let deadline: duration.Duration? = Optional<duration.Duration>.None;
+
+        /// @brief Created by `serve_streams`.
+        export const init = func(seal: Seal, owner: session.Session, opened: session.Stream) {
+            connection = owner;
+            state = opened;
+        };
+
+        /// @brief The stream identifier.
+        export const id = func -> int => state.id;
+
+        /// @brief The request's header fields as received, pseudo-fields first, names lowercase.
+        export const fields = func -> List<(string, string)> => state.fields;
+
+        /// @brief As `H2Stream.set_read_timeout`, for the reads that `receive` and the sends do. While a read timeout
+        /// or a deadline is set, the connection's body-idle timeout leaves the stream to them.
+        export const set_read_timeout = func(timeout: duration.Duration) {
+            wait = if (timeout.is_zero()) Optional<duration.Duration>.None else Optional<duration.Duration>.Some(checked_wait(timeout));
+            state.own_wait = optional.is_some<duration.Duration>(wait) || optional.is_some<duration.Duration>(deadline);
+        };
+
+        /// @brief As `H2Stream.set_deadline`, for `receive`, `send`, `send_headers` and `send_trailers`: once the
+        /// deadline has passed each fails at once with an Io error of kind TimedOut.
+        .Since("0.3.1")
+        export const set_deadline = func(budget: duration.Duration) {
+            deadline = deadline_after(budget);
+            state.own_wait = true;
+            if (!optional.is_some<duration.Duration>(deadline)) {
+                set_read_timeout(if (budget.is_zero()) duration.of_nanos(1) else budget);
+            }
+        };
+
+        /// @brief Removes the deadline and the read timeout, so that the answer to a call whose deadline passed
+        /// (its status) can still be sent.
+        .Since("0.3.1")
+        export const clear_deadline = func {
+            deadline = Optional<duration.Duration>.None;
+            wait = Optional<duration.Duration>.None;
+            state.own_wait = false;
+        };
+
+        /// @brief The next piece of the request body, or `None` once the request ended; trailers are skipped.
+        /// Reading pumps the connection, so frames of its other streams are buffered within their windows. A stream
+        /// the client reset fails with `http.h2_reset`.
+        .NoDiscard
+        export const receive = func -> Result<List<uint8>?> {
+            while (true) {
+                match (state.failure) {
+                    Optional.Some(problem) => {
+                        return Result<List<uint8>?>.Err(problem);
+                    },
+                    Optional.None => {},
+                }
+                if (state.data.length > 0) {
+                    return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(connection.take_data(state)));
+                }
+                if (state.ended) {
+                    return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
+                }
+                if (state.reset_by_peer) {
+                    return Result<List<uint8>?>.Err(error.custom(session.ResetCode, "the peer reset the stream"));
+                }
+                if (!pump_within(connection, wait, deadline)?) {
+                    return Result<List<uint8>?>.Err(error.custom(session.ClosedCode,
+                        "the client closed the connection"));
+                }
+            }
+        };
+
+        /// @brief Whether the client ended the request.
+        export const request_ended = func -> bool => state.ended;
+
+        /// @brief Whether the client reset the stream.
+        export const reset_by_client = func -> bool => state.reset_by_peer;
+
+        /// @brief Sends the response's header fields, `:status` first, names lowercase; ends the stream when
+        /// `end_stream`.
+        .NoDiscard
+        export const send_headers = func(fields: List<(string, string)>, end_stream: bool) -> Result<Unit> {
+            if (state.reset_by_peer) {
+                return Result<Unit>.Err(error.custom(session.ResetCode, "the peer reset the stream"));
+            }
+            return unless (!is_past(deadline)) Result<Unit>.Err(deadline_passed());
+            last previous = bound_wait(connection, wait, deadline);
+            last sent = connection.send_fields(state, fields, end_stream);
+            restore_wait(connection, previous);
+            return sent;
+        };
+
+        /// @brief Sends `data` as DATA, ending the stream when `end_stream`; waits for flow control as needed.
+        .NoDiscard
+        export const send = func(data: List<uint8>, end_stream: bool) -> Result<Unit> {
+            return unless (!is_past(deadline)) Result<Unit>.Err(deadline_passed());
+            last previous = bound_wait(connection, wait, deadline);
+            last sent = connection.send_data(state, data, end_stream);
+            restore_wait(connection, previous);
+            return sent;
+        };
+
+        /// @brief Sends the trailer fields, which end the stream.
+        .NoDiscard
+        export const send_trailers = func(fields: List<(string, string)>) -> Result<Unit> => send_headers(fields, true);
+
+        /// @brief Resets the stream with CANCEL; the client's late frames on it are discarded.
+        export const cancel = func {
+            connection.reset(state, session.Cancel);
+        };
+
+        /// @brief "H2ServerStream(ID)".
+        export override const to_string = func -> string => "H2ServerStream(" + state.id.to_string() + ")";
+    );
+
+    /// @brief Serves one HTTP/2 connection over `transport` stream by stream, for calls that stream: reads the client's
+    /// preface, then hands each request to `handler` as an `H2ServerStream` as soon as its header fields arrive, one at
+    /// a time in stream order, until the client closes the connection. The handler reads the request body as it arrives
+    /// and sends the response in parts. A request body has no total limit; each stream buffers at most its window
+    /// (`settings.stream_window`), and a request waiting behind the running handler at most its initial window, which
+    /// it gets no more of until its handler starts, so the waiting ones never fill the connection buffer. Handlers run
+    /// one at a time, so a long stream starves the connection's other calls until it ends, not merely delays them
+    /// (head-of-line blocking, a limit of 0.3.1; open one connection per concurrent call). So a client that sends, from
+    /// the task that holds a live call waiting for it, a request body longer than the stream window stalls until a read
+    /// timeout passes: the queued request gets no window until the live call ends. The client's preface and first
+    /// SETTINGS must arrive within `settings.preface_timeout`, a connection with no stream open may stay idle for
+    /// `settings.idle_timeout`, and a header block must end within `settings.request_head_timeout`; past one of these
+    /// the connection ends with GOAWAY NO_ERROR, as an orderly close. A live stream on which no DATA moves either way
+    /// for `settings.stream_idle_timeout` (5 minutes by default), unless its handler set a read timeout or a
+    /// deadline, or whose response waits `settings.window_stall_timeout` for window, is reset with CANCEL: a call that
+    /// may stay quiet longer raises that timeout, sends heartbeats, or sets its own read timeout.
+    /// When the handler returns, a response it did not end is reset with INTERNAL_ERROR, and a request it did not read
+    /// to its end with NO_ERROR (RFC 9113 section 8.1). A handler `Err` resets the stream, unless the connection
+    /// failed, which ends serving. A request whose header list is over the limit is answered with 431. Returns `Ok`
+    /// when the client closes the connection, and the connection error otherwise. A client that sent GOAWAY has closed
+    /// the connection, even when its system then resets the connection under this end's late frames, which this end may
+    /// meet on a write or on its next read. A reset that follows neither a GOAWAY nor the end of the client's data ends
+    /// serving with the transport's error, unless a handler met it and did not return it. On Windows, a reset discards
+    /// the client's frames this end has not read yet, so a GOAWAY not yet read when the reset arrives is lost, and
+    /// serving ends with the reset's error.
+    .[NoDiscard, Since("0.3.1")]
+    export let serve_streams = func(transport: Transport<List<uint8>, List<uint8>>,
+        handler: func(H2ServerStream) -> Result<Unit>, settings: H2Settings) -> Result<Unit> {
+        last connection = new session.Session(transport, true, limits_of(settings));
+        connection.hold_queued = true;
+        if (!begin_serving(connection, transport, settings)?) {
+            return bytes.ok();
+        }
+        while (true) {
+            match (opened_stream(connection)) {
+                Optional.Some(stream) => {
+                    stream.handled = true;
+                    if (!serve_live(connection, stream, handler)?) {
+                        return bytes.ok();
+                    }
+                },
+                Optional.None => {
+                    if (!pump_or_end(connection)?) {
+                        return bytes.ok();
+                    }
+                },
+            }
+        }
+    };
+
+    /// @brief The oldest stream whose header fields arrived, or that failed, not yet handled.
+    let opened_stream = func(connection: session.Session) -> session.Stream? {
+        for (let stream in connection.streams) {
+            if (!stream.handled && (stream.has_fields || stream.optional_failed())) {
+                return Optional<session.Stream>.Some(stream);
+            }
+        }
+        return Optional<session.Stream>.None;
+    };
+
+    /// @brief Runs the handler on one stream and closes what it left open: false when the client closed the
+    /// connection meanwhile, and the error of a connection error. A RST_STREAM that fails closes the session,
+    /// which `Session.reset` does not report: serving then ends as `ended` says, with `Ok` only when the client
+    /// ended the connection in order.
+    let serve_live = func(connection: session.Session, stream: session.Stream, handler: func(H2ServerStream) -> Result<Unit>)
+        -> Result<bool> {
+        match (stream.failure) {
+            Optional.Some(problem) => {
+                last code = match (problem) {
+                    error.Error.Custom(detail) => detail.code(),
+                    _ => "",
+                };
+                if (code == "hpack.header_list_size") {
+                    answer(connection, stream, status_only(431))?;
+                    return still_open(connection);
+                }
+                if (!stream.reset_by_peer) {
+                    connection.reset(stream, session.ProtocolError);
+                } else {
+                    connection.drop(stream);
+                }
+                return still_open(connection);
+            },
+            Optional.None => {},
+        }
+        if (stream.reset_by_peer) {
+            connection.drop(stream);
+            return Result<bool>.Ok(true);
+        }
+        stream.incremental = true;
+        last outcome = handler(new H2ServerStream(Seal.Value, connection, stream));
+        if (connection.closed) {
+            // The client closed the connection, or a connection error closed it.
+            if (connection.peer_ended) {
+                return Result<bool>.Ok(false);
+            }
+            return match (outcome) {
+                Result.Err(problem) => if (closed_by_client(problem)) Result<bool>.Ok(false) else Result<bool>.Err(problem),
+                Result.Ok(_) => Result<bool>.Ok(false),
+            };
+        }
+        if (stream.reset_by_peer || stream.state == session.StreamState.Closed) {
+            connection.drop(stream);
+        } else if (is_err(outcome) || stream.state == session.StreamState.Open
+            || stream.state == session.StreamState.HalfClosedRemote) {
+            // The response did not end: the stream cannot be completed.
+            connection.reset(stream, session.InternalError);
+        } else {
+            // The response ended before the request: the rest of the request is not wanted.
+            connection.reset(stream, session.NoError);
+        }
+        return still_open(connection);
+    };
+
+    /// @brief Whether serving goes on after a stream was closed: true while the connection is open, and otherwise
+    /// as `ended`.
+    let still_open = func(connection: session.Session) -> Result<bool> {
+        return unless (connection.closed) Result<bool>.Ok(true);
+        return ended(connection);
+    };
+
+    /// @brief How serving ends on a closed connection: false (`Ok`) when the client ended it in order, its data
+    /// ended at a frame boundary or the connection was reset after its GOAWAY, and otherwise the failed write
+    /// that closed it.
+    let ended = func(connection: session.Session) -> Result<bool> {
+        return unless (!connection.peer_ended) Result<bool>.Ok(false);
+        return Result<bool>.Err(optional.value_or<error.Error>(connection.write_failure,
+            error.custom(session.ClosedCode, "the HTTP/2 connection is closed")));
+    };
+
+    /// @brief Whether `problem` says the peer closed the connection.
+    let closed_by_client = func(problem: error.Error) -> bool => match (problem) {
+        error.Error.Custom(detail) => detail.code() == session.ClosedCode,
+        _ => false,
+    };
+
+    /// @brief Half-closes `wire` when it is a `TcpTransport` or a `TlsStream`, then reads and discards until the peer
+    /// closes, `limit` octets were read, a read fails, or one second passed. Without the clock each read waits at
+    /// most one second, and the drain makes at most 64 reads.
+    let drain = func(wire: Transport<List<uint8>, List<uint8>>, limit: int) {
+        if (wire is tcp_wire: TcpTransport) {
+            if (is_err(tcp_wire.stream.shutdown_write())) {
+                return;
+            }
+        } else if (wire is tls_wire: tls_stream.TlsStream) {
+            if (is_err(tls_wire.shutdown(Shutdown.Write))) {
+                return;
+            }
+        } else {
+            return;
+        }
+        last budget: int64 = 1000000000;
+        last started = system_clock.create().monotonic();
+        let octets = 0;
+        let reads = 0;
+        while (octets < limit) {
+            reads++;
+            if (is_clock_err(started) && reads > 64) {
+                return;
+            }
+            let left = budget;
+            match (started) {
+                Result.Ok(at) => {
+                    match (system_clock.create().monotonic()) {
+                        Result.Ok(now) => {
+                            left = budget - now.minus(at).to_nanos();
+                        },
+                        Result.Err(_) => {},
+                    }
+                },
+                Result.Err(_) => {},
+            }
+            if (left <= 0) {
+                return;
+            }
+            set_wait(wire, duration.of_nanos(left));
+            match (wire.receive()) {
+                Result.Ok(chunk) => {
+                    match (chunk) {
+                        Optional.Some(piece) => {
+                            octets += piece.length;
+                        },
+                        Optional.None => {
+                            return;
+                        },
+                    }
+                },
+                Result.Err(_) => {
+                    return;
+                },
+            }
+        }
+    };
+
+    /// @brief Whether a clock reading failed.
+    let is_clock_err = func(reading: Result<duration.Duration>) -> bool => match (reading) {
+        Result.Ok(_) => false,
+        Result.Err(_) => true,
+    };
+
+    /// @brief A nonnegative wait, or the trap of a negative one.
+    let checked_wait = func(timeout: duration.Duration) -> duration.Duration {
+        if (timeout.is_negative()) {
+            trap_with_message("invalid argument: negative timeout");
+        }
+        return timeout;
+    };
+
+    /// @brief Pumps once with the transport's reads bounded by `wait` and `deadline`, when they are set.
+    let pump_within = func(connection: session.Session, wait: duration.Duration?,
+        deadline: duration.Duration?) -> Result<bool> {
+        last previous = bound_wait(connection, wait, deadline);
+        last pumped = connection.pump();
+        restore_wait(connection, previous);
+        return pumped;
+    };
+
+    /// @brief Makes the connection's reads also wait at most `wait`, and its reads and writes (TCP or TLS) end by
+    /// `deadline`, when they are set; returns the stream wait and deadline to restore.
+    let bound_wait = func(connection: session.Session, wait: duration.Duration?,
+        deadline: duration.Duration?) -> (duration.Duration?, duration.Duration?) {
+        match (connection.guard) {
+            Optional.Some(asked) => {
+                if (asked is guard: WaitGuard) {
+                    last previous: (duration.Duration?, duration.Duration?) =
+                        (guard.stream_wait, guard.stream_deadline);
+                    if (optional.is_some<duration.Duration>(wait)) {
+                        guard.stream_wait = wait;
+                    }
+                    if (optional.is_some<duration.Duration>(deadline)) {
+                        guard.set_deadline(deadline);
+                    }
+                    return previous;
+                }
+            },
+            Optional.None => {},
+        }
+        last none: (duration.Duration?, duration.Duration?) =
+            (Optional<duration.Duration>.None, Optional<duration.Duration>.None);
+        return none;
+    };
+
+    /// @brief Puts back the stream wait and deadline that `bound_wait` replaced.
+    let restore_wait = func(connection: session.Session,
+        previous: (duration.Duration?, duration.Duration?)) {
+        match (connection.guard) {
+            Optional.Some(asked) => {
+                if (asked is guard: WaitGuard) {
+                    let (wait, deadline) = previous;
+                    guard.stream_wait = wait;
+                    guard.set_deadline(deadline);
+                }
+            },
+            Optional.None => {},
+        }
+    };
+
+    /// @brief A response with `code` and nothing else.
+    let status_only = func(code: int) -> messages.HttpResponse<List<uint8>> =>
+        new messages.HttpResponse<List<uint8>>(code, new header_map.Headers(), new, messages.Version.Http2);
+
+    let is_err = func(outcome: Result<Unit>) -> bool => match (outcome) {
+        Result.Ok(_) => false,
+        Result.Err(_) => true,
+    };
+
+    /// @brief Appends the fields of `headers` an HTTP/2 message can carry, names lowercased.
+    let append_regular = func(fields: List<(string, string)>, headers: header_map.Headers) {
+        for (let i = 0; i < headers.size(); i++) {
+            last name = strings.to_ascii_lower(headers.name_at(i));
+            last value = headers.value_at(i);
+            if (name == "host" || name == "connection" || name == "keep-alive" || name == "proxy-connection"
+                || name == "transfer-encoding" || name == "upgrade" || (name == "te" && value != "trailers")) {
+                continue;
+            }
+            fields.append((name, value));
+        }
+    };
+
+    /// @brief Adds the regular fields of `list` from position `from` to `headers`; PROTOCOL_ERROR for one that
+    /// `Headers` cannot hold.
+    let fill = func(headers: header_map.Headers, list: List<(string, string)>, from: int) -> Result<Unit> {
+        for (let i = from; i < list.length; i++) {
+            let (name, value) = list[i];
+            if (name.byte_length > 0 && name.byte_at(0) == b':') {
+                continue;
+            }
+            if (!header_map.is_token(name) || !header_map.is_valid_value(value)) {
+                return Result<Unit>.Err(error.custom("PROTOCOL_ERROR", "a field that Headers cannot hold"));
+            }
+            headers.add(name, value);
+        }
+        return bytes.ok();
+    };
+
+    /// @brief The decimal value of three checked digits.
+    let int_of = func(text: string) -> int {
+        let value = 0;
+        for (let i = 0; i < text.byte_length; i++) {
+            value = value * 10 + ((text.byte_at(i) - b'0') as int);
+        }
+        return value;
+    };
+
+    let limits_of = func(settings: H2Settings) -> session.Limits => new session.Limits(settings.header_list_limit,
+        settings.max_streams, settings.stream_window, settings.max_body, settings.connection_buffer);
 );

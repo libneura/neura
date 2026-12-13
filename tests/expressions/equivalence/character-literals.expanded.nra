@@ -1,11 +1,11 @@
 // character-literals.chars.nra written with decimal literals and the `byte`
 // type that its character literals have without an expected type.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let identity = func<T>(value: T) -> T => value;
+const identity = func<T>(value: T) -> T => value;
 
-let count = func(text: string, wanted: byte) -> int {
+const count = func(text: string, wanted: byte) -> int {
     let found = 0;
     for (let value: byte in text.to_bytes()) {
         if (value == wanted || value == 9) {
@@ -16,7 +16,7 @@ let count = func(text: string, wanted: byte) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let letter: byte = 72;
         let plain: byte = 65;
         let code: int32 = 10;

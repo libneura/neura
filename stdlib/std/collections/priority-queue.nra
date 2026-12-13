@@ -1,20 +1,20 @@
-let cell = import:Std.Core.Cell;
-let iterators = import:Std.Collections.Iterator;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let.promote _ = import:Std.Collections.Queue;
+import Std.Core.Cell as cell;
+import Std.Collections.Iterator as iterators;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import * from Std.Collections.Queue;
 
 /// @brief Binary min-heaps that dequeue a least element under the supplied comparator.
 /// Equal-priority elements have no FIFO guarantee. The comparator must leave the queue structure
 /// unchanged. Structural changes during a comparison trap. Equality and hashing use identity.
-/// @see [Std.Collections.PriorityQueue](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-PriorityQueue)
-#Since("0.1.0")
+/// @see [Std.Collections.PriorityQueue](https://github.com/libneura/neura/wiki/Stdlib-Collections-PriorityQueue)
+.Since("0.1.0")
 export let PriorityQueue = module (
     /// @brief A min-heap that exposes the least element according to its comparator.
-    #NotThreadSafe
+    .NotThreadSafe
     export let PriorityQueue = class<T> implements Queue<T> (
         /// @brief Heap order: the children of index i are at 2i + 1 and 2i + 2.
-        let heap: T[list];
+        let heap: List<T>;
         /// @brief The total ordering used to maintain the heap.
         last comparator: func(T, T) -> ordering.Ordering;
         /// @brief The structural modification count shared with iterators.
@@ -24,9 +24,9 @@ export let PriorityQueue = module (
 
         /// @brief Copies `items` and heapifies the copy in linear time.
         /// @pre The comparator defines a total order and leaves the queue structure unchanged.
-        export let init = func(items: T[list], c: func(T, T) -> ordering.Ordering) {
+        export let init = func(items: List<T>, c: func(T, T) -> ordering.Ordering) {
             comparator = c;
-            last values: T[list] = new;
+            last values: List<T> = new;
             last count = items.length;
             let i = 0;
             while (i < count) {
@@ -58,7 +58,7 @@ export let PriorityQueue = module (
             while (index > 0) {
                 last parent = (index - 1) / 2;
                 last above = heap[parent];
-                if (not less(item, above, expected)) {
+                if (!less(item, above, expected)) {
                     break;
                 }
                 heap[index] = above;
@@ -73,7 +73,7 @@ export let PriorityQueue = module (
         let sift_down = func(start: int, item: T, expected: uint64) {
             last count = heap.length;
             let index = start;
-            do {
+            loop {
                 let child = 2 * index + 1;
                 if (child >= count) {
                     break;
@@ -83,7 +83,7 @@ export let PriorityQueue = module (
                     child = right;
                 }
                 last below = heap[child];
-                if (not less(below, item, expected)) {
+                if (!less(below, item, expected)) {
                     break;
                 }
                 heap[index] = below;
@@ -125,8 +125,8 @@ export let PriorityQueue = module (
         };
 
         /// @brief A least element, or None when empty.
-        #NoDiscard
-        export let peek = func -> optional.Optional<T> {
+        .NoDiscard
+        export let peek = func -> T? {
             if (heap.length == 0) {
                 return optional.Optional<T>.None;
             }
@@ -134,7 +134,7 @@ export let PriorityQueue = module (
         };
 
         /// @brief Removes a least element and returns it as `Some`, or returns `None` when empty.
-        export let try_dequeue = func -> optional.Optional<T> {
+        export let try_dequeue = func -> T? {
             if (heap.length == 0) {
                 return optional.Optional<T>.None;
             }
@@ -143,14 +143,14 @@ export let PriorityQueue = module (
 
         /// @brief Removes all queued elements.
         export let clear = func {
-            last empty: T[list] = new;
+            last empty: List<T> = new;
             heap = empty;
             modifications.value = modifications.value + 1;
         };
 
         /// @brief Dequeues everything into a new built-in list, least first.
-        export let drain_sorted = func -> T[list] {
-            last result: T[list] = new;
+        export let drain_sorted = func -> List<T> {
+            last result: List<T> = new;
             while (heap.length > 0) {
                 result.append(dequeue());
             }
@@ -160,7 +160,7 @@ export let PriorityQueue = module (
         /// @brief Tests membership with `value.equals(element)`.
         export let contains = func(value: T) -> bool {
             for (let element in heap) {
-                if (value === element) {
+                if (value.equals(element)) {
                     return true;
                 }
             }
@@ -168,8 +168,8 @@ export let PriorityQueue = module (
         };
 
         /// @brief A new built-in list in heap order, which is not sorted.
-        export let to_list = func -> T[list] {
-            last result: T[list] = new;
+        export let to_list = func -> List<T> {
+            last result: List<T> = new;
             for (let element in heap) {
                 result.append(element);
             }
@@ -209,7 +209,7 @@ export let PriorityQueue = module (
 
         /// @brief Formats elements as `[a, b, c]` in heap order. The queue prints "(this collection)" where
         /// its own text reaches it again.
-        export let.override to_string = func -> string {
+        export override let to_string = func -> string {
             if (printing) {
                 return "(this collection)";
             }
@@ -224,7 +224,7 @@ export let PriorityQueue = module (
     /// modification count before every step.
     let PriorityQueueIterator = class<T> implements iterators.Iterator<T> (
         /// @brief The heap list in heap order.
-        last source: T[list];
+        last source: List<T>;
         /// @brief The live modification counter shared with the source collection.
         last modifications: cell.Cell<uint64>;
         /// @brief The source version recorded when the iterator was created.
@@ -233,7 +233,7 @@ export let PriorityQueue = module (
         let position: int = 0;
 
         /// @brief Captures the heap and current modification count.
-        export let init = func(values: T[list], counter: cell.Cell<uint64>) {
+        export let init = func(values: List<T>, counter: cell.Cell<uint64>) {
             source = values;
             modifications = counter;
             expected = counter.value;
@@ -261,17 +261,17 @@ export let PriorityQueue = module (
         };
 
         /// @brief Names the iterator and its position.
-        export let.override to_string = func -> string =>
-            "PriorityQueueIterator(position " .. position.to_string() .. ")";
+        export override let to_string = func -> string =>
+            "PriorityQueueIterator(position " + position.to_string() + ")";
     );
 
     /// @brief Creates an empty queue using the total order defined by `c`.
     export let create = func<T>(c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T> {
-        last empty: T[list] = new;
+        last empty: List<T> = new;
         return new(empty, c);
     };
 
     /// @brief Copies and heapifies `items` in linear time using the total order defined by `c`.
-    export let from_list = func<T>(items: T[list], c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T> =>
+    export let from_list = func<T>(items: List<T>, c: func(T, T) -> ordering.Ordering) -> PriorityQueue<T> =>
         new PriorityQueue<T>(items, c);
 );

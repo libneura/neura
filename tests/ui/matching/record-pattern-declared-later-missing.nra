@@ -1,0 +1,7 @@
+// The coverage of a record declared after the match names its components
+// (E0410).
+const read = func(p: Point) -> int => match (p) {
+    Point(0, y) => y,
+};
+
+const Point = record (x: int, y: int);

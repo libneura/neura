@@ -1,2 +1,2 @@
-let ui = import:Std.Ui;
+import Std.Ui as ui;
 let view = html(receive: func(ui.KeyEvent) -> void) { <button on:click={receive}>Save</button> };

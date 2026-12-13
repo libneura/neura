@@ -1,0 +1,24 @@
+// An #Immutable resource is held to the same rule as any other: it may not be given to a function that stores it in a
+// global.
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+.[Immutable]
+const Resource = class implements closeable.Closeable (
+    export last id: int64;
+    export const init = func(value: int64) { id = value; };
+    export const size = func -> int64 => id;
+    export const close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+
+let kept: Resource? = nil;
+const keep = func(r: Resource) -> void {
+    kept = r;
+};
+const work = func() -> Result<int> {
+    using (const source = new Resource(1)) {
+        keep(source);
+    }
+    return Result<int>.Ok(0);
+};

@@ -1,19 +1,19 @@
-let.promote _ = import:Std.Collections.Set;
+import * from Std.Collections.SetView;
 
 /// @brief Comparisons of sets of different classes through the read-only interface
 /// (Stdlib.md section 9.10).
-/// @see [Std.Collections.Sets](https://github.com/Kayyo321/neura/wiki/Stdlib-Collections-Sets)
-#Since("0.1.0")
+/// @see [Std.Collections.Sets](https://github.com/libneura/neura/wiki/Stdlib-Collections-Sets)
+.Since("0.1.0")
 export let Sets = module (
     /// @brief Whether the sets have the same size and `a` contains each element of
     /// `b`, by `a`'s own membership test.
-    export let same_elements = func<T>(a: Set<T>, b: Set<T>) -> bool {
+    export let same_elements = func<T>(a: SetView<T>, b: SetView<T>) -> bool {
         if (a.size() != b.size()) {
             return false;
         }
         last items = b.iterator();
         while (items.has_next()) {
-            return false unless a.contains(items.next());
+            return unless (a.contains(items.next())) false;
         }
         return true;
     };

@@ -1,20 +1,20 @@
-let duration = import:Std.Time.Duration;
-let.promote _ = import:Std.Time.Instant;
-let result = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Time.Duration as duration;
+import * from Std.Time.Instant;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
 
 /// @brief A source of time (Stdlib.md section 12.1). Library code that needs time takes a Clock, so tests can
 /// pass a FixedClock; SystemClock reads the host.
-/// @see [Std.Time.Clock](https://github.com/Kayyo321/neura/wiki/Stdlib-Time-Clock)
-#Since("0.1.0")
+/// @see [Std.Time.Clock](https://github.com/libneura/neura/wiki/Stdlib-Time-Clock)
+.Since("0.1.0")
 export let Clock = module (
     /// @brief Defines wall time, monotonic elapsed time, and waiting for a duration.
     export let Clock = interface (
         /// @brief The current point on the UTC time line.
-        #NoDiscard
+        .NoDiscard
         let now = func -> result.Result<Instant>;
         /// @brief Elapsed time from an arbitrary fixed origin; never decreases.
-        #NoDiscard
+        .NoDiscard
         let monotonic = func -> result.Result<duration.Duration>;
         /// @brief Waits for the duration; a zero or negative duration returns at once.
         let sleep = func(span: duration.Duration) -> result.Result<Unit>;

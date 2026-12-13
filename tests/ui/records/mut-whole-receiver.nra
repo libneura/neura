@@ -1,0 +1,8 @@
+// A 'mut' method assigns its record's components, not the record.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+    export mut const take = func(o: &P) { x += o.x; };
+);
+const Q = record (let x: int) (
+    export mut const reset = func() { instance = Q(0); };
+);

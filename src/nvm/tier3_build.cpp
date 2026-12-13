@@ -1,9 +1,12 @@
 #include "tier3.hpp"
+#include "compile_observer.hpp"
+#include "tier3_frame_liveness.hpp"
 #include "environment.hpp"
 
 #include "heap.hpp"
 #include "nvr/format.hpp"
 #include "tier1.hpp"
+#include "tier3_passes.hpp"
 
 #include "jit/tier3_native.hpp"
 #include "kernels/kernel_binding.hpp"
@@ -13,10 +16,94 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <map>
+#include <string_view>
 #include <utility>
 
+#ifdef NEURA_TEST_FRAME_HOOKS
+#include <charconv>
+#include "../../tests/bench-wall/frame-liveness-oracle.hpp"
+#endif
+
+namespace neura::nvm {
+namespace {
+
+std::int64_t thread_cpu_time() noexcept {
+#ifdef CLOCK_THREAD_CPUTIME_ID
+    std::timespec time{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time) == 0)
+        return static_cast<std::int64_t>(time.tv_sec) * 1'000'000'000 + time.tv_nsec;
+#endif
+    return -1;
+}
+
+class CompileScope {
+public:
+    CompileScope(CompileObserver* observer, const tier2::Region& program, tier3::Variant variant,
+                 std::string_view kind, std::uint32_t entry = nvr::absent)
+        : observer_(observer), event_{kind, "rejected", program.function, program.program_id,
+                                      static_cast<std::uint32_t>(variant), entry, {}, {}, {}, -1} {
+        if (!observer_) return;
+        cpu_start_ = thread_cpu_time();
+        event_.start = std::chrono::steady_clock::now();
+    }
+
+    ~CompileScope() { finish(event_.outcome); }
+
+    void finish(std::string_view outcome) noexcept {
+        if (!observer_) return;
+        event_.end = std::chrono::steady_clock::now();
+        const auto cpu_end = thread_cpu_time();
+        if (cpu_start_ >= 0 && cpu_end >= cpu_start_) event_.cpu_nanoseconds = cpu_end - cpu_start_;
+        event_.outcome = outcome;
+        event_.thread = std::this_thread::get_id();
+        observer_->compilation(event_);
+        observer_ = nullptr;
+    }
+
+private:
+    CompileObserver* observer_;
+    CompileEvent event_;
+    std::int64_t cpu_start_ = -1;
+};
+
+// Only diagnostic runs probe contention. Cache hits and wait intervals do
+// not count as code generation. Acquire the lock before timing publication.
+std::unique_lock<std::mutex> compile_lock(std::mutex& mutex, CompileObserver* observer,
+                                         const tier2::Region& program, tier3::Variant variant,
+                                         std::uint32_t entry = nvr::absent) {
+    if (!observer) return std::unique_lock(mutex);
+    std::unique_lock lock(mutex, std::try_to_lock);
+    if (!lock.owns_lock()) {
+        CompileScope wait(observer, program, variant, "lock_wait", entry);
+        lock.lock();
+        wait.finish("acquired");
+    }
+    return lock;
+}
+
+} // namespace
+} // namespace neura::nvm
+
 namespace neura::nvm::tier3 {
+
+#ifdef NEURA_TEST_FRAME_HOOKS
+std::optional<std::uint64_t> frame_replay_seed() {
+    // Native code is cached within a process, so keep its test seed fixed.
+    static const auto seed = []() -> std::optional<std::uint64_t> {
+        const auto* text = std::getenv("NEURA_TIER3_TEST_FRAME_SEED");
+        if (text == nullptr) return std::nullopt;
+        const auto* end = text + std::strlen(text);
+        std::uint64_t value = 0;
+        const auto parsed = std::from_chars(text, end, value);
+        if (parsed.ec != std::errc{} || parsed.ptr != end) return std::nullopt;
+        return value;
+    }();
+    return seed;
+}
+#endif
+
 namespace {
 
 using tier2::Code;
@@ -155,6 +242,25 @@ bool control(Code code) {
     }
 }
 
+// The graph and its checks can run again when an exit replays its image block.
+bool replayable_prefix(Code code) {
+    switch (code) {
+    case Code::Budget:
+    case Code::Lift:
+    case Code::Mask:
+    case Code::Move:
+    case Code::Gather:
+    case Code::CheckRef: return true;
+    default: return false;
+    }
+}
+
+bool scalar_append(const nvr::Image& image, const nvr::Exit& exit) {
+    return exit.operation == nvr::StateOp::AppendElement && exit.arguments.size() == 2 &&
+           image.types[exit.arguments[0].type].kind == nvr::TypeKind::List &&
+           nvr::collection_components(image, exit.arguments[0].type) == nullptr;
+}
+
 // Whether `exit` is the kernel exit that native code computes itself (design
 // 7.3): the KERN entry neura.math.sqrt at ABI version 1, whose kernel takes
 // one binary64 argument, charges the constant formula 1 and returns a
@@ -186,13 +292,14 @@ constexpr std::size_t max_instructions = std::size_t{1} << 21;
 
 class Builder {
 public:
-    Builder(const nvr::Image& image, const tier2::Region& region, Variant variant)
-        : image_(image), region_(region), variant_(variant) {}
+    Builder(const nvr::Image& image, const tier2::Region& region, Variant variant, bool inline_callee = false)
+        : image_(image), region_(region), variant_(variant), inline_callee_(inline_callee) {}
 
-    BuildResult run(bool check) {
+    BuildResult run(bool check, bool carry_kernel_steps) {
         BuildResult result;
         auto program = std::make_unique<Program>();
         f_ = &program->ir;
+        f_->inline_kernels = carry_kernel_steps;
         if (!region_.program) return refuse("not a function program");
         prepare();
         if (!error_.empty()) return refuse(error_);
@@ -294,6 +401,70 @@ private:
         assigned_.assign(slots_, 0);
     }
 
+    // Follow graph work to a selector or the terminal operation of an arm.
+    const tier2::Op* after_replayable_prefix(std::size_t label, std::size_t end) const {
+        for (auto pc = label; pc < end; ++pc) {
+            if (!replayable_prefix(region_.code[pc].code)) return &region_.code[pc];
+        }
+        return nullptr;
+    }
+
+    bool outline_append_run(const tier2::Op& op) const {
+        if (!inline_callee_ || op.index >= region_.exits.size()) return false;
+        const auto& run = *region_.exits[op.index];
+        if (run.kind != nvr::ExitKind::State || run.operation != nvr::StateOp::AppendRun ||
+            run.arguments.size() < 4 || run.poll || !run.assignments.empty()) {
+            return false;
+        }
+        const auto& blocks = image_.functions[region_.function].blocks;
+        if (op.block >= blocks.size() || op.block >= region_.block_labels.size()) return false;
+        const auto& block = blocks[op.block];
+        if (block.exits.size() != 2) return false;
+        const auto& first = block.exits.front();
+        const auto& second = block.exits.back();
+        if (&run != &first && &run != &second) return false;
+        const auto& ordinary = &run == &first ? second : first;
+        if (ordinary.kind != nvr::ExitKind::State || !scalar_append(image_, ordinary) ||
+            ordinary.poll || !ordinary.assignments.empty() || ordinary.resume != run.resume ||
+            ordinary.arguments[0] != run.arguments[0] || ordinary.arguments[1] != run.arguments[3]) {
+            return false;
+        }
+
+        // Both helper arms must follow the actual selector from the original
+        // image block's label, with only graph evaluation and checks before
+        // the helpers. This excludes an earlier commit on either arm.
+        const auto begin = region_.block_labels[op.block];
+        const auto next_block = static_cast<std::size_t>(op.block) + 1;
+        const auto end = next_block < region_.block_labels.size() ? region_.block_labels[next_block] : region_.code.size();
+        if (begin >= end || end > region_.code.size()) return false;
+        const auto* selector = after_replayable_prefix(begin, end);
+        if (selector == nullptr || selector->block != op.block) return false;
+        std::uint32_t left;
+        std::uint32_t right;
+        if (selector->code == Code::Branch) {
+            left = selector->target;
+            right = selector->other;
+        } else if (selector->code == Code::Switch && selector->width == 2) {
+            const std::size_t first_arm = selector->index;
+            if (first_arm >= region_.operands.size() || region_.operands.size() - first_arm < 2) return false;
+            left = region_.operands[first_arm];
+            right = region_.operands[first_arm + 1];
+        } else {
+            return false;
+        }
+        const auto first_label = std::min(left, right);
+        const auto second_label = std::max(left, right);
+        const auto selector_pc = static_cast<std::size_t>(selector - region_.code.data());
+        if (first_label <= selector_pc || first_label == second_label || second_label >= end) return false;
+        const auto* earlier_arm = after_replayable_prefix(first_label, second_label);
+        const auto* later_arm = after_replayable_prefix(second_label, end);
+        if (earlier_arm != &op && later_arm != &op) return false;
+        const auto* append = earlier_arm == &op ? later_arm : earlier_arm;
+        return append != nullptr && append->code == Code::Helper && append->block == op.block &&
+               append->target == op.target && append->index < region_.exits.size() &&
+               region_.exits[append->index] == &ordinary;
+    }
+
     // --- The control-flow graph of the program's code --------------------------
 
     std::vector<std::uint32_t> successors(std::uint32_t pc) const {
@@ -310,9 +481,11 @@ private:
             for (unsigned i = 0; i < op.width; ++i) next.push_back(region_.operands[op.other + i]);
             return next;
         }
+        case Code::Helper:
+            if (outline_append_run(op)) return {};
+            return {op.target};
         case Code::Jump:
-        case Code::Call:
-        case Code::Helper: return {op.target};
+        case Code::Call: return {op.target};
         case Code::Leave:
         case Code::Return:
         case Code::Deopt: return {};
@@ -831,7 +1004,8 @@ private:
     }
 
     std::uint32_t heap_op(Op op, ValueType type, std::uint32_t a, std::uint32_t b = none, std::uint32_t c = none,
-                          std::uint32_t d = none, std::uint64_t imm = 0, std::uint32_t aux = none) {
+                          std::uint32_t d = none, std::uint64_t imm = 0, std::uint32_t aux = none,
+                          std::uint32_t guard = none) {
         Inst in;
         in.op = op;
         in.type = type;
@@ -841,16 +1015,19 @@ private:
         in.operands[3] = d;
         in.imm = imm;
         in.aux = aux;
+        in.guard = guard;
         if (op == Op::StoreField || op == Op::StoreElement || op == Op::StoreGlobal || op == Op::Widen) in.flags = Effect;
         return emit(std::move(in));
     }
 
     // typed_entry (machine.cpp): nil is a trap of its own for an object
     // type, then the handle must name a live entry of the type.
-    std::uint32_t typed_entry(std::uint32_t handle, std::uint32_t type_index, std::uint32_t state) {
-        if (image_.types[type_index].kind == nvr::TypeKind::Object && image_.minor_version >= 2) {
+    std::uint32_t typed_entry(std::uint32_t handle, std::uint32_t type_index, std::uint32_t state,
+                              bool non_nil = false) {
+        if (!non_nil && image_.types[type_index].kind == nvr::TypeKind::Object && image_.minor_version >= 2) {
             heap_check(Op::CheckNotNil, handle, none, 0, state);
         }
+        // Lookup still deoptimizes for nil. A replay reports the original trap.
         const auto entry = heap_check(Op::Lookup, handle, none, 0, state);
         heap_check(Op::CheckKind, entry, none, type_test(type_index), state);
         return entry;
@@ -864,11 +1041,12 @@ private:
         return static_cast<unsigned>(element_width(image_.types[t.reference]));
     }
 
-    // Whether every value of `v`'s type fits `bytes` bytes.
+    // Whether the producer of `v` guarantees a word that fits `bytes` bytes.
     bool fits(std::uint32_t v, unsigned bytes) const {
-        const auto& type = f_->insts[v].type;
-        const unsigned bits = type.type == Type::Int ? type.width : 64U;
-        return bytes >= 8 || bits <= 8 * bytes;
+        const auto& in = f_->insts[v];
+        if (bytes >= 8 || (in.type.type == Type::Int && in.type.width <= 8 * bytes)) return true;
+        // An opaque binary32 word may require eight-byte storage.
+        return bytes == 4 && detail::rounded_binary32(in);
     }
 
     // The inline form of a state operation (docs/runtime/NVM.md,
@@ -888,7 +1066,7 @@ private:
             return false;
         }
         // The profile and checkable variants write through the reference.
-        const bool checkable = variant_ != Variant::Standard;
+        const bool checkable = !standard_variant(variant_);
         switch (exit.operation) {
         case StateOp::ReadTag:
         case StateOp::ReadField:
@@ -916,16 +1094,18 @@ private:
         const auto result_type = slot_type_or(exit.result_slot, integer(64));
         std::uint32_t result = none;
         switch (exit.operation) {
-        case StateOp::ReadTag: result = heap_op(Op::LoadTag, result_type, typed_entry(args[0], types[0].type, state)); break;
+        case StateOp::ReadTag:
+            result = heap_op(Op::LoadTag, result_type, typed_entry(args[0], types[0].type, state, exit.receiver_non_nil));
+            break;
         case StateOp::ReadField: {
-            const auto entry = typed_entry(args[0], types[0].type, state);
+            const auto entry = typed_entry(args[0], types[0].type, state, exit.receiver_non_nil);
             heap_check(Op::CheckInit, entry, none, exit.immediate, state);
             result = heap_op(Op::LoadField, result_type, entry, none, none, none, exit.immediate,
                              f_->type_tests[type_test(types[0].type)].words);
             break;
         }
         case StateOp::WriteField: {
-            const auto entry = typed_entry(args[0], types[0].type, state);
+            const auto entry = typed_entry(args[0], types[0].type, state, exit.receiver_non_nil);
             heap_op(Op::StoreField, {}, entry, args[1], none, none, exit.immediate, f_->type_tests[type_test(types[0].type)].words);
             break;
         }
@@ -960,7 +1140,7 @@ private:
             const auto k = static_cast<std::uint64_t>(components->size());
             const auto words = heap_op(Op::LoadLength, integer(64), entry);
             const auto elements = arithmetic(lift::Opcode::Divide, words, constant(k, integer(bits_of(k))), state);
-            heap_check(Op::CheckIndex, args[1], elements, 0, state);
+            const auto bounds = heap_check(Op::CheckIndex, args[1], elements, 0, state);
             const auto first = arithmetic(lift::Opcode::Multiply, args[1], constant(k, integer(bits_of(k))), state);
             const auto word = arithmetic(lift::Opcode::Add, first, constant(exit.immediate, integer(bits_of(exit.immediate))),
                                          state);
@@ -969,9 +1149,9 @@ private:
             // The component rides in aux: its own alias class (Memory).
             const auto component = static_cast<std::uint32_t>(exit.immediate);
             if (exit.operation == StateOp::ReadComponent) {
-                result = heap_op(Op::LoadElement, result_type, data, word, storage, none, 8, component);
+                result = heap_op(Op::LoadElement, result_type, data, word, storage, none, 8, component, bounds);
             } else {
-                heap_op(Op::StoreElement, {}, data, word, storage, args[2], 8, component);
+                heap_op(Op::StoreElement, {}, data, word, storage, args[2], 8, component, bounds);
             }
             break;
         }
@@ -979,20 +1159,21 @@ private:
         case StateOp::WriteElement: {
             const auto entry = typed_entry(args[0], types[0].type, state);
             const auto length = heap_op(Op::LoadLength, integer(64), entry);
-            heap_check(Op::CheckIndex, args[1], length, 0, state);
+            const auto bounds = heap_check(Op::CheckIndex, args[1], length, 0, state);
             const auto declared = declared_bytes(types[0].type);
             if (exit.operation == StateOp::WriteElement && !fits(args[2], declared)) {
                 // A value that may not fit the declared width: the reference
-                // store, which widens the storage when it does not.
-                heap_op(Op::Widen, {}, args[0], args[1], args[2]);
+                // store, which widens the storage when it does not. It names
+                // its bounds check, as an element access does (V10).
+                heap_op(Op::Widen, {}, args[0], args[1], args[2], none, 0, none, bounds);
                 break;
             }
             const auto data = heap_op(Op::LoadData, {Type::Ptr, 0}, entry);
             const auto storage = heap_op(Op::LoadStorage, integer(8), entry);
             if (exit.operation == StateOp::ReadElement) {
-                result = heap_op(Op::LoadElement, result_type, data, args[1], storage, none, declared);
+                result = heap_op(Op::LoadElement, result_type, data, args[1], storage, none, declared, none, bounds);
             } else {
-                heap_op(Op::StoreElement, {}, data, args[1], storage, args[2], declared);
+                heap_op(Op::StoreElement, {}, data, args[1], storage, args[2], declared, none, bounds);
             }
             break;
         }
@@ -1041,12 +1222,10 @@ private:
     // does: a failure deoptimizes to the block's entry, and tier 1 traps
     // there. False for any other helper.
     bool fast_path(const tier2::Op& op, const nvr::Exit& exit, const std::vector<std::uint32_t>& arguments) {
-        if (variant_ != Variant::Standard) return false;
+        if (!standard_variant(variant_)) return false;
         const bool allocates = exit.operation == nvr::StateOp::AllocateObject && arguments.empty() &&
                                exit.immediate < image_.layouts.size();
-        const bool appends = exit.operation == nvr::StateOp::AppendElement && arguments.size() == 2 &&
-                             exit.arguments.size() == 2 && image_.types[exit.arguments[0].type].kind == nvr::TypeKind::List &&
-                             nvr::collection_components(image_, exit.arguments[0].type) == nullptr;
+        const bool appends = arguments.size() == 2 && scalar_append(image_, exit);
         if (!allocates && !appends) return false;
         std::uint32_t entry = none;
         if (appends) entry = typed_entry(arguments[0], exit.arguments[0].type, entry_state(op.block));
@@ -1216,6 +1395,16 @@ private:
         case Code::Call:
         case Code::Helper: {
             const bool call = op.code == Code::Call;
+            if (!call && outline_append_run(op)) {
+                Inst in;
+                in.op = Op::Deopt;
+                in.operands[0] = read(c_var(), cur_);
+                in.flags = Effect | Checked;
+                in.state = entry_state(op.block);
+                emit(std::move(in));
+                ++f_->outlined_helper_exits;
+                return true;
+            }
             const auto& exit = *region_.exits[op.index];
             const auto arguments = values(op.other, op.width);
             if (!call && inline_sqrt(image_, exit) && arguments.size() == 1) {
@@ -1439,6 +1628,7 @@ private:
             for (auto& operand : in.operands) {
                 if (operand != none) operand = find(operand);
             }
+            if (in.guard != none) in.guard = find(in.guard);
             for (std::uint32_t i = 0; i < in.count; ++i) {
                 // Gather's odd entries are bit numbers, not values.
                 if (in.op == Op::Gather && (i % 2) != 0) continue;
@@ -1621,6 +1811,7 @@ private:
             work.pop_back();
             const auto& in = f_->insts[v];
             for (const auto operand : in.operands) mark(operand);
+            mark(in.guard);
             if (in.op == Op::Phi || in.op == Op::StateCall || in.op == Op::Helper || in.op == Op::Call ||
                 in.op == Op::Select || in.op == Op::AllocObject || in.op == Op::Append || in.op == Op::Return) {
                 for (std::uint32_t i = 0; i < in.count; ++i) mark(f_->extras[in.extra + i]);
@@ -1654,6 +1845,7 @@ private:
         for (auto& in : insts) {
             for (auto& operand : in.operands) operand = map(operand);
             if (in.state != none) in.state = state_number[in.state];
+            in.guard = map(in.guard);
             if (in.count != 0) {
                 const auto old = in.extra;
                 in.extra = static_cast<std::uint32_t>(extras.size());
@@ -1749,6 +1941,7 @@ private:
     const nvr::Image& image_;
     const tier2::Region& region_;
     const Variant variant_;
+    const bool inline_callee_;
     nvr::TypeSystem types_{image_};
     Function* f_ = nullptr;
     std::string error_;
@@ -1781,8 +1974,12 @@ private:
 
 } // namespace
 
-BuildResult build(const nvr::Image& image, const tier2::Region& program, bool check, Variant variant) {
-    return Builder(image, program, variant).run(check);
+BuildResult build(const nvr::Image& image, const tier2::Region& program, bool check, Variant variant, bool carry_kernel_steps) {
+    return Builder(image, program, variant).run(check, carry_kernel_steps);
+}
+
+BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, bool carry_kernel_steps) {
+    return Builder(image, program, Variant::Standard, true).run(false, carry_kernel_steps);
 }
 
 namespace {
@@ -1792,14 +1989,132 @@ const std::uint8_t* const lazy_failed = reinterpret_cast<const std::uint8_t*>(st
 
 } // namespace
 
-const std::uint8_t* Program::entry(std::uint32_t index, std::uint64_t& bytes, std::string& failure) const {
+// Both passes that tag a heap preflight need a CheckIndex in the reachable
+// graph. A length operand can become a LoadLength after a phi simplifies,
+// so leave that test and loop membership to the specialized graph.
+static std::vector<std::uint32_t> osr_candidate_entries(const Function& f) {
+    std::vector<std::uint32_t> entries;
+    for (std::uint32_t i = 1; i < f.entries.size(); ++i) {
+        if (f.region->entries[i].loop_header) entries.push_back(i);
+    }
+    if (entries.empty()) return entries;
+
+    std::vector<std::uint32_t> work;
+    for (std::uint32_t b = 0; b < f.blocks.size(); ++b) {
+        if (std::ranges::any_of(f.blocks[b].insts, [&](auto id) { return f.insts[id].op == Op::CheckIndex; })) {
+            work.push_back(b);
+        }
+    }
+    if (work.empty()) return {};
+    std::vector<std::uint8_t> reaches_check(f.blocks.size(), 0);
+    for (const auto b : work) reaches_check[b] = 1;
+    while (!work.empty()) {
+        const auto block = work.back();
+        work.pop_back();
+        for (const auto p : f.blocks[block].preds) {
+            if (!reaches_check[p]) {
+                reaches_check[p] = 1;
+                work.push_back(p);
+            }
+        }
+    }
+    std::erase_if(entries, [&](auto i) { return !reaches_check[f.entries[i].ir_block]; });
+    return entries;
+}
+
+static std::unique_ptr<Program> specialize_entry(const nvr::Image& image, Function original,
+                                                 std::uint32_t index, bool verify,
+                                                 std::span<const LoopSite> checked_loops) {
+    auto entry = std::make_unique<Program>();
+    auto& ir = entry->ir;
+    const auto selected = original.entries[index];
+    ir = std::move(original);
+    ir.entries.assign(1, selected);
+    ir.blocks[ir.entries.front().ir_block].entry = 0;
+    detail::remove_unreachable(ir);
+    detail::compact(ir);
+    if (detail::find_loops(ir, detail::Cfg(ir)).empty()) return nullptr;
+
+    [[maybe_unused]] const auto omitted = detail::prune_dead_frame_slots(image, ir);
+#ifdef NEURA_TEST_FRAME_HOOKS
+    if (ir.variant == Variant::SparseFrames) {
+        static const bool audit_liveness = [] {
+            const auto* test = std::getenv("NEURA_TIER3_TEST_FRAME_AUDIT");
+            return test != nullptr && std::strcmp(test, "1") == 0;
+        }();
+        if (audit_liveness) testing::audit_frame_liveness(image, ir, omitted);
+    }
+    verify = verify || (omitted != 0 && frame_replay_seed());
+#endif
+    optimize(image, ir, verify, checked_loops);
+    place_canons(image, ir, verify);
+    return entry;
+}
+
+Program::EntryCode Program::entry(const nvr::Image& image, std::uint32_t index, std::uint64_t& bytes,
+                                  std::string& failure) const {
     bytes = 0;
-    if (index >= entry_code.size() || !machine) return nullptr;
-    if (entry_code[index] != jit::native::lazy) return machine->address() + entry_code[index];
+    if (index >= entry_code.size() || !machine) return {this, nullptr, index};
+    if (entry_code[index] != jit::native::lazy) return {this, machine->address() + entry_code[index], index};
     auto& slot = lazy_entries[index];
-    if (const auto* found = slot.load(std::memory_order_acquire)) return found == lazy_failed ? nullptr : found;
-    const std::lock_guard lock(lazy_mutex);
-    if (const auto* found = slot.load(std::memory_order_acquire)) return found == lazy_failed ? nullptr : found;
+    const auto cached = [&](const std::uint8_t* address) -> EntryCode {
+        if (address == lazy_failed) return {this, nullptr, index};
+        return {slot.program, address, slot.program == this ? index : 0};
+    };
+    if (const auto* found = slot.address.load(std::memory_order_acquire)) return cached(found);
+    const auto lock = compile_lock(lazy_mutex, compile_observer, *ir.region, ir.variant, index);
+    if (const auto* found = slot.address.load(std::memory_order_acquire)) return cached(found);
+
+    bool tried_osr = false;
+    if (osr_template && std::ranges::binary_search(osr_entries, index)) {
+        CompileScope attempt(compile_observer, *ir.region, ir.variant, "osr", index);
+        tried_osr = true;
+        ++osr_attempts;
+        std::unique_ptr<Program> osr;
+        try {
+            // Every requested entry is cached, including generic fallbacks.
+            // The last possible attempt takes ownership of the template's IR.
+            if (osr_attempts == max_osr_attempts || osr_attempts == osr_entries.size()) {
+                auto last = std::move(osr_template);
+                osr = specialize_entry(image, std::move(*last), index, verify, osr_checked_loops);
+            } else {
+                osr = specialize_entry(image, *osr_template, index, verify, osr_checked_loops);
+            }
+        } catch (const std::logic_error& error) {
+            if (std::getenv("NEURA_TIER_DUMP")) {
+                std::fprintf(stderr, "tier 3 OSR program %u entry %u: %s\n", ir.region->program_id, index, error.what());
+            }
+        }
+        // A rebuilt loop can cost more to run even when its graph is
+        // smaller. Publish only when the specialized loop hoists a heap
+        // preflight. Otherwise the generic code retains the loop checks.
+        if (osr && std::ranges::any_of(osr->ir.states, &FrameState::loop_preflight)) {
+            auto generated = jit::native::generate(osr->ir, verify);
+            if (generated.failure.empty()) osr->machine = jit::Program::load(generated.code.bytes, generated.failure);
+            if (osr->machine) {
+                osr->verify = verify;
+                osr->entry_code = std::move(generated.code.entries);
+                osr->trampoline = generated.code.trampoline;
+                const auto* address = osr->machine->address() + osr->entry_code.front();
+                const auto* program = osr.get();
+                if (std::getenv("NEURA_TIER_DUMP")) {
+                    std::fprintf(stderr, "tier 3 OSR program %u of function %u at block %u:\n",
+                                 ir.region->program_id, ir.function, osr->ir.entries.front().block);
+                    for (const auto& [name, count] : osr->ir.pass_counts)
+                        std::fprintf(stderr, "pass %s %llu\n", name.c_str(), static_cast<unsigned long long>(count));
+                }
+                osr_programs.push_back(std::move(osr));
+                bytes = generated.code.bytes.size();
+                slot.program = program;
+                slot.address.store(address, std::memory_order_release);
+                attempt.finish("published");
+                return {program, address, 0};
+            }
+        }
+        attempt.finish("rejected");
+    }
+
+    CompileScope lazy(compile_observer, *ir.region, ir.variant, tried_osr ? "osr_fallback" : "lazy_entry", index);
     auto generated = jit::native::generate_entry(ir, index, verify);
     std::unique_ptr<jit::Program> code;
     if (generated.failure.empty()) {
@@ -1808,14 +2123,16 @@ const std::uint8_t* Program::entry(std::uint32_t index, std::uint64_t& bytes, st
     }
     if (!code) {
         failure = generated.failure;
-        slot.store(lazy_failed, std::memory_order_release);
-        return nullptr;
+        slot.address.store(lazy_failed, std::memory_order_release);
+        return {this, nullptr, index};
     }
     const auto* address = code->address() + generated.code.entries.at(index);
-    bytes = generated.code.bytes.size();
     lazy_code.push_back(std::move(code));
-    slot.store(address, std::memory_order_release);
-    return address;
+    bytes = generated.code.bytes.size();
+    slot.program = this;
+    slot.address.store(address, std::memory_order_release);
+    lazy.finish("published");
+    return {this, address, index};
 }
 
 void Program::enter(Context& context, const std::uint8_t* address) const {
@@ -1893,57 +2210,136 @@ const tier3::Program* TierCache::native_code(const tier2::Region& program, tier3
 }
 
 const tier3::Program* TierCache::compile_native(const tier2::Region& program, tier3::Variant variant) {
+    return compile_native(program, variant, {}, nullptr);
+}
+
+std::unique_ptr<tier3::Program> TierCache::rebuild_native(const tier2::Region& program, tier3::Variant variant,
+                                                        std::span<const tier3::LoopSite> checked_loops) {
+    std::unique_ptr<tier3::Program> replacement;
+    compile_native(program, variant, checked_loops, &replacement);
+    return replacement;
+}
+
+const tier3::Program* TierCache::compile_native(const tier2::Region& program, tier3::Variant variant,
+                                               std::span<const tier3::LoopSite> checked_loops,
+                                               std::unique_ptr<tier3::Program>* replacement) {
     if (program.program_id >= native_capacity_) return nullptr;
     auto& slot = native_programs_[program.program_id * tier3::variant_count + static_cast<unsigned>(variant)];
     const tier3::Program* expected = nullptr;
-    // The first thread to ask builds it; the others go on interpreting.
-    if (!slot.compare_exchange_strong(expected, native_forming, std::memory_order_acq_rel)) {
-        return native_code(program, variant);
+    const tier3::Program* previous = nullptr;
+    // On the first build, the other runs go on interpreting. On a rebuild,
+    // they keep using the published code until its replacement is ready.
+    if (!replacement && !slot.compare_exchange_strong(expected, native_forming, std::memory_order_acq_rel)) {
+        previous = native_code(program, variant);
+        if (!previous || !tier3::standard_variant(variant)) return previous;
+        const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+        const auto& pending = previous->pending_callees;
+        if (previous->rebuild_attempted || pending.empty() ||
+            !std::all_of(pending.begin(), pending.end(), [&](std::uint32_t callee) {
+                return programs_[callee].state == RegionEntry::State::Settled;
+            })) return previous;
+        previous->rebuild_attempted = true;
+        if (std::none_of(pending.begin(), pending.end(), [&](std::uint32_t callee) {
+                return programs_[callee].region != nullptr;
+            })) return previous;
     }
+    CompileScope work(compile_observer_, program, variant,
+                      replacement ? "backoff_rebuild" : previous ? "settlement_rebuild" : "initial");
     tier3::BuildResult built;
+    std::vector<std::uint32_t> pending;
+    std::map<std::string, std::uint64_t> inline_refusals;
+    std::uint64_t bytes = 0;
     try {
         built = tier3::build(image_, program, tier3::verify_enabled(), variant);
         if (built.program) built.program->ir.variant = variant;
-        // Only the standard variant inlines: the profile and checkable
+        // The standard variants inline. The profile and checkable
         // variants keep every call and return the reference's.
-        if (built.program && variant == tier3::Variant::Standard && options_.native_inlining) {
-            tier3::InlineSource source;
-            source.program = [this](std::uint32_t function) -> const tier2::Region* {
-                const std::lock_guard lock(mutex_);
-                const auto& found = programs_[function];
-                return found.state == RegionEntry::State::Settled ? found.region.get() : nullptr;
+        if (built.program && tier3::standard_variant(variant) && options_.native_inlining) {
+            const tier3::InlineSource source{
+                [this, previous, replacement, &pending, &program, variant](std::uint32_t function)
+                    -> tier3::InlineSource::CalleeProgram {
+                    const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+                    const auto& found = programs_[function];
+                    if (found.state == RegionEntry::State::Settled) return {found.region.get(), true};
+                    if (!previous && !replacement) pending.push_back(function);
+                    return {nullptr, false};
+                },
+                [this](const tier2::Region& region, std::uint32_t table) { return dispatch_record(region, table); },
+                inline_refusals,
             };
-            source.record = [this](const tier2::Region& region, std::uint32_t table) -> const tier3::DispatchRecord* {
-                return dispatch_record(region, table);
-            };
-            tier3::inline_calls(image_, built.program->ir, source, tier3::verify_enabled());
+            const auto failure = tier3::inline_calls(image_, built.program->ir, source, tier3::verify_enabled());
+            if (!failure.empty()) {
+                built.reason = "inlined graph " + failure;
+                built.program.reset();
+                // The inliner can have changed the graph before rejecting
+                // it. A first build still needs a usable program, including
+                // its pending callees so settlement can rebuild it later.
+                // Rebuild from Tier 2 once, without running the inliner.
+                // A rejected rebuild already has published code to keep.
+                if (!previous) {
+                    ++inline_refusals["verification"];
+                    CompileScope fallback(compile_observer_, program, variant, "inline_fallback");
+                    built = tier3::build(image_, program, tier3::verify_enabled(), variant);
+                    if (built.program) built.program->ir.variant = variant;
+                    fallback.finish(built.program ? "built" : "rejected");
+                }
+            }
         }
-        if (built.program && options_.native_passes && tier3::passes_enabled()) tier3::optimize(image_, built.program->ir, tier3::verify_enabled());
-        if (built.program) built.program->ir.check_heap = tier3::verify_enabled();
-        if (built.program) tier3::place_canons(image_, built.program->ir, tier3::verify_enabled());
+        if (built.program) {
+            auto& original = built.program->ir;
+            const bool verify = tier3::verify_enabled();
+            original.check_heap = verify;
+            if (options_.native_passes && tier3::passes_enabled()) {
+                if (machine_code_ && tier3::standard_variant(variant) && original.entries.size() > 1) {
+                    built.program->function_entry = tier3::specialize_entry(image_, original, 0, verify, checked_loops);
+                    built.program->osr_entries = tier3::osr_candidate_entries(original);
+                    if (!built.program->osr_entries.empty()) {
+                        built.program->osr_template = std::make_unique<tier3::Function>(original);
+                        built.program->osr_checked_loops.assign(checked_loops.begin(), checked_loops.end());
+                    }
+                }
+                tier3::optimize(image_, original, verify, checked_loops);
+            }
+            tier3::place_canons(image_, original, verify);
+        }
+        if (built.program && machine_code_) {
+            auto& native = *built.program;
+            native.compile_observer = compile_observer_;
+            auto* entry = native.function_entry.get();
+            auto generated = jit::native::generate(entry ? entry->ir : native.ir, tier3::verify_enabled());
+            if (entry && !generated.failure.empty()) {
+                CompileScope fallback(compile_observer_, program, variant, "entry_zero_fallback", 0);
+                native.function_entry.reset();
+                entry = nullptr;
+                generated = jit::native::generate(native.ir, tier3::verify_enabled());
+                fallback.finish(generated.failure.empty() ? "generated" : "rejected");
+            }
+            if (generated.failure.empty()) {
+                built.program->machine = jit::Program::load(generated.code.bytes, generated.failure);
+                if (!built.program->machine) generated.failure = "no executable memory: " + generated.failure;
+            }
+            if (!generated.failure.empty()) {
+                built.reason = generated.failure;
+                built.program.reset();
+            } else {
+                native.trampoline = generated.code.trampoline;
+                native.verify = tier3::verify_enabled();
+                if (entry) {
+                    entry->machine = native.machine;
+                    entry->trampoline = native.trampoline;
+                    entry->verify = native.verify;
+                    entry->entry_code = std::move(generated.code.entries);
+                    native.entry_code.assign(native.ir.entries.size(), jit::native::lazy);
+                } else {
+                    native.entry_code = std::move(generated.code.entries);
+                }
+                native.lazy_entries = std::make_unique<tier3::Program::LazyEntry[]>(native.entry_code.size());
+                bytes = generated.code.bytes.size();
+            }
+        }
     } catch (const std::exception& error) {
+        built.program.reset();
         built.reason = std::string("internal error: ") + error.what();
-    }
-    // Machine code; a program that cannot have it stays on the program
-    // interpreter.
-    std::uint64_t bytes = 0;
-    if (built.program && machine_code_) {
-        auto generated = jit::native::generate(built.program->ir, tier3::verify_enabled());
-        if (generated.failure.empty()) {
-            built.program->machine = jit::Program::load(generated.code.bytes, generated.failure);
-            if (!built.program->machine) generated.failure = "no executable memory: " + generated.failure;
-        }
-        if (!generated.failure.empty()) {
-            built.reason = generated.failure;
-            built.program.reset();
-        } else {
-            built.program->entry_code = std::move(generated.code.entries);
-            built.program->trampoline = generated.code.trampoline;
-            built.program->verify = tier3::verify_enabled();
-            built.program->lazy_entries =
-                std::make_unique<std::atomic<const std::uint8_t*>[]>(built.program->entry_code.size());
-            bytes = generated.code.bytes.size();
-        }
     }
     const tier3::Program* published = nullptr;
     if (std::getenv("NEURA_TIER_DUMP")) {
@@ -1953,15 +2349,41 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             for (const auto& [name, count] : built.program->ir.pass_counts) {
                 text += "pass " + name + " " + std::to_string(count) + "\n";
             }
+            if (const auto& entry = built.program->function_entry) {
+                for (const auto& [name, count] : entry->ir.pass_counts) {
+                    text += "entry 0 pass " + name + " " + std::to_string(count) + "\n";
+                }
+            }
         }
+        const char* suffix = ":\n";
+        if (replacement) suffix = " (loop preflight back-off):\n";
+        else if (previous) suffix = " (callee settlement rebuild):\n";
         std::fputs(("tier 3 program " + std::to_string(program.program_id) + " of function " +
-                    std::to_string(program.function) + ":\n" + text).c_str(), stderr);
+                    std::to_string(program.function) + suffix + text).c_str(), stderr);
     }
+    bool settled_during_build = false;
     {
-        const std::lock_guard lock(mutex_);
+        const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
+        for (const auto& [reason, count] : inline_refusals) statistics_.native_inline_refusals[reason] += count;
         if (built.program) {
+            std::sort(pending.begin(), pending.end());
+            pending.erase(std::unique(pending.begin(), pending.end()), pending.end());
+            settled_during_build = !pending.empty() &&
+                std::all_of(pending.begin(), pending.end(), [&](std::uint32_t callee) {
+                    return programs_[callee].state == RegionEntry::State::Settled;
+                });
+            built.program->pending_callees = std::move(pending);
             published = built.program.get();
-            for (const auto& [name, count] : built.program->ir.pass_counts) {
+            auto pass_counts = built.program->ir.pass_counts;
+            if (const auto& entry = built.program->function_entry) {
+                for (const auto& [name, count] : entry->ir.pass_counts) pass_counts[name] += count;
+            }
+            for (const auto& [name, count] : pass_counts) {
+                constexpr std::string_view skip = "licm.skip.";
+                if (name.starts_with(skip)) {
+                    statistics_.native_loop_refusals[name.substr(skip.size())] += count;
+                    continue;
+                }
                 for (const char* kind : {"nil", "lookup", "kind", "init", "bounds", "global"}) {
                     if (name == std::string("gvn.") + kind || name == std::string("elim.") + kind) {
                         statistics_.native_heap_checks[kind] += count;
@@ -1972,16 +2394,20 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
             }
             statistics_.native_inlined += built.program->ir.inlined_calls;
             statistics_.native_class_tests += built.program->ir.class_tested_dispatches;
-            native_owned_.push_back(std::move(built.program));
+            if (replacement) *replacement = std::move(built.program);
+            else native_owned_.push_back(std::move(built.program));
             ++statistics_.native_programs;
             statistics_.native_bytes += bytes;
         } else {
             ++statistics_.native_failed;
-            ++statistics_.native_rejections[built.reason];
+            ++statistics_.native_rejections[previous || replacement ? "rebuild: " + built.reason : built.reason];
         }
+        // Settlement observes the wait record and this slot under one lock.
+        if (!replacement) slot.store(published ? published : previous ? previous : native_failed, std::memory_order_release);
     }
-    slot.store(published ? published : native_failed, std::memory_order_release);
-    return published;
+    work.finish(published ? (replacement ? "built" : "published") : "rejected");
+    if (settled_during_build) return compile_native(program, variant);
+    return published ? published : previous;
 }
 
 tier3::DispatchRecord* TierCache::dispatch_record(const tier2::Region& program, std::uint32_t table) const {
@@ -2004,9 +2430,11 @@ void TierCache::note_native(bool machine, const std::string& off) {
     if (!off.empty()) statistics_.native_off = off;
 }
 
-void TierCache::note_native_entry(std::uint64_t bytes, const std::string& failure) {
+void TierCache::note_native_entry(std::uint64_t bytes, const std::string& failure, bool osr) {
     const std::lock_guard lock(mutex_);
     statistics_.native_bytes += bytes;
+    ++native_lazy_entries_;
+    if (osr) ++statistics_.native_osr_programs;
     if (!failure.empty()) ++statistics_.native_rejections["an entry: " + failure];
 }
 
@@ -2020,6 +2448,8 @@ void TierCache::add_native_events(const NativeCounts& counts,
     total.budget += counts.budget;
     total.checks += counts.checks;
     total.guards += counts.guards;
+    total.loop_preflight_backoffs += counts.loop_preflight_backoffs;
+    total.osr_entries += counts.osr_entries;
     total.selectors += counts.selectors;
     total.references += counts.references;
     total.state_traps += counts.state_traps;

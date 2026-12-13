@@ -1,0 +1,2 @@
+// `mut` marks a method of a record and applies to no other declaration (E0274).
+mut let total = 4;

@@ -1,0 +1,19 @@
+// E0403: a type parameter without a bound instantiated with a managed pointer
+// is refused at the instantiation.
+import * from Std.Core.Pointer;
+import Std.DynamicForeign.FunctionDescriptor as descriptor;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.MethodHandle as methods;
+
+const native = func -> methods.MethodHandle {
+    return new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
+};
+
+const invoke_generic = func<T>(value: T) {
+    native().invoke(value);
+};
+
+const reject = func(ptr: Pointer<int>) {
+    invoke_generic<Pointer<int>>(ptr);
+};

@@ -1,0 +1,11 @@
+// E0466 at '==' with a class reference on the left and an owner on the
+// right: the owner would be copied as the argument of 'equals'. The fix
+// writes '===', identity, which takes no copy (Types.md, Equality).
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const held = func(point: Point, owner: UniquePointer<Point>) -> bool =>
+    point === owner;

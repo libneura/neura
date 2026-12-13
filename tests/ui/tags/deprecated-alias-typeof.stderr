@@ -1,0 +1,8 @@
+warning[W0001]: class 'Old' is deprecated since 0.1.0
+  --> $DIR/deprecated-alias-typeof.nra:17:24
+   |
+15 |     .Deprecated(as_of: "0.1.0")
+   |     --------------------------- 'Old' is marked deprecated here
+16 |     export let Old = class ();
+17 |     export let Alias = Old;
+   |                        ^^^

@@ -1,0 +1,46 @@
+error[E0261]: \x escape above 7F in a character literal
+ --> $DIR/char-literal-forms.nra:3:13
+  |
+3 | let high = '\xFF';
+  |             ^^^^ a character literal's \x escape names an ASCII character
+  |
+  = note: the escapes are \n, \r, \t, \0, \\, \', \", \xHH with two hexadecimal digits up to 7F, and \u{H} with one to six hexadecimal digits
+  = help: write the code point as a Unicode escape, \u{FF}, or use a byte literal, b'\xFF', for the byte
+
+error[E0269]: Unicode escape is not a Unicode scalar value
+ --> $DIR/char-literal-forms.nra:4:18
+  |
+4 | let surrogate = '\u{D800}';
+  |                  ^^^^^^^^ U+D800 is a surrogate code point
+  |
+  = note: a Unicode escape names a scalar value: U+0000 to U+D7FF or U+E000 to U+10FFFF
+
+error[E0269]: Unicode escape is not a Unicode scalar value
+ --> $DIR/char-literal-forms.nra:5:14
+  |
+5 | let above = '\u{110000}';
+  |              ^^^^^^^^^^ this value is above U+10FFFF
+  |
+  = note: a Unicode escape names a scalar value: U+0000 to U+D7FF or U+E000 to U+10FFFF
+
+error[E0261]: character literal holds more than one character
+ --> $DIR/char-literal-forms.nra:6:11
+  |
+6 | let two = 'ab';
+  |           ^^^^ a character literal holds one character
+  |
+help: use double quotes for a string
+  |
+6 | let two = "ab";
+  |           ~~~~
+
+error[E0261]: empty character literal
+ --> $DIR/char-literal-forms.nra:7:13
+  |
+7 | let empty = '';
+  |             ^^ a character literal holds one character
+  |
+  = help: write one character or one escape, such as 'a' or '\0'
+
+Some errors have detailed explanations: E0261, E0269.
+For more information about an error, try `neura explain E0261`.

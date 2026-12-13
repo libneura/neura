@@ -6,11 +6,11 @@
 // survives for 64 rounds. The survivors fold into a checksum. The size is
 // the first argument; java/ObjectChurn.java prints the same line with
 // java.util.ArrayList.
-let array_list = import:Std.Collections.ArrayList;
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Collections.ArrayList as array_list;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let ObjectChurn = module:program.Entry (
     const Batch: int = 256;
@@ -37,7 +37,7 @@ export let ObjectChurn = module:program.Entry (
         };
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last n = result.value_or<int32>(int32s.parse(args[0]), 0);
         last random: Random = new;
         let survivors = array_list.create<Particle>();

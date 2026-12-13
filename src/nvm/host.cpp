@@ -21,6 +21,13 @@ HostService* HostRegistry::find(std::string_view name, std::uint32_t version) co
     return it == services_.end() ? nullptr : it->second;
 }
 
+std::vector<const HostService*> HostRegistry::all() const {
+    std::vector<const HostService*> services;
+    services.reserve(services_.size());
+    for (const auto& [key, service] : services_) services.push_back(service);
+    return services;
+}
+
 namespace {
 
 // Image-local layout IDs and type indices do not cross the host boundary.

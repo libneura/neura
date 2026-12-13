@@ -1,10 +1,10 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: duplicate key
-let program = import:Std.Program;
-let sequence = import:Std.Collections.Sequence;
+import Std.Program as program;
+import Std.Collections.Sequence as sequence;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         sequence.range(0, 5).to_map<int, int>(func(v: int) -> int {
             return v % 3;
         }, func(v: int) -> int {

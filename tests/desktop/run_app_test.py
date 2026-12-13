@@ -1,22 +1,23 @@
-"""Build the Neura fixture child and run the desktop application tests on Linux.
+"""Build the Neura fixture child and run the desktop application tests.
 
 The Node bridge tests run first (tests/desktop/bridge_test.js); each Electron
-case then runs in its own pinned Electron process under Xvfb, and every process
-it started must be gone when it ends.
+case then runs under Xvfb or on the Windows test desktop and checks for
+surviving subprocesses.
 """
 
 import argparse
-import ctypes
 import os
 from pathlib import Path
-import shutil
+import re
 import signal
 import subprocess
 import sys
 import tempfile
 import time
 
-from run_shell_test import ELECTRON_X11, isolated_environment, stop_children
+from run_shell_test import (PIPED_TEXT, WINDOWS, captured_fixture, electron_command,
+                            fixture_environment, fixture_process, isolated_environment, node_executable,
+                            remove_scratch)
 
 CASES = {"app-close": 0, "app-quit": 7, "app-trap": 1, "app-services": 0, "app-denied": 0, "app-windows": 0, "app-dialogs": 0, "app-trap-dialog": 1,
          "app-killed": None}
@@ -28,6 +29,8 @@ UNLIMITED_STEPS = "18446744073709551615"
 
 def build_child(neura, scratch, source=HERE / "fixtures" / "app-child.nra", allow=("--allow-clock",)):
     child = Path(scratch) / Path(source).stem
+    if WINDOWS:
+        child = child.with_suffix(".exe")
     subprocess.run([neura, "build", "--native", "--deny-all", *allow, "--max-steps", UNLIMITED_STEPS, str(source),
                     "-o", str(child)], check=True, timeout=120)
     return child
@@ -36,10 +39,11 @@ def build_child(neura, scratch, source=HERE / "fixtures" / "app-child.nra", allo
 def check_rejection(neura):
     """A bridge operation that captures the Context is rejected (E0602) at the program's own call of `run`."""
     source = HERE / "fixtures" / "capture-context.nra"
-    result = subprocess.run([neura, "check", str(source)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                            timeout=120)
-    expected = ["error[E0602]: a value of type func(Call) -> Result<uint8[list]> is not transferable",
-                f"--> {source}:15:16", "captures a value of type Context here"]
+    result = subprocess.run([neura, "check", str(source)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            timeout=120, **PIPED_TEXT)
+    expected = ["error[E0602]: a value of type func(Call) -> Result<List<uint8>> is not transferable",
+                # Diagnostics name files with forward slashes on every system.
+                f"--> {source.as_posix()}:15:16", "captures a value of type Context here"]
     missing = [text for text in expected if text not in result.stdout]
     if result.returncode == 0 or missing:
         print(result.stdout, end="")
@@ -49,13 +53,16 @@ def check_rejection(neura):
     return 0
 
 
-def run_bridge(child):
-    node = shutil.which("node")
-    if node is None:
-        raise RuntimeError("the bridge tests need Node")
+def run_bridge(child, node):
     env = {**os.environ, "NEURA_DESKTOP_TEST_CHILD": str(child)}
-    result = subprocess.run([node, "--test", "--test-timeout=60000", str(HERE / "bridge_test.js")], env=env, timeout=600,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    # Node applies --test-timeout to the whole file as well as to each test, so
+    # it scales like CTest's own limits (NEURA_TEST_TIMEOUT_SCALE): the
+    # interpreter-only Windows run of the file took longer than 60 s.
+    scale = max(1, int(os.environ.get("NEURA_TEST_TIMEOUT_SCALE", "1") or "1"))
+    result = subprocess.run([node_executable(node), "--test", f"--test-timeout={60000 * scale}",
+                             str(HERE / "bridge_test.js")],
+                            env=env, timeout=600 * scale, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            **PIPED_TEXT)
     print(result.stdout, end="")
     return result.returncode
 
@@ -63,7 +70,7 @@ def run_bridge(child):
 def alive(pid):
     """Whether `pid` is a process that has not exited; reaps it when it is a zombie this runner adopted."""
     try:
-        finished, status = os.waitpid(pid, os.WNOHANG)
+        finished, _ = os.waitpid(pid, os.WNOHANG)
         if finished == pid:
             return False
     except ChildProcessError:
@@ -75,82 +82,118 @@ def alive(pid):
     return state not in ("Z", "X")
 
 
+def survivors(processes, running):
+    """Give the child and renderer time to end after their connection to the host closes."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        left = [pid for pid, process in processes.items() if running(process)]
+        if not left:
+            return left
+        time.sleep(0.05)
+    return [pid for pid, process in processes.items() if running(process)]
+
+
+def kill_host(main, child, renderer):
+    if WINDOWS:
+        from windows_desktop import PROCESS_TERMINATE, SYNCHRONIZE, kill_process, process_handle, process_running
+        # Hold the original handles across the kill, even if Windows recycles a process ID.
+        with (process_handle(main, SYNCHRONIZE | PROCESS_TERMINATE) as host,
+              process_handle(child) as native, process_handle(renderer) as render):
+            if not all(process_running(handle) for handle in (host, native, render)):
+                raise RuntimeError("the host, child and renderer must be running before the kill")
+            kill_process(host)
+            return survivors({child: native, renderer: render}, process_running)
+    os.kill(main, signal.SIGKILL)
+    return survivors({child: child, renderer: renderer}, alive)
+
+
+def read_log(path):
+    return path.read_text(**PIPED_TEXT)
+
+
 def run_killed(command, env, scratch):
-    """Case 34: SIGKILL the window host once its window shows; its child and renderers must end by themselves."""
-    log = Path(scratch) / "killed.out"
-    with open(log, "w") as output, subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, text=True,
-                                                    start_new_session=True, env=env) as process:
-        left = None
-        pids = {}
-        try:
-            deadline = time.monotonic() + 60
-            while time.monotonic() < deadline and process.poll() is None:
-                line = next((text for text in log.read_text().splitlines() if text.startswith("PIDS ")), None)
-                if line:
-                    pids = dict(item.split("=") for item in line.split()[1:])
-                    break
-                time.sleep(0.05)
-            if pids:
-                os.kill(int(pids["main"]), signal.SIGKILL)
-                survivors = [int(pids["child"]), int(pids["renderer"])]
-                deadline = time.monotonic() + 10
-                while any(alive(pid) for pid in survivors) and time.monotonic() < deadline:
-                    time.sleep(0.05)
-                left = [pid for pid in survivors if alive(pid)]
-            try:
+    """Case 34: kill only the window host and check that its child and renderer end on their own."""
+    log = scratch / "killed.out"
+    with (log.open("wb") as output,
+          fixture_process(command, stdout=output, stderr=subprocess.STDOUT, env=env) as (process, kill)):
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline and process.poll() is None:
+            match = re.search(r"^PIDS main=(\d+) child=(\d+) renderer=(\d+)\n", read_log(log), re.MULTILINE)
+            if match:
+                main, child, renderer = map(int, match.groups())
+                left = kill_host(main, child, renderer)
+                print(f"app-killed: host {main} killed; child {child} and renderer {renderer} "
+                      f"{'still running: ' + str(left) if left else 'ended by themselves'}")
+                if left:
+                    kill()
+                    return 1
                 process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                pass
-        finally:
-            if process.poll() is None:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait(timeout=5)
-            stop_children()
-    if not pids:
-        print(log.read_text(), end="", file=sys.stderr)
-        print("app-killed: the case did not report its processes")
-        return 1
-    print(f"app-killed: host {pids['main']} killed; child {pids['child']} and renderer {pids['renderer']} "
-          f"{'still running: ' + str(left) if left else 'ended by themselves'}")
-    return 1 if left else 0
+                if WINDOWS and process.returncode != 137:
+                    raise RuntimeError(f"the killed host returned {process.returncode}, expected 137")
+                return 0
+            time.sleep(0.05)
+    print(read_log(log), end="", file=sys.stderr)
+    print("app-killed: the case did not report its processes")
+    return 1
+
+
+def dismiss_error_dialog(text):
+    if WINDOWS:
+        from windows_desktop import dismiss_dialog, visible_window
+        owner = re.search(r"^DIALOG_PID=(\d+)\n", text, re.MULTILINE)
+        # Electron's error box on Windows is a task dialog titled "Error" with the host's title as its
+        # heading, like GTK's; the host's own title is accepted too.
+        found = owner and next((window for title in ("Error", "Neura desktop application ended")
+                                if (window := visible_window(int(owner[1]), title, "#32770"))), None)
+        if found:
+            print(f"app-trap-dialog: the native error window {found} belongs to host {owner[1]}")
+            dismiss_dialog(found)
+            return found
+        return None
+
+    display = next((line[8:] for line in text.splitlines() if line.startswith("DISPLAY=")), None)
+    authority = next((line[11:] for line in text.splitlines() if line.startswith("XAUTHORITY=")), None)
+    if not display or authority is None:
+        return None
+    x = {**isolated_environment(), "DISPLAY": display, "XAUTHORITY": authority}
+    # GTK titles the error dialog's window "Error"; its text is the host's title and message.
+    search = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Error$"],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=x, **PIPED_TEXT)
+    if not search.stdout.strip():
+        return None
+    found = search.stdout.split()[0]
+    name = subprocess.run(["xdotool", "getwindowname", found], stdout=subprocess.PIPE, env=x, **PIPED_TEXT)
+    print(f"app-trap-dialog: the window {found} named {name.stdout.strip()!r} is mapped")
+    if os.environ.get("NEURA_DESKTOP_EVIDENCE"):
+        subprocess.run(["import", "-window", found, os.environ["NEURA_DESKTOP_EVIDENCE"]], env=x, timeout=20)
+    subprocess.run(["xdotool", "windowfocus", "--sync", found], env=x, timeout=10)
+    subprocess.run(["xdotool", "key", "--window", found, "Return"], env=x, timeout=10)
+    return found
 
 
 def run_trap_dialog(command, env, scratch):
     """Case 32 with the default failure report: find the native error dialog, dismiss it, and expect status 1."""
-    log = Path(scratch) / "dialog.out"
-    with open(log, "w") as output, subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, text=True,
-                                                    start_new_session=True, env=env) as process:
-        found = None
-        try:
-            deadline = time.monotonic() + 60
-            display = None
-            while time.monotonic() < deadline and process.poll() is None and not found:
-                text = log.read_text()
-                display = display or next((line[8:] for line in text.splitlines() if line.startswith("DISPLAY=")), None)
-                authority = next((line[11:] for line in text.splitlines() if line.startswith("XAUTHORITY=")), None)
-                if display and authority is not None:
-                    x = {**isolated_environment(), "DISPLAY": display, "XAUTHORITY": authority}
-                    # GTK titles the error dialog's window "Error"; its text is the host's title and message.
-                    search = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Error$"],
-                                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=x)
-                    found = search.stdout.split()[0] if search.stdout.strip() else None
-                time.sleep(0.1)
-            if found:
-                name = subprocess.run(["xdotool", "getwindowname", found], stdout=subprocess.PIPE, text=True, env=x)
-                print(f"app-trap-dialog: the window {found} named {name.stdout.strip()!r} is mapped")
-                if os.environ.get("NEURA_DESKTOP_EVIDENCE"):
-                    subprocess.run(["import", "-window", found, os.environ["NEURA_DESKTOP_EVIDENCE"]], env=x, timeout=20)
-                subprocess.run(["xdotool", "windowfocus", "--sync", found], env=x, timeout=10)
-                subprocess.run(["xdotool", "key", "--window", found, "Return"], env=x, timeout=10)
-            process.wait(timeout=30)
-        except subprocess.TimeoutExpired:
-            pass
-        finally:
-            if process.poll() is None:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait(timeout=5)
-            stop_children()
-    text = log.read_text()
+    log = scratch / "dialog.out"
+    found = None
+    with (log.open("wb") as output,
+          fixture_process(command, stdout=output, stderr=subprocess.STDOUT, env=env) as (process, _)):
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline and process.poll() is None:
+            found = dismiss_error_dialog(read_log(log))
+            if found is not None:
+                try:
+                    process.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    pass
+                break
+            time.sleep(0.1)
+        if found is None and WINDOWS and process.poll() is None:
+            # While the host still runs: what it shows instead, so one run settles the dialog's title and class.
+            from windows_desktop import windows_of
+            owner = re.search(r"^DIALOG_PID=(\d+)\n", read_log(log), re.MULTILINE)
+            print(f"app-trap-dialog: visible windows (class, title) of host {owner[1] if owner else '?'}: "
+                  f"{windows_of(int(owner[1])) if owner else 'no DIALOG_PID line'}")
+    text = read_log(log)
     verified = found is not None and "Verified desktop app-trap-dialog\n" in text and process.returncode == 1
     if not verified:
         print(text, end="", file=sys.stderr)
@@ -160,48 +203,44 @@ def run_trap_dialog(command, env, scratch):
 
 
 def run_case(engine, child, case):
-    libc = ctypes.CDLL(None, use_errno=True)
-    if libc.prctl(36, 1, 0, 0, 0) != 0:  # PR_SET_CHILD_SUBREAPER
-        raise OSError(ctypes.get_errno(), "could not adopt fixture subprocesses")
-    with tempfile.TemporaryDirectory(prefix="neura-desktop-app-") as scratch:
-        (Path(scratch) / "profile").mkdir()
-        command = ["xvfb-run", "-a", engine, ELECTRON_X11, "--disable-background-networking", str(HERE / "app_test.js")]
-        env = isolated_environment(NEURA_DESKTOP_TEST_SCRATCH=scratch, NEURA_DESKTOP_TEST_CASE=case,
-                                   NEURA_DESKTOP_TEST_CHILD=str(child), XDG_DATA_HOME=str(Path(scratch) / "data"))
+    with fixture_environment("Neura app 資-", NEURA_DESKTOP_TEST_CASE=case,
+                             NEURA_DESKTOP_TEST_CHILD=str(child)) as (scratch, env):
+        command = electron_command(engine, HERE / "app_test.js")
         if case == "app-killed":
             return run_killed(command, env, scratch)
         if case == "app-trap-dialog":
             return run_trap_dialog(command, env, scratch)
-        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                              start_new_session=True, env=env) as process:
-            try:
-                stdout, stderr = process.communicate(timeout=60)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                stdout, stderr = process.communicate(timeout=5)
-                print(stdout, end="")
-                print(stderr, end="", file=sys.stderr)
-                raise RuntimeError(f"the desktop application case {case} timed out")
-            finally:
-                stop_children()
-        verified = f"Verified desktop {case}\n" in stdout
-        if process.returncode != CASES[case] or not verified:
-            print(stderr, end="", file=sys.stderr)
-        print(stdout, end="")
-        print(f"{case}: exit {process.returncode}, {'verified' if verified else 'NOT verified'}")
-        return 0 if process.returncode == CASES[case] and verified else 1
+        status, stdout, stderr = captured_fixture(command, env, 60, case)
+    verified = f"Verified desktop {case}\n" in stdout
+    if status != CASES[case] or not verified:
+        print(stderr, end="", file=sys.stderr)
+    print(stdout, end="")
+    print(f"{case}: exit {status}, {'verified' if verified else 'NOT verified'}")
+    return 0 if status == CASES[case] and verified else 1
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("electron", type=lambda value: str(Path(value).resolve()), help="the pinned Electron 45.3.3 executable")
     parser.add_argument("--neura", required=True, type=lambda value: str(Path(value).resolve()), help="the neura tool")
+    parser.add_argument("--node", type=Path, help="path to the Node executable")
     parser.add_argument("--case", action="append", choices=sorted(CASES))
     parser.add_argument("--skip-bridge", action="store_true", help="run only the Electron cases")
     args = parser.parse_args()
-    with tempfile.TemporaryDirectory(prefix="neura-desktop-child-") as build:
-        child = build_child(args.neura, build)
-        failed = 0 if args.skip_bridge else run_bridge(child) | check_rejection(args.neura)
+    temporary = tempfile.TemporaryDirectory(prefix="Neura child 資-")
+    try:
+        child = build_child(args.neura, temporary.name)
+        failed = 0 if args.skip_bridge else run_bridge(child, args.node) | check_rejection(args.neura)
+        if WINDOWS:
+            from windows_desktop import interactive_desktop_problem, skip_without_desktop
+            if failed and (problem := interactive_desktop_problem()) is not None:
+                print(f"The Electron cases did not run either: no unlocked interactive desktop ({problem}).")
+                sys.exit(1)
+            if (status := skip_without_desktop("desktop-app", "The Node bridge cases and the rejection check "
+                                               "passed; the Electron cases did not run.")) is not None:
+                sys.exit(status)
         for case in args.case or sorted(CASES):
             failed |= run_case(args.electron, child, case)
+    finally:
+        remove_scratch(temporary)
     sys.exit(1 if failed else 0)

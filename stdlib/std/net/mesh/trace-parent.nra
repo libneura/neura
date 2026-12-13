@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Random.Random;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Result;
+import * from Std.Random.RandomSource;
 
 /// @brief The W3C Trace Context `traceparent` header: version, 16-byte trace id, 8-byte parent id and trace flags.
 ///
@@ -13,8 +13,8 @@ let.promote _ = import:Std.Random.Random;
 /// either the end of the text or a dash after the flags; anything after that dash is ignored. A `TraceParent` is
 /// always emitted as version 00, which is the downgrade the spec requires. A parse failure is an `Error.Parse`;
 /// the spec then has the receiver restart the trace and ignore `tracestate`.
-/// @see [Std.Net.Mesh.TraceParent](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Mesh-TraceParent)
-#Since("0.3.0")
+/// @see [Std.Net.Mesh.TraceParent](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-TraceParent)
+.Since("0.3.0")
 export let TraceParent = module (
     /// @brief The sampled flag (bit 0): the caller may have recorded trace data.
     export const SampledFlag: int = 1;
@@ -30,21 +30,20 @@ export let TraceParent = module (
     export const ParentIdBytes: int = 8;
 
     /// @brief One parsed or generated `traceparent` value.
-    #Final
-    export let TraceParent = class (
+    export const TraceParent = class (
         /// @brief The version the value was parsed from (0 for a value this library made). Emission always
         /// writes version 00.
         export last version: int;
         /// @brief The 16-byte trace id; never all zero.
-        export last trace_id: uint8[list];
+        export last trace_id: List<uint8>;
         /// @brief The 8-byte id of the caller's span; never all zero.
-        export last parent_id: uint8[list];
+        export last parent_id: List<uint8>;
         /// @brief The 8-bit trace flags as received or set.
         export last flags: int;
 
         /// @brief A value with every field given. Wrong lengths, all-zero ids, flags outside 0 to 255 or a version
         /// outside 0 to 254 trap with "invalid argument: <name>"; use `parse` for untrusted text.
-        export let init = func(parsed_version: int, trace: uint8[list], parent: uint8[list], trace_flags: int) {
+        export const init = func(parsed_version: int, trace: List<uint8>, parent: List<uint8>, trace_flags: int) {
             if (parsed_version < 0 || parsed_version > 254) {
                 trap_with_message("invalid argument: version");
             }
@@ -64,42 +63,42 @@ export let TraceParent = module (
         };
 
         /// @brief Whether the sampled flag is set.
-        #NoDiscard
-        export let sampled = func -> bool => (flags & SampledFlag) != 0;
+        .NoDiscard
+        export const sampled = func -> bool => (flags & SampledFlag) != 0;
 
         /// @brief Whether the random-trace-id flag is set.
-        #NoDiscard
-        export let random_trace_id = func -> bool => (flags & RandomTraceIdFlag) != 0;
+        .NoDiscard
+        export const random_trace_id = func -> bool => (flags & RandomTraceIdFlag) != 0;
 
         /// @brief The trace id as 32 lowercase hex digits.
-        #NoDiscard
-        export let trace_id_hex = func -> string => hex(trace_id);
+        .NoDiscard
+        export const trace_id_hex = func -> string => hex(trace_id);
 
         /// @brief The parent id as 16 lowercase hex digits.
-        #NoDiscard
-        export let parent_id_hex = func -> string => hex(parent_id);
+        .NoDiscard
+        export const parent_id_hex = func -> string => hex(parent_id);
 
         /// @brief The version-00 header value, with the flags this version does not define cleared.
-        #NoDiscard
-        export let to_header = func -> string =>
-            "00-" .. hex(trace_id) .. "-" .. hex(parent_id) .. "-" .. hex_byte(flags & KnownFlags);
+        .NoDiscard
+        export const to_header = func -> string =>
+            "00-" + hex(trace_id) + "-" + hex(parent_id) + "-" + hex_byte(flags & KnownFlags);
 
         /// @brief The same trace continued by a new span: the same trace id, `span_id` as the parent id, the
         /// known flags kept (the random-trace-id flag must not change while the trace id is kept). Traps like
         /// `init` on a bad `span_id`.
-        #NoDiscard
-        export let child = func(span_id: uint8[list]) -> TraceParent =>
+        .NoDiscard
+        export const child = func(span_id: List<uint8>) -> TraceParent =>
             new TraceParent(0, trace_id, span_id, flags & KnownFlags);
 
         /// @brief As `child` with the sampled flag set to `sample`; the spec allows changing it only together
         /// with the parent id.
-        #NoDiscard
-        export let child_sampled = func(span_id: uint8[list], sample: bool) -> TraceParent =>
-            new TraceParent(0, trace_id, span_id, (flags & RandomTraceIdFlag) + (sample ? SampledFlag : 0));
+        .NoDiscard
+        export const child_sampled = func(span_id: List<uint8>, sample: bool) -> TraceParent =>
+            new TraceParent(0, trace_id, span_id, (flags & RandomTraceIdFlag) + (if (sample) SampledFlag else 0));
 
         /// @brief Equal when the version, both ids and the flags are.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: TraceParent) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: TraceParent) {
                 return false;
             }
             return version == that.version && flags == that.flags && same_bytes(trace_id, that.trace_id)
@@ -107,7 +106,7 @@ export let TraceParent = module (
         };
 
         /// @brief Combines the version, flags and id bytes.
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(17, (version * 256 + flags) as uint32);
             for (let b in trace_id) {
                 hash = hashing.combine(hash, b as uint32);
@@ -119,13 +118,13 @@ export let TraceParent = module (
         };
 
         /// @brief The version-00 header value.
-        export let.override to_string = func -> string => to_header();
+        export override const to_string = func -> string => to_header();
     );
 
     /// @brief Parses a `traceparent` value by the rules described for the module.
-    #NoDiscard
+    .NoDiscard
     export let parse = func(text: string) -> Result<TraceParent> {
-        if (text.byte_length < 3 || not is_hex(text.byte_at(0)) || not is_hex(text.byte_at(1)) || text.byte_at(2) != 45) {
+        if (text.byte_length < 3 || !is_hex(text.byte_at(0)) || !is_hex(text.byte_at(1)) || text.byte_at(2) != 45) {
             return fail(0, "the version is not two lowercase hex digits followed by a dash");
         }
         last version = hex_value(text.byte_at(0)) * 16 + hex_value(text.byte_at(1));
@@ -146,7 +145,7 @@ export let TraceParent = module (
         if (parent.length != ParentIdBytes || text.byte_at(52) != 45) {
             return fail(36, "the parent id is not 16 lowercase hex digits followed by a dash");
         }
-        if (not is_hex(text.byte_at(53)) || not is_hex(text.byte_at(54))) {
+        if (!is_hex(text.byte_at(53)) || !is_hex(text.byte_at(54))) {
             return fail(53, "the flags are not two lowercase hex digits");
         }
         if (text.byte_length > Length && text.byte_at(55) != 45) {
@@ -163,42 +162,46 @@ export let TraceParent = module (
     };
 
     /// @brief `count` random bytes from `random` that are not all zero (drawn again in the rare all-zero case).
-    #NoDiscard
-    export let random_id = func(random: Random, count: int) -> uint8[list] {
+    .NoDiscard
+    export let random_id = func(random: RandomSource, count: int) -> List<uint8> {
         while (true) {
             last bytes = random.fill_bytes(count);
-            return bytes unless all_zero(bytes);
+            return unless (all_zero(bytes)) bytes;
         }
         return new;
     };
 
     /// @brief A new trace: a random trace id (with the random-trace-id flag set), a random parent id, and the
     /// sampled flag set to `sample`.
-    #NoDiscard
-    export let start = func(random: Random, sample: bool) -> TraceParent {
+    ///
+    /// The IDs go to every peer the header reaches: pass `SecureRandom.create()` in production. A seeded `Random`, or
+    /// one from `Random.from_entropy`, makes them predictable, and from them every other value the same generator
+    /// gives, such as DNS query IDs or WebSocket masking keys; use it only in tests.
+    .NoDiscard
+    export let start = func(random: RandomSource, sample: bool) -> TraceParent {
         last trace = random_id(random, TraceIdBytes);
         last parent = random_id(random, ParentIdBytes);
-        return new TraceParent(0, trace, parent, RandomTraceIdFlag + (sample ? SampledFlag : 0));
+        return new TraceParent(0, trace, parent, RandomTraceIdFlag + (if (sample) SampledFlag else 0));
     };
 
     /// @brief A parse error at `offset`.
     let fail = func(offset: int, text: string) -> Result<TraceParent> =>
         Result<TraceParent>.Err(errors.Error.Parse { kind: errors.ParseErrorKind.Syntax, offset: offset,
-            message: "traceparent: " .. text });
+            message: "traceparent: " + text });
 
     /// @brief Whether `b` is a lowercase hex digit.
     let is_hex = func(b: uint8) -> bool => (b >= 48 && b <= 57) || (b >= 97 && b <= 102);
 
     /// @brief The value of a lowercase hex digit.
-    let hex_value = func(b: uint8) -> int => b <= 57 ? (b as int) - 48 : (b as int) - 87;
+    let hex_value = func(b: uint8) -> int => if (b <= 57) (b as int) - 48 else (b as int) - 87;
 
     /// @brief `count` bytes from lowercase hex at `start`, or a shorter list when a digit is not lowercase hex.
-    let read_hex = func(text: string, start: int, count: int) -> uint8[list] {
-        last bytes: uint8[list] = new;
+    let read_hex = func(text: string, start: int, count: int) -> List<uint8> {
+        last bytes: List<uint8> = new;
         for (let i = 0; i < count; i++) {
             last high = text.byte_at(start + 2 * i);
             last low = text.byte_at(start + 2 * i + 1);
-            if (not is_hex(high) || not is_hex(low)) {
+            if (!is_hex(high) || !is_hex(low)) {
                 return bytes;
             }
             bytes.append((hex_value(high) * 16 + hex_value(low)) as uint8);
@@ -213,16 +216,16 @@ export let TraceParent = module (
     let hex_byte = func(value: int) -> string => digit(value / 16) + digit(value % 16);
 
     /// @brief The bytes as lowercase hex.
-    let hex = func(bytes: uint8[list]) -> string {
+    let hex = func(bytes: List<uint8>) -> string {
         let text = "";
         for (let b in bytes) {
-            text ..= hex_byte(b as int);
+            text += hex_byte(b as int);
         }
         return text;
     };
 
     /// @brief Whether every byte is zero.
-    let all_zero = func(bytes: uint8[list]) -> bool {
+    let all_zero = func(bytes: List<uint8>) -> bool {
         for (let b in bytes) {
             if (b != 0) {
                 return false;
@@ -232,7 +235,7 @@ export let TraceParent = module (
     };
 
     /// @brief Whether two byte lists are equal.
-    let same_bytes = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same_bytes = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }
@@ -245,8 +248,8 @@ export let TraceParent = module (
     };
 
     /// @brief A copy of the bytes.
-    let copy = func(bytes: uint8[list]) -> uint8[list] {
-        last out: uint8[list] = new;
+    let copy = func(bytes: List<uint8>) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let b in bytes) {
             out.append(b);
         }

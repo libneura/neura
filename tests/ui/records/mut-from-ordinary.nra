@@ -1,0 +1,9 @@
+// An ordinary method's receiver is a copy, so it cannot call a 'mut' method on it.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+    export mut const take = func(o: &P) { x += o.x; };
+);
+const Q = record (let x: int) (
+    export const reset = func() { clear(); };
+    export mut const clear = func() { x = 0; };
+);

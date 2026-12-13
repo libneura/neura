@@ -1,6 +1,6 @@
 // A generic enum is deeply immutable only when its type arguments are (E0580).
-let optional = import:Std.Core.Optional;
-let ui = import:Std.Ui;
+import Std.Core.Optional as optional;
+import Std.Ui as ui;
 
 let Draft = class (
     export let text: string = "";

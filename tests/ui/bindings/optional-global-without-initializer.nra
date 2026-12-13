@@ -1,0 +1,10 @@
+// A file global without an initializer is E0404 even when its type is
+// optional: only fields and class statics start empty. A 0.3.0 global
+// without a value was nil, so the fix writes that.
+let Box = class (
+    export let n: int = 1;
+);
+
+let current: Box?;
+
+const read = func() -> bool => current == nil;

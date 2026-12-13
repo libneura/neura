@@ -1,0 +1,110 @@
+// The semantic heap limit (NVM.md, "Garbage collection"): a request traps
+// exactly when the cells reachable at that
+// request plus the request exceed --max-heap-cells, whatever collections ran
+// before. The first argument picks what runs before the same final request.
+// Every name has five letters, since the argument's text is reachable too:
+//
+// - "plain": nothing;
+// - "churn": garbage that a collection must reclaim, made in a function of
+//   its own so that no slot of main keeps any of it;
+// - "spawn": a task scope that spawns 200 tasks, whose scheduler records
+//   take cells; "mixed": churn, then the same task scope;
+// - "scope": 300 times, 40 task scopes nested one per frame, each with a
+//   spawn in it;
+// - "cache": a target that only a SoftPointer holds, which eviction must drop
+//   before the final request fits; "owned": the same target still owned.
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Pointer;
+
+let Node = class (
+    export let next: Node? = nil;
+    export let value: int64 = 0;
+);
+
+const chain = func(length: int64) -> Node {
+    let head = new Node();
+    for (let i: int64 = 0; i < length; i++) {
+        let node = new Node();
+        node.value = i;
+        node.next = head;
+        head = node;
+    }
+    return head;
+};
+
+const churn = func(rounds: int64) -> int64 {
+    let total: int64 = 0;
+    for (let i: int64 = 0; i < rounds; i++) {
+        let garbage = chain(20);
+        total += garbage.value;
+    }
+    return total;
+};
+
+const work = func(value: int64) -> int64 => value * 2;
+
+const spawn_many = func(count: int64) -> int64 {
+    let total: int64 = 0;
+    scope {
+        for (let i: int64 = 0; i < count; i++) {
+            spawn work(i);
+        }
+    }
+    return total;
+};
+
+let Holder = class (
+    export last head: Node;
+    export let init = func(length: int64) {
+        head = chain(length);
+    };
+);
+
+// Opens `depth` nested task scopes, one per frame, each with a spawn in it.
+const nested = func(depth: int64) -> int64 {
+    let made: int64 = 0;
+    scope {
+        spawn work(depth);
+        if (depth > 0) {
+            made = nested(depth - 1) + 1;
+        }
+    }
+    return made;
+};
+
+const make = func -> SharedPointer<Holder> {
+    let made: SharedPointer<Holder> = new(new Holder(400));
+    return made;
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let mode = if (args.length != 0) args[0] else "plain";
+        let kept = chain(300);
+        let extra: int64 = 0;
+        if (mode == "churn" || mode == "mixed") {
+            extra = churn(400);
+        }
+        if (mode == "spawn" || mode == "mixed") {
+            extra = extra + spawn_many(200);
+        }
+        if (mode == "scope") {
+            // Before the last request, so that it stays the largest.
+            for (let round: int = 0; round < 300; round++) {
+                extra = extra + nested(40);
+            }
+        }
+        let strong = make();
+        let cache: SoftPointer<Holder> = new(strong);
+        if (mode != "owned") {
+            strong.release();
+        }
+        if (mode != "cache" && mode != "owned") {
+            cache.clear();
+        }
+        let last_request: List<int64> = new(0 .. 4000);
+        console.println("{} {} {}", kept.value, last_request.length, extra >= 0);
+        return program.ExitCode.Ok;
+    };
+);

@@ -96,11 +96,11 @@
               <button type="button" data-copy aria-label="Copy source code" hidden><svg class="icon" aria-hidden="true"><use href="#copy"/></svg><span>Copy</span></button>
               <span role="status" class="visually-hidden"></span>
             </div>
-            <pre tabindex="0" aria-label="Hello World source code" data-source="examples/hello-world/hello-world.nra"><code><span class="k">let</span> console <span class="o">=</span> <span class="k">import</span>:<span class="ty">Std</span>.<span class="ty">Io</span>.<span class="ty">Console</span>;
-<span class="k">let</span> program <span class="o">=</span> <span class="k">import</span>:<span class="ty">Std</span>.<span class="ty">Program</span>;
+            <pre tabindex="0" aria-label="Hello World source code" data-source="examples/hello-world/hello-world.nra"><code><span class="k">import</span> <span class="ty">Std</span>.<span class="ty">Io</span>.<span class="ty">Console</span> <span class="kc">as</span> console;
+<span class="k">import</span> <span class="ty">Std</span>.<span class="ty">Program</span> <span class="kc">as</span> program;
 
 <span class="k">let</span> <span class="ty">HelloWorld</span> <span class="o">=</span> <span class="k">module</span>:program.<span class="ty">Entry</span> ( <span class="c">// HelloWorld inherits Std.Program.Entry (main)</span>
-    <span class="k">export</span> <span class="k">let</span>.<span class="k">override</span> <span class="f">main</span> <span class="o">=</span> <span class="k">func</span>(args: <span class="ty">string</span>[]) <span class="o">-&gt;</span> program.<span class="ty">ExitCode</span> {
+    <span class="k">export</span> <span class="k">override</span> <span class="k">let</span> <span class="f">main</span> <span class="o">=</span> <span class="k">func</span>(args: <span class="ty">string</span>[]) <span class="o">-&gt;</span> program.<span class="ty">ExitCode</span> {
         console.<span class="f">print_line</span>(<span class="s">"Hello, World!"</span>);
         <span class="kc">return</span> program.<span class="ty">ExitCode</span>.<span class="ty">Ok</span>; <span class="c">// Enum ExitCode</span>
     };

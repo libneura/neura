@@ -1,0 +1,12 @@
+error[E0460]: use of a moved UniquePointer 'owner'
+  --> $DIR/moved-by-a-capture.nra:18:17
+   |
+17 | ...eek = new func() -> int64 => owner.with_read<int64>(func(point: Point) -> int64 => point.x);
+   |                                 ----- moved into the closure that captures it here
+18 |     return take(owner) + peek();
+   |                 ^^^^^ used here after it moved
+   |
+   = note: a UniquePointer has one owner at a time; a use as a value, such as an argument, a return or an assignment, moves it, and so does move()
+   = help: use the owner that move() returned, or give 'owner' a new owner before this use
+
+For more information about this error, try `neura explain E0460`.

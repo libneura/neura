@@ -1,0 +1,12 @@
+error[E0491]: unreachable match arm
+ --> $DIR/unreachable-fallback-enum-call.nra:8:5
+  |
+6 |     Light.Red => 1,
+  |     --------- the arms from here on cover every value it matches
+7 |     Light.Green => 2,
+8 |     _ => level(light),
+  |     ^ no value reaches this arm
+  |
+  = help: remove the arm, or move it before the arms that cover it
+
+For more information about this error, try `neura explain E0491`.

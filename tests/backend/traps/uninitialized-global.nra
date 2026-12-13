@@ -1,10 +1,10 @@
 // status: 139
 // stderr: read of an uninitialized global: global [0-9]+ in function 0 block [0-9]+ at uninitialized-global\.nra:16:20
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );

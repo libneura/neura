@@ -1,0 +1,9 @@
+error[E0202]: an 'if' initializer cannot be declared 'last'
+ --> $DIR/if-initializer-last.nra:4:9
+  |
+4 |     if (last found = key > 0; found) {
+  |         ^^^^ 'last' declares a name that is assigned later
+  |
+  = help: declare it 'let', or 'const' if it is not assigned again
+
+For more information about this error, try `neura explain E0202`.

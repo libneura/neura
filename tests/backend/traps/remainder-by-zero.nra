@@ -1,14 +1,14 @@
 // status: 136
 // stderr: source arithmetic failure \(trap reason 1\) .* at remainder-by-zero\.nra:8:16
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Remainder = module:program.Entry (
     let rest = func(a: int32, b: int32) -> int32 {
         return a % b;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         if (rest(5, 0) == 0) {
             console.print_line("unreachable");

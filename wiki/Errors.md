@@ -1,7 +1,7 @@
 <!-- Generated from docs/lang/Errors.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Errors and failure handling
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 Neura distinguishes expected failures, which a program handles, from runtime failures, which end the run.
 
@@ -9,9 +9,9 @@ Neura distinguishes expected failures, which a program handles, from runtime fai
 
 <!-- example: check -->
 ```neura
-export let Parse = enum (Ok, Empty, TooLong);
+export const Parse = enum (Ok, Empty, TooLong);
 
-let check = func(words: string[], limit: int) -> Parse {
+const check = func(words: string[], limit: int) -> Parse {
     if (words.length == 0) {
         return Parse.Empty;
     }
@@ -24,31 +24,31 @@ let check = func(words: string[], limit: int) -> Parse {
 
 ### Propagation with `?`
 
-Propagation is explicit, and never implicit ([design](https://github.com/Kayyo321/neura/blob/main/docs/design/Matching030.md), implemented, proposed). `operand?` takes a `Std.Core.Result<T>`, evaluated once: `Ok(v)` gives `v`, and `Err(e)` returns `Err(e)`, the same error value, from the innermost enclosing function or lambda, as an ordinary `return`: task scopes are joined and regions released first. That function's result type is a `Result`, written or given by a lambda's expected type, and never inferred from a body that contains `?` ([E0497](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0497.md)). `?` applies only to a `Result` ([E0496](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0496.md)); convert an `Optional` with `to_result(error)` first. A trap stays a trap.
+Propagation is explicit, and never implicit ([design](https://github.com/libneura/neura/blob/main/docs/design/Matching030.md), implemented, proposed). `operand?` takes a `Std.Core.Result<T>`, evaluated once: `Ok(v)` gives `v`, and `Err(e)` returns `Err(e)`, the same error value, from the innermost enclosing function or lambda, as an ordinary `return`: task scopes are joined and regions released first. That function's result type is a `Result`, written or given by a lambda's expected type, and never inferred from a body that contains `?` ([E0497](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0497.md)). `?` applies only to a `Result` ([E0496](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0496.md)); convert an `Optional` with `to_result(error)` first. A trap stays a trap.
 
-A `?` is decided by the token after it: one that can begin an expression makes it the conditional operator's, so every conditional keeps its meaning, `.` is [E0232](https://github.com/Kayyo321/neura/blob/main/docs/diagnostics/E0232.md), and anything else makes it propagation. `r?.name` is [optional access](CoreLanguage#optional-access-and-coalescing); read a member of the success value with `(r?).name`, and subtract with `(r?) - 1`.
+A `?` is decided by the token after it: one that can begin an expression makes it the retired conditional operator's ([E0278](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0278.md)), as it was, `.` is [E0232](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0232.md), and anything else makes it propagation. `r?.name` is [optional access](CoreLanguage#optional-access-and-coalescing); read a member of the success value with `(r?).name`, and subtract with `(r?) - 1`.
 
 <!-- example: check -->
 ```neura
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Result;
 
-let parse_pair = func(left: string, right: string) -> Result<int> {
+const parse_pair = func(left: string, right: string) -> Result<int> {
     let a = int32.parse(left)?;
     let b = int32.parse(right)?;
     return Result<int>.Ok(a + b);
 };
 ```
 
-**Runtime failures trap.** Integer overflow, a zero divisor, an out-of-range conversion ([Numbers](Numbers)), a negative index, a list modified during for-each, a failed console write, and a failed test assertion are program traps with documented reason codes. An index at or past a collection's length, a read of an uninitialized field or global, use of a destroyed object, and exhausted run limits are faults that NVM detects. Both end the run immediately with a diagnostic that names the source location when the image has a source map ([NVM](NVM)). A trap cannot be caught, and no cleanup runs after it.
+**Runtime failures trap.** Integer overflow, a zero divisor, an out-of-range conversion ([Numbers](Numbers)), a negative index, a list modified during for-each, a failed console write, and a failed test assertion are program traps with documented reason codes. An index at or past a collection's length, a read of an uninitialized field or global, use of a destroyed object, and exhausted run limits are faults that NVM detects. Both end the run immediately with a diagnostic that names the source location when the image has a source map ([NVM](NVM)). A generated function, such as a value type's `equals`, `hash_code` or `to_string`, has no source line of its own: a trap inside one names the line of the nearest calling frame that has one, as `called from file:line:column`. A trap cannot be caught, and no cleanup runs after it.
 
 The process status names the trap's class with the shell convention for a process that a signal ended, 128 plus the Linux signal number, and the matching [`Std.Program.ExitCode`](Modules#program-entry) variant:
 
 | Trap | Status | `ExitCode` variant |
 | --- | --- | --- |
 | Integer overflow, a zero divisor, `MIN / -1`, an out-of-range conversion (reason 1) | 136 | `ArithmeticError` |
-| A negative index (reason 2), an index at or past the length, a read of an uninitialized slot, field, or global, an invalid handle, a nil class reference, the frame depth limit, the stack limit of regions, an access to storage a region released, or the class hook nesting limit | 139 | `SegmentationFault` |
-| An explicit message trap or failed assertion (reason 3), a list modified during for-each (reason 5), a failed class cast, or class hook recursion | 134 | `Abort` |
-| Invalid dispatch (reason 4), a malformed graph, text, or host completion, an invalid task operation, an invalid region operation, or an invalid class hook operation | 132 | `IllegalInstruction` |
+| A negative index (reason 2), an index at or past the length, a read of an uninitialized slot, field, or global, an invalid handle, a nil class reference, the frame depth limit, the stack limit of regions, an access to storage a region released, or the class hook nesting limit of a 0.3.0 image | 139 | `SegmentationFault` |
+| An explicit message trap or failed assertion (reason 3), a list modified during for-each (reason 5), a failed class cast, or class hook recursion in a 0.3.0 image | 134 | `Abort` |
+| Invalid dispatch (reason 4), a malformed graph, text, or host completion, an invalid task operation, an invalid region operation, or an invalid class hook operation in a 0.3.0 image | 132 | `IllegalInstruction` |
 | The heap or handle limit, or the task, queued-message, or pending-request limit | 137 | `OutOfMemory` |
 | The step limit | 152 | `CpuTimeExceeded` |
 | A deadlock: every task is parked and nothing can wake one | 134 | `Abort` |
@@ -83,4 +83,4 @@ A run that waits for a timer, a deadline, or a host request is waiting and not d
 **Limits.** A program that would have more live tasks than `--max-tasks` (65,536 by default), buffer more than `--max-queued-messages` values (1,048,576) in channels, or have more than `--max-pending-requests` (4,096) overlapping host requests in flight ends with status 137 at the operation that would exceed the limit, before it changes any state: `trap: task limit exceeded: spawning another task (task 0) ...`. The memory that tasks, scopes, channels, timers, and guards use also counts toward `--max-heap-cells`. A request counts toward the pending-request limit while its task is parked on it, as during a socket read or a sleep.
 
 
-For the intended use cases, see [errors.nra](https://github.com/Kayyo321/neura/blob/main/examples/guide/errors.nra). Its commented pseudocode illustrates a file-read failure and invalid input; file input belongs to the standard library.
+For the intended use cases, see [errors.nra](https://github.com/libneura/neura/blob/main/examples/guide/errors.nra). Its commented pseudocode illustrates a file-read failure and invalid input; file input belongs to the standard library.

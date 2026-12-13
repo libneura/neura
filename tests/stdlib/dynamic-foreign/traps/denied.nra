@@ -1,13 +1,13 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid state: native access denied: the native capability is not granted
 // run-options: --deny-native
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let arenas = import:Std.DynamicForeign.Arena;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.DynamicForeign.Arena as arenas;
 
 // With --deny-native, the first native operation traps.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let arena = arenas.of_confined();
         console.print_line("created");
         arena.allocate(8, 8);

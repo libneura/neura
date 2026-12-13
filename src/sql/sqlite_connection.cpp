@@ -3,7 +3,11 @@
 // ...; SQLite takes them as named parameters, so the provider binds each by
 // its name and rejects any other form. A statement's busy timeout is the
 // time left until its deadline, and a progress handler interrupts it at the
-// deadline or when its session is cancelled.
+// deadline or when its session is cancelled. A connection reaches no file but
+// its own database (no ATTACH, VACUUM INTO or path pragma; defensive mode, no
+// trusted schema, no extensions), and one that a statement left with session
+// state is closed instead of being lent again. On sqlite::memory:, closing
+// the connection would lose the database, so such a statement is refused.
 
 #include "nvm/providers.hpp"
 #include "nvr/format.hpp"
@@ -11,8 +15,11 @@
 
 #include <sqlite3.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <mutex>
+#include <stdexcept>
 
 namespace neura::sql {
 
@@ -40,6 +47,163 @@ int on_progress(void* context) {
     return watch->wait->expired() || watch->wait->cancel_requested() ? 1 : 0;
 }
 
+bool equal_ascii_case(const char* text, std::string_view name) {
+    if (!text) return false;
+    std::size_t i = 0;
+    for (; text[i] != '\0'; ++i) {
+        if (i == name.size()) return false;
+        char c = text[i];
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        if (c != name[i]) return false;
+    }
+    return i == name.size();
+}
+
+// Pragmas that take an argument and only read: they leave no session state.
+// Pragmas whose setting reaches past the connection: SQLite's memory bounds
+// are the whole process's, so lowering them would starve every other pool
+// and raising them would undo the host's bound; mmap_size maps the database
+// file outside SQLite's counted memory; threads starts host threads for
+// sorts; temp_store has no effect in this build (SQLITE_TEMP_STORE=3) and is
+// refused so that nothing suggests otherwise. Reading them is allowed.
+bool process_pragma(const char* name) {
+    for (const std::string_view setting : {"hard_heap_limit", "soft_heap_limit", "mmap_size", "threads", "temp_store"}) {
+        if (equal_ascii_case(name, setting)) return true;
+    }
+    return false;
+}
+
+bool reading_pragma(const char* name) {
+    for (const std::string_view reader : {"table_info", "table_xinfo", "table_list", "index_info", "index_xinfo",
+                                          "index_list", "foreign_key_list", "foreign_key_check", "integrity_check",
+                                          "quick_check"}) {
+        if (equal_ascii_case(name, reader)) return true;
+    }
+    return false;
+}
+
+// What the authorizer of one connection knows and records.
+struct Guard {
+    // Set by the authorizer when a statement left session state.
+    bool session_changed = false;
+    // A sqlite::memory: connection: session state is refused, not recorded.
+    bool memory = false;
+    // Set while a plain VACUUM (no INTO) steps: its internal attach is let
+    // through.
+    bool vacuuming = false;
+    // Why the authorizer refused the statement being prepared, when the
+    // refusal is not the plain "not authorized".
+    std::string refusal;
+};
+
+constexpr std::string_view memory_session_refusal =
+    "a sqlite::memory: pool cannot keep session state: the statement would leave state on its one connection, "
+    "and closing that connection would lose the database";
+
+// The authorizer of every pooled connection (docs/runtime/Sql.md, "Files and
+// session state"). A database file is reached only through the pool's own
+// URL: ATTACH and DETACH are refused, which also refuses VACUUM INTO, since
+// SQLite runs VACUUM and VACUUM INTO as an ATTACH, and so are the pragmas
+// that name a directory or file. SQLite gives the authorizer the attached
+// file's name and nothing more: plain VACUUM attaches '' as a transient
+// database, but so do ATTACH '' and VACUUM INTO ''. So plain VACUUM is told
+// apart from the compiled statement (see plain_vacuum), and only while it
+// steps is an attach of '' allowed. A statement that leaves session state on
+// the connection (a pragma that writes, a temporary table, index, view or
+// trigger, a virtual table in temp) marks it, and the pool then closes the
+// connection instead of lending it again; on sqlite::memory: it is refused.
+int authorize(void* context, int action, const char* first, const char* second, const char* database,
+              const char*) {
+    auto* guard = static_cast<Guard*>(context);
+    const auto session_state = [guard] {
+        if (guard->memory) {
+            guard->refusal = memory_session_refusal;
+            return SQLITE_DENY;
+        }
+        guard->session_changed = true;
+        return SQLITE_OK;
+    };
+    switch (action) {
+    case SQLITE_ATTACH:
+        return guard->vacuuming && first != nullptr && first[0] == '\0' ? SQLITE_OK : SQLITE_DENY;
+    case SQLITE_DETACH:
+        return SQLITE_DENY;
+    case SQLITE_PRAGMA:
+        if (equal_ascii_case(first, "temp_store_directory") || equal_ascii_case(first, "data_store_directory") ||
+            equal_ascii_case(first, "lock_proxy_file")) {
+            return SQLITE_DENY;
+        }
+        if (second != nullptr && process_pragma(first)) return SQLITE_DENY;
+        if (second != nullptr && !reading_pragma(first)) return session_state();
+        return SQLITE_OK;
+    case SQLITE_CREATE_TEMP_INDEX:
+    case SQLITE_CREATE_TEMP_TABLE:
+    case SQLITE_CREATE_TEMP_TRIGGER:
+    case SQLITE_CREATE_TEMP_VIEW:
+        return session_state();
+    case SQLITE_CREATE_TABLE:
+    case SQLITE_CREATE_INDEX:
+    case SQLITE_CREATE_TRIGGER:
+    case SQLITE_CREATE_VIEW:
+    case SQLITE_CREATE_VTABLE:
+        // CREATE TABLE temp.name: an ordinary create in the temp schema.
+        if (equal_ascii_case(database, "temp")) return session_state();
+        return SQLITE_OK;
+    default:
+        return SQLITE_OK;
+    }
+}
+
+// Skips white space and SQL comments; fails closed on anything else.
+std::size_t skip_blank(std::string_view sql, std::size_t at) {
+    while (at < sql.size()) {
+        const char c = sql[at];
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v') {
+            ++at;
+        } else if (sql.substr(at, 2) == "--") {
+            const auto end = sql.find('\n', at);
+            at = end == std::string_view::npos ? sql.size() : end + 1;
+        } else if (sql.substr(at, 2) == "/*") {
+            const auto end = sql.find("*/", at + 2);
+            at = end == std::string_view::npos ? sql.size() : end + 2;
+        } else {
+            break;
+        }
+    }
+    return at;
+}
+
+// Whether a prepared statement is a plain VACUUM, with or without a schema
+// name and without INTO. The text must start with the keyword VACUUM, and the
+// compiled program must hold an OP_Vacuum whose INTO register (P2) is 0:
+// SQLite's own parse decides the rest, so comments, case, quoting and
+// parameters cannot make VACUUM INTO pass as plain.
+bool plain_vacuum(sqlite3_stmt* statement) {
+    const char* text = sqlite3_sql(statement);
+    if (!text) return false;
+    const std::string_view sql(text);
+    const auto at = skip_blank(sql, 0);
+    if (sql.size() - at < 6) return false;
+    for (std::size_t i = 0; i < 6; ++i) {
+        char c = sql[at + i];
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        if (c != "vacuum"[i]) return false;
+    }
+    if (sqlite3_stmt_explain(statement, 1) != SQLITE_OK) return false;
+    bool vacuum = false;
+    bool into = false;
+    while (sqlite3_step(statement) == SQLITE_ROW) {
+        const auto* opcode = reinterpret_cast<const char*>(sqlite3_column_text(statement, 1));
+        if (opcode && std::strcmp(opcode, "Vacuum") == 0) {
+            vacuum = true;
+            if (sqlite3_column_int64(statement, 3) != 0) into = true;
+        }
+    }
+    sqlite3_reset(statement);
+    if (sqlite3_stmt_explain(statement, 0) != SQLITE_OK) return false;
+    return vacuum && !into;
+}
+
 class SqliteConnection;
 
 class SqliteCursor final : public Cursor {
@@ -63,7 +227,8 @@ private:
 
 class SqliteConnection final : public Connection {
 public:
-    explicit SqliteConnection(sqlite3* db) : db_(db) {
+    SqliteConnection(sqlite3* db, bool memory) : db_(db) {
+        guard_.memory = memory;
         sqlite3_progress_handler(db_, 1000, on_progress, &watch_);
     }
     ~SqliteConnection() override { sqlite3_close_v2(db_); }
@@ -79,6 +244,7 @@ public:
         } while (code == SQLITE_ROW);
         Status status;
         if (code != SQLITE_DONE) status = failure(code, wait);
+        forget(statement);
         sqlite3_finalize(statement);
         if (status.ok()) affected = read_only ? 0 : sqlite3_changes64(db_);
         return status;
@@ -123,6 +289,7 @@ public:
     }
 
     Status execute_script(std::string_view sql, const Wait& wait) override {
+        guard_.refusal.clear();
         watch_.wait = &wait;
         sqlite3_busy_timeout(db_, busy_milliseconds(wait));
         char* message = nullptr;
@@ -138,7 +305,7 @@ public:
     }
 
     bool reset(const Wait& wait) override {
-        if (open_statements_ != 0) return false;
+        if (open_statements_ != 0 || guard_.session_changed) return false;
         if (!sqlite3_get_autocommit(db_) && !run("ROLLBACK", wait).ok()) return false;
         return sqlite3_get_autocommit(db_) != 0;
     }
@@ -146,14 +313,30 @@ public:
     bool usable() const override { return true; }
     std::string_view provider() const override { return "sqlite"; }
 
-    // One step, with the deadline in force.
+    // One step, with the deadline in force. A plain VACUUM steps with its
+    // internal attach allowed: the limit on attached databases is 1 and the
+    // authorizer lets an attach of '' through, for this step only.
     int step(sqlite3_stmt* statement, const Wait& wait) {
         if (wait.expired() || wait.cancel_requested()) return SQLITE_INTERRUPT;
         watch_.wait = &wait;
         sqlite3_busy_timeout(db_, busy_milliseconds(wait));
+        const bool vacuum = statement == plain_vacuum_;
+        if (vacuum) {
+            sqlite3_limit(db_, SQLITE_LIMIT_ATTACHED, 1);
+            guard_.vacuuming = true;
+        }
         const int code = sqlite3_step(statement);
+        if (vacuum) {
+            guard_.vacuuming = false;
+            sqlite3_limit(db_, SQLITE_LIMIT_ATTACHED, 0);
+        }
         watch_.wait = nullptr;
         return code;
+    }
+
+    // A statement about to be finalized is no longer the plain VACUUM.
+    void forget(sqlite3_stmt* statement) {
+        if (statement == plain_vacuum_) plain_vacuum_ = nullptr;
     }
 
     Status failure(int code, const Wait& wait) const { return classify(code, sqlite3_errmsg(db_), wait); }
@@ -171,21 +354,51 @@ public:
             if (wait.expired()) return wait.interrupted();
             return Status::failure(host_error::busy, std::move(message));
         case SQLITE_TOOBIG:
-            return Status::failure(host_error::too_large, std::move(message));
+            return Status::failure(host_error::too_large, std::move(message) + " (the pool's bound on one value is " +
+                                                              std::to_string(max_value_bytes_) + " bytes)");
+        case SQLITE_NOMEM:
+            return Status::failure(host_error::too_large,
+                                   "the statement needs more memory than SQLite may hold in this host (" +
+                                       std::to_string(sqlite3_hard_heap_limit64(-1)) +
+                                       " bytes for every pool together)");
         case SQLITE_ERROR:
         case SQLITE_MISMATCH:
         case SQLITE_RANGE:
         case SQLITE_MISUSE:
             return Status::failure(host_error::invalid_input, std::move(message));
+        case SQLITE_AUTH:
+            if (!guard_.refusal.empty()) return Status::failure(host_error::unsupported, guard_.refusal);
+            return Status::failure(host_error::permission_denied, std::move(message));
         case SQLITE_READONLY:
         case SQLITE_PERM:
-        case SQLITE_AUTH:
             return Status::failure(host_error::permission_denied, std::move(message));
         case SQLITE_CANTOPEN:
             return Status::failure(host_error::not_found, std::move(message));
         default:
             return Status::failure(host_error::other, std::move(message));
         }
+    }
+
+    // Refuses what reaches other files and marks session state from now on,
+    // and bounds one value and one statement's text to `max_value_bytes`.
+    // Called after the pool's own setup pragmas, which are not session state.
+    Status guard(std::size_t max_value_bytes) {
+        int value = 0;
+        max_value_bytes_ = max_value_bytes;
+        const auto bound = static_cast<int>(std::min<std::size_t>(max_value_bytes, max_max_value_bytes));
+        sqlite3_limit(db_, SQLITE_LIMIT_LENGTH, bound);
+        sqlite3_limit(db_, SQLITE_LIMIT_SQL_LENGTH, bound);
+        if (sqlite3_limit(db_, SQLITE_LIMIT_LENGTH, -1) != bound || sqlite3_limit(db_, SQLITE_LIMIT_SQL_LENGTH, -1) != bound) {
+            return Status::failure(host_error::other, "cannot bound the connection's values");
+        }
+        sqlite3_limit(db_, SQLITE_LIMIT_ATTACHED, 0);
+        if (sqlite3_db_config(db_, SQLITE_DBCONFIG_DEFENSIVE, 1, &value) != SQLITE_OK || value != 1 ||
+            sqlite3_db_config(db_, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, &value) != SQLITE_OK || value != 0 ||
+            sqlite3_db_config(db_, SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 0, &value) != SQLITE_OK || value != 0 ||
+            sqlite3_set_authorizer(db_, authorize, &guard_) != SQLITE_OK) {
+            return Status::failure(host_error::other, "cannot restrict the connection");
+        }
+        return Status::success();
     }
 
     void statement_opened() { ++open_statements_; }
@@ -207,6 +420,7 @@ private:
                    sqlite3_stmt*& statement) {
         if (wait.expired() || wait.cancel_requested()) return wait.interrupted();
         const char* tail = nullptr;
+        guard_.refusal.clear();
         int code = sqlite3_prepare_v3(db_, sql.data(), static_cast<int>(sql.size()), 0, &statement, &tail);
         if (code != SQLITE_OK) return failure(code, wait);
         if (!statement) return Status::failure(host_error::invalid_input, "the SQL text holds no statement");
@@ -229,6 +443,7 @@ private:
             statement = nullptr;
             return status;
         }
+        plain_vacuum_ = plain_vacuum(statement) ? statement : nullptr;
         return Status::success();
     }
 
@@ -294,9 +509,14 @@ private:
     sqlite3* db_;
     Watch watch_;
     int open_statements_ = 0;
+    std::size_t max_value_bytes_ = default_max_value_bytes;
+    Guard guard_;
+    // The statement, if any, that is a plain VACUUM (see step).
+    sqlite3_stmt* plain_vacuum_ = nullptr;
 };
 
 SqliteCursor::~SqliteCursor() {
+    connection_.forget(statement_);
     sqlite3_finalize(statement_);
     if (started_) connection_.statement_closed();
 }
@@ -335,6 +555,13 @@ Status SqliteCursor::fetch(std::size_t max, std::size_t budget, const Wait& wait
                         : channel_bytes(nvm::sql_kind::integer, 0);
         }
         if (rows > 0 && bytes + size > budget) break;
+        if (size > budget) {
+            // One row larger than a page: refused before it is copied, and
+            // skipped, so a cursor goes on with the next row.
+            pending_ = false;
+            return Status::failure(host_error::too_large, "one row holds more than " + std::to_string(budget) +
+                                                              " bytes, more than the channel carries; a cursor skips the row");
+        }
         bytes += size;
         for (int i = 0; i < columns; ++i) {
             Value value;
@@ -378,7 +605,48 @@ std::string sqlite_path(const PoolConfig& config) { return config.url.substr(7);
 
 } // namespace
 
+// SQLite's memory in this host is bounded as a whole (set_memory_bytes):
+// SQLite counts its allocations only with its memory statistics on, which
+// the build leaves off by default, so they are turned on before SQLite is
+// first used. The bound is process-wide, the only form SQLite has: a
+// statement that would pass it fails with TooLarge, and while one holds much
+// of it, others may fail the same way. The soft limit makes the page caches
+// give memory back before the hard one is reached.
+// SQLite may already have been started without its statistics, in which
+// case the limit would have no effect: then no pool opens.
+static bool bound_sqlite_memory() {
+    static bool bounded = false;
+    static std::once_flag once;
+    std::call_once(once, [] {
+        (void)sqlite3_config(SQLITE_CONFIG_MEMSTATUS, 1);
+        if (sqlite3_initialize() != SQLITE_OK) return;
+        void* probe = sqlite3_malloc(64);
+        bounded = probe && sqlite3_memory_used() > 0;
+        sqlite3_free(probe);
+        sqlite3_hard_heap_limit64(static_cast<sqlite3_int64>(default_memory_bytes));
+        sqlite3_soft_heap_limit64(static_cast<sqlite3_int64>(default_memory_bytes / 2));
+    });
+    return bounded;
+}
+
+void set_memory_bytes(std::uint64_t bytes) {
+    if (!bound_sqlite_memory()) throw std::runtime_error("SQLite's memory cannot be bounded in this process");
+    const auto limit = static_cast<sqlite3_int64>(std::clamp(bytes, min_memory_bytes, max_memory_bytes));
+    // The soft limit first, so it never stands above the hard one, which
+    // would leave it without effect.
+    if (limit < sqlite3_hard_heap_limit64(-1)) {
+        sqlite3_soft_heap_limit64(limit / 2);
+        sqlite3_hard_heap_limit64(limit);
+    } else {
+        sqlite3_hard_heap_limit64(limit);
+        sqlite3_soft_heap_limit64(limit / 2);
+    }
+}
+
 Status open_sqlite(const PoolConfig& config, const Wait& wait, std::unique_ptr<Connection>& connection) {
+    if (!bound_sqlite_memory()) {
+        return Status::failure(host_error::other, "pool " + config.name + ": SQLite's memory cannot be bounded");
+    }
     const auto path = sqlite_path(config);
     sqlite3* db = nullptr;
     const int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_EXRESCODE;
@@ -389,11 +657,15 @@ Status open_sqlite(const PoolConfig& config, const Wait& wait, std::unique_ptr<C
         return Status::failure(host_error::connection_refused, "cannot open " + path + ": " + message);
     }
     sqlite3_extended_result_codes(db, 1);
-    auto opened = std::make_unique<SqliteConnection>(db);
+    auto opened = std::make_unique<SqliteConnection>(db, path == ":memory:");
     const char* setup = path == ":memory:" ? "PRAGMA foreign_keys = ON;"
                                            : "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;";
     if (auto status = opened->execute_script(setup, wait); !status.ok()) {
         status.detail = "cannot set up " + path + ": " + status.detail;
+        status.code = host_error::connection_refused;
+        return status;
+    }
+    if (auto status = opened->guard(config.max_value_bytes); !status.ok()) {
         status.code = host_error::connection_refused;
         return status;
     }

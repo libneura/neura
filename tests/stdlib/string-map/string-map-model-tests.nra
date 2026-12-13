@@ -1,5 +1,5 @@
-let map_model = import:MapModel;
-let string_map = import:Std.Collections.StringMap;
+import MapModel as map_model;
+import Std.Collections.StringMap as string_map;
 
 // Seeded model-based tests (Stdlib.md section 17): 10,000 operations
 // against an association list in insertion order, calling validate() after
@@ -15,7 +15,7 @@ let StringMapModelTests = module (
     // Short keys with the empty string and multi-byte text.
     export let test_model_varied_keys = func() -> void {
         let map = string_map.with_capacity<int>(40);
-        let keys: string[list] = new(["", "a", "b", "ab", "ba", "é", "日本", "Ω", "zz"]);
+        let keys: List<string> = new(["", "a", "b", "ab", "ba", "é", "日本", "Ω", "zz"]);
         map_model.run<string>(map, new func(id: int) -> string {
             return keys[id % 9] + (id / 9).to_string();
         }, map.validate, map.trim, false, 32, 3000, 20, 60);

@@ -1,0 +1,20 @@
+// E0602: a class instance whose record component a call borrows is not
+// given to a task that could replace the record during the call; only a
+// monitor's own methods reach its fields.
+const P = record (let x: int, let y: int);
+let H = class (
+    export let p: P = P(1, 2);
+);
+const hold = func(a: &int) {
+    a += 1;
+};
+const replace = func(h: H) {
+    h.p = P(100, 200);
+};
+const f = func() {
+    let h = new H();
+    scope {
+        spawn replace(h);
+        hold(&h.p.x);
+    }
+};

@@ -15,11 +15,11 @@ def run(script):
                          text=True, check=True).stdout
     return out.rstrip('\n').split('\n')
 
-SUPPORT = r'''let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let regex = import:Std.Text.Regex;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+SUPPORT = r'''import Std.Core.Error as error;
+import Std.Core.Optional as optional;
+import Std.Text.Regex as regex;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // Shared checks for the regex tests. `check` compares find_all with an
 // expected list holding, per match, the start and end byte offsets of group
@@ -42,8 +42,8 @@ export let RegexCheck = module (
         }
     };
 
-    export let spans = func(r: regex.Regex, m: regex.RegexMatch) -> int[list] {
-        let values: int[list] = new;
+    export let spans = func(r: regex.Regex, m: regex.RegexMatch) -> List<int> {
+        let values: List<int> = new;
         let g = 0;
         while (g <= r.group_count()) {
             let start = m.group_start(g);
@@ -63,9 +63,9 @@ export let RegexCheck = module (
         return values;
     };
 
-    export let check = func(pattern: string, flags: int, input: string, full: bool, expected: int[list]) -> void {
+    export let check = func(pattern: string, flags: int, input: string, full: bool, expected: List<int>) -> void {
         let r = compile_flags(pattern, flags);
-        let actual: int[list] = new;
+        let actual: List<int> = new;
         let all = r.find_all(input);
         for (let m in all) {
             for (let value in spans(r, m)) {
@@ -82,6 +82,9 @@ export let RegexCheck = module (
         if (all.length == 0) {
             test.assert(first == nil);
         } else {
+            if (first == nil) {
+                trap_with_message("expected find to return the first match");
+            }
             test.assert(spans(r, first).equals(spans(r, all[0])));
         }
         let pieces = r.split(input);
@@ -99,7 +102,7 @@ def emit(lines, out_file, module, header, per):
         body += [l.replace('        check(', '        regex_check.check(') for l in chunk]
         body.append('    };')
         body.append('')
-    src = 'let regex_check = import:RegexCheck;\n\n' + header + 'let %s = module (\n' % module + '\n'.join(body).rstrip('\n') + '\n);\n'
+    src = 'import RegexCheck as regex_check;\n\n' + header + 'let %s = module (\n' % module + '\n'.join(body).rstrip('\n') + '\n);\n'
     open(out_file, 'w').write(src)
 
 COMMON = '''// Python ran each pattern with re.ASCII and the IGNORECASE, MULTILINE, and

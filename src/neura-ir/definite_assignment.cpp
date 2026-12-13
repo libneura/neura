@@ -104,6 +104,8 @@ struct Binding {
     std::string name;
     Span declaration;
     bool field;
+    // A `last` binding is assigned exactly once; a `let` field at least once.
+    bool once = true;
     // The number of loops around the declaration.
     std::size_t loops;
 };
@@ -118,11 +120,60 @@ public:
         scopes_.emplace_back();
         for (const auto& field : fields) {
             scopes_.back().insert_or_assign(field.name, bindings_.size());
-            bindings_.push_back({field.name, field.declaration, true, 0});
+            bindings_.push_back({field.name, field.declaration, true, field.once, 0});
         }
     }
 
-    std::set<const Statement*> run(std::span<const Parameter> parameters, std::span<const Statement> body) {
+    void initializer(const Expr& expr, std::string_view field, const std::set<std::string, std::less<>>& unready,
+                     bool header) {
+        // `instance.f`, outside a closure, is the bare read `f`: the same
+        // rule on earlier and later fields and on methods applies to it.
+        std::set<const Expr*> qualified;
+        const std::function<void(const Expr&)> reads = [&](const Expr& found) {
+            if (found.kind == ExprKind::Lambda || found.kind == ExprKind::Generator || found.html_factory) return;
+            if (found.kind == ExprKind::Member && found.operands.size() == 1 && instance_name(found.operands.front()))
+                if (member_named(found.text)) qualified.insert(&found.operands.front());
+            for (const auto& operand : found.operands) reads(operand);
+            if (found.match) {
+                reads(found.match->expressions.front());
+                for (const auto& arm : found.match->arms) {
+                    begin_arm(arm);
+                    if (arm.guard) reads(*arm.guard);
+                    reads(*arm.value);
+                    scopes_.pop_back();
+                }
+            }
+        };
+        reads(expr);
+        scan(expr, [&](const Expr& found) {
+            std::string what;
+            if (qualified.contains(&found)) return;
+            if (found.kind == ExprKind::Member && found.operands.size() == 1 && qualified.contains(&found.operands.front())) {
+                const auto* member = member_named(found.text);
+                if (member->method) what = "uses method '" + member->name + "'";
+                else if (unready.contains(member->name)) what = "reads field '" + member->name + "'";
+            } else if (instance_name(found) || super_name(found)) {
+                what = "uses '" + found.text + "'";
+            } else if (const auto* member = bare_member(found)) {
+                if (member->method) what = "uses method '" + member->name + "'";
+                else if (unready.contains(member->name)) what = "reads field '" + member->name + "'";
+            }
+            if (what.empty()) return;
+            // A header's constructor stores the components, then runs the
+            // initializers; a written 'init' runs them before its body.
+            throw Diagnostic(found.span, "the initializer of '" + std::string(field) + "' " + what)
+                .with_code("E0593")
+                .label(header ? "field initializers run in declaration order, after the header's components are "
+                                "stored, on a partly constructed 'instance'"
+                              : "field initializers run in declaration order, before the body of 'init', on a "
+                                "partly constructed 'instance'")
+                .help(header ? "an initializer may read the components and an earlier field that has a value"
+                             : "an initializer may read an earlier field that has a value; compute this one in "
+                               "'init'");
+        });
+    }
+
+    std::set<const Expr*> run(std::span<const Parameter> parameters, std::span<const Statement> body) {
         scopes_.emplace_back();
         for (const auto& parameter : parameters) scopes_.back().insert_or_assign(parameter.name, std::nullopt);
         Flow flow{std::vector<Slot>(bindings_.size())};
@@ -138,7 +189,7 @@ private:
     // name is an untracked binding that hides an outer one.
     std::vector<std::map<std::string, std::optional<std::size_t>, std::less<>>> scopes_;
     std::vector<Loop> loops_;
-    std::set<const Statement*> assignments_;
+    std::set<const Expr*> assignments_;
 
     std::optional<std::optional<std::size_t>> lookup(std::string_view name) const {
         for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope) {
@@ -168,6 +219,109 @@ private:
             if (bindings_[i].name == expr.text) return i;
         }
         return std::nullopt;
+    }
+
+    bool instance_name(const Expr& expr) const {
+        return expr.kind == ExprKind::Name && expr.text == "instance" && options_.instance_is_receiver &&
+               !lookup("instance");
+    }
+
+    static bool super_name(const Expr& expr) { return expr.kind == ExprKind::Name && expr.text == "super"; }
+
+    const InstanceMember* member_named(std::string_view name) const {
+        for (const auto& member : options_.members)
+            if (member.name == name) return &member;
+        return nullptr;
+    }
+
+    // The instance member a bare name reaches: one that no local, parameter
+    // or deferred local hides (a tracked field keeps its member).
+    const InstanceMember* bare_member(const Expr& expr) const {
+        if (expr.kind != ExprKind::Name || options_.members.empty()) return nullptr;
+        if (const auto found = lookup(expr.text); found && !(*found && bindings_[**found].field)) return nullptr;
+        return member_named(expr.text);
+    }
+
+    // A method of the instance that `expr` names: `m` or `instance.m`.
+    const InstanceMember* method_named(const Expr& expr) const {
+        if (const auto* member = bare_member(expr); member && member->method) return member;
+        if (expr.kind != ExprKind::Member || expr.operands.empty()) return nullptr;
+        const auto& receiver = expr.operands.front();
+        if (!instance_name(receiver)) return nullptr;
+        const auto* member = member_named(expr.text);
+        return member && member->method ? member : nullptr;
+    }
+
+    // The first field that the paths reaching this point may leave
+    // unassigned, while `instance` is partial.
+    std::optional<std::size_t> partial(const Flow& flow) const {
+        if (!flow.reachable || options_.members.empty()) return std::nullopt;
+        for (std::size_t i = 0; i < bindings_.size() && bindings_[i].field; ++i)
+            if (slot(flow, i).state != State::Assigned) return i;
+        return std::nullopt;
+    }
+
+    [[noreturn]] void partial_use(const Span& at, const std::string& what, const std::string& label, std::size_t field,
+                                  const Flow& flow) const {
+        const auto& state = slot(flow, field);
+        auto error = Diagnostic(at, what + " before every field is assigned").with_code("E0593")
+            .label(label + (state.state == State::MaybeAssigned ? ", where " + quoted(field) + " may be unassigned"
+                                                                 : ", before " + quoted(field) + " is assigned"));
+        label_declaration(error, field, "declared here without a value");
+        label_skip(error, state, field);
+        error.note("until every field is assigned, 'instance' may only assign a field and read one already "
+                   "assigned");
+        error.help("assign " + quoted(field) + " first; a helper that computes a value can take parameters and "
+                   "return it for 'init' to assign");
+        throw error;
+    }
+
+    static std::string method_text(const InstanceMember& member) { return "method '" + member.name + "'"; }
+
+    // R2 on one expression of a constructor body, before its operands.
+    // Returns true when the operands need no further reading.
+    bool check_partial(const Expr& expr, const Flow& flow) {
+        if (options_.members.empty() || !flow.reachable) return false;
+        if (expr.kind == ExprKind::Call && !expr.operands.empty()) {
+            if (const auto* member = method_named(expr.operands.front())) {
+                if (const auto field = partial(flow))
+                    partial_use(expr.span, "'init' calls " + method_text(*member) + " on 'instance'",
+                                "the call runs code of the class on a partly constructed 'instance'", *field, flow);
+                return false;
+            }
+        }
+        if (instance_name(expr)) {
+            if (const auto field = partial(flow))
+                partial_use(expr.span, "'init' uses 'instance' as a value",
+                            "'instance' is passed, stored or returned here", *field, flow);
+            return true;
+        }
+        if (const auto* member = method_named(expr)) {
+            if (const auto field = partial(flow))
+                partial_use(expr.span, "'init' takes " + method_text(*member) + " as a value",
+                            "the value keeps the partly constructed 'instance'", *field, flow);
+            return expr.kind == ExprKind::Member;
+        }
+        // `instance.f` reads or assigns the field only.
+        return expr.kind == ExprKind::Member && !expr.operands.empty() && instance_name(expr.operands.front());
+    }
+
+    // The arguments of `super.init(...)` run before the base exists: no
+    // member of the class or of its bases, and not `instance`.
+    void check_super_arguments(const Expr& call) {
+        for (std::size_t i = 1; i < call.operands.size(); ++i) {
+            scan(call.operands[i], [&](const Expr& expr) {
+                std::string what;
+                if (instance_name(expr) || super_name(expr)) what = "'" + expr.text + "'";
+                else if (const auto* member = bare_member(expr))
+                    what = (member->method ? "method '" : "field '") + member->name + "'";
+                if (what.empty()) return;
+                throw Diagnostic(expr.span, what + " is used in the arguments of 'super.init'").with_code("E0593")
+                    .label("the base is not initialized while these arguments are evaluated")
+                    .label(head(call.span, 10), "the base constructor is called here")
+                    .help("compute the argument from the constructor's parameters, globals or statics");
+            });
+        }
     }
 
     static const Slot& slot(const Flow& flow, std::size_t index) {
@@ -219,13 +373,22 @@ private:
         throw error;
     }
 
-    void assign(const Statement& stmt, std::size_t index, const Span& at, Flow& flow) {
+    // An assignment to the tracked binding `index` through the place
+    // `target`, which stores the whole value when `plain` ('=').
+    void assign(const Expr& target, bool plain, std::size_t index, const Span& at, Flow& flow) {
         if (!flow.reachable) {
-            if (stmt.assignment_operator == "=") assignments_.insert(&stmt);
+            if (plain) assignments_.insert(&target);
             return;
         }
         if (flow.slots.size() <= index) flow.slots.resize(index + 1);
         auto& state = flow.slots[index];
+        if (!bindings_[index].once) {
+            // A `let` field: any assignment counts, and it may repeat.
+            state.state = State::Assigned;
+            state.skip.reset();
+            add_assignment(state.assignments, at);
+            return;
+        }
         if (state.state != State::Unassigned) assigned_twice(index, at, state);
         if (bindings_[index].loops < loops_.size()) {
             const auto& loop = loops_[bindings_[index].loops];
@@ -240,7 +403,7 @@ private:
         state.state = State::Assigned;
         state.skip.reset();
         add_assignment(state.assignments, at);
-        assignments_.insert(&stmt);
+        assignments_.insert(&target);
     }
 
     void check_exit(const Flow& flow, const Span& at, bool returns) const {
@@ -250,14 +413,17 @@ private:
             if (state.state == State::Assigned) continue;
             const bool maybe = state.state == State::MaybeAssigned;
             auto error = Diagnostic(at, std::string(returns ? "'init' may return" : "'init' may end") +
-                                        " without assigning 'last' field " + quoted(i))
+                                        " without assigning " + (bindings_[i].once ? "'last' field " : "field ") +
+                                        quoted(i))
                 .with_code("E0446")
                 .label(returns ? "returns here before " + quoted(i) + " is assigned"
                                : (maybe ? quoted(i) + " is not assigned on every path through this constructor"
                                         : "this constructor never assigns " + quoted(i)));
             label_declaration(error, i, "declared here without a value");
             label_skip(error, state, i);
-            error.help("assign " + quoted(i) + " exactly once on every path through 'init'");
+            error.help(bindings_[i].once ? "assign " + quoted(i) + " exactly once on every path through 'init'"
+                                         : "assign " + quoted(i) + " on every path through 'init', or declare it with a "
+                                           "value or an optional type");
             throw error;
         }
     }
@@ -266,6 +432,7 @@ private:
     void read(const Expr& expr, const Flow& flow) {
         if (!flow.reachable) return;
         if (const auto index = tracked(expr)) use(*index, expr.span, flow);
+        if (check_partial(expr, flow)) return;
         switch (expr.kind) {
         case ExprKind::NameOf:
             // Its operand names a declaration and is not evaluated.
@@ -336,6 +503,17 @@ private:
             throw error;
         };
         scan(closure, captured);
+        if (const auto field = partial(flow)) {
+            scan(closure, [&](const Expr& expr) {
+                std::string what;
+                if (instance_name(expr) || super_name(expr)) what = "'" + expr.text + "'";
+                else if (const auto* member = bare_member(expr))
+                    what = (member->method ? "method '" : "field '") + member->name + "'";
+                if (!what.empty())
+                    partial_use(expr.span, "a closure captures " + what, "captured here, in a closure created while "
+                                "'instance' is partial", *field, flow);
+            });
+        }
     }
 
     using Visit = std::function<void(const Expr&)>;
@@ -408,6 +586,12 @@ private:
         scopes_.emplace_back();
         for (const auto& init : stmt.initializer) scan_statement(init, visit);
         for (const auto& expr : stmt.expressions) scan(expr, visit);
+        if (stmt.kind == StmtKind::If && !stmt.initializer.empty()) {
+            scan_body(stmt.body, visit);
+            scan_body(stmt.alternative, visit);
+            scopes_.pop_back();
+            return;
+        }
         scopes_.pop_back();
         switch (stmt.kind) {
         case StmtKind::Binding:
@@ -463,7 +647,12 @@ private:
     }
 
     void branch(const Statement& stmt, Flow& flow) {
+        if (!stmt.initializer.empty()) {
+            scopes_.emplace_back();
+            check_statement(stmt.initializer.front(), flow);
+        }
         const auto& condition = stmt.expressions.front();
+        read(condition, flow);
         const auto known = literal_condition(condition);
         auto yes = fork(flow);
         auto no = fork(flow);
@@ -481,6 +670,7 @@ private:
         };
         narrowed(stmt.body, yes, !stmt.negated_narrowing);
         narrowed(stmt.alternative, no, stmt.negated_narrowing);
+        if (!stmt.initializer.empty()) scopes_.pop_back();
         if (stmt.negated_narrowing && !yes.reachable)
             for (const auto& binding : stmt.bindings) hide(binding.text);
         flow.reachable = false;
@@ -533,7 +723,9 @@ private:
         if (condition && !post_test) read(*condition, flow);
         if (foreach) hide(stmt.declaration->name);
 
-        const std::size_t keyword = stmt.kind == StmtKind::While ? 5 : stmt.kind == StmtKind::Do ? 2 : 3;
+        const std::size_t keyword = stmt.kind == StmtKind::While ? 5
+                                    : stmt.kind == StmtKind::Do ? (stmt.keyword.length != 0 ? stmt.keyword.length : 2)
+                                                                : 3;
         loops_.push_back({head(stmt.span, keyword)});
         auto iteration = fork(flow);
         if (!post_test) iteration.reachable &= known.value_or(true);
@@ -560,10 +752,44 @@ private:
             read(stmt.expressions[1], flow);
             return;
         }
-        if (destination.kind == ExprKind::Member) read(destination.operands.front(), flow);
+        if (destination.kind == ExprKind::Member && !instance_name(destination.operands.front()))
+            read(destination.operands.front(), flow);
         if (stmt.assignment_operator != "=") read(destination, flow);
         read(stmt.expressions[1], flow);
-        assign(stmt, *index, destination.span, flow);
+        assign(destination, stmt.assignment_operator == "=", *index, destination.span, flow);
+    }
+
+    // `a, b = x, y;` (CoreLanguage.md, Multiple assignment): the places'
+    // receivers and indices, then the values, then the stores, each in
+    // written order. A binding written twice among the places is assigned
+    // once here; lowering reports the repetition (E0598).
+    void multiple_assignment(const Statement& stmt, Flow& flow) {
+        std::vector<std::pair<const Expr*, std::size_t>> stores;
+        for (std::size_t i = 0; i < stmt.targets; ++i) {
+            const auto& target = stmt.expressions[i];
+            if (target.kind == ExprKind::Name && target.text == "_") continue;
+            const auto index = tracked(target);
+            if (!index) {
+                read(target, flow);
+                continue;
+            }
+            if (target.kind == ExprKind::Member && !instance_name(target.operands.front()))
+                read(target.operands.front(), flow);
+            stores.emplace_back(&target, *index);
+        }
+        for (auto i = stmt.targets; i < stmt.expressions.size(); ++i) read(stmt.expressions[i], flow);
+        std::set<std::size_t> stored;
+        for (const auto& [target, index] : stores)
+            if (stored.insert(index).second) assign(*target, true, index, target->span, flow);
+    }
+
+    // A tracked binding declared without a value, `last name: T;`.
+    void declare_deferred(const std::string& name, const Span& at, Flow& flow) {
+        const auto index = bindings_.size();
+        bindings_.push_back({name, at, false, true, loops_.size()});
+        if (flow.slots.size() <= index) flow.slots.resize(index + 1);
+        flow.slots[index] = Slot{};
+        scopes_.back().insert_or_assign(name, index);
     }
 
     void check_statement(const Statement& stmt, Flow& flow) {
@@ -571,17 +797,33 @@ private:
         case StmtKind::Assignment:
             assignment(stmt, flow);
             return;
+        case StmtKind::MultipleAssignment:
+            multiple_assignment(stmt, flow);
+            return;
         case StmtKind::While:
         case StmtKind::Do:
         case StmtKind::For:
         case StmtKind::ForEach:
             loop(stmt, flow);
             return;
+        case StmtKind::If:
+            branch(stmt, flow);
+            return;
         case StmtKind::Select:
             select(stmt, flow);
             return;
         default:
             break;
+        }
+        if (stmt.kind == StmtKind::Expression && !options_.members.empty() && !stmt.expressions.empty()) {
+            const auto& expr = stmt.expressions.front();
+            if (expr.kind == ExprKind::Call && !expr.operands.empty() && expr.operands.front().kind == ExprKind::Member &&
+                expr.operands.front().text == "init" && !expr.operands.front().operands.empty() &&
+                super_name(expr.operands.front().operands.front())) {
+                check_super_arguments(expr);
+                for (std::size_t i = 1; i < expr.operands.size(); ++i) read(expr.operands[i], flow);
+                return;
+            }
         }
         for (const auto& expr : stmt.expressions) read(expr, flow);
         switch (stmt.kind) {
@@ -590,19 +832,19 @@ private:
             if (declaration.initializer) read(*declaration.initializer, flow);
             if (declaration.name == "_") break;
             if (declaration.last && !declaration.initializer && declaration.kind == Declaration::Kind::Binding) {
-                const auto index = bindings_.size();
-                bindings_.push_back({declaration.name, declaration.name_span.value_or(declaration.span), false,
-                                     loops_.size()});
-                if (flow.slots.size() <= index) flow.slots.resize(index + 1);
-                flow.slots[index] = Slot{};
-                scopes_.back().insert_or_assign(declaration.name, index);
+                declare_deferred(declaration.name, declaration.name_span.value_or(declaration.span), flow);
             } else {
                 hide(declaration.name);
             }
             break;
         }
         case StmtKind::Destructure:
-            for (const auto& binding : stmt.bindings) hide(binding.text);
+            for (const auto& binding : stmt.bindings) {
+                if (stmt.last_bindings && stmt.expressions.empty() && binding.text != "_")
+                    declare_deferred(binding.text, binding.span, flow);
+                else
+                    hide(binding.text);
+            }
             break;
         case StmtKind::Block:
             check_body(stmt.body, flow);
@@ -613,9 +855,6 @@ private:
             for (const auto& binding : stmt.bindings) hide(binding.text);
             check_body(stmt.body, flow);
             scopes_.pop_back();
-            break;
-        case StmtKind::If:
-            branch(stmt, flow);
             break;
         case StmtKind::Match:
             match(stmt, flow);
@@ -648,11 +887,20 @@ private:
 
 } // namespace
 
-std::set<const Statement*> check_definite_assignment(std::span<const Parameter> parameters,
-                                                     std::span<const Statement> body,
-                                                     std::span<const DeferredField> fields,
-                                                     DefiniteAssignmentOptions options) {
+std::set<const Expr*> check_definite_assignment(std::span<const Parameter> parameters,
+                                                std::span<const Statement> body,
+                                                std::span<const DeferredField> fields,
+                                                DefiniteAssignmentOptions options) {
     return Checker(fields, options).run(parameters, body);
+}
+
+void check_field_initializer(const Expr& initializer, std::string_view field,
+                             std::span<const InstanceMember> members, const std::set<std::string, std::less<>>& unready,
+                             bool instance_is_receiver, bool header) {
+    DefiniteAssignmentOptions options;
+    options.instance_is_receiver = instance_is_receiver;
+    options.members = members;
+    Checker(std::span<const DeferredField>{}, options).initializer(initializer, field, unready, header);
 }
 
 } // namespace neura

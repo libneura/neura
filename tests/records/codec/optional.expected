@@ -1,0 +1,9 @@
+{"size":1}
+{"lead":{"id":1,"name":"Ada"},"deputy":null,"size":2}
+{"deputy":{"id":1,"name":"Ada"},"size":3}
+lead absent, deputy absent, size 1
+lead absent, deputy null, size 2
+lead present, deputy Bo, size 3
+error Custom(json.codec.missing: $.size: missing)
+error Custom(json.codec.missing: $.size: missing)
+error Custom(json.codec.type: $: type)

@@ -1,0 +1,28 @@
+// An interpolated tuple with a part of a type parameter runs the to_string
+// of that part's type argument, so in_tuple<Loud> is not pure (E0917).
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
+
+.Immutable
+let Loud = class (
+    export last n: int;
+    export let init = func(n: int) {
+        instance.n = n;
+    };
+    export override let to_string = func -> string {
+        console.print_line("loud runs");
+        return "loud";
+    };
+);
+
+.Pure
+const in_tuple = func<T>(x: T) -> string => $"{(x, 1)}";
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(in_tuple<int>(1));
+        console.print_line(in_tuple<Loud>(new Loud(2)));
+        return program.ExitCode.Ok;
+    };
+);

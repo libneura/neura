@@ -1,10 +1,10 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: negative precision
-let big = import:Std.Math.BigInteger;
-let console = import:Std.Io.Console;
-let decimals = import:Std.Math.BigDecimal;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Math.BigInteger as big;
+import Std.Io.Console as console;
+import Std.Math.BigDecimal as decimals;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let Main = module:program.Entry (
     let zero: float64 = 0.0;
@@ -13,11 +13,11 @@ export let Main = module:program.Entry (
         return result.expect<decimals.BigDecimal>(decimals.parse(text), text);
     };
 
-    let missing = func() -> big.BigInteger {
+    let missing = func() -> big.BigInteger? {
         return nil;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         console.print_line(of("1.5").round(-1, decimals.RoundingMode.HalfUp).to_string());
         console.print_line("unreachable");

@@ -1,0 +1,15 @@
+error[E0592]: a member read or call through an optional
+  --> $DIR/borrow-narrowing-last.nra:12:16
+   |
+12 |         return p.maybe.n;
+   |                ^^^^^^^^^
+   |                ------- this has type C?, which may be absent
+   |
+   = help: test it first: inside 'if (p.maybe != nil) { ... }' it is a C
+   = help: '?.' in place of '.' would read it only when present, but the result becomes optional, which is not what is expected here: give a value for absence after it with '??'
+help: unwrap it, which traps when it is absent
+   |
+12 |         return (p.maybe as C).n;
+   |                +       ++++++
+
+For more information about this error, try `neura explain E0592`.

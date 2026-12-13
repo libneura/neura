@@ -111,7 +111,7 @@ typedef double neura_f64;
 typedef uint8_t neura_bool;
 
 /* Read-only views. neura_text holds a Neura string, which is valid UTF-8;
- * neura_bytes holds a uint8[list] or uint8[] and may hold any bytes. */
+ * neura_bytes holds a List<uint8> or uint8[] and may hold any bytes. */
 typedef struct neura_text {
     const uint8_t* data;
     uint64_t len;
@@ -135,7 +135,7 @@ NEURA_VIEW_TYPES(NEURA_DECLARE_VIEW)
 #undef NEURA_DECLARE_VIEW
 
 /* Output buffers: neura_out_text receives UTF-8 text that becomes a Neura
- * string, neura_out_bytes receives a uint8[list]. */
+ * string, neura_out_bytes receives a List<uint8>. */
 typedef struct neura_out_text {
     uint8_t* data;
     uint64_t len;

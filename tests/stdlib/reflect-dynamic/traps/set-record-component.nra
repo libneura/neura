@@ -1,0 +1,18 @@
+// status: 134
+// stderr: reflection: field x of R is not (writable|exported)
+// A record is a value: its Variant holds a copy, so no component is written dynamically, a `let` component included.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+
+const R = record (let x: int, y: int);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last value = variants.of(R(1, 2));
+        console.print_line(value.field_named("x").get<int>().to_string());
+        value.set_field_named("x", variants.of(5));
+        console.print_line("written");
+        return program.ExitCode.Ok;
+    };
+);

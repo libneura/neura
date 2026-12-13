@@ -1,0 +1,19 @@
+// status: 134
+// stderr: absent optional value .*unwrap-absent-outer[.]nra:16:
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// `e as C?` on `C??` removes the outer layer only: Some(nil) gives an
+// absent `C?`, and an absent outer layer traps.
+let Box = class ( export let size: int = 1; );
+
+let UnwrapAbsentOuter = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let inner: Box? = nil;
+        let some_nil: Box?? = inner;
+        let absent: Box?? = nil;
+        console.print_line(((some_nil as Box?) == nil).to_string());
+        console.print_line(((absent as Box?) == nil).to_string());
+        return program.ExitCode.Ok;
+    };
+);

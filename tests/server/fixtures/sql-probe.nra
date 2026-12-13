@@ -1,6 +1,7 @@
 // A server image for tests/server/sql_host_test.py: probes of the SQL leases the host keeps for a request.
 //
 //   GET  /config?KEY  the host configuration value of KEY, or "none"
+//   GET  /env?NAME    the environment variable NAME (with --allow-env), or 404
 //   POST /setup       creates the table probe (v TEXT NOT NULL UNIQUE)
 //   POST /insert?V    inserts V; a duplicate answers 409 with the error's code and detail
 //   POST /leak        acquires a connection, begins a transaction, inserts "leaked", and answers without
@@ -9,20 +10,23 @@
 //   GET  /slow        a statement that does not end by itself (probe.db=postgresql: pg_sleep(60))
 //   GET  /pool?NAME   200 when the host has the pool NAME, 404 otherwise
 //   GET  /big?N       a statement with a text parameter of N bytes: its length, or the error's code
+//   GET  /blob?N      a statement that builds a blob of N bytes in the host: its length, or the error's code
+//   GET  /repeat?N    PostgreSQL: a row with a text of N bytes: its length, or the error's code
 //   GET  /two         holds a connection and acquires a second: the second acquire's error code
 //   GET  /many        pages a cursor over 1,000 rows of 50 short text columns: the rows it read
-let app = import:Std.App;
-let errors = import:Std.Core.Error;
-let program = import:Std.Program;
-let sql = import:Std.Data.Sql;
-let strings = import:Std.Text.Strings;
-let integers = import:Std.Core.Int32;
-let.promote optional = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.App as app;
+import Std.Core.Error as errors;
+import Std.Program as program;
+import Std.Data.Sql as sql;
+import Std.Text.Strings as strings;
+import Std.Core.Int32 as integers;
+import Std.Core.Optional as optional;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let SqlProbe = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     /// @brief Serves one request with the pool "main".
     let serve = func(context: app.Context) -> Result<Unit> {
@@ -44,6 +48,13 @@ let SqlProbe = module:program.Entry (
         if (request.path == "/config") {
             last value = optional.value_or<string>(context.config(request.query), "none");
             return Result<app.Response>.Ok(app.text(200, value));
+        }
+        if (request.path == "/env") {
+            return match (program.Environment.get(request.query)) {
+                program.Environment.Lookup.Found(value) => Result<app.Response>.Ok(app.text(200, value)),
+                program.Environment.Lookup.Missing => Result<app.Response>.Ok(app.text(404, "missing")),
+                program.Environment.Lookup.Failed(_) => Result<app.Response>.Ok(app.text(403, "failed")),
+            };
         }
         if (request.path == "/setup") {
             return answer(pool.execute("CREATE TABLE IF NOT EXISTS probe (v TEXT NOT NULL UNIQUE)"));
@@ -78,8 +89,8 @@ let SqlProbe = module:program.Entry (
             };
         }
         if (request.path == "/slow") {
-            last statement = database == "postgresql" ? "SELECT pg_sleep(60)"
-                : "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c";
+            last statement = if (database == "postgresql") "SELECT pg_sleep(60)"
+                else "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT count(*) FROM c";
             return answer(pool.execute(statement));
         }
         if (request.path == "/pool") {
@@ -116,10 +127,42 @@ let SqlProbe = module:program.Entry (
             for (let i = 0; i < 50; i += 1) {
                 columns = columns + ", 'ab' AS c" + i.to_string();
             }
-            last statement = database == "postgresql" ? "SELECT x" + columns + " FROM generate_series(1, 1000) AS x"
-                : "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000) SELECT x"
-                    + columns + " FROM c";
+            last statement = if (database == "postgresql") "SELECT x" + columns + " FROM generate_series(1, 1000) AS x"
+                else "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 1000) SELECT x"
+                + columns + " FROM c";
             return count_rows(pool, statement);
+        }
+        if (request.path == "/blob") {
+            last size = match (integers.parse(request.query)) {
+                Result.Ok(number) => number,
+                Result.Err(_) => 0,
+            };
+            return match (pool.query_one("SELECT length(zeroblob($1)) AS n", size as int64)) {
+                Result.Ok(row) => Result<app.Response>.Ok(app.text(200, match (row.int64("n")) {
+                    Result.Ok(count) => count.to_string(),
+                    Result.Err(problem) => errors.message(problem),
+                })),
+                Result.Err(problem) => Result<app.Response>.Ok(app.text(200, match (problem) {
+                    errors.Error.Custom(detail) => detail.code(),
+                    _ => errors.message(problem),
+                })),
+            };
+        }
+        if (request.path == "/repeat") {
+            last size = match (integers.parse(request.query)) {
+                Result.Ok(number) => number,
+                Result.Err(_) => 0,
+            };
+            return match (pool.query_one("SELECT repeat('x', $1::integer) AS s", size as int64)) {
+                Result.Ok(row) => Result<app.Response>.Ok(app.text(200, match (row.text("s")) {
+                    Result.Ok(value) => strings.byte_length(value).to_string(),
+                    Result.Err(problem) => errors.message(problem),
+                })),
+                Result.Err(problem) => Result<app.Response>.Ok(app.text(200, match (problem) {
+                    errors.Error.Custom(detail) => detail.code(),
+                    _ => errors.message(problem),
+                })),
+            };
         }
         if (request.path == "/big") {
             last size = match (integers.parse(request.query)) {
@@ -183,9 +226,9 @@ let SqlProbe = module:program.Entry (
         return match (outcome) {
             Result.Ok(count) => Result<app.Response>.Ok(app.text(200, count.to_string())),
             Result.Err(problem) => match (problem) {
-                errors.Error.Custom(detail) => detail.code() == "sql.constraint_violation"
-                    ? Result<app.Response>.Ok(app.text(409, detail.code() + " " + (detail as sql.SqlError).detail))
-                    : Result<app.Response>.Err(problem),
+                errors.Error.Custom(detail) => if (detail.code() == "sql.constraint_violation")
+                    Result<app.Response>.Ok(app.text(409, detail.code() + " " + (detail as sql.SqlError).detail))
+                    else Result<app.Response>.Err(problem),
                 _ => Result<app.Response>.Err(problem),
             },
         };

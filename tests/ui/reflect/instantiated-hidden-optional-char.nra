@@ -1,0 +1,21 @@
+// The note naming a standard library instance writes a char and an optional
+// as the source does: `char` and `T?` (E1301, as instantiated-hidden-list).
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Core.Reflectable as reflectables;
+import Std.Reflect.Type.TypeDescriptor as types;
+
+const listed = func<T>(item: T) -> List<T> {
+    let items: List<T> = new;
+    items.append(item);
+    return items;
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last held = reflectables.cursor(5).value();
+        let mark: char? = 'c';
+        console.print_line(types.of_value(listed((held, mark, 'd'))).name);
+        return program.ExitCode.Ok;
+    };
+);

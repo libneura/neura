@@ -1,0 +1,80 @@
+// Type patterns, nil and destructuring of the unified match (docs/lang/
+// Types.md, Match): `name: Type`, `Type`, `_: Type`, `nil` on optionals and
+// on `any?`, patterns inside tuples, records destructured by name and by
+// position, and the arms of the retired type match, with their meaning.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Shape = class (
+    export let sides: int = 0;
+);
+let Circle = class : Shape (
+    export let radius: int = 1;
+);
+const Square = class : Shape (
+    export let side: int = 2;
+);
+const Point = record (x: int, y: int);
+const Line = record (from: Point, to: Point);
+
+const shape = func(s: Shape?) -> int => match (s) {
+    nil => 0,
+    c: Circle => c.radius,
+    Square => 2,
+    t: Shape => 10 + t.sides,
+};
+
+const any_value = func(v: any?) -> string => match (v) {
+    nil => "nil",
+    n: int => "int " + n.to_string(),
+    s: string => "string " + s,
+    _: Shape => "a shape",
+    _ => "other",
+};
+
+const whole = func(v: any?) -> string => match (v) {
+    nil => "nil",
+    n: int => "int " + n.to_string(),
+    a: any => match (a) { s: string => "string " + s, _ => "other", },
+};
+
+const both = func(a: Shape, b: int?) -> int => match (a, b) {
+    (c: Circle, nil) => c.radius,
+    (_: Circle, n: int) => n,
+    (_, 0) => 100,
+    _ => -1,
+};
+
+const point = func(p: Point) -> int => match (p) {
+    Point { x: 0, y } => y,
+    Point(x, 0) => x,
+    Point { y: 5, x } => 50 + x,
+    Point { x, y } => x * y,
+};
+
+const line = func(l: Line?) -> string => match (l) {
+    nil => "none",
+    Line { from: Point { x: 0, y: 0 }, to } => "from origin to " + to.x.to_string(),
+    Line(_, Point(x, _)) => "to " + x.to_string(),
+};
+
+const generic = func<T>(value: T) -> int => match (value) {
+    x: T => 1,
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.println("{} {} {} {}", shape(nil), shape(new Circle()), shape(new Square()), shape(new Shape()));
+        console.println("{}, {}, {}, {}, {}", any_value(nil), any_value(3 as any), any_value("x" as any),
+                        any_value(new Circle() as any), any_value(true as any));
+        console.println("{} {} {} {}", both(new Circle(), nil), both(new Circle(), 4), both(new Shape(), 0),
+                        both(new Shape(), 1));
+        console.println("{} {} {} {}", point(Point(0, 9)), point(Point(4, 0)), point(Point(3, 5)),
+                        point(Point(2, 3)));
+        console.println("{}; {}; {}", line(nil), line(Line(Point(0, 0), Point(7, 1))),
+                        line(Line(Point(1, 0), Point(8, 1))));
+        console.println("{} {}", generic(5), generic("s"));
+        console.println("{}, {}, {}, {}", whole(nil), whole(3 as any), whole("x" as any), whole(true as any));
+        return program.ExitCode.Ok;
+    };
+);

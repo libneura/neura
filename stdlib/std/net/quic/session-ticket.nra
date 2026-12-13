@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let instants = import:Std.Time.Instant;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Time.Instant as instants;
+import * from Std.Core.Result;
 
 /// @brief A TLS 1.3 session ticket kept by a QUIC client for resumption and 0-RTT (RFC 8446 section 4.6.1,
 /// RFC 9001 section 4.6).
@@ -13,8 +13,13 @@ let.promote _ = import:Std.Core.Result;
 /// section 4.2.11.1); and a QUIC server allows 0-RTT only with the `max_early_data_size` sentinel 0xffffffff,
 /// any other value being a PROTOCOL_VIOLATION (RFC 9001 section 4.6.1). Failures are Custom errors with the code
 /// `quic.ticket`.
-/// @see [Std.Net.Quic.SessionTicket](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Quic-SessionTicket)
-#Since("0.3.0")
+///
+/// A ticket is a credential. Its bytes carry the resumption secret, and a TLS 1.3 resumption sends no
+/// certificate: whoever supplies the bytes can resume against a server that holds the matching key, and the client
+/// takes the server's identity from the handshake that issued the ticket. Store tickets with the same protection as
+/// private keys, and load them only from storage the program trusts.
+/// @see [Std.Net.Quic.SessionTicket](https://github.com/libneura/neura/wiki/Stdlib-Net-Quic-SessionTicket)
+.Since("0.3.0")
 export let SessionTicket = module (
     /// @brief The longest ticket lifetime in seconds (seven days).
     export const MaxLifetimeSeconds: int64 = 604800;
@@ -22,10 +27,9 @@ export let SessionTicket = module (
     export const QuicEarlyDataSentinel: int64 = 4294967295;
 
     /// @brief A received session ticket.
-    #Final
-    export let SessionTicket = class (
+    export const SessionTicket = class (
         /// @brief The opaque ticket.
-        last ticket: uint8[list];
+        last ticket: List<uint8>;
         /// @brief The server name the ticket was issued for.
         export last server_name: string;
         /// @brief The ALPN protocol of the connection that issued it.
@@ -40,9 +44,9 @@ export let SessionTicket = module (
         export last early_data: bool;
 
         /// @brief Use `create`, which checks the values.
-        export let init = func(opaque: uint8[list], name: string, protocol: string, at: instants.Instant,
+        export const init = func(opaque: List<uint8>, name: string, protocol: string, at: instants.Instant,
             lifetime: int64, add: int64, allows_early_data: bool) {
-            let copy: uint8[list] = new;
+            let copy: List<uint8> = new;
             for (let b in opaque) {
                 copy.append(b);
             }
@@ -56,41 +60,45 @@ export let SessionTicket = module (
         };
 
         /// @brief The ticket bytes. A copy.
-        #NoDiscard
-        export let ticket_bytes = func -> uint8[list] {
-            let out: uint8[list] = new;
+        .NoDiscard
+        export const ticket_bytes = func -> List<uint8> {
+            let out: List<uint8> = new;
             for (let b in ticket) {
                 out.append(b);
             }
             return out;
         };
 
-        /// @brief The ticket's age at `now` in milliseconds (negative when `now` is before receipt).
-        #Pure
-        export let age_millis = func(now: instants.Instant) -> int64 => now.duration_since(received).to_millis();
+        /// @brief The ticket's age at `now` in milliseconds (negative when `now` is before receipt), clamped to the
+        /// range of a `Duration` (about 292 years either way) instead of trapping.
+        .Pure
+        export const age_millis = func(now: instants.Instant) -> int64 =>
+            now.saturating_duration_since(received).to_millis();
 
         /// @brief True when the ticket may be used at `now`: its age is from 0 up to (not including) the
         /// lifetime.
-        #Pure
-        export let is_usable_at = func(now: instants.Instant) -> bool {
+        .Pure
+        export const is_usable_at = func(now: instants.Instant) -> bool {
             last age = age_millis(now);
-            return age >= 0 && age < lifetime_seconds * 1000;
+            // `age / 1000 < lifetime` is `age < lifetime * 1000` without the product, which can overflow for a
+            // ticket built through `init`.
+            return age >= 0 && age / 1000 < lifetime_seconds;
         };
 
         /// @brief The `obfuscated_ticket_age` at `now`: (age in milliseconds + ticket_age_add) mod 2^32. A
         /// negative age traps with "invalid argument: ticket age".
-        #Pure
-        export let obfuscated_age = func(now: instants.Instant) -> int64 {
+        .Pure
+        export const obfuscated_age = func(now: instants.Instant) -> int64 {
             last age = age_millis(now);
             if (age < 0) {
                 trap_with_message("invalid argument: ticket age");
             }
-            return (age % 4294967296 + age_add) % 4294967296;
+            return (age % 4294967296 + age_add % 4294967296) % 4294967296;
         };
 
         /// @brief Equal when every field is.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: SessionTicket) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: SessionTicket) {
                 return false;
             }
             return same_bytes(ticket, that.ticket) && server_name == that.server_name && alpn == that.alpn
@@ -99,20 +107,20 @@ export let SessionTicket = module (
         };
 
         /// @brief A hash consistent with equals.
-        export let.override hash_code = func -> uint32 =>
+        export override const hash_code = func -> uint32 =>
             hashing.combine(hashing.combine(ticket.length as uint32, server_name.hash_code()), received.hash_code());
 
         /// @brief Text such as "SessionTicket(example.com, h3, 7200 s, 0-RTT, ticket redacted)".
-        export let.override to_string = func -> string => "SessionTicket(" .. server_name .. ", " .. alpn .. ", "
-            .. lifetime_seconds.to_string() .. " s" .. (early_data ? ", 0-RTT" : "") .. ", ticket redacted)";
+        export override const to_string = func -> string => "SessionTicket(" + server_name + ", " + alpn + ", "
+            + lifetime_seconds.to_string() + " s" + (if (early_data) ", 0-RTT" else "") + ", ticket redacted)";
     );
 
     /// @brief A ticket from a NewSessionTicket: the opaque ticket (1 through 65,535 bytes), the server name and
     /// ALPN, the receipt time, `ticket_lifetime` (1 through 604,800 seconds; 0 means discard and is an error
     /// here), `ticket_age_add` (0 through 2^32 - 1), and the `max_early_data_size` of its early_data extension
     /// (-1 when absent; present, it must be the QUIC sentinel 0xffffffff).
-    #NoDiscard
-    export let create = func(ticket: uint8[list], server_name: string, alpn: string, received: instants.Instant,
+    .NoDiscard
+    export let create = func(ticket: List<uint8>, server_name: string, alpn: string, received: instants.Instant,
         lifetime_seconds: int64, age_add: int64, max_early_data: int64) -> Result<SessionTicket> {
         if (ticket.length < 1 || ticket.length > 65535) {
             return invalid("the ticket must be 1 through 65535 bytes");
@@ -131,7 +139,7 @@ export let SessionTicket = module (
     };
 
     /// @brief True when both lists hold the same bytes.
-    let same_bytes = func(a: uint8[list], b: uint8[list]) -> bool {
+    let same_bytes = func(a: List<uint8>, b: List<uint8>) -> bool {
         if (a.length != b.length) {
             return false;
         }

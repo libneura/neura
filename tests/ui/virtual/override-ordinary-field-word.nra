@@ -1,0 +1,9 @@
+// An 'override' clause written before 'get' needs 'override let'.
+let Shape = class (
+    export let label: string = "shape";
+        | virtual get: label;
+);
+let Circle = class : Shape (
+    export let size: int = 0;
+        | override get: size;
+);

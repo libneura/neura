@@ -70,8 +70,8 @@ A keyword cannot be a member name, so the names of the first design that collide
 ## Types removed from the first design
 
 
-- **`Pair<A, B>`** is the native tuple `[A, B]`. `partition` returns `[ArrayList<T>, ArrayList<T>]`, `divide_and_remainder` returns `[BigInteger, BigInteger]`, `enumerate` yields `[int, T]`, and `zip` yields `[T, U]`.
-- **`Entry<K, V>`** is the tuple `[K, V]`. Its contract was "an immutable snapshot of one association", which a tuple already is. Its text (`key: value`) is produced by the map's `to_string`.
+- **`Pair<A, B>`** is the native tuple `(A, B)`. `partition` returns `(ArrayList<T>, ArrayList<T>)`, `divide_and_remainder` returns `(BigInteger, BigInteger)`, `enumerate` yields `(int, T)`, and `zip` yields `(T, U)`.
+- **`Entry<K, V>`** is the tuple `(K, V)`. Its contract was "an immutable snapshot of one association", which a tuple already is. Its text (`key: value`) is produced by the map's `to_string`.
 - **`Boxed<T>`** existed to pass non-class values as `Object`. No API on this page takes an `Object`.
 
 ## Order of construction

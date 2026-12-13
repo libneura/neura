@@ -18,10 +18,6 @@
 
 namespace neura::app {
 
-#ifdef _WIN32
-inline constexpr char windows_desktop_unavailable[] = "the desktop host is unavailable on Windows in Neura 0.3.0";
-#endif
-
 namespace fs = std::filesystem;
 
 struct Project {
@@ -49,6 +45,7 @@ struct BuildOptions {
     bool update_lock = false;
     bool source_map = false;
     bool no_optimize = false;
+    bool no_nil_check_elision = false;
     bool no_lift_hints = false;
     bool dev = false;
     // The `neura` executable that compiles images.

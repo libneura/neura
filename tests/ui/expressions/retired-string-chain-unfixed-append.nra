@@ -1,0 +1,7 @@
+// E0287 without a fix: 'place ..= value;' whose value is not a string is
+// E1100, which '+=' does not append either.
+const append = func() -> string {
+    let text = "a";
+    text ..= 4;
+    return text;
+};

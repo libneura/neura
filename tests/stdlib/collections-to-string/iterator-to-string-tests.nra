@@ -1,25 +1,25 @@
-let array_deque = import:Std.Collections.ArrayDeque;
-let array_list = import:Std.Collections.ArrayList;
-let bit_set = import:Std.Collections.BitSet;
-let hash_map = import:Std.Collections.HashMap;
-let hash_set = import:Std.Collections.HashSet;
-let immutable_list = import:Std.Collections.ImmutableList;
-let int_map = import:Std.Collections.IntMap;
-let linked_list = import:Std.Collections.LinkedList;
-let ordinal_map = import:Std.Collections.OrdinalMap;
-let ordering = import:Std.Core.Ordering;
-let priority_queue = import:Std.Collections.PriorityQueue;
-let sequence = import:Std.Collections.Sequence;
-let string_map = import:Std.Collections.StringMap;
-let tree_map = import:Std.Collections.TreeMap;
-let test = import:Std.Test;
+import Std.Collections.ArrayDeque as array_deque;
+import Std.Collections.ArrayList as array_list;
+import Std.Collections.BitSet as bit_set;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
+import Std.Collections.ImmutableList as immutable_list;
+import Std.Collections.IntMap as int_map;
+import Std.Collections.LinkedList as linked_list;
+import Std.Collections.OrdinalMap as ordinal_map;
+import Std.Core.Ordering as ordering;
+import Std.Collections.PriorityQueue as priority_queue;
+import Std.Collections.Sequence as sequence;
+import Std.Collections.StringMap as string_map;
+import Std.Collections.TreeMap as tree_map;
+import Std.Test as test;
 
 let IteratorToStringTests = module (
     let compare = func(a: int, b: int) -> ordering.Ordering {
         if (a < b) {
             return ordering.Ordering.Less;
         }
-        return a > b ? ordering.Ordering.Greater : ordering.Ordering.Equal;
+        return if (a > b) ordering.Ordering.Greater else ordering.Ordering.Equal;
     };
 
     export let test_list_like_iterators_show_their_position = func() -> void {
@@ -39,7 +39,7 @@ let IteratorToStringTests = module (
     export let test_map_and_set_iterators_show_their_position = func() -> void {
         last map = hash_map.create<int, int>();
         map.put(1, 2);
-        test.assert_equal_string("HashMapIterator(position 0)", map.iterator().to_string());
+        test.assert_equal_string("MapIterator(position 0)", map.iterator().to_string());
         last ints = int_map.create<int>();
         ints.put(1, 2);
         test.assert_equal_string("IntMapIterator(position 0)", ints.iterator().to_string());
@@ -48,7 +48,7 @@ let IteratorToStringTests = module (
         test.assert_equal_string("StringMapIterator(position 0)", strings.iterator().to_string());
         last set = hash_set.create<int>();
         set.add(1);
-        test.assert_equal_string("HashSetIterator(position 0)", set.iterator().to_string());
+        test.assert_equal_string("SetIterator(position 0)", set.iterator().to_string());
     };
 
     export let test_ordered_iterators_name_their_state = func() -> void {

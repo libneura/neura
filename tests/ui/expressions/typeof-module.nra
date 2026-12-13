@@ -1,5 +1,5 @@
 // typeof needs a value or a type (docs/design/Expressions030.md, typeof,
 // edge case 23): a module is E0267 at the operand.
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
-let module_operand = func { let t = typeof(console); };
+const module_operand = func { let t = typeof(console); };

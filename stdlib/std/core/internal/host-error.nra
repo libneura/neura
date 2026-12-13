@@ -1,10 +1,10 @@
-let.promote _ = import:Std.Core.Error;
+import * from Std.Core.Error;
 
 /// @brief Maps a host service's uint32 error code to an Io error (Stdlib.md section 4.5). Codes 1 through 14
 /// are the first fourteen IoErrorKind values in order, code 15 is Cancelled, and every other code is Other.
 export let HostError = module (
     /// @brief Maps a provider error code to its library I/O category, defaulting to Other.
-    #Pure
+    .Pure
     export let kind_of = func(code: uint32) -> IoErrorKind {
         if (code == 1) {
             return IoErrorKind.NotFound;
@@ -48,11 +48,11 @@ export let HostError = module (
         if (code == 14) {
             return IoErrorKind.CapabilityDenied;
         }
-        return if (code == 15) -> IoErrorKind.Cancelled else -> IoErrorKind.Other;
+        return if (code == 15) IoErrorKind.Cancelled else IoErrorKind.Other;
     };
 
     /// @brief Wraps a provider code as an I/O error with the supplied message and path.
-    #Pure
+    .Pure
     export let io = func(code: uint32, message: string, path: string) -> Error =>
         Error.Io { kind: kind_of(code), message: message, path: path };
 );

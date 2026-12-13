@@ -1,0 +1,50 @@
+error[E0296]: the constructor shorthand '=> set' is retired
+ --> $DIR/retired-set-no-parameters.nra:5:33
+  |
+5 |     export let init = func() => set;
+  |                                 ^^^ retired shorthand
+  |
+  = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
+help: remove the constructor: a class without 'init' has this one
+
+error[E0296]: the constructor shorthand '=> set' is retired
+  --> $DIR/retired-set-no-parameters.nra:10:33
+   |
+10 |     export let init = func() => set;
+   |                                 ^^^ retired shorthand
+   |
+   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
+help: remove the constructor: a class without 'init' has this one
+
+error[E0296]: the constructor shorthand '=> set' is retired
+  --> $DIR/retired-set-no-parameters.nra:14:33
+   |
+14 |     export let init = func() => set;
+   |                                 ^^^ retired shorthand
+   |
+   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
+help: remove the constructor: a class without 'init' has this one
+
+error[E0296]: the constructor shorthand '=> set' is retired
+  --> $DIR/retired-set-no-parameters.nra:21:33
+   |
+21 |     export let init = func() => set;
+   |                                 ^^^ retired shorthand
+   |
+   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
+help: remove the constructor: a class without 'init' has this one
+
+error[E0296]: the constructor shorthand '=> set' is retired
+  --> $DIR/retired-set-no-parameters.nra:28:26
+   |
+28 |     let init = func() => set;
+   |                          ^^^ retired shorthand
+   |
+   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
+   = note: the explicit 'init' keeps the class as it is: the constructor is not exported, and the constructor of a class without 'init' is
+help: write the constructor's assignments
+   |
+28 |     let init = func() {};
+   |                       ~~
+
+For more information about this error, try `neura explain E0296`.

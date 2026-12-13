@@ -1,0 +1,5 @@
+// '===' on a type parameter (E0597), here given records: the fix writes
+// '.equals()', which compares a record component by component.
+const Point = record (x: int, y: int);
+const same = func<T>(a: T, b: T) -> bool => a.equals(b);
+let result = same(Point(1, 2), Point(1, 2));

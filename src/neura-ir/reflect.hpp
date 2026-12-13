@@ -1,5 +1,6 @@
 #pragma once
 
+#include "instantiation_origin.hpp"
 #include "ir.hpp"
 
 #include <optional>
@@ -18,8 +19,10 @@ bool prepare_reflection(IrProgram& program);
 // After specialization: computes the reflection universe of the program,
 // synthesizes the box classes, the descriptor table and the dynamic access
 // functions, and replaces every Reflect node with existing operations. A
-// program without Reflect nodes is left exactly as it is.
-void expand_reflection(IrProgram& program);
+// program without Reflect nodes is left exactly as it is. An error at a
+// Reflect node in a generic's instance is labelled at the program's call
+// that instantiated it, which `origins` gives.
+void expand_reflection(IrProgram& program, const InstantiationOrigins* origins = nullptr);
 
 // Why a value of `type` cannot be held by a Std.Reflect dynamic value (E1301):
 // a primitive reference, a scope-bound value or an array, which lives in its

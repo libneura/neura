@@ -1,0 +1,9 @@
+// A whole pattern that is a name on a value that is not an enum must name a
+// type: here it names nothing (E0412).
+let Shape = class (
+    export let sides: int = 0;
+);
+const classify = func(shape: Shape) -> int => match (shape) {
+    Square => 1,
+    _ => 0,
+};

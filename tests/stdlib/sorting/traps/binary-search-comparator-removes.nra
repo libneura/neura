@@ -1,12 +1,12 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): collection modified during iteration
-let ordering = import:Std.Core.Ordering;
-let program = import:Std.Program;
-let sorting = import:Std.Collections.Sorting;
+import Std.Core.Ordering as ordering;
+import Std.Program as program;
+import Std.Collections.Sorting as sorting;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        let items: int[list] = new([1, 2, 3]);
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let items: List<int> = new([1, 2, 3]);
         let found = sorting.binary_search<int>(items, 2, func(a: int, b: int) -> ordering.Ordering {
             items.remove_at(0);
             return ordering.Ordering.Less;

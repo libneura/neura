@@ -1,0 +1,8 @@
+error[E0202]: expected '=' after the places of a multiple assignment
+ --> $DIR/multiple-assignment-without-equals.nra:3:9
+  |
+3 |     a, b;
+  |         ^ expected '=', found ';'
+  |     ---- these 2 places are assigned together
+
+For more information about this error, try `neura explain E0202`.

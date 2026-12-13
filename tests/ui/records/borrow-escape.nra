@@ -1,0 +1,6 @@
+// A closure that captures a borrowed record would keep the borrow past the call (E0428).
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+);
+const watch = func(p: &P) -> func() -> int { return new func() -> int => p.x; };
+const f = func() -> int { let p = P(1, 2); return watch(&p)(); };

@@ -1,0 +1,7 @@
+error[E0402]: assignment requires a mutable binding, field, or element
+ --> $DIR/component-tuple-element.nra:3:39
+  |
+3 | const f = func() { let p = P((1, 2)); p.t[0] = 3; };
+  |                                       ^^^^^^
+
+For more information about this error, try `neura explain E0402`.

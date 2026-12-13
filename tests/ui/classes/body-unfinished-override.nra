@@ -1,0 +1,5 @@
+// An unfinished member after a base: the group begins with 'override',
+// which no header component takes, so it is a body, and the error is the
+// member's missing name, not that a class with a base has no header.
+let Base = class ();
+let App = class : Base (export override let );

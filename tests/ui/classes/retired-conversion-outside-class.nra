@@ -1,0 +1,2 @@
+// A conversion declaration outside a class has no fix (E0223).
+let.as int64 = func -> int64 => 1;

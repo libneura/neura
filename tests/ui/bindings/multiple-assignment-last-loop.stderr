@@ -1,0 +1,14 @@
+error[E0442]: 'a' is assigned inside a loop
+ --> $DIR/multiple-assignment-last-loop.nra:7:9
+  |
+4 |     last a: int;
+  |          - declared outside the loop here
+5 |     let b = 0;
+6 |     while (b < 3) {
+  |     ----- the loop that can repeat it
+7 |         a, b = 1, b + 1;
+  |         ^ this assignment could run more than once
+  |
+  = help: assign 'a' once, before or after the loop, or declare it with 'let', with an initial value, if it should change
+
+For more information about this error, try `neura explain E0442`.

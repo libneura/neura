@@ -1,20 +1,29 @@
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Unit;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Net.Socket.TcpSocket as tcp;
+import * from Std.Core.Unit;
 
 /// @brief eBPF socket interception: programs for the sockops, sk_msg and sk_lookup attach points and the socket
 /// redirect maps they use, for transparent capture and redirection of a host's traffic.
 ///
-/// The types, their validation, and the shape of every operation are real. Loading a program, creating a map,
-/// attaching, updating a map and detaching need the kernel's `bpf(2)` system call, which no Neura 0.3.0 host
-/// service exposes; each of those calls goes through one private host wrapper that is a stub and traps with an
-/// "unsupported" message. Validation runs first, so a malformed program or a mismatched attach point is reported as
-/// an `InvalidInput` Io error without reaching the stub. The bytecode is supplied by the program (compiled by an
-/// external toolchain such as clang's BPF target); this module does not compile, verify or interpret eBPF.
-/// @see [Std.Net.Mesh.Ebpf](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Mesh-Ebpf)
-#Since("0.3.0")
+/// Loading a program, creating a map, attaching, updating a map and closing use the host's `neura.net.ebpf.*`
+/// services over the kernel's `bpf(2)` (since 0.3.1). They need the `ebpf` capability group (`--allow-ebpf`, denied
+/// by default and not implied by `--allow-net`) and the network group, and fail with CapabilityDenied without
+/// them. They exist on Linux only and fail with Unsupported elsewhere; on Linux a process without `CAP_BPF` (or
+/// `CAP_SYS_ADMIN`) fails with PermissionDenied. A program the kernel's verifier rejects fails with InvalidInput
+/// whose message holds the verifier log, at most 64 KiB, with a note when the host cut it. Programs and maps are
+/// host IDs, not descriptors; `detach` detaches everything a program attached before closing it, and the end of
+/// the run closes what is left. A run with the ebpf group runs directly, never through the runtime service.
+///
+/// Validation runs first, so a malformed program or a mismatched attach point is reported as an `InvalidInput` Io
+/// error before any host call. The bytecode is supplied by the program (compiled by an external toolchain such as
+/// clang's BPF target); this module does not compile, verify or interpret eBPF. Not provided: pinning, other map or
+/// program types, and map lookup or delete.
+/// @see [Std.Net.Mesh.Ebpf](https://github.com/libneura/neura/wiki/Stdlib-Net-Mesh-Ebpf)
+.Since("0.3.0")
 export let Ebpf = module (
     /// @brief The longest program or map name in bytes (the kernel's 16-byte name with its NUL).
     export const MaxNameLength: int = 15;
@@ -24,7 +33,7 @@ export let Ebpf = module (
     export const MaxInstructions: int = 1000000;
 
     /// @brief Where a socket program runs.
-    export let AttachPoint = enum (
+    export const AttachPoint = enum (
         /// @brief `BPF_PROG_TYPE_SOCK_OPS` on a cgroup: sees TCP socket events, can add sockets to a redirect map.
         SockOps,
             /// @brief `BPF_PROG_TYPE_SK_MSG` on a redirect map: sees each sendmsg and can redirect it to another socket.
@@ -34,7 +43,7 @@ export let Ebpf = module (
     );
 
     /// @brief The kind of socket redirect map.
-    export let MapKind = enum (
+    export const MapKind = enum (
         /// @brief `BPF_MAP_TYPE_SOCKMAP`: sockets indexed by a 4-byte key.
         SockMap,
             /// @brief `BPF_MAP_TYPE_SOCKHASH`: sockets indexed by a key of any fixed size.
@@ -42,8 +51,7 @@ export let Ebpf = module (
     );
 
     /// @brief An eBPF socket program: a name, an attach point, its license, and its bytecode.
-    #Final
-    export let EbpfProgram = class (
+    export const EbpfProgram = class (
         /// @brief The program name.
         export last name: string;
         /// @brief Where it attaches.
@@ -51,10 +59,10 @@ export let Ebpf = module (
         /// @brief The license string the kernel checks for GPL-only helpers.
         export last license: string;
         /// @brief The bytecode, 8 bytes per instruction, in the target's byte order.
-        export last instructions: uint8[list];
+        export last instructions: List<uint8>;
 
         /// @brief A program (the bytecode is copied). Use `validate` before loading.
-        export let init = func(program_name: string, point: AttachPoint, program_license: string, code: uint8[list]) {
+        export const init = func(program_name: string, point: AttachPoint, program_license: string, code: List<uint8>) {
             name = program_name;
             attach_point = point;
             license = program_license;
@@ -65,12 +73,12 @@ export let Ebpf = module (
         };
 
         /// @brief The number of instructions.
-        #NoDiscard
-        export let instruction_count = func -> int => instructions.length / InstructionBytes;
+        .NoDiscard
+        export const instruction_count = func -> int => instructions.length / InstructionBytes;
 
         /// @brief Equal when the name, attach point, license and bytecode are.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: EbpfProgram) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: EbpfProgram) {
                 return false;
             }
             if (name != that.name || attach_point != that.attach_point || license != that.license
@@ -86,7 +94,7 @@ export let Ebpf = module (
         };
 
         /// @brief Combines the name and the bytecode.
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = strings.hash(name);
             for (let b in instructions) {
                 hash = hashing.combine(hash, b as uint32);
@@ -95,13 +103,13 @@ export let Ebpf = module (
         };
 
         /// @brief Text such as "EbpfProgram(redirect, SkMsg, 12 instructions)".
-        export let.override to_string = func -> string => "EbpfProgram(" .. name .. ", " .. attach_point.to_string()
-            .. ", " .. instruction_count().to_string() .. " instructions)";
+        export override const to_string = func -> string => "EbpfProgram(" + name + ", " + attach_point.to_string()
+            + ", " + instruction_count().to_string() + " instructions)";
     );
 
     /// @brief A socket redirect map description.
-    #[Final, Immutable]
-    export let RedirectMap = class (
+    .[Immutable]
+    export const RedirectMap = class (
         /// @brief The map name.
         export last name: string;
         /// @brief The map kind.
@@ -112,7 +120,7 @@ export let Ebpf = module (
         export last max_entries: int;
 
         /// @brief A map description. Use `validate_map` before creating it.
-        export let init = func(map_name: string, map_kind: MapKind, key_bytes: int, capacity: int) {
+        export const init = func(map_name: string, map_kind: MapKind, key_bytes: int, capacity: int) {
             name = map_name;
             kind = map_kind;
             key_size = key_bytes;
@@ -120,8 +128,8 @@ export let Ebpf = module (
         };
 
         /// @brief Equal when every field is.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: RedirectMap) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: RedirectMap) {
                 return false;
             }
             return name == that.name && kind == that.kind && key_size == that.key_size
@@ -129,92 +137,92 @@ export let Ebpf = module (
         };
 
         /// @brief Combines the fields.
-        export let.override hash_code = func -> uint32 => strings.hash(to_string());
+        export override const hash_code = func -> uint32 => strings.hash(to_string());
 
         /// @brief Text such as "RedirectMap(socks, SockHash, key 12 bytes, 1024 entries)".
-        export let.override to_string = func -> string => "RedirectMap(" .. name .. ", " .. kind.to_string() .. ", key "
-            .. key_size.to_string() .. " bytes, " .. max_entries.to_string() .. " entries)";
+        export override const to_string = func -> string => "RedirectMap(" + name + ", " + kind.to_string() + ", key "
+            + key_size.to_string() + " bytes, " + max_entries.to_string() + " entries)";
     );
 
     /// @brief A program loaded into the kernel, by its host handle.
-    #[Final, Immutable]
-    export let LoadedProgram = class (
+    .[Immutable]
+    export const LoadedProgram = class (
         /// @brief The host's handle (a file descriptor on Linux).
         export last handle: int64;
         /// @brief The program's attach point.
         export last attach_point: AttachPoint;
 
         /// @brief Wraps a host handle.
-        export let init = func(host_handle: int64, point: AttachPoint) {
+        export const init = func(host_handle: int64, point: AttachPoint) {
             handle = host_handle;
             attach_point = point;
         };
 
         /// @brief Equal when the handles are.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: LoadedProgram) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: LoadedProgram) {
                 return false;
             }
             return handle == that.handle;
         };
 
         /// @brief The low bits of the handle.
-        export let.override hash_code = func -> uint32 => (handle & 4294967295) as uint32;
+        export override const hash_code = func -> uint32 => (handle & 4294967295) as uint32;
 
         /// @brief Text such as "LoadedProgram(7, SkMsg)".
-        export let.override to_string = func -> string =>
-            "LoadedProgram(" .. handle.to_string() .. ", " .. attach_point.to_string() .. ")";
+        export override const to_string = func -> string =>
+            "LoadedProgram(" + handle.to_string() + ", " + attach_point.to_string() + ")";
     );
 
     /// @brief A redirect map created in the kernel, by its host handle.
-    #[Final, Immutable]
-    export let LoadedMap = class (
+    .[Immutable]
+    export const LoadedMap = class (
         /// @brief The host's handle.
         export last handle: int64;
         /// @brief The map description.
         export last map: RedirectMap;
 
         /// @brief Wraps a host handle.
-        export let init = func(host_handle: int64, description: RedirectMap) {
+        export const init = func(host_handle: int64, description: RedirectMap) {
             handle = host_handle;
             map = description;
         };
 
         /// @brief Equal when the handles are.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: LoadedMap) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: LoadedMap) {
                 return false;
             }
             return handle == that.handle;
         };
 
         /// @brief The low bits of the handle.
-        export let.override hash_code = func -> uint32 => (handle & 4294967295) as uint32;
+        export override const hash_code = func -> uint32 => (handle & 4294967295) as uint32;
 
         /// @brief Text such as "LoadedMap(8, socks)".
-        export let.override to_string = func -> string => "LoadedMap(" .. handle.to_string() .. ", " .. map.name .. ")";
+        export override const to_string = func -> string => "LoadedMap(" + handle.to_string() + ", " + map.name + ")";
     );
 
     /// @brief Checks a program: a name of 1 to 15 bytes of letters, digits, `_` and `.`; a non-empty license
     /// without NUL; 1 to 1000000 whole 8-byte instructions.
-    #NoDiscard
+    .NoDiscard
     export let validate = func(program: EbpfProgram) -> Result<Unit> {
-        return invalid("program name must be 1 to 15 letters, digits, '_' or '.'") unless is_valid_name(program.name);
+        return unless (is_valid_name(program.name)) invalid("program name must be 1 to 15 letters, digits, '_' or '.'");
         if (program.license.byte_length == 0 || has_nul(program.license)) {
             return invalid("license must be non-empty text");
         }
         if (program.instructions.length == 0 || program.instructions.length % InstructionBytes != 0) {
             return invalid("bytecode must be whole 8-byte instructions");
         }
-        return if (program.instruction_count() > MaxInstructions) -> invalid("more than 1000000 instructions")
-            else -> Result<Unit>.Ok(Unit.Value);
+        return if (program.instruction_count() > MaxInstructions) invalid("more than 1000000 instructions")
+            else Result<Unit>.Ok(Unit.Value);
     };
 
     /// @brief Checks a map: a valid name, at least one entry, and a key of 4 bytes for a SockMap or 1 to 512 bytes
     /// for a SockHash.
-    #NoDiscard
+    .NoDiscard
     export let validate_map = func(map: RedirectMap) -> Result<Unit> {
-        return invalid("map name must be 1 to 15 letters, digits, '_' or '.'") unless is_valid_name(map.name);
+        return unless (is_valid_name(map.name)) invalid("map name must be 1 to 15 letters, digits, '_' or '.'");
         if (map.max_entries < 1) {
             return invalid("a map needs at least one entry");
         }
@@ -222,79 +230,110 @@ export let Ebpf = module (
             MapKind.SockMap => map.key_size == 4,
             MapKind.SockHash => map.key_size >= 1 && map.key_size <= 512,
         };
-        return invalid("key size " .. map.key_size.to_string() .. " does not suit a " .. map.kind.to_string()) unless key_ok;
+        return unless (key_ok) invalid("key size " + map.key_size.to_string() + " does not suit a " + map.kind.to_string());
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    /// @brief Validates and loads `program`. Needs the host's eBPF service (see the module).
-    #NoDiscard
+    /// @brief Validates and loads `program` (`neura.net.ebpf.prog_load`). A program the verifier rejects fails
+    /// with InvalidInput whose message holds the verifier log.
+    .NoDiscard
     export let load = func(program: EbpfProgram) -> Result<LoadedProgram> {
         validate(program)?;
-        return Result<LoadedProgram>.Ok(new LoadedProgram(host_load(program), program.attach_point));
+        return match (host_load(point_number(program.attach_point), program.name, program.license,
+            program.instructions)) {
+            LoadOutcome.Ok(loaded) => loaded_program(loaded, program),
+            LoadOutcome.Error(code) => Result<LoadedProgram>.Err(host_error.io(code, "ebpf: load failed", program.name)),
+        };
     };
 
-    /// @brief Validates and creates `map`. Needs the host's eBPF service.
-    #NoDiscard
+    /// @brief Validates and creates `map` (`neura.net.ebpf.map_create`).
+    .NoDiscard
     export let create_map = func(map: RedirectMap) -> Result<LoadedMap> {
         validate_map(map)?;
-        return Result<LoadedMap>.Ok(new LoadedMap(host_create_map(map), map));
+        last kind = match (map.kind) {
+            MapKind.SockMap => 0,
+            MapKind.SockHash => 1,
+        };
+        return match (host_create_map(kind, map.name, map.key_size, map.max_entries)) {
+            IdOutcome.Ok(id) => Result<LoadedMap>.Ok(new LoadedMap(id, map)),
+            IdOutcome.Error(code) => Result<LoadedMap>.Err(host_error.io(code, "ebpf: map creation failed", map.name)),
+        };
     };
 
-    /// @brief Attaches a SockOps program to the cgroup at `cgroup_path` (cgroup v2). Needs the host's eBPF service.
-    #NoDiscard
+    /// @brief Attaches a SockOps program to the cgroup at `cgroup_path` (cgroup v2). Needs the host's eBPF service
+    /// and the file capability for the path (`CapabilityDenied` outside an `--allow-fs` prefix); a path that is not
+    /// a cgroup v2 directory is `InvalidInput`, a cgroup the program is attached to already `AlreadyExists`, and a
+    /// program holds at most 64 attachments.
+    .NoDiscard
     export let attach_cgroup = func(program: LoadedProgram, cgroup_path: string) -> Result<Unit> {
         expect_point(program, AttachPoint.SockOps)?;
         expect_path(cgroup_path)?;
-        host_attach(program.handle, 0, cgroup_path, -1);
-        return Result<Unit>.Ok(Unit.Value);
+        return done(host_attach(program.handle, 0, cgroup_path, -1), "ebpf: attach failed", cgroup_path);
     };
 
-    /// @brief Attaches an SkMsg program to a redirect map. Needs the host's eBPF service.
-    #NoDiscard
+    /// @brief Attaches an SkMsg program to a redirect map. Needs the host's eBPF service; a map the program is
+    /// attached to already is `AlreadyExists`.
+    .NoDiscard
     export let attach_map = func(program: LoadedProgram, map: LoadedMap) -> Result<Unit> {
         expect_point(program, AttachPoint.SkMsg)?;
-        host_attach(program.handle, 1, "", map.handle);
-        return Result<Unit>.Ok(Unit.Value);
+        return done(host_attach(program.handle, 1, "", map.handle), "ebpf: attach failed", map.map.name);
     };
 
     /// @brief Attaches an SkLookup program to the network namespace at `netns_path` (such as
-    /// "/proc/self/ns/net"). Needs the host's eBPF service.
-    #NoDiscard
+    /// "/proc/self/ns/net"). Needs the host's eBPF service and the file capability for the path, as
+    /// `attach_cgroup` does; a path that is not a namespace file is `InvalidInput`.
+    .NoDiscard
     export let attach_netns = func(program: LoadedProgram, netns_path: string) -> Result<Unit> {
         expect_point(program, AttachPoint.SkLookup)?;
         expect_path(netns_path)?;
-        host_attach(program.handle, 2, netns_path, -1);
-        return Result<Unit>.Ok(Unit.Value);
+        return done(host_attach(program.handle, 2, netns_path, -1), "ebpf: attach failed", netns_path);
     };
 
-    /// @brief Stores the socket `socket_handle` under `key` in a redirect map. The key must have the map's key
-    /// size. Needs the host's eBPF service.
-    #NoDiscard
-    export let map_update = func(map: LoadedMap, key: uint8[list], socket_handle: int64) -> Result<Unit> {
+    /// @brief Stores the socket whose host ID is `socket_handle` under `key` in a redirect map
+    /// (`neura.net.ebpf.map_update`). The key must have the map's key size, and the ID must name a TCP stream
+    /// of this run that `TcpSocket.connect` or `TcpServer.accept` opened; any other number fails with
+    /// InvalidInput. The library does not hand a program a socket's ID: `map_update_socket` is the form for a
+    /// socket.
+    .NoDiscard
+    export let map_update = func(map: LoadedMap, key: List<uint8>, socket_handle: int64) -> Result<Unit> {
         if (key.length != map.map.key_size) {
-            return invalid("key is " .. key.length.to_string() .. " bytes; the map's keys are "
-                .. map.map.key_size.to_string());
+            return invalid("key is " + key.length.to_string() + " bytes; the map's keys are "
+                + map.map.key_size.to_string());
         }
-        host_map_update(map.handle, key, socket_handle);
-        return Result<Unit>.Ok(Unit.Value);
+        return done(host_map_update(map.handle, key, socket_handle), "ebpf: map update failed", map.map.name);
     };
 
-    /// @brief Detaches and unloads a program. Needs the host's eBPF service.
-    #NoDiscard
-    export let detach = func(program: LoadedProgram) -> Result<Unit> {
-        host_detach(program.handle);
-        return Result<Unit>.Ok(Unit.Value);
+    /// @brief Stores a connected TCP socket under `key` in a redirect map, as `map_update`.
+    .[NoDiscard, Since("0.3.1")]
+    export let map_update_socket = func(map: LoadedMap, key: List<uint8>, socket: tcp.TcpSocket) -> Result<Unit> =>
+        map_update(map, key, socket.host_id());
+
+    /// @brief Detaches everything the program attached and unloads it (`neura.net.ebpf.close`). A program closed
+    /// already, or a handle that is not a program's, fails with InvalidInput.
+    .NoDiscard
+    export let detach = func(program: LoadedProgram) -> Result<Unit> =>
+        done(host_close(program.handle), "ebpf: detach failed", program.to_string());
+
+    /// @brief Closes a map (`neura.net.ebpf.map_close`). While a program is attached to the map it fails with the
+    /// Other error "ebpf: a program is attached to the map" and closes nothing: `detach` the program first. A map
+    /// closed already, or a handle that is not a map's, fails with InvalidInput.
+    .[NoDiscard, Since("0.3.1")]
+    export let close_map = func(map: LoadedMap) -> Result<Unit> => match (host_map_close(map.handle)) {
+        DoneOutcome.Error(code) if code == Busy => Result<Unit>.Err(host_error.io(code,
+            "ebpf: a program is attached to the map", map.map.name)),
+        DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "ebpf: map close failed", map.map.name)),
+        DoneOutcome.Ok => Result<Unit>.Ok(Unit.Value),
     };
 
     /// @brief Whether `name` is 1 to 15 bytes of letters, digits, `_` and `.`.
-    #NoDiscard
+    .NoDiscard
     export let is_valid_name = func(name: string) -> bool {
         if (name.byte_length == 0 || name.byte_length > MaxNameLength) {
             return false;
         }
         for (let i = 0; i < name.byte_length; i++) {
             last b = name.byte_at(i);
-            return false unless(b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 or 46;
+            return unless ((b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 46) false;
         }
         return true;
     };
@@ -311,53 +350,74 @@ export let Ebpf = module (
 
     /// @brief An InvalidInput Io error.
     let invalid = func(text: string) -> Result<Unit> =>
-        Result<Unit>.Err(errors.Error.Io { kind: errors.IoErrorKind.InvalidInput, message: "ebpf: " .. text, path: "" });
+        Result<Unit>.Err(errors.Error.Io { kind: errors.IoErrorKind.InvalidInput, message: "ebpf: " + text, path: "" });
 
     /// @brief Ok when the program attaches at `point`.
     let expect_point = func(program: LoadedProgram, point: AttachPoint) -> Result<Unit> {
         if (program.attach_point != point) {
-            return invalid("a " .. program.attach_point.to_string() .. " program cannot attach as "
-                .. point.to_string());
+            return invalid("a " + program.attach_point.to_string() + " program cannot attach as "
+                + point.to_string());
         }
         return Result<Unit>.Ok(Unit.Value);
     };
 
     /// @brief Ok when `path` is absolute.
     let expect_path = func(path: string) -> Result<Unit> {
-        return invalid("the target path must be absolute") unless strings.starts_with(path, "/");
+        return unless (strings.starts_with(path, "/")) invalid("the target path must be absolute");
         return Result<Unit>.Ok(Unit.Value);
     };
 
-    /// @brief Loads the program and returns its host handle (`bpf(BPF_PROG_LOAD)`).
-    /// @stub needs the host service neura.net.ebpf.prog_load, which the Neura 0.3.0 runtime lacks
-    let host_load = func(program: EbpfProgram) -> int64 {
-        trap_with_message("unsupported: Std.Net.Mesh.Ebpf.host_load is not implemented in Neura 0.3.0 (needs the host service neura.net.ebpf.prog_load)");
-        return -1;
+    /// @brief The verifier's outcome (0 loaded, 1 rejected), the program's ID when loaded, and the verifier log
+    /// when rejected, or an unsigned host error code.
+    const LoadOutcome = enum (Ok((int, int64, string)), Error(uint32));
+    /// @brief A host ID, or an unsigned host error code.
+    const IdOutcome = enum (Ok(int64), Error(uint32));
+    /// @brief Success without a value, or an unsigned host error code.
+    const DoneOutcome = enum (Ok, Error(uint32));
+
+    /// @brief Loads a program: attach point 0 SockOps, 1 SkMsg, 2 SkLookup (`bpf(BPF_PROG_LOAD)`).
+    let host_load = func(point: int, name: string, license: string, code: List<uint8>) -> LoadOutcome
+        host("neura.net.ebpf.prog_load", 1);
+
+    /// @brief Creates a map: kind 0 sockmap, 1 sockhash (`bpf(BPF_MAP_CREATE)`).
+    let host_create_map = func(kind: int, name: string, key_size: int, max_entries: int) -> IdOutcome
+        host("neura.net.ebpf.map_create", 1);
+
+    /// @brief Attaches a program: target 0 a cgroup path, 1 a map, 2 a network namespace path.
+    let host_attach = func(program: int64, target: int, path: string, map: int64) -> DoneOutcome
+        host("neura.net.ebpf.prog_attach", 1);
+
+    /// @brief Stores a socket, by its host ID, in a map (`bpf(BPF_MAP_UPDATE_ELEM)`).
+    let host_map_update = func(map: int64, key: List<uint8>, socket_handle: int64) -> DoneOutcome
+        host("neura.net.ebpf.map_update", 1);
+
+    /// @brief Closes a program, after detaching it.
+    let host_close = func(handle: int64) -> DoneOutcome host("neura.net.ebpf.close", 1);
+
+    /// @brief The host's error code for a map a program is attached to.
+    let Busy: uint32 = 17;
+
+    /// @brief Closes a map that no program is attached to.
+    let host_map_close = func(handle: int64) -> DoneOutcome host("neura.net.ebpf.map_close", 1);
+
+    /// @brief The host's number of an attach point.
+    let point_number = func(point: AttachPoint) -> int => match (point) {
+        AttachPoint.SockOps => 0,
+        AttachPoint.SkMsg => 1,
+        AttachPoint.SkLookup => 2,
     };
 
-    /// @brief Creates the map and returns its host handle (`bpf(BPF_MAP_CREATE)`).
-    /// @stub needs the host service neura.net.ebpf.map_create, which the Neura 0.3.0 runtime lacks
-    let host_create_map = func(map: RedirectMap) -> int64 {
-        trap_with_message("unsupported: Std.Net.Mesh.Ebpf.host_create_map is not implemented in Neura 0.3.0 (needs the host service neura.net.ebpf.map_create)");
-        return -1;
+    /// @brief A loaded program, or the verifier's rejection with its log.
+    let loaded_program = func(loaded: (int, int64, string), program: EbpfProgram) -> Result<LoadedProgram> {
+        let (status, id, log) = loaded;
+        return if (status == 0) Result<LoadedProgram>.Ok(new LoadedProgram(id, program.attach_point))
+            else Result<LoadedProgram>.Err(errors.Error.Io { kind: errors.IoErrorKind.InvalidInput,
+                message: "ebpf: the verifier rejected " + program.name + ":\n" + log, path: "" });
     };
 
-    /// @brief Attaches a program: target 0 a cgroup path, 1 a map handle, 2 a network namespace path
-    /// (`bpf(BPF_PROG_ATTACH)` or `BPF_LINK_CREATE`).
-    /// @stub needs the host service neura.net.ebpf.prog_attach, which the Neura 0.3.0 runtime lacks
-    let host_attach = func(program: int64, target: int, path: string, map: int64) {
-        trap_with_message("unsupported: Std.Net.Mesh.Ebpf.host_attach is not implemented in Neura 0.3.0 (needs the host service neura.net.ebpf.prog_attach)");
-    };
-
-    /// @brief Stores a socket in a map (`bpf(BPF_MAP_UPDATE_ELEM)`).
-    /// @stub needs the host service neura.net.ebpf.map_update, which the Neura 0.3.0 runtime lacks
-    let host_map_update = func(map: int64, key: uint8[list], socket_handle: int64) {
-        trap_with_message("unsupported: Std.Net.Mesh.Ebpf.host_map_update is not implemented in Neura 0.3.0 (needs the host service neura.net.ebpf.map_update)");
-    };
-
-    /// @brief Detaches and closes a program handle.
-    /// @stub needs the host service neura.net.ebpf.close, which the Neura 0.3.0 runtime lacks
-    let host_detach = func(program: int64) {
-        trap_with_message("unsupported: Std.Net.Mesh.Ebpf.host_detach is not implemented in Neura 0.3.0 (needs the host service neura.net.ebpf.close)");
+    /// @brief A host outcome without a value as a result.
+    let done = func(outcome: DoneOutcome, message: string, context: string) -> Result<Unit> => match (outcome) {
+        DoneOutcome.Ok => Result<Unit>.Ok(Unit.Value),
+        DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, message, context)),
     };
 );

@@ -1,0 +1,5 @@
+// A fields-only anonymous class without initializers in a type position is
+// retired (E0298); the fix writes the anonymous record type, in written order.
+const area = func(size: class (export let width: int; export let height: int;)) -> int {
+    return size.width * size.height;
+};

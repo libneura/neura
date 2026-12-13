@@ -1,0 +1,11 @@
+error[E0475]: 'source' is closed at the end of its 'using' block and cannot be stored in a global
+  --> $DIR/using-immutable-global.nra:17:16
+   |
+16 |     using (const source = new Resource(1)) {
+   |     ----- 'source' is bound here, and closed when this block is left
+17 |         kept = source;
+   |                ^^^^^^
+   |
+   = help: use the resource inside the block, or keep what it produced instead of the resource
+
+For more information about this error, try `neura explain E0475`.

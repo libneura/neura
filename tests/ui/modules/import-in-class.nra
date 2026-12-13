@@ -1,0 +1,6 @@
+// An import statement stands at file level or directly in a module body,
+// not in a class body (E0704).
+let Counter = class (
+    import Std.Io.Console;
+    export let count = 0;
+);

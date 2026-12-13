@@ -1,0 +1,9 @@
+// `as T` takes the conformance to exactly T: a conformance to string? does
+// not convert to string, and the help names `as string?`.
+import { Convertible } from Std.Core.Convertible;
+
+let Q = class implements Convertible<string?> (
+    export let convert = func() -> string? => nil;
+);
+
+const text = func(q: Q) -> string => q as string;

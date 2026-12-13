@@ -1,0 +1,3 @@
+// A generic record that holds itself with larger type arguments does not terminate (E0808), as a class does.
+const R = record <T> (v: T, r: List<R<(T, T)>>);
+const text = func() -> string => R<int>(1, new).to_string();

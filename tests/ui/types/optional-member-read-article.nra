@@ -1,0 +1,2 @@
+// The help of E0592 names the present type with its article: an int32.
+const show = func(count: int32?) -> string => count.to_string();

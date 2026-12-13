@@ -1,0 +1,10 @@
+// `K? as Base` removes the optional layer and would then convert: no
+// conversion runs under an optional layer, so it is E0403 too.
+import { Convertible } from Std.Core.Convertible;
+
+let Base = class ( export let size: int = 3; );
+let K = class implements Convertible<Base> (
+    export let convert = func() -> Base => new Base();
+);
+
+const outer = func(k: K?) -> Base => k as Base;

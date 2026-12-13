@@ -1,0 +1,5 @@
+// A 'mut' method is called; a function value would hold a copy of the record.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+);
+const f = func() { let p = P(1, 2); const g = p.bump; g(); };

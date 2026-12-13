@@ -1,0 +1,8 @@
+// An interpolated string in a law's claim is text, and proofs over strings
+// wait for a later phase (E1421), whether it is formatted or joined.
+let Texts = module (
+    let Same = law (
+        for (flag: bool);
+        claim: { $"{flag}" == $"{flag}" : string };
+    );
+);

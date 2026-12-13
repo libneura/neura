@@ -1,0 +1,10 @@
+error[E0402]: a record's component is assigned through a writable place, and an ordinary method's receiver is a copy of the record
+ --> $DIR/component-receiver-copy.nra:3:35
+  |
+3 |     export const reset = func() { x = 0; };
+  |                                   ^
+  |                                   - a copy taken at the call
+  |
+  = help: declare the method 'mut' to change the caller's record
+
+For more information about this error, try `neura explain E0402`.

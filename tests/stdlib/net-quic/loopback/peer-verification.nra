@@ -1,0 +1,184 @@
+// Peer verification over QUIC: what a handshake refuses. One program is both
+// peers over loopback; quic-loopback.py makes the certificates with openssl
+// and runs it live.
+//
+// 1. A client that trusts another CA refuses the server's certificate.
+// 2. A client that trusts the server's certificate but expects another name
+//    refuses it.
+// 3. A server that requires a client certificate (a client CA file) refuses
+//    a client that presents none, and accepts one that presents a certificate
+//    the CA issued (the control). The refused client's handshake may complete
+//    first (TLS 1.3); its next operation then fails with the closed
+//    connection and the server's TLS alert. A Custom error is printed with
+//    its message, which names the alert.
+//
+// Arguments: server certificate, server key, another CA's certificate, the
+// client CA's certificate, a client certificate and its key.
+import Std.Concurrent.Channel as channels;
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Net.Quic.QuicEndpoint as endpoints;
+import Std.Core.Error as errors;
+import Std.Net.Core.IpAddr as ip;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Text.Strings as strings;
+import Std.Net.Quic.SessionTicket as tickets;
+import Std.Net.Tls.TlsConfig as tls;
+
+const describe = func(failure: errors.Error) -> string => match (failure) {
+    errors.Error.Io { kind, message: _, path: _ } => errors.io_kind_name(kind),
+    errors.Error.Custom(detail) => detail.code() + ": " + errors.message(failure),
+    _ => errors.message(failure),
+};
+
+const quic_config = func(settings: tls.TlsConfig) -> config.QuicConfig =>
+    result.expect<config.QuicConfig>(config.create(settings, connections.StackStreamLimit,
+        connections.StackStreamLimit, 0u64, durations.of_seconds(30), 1200, config.CongestionAlgorithm.NewReno, false),
+        "QUIC configuration");
+
+const base = func -> tls.TlsConfigBuilder {
+    let builder = tls.builder();
+    builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+    builder.set_alpn(new(["spike"]));
+    builder.set_handshake_timeout(durations.of_seconds(5));
+    return builder;
+};
+
+const server_settings = func(certificate: string, key: string, client_ca: string) -> config.QuicConfig {
+    let builder = base();
+    builder.set_certificate(certificate, key);
+    if (client_ca.byte_length > 0) {
+        builder.set_client_ca_file(client_ca);
+    }
+    return quic_config(result.expect<tls.TlsConfig>(builder.build_server(), "server TLS"));
+};
+
+const client_settings = func(ca: string, server_name: string, certificate: string, key: string) -> config.QuicConfig {
+    let builder = base();
+    builder.set_ca_file(ca);
+    builder.set_server_name(server_name);
+    if (certificate.byte_length > 0) {
+        builder.set_certificate(certificate, key);
+    }
+    return quic_config(result.expect<tls.TlsConfig>(builder.build_client(), "client TLS"));
+};
+
+// Accepts `rounds` connections, each within two seconds, and reports whether
+// a stream with "hi" arrived on it.
+const serve = func(endpoint: endpoints.QuicEndpoint, rounds: int, lines: channels.Sender<string>) {
+    for (let round = 0; round < rounds; round++) {
+        match (endpoint.accept_within(durations.of_seconds(2))) {
+            result.Result.Ok(connection) => {
+                match (connection.accept()) {
+                    result.Result.Ok(stream) => {
+                        last got = match (stream.read(64)) {
+                            result.Result.Ok(optional.Optional.Some(data)) => data.length.to_string() + " bytes",
+                            result.Result.Ok(optional.Optional.None) => "<fin>",
+                            result.Result.Err(failure) => "<" + describe(failure) + ">",
+                        };
+                        let _ = stream.write(strings.to_bytes("ok"));
+                        lines.send("server: stream read " + got);
+                    },
+                    result.Result.Err(failure) => {
+                        lines.send("server: no stream, " + describe(failure));
+                    },
+                }
+                let _ = connection.close();
+            },
+            result.Result.Err(failure) => {
+                lines.send("server: no connection, " + describe(failure));
+            },
+        }
+    }
+};
+
+// Connects, sends "hi" on a new stream and reads the reply: the client's view.
+const attempt = func(label: string, target: socket_addr.SocketAddr, settings: config.QuicConfig) {
+    match (connections.connect(target, settings, optional.Optional<tickets.SessionTicket>.None, new)) {
+        result.Result.Ok(connection) => {
+            let outcome = "";
+            match (connection.open(true)) {
+                result.Result.Ok(stream) => {
+                    match (stream.write(strings.to_bytes("hi"))) {
+                        result.Result.Ok(_) => {
+                            outcome = match (stream.read(64)) {
+                                result.Result.Ok(optional.Optional.Some(data)) => "reply " + data.length.to_string()
+                                    + " bytes",
+                                result.Result.Ok(optional.Optional.None) => "reply <fin>",
+                                result.Result.Err(failure) => "reply <" + describe(failure) + ">",
+                            };
+                        },
+                        result.Result.Err(failure) => {
+                            outcome = "write <" + describe(failure) + ">";
+                        },
+                    }
+                },
+                result.Result.Err(failure) => {
+                    outcome = "open <" + describe(failure) + ">";
+                },
+            }
+            console.print_line(label + ": connected, " + outcome);
+            let _ = connection.close();
+        },
+        result.Result.Err(failure) => {
+            console.print_line(label + ": refused, " + describe(failure));
+        },
+    }
+};
+
+const report_server = func(lines: channels.Receiver<string>) {
+    match (lines.receive()) {
+        channels.Received.Value(line) => {
+            console.print_line("  " + line);
+        },
+        _ => {
+            console.print_line("  <no server line>");
+        },
+    }
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last certificate = args[0];
+        last key = args[1];
+        last other_ca = args[2];
+        last client_ca = args[3];
+        last client_certificate = args[4];
+        last client_key = args[5];
+        last any = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), 0);
+        last plain = result.expect<endpoints.QuicEndpoint>(endpoints.bind(any, server_settings(certificate, key, "")),
+            "bind");
+        last mutual = result.expect<endpoints.QuicEndpoint>(endpoints.bind(any, server_settings(certificate, key,
+            client_ca)), "bind");
+        last plain_target = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), plain.address().port);
+        last mutual_target = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), mutual.address().port);
+        let (to_root, from_server, closer) = channels.open<string>(4);
+        scope {
+            spawn serve(plain, 3, to_root);
+            attempt("control, trusted and named", plain_target, client_settings(certificate, "localhost", "", ""));
+            report_server(from_server);
+            attempt("untrusted CA", plain_target, client_settings(other_ca, "localhost", "", ""));
+            report_server(from_server);
+            attempt("wrong server name", plain_target, client_settings(certificate, "wrong.example", "", ""));
+            report_server(from_server);
+        }
+        let (to_root_mutual, from_mutual, mutual_closer) = channels.open<string>(4);
+        scope {
+            spawn serve(mutual, 2, to_root_mutual);
+            attempt("no client certificate", mutual_target, client_settings(certificate, "localhost", "", ""));
+            report_server(from_mutual);
+            attempt("client certificate from the CA", mutual_target, client_settings(certificate, "localhost",
+                client_certificate, client_key));
+            report_server(from_mutual);
+        }
+        let _ = plain.close();
+        let _ = mutual.close();
+        return program.ExitCode.Ok;
+    };
+);

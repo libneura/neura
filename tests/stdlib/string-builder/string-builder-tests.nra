@@ -1,10 +1,10 @@
-let builders = import:Std.Core.StringBuilder;
-let test = import:Std.Test;
+import Std.Core.StringBuilder as builders;
+import Std.Test as test;
 
 let StringBuilderTests = module (
     let Point = class (
         export let x: int = 3;
-        export let.override to_string = func() -> string {
+        export override let to_string = func() -> string {
             return "Point(" + x.to_string() + ")";
         };
     );
@@ -23,18 +23,18 @@ let StringBuilderTests = module (
     export let test_append_returns_the_builder = func() -> void {
         let b = builders.create();
         let same = b.append("ab").append("").append("cd");
-        test.assert(same == b);
+        test.assert(same === b);
         test.assert_equal_string("abcd", b.to_string());
         test.assert_equal_int32(4, b.byte_length);
         test.assert(!b.is_empty());
-        test.assert(b.append_scalar(33) == b);
-        test.assert(b.append_line("x") == b);
-        test.assert(b.append_repeated("y", 2) == b);
-        test.assert(b.append_int(1) == b);
-        test.assert(b.append_uint(2) == b);
-        test.assert(b.append_float(0.5) == b);
-        test.assert(b.append_bool(true) == b);
-        test.assert(b.append_value<int>(7) == b);
+        test.assert(b.append_scalar(33) === b);
+        test.assert(b.append_line("x") === b);
+        test.assert(b.append_repeated("y", 2) === b);
+        test.assert(b.append_int(1) === b);
+        test.assert(b.append_uint(2) === b);
+        test.assert(b.append_float(0.5) === b);
+        test.assert(b.append_bool(true) === b);
+        test.assert(b.append_value<int>(7) === b);
         test.assert_equal_string("abcd!x\nyy120.5true7", b.to_string());
     };
 
@@ -43,7 +43,7 @@ let StringBuilderTests = module (
         let b = builders.create();
         a.append("left");
         b.append("right");
-        test.assert(a != b);
+        test.assert(a !== b);
         test.assert_equal_string("left", a.to_string());
         test.assert_equal_string("right", b.to_string());
     };
@@ -55,8 +55,8 @@ let StringBuilderTests = module (
         test.assert_equal_string("Aé🙂", b.to_string());
     };
 
-    let utf8 = func(bytes: uint8[list]) -> string {
-        let [valid, text] = string.from_utf8(bytes);
+    let utf8 = func(bytes: List<uint8>) -> string {
+        let (valid, text) = string.from_utf8(bytes);
         test.assert(valid);
         return text;
     };
@@ -123,15 +123,15 @@ let StringBuilderTests = module (
 
     export let test_append_value = func() -> void {
         let b = builders.create();
-        b.append_value<int>(-12).append_value<string>("|").append_value<[int, bool]>([1, true]);
+        b.append_value<int>(-12).append_value<string>("|").append_value<(int, bool)>((1, true));
         b.append_value<float32>(0.1).append_value<uint8>(255);
-        test.assert_equal_string("-12|[1, true]0.1255", b.to_string());
+        test.assert_equal_string("-12|(1, true)0.1255", b.to_string());
         b.clear();
         b.append_value<Point>(new Point());
         test.assert_equal_string("Point(3)", b.to_string());
-        let names: string[list] = new(["a", "b"]);
+        let names: List<string> = new(["a", "b"]);
         b.clear();
-        b.append_value<string[list]>(names);
+        b.append_value<List<string>>(names);
         test.assert_equal_string("[a, b]", b.to_string());
     };
 
@@ -187,13 +187,12 @@ let StringBuilderTests = module (
         let b = builders.create();
         a.append("samé");
         b.append("sam").append_scalar(233);
-        test.assert(a != b);
-        test.assert(a === b);
-        test.assert(b === a);
+        test.assert(a !== b);
+        test.assert(a == b);
+        test.assert(b == a);
         test.assert_equal<uint32>(a.hash_code(), b.hash_code());
         test.assert_equal_string("samé", a.to_string());
-        test.assert(!a.equals(nil));
         b.clear();
-        test.assert(!(a === b));
+        test.assert(!(a == b));
     };
 );

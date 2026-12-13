@@ -1,0 +1,19 @@
+evaluate first
+evaluate second
+1 then 2
+evaluate counter
+evaluate middle
+evaluate counter
+text counter 1
+text watcher
+text counter 2
+counter 1, 3, sees 1, counter 2
+evaluate pair
+text counter 3
+evaluate after pair
+evaluate absent
+text counter 4
+(counter 3, 0) 4 nil counter 4
+evaluate last
+text derived
+derived 5

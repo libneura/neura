@@ -1,12 +1,12 @@
-let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let random = import:Std.Random.Random;
-let reference = import:ReferenceStrings;
-let reference_string = import:ReferenceString;
-let result = import:Std.Core.Result;
-let string = import:Std.Core.String;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Core.Optional as optional;
+import Std.Random.Random as random;
+import ReferenceStrings as reference;
+import ReferenceString as reference_string;
+import Std.Core.Result as result;
+import Std.Core.String as string;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // The kernel oracle (CONTRIBUTING.md, "Kernel oracles"). Std.Text.Strings
 // runs the neura.text (with split, split_limit, and lines on neura.text.split,
@@ -20,8 +20,8 @@ let test = import:Std.Test;
 let StringsKernelOracle = module (
     // ASCII letters of both cases, every Strings.is_space byte, other
     // control bytes up to 32, DEL, and two-, three-, and four-byte scalars.
-    let pieces = func -> string[list] {
-        let list: string[list] = new(["a", "b", "z", "A", "B", "Z", "@", "[", "`", "{", "ab", "Ab", "aB", "é", "É", "€",
+    let pieces = func -> List<string> {
+        let list: List<string> = new(["a", "b", "z", "A", "B", "Z", "@", "[", "`", "{", "ab", "Ab", "aB", "é", "É", "€",
             "😀", "ü", "ß"]);
         for (let scalar in [9, 10, 11, 12, 13, 32, 0, 1, 8, 14, 28, 31, 127, 133, 160]) {
             list.append(strings.from_scalars(new([scalar as uint32])));
@@ -29,7 +29,7 @@ let StringsKernelOracle = module (
         return list;
     };
 
-    let corpus = func -> string[list] {
+    let corpus = func -> List<string> {
         let space = strings.from_scalars(new([32, 9, 10, 11, 12, 13]));
         let blank = strings.from_scalars(new([0, 1, 31, 32, 9]));
         return new(["", " ", "a", "A", "é", "😀", "abc", "ABC", "aBc", "a b c", space, blank, space + "x" + space,
@@ -49,7 +49,7 @@ let StringsKernelOracle = module (
         return out;
     };
 
-    let show_optional = func(value: optional.Optional<string>) -> string => match (value) {
+    let show_optional = func(value: string?) -> string => match (value) {
         optional.Optional.Some(text) => "Some(" + text + ")",
         optional.Optional.None => "None",
     };
@@ -60,7 +60,7 @@ let StringsKernelOracle = module (
     };
 
     // The UTF-8 bytes of s with byte `at` replaced, for from_bytes.
-    let corrupt = func(s: string, at: int, value: uint8) -> uint8[list] {
+    let corrupt = func(s: string, at: int, value: uint8) -> List<uint8> {
         let bytes = strings.to_bytes(s);
         if (at < bytes.length) {
             bytes[at] = value;
@@ -93,7 +93,7 @@ let StringsKernelOracle = module (
         }
     };
 
-    let show_list = func(values: string[list]) -> string {
+    let show_list = func(values: List<string>) -> string {
         let out = values.length.to_string() + ":";
         for (let value in values) {
             out = out + "[" + value + "]";

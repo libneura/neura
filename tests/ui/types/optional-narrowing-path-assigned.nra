@@ -1,0 +1,9 @@
+let Leaf = class ( export let n: int = 1; );
+let Config = class ( export last endpoint: Leaf? = nil; );
+const read = func(c: Config, other: Config) -> int {
+    if (c.endpoint != nil) {
+        c = other;
+        return c.endpoint.n;
+    }
+    return 0;
+};

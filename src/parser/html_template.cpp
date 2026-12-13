@@ -1,7 +1,9 @@
 #include "html_template.hpp"
 #include "island_positions.hpp"
+#include "nesting.hpp"
 
 #include "lexer/island.hpp"
+#include "util/deep_stack.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -51,15 +53,29 @@ void append_code_point(std::string& text, unsigned value) {
 
 class TemplateParser {
 public:
-    TemplateParser(std::string_view source, Span origin) : source_(source), positions_(source, std::move(origin)) {}
+    TemplateParser(std::string_view source, Span origin, std::vector<std::size_t>* tag_sigils)
+        : source_(source), positions_(source, std::move(origin)), tag_sigils_(tag_sigils) {}
 
-    TemplateSyntax parse() { return {span(0, source_.size()), nodes(false, false, 0)}; }
+    // A template whose holes and heads hold only retired forms parses whole;
+    // then each retired form is reported with its own code and fix, in
+    // source order, as one error with the others attached.
+    TemplateSyntax parse() {
+        TemplateSyntax result{span(0, source_.size()), nodes(false, false, 0)};
+        if (!retired_.empty()) {
+            auto first = retired_.front();
+            for (std::size_t i = 1; i < retired_.size(); ++i) first.also(retired_[i]);
+            throw first;
+        }
+        return result;
+    }
 
 private:
     std::string_view source_;
     IslandPositions positions_;
+    std::vector<std::size_t>* tag_sigils_;
     std::size_t offset_{};
     std::vector<const TemplateElement*> ancestors_;
+    std::vector<Diagnostic> retired_;
 
     bool done() const { return offset_ == source_.size(); }
 
@@ -100,20 +116,37 @@ private:
                 .label("nesting depth " + std::to_string(depth + 1) + " exceeds " + std::to_string(maximum));
     }
 
+    void relocate(Span& range, std::size_t origin) const {
+        const auto start = origin + range.offset;
+        range = span(start, start + range.length);
+    }
+
+    void relocate(InterpolationPart& part, std::size_t origin) const {
+        relocate(part.span, origin);
+        if (part.specification_span) relocate(*part.specification_span, origin);
+        for (auto& token : part.tokens) relocate(token, origin);
+        for (auto& piece : part.specification) relocate(piece, origin);
+    }
+
+    void relocate(Token& token, std::size_t origin) const {
+        relocate(token.span, origin);
+        if (token.parts) {
+            auto parts = std::make_shared<std::vector<InterpolationPart>>(*token.parts);
+            for (auto& part : *parts) relocate(part, origin);
+            token.parts = std::move(parts);
+        }
+    }
+
     std::vector<Token> neura_tokens(std::size_t begin, std::size_t end) const {
         std::vector<Token> tokens;
         try {
             tokens = lex_template_neura(source_.substr(begin, end - begin), span(begin, begin).file);
         } catch (const Diagnostic& diagnostic) {
             auto error = diagnostic;
-            const auto relocated = begin + diagnostic.span.offset;
-            error.span = span(relocated, relocated + error.span.length);
+            relocate(error.span, begin);
             throw error;
         }
-        for (auto& token : tokens) {
-            const auto relocated = begin + token.span.offset;
-            token.span = span(relocated, relocated + token.span.length);
-        }
+        for (auto& token : tokens) relocate(token, begin);
         return tokens;
     }
 
@@ -126,8 +159,11 @@ private:
         offset_ = *closing + 1;
         try {
             auto tokens = neura_tokens(start + 1, *closing);
-            return {span(start, offset_), TemplateHole{parse_template_expression(tokens)}};
+            return {span(start, offset_), TemplateHole{parse_template_expression(tokens, tag_sigils_, &retired_)}};
         } catch (const Diagnostic& error) {
+            // The retired tag sigil keeps its own code and its fix; the other
+            // retired forms are collected in `retired_` and do not throw.
+            if (error.code() == "E0272") throw;
             throw Diagnostic(span(start, offset_), "malformed template hole").with_code("E0247")
                 .label("write one Neura expression inside the braces").label(error.span, error.what());
         }
@@ -269,9 +305,12 @@ private:
                 forbidden(name_span, "use 'on:event={handler}' for event handlers");
             if (spelling == "style")
                 forbidden(name_span, "use a stylesheet class or 'var:--name={value}'");
-            if (std::ranges::any_of(spelling, upper) && !(svg && spelling == "viewBox"))
+            if (std::ranges::any_of(spelling, upper) && !(svg && svg_cased_attribute(spelling))) {
+                const auto cased = svg ? svg_cased_spelling(spelling) : std::string_view{};
                 throw Diagnostic(name_span, "malformed attribute").with_code("E0245")
-                    .label("write attribute names in lowercase");
+                    .label(cased.empty() ? std::string("write attribute names in lowercase")
+                                         : "write this SVG attribute as '" + std::string(cased) + "'");
+            }
         }
         const auto next = offset_;
         whitespace();
@@ -345,6 +384,8 @@ private:
 
     TemplateNode element(bool preserve, std::size_t depth) {
         check_depth(depth);
+        // An element counts one level of the program's nesting too (E0809).
+        const nesting::Level level(span(offset_, offset_ + 1));
         const auto start = offset_++;
         if (peek() == '!' || peek() == '?' || peek() == '{') {
             const auto end = source_.find('>', offset_);
@@ -443,14 +484,15 @@ private:
 
     TemplateNode control(bool preserve, std::size_t depth) {
         check_depth(depth);
+        const nesting::Level level(span(offset_, offset_ + 1));
         const auto start = offset_++;
         const auto word = name();
         if (word == "for") {
             auto head = [&]() {
                 try {
-                    return parse_template_for_head(control_header(start));
+                    return parse_template_for_head(control_header(start), tag_sigils_, &retired_);
                 } catch (const Diagnostic& error) {
-                    if (error.code() == "E0249") throw;
+                    if (error.code() == "E0249" || error.code() == "E0272") throw;
                     bad_control_head(start, error, "write '@for (let item in items; key: expression)'");
                 }
             }();
@@ -466,9 +508,9 @@ private:
             std::optional<Expr> condition;
             if (conditional) {
                 try {
-                    condition = parse_template_expression(control_header(branch));
+                    condition = parse_template_expression(control_header(branch), tag_sigils_, &retired_);
                 } catch (const Diagnostic& error) {
-                    if (error.code() == "E0249") throw;
+                    if (error.code() == "E0249" || error.code() == "E0272") throw;
                     bad_control_head(branch, error, "write one Neura expression in the condition");
                 }
             }
@@ -537,36 +579,66 @@ private:
 
 } // namespace
 
-TemplateSyntax parse_template(std::string_view body, Span origin) {
-    return TemplateParser(body, std::move(origin)).parse();
+TemplateSyntax parse_template(std::string_view body, Span origin, std::vector<std::size_t>* tag_sigils) {
+    // A template read from a file is parsed with no source parser running. It is then the outermost parser of
+    // the nesting count (nesting.hpp): the parsers of its holes continue its count instead of each starting
+    // one, and the limit is reported here.
+    const nesting::Parsing parsing;
+    try {
+        return TemplateParser(body, std::move(origin), tag_sigils).parse();
+    } catch (const nesting::NestingExceeded& error) {
+        if (!parsing.outermost()) throw;
+        deep_stack::finish_unwind();
+        throw error.diagnostic;
+    }
 }
 
+// The URL of each candidate of a srcset value, found as HTML's "parse a srcset attribute" finds them. A candidate
+// whose descriptors a browser would refuse is listed too, so that every URL a browser might load is checked.
 std::vector<std::pair<std::size_t, std::size_t>> srcset_urls(std::string_view value) {
     std::vector<std::pair<std::size_t, std::size_t>> urls;
-    const auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'; };
-    std::size_t at = 0;
-    while (at < value.size()) {
-        while (at < value.size() && (blank(value[at]) || value[at] == ',')) ++at;
-        if (at == value.size()) break;
-        const auto begin = at;
-        while (at < value.size() && !blank(value[at])) ++at;
-        auto end = at;
-        bool separated = false;
-        while (end > begin && value[end - 1] == ',') {
-            --end;
-            separated = true;
-        }
+    const auto whitespace = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r'; };
+    std::size_t position = 0;
+    while (true) {
+        // Splitting loop: skip whitespace and commas; the end of the value ends the list.
+        while (position < value.size() && (whitespace(value[position]) || value[position] == ',')) ++position;
+        if (position == value.size()) return urls;
+        // The URL is the run of characters up to whitespace, without the commas it ends with. A URL that ended
+        // with a comma has no descriptors.
+        const auto begin = position;
+        while (position < value.size() && !whitespace(value[position])) ++position;
+        auto end = position;
+        const bool separated = value[end - 1] == ',';
+        while (end > begin && value[end - 1] == ',') --end;
         urls.emplace_back(begin, end);
         if (separated) continue;
-        // Descriptors run to the next comma outside parentheses.
-        int depth = 0;
-        while (at < value.size() && (value[at] != ',' || depth > 0)) {
-            if (value[at] == '(') ++depth;
-            else if (value[at] == ')' && depth > 0) --depth;
-            ++at;
+        // Descriptor tokenizer: it ends the candidate at a comma outside parentheses or at the end of the value.
+        while (position < value.size() && whitespace(value[position])) ++position;
+        enum class State { InDescriptor, InParens, AfterDescriptor } state = State::InDescriptor;
+        bool ended = false;
+        while (!ended && position < value.size()) {
+            const char c = value[position];
+            switch (state) {
+            case State::InDescriptor:
+                if (whitespace(c)) state = State::AfterDescriptor;
+                else if (c == ',') ended = true;
+                else if (c == '(') state = State::InParens;
+                break;
+            case State::InParens:
+                // One level only: the first ')' ends it, however many '(' came before.
+                if (c == ')') state = State::InDescriptor;
+                break;
+            case State::AfterDescriptor:
+                if (!whitespace(c)) {
+                    // Reconsume the character in the descriptor state.
+                    state = State::InDescriptor;
+                    continue;
+                }
+                break;
+            }
+            ++position;
         }
     }
-    return urls;
 }
 
 } // namespace neura

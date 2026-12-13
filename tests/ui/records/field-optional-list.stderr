@@ -1,9 +1,9 @@
-error[E0571]: field 'cell' has type 'Optional<int32[list]>', which a record cannot hold
- --> $DIR/field-optional-list.nra:3:23
+error[E0413]: operator '==' is not defined for P
+ --> $DIR/field-optional-list.nra:4:12
   |
-3 | let P = record (cell: Optional<int[list]>);
-  |                       ^^^^^^^^^^^^^^^^^^^ it holds 'int32[list]', mutable
+4 | let same = P(nil) == P(nil);
+  |            ^^^^^^^^^^^^^^^^ '==' does not compare a part of type List<int32>
   |
-  = help: hold a record, a tuple or an enum of eligible types, or declare 'P' as an #Immutable class and not as a record
+  = help: compare with 'a.equals(b)', which compares every component
 
-For more information about this error, try `neura explain E0571`.
+For more information about this error, try `neura explain E0413`.

@@ -1,0 +1,40 @@
+// Moves the ownership check accepts: borrows, comparisons and nil tests do not
+// move; a branch that returns, a new owner after a move, and a field taken
+// with move().
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+const take = func(p: UniquePointer<Point>?) -> int64 => 1;
+
+const make = func -> UniquePointer<Point> {
+    let made: UniquePointer<Point> = new(new Point());
+    return made;
+};
+
+let Holder = class (
+    export let owner: UniquePointer<Point>? = nil;
+);
+
+const run = func(flag: bool, holder: Holder) -> int64 {
+    let owner: UniquePointer<Point>? = make();
+    let x = (owner as UniquePointer<Point>).with_read<int64>(func(point: Point) -> int64 => point.x);
+    (owner as UniquePointer<Point>).with_mut(func(point: Point) {
+        point.x = 2;
+    });
+    if (owner === owner && owner != nil) {
+        x += 1;
+    }
+    if (flag) {
+        return take(owner);
+    }
+    holder.owner = owner;
+    owner = (holder.owner as UniquePointer<Point>).move();
+    for (let i: int = 0; i < 3; i++) {
+        x += take(owner);
+        owner = make();
+    }
+    return x + take(owner);
+};

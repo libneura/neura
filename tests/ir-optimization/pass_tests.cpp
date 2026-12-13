@@ -3,6 +3,7 @@
 // records. Behavior is compared in behavior_tests.cpp.
 #include "ir-optimization/optimizer.hpp"
 #include "neura-ir/attributes.hpp"
+#include "neura-ir/module_dispatch.hpp"
 #include "neura-ir/purity.hpp"
 #include "neura-ir/reference_storage.hpp"
 #include "neura-ir/specialize.hpp"
@@ -111,6 +112,65 @@ NEURA_TEST(structure, kernel_writes_block_reuse_and_removal) {
         // It calls the impure method only on a bag it allocated.
         check(purity.pure(find_symbol(program, "Purity.keep_kernel_writer_calls")),
               "keep_kernel_writer_calls writes only a bag it allocated");
+    }
+}
+
+// A call that names a private method runs that method (neura-ir/dispatch.hpp).
+// A module call of a private function, through a module that declares a
+// namesake, is bound to the private function, and a call of an exported
+// namesake is bound to the exported function and inlined. On classes, which
+// no pass rewrites by target, the only target of a private method's call is
+// the method, so a pure private method keeps its caller pure although a
+// subclass declares an impure namesake, and a call of an exported namesake
+// never counts the base's private method.
+NEURA_TEST(structure, private_calls_bind_to_the_declared_method) {
+    const auto original = prepared(environment, "private-members.nra");
+    auto program = original;
+    only(program, "inline-calls");
+    check_equal(shape(program, body_of(program, "PrivateMembers.louder_step")),
+                std::string("(return (binary + (scoped_value {(integer 3)}) (load x)))"),
+                "inline-calls on PrivateMembers.louder_step");
+    // Steps's call of step with MoreSteps as its receiver, the shape it would
+    // take if run were inlined into a call through MoreSteps (run is not
+    // inlinable, since it calls): its target is Steps's step.
+    {
+        const ModuleDispatch modules(original);
+        auto call = body_of(original, "PrivateMembers.Steps.run").front().operands.front();
+        check(call.op == IrOp::VirtualCall && call.operands.size() == 1, "run calls step");
+        const auto more = find_symbol(original, "PrivateMembers.MoreSteps");
+        call.operands.front().op = IrOp::Reference;
+        call.operands.front().symbol = more;
+        call.operands.front().type = original.symbols[more].type;
+        check_equal(modules.target(call), find_symbol(original, "PrivateMembers.Steps.step"),
+                    "the target of Steps's step through MoreSteps");
+    }
+    for (const bool specialized : {false, true}) {
+        const auto lowered =
+            specialized ? prepared(environment, "private-members.nra") : lower_fixture(environment, "private-members.nra");
+        const PurityAnalysis purity(lowered);
+        const auto base_step = find_symbol(lowered, "PrivateMembers.Base.step");
+        const auto exported_step = find_symbol(lowered, "PrivateMembers.Exported.step");
+        const auto further_step = find_symbol(lowered, "PrivateMembers.Further.step");
+        check(purity.pure(find_symbol(lowered, "PrivateMembers.Base.twice")), "Base.twice calls only Base's pure step");
+        std::vector<std::vector<SymbolId>> found;
+        const auto visit = [&](const auto& self, const IrNode& node) -> void {
+            if (node.op == IrOp::VirtualCall && node.symbol < lowered.symbols.size() &&
+                lowered.symbols[node.symbol].name == "step")
+                found.push_back(purity.targets(node));
+            for (const auto& child : node.operands) self(self, child);
+            for (const auto& child : node.body) self(self, child);
+            for (const auto& child : node.alternative) self(self, child);
+        };
+        for (const auto& node : body_of(lowered, "PrivateMembers.Base.twice")) visit(visit, node);
+        check_equal(found.size(), std::size_t{2}, "calls of step in Base.twice");
+        for (const auto& targets : found)
+            check(targets == std::vector<SymbolId>{base_step}, "a call of Base's private step runs only it");
+        found.clear();
+        for (const auto& node : body_of(lowered, "PrivateMembers.exported_call")) visit(visit, node);
+        check_equal(found.size(), std::size_t{1}, "calls of step in exported_call");
+        check(found.front() == std::vector<SymbolId>{std::min(exported_step, further_step),
+                                                     std::max(exported_step, further_step)},
+              "a call of Exported's step runs Exported's or Further's, never Base's");
     }
 }
 

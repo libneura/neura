@@ -1,0 +1,26 @@
+// A field borrowed in a hidden method that a synchronized method calls on its
+// receiver (E0602).
+const bump = func(value: &int) {
+    value += 1;
+};
+
+synchronized let Counter = class (
+    let count: int = 0;
+
+    let step = func {
+        bump(&count);
+    };
+
+    export let add = func {
+        step();
+    };
+);
+
+const work = func(counter: Counter) => counter.add();
+
+const run = func() {
+    let counter = new Counter();
+    scope {
+        spawn work(counter);
+    }
+};

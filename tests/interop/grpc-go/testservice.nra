@@ -1,0 +1,493 @@
+// grpc.testing.TestService over Std.Net.Rpc.Grpc, for the grpc-go 1.84 interop cases of run.py.
+// `server` serves on a free loopback port and prints it; `client PORT CASE` runs one case against a server.
+import Std.Net.Rpc.Call as calls;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Net.Rpc.Health as health;
+import Std.Net.TcpListener as listeners;
+import Std.Net.Rpc.Metadata as meta;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Net.Rpc.ProtoWire as proto;
+import Std.Net.Rpc.Reflection as reflection;
+import Std.Core.Result as result;
+import * from Std.Net.Service;
+import Std.Net.Rpc.GrpcServer as serving;
+import Std.Net.Rpc.Status as statuses;
+import Std.Text.Strings as strings;
+import Std.Core.Unit as unit;
+
+const TestService: string = "grpc.testing.TestService";
+
+const method = func(name: string) -> calls.MethodPath => new calls.MethodPath(TestService, name);
+
+const zeros = func(size: int) -> List<uint8> {
+    last out: List<uint8> = new;
+    for (let i = 0; i < size; i++) {
+        out.append(0);
+    }
+    return out;
+};
+
+// Payload { type = 1; body = 2 }.
+const payload = func(size: int) -> proto.ProtoWriter {
+    last w = proto.writer();
+    w.write_bytes(2, zeros(size));
+    return w;
+};
+
+// What a request asks for: the response sizes, the status to answer with, and the request payload size.
+let Ask = class (
+    export last sizes: List<int> = new;
+    export let status_code: int = 0;
+    export let status_message: string = "";
+    export let payload_size: int = 0;
+    export let init = func {};
+);
+
+const payload_size_of = func(reader: proto.ProtoReader) -> result.Result<int> {
+    let size = 0;
+    while (reader.has_next()) {
+        last key = reader.read_key()?;
+        if (key.field == 2) {
+            size = (reader.read_bytes()?).length;
+        } else {
+            reader.skip(key.wire_type)?;
+        }
+    }
+    return result.Result<int>.Ok(size);
+};
+
+// Reads SimpleRequest (response_size = 2, payload = 3, response_status = 7) or StreamingOutputCallRequest
+// (response_parameters = 2, payload = 3, response_status = 7), or StreamingInputCallRequest (payload = 1).
+const read_ask = func(bytes: List<uint8>, streaming_output: bool, input: bool) -> result.Result<Ask> {
+    last ask = new Ask();
+    last reader = proto.reader(bytes);
+    while (reader.has_next()) {
+        last key = reader.read_key()?;
+        if (input && key.field == 1) {
+            ask.payload_size = payload_size_of(reader.read_message()?)?;
+        } else if (!input && key.field == 2 && !streaming_output) {
+            ask.sizes.append(reader.read_int32()? as int);
+        } else if (!input && key.field == 2) {
+            last parameters = reader.read_message()?;
+            while (parameters.has_next()) {
+                last inner = parameters.read_key()?;
+                if (inner.field == 1) {
+                    ask.sizes.append(parameters.read_int32()? as int);
+                } else {
+                    parameters.skip(inner.wire_type)?;
+                }
+            }
+        } else if (!input && key.field == 3) {
+            ask.payload_size = payload_size_of(reader.read_message()?)?;
+        } else if (!input && key.field == 7) {
+            last echo = reader.read_message()?;
+            while (echo.has_next()) {
+                last inner = echo.read_key()?;
+                if (inner.field == 1) {
+                    ask.status_code = echo.read_int32()? as int;
+                } else if (inner.field == 2) {
+                    ask.status_message = echo.read_string()?;
+                } else {
+                    echo.skip(inner.wire_type)?;
+                }
+            }
+        } else {
+            reader.skip(key.wire_type)?;
+        }
+    }
+    return result.Result<Ask>.Ok(ask);
+};
+
+// SimpleResponse or StreamingOutputCallResponse: payload = 1.
+const response_of = func(size: int) -> List<uint8> {
+    last w = proto.writer();
+    w.write_message(1, payload(size));
+    return w.to_bytes();
+};
+
+const failure = func(ask: Ask) -> errors.Error => statuses.error(optional.value_or<statuses.Code>(
+    statuses.of_number(ask.status_code), statuses.Code.Unknown), ask.status_message);
+
+// Echoes the interop metadata keys: the initial one into the response headers, the trailing one into the trailers.
+const echo_metadata = func(from: meta.Metadata, headers: meta.Metadata, trailers: meta.Metadata) {
+    match (from.get("x-grpc-test-echo-initial")) {
+        optional.Optional.Some(value) => {
+            headers.add_raw("x-grpc-test-echo-initial", value);
+        },
+        optional.Optional.None => {},
+    }
+    match (from.get("x-grpc-test-echo-trailing-bin")) {
+        optional.Optional.Some(value) => {
+            trailers.add_raw("x-grpc-test-echo-trailing-bin", value);
+        },
+        optional.Optional.None => {},
+    }
+};
+
+// A unary handler with access to the whole request and response.
+let Unary = class implements Service<calls.RpcRequest, calls.RpcResponse> (
+    last body: func(calls.RpcRequest) -> result.Result<calls.RpcResponse>;
+    export let init = func(run: func(calls.RpcRequest) -> result.Result<calls.RpcResponse>) {
+        body = run;
+    };
+
+    export let call = func(request: calls.RpcRequest) -> result.Result<calls.RpcResponse> => body(request);
+    export override let to_string = func -> string => "Unary";
+);
+
+const empty_call = func(request: calls.RpcRequest) -> result.Result<calls.RpcResponse> =>
+    result.Result<calls.RpcResponse>.Ok(calls.unary_response(new));
+
+const unary_call = func(request: calls.RpcRequest) -> result.Result<calls.RpcResponse> {
+    last ask = read_ask(request.messages[0], false, false)?;
+    last headers = meta.empty();
+    last trailers = meta.empty();
+    echo_metadata(request.metadata, headers, trailers);
+    if (ask.status_code != 0) {
+        return result.Result<calls.RpcResponse>.Ok(new calls.RpcResponse(headers, new,
+            statuses.of_error(failure(ask)), trailers));
+    }
+    last messages: List<List<uint8>> = new;
+    messages.append(response_of(if (ask.sizes.length > 0) ask.sizes[0] else 0));
+    return result.Result<calls.RpcResponse>.Ok(new calls.RpcResponse(headers, messages, statuses.ok(), trailers));
+};
+
+const streaming_input = func(stream: grpc.ServerStream) -> result.Result<unit.Unit> {
+    let total = 0;
+    while (true) {
+        match (stream.receive()) {
+            optional.Optional.Some(message) => {
+                total += (read_ask(message, false, true)?).payload_size;
+            },
+            optional.Optional.None => {
+                break;
+            },
+        }
+    }
+    last w = proto.writer();
+    w.write_int32(1, total as int32);
+    stream.send(w.to_bytes());
+    return result.Result<unit.Unit>.Ok(unit.Unit.Value);
+};
+
+const streaming_output = func(stream: grpc.ServerStream) -> result.Result<unit.Unit> {
+    match (stream.receive()) {
+        optional.Optional.Some(message) => {
+            last ask = read_ask(message, true, false)?;
+            for (let size in ask.sizes) {
+                stream.send(response_of(size));
+            }
+            if (ask.status_code != 0) {
+                return result.Result<unit.Unit>.Err(failure(ask));
+            }
+        },
+        optional.Optional.None => {},
+    }
+    return result.Result<unit.Unit>.Ok(unit.Unit.Value);
+};
+
+const full_duplex = func(stream: grpc.ServerStream) -> result.Result<unit.Unit> {
+    echo_metadata(stream.request.metadata, stream.headers, stream.trailers);
+    while (true) {
+        match (stream.receive()) {
+            optional.Optional.Some(message) => {
+                last ask = read_ask(message, true, false)?;
+                if (ask.status_code != 0) {
+                    return result.Result<unit.Unit>.Err(failure(ask));
+                }
+                for (let size in ask.sizes) {
+                    stream.send(response_of(size));
+                }
+            },
+            optional.Optional.None => {
+                break;
+            },
+        }
+    }
+    return result.Result<unit.Unit>.Ok(unit.Unit.Value);
+};
+
+const make_server = func() -> grpc.GrpcServer {
+    last server = new grpc.GrpcServer(4194304);
+    server.add_unary(method("EmptyCall"), new Unary(empty_call));
+    server.add_unary(method("UnaryCall"), new Unary(unary_call));
+    server.add_streaming(method("StreamingInputCall"), new grpc.FunctionStreamHandler(streaming_input));
+    server.add_streaming(method("StreamingOutputCall"), new grpc.FunctionStreamHandler(streaming_output));
+    server.add_streaming(method("FullDuplexCall"), new grpc.FunctionStreamHandler(full_duplex));
+    health.register(new health.HealthService(), server);
+    reflection.register(new reflection.ReflectionRegistry(), server);
+    return server;
+};
+
+// The client side.
+
+const check = func(ok: bool, what: string) -> result.Result<unit.Unit> => if (ok) result.Result<unit.Unit>.Ok(unit.Unit.Value)
+    else result.Result<unit.Unit>.Err(errors.custom("interop.check", what));
+
+const none = func -> duration.Duration? => optional.Optional<duration.Duration>.None;
+
+const simple_request = func(response_size: int, payload_size: int, code: int, message: string) -> List<uint8> {
+    last w = proto.writer();
+    w.write_int32(2, response_size as int32);
+    w.write_message(3, payload(payload_size));
+    if (code != 0) {
+        last echo = proto.writer();
+        echo.write_int32(1, code as int32);
+        echo.write_string(2, message);
+        w.write_message(7, echo);
+    }
+    return w.to_bytes();
+};
+
+const output_request = func(sizes: List<int>, payload_size: int, code: int, message: string) -> List<uint8> {
+    last w = proto.writer();
+    for (let size in sizes) {
+        last parameters = proto.writer();
+        parameters.write_int32(1, size as int32);
+        w.write_message(2, parameters);
+    }
+    if (payload_size > 0) {
+        w.write_message(3, payload(payload_size));
+    }
+    if (code != 0) {
+        last echo = proto.writer();
+        echo.write_int32(1, code as int32);
+        echo.write_string(2, message);
+        w.write_message(7, echo);
+    }
+    return w.to_bytes();
+};
+
+const response_size = func(bytes: List<uint8>) -> result.Result<int> {
+    last reader = proto.reader(bytes);
+    let size = 0;
+    while (reader.has_next()) {
+        last key = reader.read_key()?;
+        if (key.field == 1) {
+            size = payload_size_of(reader.read_message()?)?;
+        } else {
+            reader.skip(key.wire_type)?;
+        }
+    }
+    return result.Result<int>.Ok(size);
+};
+
+const one = func(values: int[]) -> List<int> {
+    last out: List<int> = new;
+    for (let v in values) {
+        out.append(v);
+    }
+    return out;
+};
+
+const next_size = func(call: grpc.ClientCall) -> result.Result<int> {
+    match (call.receive()?) {
+        optional.Optional.Some(message) => {
+            return response_size(message);
+        },
+        optional.Optional.None => {
+            return result.Result<int>.Err(errors.custom("interop.check", "the stream ended early"));
+        },
+    }
+};
+
+const expect_end = func(call: grpc.ClientCall) -> result.Result<unit.Unit> {
+    check(!optional.is_some<List<uint8>>(call.receive()?), "more responses than expected")?;
+    return result.Result<unit.Unit>.Ok(unit.Unit.Value);
+};
+
+const code_of = func(outcome: result.Result<List<uint8>>) -> int => match (outcome) {
+    result.Result.Ok(_) => 0,
+    result.Result.Err(e) => statuses.number(statuses.of_error(e).code),
+};
+
+const run_case = func(channel: grpc.GrpcChannel, name: string) -> result.Result<unit.Unit> {
+    if (name == "empty_unary") {
+        last reply = channel.unary(method("EmptyCall"), new, meta.empty(), none())?;
+        return check(reply.length == 0, "a non-empty Empty");
+    }
+    if (name == "large_unary") {
+        last reply = channel.unary(method("UnaryCall"), simple_request(314159, 271828, 0, ""), meta.empty(), none())?;
+        return check(response_size(reply)? == 314159, "the response payload size");
+    }
+    if (name == "client_streaming") {
+        last call = channel.open_call(method("StreamingInputCall"), meta.empty(), none())?;
+        for (let size in [27182, 8, 1828, 45904]) {
+            last w = proto.writer();
+            w.write_message(1, payload(size));
+            call.send(w.to_bytes())?;
+        }
+        call.close_send()?;
+        last reply = optional.expect<List<uint8>>(call.receive()?, "the response");
+        last reader = proto.reader(reply);
+        let total = 0;
+        while (reader.has_next()) {
+            last key = reader.read_key()?;
+            if (key.field == 1) {
+                total = reader.read_int32()? as int;
+            } else {
+                reader.skip(key.wire_type)?;
+            }
+        }
+        expect_end(call)?;
+        return check(total == 74922, "aggregated_payload_size " + total.to_string());
+    }
+    if (name == "server_streaming") {
+        last call = channel.open_call(method("StreamingOutputCall"), meta.empty(), none())?;
+        last sizes = one([31415, 9, 2653, 58979]);
+        call.send(output_request(sizes, 0, 0, ""))?;
+        call.close_send()?;
+        for (let size in sizes) {
+            check(next_size(call)? == size, "a response size")?;
+        }
+        return expect_end(call);
+    }
+    if (name == "ping_pong") {
+        last call = channel.open_call(method("FullDuplexCall"), meta.empty(), none())?;
+        last sizes = [31415, 9, 2653, 58979];
+        last payloads = [27182, 8, 1828, 45904];
+        for (let i = 0; i < 4; i++) {
+            call.send(output_request(one([sizes[i]]), payloads[i], 0, ""))?;
+            check(next_size(call)? == sizes[i], "a response size")?;
+        }
+        call.close_send()?;
+        return expect_end(call);
+    }
+    if (name == "empty_stream") {
+        last call = channel.open_call(method("FullDuplexCall"), meta.empty(), none())?;
+        call.close_send()?;
+        return expect_end(call);
+    }
+    if (name == "custom_metadata") {
+        last md = meta.empty();
+        md.add("x-grpc-test-echo-initial", "test_initial_metadata_value")?;
+        md.add_binary("x-grpc-test-echo-trailing-bin", new([171 as uint8, 171 as uint8, 171 as uint8]))?;
+        last response = channel.call(calls.unary_request(method("UnaryCall"), simple_request(314159, 271828, 0, ""), md,
+            none()))?;
+        check(response.status.is_ok(), "the unary status")?;
+        check(optional.value_or<string>(response.headers.get("x-grpc-test-echo-initial"), "")
+            == "test_initial_metadata_value", "the unary initial metadata")?;
+        last trailing = response.trailers.get_binary("x-grpc-test-echo-trailing-bin")?;
+        check(trailing.length == 1 && trailing[0].length == 3 && trailing[0][0] == 171, "the unary trailing metadata")?;
+        // The same over a full-duplex call.
+        last call = channel.open_call(method("FullDuplexCall"), md, none())?;
+        call.send(output_request(one([314159]), 271828, 0, ""))?;
+        check(next_size(call)? == 314159, "the streaming response size")?;
+        call.close_send()?;
+        expect_end(call)?;
+        check(optional.value_or<string>(call.headers().get("x-grpc-test-echo-initial"), "")
+            == "test_initial_metadata_value", "the streaming initial metadata")?;
+        last streamed = call.trailers().get_binary("x-grpc-test-echo-trailing-bin")?;
+        return check(streamed.length == 1 && streamed[0].length == 3, "the streaming trailing metadata");
+    }
+    if (name == "status_code_and_message" || name == "special_status_message") {
+        last text = if (name == "status_code_and_message") "test status message"
+            else "\t\ntest with whitespace\r\nand Unicode BMP \u{263A} and non-BMP \u{1F608}\t\n";
+        last failed = channel.unary(method("UnaryCall"), simple_request(0, 0, 2, text), meta.empty(), none());
+        check(code_of(failed) == 2, "the unary code")?;
+        match (failed) {
+            result.Result.Err(e) => {
+                check(statuses.of_error(e).message == text, "the unary message: " + statuses.of_error(e).message)?;
+            },
+            result.Result.Ok(_) => {},
+        }
+        if (name == "special_status_message") {
+            return result.Result<unit.Unit>.Ok(unit.Unit.Value);
+        }
+        last call = channel.open_call(method("FullDuplexCall"), meta.empty(), none())?;
+        call.send(output_request(new, 0, 2, text))?;
+        call.close_send()?;
+        match (call.receive()) {
+            result.Result.Err(e) => {
+                last status = statuses.of_error(e);
+                return check(statuses.number(status.code) == 2 && status.message == text, "the streaming status");
+            },
+            result.Result.Ok(_) => {
+                return check(false, "a streaming call that did not fail");
+            },
+        }
+    }
+    if (name == "unimplemented_method") {
+        return check(code_of(channel.unary(method("UnimplementedCall"), new, meta.empty(), none())) == 12, "the code");
+    }
+    if (name == "unimplemented_service") {
+        return check(code_of(channel.unary(new calls.MethodPath("grpc.testing.UnimplementedService", "UnimplementedCall"),
+            new, meta.empty(), none())) == 12, "the code");
+    }
+    if (name == "cancel_after_begin") {
+        last call = channel.open_call(method("StreamingInputCall"), meta.empty(), none())?;
+        call.cancel();
+        last status = optional.expect<statuses.RpcStatus>(call.status(), "the status");
+        return check(statuses.number(status.code) == 1, "the code");
+    }
+    if (name == "cancel_after_first_response") {
+        last call = channel.open_call(method("FullDuplexCall"), meta.empty(), none())?;
+        call.send(output_request(one([31415]), 27182, 0, ""))?;
+        check(next_size(call)? == 31415, "the first response size")?;
+        call.cancel();
+        return check(match (call.receive()) {
+            result.Result.Err(e) => statuses.number(statuses.of_error(e).code) == 1,
+            result.Result.Ok(_) => false,
+        }, "the code after cancel");
+    }
+    if (name == "timeout_on_sleeping_server") {
+        last call = channel.open_call(method("FullDuplexCall"), meta.empty(),
+            optional.Optional<duration.Duration>.Some(duration.of_millis(1)))?;
+        let _ = call.send(output_request(new, 27182, 0, ""));
+        last received = call.receive();
+        return check(match (received) {
+            result.Result.Err(e) => statuses.number(statuses.of_error(e).code) == 4,
+            result.Result.Ok(_) => false,
+        }, "DEADLINE_EXCEEDED, not " + match (received) {
+            result.Result.Err(e) => statuses.of_error(e).to_string(),
+            result.Result.Ok(_) => "a message or the end",
+        });
+    }
+    return check(false, "unknown case " + name);
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        if (args.length >= 1 && args[0] == "server") {
+            match (listeners.bind("127.0.0.1", 0)) {
+                result.Result.Ok(listener) => {
+                    console.print_line("127.0.0.1:" + listener.local_port.to_string());
+                    let _ = serving.serve_on(listener, make_server, new serving.ServeSettings(), 0);
+                    return program.ExitCode.Ok;
+                },
+                result.Result.Err(e) => {
+                    console.print_line("bind failed: " + e.to_string());
+                    return program.ExitCode.Failure;
+                },
+            }
+        }
+        if (args.length >= 3 && args[0] == "client") {
+            match (grpc.connect("127.0.0.1:" + args[1], grpc.Protocol.Http2, false, "proto")) {
+                result.Result.Ok(channel) => {
+                    last outcome = run_case(channel, args[2]);
+                    let _ = channel.close();
+                    match (outcome) {
+                        result.Result.Ok(_) => {
+                            console.print_line("PASS " + args[2]);
+                            return program.ExitCode.Ok;
+                        },
+                        result.Result.Err(e) => {
+                            console.print_line("FAIL " + args[2] + ": " + e.to_string());
+                            return program.ExitCode.Failure;
+                        },
+                    }
+                },
+                result.Result.Err(e) => {
+                    console.print_line("FAIL connect: " + e.to_string());
+                    return program.ExitCode.Failure;
+                },
+            }
+        }
+        console.print_line("usage: server | client PORT CASE");
+        return program.ExitCode.Failure;
+    };
+);

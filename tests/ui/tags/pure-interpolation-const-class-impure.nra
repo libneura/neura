@@ -1,0 +1,17 @@
+// The hole of a 'const' class runs that class's to_string: when it prints,
+// the interpolation is not pure (E0917), and the chain names the method.
+import Std.Io.Console as console;
+
+const Loud = class (
+    export last n: int;
+    export const init = func(n: int) {
+        instance.n = n;
+    };
+    export override const to_string = func -> string {
+        console.print_line("loud runs");
+        return "loud";
+    };
+);
+
+.Pure
+const describe = func(item: Loud) -> string => $"[{item}]";

@@ -3,6 +3,7 @@
 // sweeping, and the cell accounting of each kind.
 
 #include "ir-optimization/support.hpp"
+#include "nvm/addressable.hpp"
 #include "nvm/heap.hpp"
 
 #include <algorithm>
@@ -12,6 +13,11 @@
 #include <limits>
 #include <string>
 #include <vector>
+
+#if defined(NEURA_HEAP_ANNOTATE_LISTS) && !defined(_WIN32)
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 namespace neura::testing {
 namespace {
@@ -51,6 +57,105 @@ NEURA_TEST(heap, handles_count_up_and_are_never_reused) {
     check_equal(heap.next_live(0), b, "first live handle");
     check_equal(heap.next_live(b), c, "next live handle");
     check_equal(heap.next_live(c), std::uint64_t{0}, "no live handle after the last");
+}
+
+NEURA_TEST(heap, retained_cell_storage_has_independent_reachability) {
+    Heap heap;
+    const auto cell = heap.create_object(7, 1);
+    const auto entry = live(heap, cell);
+    const auto storage = heap.retain_storage(cell, entry);
+    check(storage != cell && heap.is_storage_handle(storage), "the storage has a separate managed handle");
+    const auto second = heap.retain_storage(cell, entry);
+    check(second > storage && heap.is_storage_handle(second), "each retain of the Cell reserves a fresh storage handle");
+    check_equal(heap.retain_storage(storage, live(heap, storage)), storage, "cloning reuses the storage handle");
+    check(heap.storage_group(cell) == std::vector<std::uint64_t>{cell, storage, second}, "one group holds every handle");
+    check_equal(heap.check(), std::string(), "the groups are consistent");
+    heap.set_field(live(heap, storage), 0, 42);
+    check_equal(heap.field(entry, 0), std::uint64_t{42}, "the Cell sees a write through its storage alias");
+    check_equal(heap.field(live(heap, second), 0), std::uint64_t{42}, "every storage alias sees the write");
+    check_equal(heap.cells_released_by(cell, entry), std::uint64_t{0}, "destroying the Cell releases no shared cells");
+    heap.free(cell);
+    check(!heap.find(cell), "the destroyed Cell handle is invalid");
+    check(heap.storage_group(storage) == std::vector<std::uint64_t>{storage, second}, "the storage handles remain grouped");
+    check_equal(heap.field(live(heap, storage), 0), std::uint64_t{42}, "the storage remains live");
+    check(heap.mark(storage, live(heap, storage)), "a retained handle can be a root");
+    std::uint64_t reclaimed = 0;
+    const auto record = [&](std::uint64_t, std::uint64_t cells) { reclaimed += cells; };
+    heap.sweep(record);
+    check(!heap.find(second), "the unrooted storage handle is collected");
+    check_equal(reclaimed, std::uint64_t{0}, "the rooted storage remains allocated");
+    check(heap.storage_group(storage) == std::vector<std::uint64_t>{storage}, "the survivor is a storage handle alone");
+    check_equal(heap.check(), std::string(), "the survivor carries no mark after the sweep");
+    heap.sweep(record);
+    check(!heap.find(storage), "the unreachable storage handle is collected");
+    check_equal(reclaimed, std::uint64_t{2}, "the last handle releases the allocation exactly once");
+    check(heap.storage_group(storage).empty(), "no group remains");
+}
+
+NEURA_TEST(heap, collecting_an_unreachable_storage_alias_preserves_the_cell) {
+    Heap heap;
+    const auto cell = heap.create_object(7, 1);
+    const auto entry = live(heap, cell);
+    const auto storage = heap.retain_storage(cell, entry);
+    check(heap.mark(cell, entry), "the Cell alone is a root");
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> swept;
+    heap.sweep([&](std::uint64_t handle, std::uint64_t cells) { swept.emplace_back(handle, cells); });
+    check(swept == std::vector<std::pair<std::uint64_t, std::uint64_t>>{{storage, 0}},
+          "collecting the alias accounts for no storage cells");
+    check(live(heap, cell) == entry, "the Cell is still live");
+    check(heap.storage_group(cell).empty() && !heap.is_storage_handle(cell), "the Cell is an ordinary handle again");
+    const auto replacement = heap.retain_storage(cell, entry);
+    check(replacement > storage, "a later pointer gets a fresh handle");
+    check(heap.mark(replacement, live(heap, replacement)), "mark the replacement as the only root");
+    swept.clear();
+    heap.sweep([&](std::uint64_t handle, std::uint64_t cells) { swept.emplace_back(handle, cells); });
+    check(swept == std::vector<std::pair<std::uint64_t, std::uint64_t>>{{cell, 0}},
+          "sweeping the original handle carries forward the storage root");
+    check(live(heap, replacement) == entry, "the original storage remains live");
+    check_equal(heap.check(), std::string(), "the replacement alone is consistent");
+}
+
+// Whether a collection swept an earlier storage handle must not change
+// how many handles a later retain consumes.
+NEURA_TEST(heap, retaining_consumes_handles_independently_of_collection) {
+    const auto run = [](bool collect) {
+        Heap heap;
+        const auto cell = heap.create_object(7, 1);
+        heap.retain_storage(cell, live(heap, cell));
+        if (collect) {
+            check(heap.mark(cell, live(heap, cell)), "only the Cell is a root");
+            heap.sweep([](std::uint64_t, std::uint64_t) {});
+        }
+        const auto again = heap.retain_storage(cell, live(heap, cell));
+        const auto next = heap.create_object(7, 1);
+        check_equal(heap.check(), std::string(), "the heap is consistent");
+        return std::array<std::uint64_t, 3>{again, next, heap.last_handle()};
+    };
+    check(run(true) == run(false), "the retain and the next allocation get the same handles with or without a sweep");
+}
+
+NEURA_TEST(heap, a_storage_group_of_three_keeps_one_mark_per_handle) {
+    Heap heap;
+    const auto cell = heap.create_object(7, 1);
+    const auto entry = live(heap, cell);
+    const auto first = heap.retain_storage(cell, entry);
+    const auto second = heap.retain_storage(cell, entry);
+    const auto words = heap.snapshot();
+    const std::vector<std::uint64_t> group{1, cell, 3, cell, 0, first, 1, second, 1};
+    check(std::search(words.begin(), words.end(), group.begin(), group.end()) != words.end(),
+          "the snapshot records the storage group and its storage flags");
+    check(heap.mark(second, live(heap, second)), "only the last storage handle is a root");
+    check(!heap.mark(second, live(heap, second)), "a second mark of the same handle reports it marked");
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> swept;
+    heap.sweep([&](std::uint64_t handle, std::uint64_t cells) { swept.emplace_back(handle, cells); });
+    check(swept == std::vector<std::pair<std::uint64_t, std::uint64_t>>{{cell, 0}, {first, 0}},
+          "the unrooted handles release no shared cells");
+    check(live(heap, second) == entry, "the rooted storage handle keeps the entry");
+    check_equal(heap.check(), std::string(), "the survivor's mark was consumed by the sweep");
+    swept.clear();
+    heap.sweep([&](std::uint64_t handle, std::uint64_t cells) { swept.emplace_back(handle, cells); });
+    check(swept == std::vector<std::pair<std::uint64_t, std::uint64_t>>{{second, 2}},
+          "the last handle releases the entry's cells once");
 }
 
 NEURA_TEST(heap, pages_are_released_and_handles_stay_ordered) {
@@ -1002,5 +1107,94 @@ NEURA_TEST(heap, a_heap_over_several_chunks_checks_consistent) {
     }
     check(heap.check().empty(), "consistent at the end: " + heap.check());
 }
+
+// The size arithmetic every heap allocation goes through
+// (docs/lang/Collections.md "Indexing and safety"; docs/design/MemorySafety031.md,
+// gap 13): a count, a width and a prefix whose bytes would pass PTRDIFF_MAX,
+// a sum past its limit, and growth past its limit throw instead of wrapping.
+NEURA_TEST(heap, size_arithmetic_refuses_what_would_wrap) {
+    namespace d = nvm::detail;
+    const auto max = d::addressable_bytes;
+    const auto throws = [](auto f) {
+        try {
+            f();
+        } catch (const std::bad_array_new_length&) {
+            return true;
+        }
+        return false;
+    };
+    check_equal(d::allocation_bytes(3, 8, 16), std::size_t{40}, "an ordinary size");
+    check_equal(d::allocation_bytes(max / 8, 8), max / 8 * 8, "the largest whole count of words");
+    check(throws([&] { d::allocation_bytes(max / 8 + 1, 8); }), "one word more");
+    check(throws([&] { d::allocation_bytes(max / 8, 8, 8); }), "the largest count plus a prefix");
+    check(throws([&] { d::allocation_bytes(std::numeric_limits<std::size_t>::max(), 1); }), "a count past every size");
+    check(throws([&] { d::allocation_bytes(0, 8, max + 1); }), "a prefix past PTRDIFF_MAX");
+    check_equal(d::allocation_bytes(std::numeric_limits<std::size_t>::max(), 0), std::size_t{0}, "a width of zero");
+    check_equal(d::add_elements(5, 6, 11), std::size_t{11}, "a sum at its limit");
+    check(throws([&] { d::add_elements(5, 7, 11); }), "a sum past its limit");
+    check(throws([&] { d::add_elements(12, 0, 11); }), "a start past its limit");
+    check(throws([&] { d::add_elements(1, std::numeric_limits<std::size_t>::max(), std::numeric_limits<std::size_t>::max()); }),
+          "a sum that would wrap");
+    check_equal(d::grow_capacity(4, 5, 4, 100), std::size_t{8}, "growth doubles");
+    check_equal(d::grow_capacity(60, 61, 4, 100), std::size_t{100}, "growth stops at its limit");
+    check(throws([&] { d::grow_capacity(60, 101, 4, 100); }), "a request past the limit");
+    // The element limit is the C++ library's vector limit, which can exceed
+    // what eight-byte elements can address: such a size is refused by the
+    // arithmetic above (a fail-stop), never wrapped.
+    const auto at_limit = nvm::Heap::max_elements();
+    check(at_limit <= (max - 64) / 8 || throws([&] { d::allocation_bytes(at_limit, 8, 64); }),
+          "an eight-byte collection at the element limit is addressable or refused");
+}
+
+#if defined(NEURA_HEAP_ANNOTATE_LISTS) && !defined(_WIN32)
+// Gap 6 of docs/design/MemorySafety031.md. In an AddressSanitizer build with
+// NEURA_HEAP_ANNOTATE_LISTS, a read or write in a list's spare capacity
+// [count, capacity) is a container overflow, and the elements below the count
+// are addressable after every operation that moves it. Each access runs in a
+// child process, which the sanitizer ends with its report.
+NEURA_TEST(heap, an_access_in_a_lists_spare_capacity_is_reported_and_one_below_the_count_is_not) {
+    enum class Access { LastElement, Spare, SpareAfterRemove, SpareAfterGrow };
+    const auto in_child = [](Access access) {
+        int fds[2];
+        check(::pipe(fds) == 0, "a pipe for the report");
+        const auto child = ::fork();
+        check(child >= 0, "fork");
+        if (child == 0) {
+            ::close(fds[0]);
+            ::dup2(fds[1], 2);
+            Heap heap;
+            const auto handle = heap.create_collection(EntryKind::List, 0, ElementWidth::W8, {});
+            auto ref = heap.find(handle);
+            const auto appended = access == Access::SpareAfterGrow ? 9 : 5;
+            for (std::uint64_t i = 0; i < static_cast<std::uint64_t>(appended); ++i) heap.append(ref, i + 1);
+            if (access == Access::SpareAfterRemove) heap.remove(ref, 0);
+            const auto view = heap.elements(ref);
+            const auto* data = static_cast<const volatile unsigned char*>(view.data);
+            const auto index = access == Access::LastElement ? view.length - 1 : view.length;
+            volatile unsigned char sink = data[index * 8];
+            static_cast<void>(sink);
+            ::_exit(0);
+        }
+        ::close(fds[1]);
+        std::string report;
+        char buffer[4096];
+        for (ssize_t n; (n = ::read(fds[0], buffer, sizeof buffer)) > 0;) report.append(buffer, static_cast<std::size_t>(n));
+        ::close(fds[0]);
+        int status = 0;
+        ::waitpid(child, &status, 0);
+        return std::pair{status, report};
+    };
+    const auto [last_status, last_report] = in_child(Access::LastElement);
+    check(WIFEXITED(last_status) && WEXITSTATUS(last_status) == 0 && last_report.empty(),
+          "the last element is addressable: " + last_report);
+    for (const auto [access, what] : {std::pair{Access::Spare, "the first spare element"},
+                                      std::pair{Access::SpareAfterRemove, "the slot a removed element left"},
+                                      std::pair{Access::SpareAfterGrow, "the spare capacity after growth"}}) {
+        const auto [status, report] = in_child(access);
+        check(!(WIFEXITED(status) && WEXITSTATUS(status) == 0), std::string(what) + ": the child did not end quietly");
+        check(report.find("container-overflow") != std::string::npos, std::string(what) + ": reported as: " + report);
+    }
+}
+#endif
 
 } // namespace neura::testing

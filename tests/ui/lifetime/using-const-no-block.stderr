@@ -1,0 +1,9 @@
+error[E0220]: expected a block after 'using (...)'
+  --> $DIR/using-const-no-block.nra:13:5
+   |
+13 |     return Result<int>.Ok(0);
+   |     ^^^^^^ expected '{', found 'return'
+   |
+   = help: the resource is closed when its block is left: using (const name = value) { ... }
+
+For more information about this error, try `neura explain E0220`.

@@ -1,0 +1,28 @@
+// Class hook clauses were removed (E0295): a '|' clause at the head of a
+// class body is an error with no fix, whether it is a get clause, a set
+// clause, both, after a documentation comment, or after tags or 'export'.
+let Reader = class (
+    | get: instance;
+    export let name: string = "reader";
+);
+
+let Writer = class (
+    | set: { return value; };
+    export let name: string = "writer";
+);
+
+let Both = class (
+    | get: instance;
+    | override set: value;
+);
+
+/// A documented class.
+let Documented = class (
+    /// The documentation comment of the clause.
+    | get: instance;
+);
+
+let Tagged = class (
+    .[Cold] | get: instance;
+    export | set: value;
+);

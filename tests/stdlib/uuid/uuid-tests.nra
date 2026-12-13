@@ -1,8 +1,8 @@
-let error = import:Std.Core.Error;
-let ordering = import:Std.Core.Ordering;
-let randoms = import:Std.Random.Random;
-let test = import:Std.Test;
-let uuids = import:Std.Random.Uuid;
+import Std.Core.Error as error;
+import Std.Core.Ordering as ordering;
+import Std.Random.Random as randoms;
+import Std.Test as test;
+import Std.Random.Uuid as uuids;
 
 let UuidTests = module (
     // Expected text and hash from Python: the generator's fill_bytes(16)
@@ -86,7 +86,7 @@ let UuidTests = module (
         test.assert(low.compare_to(high_last) == ordering.Ordering.Less);
         test.assert(high_last.compare_to(high_first) == ordering.Ordering.Less);
         test.assert(low.compare_to(parsed("00000000-0000-0000-0000-000000000001")) == ordering.Ordering.Equal);
-        test.assert(!low.equals(high_first) && !low.equals(nil));
+        test.assert(!low.equals(high_first));
         let r = randoms.seeded(8);
         let previous = uuids.random(r);
         for (let i = 0; i < 50; i = i + 1) {

@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Encoding.Base64`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/base64.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Encoding.Base64`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,22 +17,22 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Base64** · [`export let encode = func(bytes: uint8[list]) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/base64.nra#L33)
-  Encodes bytes with the standard alphabet and padding. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
-- **Base64** · [`export let encode_unpadded = func(bytes: uint8[list]) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/base64.nra#L37)
-  Encodes bytes with the standard alphabet and omits padding. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
-- **Base64** · [`export let encode_url = func(bytes: uint8[list]) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/base64.nra#L41)
-  Encodes bytes with the URL-safe alphabet and padding. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
-- **Base64** · [`export let encode_url_unpadded = func(bytes: uint8[list]) -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/base64.nra#L45)
-  Encodes bytes with the URL-safe alphabet and omits padding. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
-- **Base64** · [`export let decode = func(text: string) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/base64.nra#L50)
-  Strict decoding of padded standard text. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
-- **Base64** · [`export let decode_unpadded = func(text: string) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/base64.nra#L54)
-  Strict decoding of unpadded standard text. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
-- **Base64** · [`export let decode_url = func(text: string) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/base64.nra#L58)
-  Strict decoding of padded URL-safe text. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
-- **Base64** · [`export let decode_url_unpadded = func(text: string) -> Result<uint8[list]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/encoding/base64.nra#L62)
-  Strict decoding of unpadded URL-safe text. Tagged `#NoDiscard`, `#Pure`, `#ThreadSafe`.
+- **Base64** · [`export let encode = func(bytes: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L33)
+  Encodes bytes with the standard alphabet and padding. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
+- **Base64** · [`export let encode_unpadded = func(bytes: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L37)
+  Encodes bytes with the standard alphabet and omits padding. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
+- **Base64** · [`export let encode_url = func(bytes: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L41)
+  Encodes bytes with the URL-safe alphabet and padding. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
+- **Base64** · [`export let encode_url_unpadded = func(bytes: List<uint8>) -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L45)
+  Encodes bytes with the URL-safe alphabet and omits padding. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
+- **Base64** · [`export let decode = func(text: string) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L50)
+  Strict decoding of padded standard text. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
+- **Base64** · [`export let decode_unpadded = func(text: string) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L54)
+  Strict decoding of unpadded standard text. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
+- **Base64** · [`export let decode_url = func(text: string) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L58)
+  Strict decoding of padded URL-safe text. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
+- **Base64** · [`export let decode_url_unpadded = func(text: string) -> Result<List<uint8>>`](https://github.com/libneura/neura/blob/main/stdlib/std/encoding/base64.nra#L62)
+  Strict decoding of unpadded URL-safe text. Tagged `.NoDiscard`, `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
@@ -44,9 +44,10 @@ The following sections are taken from the [standard library specification](Stdli
 Everything here needs T1 except the `Json` value type itself.
 
 - **`Utf8`:** `encode(s)` (a built-in `uint8` list); `decode(bytes) → Result<string>`; `decode_lossy(bytes) → string`; `validate(bytes) → int` (the offset of the first invalid byte, or -1). `validate` works on bytes alone. The kernel `neura.encoding.utf8_validate` computes it (P2a).
-- **`Hex`:** `encode(bytes) → string` (lowercase); `decode(text) → Result<uint8[list]>` (either case; an odd length or a non-hex character fails with an `Encoding` error). The kernels `neura.encoding.hex_encode` and `hex_decode` compute it (P2a).
+- **`Hex`:** `encode(bytes) → string` (lowercase); `decode(text) → Result<List<uint8>>` (either case; an odd length or a non-hex character fails with an `Encoding` error). The kernels `neura.encoding.hex_encode` and `hex_decode` compute it (P2a).
 - **`Base64`:** the standard and URL-safe alphabets of RFC 4648. `encode`, `encode_url`, and their `_unpadded` forms; `decode` and `decode_url`. Decoding is strict: padded forms require correct padding, unpadded forms reject padding, whitespace is rejected, and unused trailing bits must be zero. The kernels `neura.encoding.base64_encode` and `base64_decode` compute every form (P2a).
 - **`Csv`** (RFC 4180): `parse(text)` returns a `Result` of a built-in list of built-in lists of strings, and `write(rows) → string`. Fields are separated by commas and records by LF or CRLF. A quoted field may contain commas, line breaks, and doubled quotes. A quote inside an unquoted field, or text after a closing quote, fails with a `Parse` error. A final line break does not add an empty record. The writer quotes a field only when it contains a comma, a quote, a CR, or an LF, and ends each record with LF.
+- **Internal `Deflate`** (`Std.Encoding.Internal.Deflate`, 0.3.1): DEFLATE (RFC 1951), raw and in the zlib (RFC 1950) and gzip (RFC 1952) formats, for the library's own use; programs cannot import it (`E0702`). `Std.Net.Realtime.Ws.PermessageDeflate`, `Std.Net.Rpc.Framing` and `Std.Crypto.Token.Jwe` (`zip`) use it. Every decompressor takes the largest output it may produce and fails with the Custom error `encoding.deflate.output_limit` as soon as more would be needed; malformed data fails with an `Encoding` error at the input offset being read. Decoding applies the checks of zlib's reference decoder `puff.c`. A zlib stream with a preset dictionary is refused, and its header's window size is enforced. Only one gzip member is read, and data after it is refused. `Inflater` and `Deflater` take a window of 8 to 15 bits and keep it between calls for context takeover. The compressor uses hash chains and picks stored, fixed or dynamic Huffman per block. Its output depends only on its input: the zlib header is `78 9C`, and the gzip header has MTIME 0 and OS 255. The test `backend-encoding-deflate-internal` checks it against Python's `zlib` in both directions.
 
 **`Json`** (RFC 8259).
 
@@ -59,9 +60,9 @@ Everything here needs T1 except the `Json` value type itself.
 | `Number` | `string`: the number's JSON text |
 | `Text` | `string` |
 | `Array` | A built-in list of `JsonValue` |
-| `Object` | A built-in list of `[string, JsonValue]`, in member order |
+| `Object` | A built-in list of `(string, JsonValue)`, in member order |
 
-- **Objects are member lists.** They keep insertion order in the serialized representation. Lookup is a linear scan. `Json.index(members)` builds a `StringMap<JsonValue>` when callers need repeated lookups.
+- **Objects are member lists.** They keep insertion order in the serialized representation. Lookup is a linear scan. `Json.index(members)` builds a `TreeMap<string, JsonValue>` ordered by `Strings.compare` when callers need repeated lookups; for a repeated name the last value wins.
 - **Numbers keep their text**, so no precision is lost in a round trip. The payload must be valid JSON number text; the writer checks it and traps with `invalid argument: number text` otherwise.
 - **Aliasing.** The payloads of `Array` and `Object` are built-in lists: they are mutable, and the same list can be reached from more than one value. A `JsonValue` is therefore not a frozen tree. Changing a list changes every value that holds it, and a list can be made to contain a value that holds the same list. `write`, `equals`, and `hash` do not detect such a cycle and end with the frame-limit fault. The parser always produces a tree with no sharing.
 
@@ -96,4 +97,4 @@ The module `Json`:
 
 ### Task safety
 
-A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/Kayyo321/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). Every function of this module is task-safe: the fixed-alphabet encoders and decoders run on built-in kernels and keep no module state, and `encode_with` and `decode_with` use the alphabet they are given. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.
+A function that a spawned task calls must be task-safe ([Concurrency, section 5.2](https://github.com/libneura/neura/blob/main/docs/lang/Concurrency.md#52-task-safe-calls)). Every function of this module is task-safe: the fixed-alphabet encoders and decoders run on built-in kernels and keep no module state, and `encode_with` and `decode_with` use the alphabet they are given. [Task safety of the library](StandardLibrary#task-safety) lists every exception, and `neura check --task-safety` reports the answer for any function.

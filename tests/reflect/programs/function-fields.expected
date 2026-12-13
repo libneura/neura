@@ -1,0 +1,5 @@
+Button Go
+press dynamic false, label dynamic true
+on_hold writable false, taps writable true
+handler invocable false
+actions 2

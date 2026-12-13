@@ -1,0 +1,13 @@
+error[E0202]: expected ':'
+ --> $DIR/optional-cast-index.nra:3:61
+  |
+3 | let first = func(items: int[]) -> int => items as int[]? [0];
+  |                                                             ^ expected ':', found ';'
+  |
+  = help: for an optional type after 'as', put the operand in parentheses: '(items as int[]?)'
+help: put the cast in parentheses
+  |
+3 | let first = func(items: int[]) -> int => (items as int[]?) [0];
+  |                                          +               +
+
+For more information about this error, try `neura explain E0202`.

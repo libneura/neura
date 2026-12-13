@@ -1,13 +1,13 @@
-let close_status = import:Std.Net.Realtime.Ws.CloseStatus;
-let deflate = import:Std.Net.Realtime.Ws.PermessageDeflate;
-let exts = import:Std.Net.Realtime.Ws.Extensions;
-let frames = import:Std.Net.Realtime.Ws.Frame;
-let handshake = import:Std.Net.Realtime.Ws.Handshake;
-let.promote _ = import:Std.Core.Optional;
-let session = import:Std.Net.Realtime.WebTransport.Session;
-let test = import:Std.Test;
-let web_socket = import:Std.Net.Realtime.Ws.WebSocket;
-let wt_wire = import:Std.Net.Realtime.WebTransport.Wire;
+import Std.Net.Realtime.Ws.CloseStatus as close_status;
+import Std.Net.Realtime.Ws.PermessageDeflate as deflate;
+import Std.Net.Realtime.Ws.Extensions as exts;
+import Std.Net.Realtime.Ws.Frame as frames;
+import Std.Net.Realtime.Ws.Handshake as handshake;
+import * from Std.Core.Optional;
+import Std.Net.Realtime.WebTransport.Session as session;
+import Std.Test as test;
+import Std.Net.Realtime.Ws.WebSocket as web_socket;
+import Std.Net.Realtime.WebTransport.Wire as wt_wire;
 
 // Part 4 of the 0.3.0 stdlib pass: to_string, equals and hash_code of the Std.Net.Realtime value classes agree.
 let ToStringHashTests = module (
@@ -18,8 +18,8 @@ let ToStringHashTests = module (
     };
 
     let differ = func(a: class, b: class) {
-        test.assert(not a.equals(b));
-        test.assert(not b.equals(a));
+        test.assert(!a.equals(b));
+        test.assert(!b.equals(a));
     };
 
     export let test_frame = func {

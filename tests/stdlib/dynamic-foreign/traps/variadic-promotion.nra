@@ -1,18 +1,18 @@
 // status: 134
 // stderr: invalid argument: a variadic argument must be promoted
 // run-options: --allow-native
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let descriptors = import:Std.DynamicForeign.FunctionDescriptor;
-let layouts = import:Std.DynamicForeign.ValueLayout;
-let linkers = import:Std.DynamicForeign.Linker;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.DynamicForeign.FunctionDescriptor as descriptors;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.Linker as linkers;
 
 // A float in a variadic position would be promoted to double by C, so the
 // descriptor is rejected before any call. The symbol only has to exist in
 // every host's C library: Windows' ucrtbase.dll exports no printf (its headers
 // define it inline), so the variadic signature is declared for abs.
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let linker = linkers.native_linker();
         let symbol = linker.default_lookup().find_or_trap("abs");
         console.print_line("found");

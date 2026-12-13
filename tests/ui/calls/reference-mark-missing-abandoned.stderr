@@ -1,0 +1,8 @@
+error[E0403]: expected string, got int32
+  --> $DIR/reference-mark-missing-abandoned.nra:10:21
+   |
+10 |     let r: string = bump(count);
+   |                     ^^^^^^^^^^^ expected string, found int32
+   |            ------ expected because of this type
+
+For more information about this error, try `neura explain E0403`.

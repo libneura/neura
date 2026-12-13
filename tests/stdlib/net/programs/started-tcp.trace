@@ -1,0 +1,31 @@
+neura-trace 4
+settings quantum 1024 max-tasks 65536 max-queued-messages 1048576 max-pending-requests 4096
+request neura.net.listen 1 ["127.0.0.1", 0] task 0 tick 0
+ok 1
+request neura.net.local_port 1 [1] task 0 tick 0
+ok 41873
+request neura.net.accept 3 [1] task 0 tick 0 cancellable started
+ok [2, "127.0.0.1", 37762]
+request neura.net.connect 2 ["127.0.0.1", 41873, 5000000000] task 0 tick 0 cancellable
+ok 3
+request neura.console.write_line 1 ["accepted"] task 0 tick 1
+ok 0
+request neura.net.write 4 [3, "ping", 0] task 0 tick 1 cancellable started
+ok [4, 0]
+request neura.console.write_line 1 ["wrote ping"] task 0 tick 2
+ok 0
+request neura.net.read 2 [2, 64, 0] task 0 tick 2 cancellable started
+ok "ping"
+request neura.console.write_line 1 ["read ping after 1 notice"] task 0 tick 3
+ok 0
+request neura.net.close 1 [3] task 0 tick 3
+ok 0
+request neura.net.close 1 [2] task 0 tick 3
+ok 0
+request neura.net.close 1 [1] task 0 tick 3
+ok 0
+deliver 0 2
+deliver 0 3
+deliver 1 5
+deliver 2 7
+outcome completed 0

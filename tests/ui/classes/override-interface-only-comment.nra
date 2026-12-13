@@ -1,0 +1,13 @@
+// E0591's fix removes 'override' and the blanks after it; a comment after
+// the word stays.
+let Shape = interface (
+    let sides = func -> int;
+    let area = func -> int;
+);
+
+let Square = class implements Shape (
+    export override // implements Shape.sides
+    let sides = func -> int => 4;
+    override
+        export let area = func -> int => 16;
+);

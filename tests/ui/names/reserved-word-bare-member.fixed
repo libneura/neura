@@ -1,0 +1,58 @@
+// A member named with a reserved word is reached only through a receiver:
+// a use by its bare name is E0284, without a fix.
+let Breaker = class (
+    export let failures: int = 0;
+    export let record = func(failed: bool) {
+        if (failed) {
+            failures = failures + 1;
+        }
+    };
+    export let fail = func() {
+        instance.record(true);
+    };
+);
+
+// A field read by its bare name, in a method of its class.
+let Window = class (
+    export let last: int = 0;
+    export let next = func() -> int => instance.last + 1;
+);
+
+// In a module the member is reached through the module's name.
+let Lists = module (
+    export let select = func(n: int) -> int => n;
+    export let twice = func(n: int) -> int => Lists.select(n) + Lists.select(n);
+);
+
+// `nameof` of a member by its bare name is a bare use too; through a
+// receiver it is not.
+let Box = class (
+    export let unless: int = 2;
+    export let twice: int = instance.unless * 2;
+    export let name = func() -> string => nameof(Box.unless);
+    export let named = func() -> string => nameof(Box.unless);
+);
+
+// `..` before a bare member is a range or a concatenation, not a receiver.
+let Names = module (
+    export const defer: string = "z";
+    export const spawn: int = 9;
+    export let both = func(first: string) -> string => first +Names.defer;
+    export let spaced = func(first: string) -> string => first + Names.defer;
+    export let count = func() -> int {
+        let total = 0;
+        for (let i in 0 .. Names.spawn) {
+            total = total + i;
+        }
+        return total;
+    };
+);
+
+// A static member is reached through its class's name.
+let Counter = class (
+    export static let virtual: int = 0;
+    export static const bump = func() -> int {
+        Counter.virtual = Counter.virtual + 1;
+        return Counter.virtual;
+    };
+);

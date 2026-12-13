@@ -1,0 +1,9 @@
+error[E0202]: a class with a header has no base
+ --> $DIR/header-with-base.nra:3:28
+  |
+3 | let Point = class (x: int) : Base ();
+  |                            ^ a base after the header
+  |
+  = help: declare the fields in the body and write an explicit 'init' that calls 'super.init(...)' first
+
+For more information about this error, try `neura explain E0202`.

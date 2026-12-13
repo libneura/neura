@@ -1,0 +1,137 @@
+// Property test for the library classes that override 'equals' and 'hash_code': for each input, two
+// instances built separately from it must be '==' (both ways), distinct objects ('!=='), and hash alike,
+// while an instance built from the next input must be '!='. One line per class: name, 'ok' or the failure
+// count, and the number of inputs.
+import Std.Collections.ArrayList as array_list;
+import Std.Collections.BitSet as bit_set;
+import Std.Collections.LinkedList as linked_list;
+import Std.Collections.Map as hash_map;
+import Std.Collections.Set as hash_set;
+import Std.Collections.TreeMap as tree_map;
+import Std.Collections.TreeSet as tree_set;
+import Std.Core.Int32 as int32;
+import Std.Core.IntRange as ranges;
+import Std.Core.StringBuilder as builders;
+import Std.Fs.Path as path;
+import Std.Io.ByteBuffer as byte_buffer;
+import Std.Io.Console as console;
+import Std.Math.BigDecimal as decimals;
+import Std.Math.BigInteger as big;
+import Std.Net.Core.CidrBlock as cidr;
+import Std.Net.Core.Ipv4Addr as v4;
+import Std.Net.Core.Ipv6Addr as v6;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Core.Uri as uri;
+import Std.Net.Core.Urn as urn;
+import Std.Program as program;
+import Std.Random.Uuid as uuids;
+import Std.Test as test;
+import Std.Time.Duration as duration;
+import Std.Time.Instant as instant;
+import Std.Time.LocalDate as local_date;
+import Std.Time.LocalDateTime as local_date_time;
+import Std.Time.LocalTime as local_time;
+import Std.Time.ZoneOffset as zone_offset;
+
+const Inputs = 20;
+
+let Main = module:program.Entry (
+    // Returns the number of failed properties over all inputs and prints the summary line.
+    let check = func(name: string, make: func(int) -> class) -> int {
+        let failures = 0;
+        for (let i in 0..Inputs) {
+            let a = make(i);
+            let b = make(i);
+            let c = make(i + 1);
+            if (!(a == b)) { failures = failures + 1; }
+            if (!(b == a)) { failures = failures + 1; }
+            if (!(a !== b)) { failures = failures + 1; }
+            if (a.hash_code() != b.hash_code()) { failures = failures + 1; }
+            if (!(a != c)) { failures = failures + 1; }
+        }
+        if (failures == 0) {
+            console.print_line($"{name} ok {Inputs}");
+        } else {
+            console.print_line($"{name} {failures} {Inputs}");
+        }
+        return failures;
+    };
+
+    let ints = func(i: int) -> array_list.ArrayList<int> {
+        let items = array_list.create<int>();
+        items.add(i);
+        items.add(i * 3 + 1);
+        items.add(7);
+        return items;
+    };
+
+    let bytes_of = func(i: int) -> byte_buffer.ByteBuffer {
+        let buffer = byte_buffer.create();
+        let raw: List<uint8> = new([(i % 200) as uint8, 9 as uint8]);
+        buffer.write(raw);
+        return buffer;
+    };
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let total = 0;
+        total = total + check("Duration", func(i: int) -> class => duration.of_nanos((i * 1000003) as int64));
+        total = total + check("Instant", func(i: int) -> class => instant.of_epoch_seconds((i * 86401) as int64, i * 7919));
+        total = total + check("LocalDate", func(i: int) -> class => local_date.of_epoch_day((i * 397 - 5000) as int64));
+        total = total + check("LocalTime", func(i: int) -> class => local_time.of(i % 24, (i * 7) % 60, (i * 11) % 60, i * 12345));
+        total = total + check("LocalDateTime", func(i: int) -> class => local_date_time.of(
+            local_date.of(2000 + i, 1 + i % 12, 1 + i % 28), local_time.of(i % 24, i % 60, 0, i)));
+        total = total + check("ZoneOffset", func(i: int) -> class => zone_offset.of_hours_minutes(i / 4, (i % 4) * 15));
+        total = total + check("Path", func(i: int) -> class => path.of($"dir{i}/./sub//file{i}.txt"));
+        total = total + check("BigInteger", func(i: int) -> class => big.of_int64(((i * 1000003) as int64) * 1000000007 - 5));
+        total = total + check("BigDecimal", func(i: int) -> class => decimals.of_big_integer(big.of_int64((i * 977) as int64 - 3000), i % 5));
+        total = total + check("ByteBuffer", func(i: int) -> class => bytes_of(i));
+        total = total + check("StringBuilder", func(i: int) -> class => builders.create().append($"item{i}").append("-x"));
+        total = total + check("IntRange", func(i: int) -> class => ranges.of(i, i + 10));
+        total = total + check("ArrayList", func(i: int) -> class => ints(i));
+        total = total + check("LinkedList", func(i: int) -> class {
+            let items = new linked_list.LinkedList<int>();
+            items.add(i);
+            items.add(i + 100);
+            return items;
+        });
+        total = total + check("Map", func(i: int) -> class {
+            let map = hash_map.create<string, int>();
+            map.set("a", i);
+            map.set($"k{i}", i * 2);
+            return map;
+        });
+        total = total + check("Set", func(i: int) -> class {
+            let set = hash_set.create<int>();
+            set.add(i);
+            set.add(i + 50);
+            return set;
+        });
+        total = total + check("TreeMap", func(i: int) -> class {
+            let map = tree_map.create<int, string>(int32.compare);
+            map.set(i, "x");
+            map.set(i + 3, $"v{i}");
+            return map;
+        });
+        total = total + check("TreeSet", func(i: int) -> class {
+            let set = tree_set.create<int>(int32.compare);
+            set.add(i);
+            set.add(i * 2 + 1);
+            return set;
+        });
+        total = total + check("BitSet", func(i: int) -> class {
+            return bit_set.of(new([i, i + 64]));
+        });
+        total = total + check("Ipv4Addr", func(i: int) -> class => v4.of(10 + i, i * 3, 255 - i, i));
+        total = total + check("Ipv6Addr", func(i: int) -> class => test.assert_ok<v6.Ipv6Addr>(v6.parse($"2001:db8::{i + 1}")));
+        total = total + check("SocketAddr", func(i: int) -> class => test.assert_ok<socket_addr.SocketAddr>(socket_addr.parse($"10.0.{i}.1:{8000 + i}")));
+        total = total + check("CidrBlock", func(i: int) -> class => test.assert_ok<cidr.CidrBlock>(cidr.parse($"10.{i}.0.0/16")));
+        total = total + check("Uri", func(i: int) -> class => test.assert_ok<uri.Uri>(uri.parse($"https://example.com:{8000 + i}/p/{i}?q={i}#f")));
+        total = total + check("Urn", func(i: int) -> class => test.assert_ok<urn.Urn>(urn.parse($"urn:isbn:97800000{1000 + i}")));
+        total = total + check("Uuid", func(i: int) -> class =>
+            test.assert_ok<uuids.Uuid>(uuids.parse($"123e4567-e89b-42d3-a456-4266141740{10 + i}")));
+        if (total != 0) {
+            console.print_line($"total failures {total}");
+        }
+        return program.ExitCode.Ok;
+    };
+);

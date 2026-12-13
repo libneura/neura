@@ -1,0 +1,36 @@
+// A plain fallback '_' that is unreachable (E0491) goes with its separator
+// and with the line comment that ends its line, when it is alone on the
+// line; a last arm without a comma takes the comma before it. A comment on
+// an arm that stays is kept.
+let Shape = class (
+    export let sides: int = 0;
+);
+let Circle = class : Shape (
+    export let radius: int = 1;
+);
+const comma = func(shape: Shape) -> int => match (shape) {
+    c: Circle => c.radius,
+    t: Shape => t.sides, // every shape
+};
+const bare = func(shape: Shape) -> int => match (shape) {
+    c: Circle => c.radius,
+    Shape => 2
+};
+const plain = func(shape: Shape) -> int => match (shape) {
+    c: Circle => c.radius,
+    Shape => 2
+};
+const spaced = func(shape: Shape) -> int => match (shape) {
+    Shape => 2,
+
+};
+const number = func(n: int) -> int => match (n) {
+    m: int => m,
+};
+const statement = func(shape: Shape) -> int {
+    match (shape) { // keep
+        Circle => { return 1; },
+        Shape => { return 2; },
+    }
+    return 3;
+};

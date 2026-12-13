@@ -1,8 +1,8 @@
 // test-options: --max-steps 400000000
-let console = import:Std.Io.Console;
-let runner = import:LimboRunner;
-let test = import:Std.Test;
-let vectors = import:LimboOneVectors;
+import Std.Io.Console as console;
+import LimboRunner as runner;
+import Std.Test as test;
+import LimboOneVectors as vectors;
 
 // C2SP x509-limbo cases, part one (support/limbo-one-vectors.nra; scripts/crypto-vectors/gen-pki-paths.py records the
 // limbo commit and the cases where this library's documented rules give another result).

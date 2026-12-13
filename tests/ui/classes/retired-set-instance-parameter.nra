@@ -1,0 +1,7 @@
+// A parameter named 'instance' hides the receiver in an explicit
+// constructor's block, so '=> set' (E0296) has no fix.
+let Shadow = class (
+    export let instance: int = 0;
+
+    export let init = func(instance: int) => set;
+);

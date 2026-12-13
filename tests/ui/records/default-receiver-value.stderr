@@ -1,0 +1,13 @@
+error[E0596]: the default member 'same' of 'Shape' uses its receiver as a value, and the record 'Square' is not converted to 'Shape'
+  --> $DIR/default-receiver-value.nra:6:42
+   |
+ 6 |     export let same = func() -> Shape => instance;
+   |                                          ^^^^^^^^ the receiver is used here other than to call one of its members
+...
+11 | let nine = Square(3).same().area();
+   |            ---------------- the default is called on 'Square' here
+   |
+   = note: a record gets an interface's default member as a copy whose receiver is the record
+   = help: declare 'same' in 'Square', or declare 'Square' as a class
+
+For more information about this error, try `neura explain E0596`.

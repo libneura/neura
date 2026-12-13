@@ -16,9 +16,11 @@ int run_worker_zygote(const WorkerOptions& options) {
 }
 
 std::unique_ptr<ZygoteClient> ZygoteClient::start(const std::filesystem::path& executable,
-                                                  const std::vector<std::string>& arguments, std::string& problem) {
+                                                  const std::vector<std::string>& arguments, char* const* environment,
+                                                  std::string& problem) {
     (void)executable;
     (void)arguments;
+    (void)environment;
     problem = "the worker zygote needs Linux";
     return nullptr;
 }
@@ -170,7 +172,8 @@ int run_worker_zygote(const WorkerOptions& options) {
 }
 
 std::unique_ptr<ZygoteClient> ZygoteClient::start(const std::filesystem::path& executable,
-                                                  const std::vector<std::string>& arguments, std::string& problem) {
+                                                  const std::vector<std::string>& arguments, char* const* environment,
+                                                  std::string& problem) {
 #ifdef __linux__
     int pair[2];
     if (::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) != 0) {
@@ -195,7 +198,7 @@ std::unique_ptr<ZygoteClient> ZygoteClient::start(const std::filesystem::path& e
     // The image's console output goes to the host's standard error.
     posix_spawn_file_actions_adddup2(&actions, 2, 1);
     pid_t pid = -1;
-    const int error = ::posix_spawn(&pid, executable.c_str(), &actions, nullptr, argv.data(), environ);
+    const int error = ::posix_spawn(&pid, executable.c_str(), &actions, nullptr, argv.data(), environment);
     posix_spawn_file_actions_destroy(&actions);
     ::close(pair[1]);
     if (error != 0) {
@@ -214,6 +217,7 @@ std::unique_ptr<ZygoteClient> ZygoteClient::start(const std::filesystem::path& e
 #else
     (void)executable;
     (void)arguments;
+    (void)environment;
     problem = "the worker zygote needs Linux";
     return nullptr;
 #endif

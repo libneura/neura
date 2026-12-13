@@ -1,9 +1,9 @@
-let limits = import:Std.Net.Resilience.AdaptiveLimit;
-let.promote _ = import:Std.Time.Clock;
-let errors = import:Std.Core.Error;
-let.promote _ = import:Std.Net.Filter;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Service;
+import Std.Net.Resilience.AdaptiveLimit as limits;
+import * from Std.Time.Clock;
+import Std.Core.Error as errors;
+import * from Std.Net.Filter;
+import * from Std.Core.Result;
+import * from Std.Net.Service;
 
 /// @brief A filter that sheds load above an `AdaptiveLimit` and feeds the limit with latency samples.
 ///
@@ -15,16 +15,16 @@ let.promote _ = import:Std.Net.Service;
 /// is not reported. A clock failure is returned as the request's error.
 ///
 /// In-flight requests are those that entered the filter and have not returned, which includes nested calls in one
-/// task; tasks cannot share the filter (it is `#NotThreadSafe`).
-/// @see [Std.Net.Resilience.ConcurrencyLimitFilter](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Resilience-ConcurrencyLimitFilter)
-#Since("0.3.0")
+/// task; tasks cannot share the filter (it is `.NotThreadSafe`).
+/// @see [Std.Net.Resilience.ConcurrencyLimitFilter](https://github.com/libneura/neura/wiki/Stdlib-Net-Resilience-ConcurrencyLimitFilter)
+.Since("0.3.0")
 export let ConcurrencyLimitFilter = module (
     /// @brief The error code of a request shed by the limit.
     export const ExceededCode = "resilience.limit_exceeded";
 
     /// @brief Sheds load above an adaptive limit.
-    #[Final, NotThreadSafe]
-    export let ConcurrencyLimitFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
+    .[NotThreadSafe]
+    export const ConcurrencyLimitFilter = class<Req, Resp> implements SimpleFilter<Req, Resp> (
         /// @brief The adaptive limit.
         last limit: limits.AdaptiveLimit;
         /// @brief Whether a result counts as a drop.
@@ -37,19 +37,19 @@ export let ConcurrencyLimitFilter = module (
         let shed: int64 = 0;
 
         /// @brief A filter over `adaptive` measuring on `source`.
-        export let init = func(adaptive: limits.AdaptiveLimit, drop_if: func(Result<Resp>) -> bool, source: Clock) {
+        export const init = func(adaptive: limits.AdaptiveLimit, drop_if: func(Result<Resp>) -> bool, source: Clock) {
             limit = adaptive;
             is_drop = drop_if;
             clock = source;
         };
 
         /// @brief Calls `next` unless the limit is reached, and samples its latency.
-        export let apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
+        export const apply = func(request: Req, next: Service<Req, Resp>) -> Result<Resp> {
             last allowed = limit.limit();
             if (active >= allowed) {
                 shed++;
                 return Result<Resp>.Err(errors.custom(ExceededCode,
-                    "concurrency limit of " .. allowed.to_string() .. " reached"));
+                    "concurrency limit of " + allowed.to_string() + " reached"));
             }
             last start = clock.monotonic()?;
             active++;
@@ -65,18 +65,18 @@ export let ConcurrencyLimitFilter = module (
         };
 
         /// @brief The requests in flight now.
-        export let in_flight = func -> int => active;
+        export const in_flight = func -> int => active;
 
         /// @brief The requests shed so far.
-        export let rejected = func -> int64 => shed;
+        export const rejected = func -> int64 => shed;
 
         /// @brief Text such as "ConcurrencyLimitFilter(VegasLimit(limit 20), 0 in flight)".
-        export let.override to_string = func -> string =>
-            "ConcurrencyLimitFilter(" .. limit.to_string() .. ", " .. active.to_string() .. " in flight)";
+        export override const to_string = func -> string =>
+            "ConcurrencyLimitFilter(" + limit.to_string() + ", " + active.to_string() + " in flight)";
     );
 
     /// @brief A filter that counts every `Err` as a drop.
-    #NoDiscard
+    .NoDiscard
     export let of = func<Req, Resp>(limit: limits.AdaptiveLimit, clock: Clock) -> ConcurrencyLimitFilter<Req, Resp> =>
         new ConcurrencyLimitFilter<Req, Resp>(limit, func(outcome: Result<Resp>) -> bool => match (outcome) {
             Result.Ok(value) => false,
@@ -84,7 +84,7 @@ export let ConcurrencyLimitFilter = module (
         }, clock);
 
     /// @brief A filter with a drop classifier.
-    #NoDiscard
+    .NoDiscard
     export let classified = func<Req, Resp>(limit: limits.AdaptiveLimit, is_drop: func(Result<Resp>) -> bool,
         clock: Clock) -> ConcurrencyLimitFilter<Req, Resp> =>
             new ConcurrencyLimitFilter<Req, Resp>(limit, is_drop, clock);

@@ -1,5 +1,5 @@
 // A generator captures as a lambda does: a `last` binding must be assigned first.
-let f = func() -> int {
+const f = func() -> int {
     last x: int;
     let g = iterator() -> int {
         yield x;

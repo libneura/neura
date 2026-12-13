@@ -1,14 +1,14 @@
 // status: 136
 // stderr: source arithmetic failure \(trap reason 1\)
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Division = module:program.Entry (
     let divide = func(a: uint16, b: uint16) -> uint16 {
         return a / b;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (divide(0, 0) == 0) {
             console.print_line("unreachable");
         }

@@ -1,0 +1,11 @@
+// A 'last' field read through a 'let' field, which a test does not narrow.
+let Owner = class (
+    export let name: string = "";
+);
+let Tag = class (
+    export last owner: Owner? = nil;
+);
+let Pet = class (
+    export let tag: Tag = new Tag();
+);
+const name = func(pet: Pet) -> string => pet.tag.owner.name;

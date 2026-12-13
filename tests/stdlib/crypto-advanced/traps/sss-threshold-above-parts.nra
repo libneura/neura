@@ -1,10 +1,10 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: Shamir sharing needs 2 <= threshold <= parts <= 255
-let program = import:Std.Program;
-let sss = import:Std.Crypto.Advanced.Sss;
+import Std.Program as program;
+import Std.Crypto.Advanced.Sss as sss;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let _ = sss.split_with_coefficients(new([1, 2]), 2, 3, new([5, 6, 7, 8]));
         return program.ExitCode.Ok;
     };

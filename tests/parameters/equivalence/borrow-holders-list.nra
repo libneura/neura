@@ -1,0 +1,44 @@
+// Port to the collections of 0.3.1 (List<P>). The list element that holds a
+// borrowed component is replaced during the call, then the borrow is
+// written, directly, through an '&R' and through a 'mut' method's
+// 'instance': the write lands in the replacement (Types.md, Exclusivity).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Q = record (let n: int, let s: string);
+const P = record (let x: int, let y: int, let q: Q) (
+    export mut const viaself = func(h: H) {
+        setg(&instance.x, h);
+        setq(&instance.q.n, h);
+    };
+);
+let H = class (
+    export let xs: List<P> = new([P(10, 20, Q(30, "e0")), P(11, 21, Q(31, "e1"))]);
+);
+const setg = func(a: &int, h: H) {
+    h.xs[0] = P(1000, 2000, Q(3000, "newe"));
+    a = a + 1;
+};
+const setq = func(a: &int, h: H) {
+    h.xs[0] = P(1001, 2001, Q(3001, "newe2"));
+    a = a + 7;
+};
+const through = func(r: &P, h: H) {
+    setg(&r.x, h);
+    setq(&r.q.n, h);
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let h = new H();
+        setg(&h.xs[0].x, h);
+        console.print_line("element " + h.xs[0].to_string());
+        setq(&h.xs[0].q.n, h);
+        console.print_line("nested element " + h.xs[0].to_string());
+        through(&h.xs[0], h);
+        console.print_line("through &R element " + h.xs[0].to_string());
+        h.xs[0].viaself(h);
+        console.print_line("mut element " + h.xs[0].to_string() + " " + h.xs[1].to_string());
+        return program.ExitCode.Ok;
+    };
+);

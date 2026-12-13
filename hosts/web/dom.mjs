@@ -17,8 +17,63 @@ const SVG_ELEMENTS = new Set((
     "svg g path circle ellipse line polyline polygon rect text tspan title desc defs use symbol " +
     "linearGradient radialGradient stop clipPath mask"
 ).split(" "));
-const URL_ATTRIBUTES = new Set(["href", "src", "poster", "cite", "action", "formaction"]);
-const URL_SCHEMES = new Set(["http", "https", "mailto", "tel"]);
+// The attributes a template may set, as the template checker allows them (src/neura-ir/html_bindings.inc,
+// src/neura-ir/lowering_ui.inc and src/parser/html_template.cpp). tests/apps/ui-ops/host-rules.py fails when
+// these tables and the checker's differ.
+const words = text => new Set(text.split(" "));
+const GLOBAL_ATTRIBUTES = words(
+    "id class title lang dir hidden tabindex role inert autofocus enterkeyhint inputmode spellcheck translate");
+const SVG_PRESENTATION = words(
+    "fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin " +
+    "stroke-miterlimit stroke-dasharray stroke-dashoffset opacity transform clip-path mask color " +
+    "font-size font-family text-anchor dominant-baseline visibility display");
+const HTML_ATTRIBUTES = new Map([
+    ["a", "href target rel download hreflang type referrerpolicy"],
+    ["audio", "src controls loop muted preload crossorigin"],
+    ["blockquote", "cite"],
+    ["button", "type name value disabled formaction formenctype formmethod formnovalidate formtarget"],
+    ["col", "span"], ["colgroup", "span"], ["data", "value"], ["del", "cite datetime"], ["details", "open name"],
+    ["dialog", "open"], ["fieldset", "disabled name"],
+    ["form", "accept-charset action autocomplete enctype method name novalidate rel target"],
+    ["img", "src srcset sizes alt width height loading decoding crossorigin referrerpolicy fetchpriority"],
+    ["input", "type name value placeholder disabled checked readonly required multiple accept alt autocomplete " +
+              "capture dirname formaction formenctype formmethod formnovalidate formtarget height width " +
+              "list max maxlength min minlength pattern size src step"],
+    ["ins", "cite datetime"], ["label", "for"], ["li", "value"], ["meter", "value min max low high optimum"],
+    ["ol", "reversed start type"], ["optgroup", "label disabled"], ["option", "value label disabled selected"],
+    ["output", "for name"], ["progress", "max value"], ["q", "cite"],
+    ["select", "name autocomplete disabled multiple required size"],
+    ["source", "src srcset sizes media type width height"],
+    ["td", "colspan rowspan headers"],
+    ["textarea", "name value placeholder disabled readonly required maxlength minlength rows cols wrap " +
+                 "autocomplete dirname"],
+    ["th", "colspan rowspan headers scope abbr"], ["time", "datetime"],
+    ["track", "src kind srclang label default"],
+    ["video", "src poster controls loop muted playsinline preload width height crossorigin"],
+].map(([tag, names]) => [tag, words(names)]));
+const SVG_ATTRIBUTES = new Map([
+    ["svg", "viewBox width height x y"],
+    ["path", "d pathLength"], ["rect", "x y width height rx ry pathLength"],
+    ["circle", "cx cy r pathLength"], ["ellipse", "cx cy rx ry pathLength"],
+    ["line", "x1 y1 x2 y2 pathLength"], ["polygon", "points pathLength"], ["polyline", "points pathLength"],
+    ["text", "x y dx dy rotate"], ["tspan", "x y dx dy rotate"], ["use", "href x y width height"],
+    ["symbol", "viewBox x y width height"],
+    ["linearGradient", "x1 y1 x2 y2 href"], ["radialGradient", "cx cy r fx fy fr href"],
+    ["stop", "offset stop-color stop-opacity"], ["mask", "x y width height"],
+].map(([tag, names]) => [tag, words(names)]));
+// Any name longer than one of these prefixes; such a name may also hold dots.
+const ATTRIBUTE_PREFIXES = ["aria-", "data-"];
+// The names with a capital letter, on an SVG element. Every other name is lowercase.
+const SVG_CASED_ATTRIBUTES = words("viewBox pathLength");
+const URL_ATTRIBUTES = words("href src poster cite action formaction");
+// The functions an SVG presentation value may call, in ASCII lowercase; url only as url(#name).
+const PRESENTATION_FUNCTIONS = words(
+    "url rgb rgba hsl hsla hwb lab lch oklab oklch color color-mix matrix translate translatex translatey scale " +
+    "scalex scaley rotate skew skewx skewy blur brightness contrast drop-shadow grayscale hue-rotate invert opacity " +
+    "saturate sepia calc min max clamp");
+const URL_SCHEMES = words("http https mailto tel");
+// Schemes a srcset candidate may not use, of those URL_SCHEMES allows.
+const SRCSET_REFUSED_SCHEMES = words("mailto tel");
 const CSS_UNITS = new Set(["", "%", "px", "em", "rem", "ch", "vw", "vh", "cm", "mm", "in", "pt", "pc"]);
 const PROPERTIES = new Map([
     ["value", { type: "string", tags: ["input", "textarea", "select"] }],
@@ -53,7 +108,102 @@ const ASSET_PREFIX = "assets/";
 const ACTIVE_ROOTS = new Set();
 const encoder = new TextEncoder();
 
+// A template names forms and controls freely, as HTML pages do, and in HTML a name is document-wide: a form's
+// controls shadow the form's own members (a control named "insertBefore" hides form.insertBefore), and named forms
+// and images shadow the document's (a <form name="createElement"> hides document.createElement). The adapter
+// therefore reads and calls every DOM member it uses through the interface that defines it, as the interface was
+// when this module loaded. Outside a browser (Node loads this module for the encodings' tests) the interfaces
+// are absent and these functions are never called.
+const apply = Reflect.apply;
+const prototypeOf = name => globalThis[name]?.prototype;
+const method = (name, member) => {
+    const fn = prototypeOf(name)?.[member];
+    return (self, ...args) => apply(fn, self, args);
+};
+const getter = (name, member) => {
+    const prototype = prototypeOf(name);
+    const get = prototype && Object.getOwnPropertyDescriptor(prototype, member)?.get;
+    return self => apply(get, self, []);
+};
+const DocumentFragmentType = globalThis.DocumentFragment;
+// A member of Document or of DocumentFragment, called as the receiver's own interface defines it.
+const byReceiver = (onDocument, onFragment) => (self, ...args) =>
+    DocumentFragmentType && self instanceof DocumentFragmentType ? onFragment(self, ...args) : onDocument(self, ...args);
+const dom = Object.freeze({
+    nodeType: getter("Node", "nodeType"),
+    parentNode: getter("Node", "parentNode"),
+    nextSibling: getter("Node", "nextSibling"),
+    ownerDocument: getter("Node", "ownerDocument"),
+    contains: method("Node", "contains"),
+    insertBefore: method("Node", "insertBefore"),
+    removeChild: method("Node", "removeChild"),
+    getRootNode: method("Node", "getRootNode"),
+    closest: method("Element", "closest"),
+    labelControl: getter("HTMLLabelElement", "control"),
+    eventTarget: getter("Event", "target"),
+    preventDefault: method("Event", "preventDefault"),
+    namespaceURI: getter("Element", "namespaceURI"),
+    setAttribute: method("Element", "setAttribute"),
+    removeAttribute: method("Element", "removeAttribute"),
+    replaceChildren: method("Element", "replaceChildren"),
+    getBoundingClientRect: method("Element", "getBoundingClientRect"),
+    scrollTop: getter("Element", "scrollTop"),
+    scrollLeft: getter("Element", "scrollLeft"),
+    moveBefore: prototypeOf("Element")?.moveBefore === undefined ? null : method("Element", "moveBefore"),
+    htmlStyle: getter("HTMLElement", "style"),
+    svgStyle: getter("SVGElement", "style"),
+    htmlFocus: method("HTMLElement", "focus"),
+    svgFocus: method("SVGElement", "focus"),
+    addEventListener: method("EventTarget", "addEventListener"),
+    removeEventListener: method("EventTarget", "removeEventListener"),
+    createElement: method("Document", "createElement"),
+    createElementNS: method("Document", "createElementNS"),
+    createTextNode: method("Document", "createTextNode"),
+    // A UI host's document may be a shadow root, a DocumentFragment: these take either receiver.
+    querySelector: byReceiver(method("Document", "querySelector"), method("DocumentFragment", "querySelector")),
+    getElementById: byReceiver(method("Document", "getElementById"), method("DocumentFragment", "getElementById")),
+    documentElement: getter("Document", "documentElement"),
+    documentActiveElement: getter("Document", "activeElement"),
+    shadowActiveElement: getter("ShadowRoot", "activeElement"),
+});
+const DocumentType = globalThis.Document;
+const ShadowRootType = globalThis.ShadowRoot;
+const SVGElementType = globalThis.SVGElement;
+
+// The focused element of the document or shadow root that holds `node`, or null.
+function activeElement(node) {
+    const root = dom.getRootNode(node);
+    if (DocumentType && root instanceof DocumentType) return dom.documentActiveElement(root);
+    if (ShadowRootType && root instanceof ShadowRootType) return dom.shadowActiveElement(root);
+    return null;
+}
+
+function focus(element, options) {
+    if (SVGElementType && element instanceof SVGElementType) dom.svgFocus(element, options);
+    else dom.htmlFocus(element, options);
+}
+
+function styleOf(record) {
+    return record.svg ? dom.svgStyle(record.node) : dom.htmlStyle(record.node);
+}
+
+function removeNode(node) {
+    const parent = dom.parentNode(node);
+    if (parent) dom.removeChild(parent, node);
+}
+
+// ui.mjs and boot.mjs call the DOM through the same members.
+export { dom as domMembers, focus as focusElement };
+
 export class InvalidBatch extends Error {}
+
+// The checks DomRoot.apply makes before it changes the DOM, on a batch for an empty root, without a DOM: the frozen
+// operations it would apply, or an InvalidBatch. `svg` is the root's namespace; `insideForm` stands for a root
+// with a form ancestor, whose every batch is refused. The tests run it in Node.
+export function validateBatch(operations, { svg = false, insideForm = false } = {}) {
+    const records = new Map([[ROOT, { node: null, kind: "element", svg, children: new Set() }]]);
+    return new BatchValidation(records, insideForm).validate(operations);
+}
 export class RootFault extends Error {}
 
 function check(condition, message) {
@@ -69,10 +219,46 @@ function text(value) {
         (value.length <= MAX_TEXT_BYTES / 3 || encoder.encode(value).length <= MAX_TEXT_BYTES);
 }
 
-function allowedUrl(value) {
+// A relative reference, or an absolute URL whose scheme, in ASCII lowercase, is allowed and not refused.
+function allowedUrl(value, refused = null) {
     if (/[\u0000-\u0020\u007f\\]/u.test(value)) return false;
     const match = /^([^/?#:]*):/u.exec(value);
-    return match === null || URL_SCHEMES.has(match[1].toLowerCase());
+    if (match === null) return true;
+    const scheme = match[1].replace(/[A-Z]/gu, letter => letter.toLowerCase());
+    return URL_SCHEMES.has(scheme) && !refused?.has(scheme);
+}
+
+function allowedAttribute(record, name) {
+    if (typeof name !== "string" || !/^[A-Za-z][A-Za-z0-9_.-]*$/u.test(name)) return false;
+    if (/[A-Z]/u.test(name) && !(record.svg && SVG_CASED_ATTRIBUTES.has(name))) return false;
+    if (ATTRIBUTE_PREFIXES.some(prefix => name.length > prefix.length && name.startsWith(prefix))) return true;
+    return GLOBAL_ATTRIBUTES.has(name) || (record.svg && SVG_PRESENTATION.has(name)) ||
+        ((record.svg ? SVG_ATTRIBUTES : HTML_ATTRIBUTES).get(record.tag)?.has(name) ?? false);
+}
+
+// An SVG presentation value with no quote or backslash, whose every function, named by the run of name characters
+// before its '(', PRESENTATION_FUNCTIONS lists in ASCII lowercase, url only as url(#name) with the name matching
+// [A-Za-z][A-Za-z0-9_-]*.
+function allowedPresentation(value) {
+    if (/[\u0022\u0027\\]/u.test(value)) return false;
+    const nameChar = c => /[A-Za-z0-9_-]/u.test(c) || c.codePointAt(0) >= 0x80;
+    for (let open = value.indexOf("("); open >= 0; open = value.indexOf("(", open + 1)) {
+        let begin = open;
+        while (begin > 0 && nameChar(value[begin - 1])) --begin;
+        if (begin === open) continue;
+        const name = value.slice(begin, open).replace(/[A-Z]/gu, letter => letter.toLowerCase());
+        if (!PRESENTATION_FUNCTIONS.has(name)) return false;
+        if (name === "url" && !/^\(#[A-Za-z][A-Za-z0-9_-]*\)/u.test(value.slice(open))) return false;
+    }
+    return true;
+}
+
+function allowedAttributeValue(record, name, value) {
+    if (record.svg && SVG_PRESENTATION.has(name) && !allowedPresentation(value)) return false;
+    if (URL_ATTRIBUTES.has(name)) return allowedUrl(value);
+    if (name === "srcset")
+        return srcsetUrls(value).every(([begin, end]) => allowedUrl(value.slice(begin, end), SRCSET_REFUSED_SCHEMES));
+    return true;
 }
 
 function variable(value) {
@@ -85,11 +271,39 @@ function variableText(value) {
     return value.unit === "rgb" ? "#" + value.number.toString(16).padStart(6, "0") : value.number + value.unit;
 }
 
+// The fields of each operation.
+const FIELDS = new Map([
+    ["remove", ["id"]], ["element", ["id", "name", "svg", "parent", "before"]],
+    ["text", ["id", "value", "parent", "before"]], ["move", ["id", "parent", "before"]], ["setText", ["id", "value"]],
+    ["attribute", ["id", "name", "value"]], ["variable", ["id", "name", "value"]],
+    ["handler", ["id", "event", "handler", "preventDefault", "stopPropagation"]], ["property", ["id", "name", "value"]],
+]);
+
+// A frozen copy of an operation, with each field read once: a getter or a proxy cannot answer validation and
+// application differently. Validation then checks each field's type and value on the copy.
+function snapshot(op) {
+    check(op !== null && typeof op === "object", "expected one decoded operation");
+    const kind = op.op;
+    const fields = typeof kind === "string" ? FIELDS.get(kind) : undefined;
+    check(fields !== undefined, "unknown decoded operation");
+    const record = { op: kind };
+    for (const field of fields) record[field] = op[field];
+    if (kind === "variable" && record.value !== null) {
+        const value = record.value;
+        check(value !== null && typeof value === "object", "invalid custom property");
+        record.value = Object.freeze({ number: value.number, unit: value.unit });
+    }
+    return Object.freeze(record);
+}
+
 // Simulate ownership and topology using only changed records. Validating
 // every operation first keeps a rejected batch from touching the live tree.
 class BatchValidation {
-    constructor(records) {
+    // `insideForm`: the root has a form ancestor (or is a form). Its controls would belong to that form, so the batch
+    // is refused.
+    constructor(records, insideForm) {
         this.records = records;
+        this.insideForm = insideForm;
         this.changed = new Map();
         this.count = records.size - 1;
         this.phase = -1;
@@ -105,8 +319,8 @@ class BatchValidation {
         check(record, "unknown node handle");
         const live = this.records.get(id);
         if (id !== ROOT && record.node && live) {
-            check(live.node.parentNode === this.records.get(live.parent).node &&
-                  this.records.get(ROOT).node.contains(live.node), "managed node has left its assigned subtree");
+            check(dom.parentNode(live.node) === this.records.get(live.parent).node &&
+                  dom.contains(this.records.get(ROOT).node, live.node), "managed node has left its assigned subtree");
         }
         return record;
     }
@@ -182,11 +396,9 @@ class BatchValidation {
         }
         check(record.kind === "element", "the write needs an element");
         if (op.op === "attribute") {
-            const validName = typeof op.name === "string" && /^[A-Za-z][A-Za-z0-9_-]*$/u.test(op.name);
-            check(validName && !/^(?:on|style$|srcdoc$|is$)/iu.test(op.name), "attribute name is unavailable");
+            check(allowedAttribute(record, op.name), "attribute name is unavailable");
             check(op.value === null || text(op.value), "invalid attribute value");
-            if (op.value !== null && URL_ATTRIBUTES.has(op.name.toLowerCase()))
-                check(allowedUrl(op.value), "URL scheme is unavailable");
+            if (op.value !== null) check(allowedAttributeValue(record, op.name, op.value), "URL is unavailable");
         } else if (op.op === "variable") {
             check(typeof op.name === "string" && /^--[A-Za-z0-9_-]+$/u.test(op.name) && variable(op.value),
                   "invalid custom property");
@@ -208,18 +420,24 @@ class BatchValidation {
         }
     }
 
+    // Returns the operations as frozen records, which the caller applies in their place.
     validate(operations) {
+        check(!this.insideForm, "the UI root is inside a form");
         check(Array.isArray(operations), "expected decoded UI operations");
-        for (const op of operations) {
-            check(op !== null && typeof op === "object", "expected one decoded operation");
+        const records = [];
+        const count = operations.length;
+        for (let index = 0; index < count; ++index) {
+            const op = snapshot(operations[index]);
             const phase = PHASE.get(op.op);
-            check(phase !== undefined && phase >= this.phase, "invalid operation order");
+            check(phase >= this.phase, "invalid operation order");
             this.phase = phase;
             if (op.op === "remove") this.remove(op.id);
             else if (op.op === "element" || op.op === "text") this.create(op);
             else if (op.op === "move") this.move(op);
             else this.write(op);
+            records.push(op);
         }
+        return records;
     }
 }
 
@@ -228,7 +446,7 @@ function modifiers(event) {
 }
 
 function buttonPosition(element, event) {
-    const bounds = element.getBoundingClientRect();
+    const bounds = dom.getBoundingClientRect(element);
     return { x: event.clientX - bounds.left, y: event.clientY - bounds.top, button: event.button,
              modifiers: modifiers(event) };
 }
@@ -254,7 +472,7 @@ function eventFields(element, event) {
     case "pointermove":
         return { ...buttonPosition(element, event), kind: event.pointerType };
     case "scroll":
-        return { top: element.scrollTop, left: element.scrollLeft };
+        return { top: dom.scrollTop(element), left: dom.scrollLeft(element) };
     case "toggle":
         return { open: element.open };
     case "close":
@@ -281,32 +499,47 @@ function bundledValue(record, name, value, base) {
     return result + value.slice(copied);
 }
 
-// The URLs of a srcset value, as the compiler finds them (src/parser/html_template.cpp, srcset_urls).
+// The URL of each candidate of a srcset value, found as HTML's "parse a srcset attribute" finds them and as the
+// compiler does (src/parser/html_template.cpp, srcset_urls). A candidate whose descriptors a browser would refuse
+// is listed too, so that every URL a browser might load is checked.
 function srcsetUrls(value) {
-    const blank = c => c === " " || c === "\t" || c === "\n" || c === "\f" || c === "\r";
+    const whitespace = c => c === " " || c === "\t" || c === "\n" || c === "\f" || c === "\r";
     const urls = [];
-    let at = 0;
-    while (at < value.length) {
-        while (at < value.length && (blank(value[at]) || value[at] === ",")) at += 1;
-        if (at === value.length) break;
-        const begin = at;
-        while (at < value.length && !blank(value[at])) at += 1;
-        let end = at;
-        let separated = false;
-        while (end > begin && value[end - 1] === ",") {
-            end -= 1;
-            separated = true;
-        }
+    let position = 0;
+    for (;;) {
+        // Splitting loop: skip whitespace and commas; the end of the value ends the list.
+        while (position < value.length && (whitespace(value[position]) || value[position] === ",")) position += 1;
+        if (position === value.length) return urls;
+        // The URL is the run of characters up to whitespace, without the commas it ends with. A URL that ended
+        // with a comma has no descriptors.
+        const begin = position;
+        while (position < value.length && !whitespace(value[position])) position += 1;
+        let end = position;
+        const separated = value[end - 1] === ",";
+        while (end > begin && value[end - 1] === ",") end -= 1;
         urls.push([begin, end]);
         if (separated) continue;
-        let depth = 0;
-        while (at < value.length && (value[at] !== "," || depth > 0)) {
-            if (value[at] === "(") depth += 1;
-            else if (value[at] === ")" && depth > 0) depth -= 1;
-            at += 1;
+        // Descriptor tokenizer: it ends the candidate at a comma outside parentheses or at the end of the value.
+        while (position < value.length && whitespace(value[position])) position += 1;
+        let state = "in descriptor";
+        let ended = false;
+        while (!ended && position < value.length) {
+            const c = value[position];
+            if (state === "in descriptor") {
+                if (whitespace(c)) state = "after descriptor";
+                else if (c === ",") ended = true;
+                else if (c === "(") state = "in parens";
+            } else if (state === "in parens") {
+                // One level only: the first ")" ends it, however many "(" came before.
+                if (c === ")") state = "in descriptor";
+            } else if (!whitespace(c)) {
+                // After a descriptor: reconsume the character in the descriptor state.
+                state = "in descriptor";
+                continue;
+            }
+            position += 1;
         }
     }
-    return urls;
 }
 
 function writeProperty(record, name, value) {
@@ -316,7 +549,7 @@ function writeProperty(record, name, value) {
         return;
     }
     if (element[name] === value) return;
-    const focused = element.getRootNode().activeElement === element;
+    const focused = activeElement(element) === element;
     const selection = name === "value" && focused && typeof element.selectionStart === "number"
         ? [element.selectionStart, element.selectionEnd, element.selectionDirection] : null;
     element[name] = value;
@@ -327,18 +560,21 @@ function writeProperty(record, name, value) {
 }
 
 function moveNode(parent, node, before) {
-    if (node.parentNode === parent && node.nextSibling === before) return;
-    if (typeof parent.moveBefore === "function") {
-        parent.moveBefore(node, before);
+    if (dom.parentNode(node) === parent && dom.nextSibling(node) === before) return;
+    // A page may remove moveBefore from an element to make the adapter use the fallback below. A control that
+    // shadows it is an element, not a function, and also selects the fallback.
+    if (dom.moveBefore && typeof parent.moveBefore === "function") {
+        dom.moveBefore(parent, node, before);
         return;
     }
-    const active = parent.getRootNode().activeElement;
-    const focused = active && node.contains(active);
+    const active = activeElement(parent);
+    const focused = active && dom.contains(node, active);
+    // Only a text input or textarea has a numeric selectionStart; a control that shadows it is an element.
     const selection = focused && typeof active.selectionStart === "number"
         ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
-    parent.insertBefore(node, before);
-    if (focused && parent.getRootNode().activeElement !== active) {
-        active.focus({ preventScroll: true });
+    dom.insertBefore(parent, node, before);
+    if (focused && activeElement(parent) !== active) {
+        focus(active, { preventScroll: true });
         if (selection) active.setSelectionRange(...selection);
     }
 }
@@ -359,19 +595,39 @@ export class DomRoot {
     // `options.assetBase` is the URL of the bundle's directory; with it, bundled media files resolve against the
     // bundle whatever the page's path. Without it, they resolve against the page, which suits hash routing.
     constructor(element, onEvent, options = {}) {
-        if (element?.nodeType !== 1 || typeof onEvent !== "function")
+        let type;
+        try {
+            type = dom.nodeType(element);
+        } catch {
+            type = undefined;
+        }
+        if (type !== 1 || typeof onEvent !== "function")
             throw new TypeError("a DOM root needs an element and an event sink");
+        if (dom.closest(element, "form") !== null) throw new RootFault("a UI root inside a form");
         for (const root of ACTIVE_ROOTS) {
-            if (root.contains(element) || element.contains(root)) throw new RootFault("overlapping UI roots");
+            if (dom.contains(root, element) || dom.contains(element, root)) throw new RootFault("overlapping UI roots");
         }
         this.#root = element;
         this.#emit = onEvent;
         if (options.assetBase !== undefined) this.#assetBase = new URL(options.assetBase).href;
-        this.#records.set(ROOT, { node: element, kind: "element", svg: element.namespaceURI === SVG, children: new Set() });
-        element.addEventListener("compositionstart", this.#compositionStart, { capture: true });
-        element.addEventListener("compositionend", this.#compositionEnd, { capture: true });
+        this.#records.set(ROOT, { node: element, kind: "element", svg: dom.namespaceURI(element) === SVG,
+                                  children: new Set() });
+        dom.addEventListener(element, "compositionstart", this.#compositionStart, { capture: true });
+        dom.addEventListener(element, "compositionend", this.#compositionEnd, { capture: true });
+        dom.addEventListener(element, "click", this.#labelClick, { capture: true });
         ACTIVE_ROOTS.add(element);
     }
+
+    // An id is document-wide, so a template label's `for` can name a control of the page. A click on such a label
+    // would activate that control; it is cancelled. A label whose control is inside the root works as usual.
+    #labelClick = event => {
+        const target = dom.eventTarget(event);
+        if (dom.nodeType(target) !== 1) return;
+        const label = dom.closest(target, "label");
+        if (label === null || !dom.contains(this.#root, label)) return;
+        const control = dom.labelControl(label);
+        if (control !== null && !dom.contains(this.#root, control)) dom.preventDefault(event);
+    };
 
     #compositionStart = event => {
         if (this.#faulted || this.#closed) return;
@@ -420,7 +676,7 @@ export class DomRoot {
         const existing = record.handlers.get(op.event);
         if (op.handler === null) {
             if (existing) {
-                record.node.removeEventListener(op.event, existing.listener);
+                dom.removeEventListener(record.node, op.event, existing.listener);
                 record.handlers.delete(op.event);
             }
             return;
@@ -433,12 +689,12 @@ export class DomRoot {
         }
         const binding = { handler: op.handler, preventDefault: op.preventDefault, stopPropagation: op.stopPropagation };
         binding.listener = event => this.#dispatch(binding, record, event);
-        record.node.addEventListener(op.event, binding.listener);
+        dom.addEventListener(record.node, op.event, binding.listener);
         record.handlers.set(op.event, binding);
     }
 
     #detach(record) {
-        for (const [event, binding] of record.handlers) record.node.removeEventListener(event, binding.listener);
+        for (const [event, binding] of record.handlers) dom.removeEventListener(record.node, event, binding.listener);
         record.handlers.clear();
         this.#byNode.delete(record.node);
     }
@@ -453,7 +709,7 @@ export class DomRoot {
             this.#detach(current);
             this.#records.delete(child);
         }
-        record.node.remove();
+        removeNode(record.node);
     }
 
     #apply(op) {
@@ -466,10 +722,10 @@ export class DomRoot {
         case "text": {
             const parent = this.#records.get(op.parent);
             const before = op.before === null ? null : this.#records.get(op.before).node;
-            const document = this.#root.ownerDocument;
-            const node = op.op === "text" ? document.createTextNode(op.value) :
-                op.svg ? document.createElementNS(SVG, op.name) : document.createElement(op.name);
-            parent.node.insertBefore(node, before);
+            const document = dom.ownerDocument(this.#root);
+            const node = op.op === "text" ? dom.createTextNode(document, op.value) :
+                op.svg ? dom.createElementNS(document, SVG, op.name) : dom.createElement(document, op.name);
+            dom.insertBefore(parent.node, node, before);
             const created = {
                 id: op.id, node, parent: op.parent, kind: op.op, tag: op.name, svg: op.svg,
                 children: new Set(), handlers: new Map(), composing: false, pendingValue: undefined,
@@ -497,12 +753,12 @@ export class DomRoot {
             record.node.data = op.value;
             break;
         case "attribute":
-            if (op.value === null) record.node.removeAttribute(op.name);
-            else record.node.setAttribute(op.name, bundledValue(record, op.name, op.value, this.#assetBase));
+            if (op.value === null) dom.removeAttribute(record.node, op.name);
+            else dom.setAttribute(record.node, op.name, bundledValue(record, op.name, op.value, this.#assetBase));
             break;
         case "variable":
-            if (op.value === null) record.node.style.removeProperty(op.name);
-            else record.node.style.setProperty(op.name, variableText(op.value));
+            if (op.value === null) styleOf(record).removeProperty(op.name);
+            else styleOf(record).setProperty(op.name, variableText(op.value));
             break;
         case "handler":
             this.#handler(record, op);
@@ -515,10 +771,11 @@ export class DomRoot {
 
     apply(operations) {
         if (this.#closed || this.#faulted || this.#applying) throw new RootFault("UI root cannot apply operations");
-        new BatchValidation(this.#records).validate(operations);
+        const insideForm = dom.closest(this.#root, "form") !== null;
+        const records = new BatchValidation(this.#records, insideForm).validate(operations);
         this.#applying = true;
         try {
-            for (const op of operations) {
+            for (const op of records) {
                 this.#apply(op);
                 if (this.#faulted) throw new RootFault("UI root faulted while applying operations");
             }
@@ -564,7 +821,7 @@ export class DomRoot {
         for (const [id, record] of this.#records) {
             if (id !== ROOT) this.#detach(record);
         }
-        this.#root.replaceChildren();
+        dom.replaceChildren(this.#root);
         root.children.clear();
         this.#records = new Map([[ROOT, root]]);
         this.#events.length = 0;
@@ -575,8 +832,9 @@ export class DomRoot {
     close() {
         if (this.#closed) return;
         this.reset();
-        this.#root.removeEventListener("compositionstart", this.#compositionStart, { capture: true });
-        this.#root.removeEventListener("compositionend", this.#compositionEnd, { capture: true });
+        dom.removeEventListener(this.#root, "compositionstart", this.#compositionStart, { capture: true });
+        dom.removeEventListener(this.#root, "compositionend", this.#compositionEnd, { capture: true });
+        dom.removeEventListener(this.#root, "click", this.#labelClick, { capture: true });
         ACTIVE_ROOTS.delete(this.#root);
         this.#closed = true;
     }

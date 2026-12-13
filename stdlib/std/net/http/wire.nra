@@ -1,11 +1,12 @@
-let builders = import:Std.Core.StringBuilder;
-let errors = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let http_headers = import:Std.Net.Http.Headers;
-let http_status = import:Std.Net.Http.Status;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
-let strings = import:Std.Text.Strings;
+import Std.Core.StringBuilder as builders;
+import Std.Core.Error as errors;
+import Std.Core.Hash as hashing;
+import Std.Net.Http.Headers as http_headers;
+import Std.Net.Http.Status as http_status;
+import Std.Net.Http.Internal.RequestTarget as targets;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import Std.Text.Strings as strings;
 
 /// @brief HTTP/1.1 message syntax (RFC 9112): request and response heads, their limits, incremental head reading,
 /// body framing and head serialization.
@@ -21,13 +22,13 @@ let strings = import:Std.Text.Strings;
 /// status a server answers with; `rejection_status` reads it back. For a response head the same codes name the
 /// kind of fault. When several faults are present, the first found wins, in this order: head size (431), UTF-8
 /// and line ends (400), start-line (400), version (505), method not known (501), field lines in order (400, and
-/// 431 at the field past the limit), Host (400), Transfer-Encoding with HTTP/1.0 or with Content-Length (400),
+/// 431 at the field past the limit), Host (400), the request-target's form against the method and Host (400), Transfer-Encoding with HTTP/1.0 or with Content-Length (400),
 /// transfer codings (501, 400), Content-Length (400), Content-Length over the body limit (413).
-/// @see [Std.Net.Http.Wire](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Wire)
-#Since("0.3.0")
+/// @see [Std.Net.Http.Wire](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Wire)
+.Since("0.3.0")
 export let Wire = module (
     /// @brief How the length of a message body is found (RFC 9112 section 6.3).
-    export let BodyFraming = enum (
+    export const BodyFraming = enum (
         /// @brief No body follows the head.
         None,
             /// @brief Exactly this many bytes follow (Content-Length).
@@ -43,8 +44,8 @@ export let Wire = module (
     /// The defaults are those of the server host: a 16,384-byte head (Apps030 `S-5`), 100 header fields, a
     /// 1,048,576-byte body (`S-6`), a 4,096-byte chunk-size line with its extensions, a 16,384-byte trailer section,
     /// bare LF accepted in heads, and the nine standard methods as the known ones.
-    #[Final, Immutable, ThreadSafe]
-    export let Limits = class (
+    .[Immutable, ThreadSafe]
+    export const Limits = class (
         /// @brief The most bytes of a head, empty line and ignored leading empty lines included.
         export last max_head_bytes: int;
         /// @brief The most field lines of a head or trailer section.
@@ -61,7 +62,7 @@ export let Wire = module (
         last methods: string;
 
         /// @brief The default limits.
-        export let init = func {
+        export const init = func {
             max_head_bytes = 16384;
             max_header_fields = 100;
             max_body_bytes = 1048576;
@@ -101,21 +102,21 @@ export let Wire = module (
             allow_bare_lf = bare_lf;
             let known = "";
             for (let m in known_methods) {
-                if (not http_headers.is_token(m)) {
+                if (!http_headers.is_token(m)) {
                     trap_with_message("invalid argument: known_methods");
                 }
-                known ..= m .. " ";
+                known += m + " ";
             }
             methods = known;
         };
 
         /// @brief Whether `method` (exact case) is one the server implements.
-        export let knows_method = func(method: string) -> bool =>
-            http_headers.is_token(method) && strings.contains(" " .. methods, " " .. method .. " ");
+        export const knows_method = func(method: string) -> bool =>
+            http_headers.is_token(method) && strings.contains(" " + methods, " " + method + " ");
 
         /// @brief Equal when every limit and the known methods (in order) are equal.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not limits: Limits) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is limits: Limits) {
                 return false;
             }
             return max_head_bytes == limits.max_head_bytes && max_header_fields == limits.max_header_fields
@@ -125,7 +126,7 @@ export let Wire = module (
         };
 
         /// @brief Combines every limit and the known methods.
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(17, max_head_bytes as uint32);
             hash = hashing.combine(hash, max_header_fields as uint32);
             hash = hashing.combine(hash, hashing.of_int64(max_body_bytes));
@@ -136,17 +137,20 @@ export let Wire = module (
         };
 
         /// @brief The limits as text.
-        export let.override to_string = func -> string {
+        export override const to_string = func -> string {
             last known = strings.trim(methods);
-            return $"Limits{{head={max_head_bytes}, fields={max_header_fields}, body={max_body_bytes}, "
-                + $"chunk_line={max_chunk_line_bytes}, trailer={max_trailer_bytes}, bare_lf={allow_bare_lf}, "
-                + $"methods={known}}}";
+            // Concatenation, not `$"…"`: interpolation goes through Console.vformat, whose object arm makes the
+            // task-safety check of this .ThreadSafe class reach every `to_string` in the program (E0608).
+            return "Limits{head=" + max_head_bytes.to_string() + ", fields=" + max_header_fields.to_string()
+                + ", body=" + max_body_bytes.to_string() + ", chunk_line=" + max_chunk_line_bytes.to_string()
+                + ", trailer=" + max_trailer_bytes.to_string() + ", bare_lf=" + allow_bare_lf.to_string()
+                + ", methods=" + known + "}";
         };
     );
 
     /// @brief A request's start-line and header fields (RFC 9112 section 3).
-    #[Final, NotThreadSafe]
-    export let RequestHead = class (
+    .[NotThreadSafe]
+    export const RequestHead = class (
         /// @brief The method token, exact case.
         export last method: string;
         /// @brief The request-target as sent.
@@ -158,12 +162,12 @@ export let Wire = module (
 
         /// @brief A head of the given parts. Traps with "invalid argument: <name>" when the method is not a token,
         /// the target is empty or holds a byte outside visible ASCII, or the version is not "HTTP/" DIGIT "." DIGIT.
-        export let init = func(method_text: string, target_text: string, version_text: string,
+        export const init = func(method_text: string, target_text: string, version_text: string,
             fields: http_headers.Headers) {
-            if (not http_headers.is_token(method_text)) {
+            if (!http_headers.is_token(method_text)) {
                 trap_with_message("invalid argument: method");
             }
-            if (not is_target(target_text)) {
+            if (!is_target(target_text)) {
                 trap_with_message("invalid argument: target");
             }
             if (version_major(version_text) < 0) {
@@ -176,11 +180,11 @@ export let Wire = module (
         };
 
         /// @brief The minor version digit.
-        export let minor_version = func -> int => version_minor(version);
+        export const minor_version = func -> int => version_minor(version);
 
         /// @brief Equal parts and equal header maps.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not head: RequestHead) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is head: RequestHead) {
                 return false;
             }
             return method == head.method && target == head.target && version == head.version
@@ -188,7 +192,7 @@ export let Wire = module (
         };
 
         /// @brief Combines the parts and the header map.
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash: uint32 = 17;
             hash = hashing.combine(hash, strings.hash(method));
             hash = hashing.combine(hash, strings.hash(target));
@@ -197,13 +201,13 @@ export let Wire = module (
         };
 
         /// @brief The request-line and the header map.
-        export let.override to_string = func -> string =>
-            "RequestHead{" .. method .. " " .. target .. " " .. version .. ", " .. headers.to_string() .. "}";
+        export override const to_string = func -> string =>
+            "RequestHead{" + method + " " + target + " " + version + ", " + headers.to_string() + "}";
     );
 
     /// @brief A response's status-line and header fields (RFC 9112 section 4).
-    #[Final, NotThreadSafe]
-    export let ResponseHead = class (
+    .[NotThreadSafe]
+    export const ResponseHead = class (
         /// @brief The HTTP-version text.
         export last version: string;
         /// @brief The status code, 100 through 599.
@@ -216,15 +220,15 @@ export let Wire = module (
         /// @brief A head of the given parts. Traps with "invalid argument: <name>" when the version is not
         /// "HTTP/" DIGIT "." DIGIT, the status is outside 100 through 599, or the reason holds a control byte other
         /// than tab.
-        export let init = func(version_text: string, status_code: int, reason_text: string,
+        export const init = func(version_text: string, status_code: int, reason_text: string,
             fields: http_headers.Headers) {
             if (version_major(version_text) < 0) {
                 trap_with_message("invalid argument: version");
             }
-            if (not http_status.is_valid(status_code)) {
+            if (!http_status.is_valid(status_code)) {
                 trap_with_message("invalid argument: status");
             }
-            if (not http_headers.is_valid_value(reason_text)) {
+            if (!http_headers.is_valid_value(reason_text)) {
                 trap_with_message("invalid argument: reason");
             }
             version = version_text;
@@ -234,11 +238,11 @@ export let Wire = module (
         };
 
         /// @brief The minor version digit.
-        export let minor_version = func -> int => version_minor(version);
+        export const minor_version = func -> int => version_minor(version);
 
         /// @brief Equal parts and equal header maps.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not head: ResponseHead) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is head: ResponseHead) {
                 return false;
             }
             return version == head.version && status == head.status && reason == head.reason
@@ -246,7 +250,7 @@ export let Wire = module (
         };
 
         /// @brief Combines the parts and the header map.
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash: uint32 = 17;
             hash = hashing.combine(hash, strings.hash(version));
             hash = hashing.combine(hash, status as uint32);
@@ -255,8 +259,8 @@ export let Wire = module (
         };
 
         /// @brief The status-line and the header map.
-        export let.override to_string = func -> string =>
-            "ResponseHead{" .. version .. " " .. status.to_string() .. " " .. reason .. ", " .. headers.to_string() .. "}";
+        export override const to_string = func -> string =>
+            "ResponseHead{" + version + " " + status.to_string() + " " + reason + ", " + headers.to_string() + "}";
     );
 
     /// @brief Collects bytes until a complete head is buffered, enforcing the head limit as they arrive.
@@ -265,12 +269,12 @@ export let Wire = module (
     /// the head and ignored by the parsers. Bytes after the head are kept as the remainder. A head with no end
     /// within `max_head_bytes` fails as soon as the buffer passes that size (431), so an endless head fails at the
     /// limit plus one byte. After a failure every `feed` returns the same error.
-    #[Final, NotThreadSafe]
-    export let HeadReader = class (
+    .[NotThreadSafe]
+    export const HeadReader = class (
         /// @brief The limits applied.
         last limits: Limits;
         /// @brief Every byte received.
-        last buffer: uint8[list] = new;
+        last buffer: List<uint8> = new;
         /// @brief The next byte to examine.
         let scan: int = 0;
         /// @brief The offset of the line being examined.
@@ -283,7 +287,7 @@ export let Wire = module (
         let failed: bool = false;
 
         /// @brief A reader with the default limits.
-        export let init = func {
+        export const init = func {
             limits = new Limits();
         }
         /// @brief A reader with the given limits.
@@ -293,8 +297,8 @@ export let Wire = module (
 
         /// @brief Adds received bytes. Ok(true) once a complete head is buffered (later bytes join the remainder);
         /// Ok(false) while more are needed; 431 when the head passes `max_head_bytes`.
-        #NoDiscard
-        export let feed = func(chunk: uint8[list]) -> Result<bool> {
+        .NoDiscard
+        export const feed = func(chunk: List<uint8>) -> Result<bool> {
             if (failed) {
                 return too_large<bool>(limits.max_head_bytes);
             }
@@ -313,7 +317,7 @@ export let Wire = module (
                         scan++;
                         break;
                     }
-                    if (not empty) {
+                    if (!empty) {
                         seen_line = true;
                     }
                     line_start = scan + 1;
@@ -335,37 +339,37 @@ export let Wire = module (
         };
 
         /// @brief Whether a complete head is buffered.
-        export let is_complete = func -> bool => head_end >= 0;
+        export const is_complete = func -> bool => head_end >= 0;
 
         /// @brief The head's bytes, empty line included, as a new list. Traps with "invalid state: head is not
         /// complete" before `feed` returned Ok(true).
-        #NoDiscard
-        export let head_bytes = func -> uint8[list] {
+        .NoDiscard
+        export const head_bytes = func -> List<uint8> {
             check_complete();
             return copy_range(buffer, 0, head_end);
         };
 
         /// @brief The buffered head parsed as a request head. Traps as `head_bytes` does when incomplete.
-        #NoDiscard
-        export let request_head = func -> Result<RequestHead> => parse_request_head(head_bytes(), limits);
+        .NoDiscard
+        export const request_head = func -> Result<RequestHead> => parse_request_head(head_bytes(), limits);
 
         /// @brief The buffered head parsed as a response head. Traps as `head_bytes` does when incomplete.
-        #NoDiscard
-        export let response_head = func -> Result<ResponseHead> => parse_response_head(head_bytes(), limits);
+        .NoDiscard
+        export const response_head = func -> Result<ResponseHead> => parse_response_head(head_bytes(), limits);
 
         /// @brief The bytes received after the head, as a new list. Traps as `head_bytes` does when incomplete.
-        #NoDiscard
-        export let remainder = func -> uint8[list] {
+        .NoDiscard
+        export const remainder = func -> List<uint8> {
             check_complete();
             return copy_range(buffer, head_end, buffer.length);
         };
 
         /// @brief The reader's progress as text.
-        export let.override to_string = func -> string =>
+        export override const to_string = func -> string =>
             $"HeadReader{{buffered={buffer.length}, head={head_end}, failed={failed}}}";
 
         /// @brief Traps unless the head is complete.
-        let check_complete = func {
+        const check_complete = func {
             if (head_end < 0) {
                 trap_with_message("invalid state: head is not complete");
             }
@@ -373,12 +377,12 @@ export let Wire = module (
     );
 
     /// @brief The error a server answers with `status`: a custom error whose code is "http.status.NNN".
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let rejection = func(status: int, message: string) -> errors.Error =>
-        errors.custom("http.status." .. status.to_string(), message);
+        errors.custom("http.status." + status.to_string(), message);
 
     /// @brief The status of an error made by `rejection`, or 0 for any other error.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let rejection_status = func(e: errors.Error) -> int => match (e) {
         errors.Error.Custom(detail) => status_of_code(detail.code()),
         _ => 0,
@@ -390,7 +394,9 @@ export let Wire = module (
     /// Rejections: a head longer than `max_head_bytes` (431); a head that is not UTF-8, has a bare CR, a bare LF
     /// when not allowed, bytes after the empty line, or no empty line (400, RFC 9112 section 2.2); a request-line
     /// that is not method SP request-target SP HTTP-version, or a target with a byte outside visible ASCII (400,
-    /// RFC 9112 section 3); a method that is not a token (400) or not known by `limits` (501); a version that is
+    /// RFC 9112 section 3); a target that is not origin form, absolute form (`http` or `https`) whose authority is
+    /// the Host value (ASCII case ignored), the authority alone for CONNECT or `*` for OPTIONS, or that has a
+    /// fragment (400, RFC 9112 section 3.2); a method that is not a token (400) or not known by `limits` (501); a version that is
     /// well formed but not HTTP/1.x (505); a field line with leading whitespace, i.e. obs-fold or whitespace after
     /// the start-line (400, RFC 9112 sections 5.2 and 2.2); whitespace between field name and colon (400, RFC 9112
     /// section 5.1); a field name that is not a token or a value with a control byte (400); more than
@@ -400,29 +406,29 @@ export let Wire = module (
     /// chunked (501, RFC 9112 section 6.1); chunked twice, with parameters, or an empty Transfer-Encoding (400,
     /// RFC 9112 section 7.1); a Content-Length that is not digits, or a list of differing values (400, RFC 9112
     /// section 6.3 item 5); a Content-Length over `max_body_bytes` (413).
-    #NoDiscard
-    export let parse_request_head = func(bytes: uint8[list], limits: Limits) -> Result<RequestHead> {
+    .NoDiscard
+    export let parse_request_head = func(bytes: List<uint8>, limits: Limits) -> Result<RequestHead> {
         last lines = head_lines(bytes, limits)?;
         last start = first_line(lines);
         last line = lines[start];
         last first_space = index_of_byte(line, 32, 0);
-        last second_space = first_space < 0 ? -1 : index_of_byte(line, 32, first_space + 1);
+        last second_space = if (first_space < 0) -1 else index_of_byte(line, 32, first_space + 1);
         if (first_space <= 0 || second_space <= first_space + 1 || index_of_byte(line, 32, second_space + 1) >= 0) {
             return fail<RequestHead>(400, "malformed request-line");
         }
         last method = line.slice(0, first_space);
         last target = line.slice(first_space + 1, second_space);
         last version = line.slice(second_space + 1, line.byte_length);
-        return fail<RequestHead>(400, "method is not a token") unless http_headers.is_token(method);
-        return fail<RequestHead>(400, "malformed request-target") unless is_target(target);
+        return unless (http_headers.is_token(method)) fail<RequestHead>(400, "method is not a token");
+        return unless (is_target(target)) fail<RequestHead>(400, "malformed request-target");
         last major = version_major(version);
         if (major < 0) {
             return fail<RequestHead>(400, "malformed HTTP-version");
         }
         if (major != 1) {
-            return fail<RequestHead>(505, "HTTP version " .. version .. " is not supported");
+            return fail<RequestHead>(505, "HTTP version " + version + " is not supported");
         }
-        return fail<RequestHead>(501, "method " .. method .. " is not implemented") unless limits.knows_method(method);
+        return unless (limits.knows_method(method)) fail<RequestHead>(501, "method " + method + " is not implemented");
         last fields = fields_from_lines(lines, start + 1, lines.length - 1, limits, false)?;
         last hosts = fields.get_all("Host");
         if (hosts.length > 1) {
@@ -431,8 +437,12 @@ export let Wire = module (
         if (hosts.length == 0) {
             return fail<RequestHead>(400, "missing Host field");
         }
-        if (hosts.length == 1 && not is_host_value(hosts[0])) {
+        if (hosts.length == 1 && !targets.is_host_value(hosts[0])) {
             return fail<RequestHead>(400, "invalid Host field value");
+        }
+        last target_problem = targets.problem(method, target, hosts[0], false);
+        if (target_problem != "") {
+            return fail<RequestHead>(400, target_problem);
         }
         if (fields.contains("Transfer-Encoding")) {
             if (version_minor(version) == 0) {
@@ -455,7 +465,7 @@ export let Wire = module (
         return Result<RequestHead>.Ok(head);
     }
     /// @brief `parse_request_head` with the default limits.
-    or func(bytes: uint8[list]) -> Result<RequestHead> {
+    or func(bytes: List<uint8>) -> Result<RequestHead> {
         return parse_request_head(bytes, new Limits());
     };
 
@@ -469,8 +479,8 @@ export let Wire = module (
     /// request, an obs-fold is replaced by one space (RFC 9112 section 5.2) and whitespace between a field name and
     /// its colon is removed (RFC 9112 section 5.1); a missing space after the code is accepted. Host, method and
     /// body-size rules do not apply.
-    #NoDiscard
-    export let parse_response_head = func(bytes: uint8[list], limits: Limits) -> Result<ResponseHead> {
+    .NoDiscard
+    export let parse_response_head = func(bytes: List<uint8>, limits: Limits) -> Result<ResponseHead> {
         last lines = head_lines(bytes, limits)?;
         last start = first_line(lines);
         last line = lines[start];
@@ -484,7 +494,7 @@ export let Wire = module (
             return fail<ResponseHead>(400, "malformed HTTP-version");
         }
         if (major != 1) {
-            return fail<ResponseHead>(505, "HTTP version " .. version .. " is not supported");
+            return fail<ResponseHead>(505, "HTTP version " + version + " is not supported");
         }
         if (line.byte_length < space + 4 || (line.byte_length > space + 4 && line.byte_at(space + 4) != 32)) {
             return fail<ResponseHead>(400, "malformed status-code");
@@ -497,9 +507,9 @@ export let Wire = module (
             }
             status = status * 10 + ((b - 48) as int);
         }
-        return fail<ResponseHead>(400, "status-code outside 100 through 599") unless http_status.is_valid(status);
-        last reason = line.byte_length > space + 4 ? line.slice(space + 5, line.byte_length) : "";
-        return fail<ResponseHead>(400, "control character in reason-phrase") unless http_headers.is_valid_value(reason);
+        return unless (http_status.is_valid(status)) fail<ResponseHead>(400, "status-code outside 100 through 599");
+        last reason = if (line.byte_length > space + 4) line.slice(space + 5, line.byte_length) else "";
+        return unless (http_headers.is_valid_value(reason)) fail<ResponseHead>(400, "control character in reason-phrase");
         last fields = fields_from_lines(lines, start + 1, lines.length - 1, limits, true)?;
         if (fields.contains("Transfer-Encoding")) {
             if (version_minor(version) == 0) {
@@ -514,7 +524,7 @@ export let Wire = module (
         return Result<ResponseHead>.Ok(new ResponseHead(version, status, reason, fields));
     }
     /// @brief `parse_response_head` with the default limits.
-    or func(bytes: uint8[list]) -> Result<ResponseHead> {
+    or func(bytes: List<uint8>) -> Result<ResponseHead> {
         return parse_response_head(bytes, new Limits());
     };
 
@@ -525,7 +535,7 @@ export let Wire = module (
     /// that is not a token, whitespace before the colon (removed instead when `lenient`), a value with a control
     /// byte, or a line with leading whitespace (unfolded into the previous value instead when `lenient`, except on
     /// the first line); 431 past `max_header_fields`.
-    #NoDiscard
+    .NoDiscard
     export let parse_field_section = func(text: string, limits: Limits, lenient: bool) -> Result<http_headers.Headers> {
         last lines = split_lines(text, limits.allow_bare_lf)?;
         return fields_from_lines(lines, 0, lines.length, limits, lenient);
@@ -534,11 +544,11 @@ export let Wire = module (
     /// @brief The framing of a request's body (RFC 9112 section 6.3 items 3 to 7): Chunked when
     /// Transfer-Encoding is present (it must be exactly "chunked": another coding is 501, chunked twice or with
     /// parameters is 400), else Length for a valid Content-Length (400 otherwise), else None.
-    #NoDiscard
+    .NoDiscard
     export let request_body_length = func(head: RequestHead) -> Result<BodyFraming> {
         if (head.headers.contains("Transfer-Encoding")) {
             last chunked = chunked_last(head.headers, true)?;
-            return fail<BodyFraming>(400, "chunked is not the final transfer coding") unless chunked;
+            return unless (chunked) fail<BodyFraming>(400, "chunked is not the final transfer coding");
             return Result<BodyFraming>.Ok(BodyFraming.Chunked);
         }
         if (head.headers.contains("Content-Length")) {
@@ -553,7 +563,12 @@ export let Wire = module (
     /// (item 2); Chunked when chunked is the final transfer coding and UntilClose for other codings (item 4,
     /// Transfer-Encoding overriding Content-Length, item 3); Length for a valid Content-Length, 400 for an invalid
     /// one (items 5, 6); UntilClose otherwise (item 8).
-    #NoDiscard
+    ///
+    /// `Length(n)` is the length the peer declared, anything up to the int64 range, and this function sets no
+    /// limit on it. A caller that reads the body checks `n` against its own size limit (such as
+    /// `Limits.max_body_bytes`) before it reads, and bounds a Chunked or UntilClose body by the bytes it has
+    /// received; it neither allocates `n` bytes nor waits for them on the peer's word.
+    .NoDiscard
     export let response_body_length = func(head: ResponseHead, request_method: string) -> Result<BodyFraming> {
         if (request_method == "HEAD" || http_status.has_no_content(head.status)) {
             return Result<BodyFraming>.Ok(BodyFraming.None);
@@ -563,7 +578,7 @@ export let Wire = module (
         }
         if (head.headers.contains("Transfer-Encoding")) {
             last chunked = chunked_last(head.headers, false)?;
-            return Result<BodyFraming>.Ok(chunked ? BodyFraming.Chunked : BodyFraming.UntilClose);
+            return Result<BodyFraming>.Ok(if (chunked) BodyFraming.Chunked else BodyFraming.UntilClose);
         }
         if (head.headers.contains("Content-Length")) {
             last n = content_length(head.headers)?;
@@ -573,8 +588,9 @@ export let Wire = module (
     };
 
     /// @brief The value of the Content-Length fields: 1*DIGIT, or a list of equal such values (RFC 9112
-    /// section 6.3 item 5). 400 when absent, empty, not digits, differing, or above the int64 range.
-    #NoDiscard
+    /// section 6.3 item 5). 400 when absent, empty, not digits, differing, or above the int64 range. The value is
+    /// the peer's claim, not a limit: see `response_body_length` for what a caller checks before reading.
+    .NoDiscard
     export let content_length = func(fields: http_headers.Headers) -> Result<int64> {
         last values = fields.list_elements("Content-Length");
         if (values.length == 0) {
@@ -596,8 +612,8 @@ export let Wire = module (
 
     /// @brief The head as bytes: the request-line, each field as "Name: value", each line ending in CRLF, then
     /// CRLF.
-    #NoDiscard
-    export let write_request_head = func(head: RequestHead) -> uint8[list] {
+    .NoDiscard
+    export let write_request_head = func(head: RequestHead) -> List<uint8> {
         last out = builders.create();
         out.append(head.method);
         out.append(" ");
@@ -611,14 +627,14 @@ export let Wire = module (
 
     /// @brief The head as bytes: the status-line, with the reason phrase of `Status.reason_phrase` when the head's
     /// reason is empty, then the fields as `write_request_head` writes them.
-    #NoDiscard
-    export let write_response_head = func(head: ResponseHead) -> uint8[list] {
+    .NoDiscard
+    export let write_response_head = func(head: ResponseHead) -> List<uint8> {
         last out = builders.create();
         out.append(head.version);
         out.append(" ");
         out.append(head.status.to_string());
         out.append(" ");
-        out.append(head.reason.byte_length > 0 ? head.reason : http_status.reason_phrase(head.status));
+        out.append(if (head.reason.byte_length > 0) head.reason else http_status.reason_phrase(head.status));
         out.append("\r\n");
         write_fields(out, head.headers);
         return strings.to_bytes(out.to_string());
@@ -636,7 +652,7 @@ export let Wire = module (
     };
 
     /// @brief Whether `text` is "HTTP/" DIGIT "." DIGIT.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let is_version = func(text: string) -> bool => version_major(text) >= 0;
 
     /// @brief The nine standard method tokens, each followed by one space.
@@ -645,7 +661,7 @@ export let Wire = module (
     /// @brief Traps unless `value` is positive.
     let check_positive = func(value: int64, name: string) {
         if (value <= 0) {
-            trap_with_message("invalid argument: " .. name);
+            trap_with_message("invalid argument: " + name);
         }
     };
 
@@ -657,7 +673,7 @@ export let Wire = module (
 
     /// @brief The three-digit status in a "http.status.NNN" code, or 0.
     let status_of_code = func(code: string) -> int {
-        if (code.byte_length != 15 || not strings.starts_with(code, "http.status.")) {
+        if (code.byte_length != 15 || !strings.starts_with(code, "http.status.")) {
             return 0;
         }
         let status = 0;
@@ -673,28 +689,28 @@ export let Wire = module (
 
     /// @brief The head's lines without terminators, after the size, UTF-8 and line-end checks; the last line is
     /// the empty line that ends the head and the only empty line after the start-line.
-    let head_lines = func(bytes: uint8[list], limits: Limits) -> Result<string[list]> {
+    let head_lines = func(bytes: List<uint8>, limits: Limits) -> Result<List<string>> {
         if (bytes.length > limits.max_head_bytes) {
-            return too_large<string[list]>(limits.max_head_bytes);
+            return too_large<List<string>>(limits.max_head_bytes);
         }
-        let [valid, text] = string.from_utf8(bytes);
-        return fail<string[list]>(400, "head is not UTF-8") unless valid;
+        let (valid, text) = string.from_utf8(bytes);
+        return unless (valid) fail<List<string>>(400, "head is not UTF-8");
         last lines = split_lines(text, limits.allow_bare_lf)?;
         last start = first_line(lines);
         if (start >= lines.length) {
-            return fail<string[list]>(400, "empty head");
+            return fail<List<string>>(400, "empty head");
         }
         for (let i = start + 1; i < lines.length; i++) {
             if (lines[i].byte_length == 0) {
-                return if (i != lines.length - 1) -> fail<string[list]>(400, "bytes after the end of the head")
-                    else -> Result<string[list]>.Ok(lines);
+                return if (i != lines.length - 1) fail<List<string>>(400, "bytes after the end of the head")
+                    else Result<List<string>>.Ok(lines);
             }
         }
-        return fail<string[list]>(400, "head does not end with an empty line");
+        return fail<List<string>>(400, "head does not end with an empty line");
     };
 
     /// @brief The index of the first non-empty line.
-    let first_line = func(lines: string[list]) -> int {
+    let first_line = func(lines: List<string>) -> int {
         let i = 0;
         while (i < lines.length && lines[i].byte_length == 0) {
             i++;
@@ -703,8 +719,8 @@ export let Wire = module (
     };
 
     /// @brief Splits text into lines at CRLF (and at a single LF when allowed); the text must end with a line end.
-    let split_lines = func(text: string, bare_lf: bool) -> Result<string[list]> {
-        last lines: string[list] = new;
+    let split_lines = func(text: string, bare_lf: bool) -> Result<List<string>> {
+        last lines: List<string> = new;
         last count = text.byte_length;
         let start = 0;
         let i = 0;
@@ -712,13 +728,13 @@ export let Wire = module (
             last b = text.byte_at(i);
             if (b == 13) {
                 if (i + 1 >= count || text.byte_at(i + 1) != 10) {
-                    return fail<string[list]>(400, "bare CR");
+                    return fail<List<string>>(400, "bare CR");
                 }
                 lines.append(text.slice(start, i));
                 i += 2;
                 start = i;
             } else if (b == 10) {
-                return fail<string[list]>(400, "bare LF") unless bare_lf;
+                return unless (bare_lf) fail<List<string>>(400, "bare LF");
                 lines.append(text.slice(start, i));
                 i++;
                 start = i;
@@ -726,15 +742,15 @@ export let Wire = module (
                 i++;
             }
         }
-        return if (start != count) -> fail<string[list]>(400, "line without a line end")
-            else -> Result<string[list]>.Ok(lines);
+        return if (start != count) fail<List<string>>(400, "line without a line end")
+            else Result<List<string>>.Ok(lines);
     };
 
     /// @brief The fields of lines[from, to), all non-empty.
-    let fields_from_lines = func(lines: string[list], from: int, to: int, limits: Limits, lenient: bool)
+    let fields_from_lines = func(lines: List<string>, from: int, to: int, limits: Limits, lenient: bool)
         -> Result<http_headers.Headers> {
-        last names: string[list] = new;
-        last values: string[list] = new;
+        last names: List<string> = new;
+        last values: List<string> = new;
         for (let i = from; i < to; i++) {
             last line = lines[i];
             if (line.byte_length == 0) {
@@ -742,13 +758,13 @@ export let Wire = module (
             }
             last lead = line.byte_at(0);
             if (lead == 32 || lead == 9) {
-                if (not lenient || names.length == 0) {
+                if (!lenient || names.length == 0) {
                     return fail<http_headers.Headers>(400, "field line starts with whitespace (obs-fold)");
                 }
                 last more = http_headers.trim_value(line);
-                return fail<http_headers.Headers>(400, "invalid field value") unless http_headers.is_valid_value(more);
+                return unless (http_headers.is_valid_value(more)) fail<http_headers.Headers>(400, "invalid field value");
                 last at = values.length - 1;
-                values[at] = values[at].byte_length == 0 ? more : values[at] .. " " .. more;
+                values[at] = if (values[at].byte_length == 0) more else values[at] + " " + more;
                 continue;
             }
             last colon = index_of_byte(line, 58, 0);
@@ -757,15 +773,15 @@ export let Wire = module (
             }
             let name_end = colon;
             if (name_end > 0 && (line.byte_at(name_end - 1) == 32 || line.byte_at(name_end - 1) == 9)) {
-                return fail<http_headers.Headers>(400, "whitespace between field name and colon") unless lenient;
+                return unless (lenient) fail<http_headers.Headers>(400, "whitespace between field name and colon");
                 while (name_end > 0 && (line.byte_at(name_end - 1) == 32 || line.byte_at(name_end - 1) == 9)) {
                     name_end--;
                 }
             }
             last name = line.slice(0, name_end);
-            return fail<http_headers.Headers>(400, "field name is not a token") unless http_headers.is_token(name);
+            return unless (http_headers.is_token(name)) fail<http_headers.Headers>(400, "field name is not a token");
             last value = http_headers.trim_value(line.slice(colon + 1, line.byte_length));
-            return fail<http_headers.Headers>(400, "invalid value of field " .. name) unless http_headers.is_valid_value(value);
+            return unless (http_headers.is_valid_value(value)) fail<http_headers.Headers>(400, "invalid value of field " + name);
             if (names.length >= limits.max_header_fields) {
                 return fail<http_headers.Headers>(431, $"more than {limits.max_header_fields} header fields");
             }
@@ -786,7 +802,7 @@ export let Wire = module (
         let last_chunked = false;
         for (let coding in codings) {
             last semicolon = index_of_byte(coding, 59, 0);
-            last name = http_headers.trim_value(semicolon < 0 ? coding : coding.slice(0, semicolon));
+            last name = http_headers.trim_value(if (semicolon < 0) coding else coding.slice(0, semicolon));
             last_chunked = strings.equals_ignore_ascii_case(name, "chunked");
             if (last_chunked) {
                 if (semicolon >= 0) {
@@ -794,11 +810,11 @@ export let Wire = module (
                 }
                 chunked_count++;
             } else if (request) {
-                return fail<bool>(501, "transfer coding " .. name .. " is not implemented");
+                return fail<bool>(501, "transfer coding " + name + " is not implemented");
             }
         }
-        return if (chunked_count > 1) -> fail<bool>(400, "chunked applied more than once")
-            else -> Result<bool>.Ok(last_chunked);
+        return if (chunked_count > 1) fail<bool>(400, "chunked applied more than once")
+            else Result<bool>.Ok(last_chunked);
     };
 
     /// @brief The value of 1*DIGIT text, or -1 when it is not digits or exceeds int64.
@@ -823,13 +839,13 @@ export let Wire = module (
 
     /// @brief The major digit of "HTTP/" DIGIT "." DIGIT, or -1.
     let version_major = func(text: string) -> int {
-        if (text.byte_length != 8 || not strings.starts_with(text, "HTTP/") || text.byte_at(6) != 46) {
+        if (text.byte_length != 8 || !strings.starts_with(text, "HTTP/") || text.byte_at(6) != 46) {
             return -1;
         }
         last major = text.byte_at(5);
         last minor = text.byte_at(7);
-        return if (major < 48 || major > 57 || minor < 48 || minor > 57) -> -1
-            else -> (major - 48) as int;
+        return if (major < 48 || major > 57 || minor < 48 || minor > 57) -1
+            else (major - 48) as int;
     };
 
     /// @brief The minor digit of a version accepted by `version_major`.
@@ -849,21 +865,6 @@ export let Wire = module (
         return true;
     };
 
-    /// @brief Whether a Host value is uri-host [":" port] made of reg-name, IP-literal and port characters
-    /// (RFC 9110 section 7.2, RFC 3986 section 3.2.2): unreserved, sub-delims, "%", ":", "[" and "]". May be empty.
-    let is_host_value = func(text: string) -> bool {
-        for (let i = 0; i < text.byte_length; i++) {
-            last b = text.byte_at(i);
-            last alnum = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
-            // - . _ ~ ! $ & ' ( ) * + , ; = % : [ ]
-            if (not alnum && not (b == 45 or 46 or 95 or 126 or 33 or 36 or 38 or 39 or 40 or 41 or 42 or 43 or 44 or 59
-                or 61 or 37 or 58 or 91 or 93)) {
-                    return false;
-                }
-        }
-        return true;
-    };
-
     /// @brief The offset of the first byte `b` at or after `from`, or -1.
     let index_of_byte = func(text: string, b: uint8, from: int) -> int {
         for (let i = from; i < text.byte_length; i++) {
@@ -875,8 +876,8 @@ export let Wire = module (
     };
 
     /// @brief A new list holding bytes[start, end).
-    let copy_range = func(bytes: uint8[list], start: int, end: int) -> uint8[list] {
-        last out: uint8[list] = new;
+    let copy_range = func(bytes: List<uint8>, start: int, end: int) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let i = start; i < end; i++) {
             out.append(bytes[i]);
         }

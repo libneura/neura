@@ -1,33 +1,33 @@
-error[E0261]: unknown escape in character literal
- --> $DIR/character-escape.nra:3:16
+error[E0261]: unknown escape in byte literal
+ --> $DIR/character-escape.nra:3:17
   |
-3 | let unknown = '\q';
-  |                ^^ unknown escape
+3 | let unknown = b'\q';
+  |                 ^^ unknown escape
   |
-  = note: the escapes are \n, \r, \t, \0, \\, \', \", \xHH with two hexadecimal digits, and \u{H} with one to six hexadecimal digits and a value up to FF
+  = note: the escapes are \n, \r, \t, \0, \\, \', \", and \xHH with two hexadecimal digits
 
-error[E0261]: invalid \x escape in character literal
- --> $DIR/character-escape.nra:4:14
+error[E0261]: invalid \x escape in byte literal
+ --> $DIR/character-escape.nra:4:15
   |
-4 | let short = '\x4';
-  |              ^^^ \x takes exactly two hexadecimal digits
+4 | let short = b'\x4';
+  |               ^^^ \x takes exactly two hexadecimal digits
   |
-  = note: the escapes are \n, \r, \t, \0, \\, \', \", \xHH with two hexadecimal digits, and \u{H} with one to six hexadecimal digits and a value up to FF
+  = note: the escapes are \n, \r, \t, \0, \\, \', \", and \xHH with two hexadecimal digits
 
-error[E0261]: invalid \x escape in character literal
- --> $DIR/character-escape.nra:5:14
+error[E0261]: invalid \x escape in byte literal
+ --> $DIR/character-escape.nra:5:15
   |
-5 | let wrong = '\x4G';
-  |              ^^^^ \x takes exactly two hexadecimal digits
+5 | let wrong = b'\x4G';
+  |               ^^^^ \x takes exactly two hexadecimal digits
   |
-  = note: the escapes are \n, \r, \t, \0, \\, \', \", \xHH with two hexadecimal digits, and \u{H} with one to six hexadecimal digits and a value up to FF
+  = note: the escapes are \n, \r, \t, \0, \\, \', \", and \xHH with two hexadecimal digits
 
-error[E0261]: unknown escape in character literal
- --> $DIR/character-escape.nra:6:13
+error[E0261]: unknown escape in byte literal
+ --> $DIR/character-escape.nra:6:14
   |
-6 | let wide = '\é';
-  |             ^^ unknown escape
+6 | let wide = b'\é';
+  |              ^^ unknown escape
   |
-  = note: the escapes are \n, \r, \t, \0, \\, \', \", \xHH with two hexadecimal digits, and \u{H} with one to six hexadecimal digits and a value up to FF
+  = note: the escapes are \n, \r, \t, \0, \\, \', \", and \xHH with two hexadecimal digits
 
 For more information about this error, try `neura explain E0261`.

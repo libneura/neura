@@ -1,9 +1,9 @@
 <!-- Generated from docs/apps/FirstProject.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Your first Neura project
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-This walkthrough creates a project with a web page, a server and a desktop application that share one contract, builds each target into a bundle, and runs them. Everything here runs in Neura 0.3.0 as it is on this branch. The reference for each step is [Projects and bundles](Apps-Projects).
+This walkthrough creates a project with a web page, a server and a desktop application that share one contract, builds each target into a bundle, and runs them. Everything here runs in Neura 0.3.1 as it is on this branch. The reference for each step is [Projects and bundles](Apps-Projects).
 
 ## 1. Create the project
 

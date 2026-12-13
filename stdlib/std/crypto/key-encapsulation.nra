@@ -1,32 +1,32 @@
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.CryptographicPrimitive;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
+import * from Std.Crypto.CryptographicPrimitive;
 
 /// @brief The contract of a key-encapsulation mechanism (Stdlib.md section 21.1).
-/// @see [Std.Crypto.KeyEncapsulation](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-KeyEncapsulation)
-#Since("0.3.0")
+/// @see [Std.Crypto.KeyEncapsulation](https://github.com/libneura/neura/wiki/Stdlib-Crypto-KeyEncapsulation)
+.Since("0.3.0")
 export let KeyEncapsulation = module (
     /// @brief The result of `encapsulate`: the shared secret to keep and the ciphertext to send.
-    #[Final, Since("0.3.0")]
-    export let Encapsulation = class<SharedSecret, Ciphertext> (
+    .[Since("0.3.0")]
+    export const Encapsulation = class<SharedSecret, Ciphertext> (
         /// @brief The shared secret.
         export last shared_secret: SharedSecret;
         /// @brief The ciphertext for the holder of the private key.
         export last ciphertext: Ciphertext;
 
         /// @brief Stores both parts.
-        export let init = func(secret: SharedSecret, encapsulated: Ciphertext) {
+        export const init = func(secret: SharedSecret, encapsulated: Ciphertext) {
             shared_secret = secret;
             ciphertext = encapsulated;
         };
 
         /// @brief A fixed text: the shared secret is never printed.
-        export let.override to_string = func -> string => "Encapsulation(<redacted>)";
+        export override const to_string = func -> string => "Encapsulation(<redacted>)";
     );
 
     /// @brief Establishes a shared secret for the holder of a key pair, classically or post-quantum. The
     /// primitive is named by `Ciphertext`.
-    #Since("0.3.0")
+    .Since("0.3.0")
     export let KeyEncapsulation = interface<PubKey, PrivKey, SharedSecret, Ciphertext>:CryptographicPrimitive<Ciphertext> (
         /// @brief A fresh shared secret and its encapsulation to the public key.
         let encapsulate = func(public_key: PubKey) -> Encapsulation<SharedSecret, Ciphertext>;

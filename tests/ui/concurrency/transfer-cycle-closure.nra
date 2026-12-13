@@ -1,0 +1,39 @@
+// A cycle through a function value: E holds a function type, and the only
+// closure of that type captures an E, which may hold a list. The function
+// value is not transferable, whichever the analysis asks about first; `peek`
+// makes it ask about E first. Before the fix this program
+// built, and the spawn trapped at run time with "transferred handle has an
+// unmarked layout".
+let Cycle = module (
+    const E = enum (Nil, X(func() -> int), Y(List<int>));
+
+    const ge: E = E.Nil;
+
+    let peek = func() -> int => match (ge) {
+        E.Nil => 0,
+        _ => 1,
+    };
+
+    let call = func(f: func() -> int) -> int => f();
+
+    export let run = func() -> int {
+        let n = peek();
+        let items: List<int> = new([1, 2]);
+        let e = E.Y(items);
+        let f = new func() -> int {
+            match (e) {
+                E.Y(list) => {
+                    list.append(9);
+                    return list.length;
+                },
+                _ => {
+                    return 0;
+                },
+            }
+        };
+        scope {
+            spawn call(f);
+        }
+        return n;
+    };
+);

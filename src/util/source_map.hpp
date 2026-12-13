@@ -60,11 +60,22 @@ public:
     std::shared_ptr<const SourceFile> find(std::string_view name) const;
     void clear();
     std::vector<std::shared_ptr<const SourceFile>> files() const;
+    // The place of the file named `name` in the order the files were first
+    // added, which is the order a compile reads them: the files it was given,
+    // then the files they import, as discovered. A file that is not in the map
+    // is after every file that is.
+    std::size_t order(std::string_view name) const;
 
 private:
     mutable std::mutex mutex_;
     std::map<std::string, std::shared_ptr<const SourceFile>, std::less<>> files_;
+    std::map<std::string, std::size_t, std::less<>> order_;
 };
+
+// Puts `diagnostics` in the order a reader meets their primary spans: by file in
+// the order of SourceMap::order, then by line, column and offset in the file. Diagnostics whose
+// spans are equal keep the order they were given in. It changes the order only.
+void sort_by_source_order(std::vector<Diagnostic>& diagnostics, const SourceMap& sources);
 
 // Redirect legacy compiler source helpers into a compilation-session map.
 class SourceMapScope {

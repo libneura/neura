@@ -1,0 +1,27 @@
+warning[W0001]: method 'area' implements a deprecated method
+ --> $DIR/interface-deprecated-word.nra:7:25
+  |
+3 |     .Deprecated(use_instead: "measure")
+  |     ----------------------------------- 'area' is marked deprecated here
+...
+7 |     export override let area = func() -> int => 4;
+  |                         ^^^^
+  |
+  = help: implement 'measure' instead
+
+error[E0591]: 'area' overrides nothing
+ --> $DIR/interface-deprecated-word.nra:7:12
+  |
+4 |     let area = func() -> int;
+  |         ---- required here
+...
+7 |     export override let area = func() -> int => 4;
+  |            ^^^^^^^^ 'area' implements 'Shape.area' and replaces no inherited member
+  |
+  = note: 'override' marks a member that replaces a member of a base class or module
+help: remove 'override'
+  |
+7 |     export override let area = func() -> int => 4;
+  |            ---------
+
+For more information about this error, try `neura explain E0591`.

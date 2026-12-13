@@ -1,0 +1,21 @@
+// status: 134
+// stderr: reflection: method bump of Counter cannot be invoked dynamically
+// A `mut` method writes its receiver's place, and a Variant holds a copy of the record with no place of the
+// program's, so reflection lists the method but does not call it.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+
+const Counter = record (let count: int32) (
+    export mut const bump = func() { count += 1; };
+);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let held = variants.of(Counter(1));
+        console.print_line("invocable: " + (held.descriptor().method("bump")?.invocable ?? true).to_string());
+        held.invoke_named("bump", new([]));
+        console.print_line("after");
+        return program.ExitCode.Ok;
+    };
+);

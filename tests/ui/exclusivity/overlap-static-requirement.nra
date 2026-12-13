@@ -1,0 +1,8 @@
+// E0599: a static requirement called through a type parameter.
+let I = interface (
+    static const add = func(total: &int, amount: &int);
+);
+const f = func<T: I>() {
+    let n = 1;
+    T.add(&n, &n);
+};

@@ -1,46 +1,44 @@
-let.promote _ = import:Std.Io.Closeable;
-let.promote _ = import:Std.Time.Duration;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Io.Closeable;
+import * from Std.Time.Duration;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
 
 /// @brief The unified datagram-socket contract: unconnected, message-oriented sockets that send to and receive
 /// from addresses of type `Addr`.
 ///
 /// `UdpSocket` (`Std.Net.Core.SocketAddr`) and `UnixDatagram` (`Std.Net.Core.UnixAddr`) implement it. Each
 /// `receive_from` returns one whole datagram, truncated to the maximum the caller passes.
-/// @see [Std.Net.Socket.DatagramSocket](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-DatagramSocket)
-#Since("0.3.0")
+/// @see [Std.Net.Socket.DatagramSocket](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-DatagramSocket)
+.Since("0.3.0")
 export let DatagramSocket = module (
     /// @brief One received datagram and the address of its sender, when it has one.
-    #Final
-    export let Datagram = class<Addr> (
+    export const Datagram = class<Addr> (
         /// @brief The payload, truncated to the maximum of the receive call.
-        export last data: uint8[list];
+        export last data: List<uint8>;
         /// @brief The sender's address; `None` for an unnamed Unix-domain sender.
-        export last sender: Optional<Addr>;
+        export last sender: Addr?;
 
         /// @brief Pairs a payload with its sender.
-        export let init = func(payload: uint8[list], from: Optional<Addr>) {
+        export const init = func(payload: List<uint8>, from: Addr?) {
             data = payload;
             sender = from;
         };
 
         /// @brief Text such as "Datagram(5 bytes from 127.0.0.1:9000)" or "Datagram(5 bytes from an unnamed
         /// sender)".
-        export let.override to_string = func -> string => match (sender) {
-            Optional.Some(address) => "Datagram(" .. data.length.to_string() .. " bytes from " .. address.to_string()
-                .. ")",
-            Optional.None => "Datagram(" .. data.length.to_string() .. " bytes from an unnamed sender)",
+        export override const to_string = func -> string => match (sender) {
+            Optional.Some(address) => "Datagram(" + data.length.to_string() + " bytes from " + address.to_string()
+                + ")",
+            Optional.None => "Datagram(" + data.length.to_string() + " bytes from an unnamed sender)",
         };
     );
 
     /// @brief A socket that exchanges whole datagrams with addresses of type `Addr`.
     export let DatagramSocket = interface<Addr>:Closeable (
-        /// @brief The address the socket is bound to. An implementation that needs a host service to learn it may
-        /// trap in Neura 0.3.0 (see `RawSocket.local_address`).
+        /// @brief The address the socket is bound to.
         let local_address = func -> Result<Addr>;
         /// @brief Sends `data` as one datagram to `target`; the count the host sent.
-        let send_to = func(data: uint8[list], target: Addr) -> Result<int>;
+        let send_to = func(data: List<uint8>, target: Addr) -> Result<int>;
         /// @brief Waits for one datagram of at most `max` bytes, up to the read timeout. A maximum below 1 traps.
         let receive_from = func(max: int) -> Result<Datagram<Addr>>;
         /// @brief The longest a receive waits; zero waits without limit.

@@ -1,0 +1,5 @@
+// A header component's default is a constant (E0485): a map is a field of
+// the class body instead.
+import Std.Collections.Map as map;
+
+const Index = class (let counts: map.Map<string, int> = map.create<string, int>());

@@ -1,0 +1,136 @@
+// `match` over each kind of optional after step 1 (docs/lang/Types.md,
+// Optional types and Match): a class `C?`, an `any?`, an interface `I?`, a
+// `T?` whose `T` has a class bound, an `int?` and a `C??`, with `nil`,
+// `Optional.None`, `Optional.Some(x)` and type arms, with a default and
+// exhaustive without one. A `C?`, `I?` and class-bound `T?` are one word
+// after specialization, and the nil proof may remove their presence tests;
+// an absent value must still reach only a `nil` or `None` arm, at every tier,
+// optimized or not, with the elision of nil checks or without it
+// (tests/matching/programs.py, OptionalElisionTests).
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+
+let Shape = interface ( let area = func() -> int; );
+let Square = class implements Shape ( export let side: int = 2; export let area = func() -> int => side * side; );
+let Circle = class implements Shape ( export let r: int = 3; export let area = func() -> int => 3 * r * r; );
+let Box = class ( export let size: int = 1; );
+let Crate = class : Box ( export let lid: bool = true; );
+
+// C?: exhaustive without a default, `nil` first.
+const box_kind = func(b: Box?) -> string => match (b) {
+    nil => "nil",
+    c: Crate => "crate " + c.lid.to_string(),
+    x: Box => "box " + x.size.to_string(),
+};
+
+// C?: `None` and `Some(x)`, exhaustive without a default.
+const box_some = func(b: Box?) -> string => match (b) {
+    Optional.None => "none",
+    Optional.Some(x) => "some " + x.size.to_string(),
+};
+
+// C?: a default after `nil`, which reads the subject as present.
+const box_default = func(b: Box?) -> string => match (b) {
+    nil => "nil",
+    _ => "size " + b.size.to_string(),
+};
+
+// C?: the type arm first, `nil` last.
+const box_last = func(b: Box?) -> string => match (b) {
+    x: Box => "box " + x.size.to_string(),
+    nil => "nil",
+};
+
+// any?: type arms and a default.
+const anything = func(v: any?) -> string => match (v) {
+    nil => "nil",
+    n: int => "int " + n.to_string(),
+    s: string => "string " + s,
+    b: Box => "box " + b.size.to_string(),
+    _ => "other",
+};
+
+// any?: exhaustive without a default, `a: any` covering every present value.
+const any_cover = func(v: any?) -> string => match (v) {
+    nil => "nil",
+    a: any => if (a is int) "any int" else "any",
+};
+
+// I?: exhaustive without a default.
+const shape_kind = func(s: Shape?) -> string => match (s) {
+    nil => "nil",
+    q: Square => "square " + q.area().to_string(),
+    t: Shape => "shape " + t.area().to_string(),
+};
+
+// I?: `Some` and `None`, the present arm first.
+const shape_area = func(s: Shape?) -> int => match (s) {
+    Optional.Some(t) => t.area(),
+    Optional.None => -1,
+};
+
+// T? with a class bound: exhaustive without a default, and with one.
+const bounded = func<T: Box>(o: T?) -> string => match (o) {
+    nil => "nil",
+    x: T => "t " + x.size.to_string(),
+};
+const rooted = func<T: class>(o: T?) -> string => match (o) {
+    nil => "nil",
+    _ => "present",
+};
+
+// int?: `nil`, a literal, a guarded `Some` and a type arm.
+const number = func(n: int?) -> string => match (n) {
+    nil => "nil",
+    0 => "zero",
+    Optional.Some(k) if k < 0 => "negative",
+    m: int => "int " + m.to_string(),
+};
+const number_some = func(n: int?) -> int => match (n) {
+    Optional.Some(k) => k,
+    Optional.None => -1,
+};
+
+// C??: both layers.
+const twice = func(d: Box??) -> string => match (d) {
+    nil => "outer nil",
+    Optional.Some(nil) => "inner nil",
+    Optional.Some(Optional.Some(x)) => "box " + x.size.to_string(),
+};
+const twice_type = func(d: Box??) -> string => match (d) {
+    nil => "outer nil",
+    Optional.Some(i) => if (i == nil) "inner nil" else "inner box",
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const none: Box? = nil;
+        const box: Box? = new Box();
+        const crate: Box? = new Crate();
+        console.println("{} {} {}", box_kind(none), box_kind(box), box_kind(crate));
+        console.println("{} {}", box_some(none), box_some(box));
+        console.println("{} {}", box_default(none), box_default(crate));
+        console.println("{} {}", box_last(none), box_last(box));
+        console.println("{} {} {} {} {}", anything(nil), anything(4 as any), anything("s" as any),
+                        anything(new Box() as any), anything(true as any));
+        console.println("{} {} {}", any_cover(nil), any_cover(1 as any), any_cover("x" as any));
+        const no_shape: Shape? = nil;
+        const square: Shape? = new Square();
+        const circle: Shape? = new Circle();
+        console.println("{} {} {}", shape_kind(no_shape), shape_kind(square), shape_kind(circle));
+        console.println("{} {} {}", shape_area(no_shape), shape_area(square), shape_area(circle));
+        const no_crate: Crate? = nil;
+        const some_crate: Crate? = new Crate();
+        console.println("{} {} {} {}", bounded<Crate>(no_crate), bounded<Crate>(some_crate),
+                        rooted<Box>(none), rooted<Box>(box));
+        console.println("{} {} {} {}", number(nil), number(0), number(-3), number(7));
+        console.println("{} {}", number_some(nil), number_some(5));
+        const outer: Box?? = nil;
+        const inner: Box?? = none;
+        const full: Box?? = box;
+        console.println("{} {} {}", twice(outer), twice(inner), twice(full));
+        console.println("{} {} {}", twice_type(outer), twice_type(inner), twice_type(full));
+        return program.ExitCode.Ok;
+    };
+);

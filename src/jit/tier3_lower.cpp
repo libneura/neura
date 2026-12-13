@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <bit>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <string>
 #include <tuple>
@@ -189,6 +190,7 @@ public:
         out_.function.allocatable_xmm = allocatable_xmm;
         out_.function.vreg_count = static_cast<std::uint32_t>(out_.function.classes.size());
         assign_homes();
+        defer_entry_state_loads();
         return std::move(out_);
     }
 
@@ -215,6 +217,7 @@ private:
     // By IR block and successor index: the machine block the edge enters.
     std::vector<std::vector<std::uint32_t>> edge_target_;
     std::vector<std::uint8_t> loop_head_;
+    std::vector<std::uint8_t> in_loop_;
 
     // IR value -> the value it is in this unit: a phi whose inputs from the
     // unit's predecessors are one value (or itself) is that value.
@@ -477,7 +480,11 @@ private:
             }
         }
         loop_head_.assign(nb, 0);
-        for (const auto& [header, body] : cfg.loops) loop_head_[header] = 1;
+        in_loop_.assign(nb, 0);
+        for (const auto& [header, body] : cfg.loops) {
+            loop_head_[header] = 1;
+            for (std::uint32_t b = 0; b < nb; ++b) in_loop_[b] |= body[b];
+        }
         std::vector<std::uint8_t> placed(nb, 0);
         for (const auto e : entries_) {
             order_.push_back(e);
@@ -559,8 +566,9 @@ private:
         // parameters).
         if (f_.region != nullptr) {
             for (const auto e : entries_) {
-                if (e >= f_.region->entries.size()) continue;
-                const auto& reads = f_.region->entries[e].reads;
+                const auto* entry = f_.region->entry_at(f_.entries[e].block);
+                if (!entry) continue;
+                const auto& reads = entry->reads;
                 for (const auto id : f_.blocks[e].insts) {
                     const auto& in = f_.insts[id];
                     if (in.op == Op::EntryFlag && std::find(reads.begin(), reads.end(), in.imm) != reads.end()) {
@@ -578,7 +586,7 @@ private:
         // case above (that entry is refused).
         if (f_.region != nullptr && f_.region->program) {
             for (const auto e : entries_) {
-                if (e >= f_.region->entries.size() || f_.region->entries[e].block != 0) continue;
+                if (f_.entries[e].block != 0 || !f_.region->entry_at(0)) continue;
                 for (const auto id : f_.blocks[e].insts) {
                     const auto& in = f_.insts[id];
                     if (in.op == Op::EntryFlag && in.imm >= f_.region->parameter_count && !known_[id]) {
@@ -596,8 +604,9 @@ private:
         // the block, whichever way they got there.
         if (f_.region != nullptr && f_.region->program) {
             for (const auto e : entries_) {
-                if (e >= f_.region->entries.size()) continue;
-                const auto& facts = f_.region->entries[e].flags;
+                const auto* entry = f_.region->entry_at(f_.entries[e].block);
+                if (!entry) continue;
+                const auto& facts = entry->flags;
                 std::map<std::uint32_t, std::uint32_t> representative;
                 for (const auto id : f_.blocks[e].insts) {
                     const auto& in = f_.insts[id];
@@ -736,11 +745,18 @@ private:
     // ---- constants and fused compares ---------------------------------------
 
     std::uint8_t width_of(std::uint32_t v) const {
-        const auto& type = f_.insts[v].type;
-        switch (type.type) {
-        case t3::Type::Int:
+        const auto& in = f_.insts[v];
+        switch (in.type.type) {
         case t3::Type::F32:
-        case t3::Type::F64: return type.width;
+            // The slot type describes the numeric lane. Only an admitted
+            // entry slot, a masked run constant, known bits or a fresh
+            // arithmetic result bounds the whole word. A heap read, opaque
+            // return, selection, phi, Canon or FloatNegate may preserve it.
+            if (in.op == Op::EntryLoad || in.op == Op::RunConst || t3::detail::rounded_binary32(in)) return 32;
+            if (in.op == Op::Const && (in.imm >> 32) == 0) return 32;
+            return 64;
+        case t3::Type::Int:
+        case t3::Type::F64: return in.type.width;
         case t3::Type::Ref:
         case t3::Type::Ptr: return 64;
         default: refuse("a value of a type the code generator does not handle");
@@ -910,19 +926,15 @@ private:
 
     // The register file of value `v`'s own virtual register: XMM for a
     // binary32 or binary64 float, except one a helper or call returns (in
-    // rax) and one the heap code reads or chooses (its bits, in a general
-    // register).
+    // rax) and one Select chooses as bits in a general register.
     mir::RegClass home_class(std::uint32_t v) {
         v = canon(v);
         const auto& in = f_.insts[v];
-        if (!float_type(in.type)) return mir::RegClass::Gpr;
+        if (!float_type(in.type) || (in.op == Op::LoadElement && in.imm < 4)) return mir::RegClass::Gpr;
         switch (in.op) {
         case Op::Helper:
         case Op::Call:
         case Op::StateCall:
-        case Op::LoadField:
-        case Op::LoadElement:
-        case Op::LoadGlobal:
         case Op::Select:
         case Op::ResultWord:
         case Op::AllocObject: return mir::RegClass::Gpr;
@@ -932,7 +944,7 @@ private:
 
     // The width of the bits a move between register files carries.
     std::uint8_t move_width(std::uint32_t v) const {
-        return f_.insts[v].type.type == t3::Type::F32 ? 32 : 64;
+        return f_.insts[v].type.type == t3::Type::F32 ? width_of(v) : 64;
     }
 
     mir::VReg vreg(std::uint32_t v) {
@@ -1480,15 +1492,19 @@ private:
     // A heap check, read or write: registers for entries, data, indices and
     // values, a memory operand allowed for a length and a storage width.
     void lower_heap(std::uint32_t id, const t3::Inst& in) {
-        // A float value the heap code stores or chooses, as its bits in a
-        // general register: moved there before the instruction.
+        // The payload of a direct heap store can stay in its own register
+        // file. Other heap operands and helper arguments use general registers.
+        const auto payload = in.op == Op::StoreElement && in.imm >= 4 ? 3U : in.op == Op::StoreField ? 1U
+                           : in.op == Op::StoreGlobal ? 0U : std::size(in.operands);
         std::map<std::uint32_t, mir::VReg> bits;
         const auto in_gpr = [&](std::uint32_t v) {
             if (v != t3::none && v < f_.insts.size() && home_class(v) == mir::RegClass::Xmm) {
                 bits.emplace(canon(v), use_as(v, mir::RegClass::Gpr));
             }
         };
-        for (const auto operand : in.operands) in_gpr(operand);
+        for (unsigned i = 0; i < std::size(in.operands); ++i) {
+            if (i != payload) in_gpr(in.operands[i]);
+        }
         if (in.op == Op::Select) {
             for (std::uint32_t i = 0; i < in.count; ++i) in_gpr(f_.extras[in.extra + i]);
         }
@@ -1499,7 +1515,9 @@ private:
         Step step;
         step.inst = id;
         step.imm = in.imm;
-        const auto use = [&](mir::Inst& inst, unsigned k) { inst.uses.push_back(reg(value(in.operands[k]))); };
+        const auto use = [&](mir::Inst& inst, unsigned k) {
+            inst.uses.push_back(reg(k == payload ? vreg(in.operands[k]) : value(in.operands[k])));
+        };
         const auto def = [&](mir::Inst& inst) { inst.defs.push_back(reg(vreg(id))); };
         switch (in.op) {
         case Op::Lookup: {
@@ -1734,6 +1752,107 @@ private:
     }
 
     // ---- spill homes ----------------------------------------------------------
+
+    // A recovery-only entry value with its original frame slot as a home
+    // need not stay live from the entry to every check. The home proof below
+    // already excludes writes and overlapping call results while it is live.
+    // Give each use block its own load when most use blocks are in loops.
+    // The allocator leaves recovery-only values in loops in memory, and an
+    // EntryLoad into its own frame slot emits nothing. Loads elsewhere can
+    // require instructions, so keep the original load when those blocks
+    // predominate. Keep the IR value named by the state unchanged.
+    void defer_entry_state_loads() {
+        auto& fn = out_.function;
+        const auto nv = fn.vreg_count;
+        std::vector<std::uint8_t> eligible(nv, 0), used(nv, 0);
+        std::vector<mir::Inst> loads(nv);
+        std::vector<std::uint8_t> in_loop(fn.blocks.size(), 0);
+        std::vector<std::uint32_t> loop_uses(nv, 0), other_uses(nv, 0), last_use_block(nv, t3::none);
+        for (const auto b : order_) in_loop[mir_of_[b]] = in_loop_[b];
+        for (const auto& block : fn.blocks) {
+            for (const auto& inst : block.insts) {
+                const auto& step = out_.steps[inst.opcode];
+                if (step.kind != Kind::EntryLoad || inst.defs.size() != 1) continue;
+                const auto v = inst.defs[0].vreg;
+                if (v.cls != mir::RegClass::Gpr || fn.spill_home[v.id] != static_cast<std::int32_t>(step.index)) continue;
+                eligible[v.id] = 1;
+                loads[v.id] = inst;
+            }
+        }
+        for (std::uint32_t b = 0; b < fn.blocks.size(); ++b) {
+            const auto& block = fn.blocks[b];
+            const auto record_use = [&](std::uint32_t v) {
+                if (last_use_block[v] == b) return;
+                last_use_block[v] = b;
+                ++(in_loop[b] ? loop_uses[v] : other_uses[v]);
+            };
+            for (const auto& phi : block.phis) {
+                for (const auto v : phi.inputs) eligible[v.id] = 0;
+            }
+            for (const auto& inst : block.insts) {
+                const bool write_back = out_.steps[inst.opcode].kind == Kind::WriteBack;
+                for (const auto& u : inst.uses) {
+                    if (write_back && !in_loop[b]) record_use(u.vreg.id);
+                    else eligible[u.vreg.id] = 0;
+                }
+                for (const auto& u : inst.state_uses) record_use(u.vreg.id);
+            }
+        }
+        for (std::uint32_t v = 0; v < nv; ++v) eligible[v] &= loop_uses[v] > other_uses[v];
+        // A home proves that spilling this value is a valid frame write,
+        // not that another value cannot temporarily use the same slot. A
+        // deferred load additionally needs the original bits to remain there.
+        std::vector<std::uint32_t> home_value(f_.slot_count, t3::none);
+        std::vector<std::uint8_t> shared_home(f_.slot_count, 0);
+        for (std::uint32_t v = 0; v < nv; ++v) {
+            const auto home = fn.spill_home[v];
+            if (home < 0) continue;
+            auto& value = home_value[home];
+            if (value != t3::none && value != value_of_[v]) shared_home[home] = 1;
+            value = value_of_[v];
+        }
+        for (std::uint32_t v = 0; v < nv; ++v) {
+            if (eligible[v] && shared_home[fn.spill_home[v]]) eligible[v] = 0;
+        }
+        if (std::none_of(eligible.begin(), eligible.end(), [](auto x) { return x != 0; })) return;
+        std::vector<std::uint32_t> local(nv, t3::none);
+        std::fill(last_use_block.begin(), last_use_block.end(), t3::none);
+        for (std::uint32_t b = 0; b < fn.blocks.size(); ++b) {
+            auto& block = fn.blocks[b];
+            std::vector<mir::Inst> insts;
+            for (auto& inst : block.insts) {
+                if (out_.steps[inst.opcode].kind == Kind::EntryLoad && eligible[inst.defs[0].vreg.id]) continue;
+                const auto materialize = [&](mir::Operand& u) {
+                    const auto v = u.vreg.id;
+                    if (v >= nv || !eligible[v]) return;
+                    if (last_use_block[v] == b) {
+                        u.vreg.id = local[v];
+                        return;
+                    }
+                    auto load = loads[v];
+                    if (used[v]) {
+                        u.vreg.id = fresh(value_of_[v]);
+                        fn.spill_home[u.vreg.id] = fn.spill_home[v];
+                    }
+                    used[v] = 1;
+                    last_use_block[v] = b;
+                    local[v] = u.vreg.id;
+                    load.defs[0].vreg = u.vreg;
+                    insts.push_back(std::move(load));
+                };
+                for (auto& u : inst.state_uses) materialize(u);
+                if (out_.steps[inst.opcode].kind == Kind::WriteBack) {
+                    for (auto& u : inst.uses) materialize(u);
+                }
+                insts.push_back(std::move(inst));
+            }
+            block.insts = std::move(insts);
+        }
+        fn.vreg_count = static_cast<std::uint32_t>(fn.classes.size());
+        // Preserve the original homes and their long-lifetime proof: choosing
+        // new homes after shortening the lifetimes could reuse a source slot.
+        out_.canon_vreg.resize(fn.vreg_count, 0);
+    }
 
     // A virtual register gets the frame slot r of the physical frame as its
     // stack location (its spill home, design 8.3) only when every spill of

@@ -1,0 +1,20 @@
+error[E0917]: .Pure function 'describe<Loud>' is not pure: it reaches 'print_line', which makes the host request neura.console.write_line
+  --> $DIR/pure-interpolation-type-argument.nra:20:1
+   |
+15 |         console.print_line("loud runs");
+   |         ------------------------------- calls 'print_line'
+...
+20 | .Pure
+   | ^^^^^ the function is marked .Pure here
+21 | const describe = func<T>(x: T) -> string => $"<{x}>";
+   |                                                 - calls 'to_string'
+  ::: $ROOT/stdlib/std/io/console.nra:74:16
+   |
+74 |         match (write_line(s)) {
+   |                ------------- makes the host request neura.console.write_line here
+   |
+   = note: in the specialization 'describe<Loud>': a generic function is checked with the type arguments of each specialization, whose members it calls
+   = note: a .Pure function may allocate and trap, but it writes only objects it allocates, reads no reassignable state, and calls only pure functions
+   = help: remove .Pure, or move the effect to the caller
+
+For more information about this error, try `neura explain E0917`.

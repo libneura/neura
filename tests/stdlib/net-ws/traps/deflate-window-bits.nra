@@ -1,0 +1,12 @@
+// status: 134
+// stderr: invalid argument: window bits
+import Std.Net.Realtime.Ws.PermessageDeflate as deflate;
+import Std.Program as program;
+
+// A server policy may ask for a client window of 8 to 15 bits only.
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last config = new deflate.ServerConfig(true, false, false, 7);
+        return if (config.client_max_window_bits == 7) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

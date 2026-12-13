@@ -1,0 +1,7 @@
+error[E1410]: host, task and identity operations are forbidden in laws
+ --> $DIR/e1410-class-identity.nra:7:18
+  |
+7 |         claim: { (key === key) == true : bool };
+  |                  ^^^^^^^^^^^^^
+
+For more information about this error, try `neura explain E1410`.

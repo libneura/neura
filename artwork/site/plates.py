@@ -697,7 +697,7 @@ def turn_point(x: float, y: float, size: tuple[int, int], turn: float) -> tuple[
 def type_tree(name: str = "type-tree") -> None:
     """Lines of type in a composing stick, with the syntax tree of the statement hanging below."""
     width, height, turn = 720, 480, 7.0
-    rows = ["let console", "= import:Std", ".Io.Console;"]
+    rows = ["import Std", ".Io.Console", "as console;"]
     tone, letters, size, rail = sorts_tone(width, height, rows, (112, 158), turn)
     sample = Tone(tone, blur=1.2)
     plate = Plate(width, height, GROUND)

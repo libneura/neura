@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Net.Tls.Handshake`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/handshake.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Net.Tls.Handshake`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/handshake.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -18,12 +18,16 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Handshake** · [`export let tls13 = func(config: TlsConfig, stream: StreamSocket<SocketAddr>) -> Result<Transport<uint8[list], uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/handshake.nra#L22)
-  Runs a TLS 1.3 handshake in Neura over a connected stream and returns the protected transport. Tagged `#NoDiscard`.
-- **Handshake** · [`export let dtls13 = func(config: TlsConfig, socket: DatagramSocket<SocketAddr>, peer: SocketAddr) -> Result<Transport<uint8[list], uint8[list]>>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/net/tls/handshake.nra#L31)
-  Runs a DTLS 1.3 handshake in Neura with `peer` over a datagram socket and returns the protected transport. Tagged `#NoDiscard`.
+- **Handshake** · [`export let tls13 = func(config: TlsConfig, stream: StreamSocket<SocketAddr>) -> Result<Transport<List<uint8>, List<uint8>>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/handshake.nra#L175)
+  Completes a TLS 1.3 handshake over `stream` as the configured client or server. A client verifies the configured server name, or the peer's numeric address when the name is empty. Once the engine starts, this call owns the supplied stream, including closing it on handshake failure. Tagged `.NoDiscard`.
+- **Handshake** · [`export let dtls13 = func(config: TlsConfig, socket: DatagramSocket<SocketAddr>, peer: SocketAddr) -> Result<Transport<List<uint8>, List<uint8>>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/handshake.nra#L376)
+  Runs DTLS 1.3 with a fixed numeric peer over a bound datagram socket. A client verifies `server_name`, or the peer IP when empty; a server validates address cookies before accepting. Takes ownership of the socket after the engine opens, including closing it on handshake failure. Messages are at most 1,024 bytes and retain their boundaries. Unexpected senders are dropped. Every operation has one absolute deadline: the configured handshake timeout, the socket's read timeout for receive, or 30 seconds for send/close; a zero timeout uses 30 seconds. Timers drive retransmissions. A receive that times out or fails on the socket leaves the association usable; a handshake, send or close that times out or fails ends it. Requires net; explicit credential files also require fs. DTLS never uses kernel TLS offload. Tagged `.NoDiscard`. Since 0.3.1.
+- **Handshake** · [`export let dtls_peer_certificate_chain = func(stream: Transport<List<uint8>, List<uint8>>) -> Result<List<List<uint8>>>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/tls/handshake.nra#L409)
+  Gets the verified peer certificates in leaf-first DER order, including the trust anchor, from a transport returned by `dtls13`. A server without client verification returns PermissionDenied. Tagged `.NoDiscard`. Since 0.3.1.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
 
-The contract of this module is [section 11.4 `Std.Net`](Stdlib-Design#114-stdnet) of the standard library specification, under its package, together with the module's source comments. This module was added in 0.3.0 and is proposed: it was implemented by autonomous agents and awaits the owner's confirmation. A member marked `@stub` in the source traps as unsupported in 0.3.0. The design note [`docs/design/Net030.md`](https://github.com/Kayyo321/neura/blob/main/docs/design/Net030.md) in the repository records how each item of the networking specification is provided, the tests, and the host service each stub needs. The source and the [language status](Status) identify shipped behavior.
+`tls13` wraps a connected `StreamSocket` using the host's TLS 1.3 record engine. It verifies server identity for clients and uses the file capability for explicit credentials. Positive handshake timeouts also use the clock capability. Once the engine starts, the wrapper owns the stream. `dtls13` reports typed `Unsupported` because OpenSSL 3.5 supports DTLS through 1.2.
+
+See [section 11.4 `Std.Net`](Stdlib-Design#114-stdnet) and the source comments for the complete module contract.

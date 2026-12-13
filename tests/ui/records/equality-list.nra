@@ -1,0 +1,4 @@
+// '==' does not compare a list component; 'equals' and 'hash_code' do.
+const R = record (xs: List<int>);
+const f = func(a: R, b: R) -> bool => a == b;
+const g = func(a: R, b: R) -> bool => a.equals(b) && a.hash_code() == b.hash_code();

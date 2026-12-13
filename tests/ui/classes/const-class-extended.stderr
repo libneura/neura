@@ -1,0 +1,12 @@
+error[E0912]: class 'Point3' extends the class 'Point', which is declared 'const'
+ --> $DIR/const-class-extended.nra:6:22
+  |
+2 | const Point = class (
+  | ----- 'Point' is declared 'const' here
+...
+6 | let Point3 = class : Point (
+  |                      ^^^^^ extends a class declared 'const'
+  |
+  = help: extend another class, or hold a 'Point' in a field instead
+
+For more information about this error, try `neura explain E0912`.

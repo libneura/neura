@@ -1,0 +1,18 @@
+// An array element borrow checks its index when it is taken, before the call.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (let x: int) (
+    export mut const bump = func() { x++; };
+);
+const touch = func(p: &P) { console.print_line("not reached"); };
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const xs: P[] = [P(1), P(2)];
+        xs[1].bump();
+        console.print_line(xs[1].to_string());
+        touch(&xs[2]);
+        return program.ExitCode.Ok;
+    };
+);

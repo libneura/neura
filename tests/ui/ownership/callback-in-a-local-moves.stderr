@@ -1,0 +1,13 @@
+error[E0460]: use of a moved UniquePointer 'second'
+  --> $DIR/callback-in-a-local-moves.nra:23:17
+   |
+20 |         point.x = second.with_read<int64>(func(other: Point) -> int64 => other.x);
+   |                   ------ moved into the closure that captures it here
+...
+23 |     return take(second);
+   |                 ^^^^^^ used here after it moved
+   |
+   = note: a UniquePointer has one owner at a time; a use as a value, such as an argument, a return or an assignment, moves it, and so does move()
+   = help: use the owner that move() returned, or give 'second' a new owner before this use
+
+For more information about this error, try `neura explain E0460`.

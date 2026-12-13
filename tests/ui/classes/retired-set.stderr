@@ -1,0 +1,19 @@
+error[E0296]: the constructor shorthand '=> set' is retired
+ --> $DIR/retired-set.nra:8:42
+  |
+8 |     export let init = func(x, y: int) => set;
+  |                                          ^^^ retired shorthand
+  |
+  = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
+help: declare the fields and the constructor in a class header
+
+error[E0296]: the constructor shorthand '=> set' is retired
+  --> $DIR/retired-set.nra:20:60
+   |
+20 |     export let init = func(key: string, total: int = 0) => set;
+   |                                                            ^^^ retired shorthand
+   |
+   = note: a class header declares the fields and the constructor that stores them: 'let Point = class (x: int, y: int) ( ... );'
+help: declare the fields and the constructor in a class header
+
+For more information about this error, try `neura explain E0296`.

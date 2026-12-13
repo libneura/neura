@@ -1,0 +1,9 @@
+// E0502's suggestion puts 'override' at its canonical place among the
+// written modifiers: before the first one that comes after it.
+let Base = class (
+    export let f = func -> int => 1;
+);
+
+let Sub = class : Base (
+    export synchronized let f = func -> int => 2;
+);

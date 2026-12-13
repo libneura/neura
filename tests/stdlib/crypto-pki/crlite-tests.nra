@@ -1,16 +1,16 @@
-let certificate = import:Std.Crypto.Pki.Certificate;
-let crlite = import:Std.Crypto.Pki.CrLite;
-let der = import:Std.Crypto.Pki.Der;
-let hex = import:Std.Encoding.Hex;
-let sha2 = import:Std.Crypto.Hash.Sha2;
-let test = import:Std.Test;
-let vectors = import:CrliteVectors;
-let.promote _ = import:Std.Core.Result;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Pki.CrLite as crlite;
+import Std.Crypto.Pki.Der as der;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Hash.Sha2 as sha2;
+import Std.Test as test;
+import CrliteVectors as vectors;
+import * from Std.Core.Result;
 
 // CRLite cascades built by mozilla/filter-cascade and recorded rust-cascade test data, with the membership the
 // reference defines (support/crlite-vectors.nra, scripts/crypto-vectors/gen-pki-crlite.py).
 let CrliteTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_bloom_layers_compare_by_dimensions_and_bits = func {
         last layer = new crlite.BloomLayer(8, 2, new([37]));
@@ -67,7 +67,7 @@ let CrliteTests = module (
     export let test_revocation_decisions = func {
         last cascade = test.assert_ok(crlite.parse(decode(vectors.cascades[1])));
         last issuer = test.assert_ok(certificate.parse(decode(vectors.issuer[0])));
-        last covered: uint8[list][list] = new([sha2.sha256(issuer.public_key.der_bytes)]);
+        last covered: List<List<uint8>> = new([sha2.sha256(issuer.public_key.der_bytes)]);
         last rows = vectors.decisions;
         for (let i = 0; i < rows.length; i += 2) {
             last subject = test.assert_ok(certificate.parse(decode(vectors.subjects[i + 1])));
@@ -78,8 +78,55 @@ let CrliteTests = module (
         }
         // An issuer the filter does not cover.
         last subject = test.assert_ok(certificate.parse(decode(vectors.subjects[1])));
-        last other: uint8[list][list] = new([sha2.sha256(subject.public_key.der_bytes)]);
+        last other: List<List<uint8>> = new([sha2.sha256(subject.public_key.der_bytes)]);
         test.assert(crlite.check(cascade, subject, issuer, other) == crlite.Decision.NotCovered);
+    };
+
+    // The decision follows the certificates' encodings: a serial byte of the parsed subject and a byte of the
+    // parsed issuer's SubjectPublicKeyInfo changed after parsing are not read.
+    export let test_verdict_follows_the_encoding = func {
+        last cascade = test.assert_ok(crlite.parse(decode(vectors.cascades[1])));
+        last issuer = test.assert_ok(certificate.parse(decode(vectors.issuer[0])));
+        last covered: List<List<uint8>> = new([sha2.sha256(issuer.public_key.der_bytes)]);
+        last rows = vectors.decisions;
+        let checked = 0;
+        for (let i = 0; i < rows.length; i += 2) {
+            if (rows[i + 1] != "revoked") {
+                continue;
+            }
+            last subject = test.assert_ok(certificate.parse(decode(vectors.subjects[i + 1])));
+            last key = crlite.key_of(subject, issuer);
+            last serial = subject.serial;
+            serial[serial.length - 1] = serial[serial.length - 1] ^ 1;
+            test.assert(crlite.check(cascade, subject, issuer, covered) == crlite.Decision.Revoked);
+            test.assert_equal_string(hex.encode(key), hex.encode(crlite.key_of(subject, issuer)));
+            checked++;
+        }
+        test.assert(checked > 0);
+        last subject = test.assert_ok(certificate.parse(decode(vectors.subjects[1])));
+        last decision = crlite.check(cascade, subject, issuer, covered);
+        last spki = issuer.public_key.der_bytes;
+        spki[spki.length - 1] = spki[spki.length - 1] ^ 1;
+        test.assert(crlite.check(cascade, subject, issuer, covered) == decision);
+        // The cascade is read from its encoding: its parsed layers and salt emptied after parsing are not read.
+        last revoked = test.assert_ok(certificate.parse(decode(vectors.subjects[first_revoked(rows)])));
+        test.assert(crlite.check(cascade, revoked, issuer, covered) == crlite.Decision.Revoked);
+        while (cascade.layers.length > 0) {
+            cascade.layers.remove_at(cascade.layers.length - 1);
+        }
+        while (cascade.salt.length > 0) {
+            cascade.salt.remove_at(cascade.salt.length - 1);
+        }
+        test.assert(crlite.check(cascade, revoked, issuer, covered) == crlite.Decision.Revoked);
+    };
+
+    let first_revoked = func(rows: string[]) -> int {
+        for (let i = 0; i < rows.length; i += 2) {
+            if (rows[i + 1] == "revoked") {
+                return i + 1;
+            }
+        }
+        trap_with_message("no revoked row");
     };
 
     export let test_malformed_cascades = func {
@@ -104,5 +151,22 @@ let CrliteTests = module (
             zero[header + k] = 0;
         }
         let _ = test.assert_err(crlite.parse(zero));
+        // A layer's hash count (little-endian at header + 5) is 1 to MaxHashCount; more is refused before any
+        // lookup can spend work on it.
+        last counts: int64[] = [0, 33, 100000, 4294967295];
+        for (let count in counts) {
+            let hashes = der.copy_range(good, 0, good.length);
+            for (let k = 0; k < 4; k++) {
+                hashes[header + 5 + k] = ((count >> (8 * k)) & 255) as uint8;
+            }
+            last e = test.assert_err(crlite.parse(hashes));
+            test.assert_with(e.to_string().contains("1 to 32 hash functions"), e.to_string());
+        }
+        let most = der.copy_range(good, 0, good.length);
+        most[header + 5] = crlite.MaxHashCount as uint8;
+        for (let k = 1; k < 4; k++) {
+            most[header + 5 + k] = 0;
+        }
+        let _ = test.assert_ok(crlite.parse(most));
     };
 );

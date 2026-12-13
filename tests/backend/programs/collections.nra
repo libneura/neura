@@ -1,15 +1,15 @@
 // Arrays and lists with checked indexing. Lengths are not used: their type,
 // int, has no specified width.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Collections = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let names: string[] = ["Ada", "Lin"];
         names[0] = "Grace";
         console.print_line(names[0] + " and " + names[1]);
 
-        let queue: int32[list] = new([1]);
+        let queue: List<int32> = new([1]);
         queue.append(2);
         queue.append(3);
         queue.remove_at(0);

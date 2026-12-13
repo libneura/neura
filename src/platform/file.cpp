@@ -450,15 +450,24 @@ std::intmax_t remove_below(const std::wstring& name, DWORD attributes, std::erro
 
 } // namespace
 
+bool write_new_file(const fs::path& path, std::string_view bytes, std::error_code& error) {
+    error.clear();
+    UniqueFile file = open_no_follow(path, OpenAccess::write, OpenDisposition::create_new, error);
+    if (!file) return false;
+    if (!write_all(file.get(), bytes.data(), bytes.size(), error) || !flush_and_close(file, error)) {
+        file.close();
+        remove_file_quietly(path);
+        return false;
+    }
+    return true;
+}
+
 bool write_file_atomically(const fs::path& path, std::string_view bytes, std::error_code& error) {
     error.clear();
     const fs::path temporary =
         path.parent_path() / (L"." + path.filename().native() + L"." + to_utf16(unique_name("")) + L".tmp");
-    UniqueFile file = open_no_follow(temporary, OpenAccess::write, OpenDisposition::create_new, error);
-    if (!file) return false;
-    if (!write_all(file.get(), bytes.data(), bytes.size(), error) || !flush_and_close(file, error) ||
-        !replace_file(temporary, path, error)) {
-        file.close();
+    if (!write_new_file(temporary, bytes, error)) return false;
+    if (!replace_file(temporary, path, error)) {
         remove_file_quietly(temporary);
         return false;
     }
@@ -790,10 +799,9 @@ bool replace_file(const fs::path& from, const fs::path& to, std::error_code& err
     return true;
 }
 
-bool write_file_atomically(const fs::path& path, std::string_view bytes, std::error_code& error) {
+bool write_new_file(const fs::path& path, std::string_view bytes, std::error_code& error) {
     error.clear();
-    const fs::path temporary = path.parent_path() / ("." + path.filename().native() + "." + unique_name("") + ".tmp");
-    UniqueFile file = open_no_follow(temporary, OpenAccess::write, OpenDisposition::create_new, error);
+    UniqueFile file = open_no_follow(path, OpenAccess::write, OpenDisposition::create_new, error);
     if (!file) return false;
     bool written = write_all(file.get(), bytes.data(), bytes.size(), error);
     if (written) {
@@ -808,8 +816,17 @@ bool write_file_atomically(const fs::path& path, std::string_view bytes, std::er
         error = errno_error();
         written = false;
     }
-    if (written && replace_file(temporary, path, error)) return true;
+    if (written) return true;
     file.close();
+    ::unlink(path.c_str());
+    return false;
+}
+
+bool write_file_atomically(const fs::path& path, std::string_view bytes, std::error_code& error) {
+    error.clear();
+    const fs::path temporary = path.parent_path() / ("." + path.filename().native() + "." + unique_name("") + ".tmp");
+    if (!write_new_file(temporary, bytes, error)) return false;
+    if (replace_file(temporary, path, error)) return true;
     ::unlink(temporary.c_str());
     return false;
 }

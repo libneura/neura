@@ -1,0 +1,84 @@
+// The source of hooks030.nvr, in the 0.3.0 syntax with class hooks, which the
+// current compiler rejects (E0295). The 0.3.1 pre-release compiler at commit
+// 81ed2a2a3 built the image: neura build hooks030.nra -o hooks030.nvr.
+import Std.Core.Failure as failure;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let log: string = "";
+let closed: bool = false;
+
+let Session = class(
+    | get: {
+        log += "g";
+        return instance;
+    };
+    | set: {
+        if (closed) {
+            failure.trap("no Session is stored once sessions are closed");
+        }
+        if (instance == nil) { log += "s"; } else { log += "S"; }
+        return value;
+    };
+
+    export let id = func -> int => 1;
+);
+
+let Guest = class:Session(
+    | override set: {
+        log += "G";
+        return value;
+    };
+);
+
+let Box = class(
+    export let item: Session = nil;
+);
+
+let global: Session = nil;
+
+let print_log = func(label: string) {
+    console.print_line(label + " " + log);
+    log = "";
+};
+
+let Fixture = module:program.Entry(
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let item: Session = new;
+        print_log("local");
+
+        let box: Box = new;
+        box.item = item;
+        box.item = nil;
+        print_log("field");
+        if (box.item == nil) { log += "n"; }
+        print_log("nil-field");
+
+        global = item;
+        global = nil;
+        print_log("global");
+
+        let list: Session[list] = new([item, item]);
+        list[0] = nil;
+        list[1].id();
+        print_log("component");
+
+        let view: class = new Guest();
+        let cast = view as Session;
+        cast.id();
+        print_log("cast");
+
+        let packed: any = item;
+        match.is (packed) {
+            found: Session => { found.id(); },
+            _ => {},
+        }
+        print_log("any");
+
+        closed = true;
+        print_log("closing");
+        box.item = item;
+        console.print_line("unreachable");
+        return program.ExitCode.Ok;
+    };
+);

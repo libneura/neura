@@ -1,7 +1,7 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let.promote _ = import:Std.Crypto.StreamingDigest;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import * from Std.Crypto.StreamingDigest;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Balloon hashing (Boneh, Corrigan-Gibbs and Schechter, 2016, Algorithm 1) over any digest, with
 /// delta = 3 (Stdlib.md section 21.6).
@@ -11,20 +11,20 @@ let words = import:Std.Crypto.Internal.Words;
 /// to_int reads the first 8 bytes of a digest little-endian. No standard test vectors exist; the tests compare
 /// with an independent Python reference (scripts/crypto-vectors/balloon_reference.py), and the output matches
 /// another implementation only if it makes the same choices.
-/// @see [Std.Crypto.Kdf.Balloon](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Kdf-Balloon)
-#Since("0.3.0")
+/// @see [Std.Crypto.Kdf.Balloon](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Kdf-Balloon)
+.Since("0.3.0")
 export let Balloon = module (
     /// @brief The H-length Balloon hash of the password and salt with `space_cost` blocks of memory and
     /// `time_cost` mixing rounds; a cost below 1 traps with "invalid argument: Balloon costs".
-    #[NoDiscard, Since("0.3.0")]
-    export let derive = func<H: StreamingDigest<H>>(password: uint8[list], salt: uint8[list], space_cost: int,
-        time_cost: int) -> uint8[list] {
+    .[NoDiscard, Since("0.3.0")]
+    export let derive = func<H: StreamingDigest<H>>(password: List<uint8>, salt: List<uint8>, space_cost: int,
+        time_cost: int) -> List<uint8> {
         crypto_policy.require(Algorithm.Balloon);
         if (space_cost < 1 || time_cost < 1) {
             trap_with_message("invalid argument: Balloon costs");
         }
         let counter: uint64 = 0;
-        let buffer: uint8[list][list] = new;
+        let buffer: List<List<uint8>> = new;
         buffer.append(hash3<H>(counter, password, salt));
         counter += 1;
         for (let m = 1; m < space_cost; m++) {
@@ -37,7 +37,7 @@ export let Balloon = module (
                 buffer[m] = hash3<H>(counter, previous, buffer[m]);
                 counter += 1;
                 for (let i in 0 .. 3) {
-                    let index_block: uint8[list] = new;
+                    let index_block: List<uint8> = new;
                     words.append64_le(index_block, t as uint64);
                     words.append64_le(index_block, m as uint64);
                     words.append64_le(index_block, i as uint64);
@@ -57,9 +57,9 @@ export let Balloon = module (
     };
 
     /// @brief H(LE64(counter) || a || b).
-    let hash3 = func<H: StreamingDigest<H>>(counter: uint64, a: uint8[list], b: uint8[list]) -> uint8[list] {
+    let hash3 = func<H: StreamingDigest<H>>(counter: uint64, a: List<uint8>, b: List<uint8>) -> List<uint8> {
         let digest = H.create();
-        let prefix: uint8[list] = new;
+        let prefix: List<uint8> = new;
         words.append64_le(prefix, counter);
         digest.update(prefix);
         digest.update(a);

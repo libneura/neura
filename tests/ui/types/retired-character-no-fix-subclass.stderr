@@ -1,0 +1,17 @@
+error[E0503]: base must have the same declaration kind
+ --> $DIR/retired-character-no-fix-subclass.nra:3:19
+  |
+3 | let Sub = class : character.Character ( );
+  |                   ^^^^^^^^^^^^^^^^^^^
+
+error[E0587]: the class Character is retired; write 'char'
+ --> $DIR/retired-character-no-fix-subclass.nra:3:19
+  |
+3 | let Sub = class : character.Character ( );
+  |                   ^^^^^^^^^^^^^^^^^^^ no fix: the rewrite would not compile
+  |
+  = note: Std.Core.Character's class is retired: a character is the built-in type 'char', whose companion is Std.Core.Character
+  = help: a char is a value, and no class extends it
+
+Some errors have detailed explanations: E0503, E0587.
+For more information about an error, try `neura explain E0503`.

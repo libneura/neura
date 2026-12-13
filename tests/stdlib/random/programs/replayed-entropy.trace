@@ -1,9 +1,9 @@
 neura-trace 1
 # Recorded with: neura run --allow-entropy --record replayed-entropy.trace replayed-entropy.nvr
-request neura.entropy.fill 1 [8]
-ok "DB(\x1e\x01i\xd2s"
-request neura.console.write_line 1 ["17306938874459432185"]
+request neura.entropy.fill 1 [32]
+ok "\xf8\x04\x98\xdf\x85\xa1L\x0e\x86\x0e\x1d\xe4\xff\xd1\xdb\x1a\x93*(Y\x8c\xd0\xfb\xef\xac\n\xc7\x00\xbeAY<"
+request neura.console.write_line 1 ["5905623791505426779"]
 ok 0
-request neura.console.write_line 1 ["916"]
+request neura.console.write_line 1 ["940"]
 ok 0
 outcome completed 0

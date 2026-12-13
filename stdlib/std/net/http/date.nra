@@ -1,8 +1,8 @@
-let.promote _ = import:Std.Core.Error;
-let instant = import:Std.Time.Instant;
-let int64s = import:Std.Core.Int64;
-let local_date = import:Std.Time.LocalDate;
-let.promote _ = import:Std.Core.Result;
+import * from Std.Core.Error;
+import Std.Time.Instant as instant;
+import Std.Core.Int64 as int64s;
+import Std.Time.LocalDate as local_date;
+import * from Std.Core.Result;
 
 /// @brief HTTP-date timestamps (RFC 9110 section 5.6.7): parsing all three formats a recipient must accept and
 /// formatting the preferred IMF-fixdate.
@@ -17,8 +17,8 @@ let.promote _ = import:Std.Core.Result;
 /// with those last two digits that is not more than 50 years after the reference (RFC 9110 section 5.6.7).
 /// Every malformed or impossible text is an `Err`, never a trap; a cache treats an invalid Expires value as a
 /// time in the past ("already expired", RFC 9111 section 5.3), see `Std.Net.Http.Cache`.
-/// @see [Std.Net.Http.Date](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Date)
-#Since("0.3.0")
+/// @see [Std.Net.Http.Date](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Date)
+.Since("0.3.0")
 export let Date = module (
     /// @brief The first second that IMF-fixdate can write: 0000-01-01T00:00:00Z.
     export const MinEpochSeconds: int64 = -62167219200;
@@ -28,7 +28,7 @@ export let Date = module (
 
     /// @brief `moment` as IMF-fixdate, for example `Sun, 06 Nov 1994 08:49:37 GMT`. A fraction of a second is
     /// dropped (the time is rounded toward the past). Err (OutOfRange) outside years 0000 through 9999.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let format = func(moment: instant.Instant) -> Result<string> {
         last seconds = moment.epoch_seconds;
         if (seconds < MinEpochSeconds || seconds > MaxEpochSeconds) {
@@ -39,9 +39,9 @@ export let Date = module (
         last date = local_date.of_epoch_day(epoch_day);
         last weekday = weekday_of(epoch_day);
         return Result<string>.Ok(
-            name_of(DayNames, weekday) .. ", " .. two_digits(date.day) .. " " .. name_of(MonthNames, date.month - 1)
-            .. " " .. four_digits(date.year) .. " " .. two_digits(second_of_day / 3600) .. ":"
-            .. two_digits(second_of_day / 60 % 60) .. ":" .. two_digits(second_of_day % 60) .. " GMT");
+            name_of(DayNames, weekday) + ", " + two_digits(date.day) + " " + name_of(MonthNames, date.month - 1)
+            + " " + four_digits(date.year) + " " + two_digits(second_of_day / 3600) + ":"
+            + two_digits(second_of_day / 60 % 60) + ":" + two_digits(second_of_day % 60) + " GMT");
     };
 
     /// @brief Parses an HTTP-date in any of the three formats, matching names exactly. `reference` (normally
@@ -50,23 +50,23 @@ export let Date = module (
     /// Errors are Parse errors at the offending byte: Empty for "", Syntax for text that fits no format,
     /// InvalidCharacter for a bad name, digit or separator, OutOfRange for an impossible date or time or a day
     /// name that is not the date's weekday, UnexpectedEnd for a cut text.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let parse = func(text: string, reference: instant.Instant) -> Result<instant.Instant> =>
         parse_with(text, reference, false);
 
     /// @brief `parse`, but day names, month names and `GMT` match without regard to ASCII case (RFC 9111
     /// section 4.2).
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let parse_ignoring_case = func(text: string, reference: instant.Instant) -> Result<instant.Instant> =>
         parse_with(text, reference, true);
 
     /// @brief Parses only the preferred IMF-fixdate format, matching names exactly; no reference is needed.
-    #[NoDiscard, Pure, ThreadSafe]
+    .[NoDiscard, Pure, ThreadSafe]
     export let parse_imf_fixdate = func(text: string) -> Result<instant.Instant> {
         if (text.byte_length == 0) {
             return Result<instant.Instant>.Err(failure(ParseErrorKind.Empty, 0, "empty date"));
         }
-        return Result<instant.Instant>.Err(failure(ParseErrorKind.Syntax, 0, "not an IMF-fixdate")) unless is_fixdate_shape(text);
+        return unless (is_fixdate_shape(text)) Result<instant.Instant>.Err(failure(ParseErrorKind.Syntax, 0, "not an IMF-fixdate"));
         return parse_fixdate(new Reader(text, false));
     };
 
@@ -80,11 +80,11 @@ export let Date = module (
     const MonthNames: int = 2;
 
     /// @brief The number of names in `table`.
-    #[Pure, ThreadSafe]
-    let table_size = func(table: int) -> int => table == MonthNames ? 12 : 7;
+    .[Pure, ThreadSafe]
+    let table_size = func(table: int) -> int => if (table == MonthNames) 12 else 7;
 
     /// @brief Name `index` of `table`.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     let name_of = func(table: int, index: int) -> string {
         if (table == MonthNames) {
             return "JanFebMarAprMayJunJulAugSepOctNovDec".slice(index * 3, index * 3 + 3);
@@ -102,13 +102,13 @@ export let Date = module (
         if (index == 3) {
             return "Thursday";
         }
-        return if (index == 5) -> "Saturday"
-            else -> short .. "day";
+        return if (index == 5) "Saturday"
+            else short + "day";
     };
 
     /// @brief A cursor over the bytes of a date text that records the first failure.
-    #[Final, NotThreadSafe]
-    let Reader = class (
+    .[NotThreadSafe]
+    const Reader = class (
         /// @brief The text being read.
         last text: string;
         /// @brief Whether names match without regard to ASCII case.
@@ -121,49 +121,49 @@ export let Date = module (
         let problem: Error = Error.Parse { kind: ParseErrorKind.Syntax, offset: 0, message: "" };
 
         /// @brief Reads `source` from its start.
-        export let init = func(source: string, fold: bool) {
+        export const init = func(source: string, fold: bool) {
             text = source;
             ignore_case = fold;
         };
 
         /// @brief Whether no failure was recorded.
-        export let ok = func -> bool => not failed;
+        export const ok = func -> bool => !failed;
 
         /// @brief The offset of the next byte.
-        export let position = func -> int => pos;
+        export const position = func -> int => pos;
 
         /// @brief The recorded failure.
-        export let error = func -> Error => problem;
+        export const error = func -> Error => problem;
 
         /// @brief The byte at the cursor, or -1 at the end.
-        export let peek = func -> int => pos < text.byte_length ? text.byte_at(pos) as int : -1;
+        export const peek = func -> int => if (pos < text.byte_length) text.byte_at(pos) as int else -1;
 
         /// @brief Records a failure unless one is recorded already.
-        export let fail = func(kind: ParseErrorKind, offset: int, message: string) {
-            if (not failed) {
+        export const fail = func(kind: ParseErrorKind, offset: int, message: string) {
+            if (!failed) {
                 failed = true;
                 problem = failure(kind, offset, message);
             }
         };
 
         /// @brief Consumes byte `b` or records a failure naming `what`.
-        export let expect = func(b: uint8, what: string) {
+        export const expect = func(b: uint8, what: string) {
             if (failed) {
                 return;
             }
             if (pos >= text.byte_length) {
-                fail(ParseErrorKind.UnexpectedEnd, pos, "expected " .. what);
+                fail(ParseErrorKind.UnexpectedEnd, pos, "expected " + what);
                 return;
             }
             if (text.byte_at(pos) != b) {
-                fail(ParseErrorKind.InvalidCharacter, pos, "expected " .. what);
+                fail(ParseErrorKind.InvalidCharacter, pos, "expected " + what);
                 return;
             }
             pos++;
         };
 
         /// @brief Consumes `count` decimal digits and returns their value, or records a failure and returns -1.
-        export let digits = func(count: int) -> int {
+        export const digits = func(count: int) -> int {
             if (failed) {
                 return -1;
             }
@@ -186,7 +186,7 @@ export let Date = module (
 
         /// @brief Consumes the first name of `table` found at the cursor and returns its index, or records a failure
         /// naming `what` and returns -1.
-        export let name = func(table: int, what: string) -> int {
+        export const name = func(table: int, what: string) -> int {
             if (failed) {
                 return -1;
             }
@@ -197,31 +197,31 @@ export let Date = module (
                     return i;
                 }
             }
-            fail(ParseErrorKind.InvalidCharacter, pos, "expected " .. what);
+            fail(ParseErrorKind.InvalidCharacter, pos, "expected " + what);
             return -1;
         };
 
         /// @brief Consumes the literal `word` (case as configured) or records a failure.
-        export let word = func(literal: string) {
+        export const word = func(literal: string) {
             if (failed) {
                 return;
             }
-            if (not matches_at(literal)) {
-                fail(ParseErrorKind.InvalidCharacter, pos, "expected " .. literal);
+            if (!matches_at(literal)) {
+                fail(ParseErrorKind.InvalidCharacter, pos, "expected " + literal);
                 return;
             }
             pos += literal.byte_length;
         };
 
         /// @brief Records a failure unless the whole text was read.
-        export let finish = func {
-            if (not failed && pos != text.byte_length) {
+        export const finish = func {
+            if (!failed && pos != text.byte_length) {
                 fail(ParseErrorKind.InvalidCharacter, pos, "text after the date");
             }
         };
 
         /// @brief Whether `literal` appears at the cursor.
-        let matches_at = func(literal: string) -> bool {
+        const matches_at = func(literal: string) -> bool {
             if (pos + literal.byte_length > text.byte_length) {
                 return false;
             }
@@ -240,7 +240,7 @@ export let Date = module (
         };
 
         /// @brief "Reader".
-        export let.override to_string = func -> string => "Reader";
+        export override const to_string = func -> string => "Reader";
     );
 
     /// @brief Dispatches on the shape of the text: a comma after three bytes is IMF-fixdate, a comma later is
@@ -257,8 +257,8 @@ export let Date = module (
         if (comma > 3) {
             return parse_rfc850(reader, reference);
         }
-        return if (comma < 0) -> parse_asctime(reader)
-            else -> Result<instant.Instant>.Err(failure(ParseErrorKind.Syntax, comma, "not an HTTP-date"));
+        return if (comma < 0) parse_asctime(reader)
+            else Result<instant.Instant>.Err(failure(ParseErrorKind.Syntax, comma, "not an HTTP-date"));
     };
 
     /// @brief IMF-fixdate: day-name "," SP 2DIGIT SP month SP 4DIGIT SP time-of-day SP "GMT".
@@ -298,7 +298,7 @@ export let Date = module (
         reader.expect(32, "a space");
         reader.word("GMT");
         reader.finish();
-        return Result<instant.Instant>.Err(reader.error()) unless reader.ok();
+        return unless (reader.ok()) Result<instant.Instant>.Err(reader.error());
         last reference_seconds = reference.epoch_seconds;
         // The reference must leave room for 50 years and stay in years 0000 through 9999.
         if (reference_seconds < MinEpochSeconds || reference_seconds > MaxEpochSeconds - 1600000000) {
@@ -339,7 +339,7 @@ export let Date = module (
         last minute = reader.digits(2);
         reader.expect(58, "':'");
         let second = reader.digits(2);
-        return -1 unless reader.ok();
+        return unless (reader.ok()) -1;
         if (hour > 23 || minute > 59 || second > 60) {
             reader.fail(ParseErrorKind.OutOfRange, reader.position() - 8, "time of day out of range");
             return -1;
@@ -353,7 +353,7 @@ export let Date = module (
     /// @brief Checks the date and the weekday and builds the instant, or returns the recorded failure.
     let assemble = func(reader: Reader, weekday: int, year: int, month: int, day: int, day_at: int, seconds: int,
         time_at: int) -> Result<instant.Instant> {
-        return Result<instant.Instant>.Err(reader.error()) unless reader.ok();
+        return unless (reader.ok()) Result<instant.Instant>.Err(reader.error());
         last date = local_date.try_of(year, month, day);
         if (date == nil) {
             return Result<instant.Instant>.Err(failure(ParseErrorKind.OutOfRange, day_at, "no such date"));
@@ -405,18 +405,18 @@ export let Date = module (
 
     /// @brief The ASCII lowercase of `b`.
     let lower = func(b: uint8) -> uint8 {
-        return if (b >= 65 && b <= 90) -> b + 32
-            else -> b;
+        return if (b >= 65 && b <= 90) b + 32
+            else b;
     };
 
     /// @brief `value` (0 through 99) as two digits.
-    let two_digits = func(value: int) -> string => value < 10 ? "0" .. value.to_string() : value.to_string();
+    let two_digits = func(value: int) -> string => if (value < 10) "0" + value.to_string() else value.to_string();
 
     /// @brief `value` (0 through 9999) as four digits.
     let four_digits = func(value: int) -> string {
         let text = value.to_string();
         while (text.byte_length < 4) {
-            text = "0" .. text;
+            text = "0" + text;
         }
         return text;
     };

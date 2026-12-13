@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let registry = import:Registry;
+import Std.Io.Console as console;
+import Registry as registry;
 
 static scope {
     console.print_line("helper: block sees count " + registry.count.to_string());

@@ -1,0 +1,7 @@
+// Every name that `import { ... } from M;` lists is an export of M (E0711),
+// reported before a use of the name, even one written above the import.
+let Calendar = module (
+    export let week = func -> int64 => of_weeks(1).to_nanos();
+);
+
+import { Duration, of_hours, of_weeks } from Std.Time.Duration;

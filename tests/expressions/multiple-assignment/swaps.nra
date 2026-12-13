@@ -1,0 +1,57 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// Swaps of every kind of place: locals, globals, fields, elements of a list
+// and of an array (also of one element with itself), places reached
+// through references, and locals that a closure captured before the swap.
+let Point = class (
+    export let x: int = 0;
+    export let y: int = 0;
+    export let flip = func() {
+        x, y = y, x;
+    };
+);
+
+let first = 1;
+let second = 2;
+
+const swap = func(a: &int, b: &int) {
+    a, b = b, a;
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let a, b = 1, 2;
+        a, b = b, a;
+        console.print_line($"locals {a} {b}");
+        first, second = second, first;
+        console.print_line($"globals {first} {second}");
+        let p: Point = new;
+        p.x, p.y = 3, 4;
+        p.flip();
+        p.x, p.y = p.y, p.x;
+        p.flip();
+        console.print_line($"fields {p.x} {p.y}");
+        let xs: List<int> = new([1, 2, 3]);
+        let i, j = 0, 2;
+        xs[i], xs[j] = xs[j], xs[i];
+        xs[1], xs[1] = xs[1], 9;
+        console.print_line($"list {xs[0]} {xs[1]} {xs[2]}");
+        let ys: int[] = [5, 6];
+        ys[0], ys[1] = ys[1], ys[0];
+        console.print_line($"array {ys[0]} {ys[1]}");
+        let c, d = 7, 8;
+        swap(&c, &d);
+        console.print_line($"references {c} {d}");
+        let seen = func() -> string {
+            return $"{a} {b}";
+        };
+        a, b = b, a;
+        console.print_line($"captured {seen()} now {a} {b}");
+        for (let k = 0; k < 3; k++) {
+            a, b = b, a + b;
+        }
+        console.print_line($"loop {a} {b}");
+        return program.ExitCode.Ok;
+    };
+);

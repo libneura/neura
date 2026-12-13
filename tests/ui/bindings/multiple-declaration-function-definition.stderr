@@ -1,0 +1,28 @@
+error[E0204]: a multiple declaration declares values, not definitions
+ --> $DIR/multiple-declaration-function-definition.nra:5:23
+  |
+5 | const twice, thrice = func(x: int) -> int => x * 2, func(x: int) -> int => x * 3;
+  |                       ^^^^ a function literal here would declare a function
+  |       ----- 'twice' is given it
+  |
+  = help: declare each definition in its own declaration
+
+error[E0204]: a multiple declaration declares values, not definitions
+ --> $DIR/multiple-declaration-function-definition.nra:5:53
+  |
+5 | const twice, thrice = func(x: int) -> int => x * 2, func(x: int) -> int => x * 3;
+  |                                                     ^^^^ a function literal here would declare a function
+  |              ------ 'thrice' is given it
+  |
+  = help: declare each definition in its own declaration
+
+error[E0204]: a multiple declaration declares values, not definitions
+ --> $DIR/multiple-declaration-function-definition.nra:6:19
+  |
+6 | let half, count = func(x: int) -> int => x / 2, 0;
+  |                   ^^^^ a function literal here would declare a function
+  |     ---- 'half' is given it
+  |
+  = help: declare each definition in its own declaration
+
+For more information about this error, try `neura explain E0204`.

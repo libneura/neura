@@ -1,0 +1,10 @@
+// The operand of typeof reads as a type and as a value; lowering decides
+// which it names. A tuple type in square brackets there is retired (E0276),
+// with the fix that writes parentheses, alone or inside another type. With
+// values in the brackets it is an array, which stays one.
+let a = 1;
+let b = 2;
+let pair = typeof([bool, int32]);
+let nested = typeof((int32, [bool, int32]));
+let one = typeof([string]);
+let values = typeof([a, b]);

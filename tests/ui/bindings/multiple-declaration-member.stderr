@@ -1,0 +1,9 @@
+error[E0202]: a declaration of several names is not allowed here
+ --> $DIR/multiple-declaration-member.nra:4:10
+  |
+4 |     let y, z: int = 1, 2;
+  |          ^ a member declares one name
+  |
+  = help: declare each member in a declaration of its own
+
+For more information about this error, try `neura explain E0202`.

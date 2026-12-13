@@ -1,11 +1,11 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: radix outside 2 through 36
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let scalars = import:Std.Text.Scalars;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Scalars as scalars;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         let value = scalars.from_digit(0, 0);
         console.print_line("after");

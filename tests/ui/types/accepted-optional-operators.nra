@@ -1,0 +1,20 @@
+// `?.`, `??` and postfix `?` on an optional (Types.md, Optional types).
+let Box = class (
+    export let size: int = 1;
+    export let label: string? = nil;
+    export let grow = func() -> int => size + 1;
+);
+// `?.` gives an optional of the member's type, and an optional member is
+// not wrapped again.
+const size_of = func(box: Box?) -> int? => box?.size;
+const label_of = func(box: Box?) -> string? => box?.label;
+const grown = func(box: Box?) -> int? => box?.grow();
+// `??` unwraps one layer.
+const or_zero = func(value: int?) -> int => value ?? 0;
+const outer = func(value: int??) -> int? => value ?? nil;
+// Postfix `?` returns nil from a function whose result is optional.
+const doubled = func(value: int?) -> int? {
+    let present = value?;
+    return present * 2;
+};
+const read = func(box: Box?) -> string? => box?.label?;

@@ -94,6 +94,7 @@ def summary(label, report):
 
 
 def main():
+    host_check.utf8_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--neura', required=True, type=Path)
     parser.add_argument('--wasm', default=ROOT / 'build/wasm-runtime', type=Path)

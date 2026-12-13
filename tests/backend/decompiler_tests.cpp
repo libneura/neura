@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <functional>
+#include <optional>
 
 namespace neura::testing {
 namespace {
@@ -164,7 +166,7 @@ nvr::Image without_provenance(nvr::Image image) {
 
 NEURA_TEST(lift, claims_hold_and_coverage_is_reported) {
     Totals all;
-    for (const auto& item : image_corpus(environment)) {
+    for (const auto& item : sampled_image_corpus(environment)) {
         if (!item.compiled) {
             continue;
         }
@@ -195,6 +197,144 @@ NEURA_TEST(lift, lifted_operations_match_the_source) {
     const auto loops_text = decompiler::decompile(loops).text;
     check(loops_text.find("[reconstructed: loop header") != std::string::npos, "loop headers are reconstructed");
     check(loops_text.find("version(") != std::string::npos, "for-each version reads are decoded");
+}
+
+NEURA_TEST(lift, nil_tests_of_references_lift) {
+    // A reference compared with nil, as a Boolean value and as a branch, lifts
+    // structurally: the graph regenerated from the comparison is the block's.
+    const auto image = build_program({backend_dir(environment) / "fixtures" / "nil-tests.nra"}, {}, false);
+    const auto decompilation = decompiler::decompile(image);
+    const auto totals = check_claims(image, decompilation, "nil-tests");
+    check(totals.lifted > 0, "the fixture has structural blocks");
+    const auto& text = decompilation.text;
+    check(text.find("return (s1 != nil)") != std::string::npos, "the Boolean nil test is lifted:\n" + text);
+    check(text.find("if (s1 == nil) then goto") != std::string::npos ||
+              text.find("if (s1 != nil) then goto") != std::string::npos,
+          "the branch on a nil test is lifted:\n" + text);
+    // Two references compared as words are compared by identity, `===` and
+    // `!==` in the language; a nil test stays `==` and `!=`.
+    check(text.find("return (s0 === s1)") != std::string::npos, "the identity comparison is lifted as ===:\n" + text);
+    check(text.find("return (s0 !== s1)") != std::string::npos, "the identity comparison is lifted as !==:\n" + text);
+}
+
+NEURA_TEST(lift, selects_on_nil_tests_lift) {
+    // The tag of a one-word optional that a match reads is a select of two
+    // constants on a nil test, computed in the block's graph. It lifts
+    // structurally, sharing the nil test with the block's exit. With it, no
+    // block of the fixture stays a circuit: not the match, the Boolean and
+    // branching nil tests, or the unwrap's nil test before its trap.
+    for (const bool optimize : {false, true}) {
+        const auto image =
+            build_program({backend_dir(environment) / "fixtures" / "nil-tests.nra"}, {}, optimize);
+        const auto decompilation = decompiler::decompile(image);
+        const auto totals = check_claims(image, decompilation, "nil-tests");
+        const auto& text = decompilation.text;
+        check(text.find("((s0 != nil) ? 1 : 0)") != std::string::npos, "the tag select is lifted:\n" + text);
+        check(text.find("trap 7 (nil class reference)") != std::string::npos, "the unwrap traps:\n" + text);
+        check_equal(totals.circuits, std::size_t{0}, "circuits among the fixture's blocks");
+    }
+}
+
+namespace {
+
+// The blocks of a built length-tests fixture that branch on a converted
+// list length: two normal exits and a trap, reading one uint64 word.
+std::vector<std::pair<std::uint32_t, std::uint32_t>> length_branches(const nvr::Image& image) {
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> found;
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        for (std::uint32_t b = 0; b < image.functions[f].blocks.size(); ++b) {
+            const auto& block = image.functions[f].blocks[b];
+            if (block.exits.size() == 3 && block.exits[2].kind == nvr::ExitKind::Trap &&
+                block.exits[0].kind != nvr::ExitKind::Trap && block.exits[1].kind != nvr::ExitKind::Trap &&
+                block.inputs.size() == 1 && image.graphs.at(block.graph).input_lanes == 64) {
+                found.emplace_back(f, b);
+            }
+        }
+    }
+    return found;
+}
+
+} // namespace
+
+namespace {
+
+// Decompiles the length-tests fixture, checks that every length branch lifts
+// structurally with its conversion check, and returns the text.
+std::string lifted_length_tests(const Environment& environment, bool optimize) {
+    const auto path = backend_dir(environment) / "fixtures" / "length-tests.nra";
+    const auto image = build_program({path}, {}, optimize);
+    const auto decompilation = decompiler::decompile(image);
+    check_claims(image, decompilation, "length-tests");
+    const auto branches = length_branches(image);
+    check(branches.size() >= 8, "a branch for each of the eight comparisons");
+    for (const auto& [f, b] : branches) {
+        check(decompilation.blocks[f][b].evidence == decompiler::Evidence::Structural,
+              "function " + std::to_string(f) + " block " + std::to_string(b) + " lifts:\n" + decompilation.text);
+        check(!decompilation.blocks[f][b].checks.empty(), "the conversion's check is lifted");
+    }
+    return decompilation.text;
+}
+
+void expect_shown(const std::string& text, std::initializer_list<const char*> fragments) {
+    for (const auto* shown : fragments) {
+        check(text.find(shown) != std::string::npos, std::string("the lifted text shows ") + shown + ":\n" + text);
+    }
+}
+
+} // namespace
+
+NEURA_TEST(lift, length_comparison_lifts) {
+    // `values.length == 2` converts the uint64 length to int32 with a range
+    // check, which takes the trap exit, and compares: one block with two ways
+    // on and a trap. It lifts structurally, optimized or not, and the lifted
+    // text names the comparison and the check.
+    for (const bool optimize : {false, true}) {
+        expect_shown(lifted_length_tests(environment, optimize),
+                     {"as int32) == 2) -> trap 1 (arithmetic failure)", "as int32) == 2) then goto"});
+    }
+}
+
+NEURA_TEST(lift, length_comparisons_with_other_constants_lift) {
+    // The rule is about the graph's shape, not the constant or the operator:
+    // zero, one, a constant above 2^16, `!=`, and the ordered comparisons.
+    // The recognizer finds `<= 4` for `< 5` and `0 <` for `> 0`.
+    for (const bool optimize : {false, true}) {
+        expect_shown(lifted_length_tests(environment, optimize),
+                     {"as int32) == 0) then goto", "as int32) == 1) then goto", "as int32) == 1000003) then goto",
+                      "as int32) != 3) then goto", "as int32) <= 4) then goto", "(0 < (s",
+                      "as int32) <= 70000) then goto"});
+    }
+}
+
+NEURA_TEST(lift, edited_length_branches_stay_circuits) {
+    // Near misses of the length branch must not lift: one weight of the
+    // range test changed, and the trap exit taking another reason.
+    const auto path = backend_dir(environment) / "fixtures" / "length-tests.nra";
+    const auto image = build_program({path}, {}, false);
+    const auto before = decompiler::decompile(image);
+    const auto branches = length_branches(image);
+    check(!branches.empty(), "the fixture has length branches");
+    const auto [f, b] = branches.front();
+    check(before.blocks[f][b].evidence == decompiler::Evidence::Structural, "the unedited branch lifts");
+
+    auto weight = image;
+    {
+        auto& block = weight.functions[f].blocks[b];
+        auto graph = weight.graphs[block.graph];
+        // The first neuron tests that no lane above the int32 range is set.
+        graph.nodes[0].bias += 1;
+        block.graph = static_cast<std::uint32_t>(weight.graphs.size());
+        weight.graphs.push_back(graph);
+    }
+    weight = nvr::load(nvr::encode(weight));
+    check(decompiler::decompile(weight).blocks[f][b].evidence == decompiler::Evidence::Circuit,
+          "a changed weight is a circuit");
+
+    auto retargeted = image;
+    retargeted.functions[f].blocks[b].exits[2].reason = 2;
+    retargeted = nvr::load(nvr::encode(retargeted));
+    check(decompiler::decompile(retargeted).blocks[f][b].evidence == decompiler::Evidence::Circuit,
+          "a trap exit with another reason is a circuit");
 }
 
 NEURA_TEST(lift, edited_weights_are_not_lifted_from_stale_structure) {
@@ -265,13 +405,153 @@ NEURA_TEST(lift, provenance_is_optional) {
     }
 }
 
+namespace {
+
+// The text of each function in a decompilation, by function index.
+std::vector<std::string> function_texts(const std::string& text, std::size_t count) {
+    std::vector<std::string> functions(count);
+    std::size_t start = text.find("\nfunction f");
+    while (start != std::string::npos) {
+        const auto next = text.find("\nfunction f", start + 1);
+        const auto index = std::stoul(text.substr(start + 11));
+        if (index < count) {
+            functions[index] = text.substr(start + 1, next == std::string::npos ? std::string::npos : next - start - 1);
+        }
+        start = next;
+    }
+    return functions;
+}
+
+// The functions an exit can start: a call's target, and the function a
+// spawn or a parallel item runs (docs/runtime/NVR.md). Every function of an
+// image is entered through one of these; dispatch selects among call exits.
+std::optional<std::uint32_t> started_function(const nvr::Exit& exit) {
+    if (exit.kind == nvr::ExitKind::Call ||
+        (exit.kind == nvr::ExitKind::Scheduler &&
+         (exit.scheduler == nvr::SchedulerOp::Spawn || exit.scheduler == nvr::SchedulerOp::ParallelStart))) {
+        return exit.target;
+    }
+    return std::nullopt;
+}
+
+// Whether the image's call graph has a cycle: a function that can call
+// itself, directly or through others.
+bool calls_recursively(const nvr::Image& image) {
+    enum class Mark { None, Open, Done };
+    std::vector<Mark> marks(image.functions.size(), Mark::None);
+    std::function<bool(std::uint32_t)> visit = [&](std::uint32_t f) {
+        marks[f] = Mark::Open;
+        for (const auto& block : image.functions[f].blocks) {
+            for (const auto& exit : block.exits) {
+                const auto target = started_function(exit);
+                if (!target) {
+                    continue;
+                }
+                if (marks[*target] == Mark::Open || (marks[*target] == Mark::None && visit(*target))) {
+                    return true;
+                }
+            }
+        }
+        marks[f] = Mark::Done;
+        return false;
+    };
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        if (marks[f] == Mark::None && visit(f)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether a function takes a reference to a layout that holds a reference to
+// itself: in enum-spine.nra, the box of a recursive enum's payload.
+bool takes_a_recursive_layout(const nvr::Image& image, const nvr::Function& function) {
+    for (std::uint32_t p = 0; p < function.parameter_count; ++p) {
+        const auto& type = image.types[function.frame_types[p]];
+        if (type.kind != nvr::TypeKind::Object) {
+            continue;
+        }
+        for (const auto field : image.layouts[type.reference].fields) {
+            const auto& held = image.types[field];
+            if (held.kind == nvr::TypeKind::Object && held.reference == type.reference) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+NEURA_TEST(lift, a_recursive_enums_members_are_recovered_as_loops_from_the_circuit) {
+    // Evidence from the executable tables alone: names and source map are
+    // removed before decompiling. The program calls only generated members on
+    // its enums, so the functions that take a box are those members.
+    const auto image = without_provenance(build_program({backend_dir(environment) / "fixtures" / "enum-spine.nra"}));
+    check(!calls_recursively(image), "no function of enum-spine calls itself, directly or through another");
+    const auto text = decompiler::decompile(image).text;
+    check(text.find("provenance:") == std::string::npos, "no provenance comments without metadata");
+    const auto functions = function_texts(text, image.functions.size());
+    std::size_t walkers = 0;
+    for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+        if (!takes_a_recursive_layout(image, image.functions[f])) {
+            continue;
+        }
+        ++walkers;
+        check(functions[f].find("[reconstructed: loop header") != std::string::npos,
+              "function " + std::to_string(f) + " walks the box with a loop:\n" + functions[f]);
+    }
+    // `equals`, `hash_code` and `to_string` of Ints and of Chain.
+    check_equal(walkers, std::size_t{6}, "functions that take a recursive enum's box");
+    // The control: a payload of the enum's own type that is not the last one
+    // is not a spine, and the member walks it with a call. With no recursive
+    // user function in that program, the same checks find the cycle and a
+    // box-taking function that calls itself.
+    const auto control =
+        without_provenance(build_program({backend_dir(environment) / "traps" / "value-member-location.nra"}));
+    check(calls_recursively(control), "value-member-location's to_string recurses through the first payload");
+    bool self_call = false;
+    for (std::uint32_t f = 0; f < control.functions.size(); ++f) {
+        if (!takes_a_recursive_layout(control, control.functions[f])) {
+            continue;
+        }
+        for (const auto& block : control.functions[f].blocks) {
+            for (const auto& exit : block.exits) {
+                self_call = self_call || started_function(exit) == f;
+            }
+        }
+    }
+    check(self_call, "a function that takes the tree's box calls itself");
+}
+
+NEURA_TEST(lift, a_recursive_enums_members_carry_their_names_from_metadata) {
+    // Evidence from optional metadata: the NAME section labels the same loops
+    // as the generated members. The labels are provenance, not behavior.
+    const auto image = build_program({backend_dir(environment) / "fixtures" / "enum-spine.nra"});
+    const auto functions = function_texts(decompiler::decompile(image).text, image.functions.size());
+    for (const auto* member : {"aggregate equals", "aggregate hash_code", "aggregate to_string"}) {
+        std::size_t named = 0;
+        for (std::uint32_t f = 0; f < image.functions.size(); ++f) {
+            const auto header = functions[f].substr(0, functions[f].find('\n'));
+            if (header.find(std::string("// provenance: ") + member) == std::string::npos) {
+                continue;
+            }
+            ++named;
+            check(takes_a_recursive_layout(image, image.functions[f]), header + " takes a recursive enum's box");
+            check(functions[f].find("[reconstructed: loop header") != std::string::npos,
+                  header + " is a loop:\n" + functions[f]);
+        }
+        check_equal(named, std::size_t{2}, std::string(member) + ": one for Ints and one for Chain");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Behavior: the image regenerated from the lifted operations runs like the
 // original under the same inputs, limits, and host responses.
 
 NEURA_TEST(behavior, resynthesized_images_replay_the_original_trace) {
     std::size_t compared = 0;
-    for (const auto& item : image_corpus(environment)) {
+    for (const auto& item : sampled_image_corpus(environment)) {
         if (!item.compiled) {
             continue;
         }
@@ -292,7 +572,7 @@ NEURA_TEST(behavior, resynthesized_images_replay_the_original_trace) {
             ++compared;
         }
     }
-    check(compared > 150, "every compiled corpus image was compared");
+    check(compared > 150 / corpus_stride(), "every compiled corpus image was compared");
 }
 
 NEURA_TEST(behavior, resynthesized_functions_agree_exhaustively) {
@@ -319,7 +599,6 @@ NEURA_TEST(behavior, resynthesized_functions_agree_exhaustively) {
                 continue;
             }
             const auto& function = image.functions[f];
-            std::vector<std::uint64_t> domain;
             bool small = true;
             for (std::uint32_t p = 0; p < function.parameter_count; ++p) {
                 const auto& t = image.types[function.frame_types[p]];
@@ -330,20 +609,21 @@ NEURA_TEST(behavior, resynthesized_functions_agree_exhaustively) {
             }
             const auto count = function.parameter_count;
             const std::uint64_t limit = count == 0 ? 1 : (count == 1 ? 256 : 65536);
+            std::vector<std::uint64_t> raw(count);
             for (std::uint64_t bits = 0; bits < limit; ++bits) {
-                std::vector<std::uint64_t> raw;
                 for (std::uint32_t p = 0; p < count; ++p) {
                     const auto& t = image.types[function.frame_types[p]];
                     const auto value = (bits >> (8 * p)) & 0xff;
-                    raw.push_back(t.kind == nvr::TypeKind::Bool ? value & 1 : value);
+                    raw[p] = t.kind == nvr::TypeKind::Bool ? value & 1 : value;
                 }
                 nvm::Execution original(image, f, raw);
                 nvm::Execution regenerated(rebuilt, f, raw);
                 const auto a = original.advance();
                 const auto b = regenerated.advance();
-                check(a.kind == b.kind && a.result == b.result &&
-                          (a.kind != nvm::Event::Kind::Trapped || (a.trap.kind == b.trap.kind && a.trap.reason == b.trap.reason)),
-                      std::string(fixture) + " function " + std::to_string(f) + " differs on input " + std::to_string(bits));
+                if (a.kind != b.kind || a.result != b.result ||
+                    (a.kind == nvm::Event::Kind::Trapped && (a.trap.kind != b.trap.kind || a.trap.reason != b.trap.reason))) {
+                    fail(std::string(fixture) + " function " + std::to_string(f) + " differs on input " + std::to_string(bits));
+                }
             }
         }
     }

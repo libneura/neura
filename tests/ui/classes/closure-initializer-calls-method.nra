@@ -1,0 +1,11 @@
+// A closure stored by a field initializer may be called by a later
+// initializer, so its body may not call a method of the class: a method can
+// read a field that is not assigned yet. Store it from 'init' instead.
+const Counter = class (
+    let value: int = 0;
+    export let add: func(int) -> int = new func(by: int) -> int => increment(by);
+    export const increment = func(by: int) -> int {
+        value = value + by;
+        return value;
+    };
+);

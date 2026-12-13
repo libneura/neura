@@ -1,8 +1,8 @@
 error[E0474]: 'int32' does not implement Closeable
-  --> $DIR/using-int.nra:11:16
+  --> $DIR/using-int.nra:11:22
    |
-11 |     using (x = 1) { }
-   |                ^ this has type 'int32'
+11 |     using (const x = 1) { }
+   |                      ^ this has type 'int32'
    |
    = help: bind an object whose class implements Std.Io.Closeable.Closeable
 

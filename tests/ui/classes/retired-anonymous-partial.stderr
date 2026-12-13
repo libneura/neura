@@ -1,0 +1,10 @@
+error[E0298]: the anonymous class is retired
+ --> $DIR/retired-anonymous-partial.nra:4:12
+  |
+4 | let point: class (export let x: int = 1; export let y: int;) = new;
+  |            ^^^^^ an anonymous class
+  |
+  = note: a body of exported 'let' fields is an anonymous record: 'record (x: int)' is its type and 'record { x: 1 }' a value of it, whose fields are 'last'
+  = help: write the type as 'record (x: int, y: int)', and construct each value with every field, as in 'record { x: 1, y: ... }'
+
+For more information about this error, try `neura explain E0298`.

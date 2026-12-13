@@ -1,0 +1,9 @@
+// The members one library module calls on another are .Internal (E0911): the desktop host's services are reached
+// through the host's own methods, not by a service name a program writes.
+import Std.Core.Result as result;
+import Std.Desktop as desktop;
+
+const ask = func(host: desktop.Host) -> result.Result<List<uint8>> {
+    last args: List<uint8> = new;
+    return host.request("neura.desktop.clipboard.read", args);
+};

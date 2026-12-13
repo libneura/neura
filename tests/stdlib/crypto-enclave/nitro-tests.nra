@@ -1,16 +1,16 @@
 // test-options: --gpu=off --deny-all --max-steps 1600000000
-let.promote _ = import:Std.Core.Optional;
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let instant = import:Std.Time.Instant;
-let int32s = import:Std.Core.Int32;
-let int64s = import:Std.Core.Int64;
-let nitro = import:Std.Crypto.Enclave.Nitro;
-let test = import:Std.Test;
-let vectors = import:NitroVectors;
+import * from Std.Core.Optional;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Time.Instant as instant;
+import Std.Core.Int32 as int32s;
+import Std.Core.Int64 as int64s;
+import Std.Crypto.Enclave.Nitro as nitro;
+import Std.Test as test;
+import NitroVectors as vectors;
 
 let NitroTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
     let code = func(e: error.Error) -> string => match (e) {
         error.Error.Custom(detail) => detail.code(),
         _ => "",
@@ -19,7 +19,7 @@ let NitroTests = module (
     let issued = func(seconds: string, nanos: string) -> instant.Instant =>
         instant.of_epoch_seconds(test.assert_ok(int64s.parse(seconds)), test.assert_ok(int32s.parse(nanos)));
 
-    let expected_pcrs = func -> nitro.Measurement[list] {
+    let expected_pcrs = func -> List<nitro.Measurement> {
         last row = vectors.production;
         return new([new nitro.Measurement(0, bytes(row[6])), new nitro.Measurement(1, bytes(row[7])),
             new nitro.Measurement(2, bytes(row[8]))]);
@@ -47,7 +47,7 @@ let NitroTests = module (
         test.assert_equal_string("crypto.attestation_measurement",
             code(test.assert_err(nitro.verify(sample, root, at, new([1]), expected_pcrs(), 0))));
 
-        let tagged: uint8[list] = new([210]);
+        let tagged: List<uint8> = new([210]);
         for (let b in sample) {
             tagged.append(b);
         }

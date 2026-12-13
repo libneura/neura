@@ -1,9 +1,9 @@
 // run-options: --replay @AREA_DIR@/programs/entropy-failures.trace
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let program = import:Std.Program;
-let randoms = import:Std.Random.Random;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Program as program;
+import Std.Random.Random as randoms;
+import Std.Core.Result as result;
 
 // Entropy failures answered from a hand-written trace: a host error code
 // and a response with the wrong number of bytes.
@@ -19,7 +19,7 @@ export let EntropyFailures = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         attempt();
         attempt();
         attempt();

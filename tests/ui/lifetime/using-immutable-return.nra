@@ -1,0 +1,18 @@
+// An #Immutable resource is held to the same rule as any other: it may not be returned.
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+.[Immutable]
+const Resource = class implements closeable.Closeable (
+    export last id: int64;
+    export const init = func(value: int64) { id = value; };
+    export const size = func -> int64 => id;
+    export const close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
+);
+
+const work = func() -> Result<Resource> {
+    using (const source = new Resource(1)) {
+        return Result<Resource>.Ok(source);
+    }
+};

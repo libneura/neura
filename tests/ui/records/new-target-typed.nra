@@ -1,0 +1,3 @@
+// A target-typed 'new' that would construct a record has no fix.
+const P = record (x: int, y: int);
+const f = func() -> P => new(1, 2);

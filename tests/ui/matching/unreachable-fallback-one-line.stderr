@@ -1,0 +1,67 @@
+error[E0491]: unreachable match arm
+ --> $DIR/unreachable-fallback-one-line.nra:9:75
+  |
+9 | const comma = func(shape: Shape) -> int => match (shape) { t: Shape => 1, _ => 0, };
+  |                                                                           ^ no value reaches this arm
+  |                                                            -------- this earlier arm covers every value it matches
+  |
+  = help: remove the arm, or move it before the arms that cover it
+help: remove the arm: the arms before it cover every value
+  |
+9 | const comma = func(shape: Shape) -> int => match (shape) { t: Shape => 1, _ => 0, };
+  |                                                                           --------
+
+error[E0491]: unreachable match arm
+  --> $DIR/unreachable-fallback-one-line.nra:10:74
+   |
+10 | const bare = func(shape: Shape) -> int => match (shape) { t: Shape => 1, _ => 0 };
+   |                                                                          ^ no value reaches this arm
+   |                                                           -------- this earlier arm covers every value it matches
+   |
+   = help: remove the arm, or move it before the arms that cover it
+help: remove the arm: the arms before it cover every value
+   |
+10 | const bare = func(shape: Shape) -> int => match (shape) { t: Shape => 1, _ => 0 };
+   |                                                                        --------
+
+error[E0491]: unreachable match arm
+  --> $DIR/unreachable-fallback-one-line.nra:11:72
+   |
+11 | const tight = func(shape: Shape) -> int => match (shape) { Shape => 2, _ => -1 };
+   |                                                                        ^ no value reaches this arm
+   |                                                            ----- this earlier arm covers every value it matches
+   |
+   = help: remove the arm, or move it before the arms that cover it
+help: remove the arm: the arms before it cover every value
+   |
+11 | const tight = func(shape: Shape) -> int => match (shape) { Shape => 2, _ => -1 };
+   |                                                                      ---------
+
+error[E0491]: unreachable match arm
+  --> $DIR/unreachable-fallback-one-line.nra:13:5
+   |
+12 | const only = func(shape: Shape) -> int => match (shape) { Shape => 2,
+   |                                                           ----- this earlier arm covers every value it matches
+13 |     _ => -1, };
+   |     ^ no value reaches this arm
+   |
+   = help: remove the arm, or move it before the arms that cover it
+help: remove the arm: the arms before it cover every value
+   |
+13 |     _ => -1, };
+   |     ---------
+
+error[E0491]: unreachable match arm
+  --> $DIR/unreachable-fallback-one-line.nra:15:45
+   |
+15 |     match (shape) { Shape => { return 2; }, _ => { return 1; }, }
+   |                                             ^ no value reaches this arm
+   |                     ----- this earlier arm covers every value it matches
+   |
+   = help: remove the arm, or move it before the arms that cover it
+help: remove the arm: the arms before it cover every value
+   |
+15 |     match (shape) { Shape => { return 2; }, _ => { return 1; }, }
+   |                                             --------------------
+
+For more information about this error, try `neura explain E0491`.

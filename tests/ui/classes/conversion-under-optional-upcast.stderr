@@ -1,0 +1,9 @@
+error[E0588]: 'K' converts to Base, which it already is
+ --> $DIR/conversion-under-optional-upcast.nra:8:1
+  |
+8 | let K = class:Base implements Convertible<Base> (
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^... conforms to Convertible<Base>, and Base is a base or an interface of the class
+  |
+  = note: 'as' reaches the class itself, its bases and its interfaces without calling user code
+
+For more information about this error, try `neura explain E0588`.

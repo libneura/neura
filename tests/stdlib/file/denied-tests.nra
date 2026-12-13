@@ -1,8 +1,8 @@
 // test-options: --deny-fs
-let error = import:Std.Core.Error;
-let file = import:Std.Fs.File;
-let path = import:Std.Fs.Path;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Fs.File as file;
+import Std.Fs.Path as path;
+import Std.Test as test;
 
 // With --deny-fs, opening fails with CapabilityDenied in every mode.
 let FileDeniedTests = module (

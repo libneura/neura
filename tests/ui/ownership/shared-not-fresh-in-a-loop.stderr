@@ -1,0 +1,10 @@
+error[E0465]: a SharedPointer takes ownership of a value that nothing else refers to
+  --> $DIR/shared-not-fresh-in-a-loop.nra:13:48
+   |
+13 |         let shared: SharedPointer<Point> = new(target);
+   |                                                ^^^^^^ this value may be referred to elsewhere
+   |
+   = note: the pointer is made in every iteration of a loop, but 'target' is defined outside it
+   = help: construct it in place, as in new(new Node(1)), or pass an array or list literal, or a local that holds one and is used only here
+
+For more information about this error, try `neura explain E0465`.

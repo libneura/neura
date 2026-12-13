@@ -1,0 +1,7 @@
+// E0599: a call through a function value borrows as a direct call does.
+let g: int = 1;
+const add = func(total: &int, amount: &int) { total += amount; };
+const f = func() {
+    const h = add;
+    h(&g, &g);
+};

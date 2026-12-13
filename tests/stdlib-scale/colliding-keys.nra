@@ -1,0 +1,123 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Encoding.Json as json;
+import Std.Core.Result as result;
+import Std.Core.Optional as optional;
+import Std.Net.Resilience.InMemoryRateStore as memory_stores;
+import Std.Net.Resilience.TokenBucketLimiter as bucket_limiters;
+import Std.Time.Duration as durations;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Net.Core.Ipv4Addr as ipv4;
+import Std.Net.Dns.DnsCache as dns_caches;
+import Std.Net.Dns.Message as messages;
+import Std.Net.Dns.Name as names;
+import Std.Net.Dns.Wire as wire;
+
+// args: the structure ("json", "store", "limiter", "dns" or "wire"), "collide" or "plain", and a text whose
+// length k gives 2^k keys of 2k bytes. Colliding keys are built from "Aa" and "BB", which share a string hash
+// code; plain keys from "Ab" and "Cx", which do not collide by design. DNS lowers names, so its keys are built
+// from "c-" and "ak" (both hash to 3114) or from "ab" and "cx".
+let CollidingKeys = module:program.Entry (
+    let key = func(i: int, bits: int, collide: bool, lower: bool) -> string {
+        let out = "";
+        for (let b in 0 .. bits) {
+            last one = ((i >> b) & 1) == 1;
+            if (lower) {
+                if (collide) {
+                    out += if (one) "c-" else "ak";
+                } else {
+                    out += if (one) "ab" else "cx";
+                }
+            } else if (collide) {
+                out += if (one) "Aa" else "BB";
+            } else {
+                out += if (one) "Ab" else "Cx";
+            }
+        }
+        return out;
+    };
+
+    let dns_name = func(text: string) -> names.DnsName =>
+        result.expect<names.DnsName>(names.parse(text + ".example"), "a DNS name");
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last kind = args[0];
+        last collide = args[1] == "collide";
+        last bits = args[2].byte_length;
+        last n = 1 << bits;
+        last lower = kind == "dns" || kind == "wire";
+        last keys: List<string> = new;
+        for (let i in 0 .. n) {
+            keys.append(key(i, bits, collide, lower));
+        }
+        last clock = fixed_clock.of(instant.of_epoch_seconds(1700000000, 0));
+        if (kind == "json") {
+            let text = "{";
+            for (let i in 0 .. n) {
+                if (i > 0) {
+                    text += ",";
+                }
+                text += "\"" + keys[i] + "\":1";
+            }
+            text += "}";
+            match (json.parse(text)) {
+                result.Result.Ok(_) => {
+                    console.print_line("parsed");
+                },
+                result.Result.Err(_) => {
+                    console.print_line("error");
+                },
+            }
+        } else if (kind == "store") {
+            last store = memory_stores.create(clock, n + 1);
+            let written = 0;
+            for (let i in 0 .. n) {
+                match (store.compare_and_set(keys[i], optional.Optional<int64>.None, 1, durations.of_seconds(60))) {
+                    result.Result.Ok(done) => {
+                        if (done) {
+                            written++;
+                        }
+                    },
+                    result.Result.Err(_) => {
+                    },
+                }
+            }
+            console.print_line("written " + written.to_string());
+        } else if (kind == "dns") {
+            // A cache of half the names: every store after the first half evicts the least recently used entry,
+            // and each store is followed by a hit, which makes its entry the most recently used.
+            last cache = new dns_caches.DnsCache(clock, n / 2, 0, 86400, 10800);
+            let hits = 0;
+            for (let i in 0 .. n) {
+                last name = dns_name(keys[i]);
+                last records: List<messages.ResourceRecord> = new;
+                records.append(new messages.ResourceRecord(name, messages.TypeA, messages.ClassIn, 300,
+                    messages.RecordData.A(ipv4.of(192, 0, 2, 1))));
+                let _ = cache.put_answer(new messages.Question(name, messages.TypeA, messages.ClassIn), records);
+                last earlier = dns_name(keys[i - i / 4]);
+                match (cache.get(new messages.Question(earlier, messages.TypeA, messages.ClassIn))) {
+                    dns_caches.CacheResult.Answer(_) => {
+                        hits++;
+                    },
+                    _ => {
+                    },
+                }
+            }
+            console.print_line("hits " + hits.to_string() + " evictions " + cache.evictions().to_string());
+        } else if (kind == "wire") {
+            last writer = new wire.WireWriter();
+            for (let i in 0 .. n) {
+                writer.write_name(dns_name(keys[i]), true);
+            }
+            console.print_line("bytes " + writer.length().to_string());
+        } else {
+            last limiter = new bucket_limiters.TokenBucketLimiter(2, 1, durations.of_seconds(1), clock, n + 1);
+            for (let i in 0 .. n) {
+                let _ = limiter.try_acquire(keys[i], 1);
+            }
+            console.print_line("keys " + limiter.size().to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

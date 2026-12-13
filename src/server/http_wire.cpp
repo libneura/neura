@@ -38,6 +38,44 @@ bool field_value_char(unsigned char ch) {
     return ch == '\t' || (ch >= ' ' && ch != 0x7f);
 }
 
+// Well-formed UTF-8 (RFC 3629): no overlong forms, no surrogates, nothing
+// above U+10FFFF. A request field value must be UTF-8 text, because a
+// program receives it as a string: obs-text that is not UTF-8 is a 400 at
+// the wire, on HTTP/1.1 and HTTP/2 alike.
+bool valid_utf8(string_view input) {
+    std::size_t i = 0;
+    while (i < input.size()) {
+        const auto lead = static_cast<unsigned char>(input[i]);
+        if (lead < 0x80) {
+            ++i;
+            continue;
+        }
+        std::size_t length = 0;
+        unsigned char low = 0x80;
+        unsigned char high = 0xbf;
+        if (lead >= 0xc2 && lead <= 0xdf) {
+            length = 2;
+        } else if (lead >= 0xe0 && lead <= 0xef) {
+            length = 3;
+            if (lead == 0xe0) low = 0xa0;
+            if (lead == 0xed) high = 0x9f;
+        } else if (lead >= 0xf0 && lead <= 0xf4) {
+            length = 4;
+            if (lead == 0xf0) low = 0x90;
+            if (lead == 0xf4) high = 0x8f;
+        } else {
+            return false;
+        }
+        if (input.size() - i < length) return false;
+        for (std::size_t k = 1; k < length; ++k) {
+            const auto next = static_cast<unsigned char>(input[i + k]);
+            if (next < (k == 1 ? low : 0x80) || next > (k == 1 ? high : 0xbf)) return false;
+        }
+        i += length;
+    }
+    return true;
+}
+
 void skip_ows(string_view& input) {
     while (!input.empty() && ows(input.front())) input.remove_prefix(1);
 }
@@ -107,7 +145,7 @@ struct Field {
 
 std::optional<Field> parse_field(string_view line) {
     const auto name = take_token(line);
-    if (name.empty() || !take_char(line, ':') || !std::ranges::all_of(line, field_value_char)) {
+    if (name.empty() || !take_char(line, ':') || !std::ranges::all_of(line, field_value_char) || !valid_utf8(line)) {
         return std::nullopt;
     }
     return Field{name, trim_ows(line)};
@@ -185,7 +223,11 @@ bool valid_authority(string_view input) {
     return !host.empty() && uri_chars(host, "") && std::ranges::all_of(input, digit);
 }
 
-bool parse_target(string_view method, string_view input, string_view& absolute_authority) {
+// An absolute-form target (RFC 9112, section 3.2.2) gives its authority, and
+// `origin` its origin form: the path, "/" when it is empty, and the query.
+// Only http and https are accepted; any other form is refused, the
+// authority form included (CONNECT, its only use, is not implemented).
+bool parse_target(string_view method, string_view input, string_view& absolute_authority, string_view& origin) {
     if (input == "*") return method == "OPTIONS";
     if (input.starts_with('/')) return uri_chars(input, ":@/?");
 
@@ -196,6 +238,7 @@ bool parse_target(string_view method, string_view input, string_view& absolute_a
     input.remove_prefix(authority.size());
     if (!valid_authority(authority) || !uri_chars(input, ":@/?")) return false;
     absolute_authority = authority;
+    origin = input;
     return true;
 }
 
@@ -302,7 +345,8 @@ int RequestDecoder::validate_head() {
     if (hosts != 1 || (has_length && has_coding)) return 400;
     if (!known_method(head_.method)) return 501;
     string_view absolute_authority;
-    if (!parse_target(head_.method, head_.target, absolute_authority)) return 400;
+    string_view origin;
+    if (!parse_target(head_.method, head_.target, absolute_authority, origin)) return 400;
 
     std::optional<string_view> canonical_length;
     TransferCodings codings;
@@ -352,10 +396,16 @@ int RequestDecoder::validate_head() {
         head_.headers.erase(std::remove_if(first + 1, head_.headers.end(), is_length), head_.headers.end());
     }
     if (!absolute_authority.empty()) {
-        // RFC 9112 uses the target authority for absolute-form requests.
+        // RFC 9112, section 3.2.2: the target's authority replaces Host, and
+        // the program sees the origin form, as for any other request, so a
+        // check on the path cannot be passed by a scheme and authority in
+        // front of it. Both views point into the target: copy them first.
+        const std::string authority(absolute_authority);
+        std::string target = origin.starts_with('/') ? std::string(origin) : "/" + std::string(origin);
         for (auto& header : head_.headers) {
-            if (header.name == "host") header.value = absolute_authority;
+            if (header.name == "host") header.value = authority;
         }
+        head_.target = std::move(target);
     }
 
     if (codings.chunked) {
@@ -500,9 +550,13 @@ int check_request_head(RequestHead& head, const RequestLimits& limits) {
     if (!known_method(head.method)) return 501;
     // HTTP/2 carries the target in :path, which is origin-form or "*".
     string_view absolute_authority;
+    string_view origin;
     if (head.target.empty() || (head.target != "*" && !head.target.starts_with('/')) ||
-        !parse_target(head.method, head.target, absolute_authority)) {
+        !parse_target(head.method, head.target, absolute_authority, origin)) {
         return 400;
+    }
+    for (const auto& header : head.headers) {
+        if (!valid_utf8(header.value)) return 400;
     }
     std::optional<string_view> canonical_length;
     bool unsupported_expectation = false;

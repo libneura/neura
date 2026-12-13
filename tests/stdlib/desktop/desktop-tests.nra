@@ -1,9 +1,9 @@
-let desktop = import:Std.Desktop;
-let hex = import:Std.Encoding.Hex;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Desktop as desktop;
+import Std.Encoding.Hex as hex;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // The native side of the desktop channel without a host: the registry text and digest, and the dispatcher.
 // tests/desktop/bridge_test.js covers the frame codec against the window host with the real child.
@@ -11,7 +11,7 @@ let test = import:Std.Test;
 //   printf '%s' '{"operations":["fixture.clipboard_read","fixture.clipboard_write","fixture.close","fixture.data_dir","fixture.echo","fixture.fail","fixture.focus","fixture.menu","fixture.menu_bad","fixture.notify","fixture.open","fixture.open_many","fixture.open_read","fixture.quit","fixture.save","fixture.spin","fixture.title","fixture.trap","fixture.unserved","fixture.wait","fixture.work"],"schema":1}' | sha256sum
 // and tests/desktop/bridge_test.js checks the same value against the window host's parser.
 let DesktopTests = module (
-    let fixture_ids = func -> string[list] => new([
+    let fixture_ids = func -> List<string> => new([
         "fixture.clipboard_read", "fixture.clipboard_write", "fixture.close", "fixture.data_dir", "fixture.echo",
         "fixture.fail", "fixture.focus", "fixture.menu", "fixture.menu_bad", "fixture.notify", "fixture.open",
         "fixture.open_many", "fixture.open_read", "fixture.quit", "fixture.save", "fixture.spin", "fixture.title",
@@ -30,21 +30,21 @@ let DesktopTests = module (
         test.assert(registry.contains("fixture.echo"));
         test.assert(!registry.contains("fixture.missing"));
         test.assert(registry.equals(new desktop.Registry(fixture_ids())));
-        last empty: string[list] = new;
+        last empty: List<string> = new;
         test.assert_equal_string("{\"operations\":[],\"schema\":1}", new desktop.Registry(empty).json());
     };
 
     export let test_dispatcher_answers_unserved_operations = func() -> void {
         last registry = new desktop.Registry(fixture_ids());
         last dispatcher = new desktop.Dispatcher(registry);
-        dispatcher.add("fixture.echo", func(call: desktop.Call) -> Result<uint8[list]> =>
-            Result<uint8[list]>.Ok(call.request()));
+        dispatcher.add("fixture.echo", func(call: desktop.Call) -> Result<List<uint8>> =>
+            Result<List<uint8>>.Ok(call.request()));
         last context = new desktop.Context(registry);
         last window = context.window(3);
-        let [status, reply] = dispatcher.dispatch(new desktop.Call(1, window, "fixture.echo", strings.to_bytes("hi"), 5));
+        let (status, reply) = dispatcher.dispatch(new desktop.Call(1, window, "fixture.echo", strings.to_bytes("hi"), 5));
         test.assert_equal_uint64(0, status as uint64);
         test.assert_equal_string("6869", hex.encode(reply));
-        let [missing, message] = dispatcher.dispatch(new desktop.Call(2, window, "fixture.fail", new([]), 5));
+        let (missing, message) = dispatcher.dispatch(new desktop.Call(2, window, "fixture.fail", new([]), 5));
         test.assert_equal_uint64(13, missing as uint64);
         test.assert_equal_string("756e737570706f727465643a206f7065726174696f6e20666978747572652e6661696c", hex.encode(message));
     };
@@ -59,7 +59,7 @@ let DesktopTests = module (
             Optional.Some(value) => { test.assert_equal_string("{\"a\":\"é\"}", value); },
             Optional.None => { test.fail("a UTF-8 request has text"); },
         }
-        last raw: uint8[list] = new([0 as uint8, 255 as uint8, 192 as uint8, 116 as uint8]);
+        last raw: List<uint8> = new([0 as uint8, 255 as uint8, 192 as uint8, 116 as uint8]);
         last binary = new desktop.Call(8, context.window(2), "fixture.echo", raw, 9);
         test.assert_equal_string("00ffc074", hex.encode(binary.request()));
         match (binary.text()) {

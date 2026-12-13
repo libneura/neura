@@ -1,0 +1,13 @@
+// A conversion does not rank an alternative: where every alternative needs
+// one, an alternative that converts an argument is no better than one that
+// packs it into 'any'.
+import { Convertible } from Std.Core.Convertible;
+
+let Meters = class implements Convertible<int64> (
+    export let convert = func() -> int64 => 3;
+);
+
+const pair = func(first: int64, second: int64) -> string => "converted"
+    or func(first: any, second: int64) -> string => "packed";
+
+const use = func(meters: Meters) -> string => pair(meters, meters);

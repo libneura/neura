@@ -1,0 +1,36 @@
+// The optional type `T?` (Types.md, Optional types) wherever a type is
+// written. `?` applies to the type directly before it, and the layers
+// compose: `T??` is an optional of an optional. `T?` is the same type as
+// `Optional<T>`.
+import Std.Core.Optional as opt;
+
+let Box = class (
+    export let size: int = 1;
+);
+
+// Bindings, collections and suffixes in either order.
+let count: int? = opt.Optional<int>.Some(5);
+let maybe_box: Box? = opt.Optional<Box>.None;
+let layered: Box?? = opt.Optional<Box?>.Some(opt.Optional<Box>.None);
+let deeper: Box???? = opt.Optional<Box???>.None;
+let optional_items: string?[] = [opt.Optional<string>.Some("x"), opt.Optional<string>.None];
+let optional_array: string[]? = opt.Optional<string[]>.None;
+let optional_list: List<string?>? = opt.Optional<List<string?>>.None;
+let pair: (int?, string?)? = opt.Optional<(int?, string?)>.None;
+
+// Parameters, results, function types and type arguments.
+const first = func(box: Box?, pair: (int, string)?) -> Box? => box;
+const wrap = func<T>(value: T?) -> T?? => opt.Optional<T?>.Some(value);
+let callback: func(int?) -> string?? = func(value: int?) -> string?? => opt.Optional<string?>.None;
+const none = func() -> Box? {
+    return opt.Optional<Box>.None;
+};
+
+// `Optional<C>` and `C?` are one type, in both directions.
+let spelled: opt.Optional<Box> = maybe_box;
+let written: Box? = spelled;
+let nested: opt.Optional<opt.Optional<Box>> = layered;
+let wrapped: Box?? = wrap<Box>(spelled);
+
+// After `as`, a `??` that an expression follows is coalescing.
+const fallback = func(box: Box?, other: Box) -> Box => box as Box? ?? other;

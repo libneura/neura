@@ -1,0 +1,5 @@
+// A character literal is no integer for a tag's integer parameter (E0905).
+.MaxSteps('\u{1F600}')
+const more = func() -> int32 {
+    return 2;
+};

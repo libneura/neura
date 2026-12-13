@@ -1,23 +1,271 @@
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let resolver = import:Std.Net.Tls.DynamicCertResolver;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
+import Std.Fs.File as files;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Core.Unit as unit;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Net.Tls.DynamicCertResolver as resolver;
+import Std.Core.Result as result;
+import Std.Test as test;
 
 // Std.Net.Tls.DynamicCertResolver: bundle checks and rotation driven by an injected loader, change detector
 // and clock.
 let ResolverTests = module (
-    const Leaf: string = "-----BEGIN CERTIFICATE-----\nMIIBleaf\n-----END CERTIFICATE-----\n";
-    const Intermediate: string = "-----BEGIN CERTIFICATE-----\nMIIBmid\n-----END CERTIFICATE-----\n";
-    const Key: string = "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIsecret\n-----END PRIVATE KEY-----\n";
-    const EcKey: string = "-----BEGIN EC PRIVATE KEY-----\nMHcCAQEEIsecret2\n-----END EC PRIVATE KEY-----\n";
+    // Material generated with OpenSSL for these tests: every certificate is valid from 2020-01-01 to 2120-01-01.
+    // RootCert signs Intermediate, Intermediate signs Leaf and OtherLeaf; SameNameIntermediate has the subject of
+    // Intermediate and another key; OtherCa is a separate self-signed CA. The other certificates are self-signed.
+    // Key is the PKCS #8 key of Leaf and EcKey its SEC1 form; OtherKey belongs to OtherLeaf.
+    const RootCert: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBezCCASCgAwIBAgIUFQLQNs2nUYRqYMEvY5pFbleR/+gwCgYIKoZIzj0EAwIw\n"
+        + "GjEYMBYGA1UEAwwPTmV1cmEgVGVzdCBSb290MCAXDTIwMDEwMTAwMDAwMFoYDzIx\n"
+        + "MjAwMTAxMDAwMDAwWjAaMRgwFgYDVQQDDA9OZXVyYSBUZXN0IFJvb3QwWTATBgcq\n"
+        + "hkjOPQIBBggqhkjOPQMBBwNCAASoHQyD0Zwz5y4wdDSHv797JFlFxXfLeaI1PtrT\n"
+        + "BbGiNRW3D8kFVRkwAnVD2SFDjPyGND/OR75LM5Xd8YWYL2Goo0IwQDAPBgNVHRMB\n"
+        + "Af8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjAdBgNVHQ4EFgQUn/qnrA6kgxfa7Hva\n"
+        + "vc4P+DYXWekwCgYIKoZIzj0EAwIDSQAwRgIhAIe3qizdMUMoeSOgKvME9AByocdU\n"
+        + "iIFFQB2kYAFyZ6l/AiEArVlj6qGgyY/W9Hbgs4PJWall3++wmTiO/55UmYWCCok=\n"
+        + "-----END CERTIFICATE-----\n";
 
-    // Serves a scripted sequence of bundles and change answers.
+    const Intermediate: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBkDCCATagAwIBAgIBAjAKBggqhkjOPQQDAjAaMRgwFgYDVQQDDA9OZXVyYSBU\n"
+        + "ZXN0IFJvb3QwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBaMCIxIDAe\n"
+        + "BgNVBAMMF05ldXJhIFRlc3QgSW50ZXJtZWRpYXRlMFkwEwYHKoZIzj0CAQYIKoZI\n"
+        + "zj0DAQcDQgAEY6SuHa9D7gvqrRXA6iBP38NY3gnRuvS1zwB2ovs6K6pDTf2mPF2S\n"
+        + "nFEzOBjMnLd4zevIMlICDOWIlWcMwFbkNaNjMGEwDwYDVR0TAQH/BAUwAwEB/zAO\n"
+        + "BgNVHQ8BAf8EBAMCAQYwHQYDVR0OBBYEFLpnQkJ2M9iooOAY6paob+Cz0SucMB8G\n"
+        + "A1UdIwQYMBaAFJ/6p6wOpIMX2ux72r3OD/g2F1npMAoGCCqGSM49BAMCA0gAMEUC\n"
+        + "IGUGhN/5DAMO3NMK2Ydy+ls9hHNjakV5LK75MMmm5JO+AiEAkLIVE/iqSSg56Src\n"
+        + "xNt/dtWwlnJzS2jqZqEzPTapAeI=\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const Leaf: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBkzCCATqgAwIBAgIBBDAKBggqhkjOPQQDAjAiMSAwHgYDVQQDDBdOZXVyYSBU\n"
+        + "ZXN0IEludGVybWVkaWF0ZTAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAw\n"
+        + "MFowGzEZMBcGA1UEAwwQb25lLmV4YW1wbGUudGVzdDBZMBMGByqGSM49AgEGCCqG\n"
+        + "SM49AwEHA0IABJZ65HcmrA4LXxaHgQol0NaIig0ZxChLMg+C9goEihFFyHttJryC\n"
+        + "xShcP5Utc3obOu3OCslE9t+WEBiTbLknBdejZjBkMAkGA1UdEwQCMAAwFwYDVR0R\n"
+        + "BBAwDoIMZXhhbXBsZS50ZXN0MB0GA1UdDgQWBBQz9239RYYUIP6wbgVrQ3NjituV\n"
+        + "zTAfBgNVHSMEGDAWgBS6Z0JCdjPYqKDgGOqWqG/gs9ErnDAKBggqhkjOPQQDAgNH\n"
+        + "ADBEAiAdQoxA3Qs3guyZt0vIRnpua4r935y3m7oLEkc2+hXFIAIgL8bYFwz5s7/v\n"
+        + "cFGzipj+CjCLXa+eJv+EuykYT6z98Tw=\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const Key: string = "-----BEGIN PRIVATE KEY-----\n"
+        + "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgrv4P+kTgEf+3d+it\n"
+        + "/JFwLbAO2tqp2t4rknw7GjrFYQahRANCAASWeuR3JqwOC18Wh4EKJdDWiIoNGcQo\n"
+        + "SzIPgvYKBIoRRch7bSa8gsUoXD+VLXN6GzrtzgrJRPbflhAYk2y5JwXX\n"
+        + "-----END PRIVATE KEY-----\n";
+
+    const EcKey: string = "-----BEGIN EC PRIVATE KEY-----\n"
+        + "MHcCAQEEIK7+D/pE4BH/t3forfyRcC2wDtraqdreK5J8Oxo6xWEGoAoGCCqGSM49\n"
+        + "AwEHoUQDQgAElnrkdyasDgtfFoeBCiXQ1oiKDRnEKEsyD4L2CgSKEUXIe20mvILF\n"
+        + "KFw/lS1zehs67c4KyUT235YQGJNsuScF1w==\n"
+        + "-----END EC PRIVATE KEY-----\n";
+
+    const OtherLeaf: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBkzCCATqgAwIBAgIBBTAKBggqhkjOPQQDAjAiMSAwHgYDVQQDDBdOZXVyYSBU\n"
+        + "ZXN0IEludGVybWVkaWF0ZTAgFw0yMDAxMDEwMDAwMDBaGA8yMTIwMDEwMTAwMDAw\n"
+        + "MFowGzEZMBcGA1UEAwwQdHdvLmV4YW1wbGUudGVzdDBZMBMGByqGSM49AgEGCCqG\n"
+        + "SM49AwEHA0IABKE+gwjCTtL19R0MEuP0ayKhjWhS/+vY8ZWxvyzSJzf7oxZQpZID\n"
+        + "k8h6/18pgEPJelKH/jhQHtnN/f88ar4zKz2jZjBkMAkGA1UdEwQCMAAwFwYDVR0R\n"
+        + "BBAwDoIMZXhhbXBsZS50ZXN0MB0GA1UdDgQWBBTIwvylgSJu7lXvc1uHT3QsqEL+\n"
+        + "djAfBgNVHSMEGDAWgBS6Z0JCdjPYqKDgGOqWqG/gs9ErnDAKBggqhkjOPQQDAgNH\n"
+        + "ADBEAiBbLYQg7OfJycgBaNFj7t0XnL6L/OFA2Ra1LFsmjp/92gIgaXBzSDU6+Nfp\n"
+        + "Ah9LXwYdMlMMyXLIiqadZKfXOghrGg8=\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const OtherKey: string = "-----BEGIN PRIVATE KEY-----\n"
+        + "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgb9H/kyBf9w9fQi1b\n"
+        + "/OKyQ7IHzv2d53P7ALIgyPpHyzGhRANCAAShPoMIwk7S9fUdDBLj9GsioY1oUv/r\n"
+        + "2PGVsb8s0ic3+6MWUKWSA5PIev9fKYBDyXpSh/44UB7Zzf3/PGq+Mys9\n"
+        + "-----END PRIVATE KEY-----\n";
+
+    const SameNameIntermediate: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBjzCCATagAwIBAgIBAzAKBggqhkjOPQQDAjAaMRgwFgYDVQQDDA9OZXVyYSBU\n"
+        + "ZXN0IFJvb3QwIBcNMjAwMTAxMDAwMDAwWhgPMjEyMDAxMDEwMDAwMDBaMCIxIDAe\n"
+        + "BgNVBAMMF05ldXJhIFRlc3QgSW50ZXJtZWRpYXRlMFkwEwYHKoZIzj0CAQYIKoZI\n"
+        + "zj0DAQcDQgAENushRQSdvSkWzlN4HDRdjxMexrkmhGSmwktMZ4HsvzAsUDHjuGlD\n"
+        + "1focjn/uEIzTEgqVn8i16750Bx+cRCptmKNjMGEwDwYDVR0TAQH/BAUwAwEB/zAO\n"
+        + "BgNVHQ8BAf8EBAMCAQYwHQYDVR0OBBYEFJQm/qWkHcyKDjmrS+Xo5C4AWDosMB8G\n"
+        + "A1UdIwQYMBaAFJ/6p6wOpIMX2ux72r3OD/g2F1npMAoGCCqGSM49BAMCA0cAMEQC\n"
+        + "IEirw4srX0vyCgnxNuCRFrncYre2/vHR+xT1i+pBLRyqAiAk7/Jn9+uPfz1ufO2a\n"
+        + "eAQ5gJa/ax5ndBEDmcJPr57Rxw==\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const OtherCa: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBeDCCAR6gAwIBAgIUPMPNFkhf4lP5YhuMjIhpz0kG7sIwCgYIKoZIzj0EAwIw\n"
+        + "GTEXMBUGA1UEAwwOTmV1cmEgT3RoZXIgQ0EwIBcNMjAwMTAxMDAwMDAwWhgPMjEy\n"
+        + "MDAxMDEwMDAwMDBaMBkxFzAVBgNVBAMMDk5ldXJhIE90aGVyIENBMFkwEwYHKoZI\n"
+        + "zj0CAQYIKoZIzj0DAQcDQgAEb4SDyqkbiG4IkMj95xezbOxnFov+iuDvFYa4mnLj\n"
+        + "SJxep5DatxqsXsFJtoxSa27uzLczQFPzPpoTUiPBmNTZkqNCMEAwDwYDVR0TAQH/\n"
+        + "BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwHQYDVR0OBBYEFIeI0v2/HbERLS51d3p4\n"
+        + "1qODP70QMAoGCCqGSM49BAMCA0gAMEUCIQC3Yz9cmZrpHKG3SqUIwYcEb0eTfRKC\n"
+        + "RSRtQP5SVWRFUwIgHFIKoUvBDQBSPqBGy9y9eGKTt2sJp5TjSUkZj8psi6g=\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const RsaCert: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIDGTCCAgGgAwIBAgIUDobAuWuz5DvB1hJpZp+A2rM9qBgwDQYJKoZIhvcNAQEL\n"
+        + "BQAwGzEZMBcGA1UEAwwQcnNhLmV4YW1wbGUudGVzdDAgFw0yMDAxMDEwMDAwMDBa\n"
+        + "GA8yMTIwMDEwMTAwMDAwMFowGzEZMBcGA1UEAwwQcnNhLmV4YW1wbGUudGVzdDCC\n"
+        + "ASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBALie3siHSeKsJ8rxQgwLz2fA\n"
+        + "Uv95/i42YnUTDA5GOihi5S9HSxTWIn5QTC3tHUn8o+GtXmzxzFsnOOrKeOh+stsq\n"
+        + "rhFDcj9ieHai8OUeTchFQEwdtE65d1m7T77zF/50BgFXxmOs2b577ps7zgKWd2sW\n"
+        + "rhPNg3butYwIOCW7vqbpeI1YPylNEHPGFuXAi9ybf0NjG7alHHPrxxhjrWHRWpnY\n"
+        + "dm2YacPaJUrjiLLP/7g9HokA8ZYCyEdc0/wwzMesxmZI1m4KrmDFLrkZdgc45uQu\n"
+        + "2s3+w58maSbCDcQsw1BPjWTH4am88rQtYE5vrmTECu7Ab/s0FXfK2XR48Xt0F8sC\n"
+        + "AwEAAaNTMFEwHQYDVR0OBBYEFLjxxew2vMphwxRsV7+ABVf9zXGGMB8GA1UdIwQY\n"
+        + "MBaAFLjxxew2vMphwxRsV7+ABVf9zXGGMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZI\n"
+        + "hvcNAQELBQADggEBAEZLlQ/N6F42B8YKNjhXg3thixCYoz3xlY6XTZMPB/u69MkF\n"
+        + "8eDzI5S88zxzrCFidFJASKbFWuMpiJ5RzRLq7cbGgP7aSbAwn+qWEyalIK1G8Arr\n"
+        + "kJqhRMDXQOsaz1gxMzNQfgEUFfLg4dq9dMjkXeVn2Yi77ngjP32YfsEKBFOK98b8\n"
+        + "/7gZYmt18UwZ2/wUJ/XKindWVs4/tSysqje4NY+BPMbkGOPPS43Suta0ryGuNvRz\n"
+        + "HNK1nEhU8EjqDmOTygq6htuVoOk2lYg2nZzcNwk52ee+HCJIam7wIa4DQNEQG8yq\n"
+        + "q800JWkeFXCqm6MTLyMmQ2Clll8EI/+xfJJ0DBw=\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const RsaKey: string = "-----BEGIN PRIVATE KEY-----\n"
+        + "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC4nt7Ih0nirCfK\n"
+        + "8UIMC89nwFL/ef4uNmJ1EwwORjooYuUvR0sU1iJ+UEwt7R1J/KPhrV5s8cxbJzjq\n"
+        + "ynjofrLbKq4RQ3I/Ynh2ovDlHk3IRUBMHbROuXdZu0++8xf+dAYBV8ZjrNm+e+6b\n"
+        + "O84ClndrFq4TzYN27rWMCDglu76m6XiNWD8pTRBzxhblwIvcm39DYxu2pRxz68cY\n"
+        + "Y61h0VqZ2HZtmGnD2iVK44iyz/+4PR6JAPGWAshHXNP8MMzHrMZmSNZuCq5gxS65\n"
+        + "GXYHOObkLtrN/sOfJmkmwg3ELMNQT41kx+GpvPK0LWBOb65kxAruwG/7NBV3ytl0\n"
+        + "ePF7dBfLAgMBAAECggEABJBIyYQum1/ODAIys8GG+vWSF6aYVeQaQvKZlbC+t0ja\n"
+        + "iXSlsnoomB68A1adJrsMAgQbFW5UstwhWAxxOK4JFcnUS7DzHgX9HFGiyscY/R5Z\n"
+        + "HIiPcHK9NIagzgOMUEnl7BqTWNto9oBxwXyU9xNpGEiTPQITgdkcu71oReaCK/YG\n"
+        + "t3l6etjZukuHFft8LMvms//3p/6uPrnrZB8e37ZUDeTTx4CFej53C9q8wi1SUruR\n"
+        + "15Z8EKy7pa/ib4OLxvgk3ES0HsNhlqHSBcAkP6YVhPw177lVjaEG9dafKEy4iFiC\n"
+        + "E7tUbdfUp/ElZfEDnqXqBV69XS7rhhCIDoYNNDSTAQKBgQDhn2SXLga9CX/3lP/d\n"
+        + "WLpKr1Bdn9Y7asYm4KeRTa/TiAnJwSy3+wj3rTv2CQsXopw0HZQqGZMv5sYU1va/\n"
+        + "y8FoE6vieTm674xCJOmvd5HlGJocZ3UxbVaWKfmMxzhFByq9oipXu9aao12/qpay\n"
+        + "kJyAOoUZU4gr6gANBO0EBV5IqwKBgQDRej8y/eivNFjd+HwS+XAjhwJcwHkxFwbz\n"
+        + "VQvpsfc2wgYI6Gwr+X9u/NHTn/V/x5TQov97Io1Aw+cA+pAg0FEpyxjIbP5oD/j6\n"
+        + "jYYOp02yTEF6JOoUkh16rEG1n2x15l82wSD9awOoYM2E+My6JNIaTbYqa5PH5aUr\n"
+        + "Zl0yAN2tYQKBgQCPa/9JityFtlA+Vd0AG7LwXtk7aquIQauMcyqR10x5rvRp5/5B\n"
+        + "RbbBmsGO+NiwQZICHvtcd710qcIo5S0dZqyfOEH/SQhFqJkEQuq5u8xmUWlFvQ5m\n"
+        + "SRbNhgk4UDuYxaGJwlggRSt6SXcCq7H3+K1DZe/N1aeuIqW9oO/5ql/w2QKBgHgs\n"
+        + "5+D7JeiN4YXGrne8PodDRymrClwNV+F1oxX5EViKyyeFH7nCs0cbJ81+8TrTZx6i\n"
+        + "xGsCEYNcYESBevo4SLfvWlJxpSpSL4aedpAljz+A2/eVAe23Pc5I0JG/2ltxRKKG\n"
+        + "/cQlBr4sevuUOO95fEe22ZFQkkGWD8HsQf8T3BlBAoGARgbrM84xWOPGfAqDaHEs\n"
+        + "SGYZTaBKAQyg4pMSldDozv21KEFqlmdrG43RwCIXz9IicOG3PQ4KySoRlHumPVZb\n"
+        + "IwvGRoMVhidRHoCVSxv5j7ASpwRn6ROGYNy1STDFFvjr4+l9FS+IV2Bt300AlOsY\n"
+        + "hK3i7hm/dL8u5JGFhBKhmmQ=\n"
+        + "-----END PRIVATE KEY-----\n";
+
+    const RsaTraditionalKey: string = "-----BEGIN RSA PRIVATE KEY-----\n"
+        + "MIIEowIBAAKCAQEAuJ7eyIdJ4qwnyvFCDAvPZ8BS/3n+LjZidRMMDkY6KGLlL0dL\n"
+        + "FNYiflBMLe0dSfyj4a1ebPHMWyc46sp46H6y2yquEUNyP2J4dqLw5R5NyEVATB20\n"
+        + "Trl3WbtPvvMX/nQGAVfGY6zZvnvumzvOApZ3axauE82Ddu61jAg4Jbu+pul4jVg/\n"
+        + "KU0Qc8YW5cCL3Jt/Q2MbtqUcc+vHGGOtYdFamdh2bZhpw9olSuOIss//uD0eiQDx\n"
+        + "lgLIR1zT/DDMx6zGZkjWbgquYMUuuRl2Bzjm5C7azf7DnyZpJsINxCzDUE+NZMfh\n"
+        + "qbzytC1gTm+uZMQK7sBv+zQVd8rZdHjxe3QXywIDAQABAoIBAASQSMmELptfzgwC\n"
+        + "MrPBhvr1khemmFXkGkLymZWwvrdI2ol0pbJ6KJgevANWnSa7DAIEGxVuVLLcIVgM\n"
+        + "cTiuCRXJ1Euw8x4F/RxRosrHGP0eWRyIj3ByvTSGoM4DjFBJ5ewak1jbaPaAccF8\n"
+        + "lPcTaRhIkz0CE4HZHLu9aEXmgiv2Brd5enrY2bpLhxX7fCzL5rP/96f+rj6562Qf\n"
+        + "Ht+2VA3k08eAhXo+dwvavMItUlK7kdeWfBCsu6Wv4m+Di8b4JNxEtB7DYZah0gXA\n"
+        + "JD+mFYT8Ne+5VY2hBvXWnyhMuIhYghO7VG3X1KfxJWXxA56l6gVevV0u64YQiA6G\n"
+        + "DTQ0kwECgYEA4Z9kly4GvQl/95T/3Vi6Sq9QXZ/WO2rGJuCnkU2v04gJycEst/sI\n"
+        + "96079gkLF6KcNB2UKhmTL+bGFNb2v8vBaBOr4nk5uu+MQiTpr3eR5RiaHGd1MW1W\n"
+        + "lin5jMc4RQcqvaIqV7vWmqNdv6qWspCcgDqFGVOIK+oADQTtBAVeSKsCgYEA0Xo/\n"
+        + "Mv3orzRY3fh8EvlwI4cCXMB5MRcG81UL6bH3NsIGCOhsK/l/bvzR05/1f8eU0KL/\n"
+        + "eyKNQMPnAPqQINBRKcsYyGz+aA/4+o2GDqdNskxBeiTqFJIdeqxBtZ9sdeZfNsEg\n"
+        + "/WsDqGDNhPjMuiTSGk22KmuTx+WlK2ZdMgDdrWECgYEAj2v/SYrchbZQPlXdABuy\n"
+        + "8F7ZO2qriEGrjHMqkddMea70aef+QUW2wZrBjvjYsEGSAh77XHe9dKnCKOUtHWas\n"
+        + "nzhB/0kIRaiZBELqubvMZlFpRb0OZkkWzYYJOFA7mMWhicJYIEUrekl3Aqux9/it\n"
+        + "Q2XvzdWnriKlvaDv+apf8NkCgYB4LOfg+yXojeGFxq53vD6HQ0cpqwpcDVfhdaMV\n"
+        + "+RFYissnhR+5wrNHGyfNfvE602ceosRrAhGDXGBEgXr6OEi371pScaUqUi+GnnaQ\n"
+        + "JY8/gNv3lQHttz3OSNCRv9pbcUSihv3EJQa+LHr7lDjveXxHttmRUJJBlg/B7EH/\n"
+        + "E9wZQQKBgEYG6zPOMVjjxnwKg2hxLEhmGU2gSgEMoOKTEpXQ6M79tShBapZnaxuN\n"
+        + "0cAiF8/SInDhtz0OCskqEZR7pj1WWyMLxkaDFYYnUR6AlUsb+Y+wEqcEZ+kThmDc\n"
+        + "tUkwxRb46+PpfRUviFdgbd9NAJTrGISt4u4Zv3S/LuSRhYQSoZpk\n"
+        + "-----END RSA PRIVATE KEY-----\n";
+
+    const EdCert: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBSjCB/aADAgECAhRdHkxA8QBSVgV2+bHprRO3yt1yOjAFBgMrZXAwGjEYMBYG\n"
+        + "A1UEAwwPZWQuZXhhbXBsZS50ZXN0MCAXDTIwMDEwMTAwMDAwMFoYDzIxMjAwMTAx\n"
+        + "MDAwMDAwWjAaMRgwFgYDVQQDDA9lZC5leGFtcGxlLnRlc3QwKjAFBgMrZXADIQDy\n"
+        + "k3+eMnakzhwcZ85qGVQ4XAy/2bB4Yg8kIFNei1fIvKNTMFEwHQYDVR0OBBYEFIco\n"
+        + "4dtXFhN4Nnhkc4lwRXhmasjVMB8GA1UdIwQYMBaAFIco4dtXFhN4Nnhkc4lwRXhm\n"
+        + "asjVMA8GA1UdEwEB/wQFMAMBAf8wBQYDK2VwA0EAp/kxLo3/cOj+8R3xlCin+wXh\n"
+        + "YDWdBe+XAYRgVUmPsQ2F5yxGzPbV9WM3AdoMAxv4N4Pr+H1nPKbaS8oF1VqaCA==\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const EdKey: string = "-----BEGIN PRIVATE KEY-----\n"
+        + "MC4CAQAwBQYDK2VwBCIEIDjOqsZuAURsRdo37sDT0AZzQ+dhwheZJRH7mHEMtLI/\n"
+        + "-----END PRIVATE KEY-----\n";
+
+    const Ed448Cert: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBnDCCARygAwIBAgIUHWuMwaSctz+J4p6atr15jQX6nmkwBQYDK2VxMB0xGzAZ\n"
+        + "BgNVBAMMEmVkNDQ4LmV4YW1wbGUudGVzdDAgFw0yMDAxMDEwMDAwMDBaGA8yMTIw\n"
+        + "MDEwMTAwMDAwMFowHTEbMBkGA1UEAwwSZWQ0NDguZXhhbXBsZS50ZXN0MEMwBQYD\n"
+        + "K2VxAzoANgkk7HL+KRu/KAPWgzaClAvmqBZ7K06vGmtScvd5p6CUV8UiHlCC/d6y\n"
+        + "QVE1sukz06wjeOkRIWcAo1MwUTAdBgNVHQ4EFgQUpCw9D3G/XT2yAd8aor7Ru2rm\n"
+        + "DTcwHwYDVR0jBBgwFoAUpCw9D3G/XT2yAd8aor7Ru2rmDTcwDwYDVR0TAQH/BAUw\n"
+        + "AwEB/zAFBgMrZXEDcwAikzmuUBrVshb6QGH3+1rK3XPcemTgQ5uyp3+HydWNPWDZ\n"
+        + "Ty6CRvjy4WoOnQ1mm04yTVKROVfQ/AAJbKdOY8m92iUvBuRhya4H86hGudCPYn+X\n"
+        + "WywhMLTEi2L6tvSltcMAqi57kREsy69ayO6NJL7GMQA=\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const Ed448Key: string = "-----BEGIN PRIVATE KEY-----\n"
+        + "MEcCAQAwBQYDK2VxBDsEOXCctmPOIIQ4ayys8Y4fC8e+x9A9qLPAUP4lG2sBJ2dA\n"
+        + "4fw2zF5bLWB/WZWWg5JxDYYk0Xepw2JpuA==\n"
+        + "-----END PRIVATE KEY-----\n";
+
+    const P384Cert: string = "-----BEGIN CERTIFICATE-----\n"
+        + "MIIBzDCCAVKgAwIBAgIUGErHxNjsnFeFtvybwd7qa9oBzlEwCgYIKoZIzj0EAwIw\n"
+        + "HDEaMBgGA1UEAwwRcDM4NC5leGFtcGxlLnRlc3QwIBcNMjAwMTAxMDAwMDAwWhgP\n"
+        + "MjEyMDAxMDEwMDAwMDBaMBwxGjAYBgNVBAMMEXAzODQuZXhhbXBsZS50ZXN0MHYw\n"
+        + "EAYHKoZIzj0CAQYFK4EEACIDYgAEQ8CbLTuXR6QOXweAS2hVGbYZEPT0lZhEJR/1\n"
+        + "ilCaT4g12F+LpvZy6ILsIEm3FnzY3r+x5sFbJI01Xiygnt7Z6bfarHkzSvZ92pqr\n"
+        + "tLQZ0KzJhwtKtncZXSH7JY8KGsEFo1MwUTAdBgNVHQ4EFgQULaMLfQ954D0BaV2o\n"
+        + "th3x8cBFt9IwHwYDVR0jBBgwFoAULaMLfQ954D0BaV2oth3x8cBFt9IwDwYDVR0T\n"
+        + "AQH/BAUwAwEB/zAKBggqhkjOPQQDAgNoADBlAjBE95Vm68VfZZBEhN53sqXYllyF\n"
+        + "kLJOEUSHY5cPgCJJpOCoZ8Pj0Ddol8k7DZgAFW8CMQC3H1uzd0ODrltdQfDiMDeD\n"
+        + "h4+/mLqZTMDrKUOm7gFLvaFoavHAuf/W0bvKiMe+2MQ=\n"
+        + "-----END CERTIFICATE-----\n";
+
+    const P384Key: string = "-----BEGIN PRIVATE KEY-----\n"
+        + "MIG2AgEAMBAGByqGSM49AgEGBSuBBAAiBIGeMIGbAgEBBDAnjjQljgxPYpl3rTVs\n"
+        + "1DE580j8+9zh1b4ptP+2avOkXOHuTj72810EkRgzaczbm82hZANiAARDwJstO5dH\n"
+        + "pA5fB4BLaFUZthkQ9PSVmEQlH/WKUJpPiDXYX4um9nLoguwgSbcWfNjev7HmwVsk\n"
+        + "jTVeLKCe3tnpt9qseTNK9n3amqu0tBnQrMmHC0q2dxldIfsljwoawQU=\n"
+        + "-----END PRIVATE KEY-----\n";
+
+    const P384EcKey: string = "-----BEGIN EC PRIVATE KEY-----\n"
+        + "MIGkAgEBBDAnjjQljgxPYpl3rTVs1DE580j8+9zh1b4ptP+2avOkXOHuTj72810E\n"
+        + "kRgzaczbm82gBwYFK4EEACKhZANiAARDwJstO5dHpA5fB4BLaFUZthkQ9PSVmEQl\n"
+        + "H/WKUJpPiDXYX4um9nLoguwgSbcWfNjev7HmwVskjTVeLKCe3tnpt9qseTNK9n3a\n"
+        + "mqu0tBnQrMmHC0q2dxldIfsljwoawQU=\n"
+        + "-----END EC PRIVATE KEY-----\n";
+
+    const EncryptedKey: string = "-----BEGIN ENCRYPTED PRIVATE KEY-----\n"
+        + "MIH0MF8GCSqGSIb3DQEFDTBSMDEGCSqGSIb3DQEFDDAkBBAiCx2VquU1G2/ANorg\n"
+        + "+vyZAgIIADAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQBKgQQz49/Z/GHTMixHMfB\n"
+        + "pqg3ZQSBkM7eQ8WWIsC6EuMmWWxzDOKqaEpwZeJh0T3h94O8UOo55V5TDFwT5aww\n"
+        + "IRrE88r1cqXLNC6zzowBDexnDojMG0TVuEllXhavJhPhElXqzcalzRR52BZw5lnu\n"
+        + "k60vT7zDayFkv1pFLcFUxWEATMOT+ydnwdwQ8Ncn1xjouSrx8NPdKkcseOK5suBI\n"
+        + "kKHGxu87Iw==\n"
+        + "-----END ENCRYPTED PRIVATE KEY-----\n";
+
+    const X25519Key: string = "-----BEGIN PRIVATE KEY-----\n"
+        + "MC4CAQAwBQYDK2VuBCIEINDy/BsnTvTcgnffWyy83x9+Zx02fKTyczT1DisXqktJ\n"
+        + "-----END PRIVATE KEY-----\n";
+
+    // Clock readings, in seconds since the epoch: inside the validity of the test certificates (2030-01-01), before it
+    // (2017-07-14) and after it (2128-06-11).
+    const Inside: int64 = 1893456000;
+    const Before: int64 = 1500000000;
+    const After: int64 = 5000000000;
+
+    let clock_at = func(seconds: int64) -> fixed_clock.FixedClock => fixed_clock.of(instant.of_epoch_seconds(seconds, 0));
+
+    // Serves a scripted sequence of bundles and change answers. The bundles are not checked here: `reload` checks them.
     let Source = class (
         export let chain: string = Leaf;
         export let key: string = Key;
+        export let trust: string = RootCert;
         export let fail_next: bool = false;
         export let dirty: bool = false;
         export let loads: int = 0;
@@ -29,7 +277,7 @@ let ResolverTests = module (
                 fail_next = false;
                 return result.Result<resolver.CertificateBundle>.Err(error.custom("test.load", "disk unreadable"));
             }
-            return resolver.bundle(chain, key, Intermediate);
+            return result.Result<resolver.CertificateBundle>.Ok(new resolver.CertificateBundle(chain, key, trust));
         };
 
         export let changed = func -> result.Result<bool> {
@@ -39,7 +287,7 @@ let ResolverTests = module (
             return result.Result<bool>.Ok(answer);
         };
 
-        export let.override to_string = func -> string => "Source";
+        export override let to_string = func -> string => "Source";
     );
 
     let code_of = func(failure: error.Error) -> string => match (error.root_cause(failure)) {
@@ -66,7 +314,7 @@ let ResolverTests = module (
     };
 
     export let test_poll_respects_the_interval = func {
-        last clock = fixed_clock.of(instant.Epoch);
+        last clock = clock_at(Inside);
         last source = new Source();
         last rotating = test.assert_ok<resolver.DynamicCertResolver>(resolver.create(new bound(source.load), new bound(source.changed), clock,
             duration.of_seconds(30)));
@@ -92,7 +340,7 @@ let ResolverTests = module (
     };
 
     export let test_failed_reload_keeps_the_current_bundle = func {
-        last clock = fixed_clock.of(instant.Epoch);
+        last clock = clock_at(Inside);
         last source = new Source();
         last rotating = test.assert_ok<resolver.DynamicCertResolver>(resolver.create(new bound(source.load), new bound(source.changed), clock,
             duration.of_seconds(0)));
@@ -123,6 +371,267 @@ let ResolverTests = module (
         last source = new Source();
         source.fail_next = true;
         test.assert_err<resolver.DynamicCertResolver>(resolver.create(new bound(source.load), new bound(source.changed),
-            fixed_clock.of(instant.Epoch), duration.of_seconds(1)));
+            clock_at(Inside), duration.of_seconds(1)));
+    };
+
+    let reserve_watch_path = func -> path.Path {
+        for (let attempt in 0 .. 1024) {
+            last candidate = path.of("resolver-watch-fixture-" + attempt.to_string() + ".pem");
+            match (files.open(candidate, files.OpenMode.CreateNew)) {
+                result.Result.Ok(file) => {
+                    test.assert_ok<unit.Unit>(file.close());
+                    return candidate;
+                },
+                result.Result.Err(problem) => {
+                    match (problem) {
+                        error.Error.Io { kind, message, path } => {
+                            test.assert_with(kind == error.IoErrorKind.AlreadyExists, message);
+                        },
+                        _ => {
+                            test.fail("could not reserve a temporary certificate path");
+                        },
+                    }
+                },
+            }
+        }
+        test.fail("all temporary certificate paths are occupied");
+        return path.of("");
+    };
+
+    export let test_file_watch_retries_a_failed_reload = func {
+        last file = reserve_watch_path();
+        test.assert_ok<unit.Unit>(fs.write_text(file, "initial"));
+        last clock = clock_at(Inside);
+        last source = new Source();
+        last rotating = test.assert_ok<resolver.DynamicCertResolver>(resolver.create(new bound(source.load),
+            new bound(source.changed), clock, duration.of_seconds(1)));
+        last empty = test.assert_err<unit.Unit>(resolver.watch_paths(rotating, new));
+        test.assert_equal_string("tls.watch", code_of(empty));
+        test.assert_ok<unit.Unit>(resolver.watch_paths(rotating, new([file.to_string()])));
+        source.chain = Leaf + Intermediate;
+        source.fail_next = true;
+        test.assert_ok<unit.Unit>(fs.write_text(file, "a new certificate chain"));
+        test.assert(!test.assert_ok<bool>(rotating.poll()));
+        clock.advance(duration.of_seconds(1));
+        test.assert_equal_string("test.load", code_of(test.assert_err<bool>(rotating.poll())));
+        test.assert_equal_int64(0, rotating.generation());
+        clock.advance(duration.of_seconds(1));
+        test.assert(test.assert_ok<bool>(rotating.poll()));
+        test.assert_equal_int64(1, rotating.generation());
+        test.assert_ok<unit.Unit>(fs.remove_file(file));
+        clock.advance(duration.of_seconds(1));
+        last missing = test.assert_err<bool>(rotating.poll());
+        match (missing) {
+            error.Error.Io { kind, message, path } => {
+                test.assert(kind == error.IoErrorKind.NotFound);
+            },
+            _ => {
+                test.fail("expected a missing-file error");
+            },
+        }
+        test.assert_equal_int64(1, rotating.generation());
+    };
+
+    // A resolver with generation 0 on the default (valid) bundle, read at `seconds`.
+    let resolver_at = func(source: Source, seconds: int64) -> resolver.DynamicCertResolver =>
+        test.assert_ok<resolver.DynamicCertResolver>(resolver.create(new bound(source.load),
+            new bound(source.changed), clock_at(seconds), duration.of_seconds(0)));
+
+    // The message of a refusal by `bundle`.
+    let assert_bundle_refused = func(chain: string, key: string, trust: string, expected: string) {
+        last failure = test.assert_err<resolver.CertificateBundle>(resolver.bundle(chain, key, trust));
+        test.assert_equal_string("tls.certificate", code_of(failure));
+        test.assert_equal_string(expected, error.message(failure));
+    };
+
+    // A reload of the source's current material is refused: error code, message, bundle and generation.
+    let assert_reload_refused = func(rotating: resolver.DynamicCertResolver, expected: string) {
+        last before = rotating.current();
+        last generation = rotating.generation();
+        last failure = test.assert_err<bool>(rotating.reload());
+        test.assert_equal_string("tls.certificate", code_of(failure));
+        test.assert_equal_string("certificate reload failed; generation " + generation.to_string()
+            + " stays in use: " + expected, error.message(failure));
+        test.assert(rotating.current().equals(before));
+        test.assert_equal_int64(generation, rotating.generation());
+    };
+
+    export let test_junk_bundle_is_refused = func {
+        last junk_chain = "-----BEGIN CERTIFICATE-----\nnot base64 at all!!\n-----END CERTIFICATE-----";
+        last junk_key = "-----BEGIN PRIVATE KEY-----\n%%%\n-----END PRIVATE KEY-----";
+        assert_bundle_refused(junk_chain, junk_key, "", "the chain is not valid PEM: parse error at 31: invalid character in PEM line");
+        // Valid base64 that is not a certificate.
+        assert_bundle_refused("-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n", Key, "", "the chain holds certificate 1, which does not parse as X.509: parse error at 0: end-of-contents tag is not DER");
+        // A good chain with a key that is not DER.
+        assert_bundle_refused(Leaf, junk_key, "", "the key is not valid PEM: parse error at 28: invalid character in PEM line");
+        assert_bundle_refused(Leaf, "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n", "", "the PRIVATE KEY block is not a PKCS #8 key: parse error at 0: end-of-contents tag is not DER");
+        assert_bundle_refused("", Key, "", "the chain holds no PEM certificate");
+        assert_bundle_refused(Leaf, "", "", "the key text must hold exactly one PEM private key block, not 0");
+        assert_bundle_refused(Leaf, Key + Key, "", "the key text must hold exactly one PEM private key block, not 2");
+        // The same junk through a loader is refused by reload and leaves the working bundle in place.
+        last source = new Source();
+        last rotating = resolver_at(source, Inside);
+        source.chain = junk_chain;
+        source.key = junk_key;
+        assert_reload_refused(rotating, "the chain is not valid PEM: parse error at 31: invalid character in PEM line");
+        // ... and by `create`, which has no bundle to keep.
+        test.assert_equal_string("tls.certificate", code_of(test.assert_err<resolver.DynamicCertResolver>(
+            resolver.create(new bound(source.load), new bound(source.changed), clock_at(Inside),
+                duration.of_seconds(0)))));
+    };
+
+    export let test_key_that_does_not_match_the_leaf_is_refused = func {
+        // A well-formed key of another certificate, in every supported key type and format.
+        assert_bundle_refused(Leaf, OtherKey, "", "the private key does not match the public key of the leaf certificate");
+        assert_bundle_refused(Leaf, RsaKey, "", "the private key does not match the public key of the leaf certificate");
+        assert_bundle_refused(Leaf, EdKey, "", "the private key does not match the public key of the leaf certificate");
+        assert_bundle_refused(Leaf, P384Key, "", "the private key does not match the public key of the leaf certificate");
+        assert_bundle_refused(RsaCert, Key, "", "the private key does not match the public key of the leaf certificate");
+        assert_bundle_refused(RsaCert, OtherKey, "", "the private key does not match the public key of the leaf certificate");
+        assert_bundle_refused(EdCert, Key, "", "the private key does not match the public key of the leaf certificate");
+        assert_bundle_refused(Ed448Cert, EdKey, "", "the private key does not match the public key of the leaf certificate");
+        assert_bundle_refused(EdCert, Ed448Key, "", "the private key does not match the public key of the leaf certificate");
+        assert_bundle_refused(P384Cert, Key, "", "the private key does not match the public key of the leaf certificate");
+        assert_bundle_refused(Leaf, P384EcKey, "", "the private key does not match the public key of the leaf certificate");
+        last source = new Source();
+        last rotating = resolver_at(source, Inside);
+        source.key = OtherKey;
+        assert_reload_refused(rotating, "the private key does not match the public key of the leaf certificate");
+        source.chain = OtherLeaf + Intermediate;
+        source.key = Key;
+        assert_reload_refused(rotating, "the private key does not match the public key of the leaf certificate");
+    };
+
+    export let test_chain_out_of_order_is_refused = func {
+        // The intermediate before the leaf.
+        assert_bundle_refused(Intermediate + Leaf, Key, "", "the chain is out of order: the issuer of certificate 1 (CN=Neura Test Intermediate) is not the subject of certificate 2 (CN=one.example.test)");
+        // The next certificate is another CA: its name is not the issuer's.
+        assert_bundle_refused(Leaf + OtherCa, Key, "", "the chain is out of order: the issuer of certificate 1 (CN=one.example.test) is not the subject of certificate 2 (CN=Neura Other CA)");
+        // The next certificate has the issuer's name but not its key: the signature does not verify.
+        assert_bundle_refused(Leaf + SameNameIntermediate, Key, "", "the chain is out of order: certificate 1 (CN=one.example.test) is not signed by the key of certificate 2");
+        // The intermediate does not chain to a skipped certificate.
+        assert_bundle_refused(Leaf + Intermediate + OtherCa, Key, "", "the chain is out of order: the issuer of certificate 2 (CN=Neura Test Intermediate) is not the subject of certificate 3 (CN=Neura Other CA)");
+        last source = new Source();
+        last rotating = resolver_at(source, Inside);
+        source.chain = Leaf + SameNameIntermediate;
+        assert_reload_refused(rotating, "the chain is out of order: certificate 1 (CN=one.example.test) is not signed by the key of certificate 2");
+        source.chain = Intermediate + Leaf;
+        source.key = Key;
+        assert_reload_refused(rotating, "the chain is out of order: the issuer of certificate 1 (CN=Neura Test Intermediate) is not the subject of certificate 2 (CN=one.example.test)");
+    };
+
+    export let test_leaf_validity_is_checked_at_the_clock = func {
+        // `bundle` has no clock, so it accepts a certificate whatever the date.
+        test.assert_ok<resolver.CertificateBundle>(resolver.bundle(Leaf + Intermediate, Key, RootCert));
+        last early = test.assert_err<resolver.DynamicCertResolver>(resolver.create(new bound(new Source().load),
+            new bound(new Source().changed), clock_at(Before), duration.of_seconds(0)));
+        test.assert_equal_string("tls.certificate", code_of(early));
+        test.assert_equal_string("the leaf certificate is not valid yet: notBefore is 2020-01-01T00:00:00Z, the clock reads 2017-07-14T02:40:00Z", error.message(early));
+        last late = test.assert_err<resolver.DynamicCertResolver>(resolver.create(new bound(new Source().load),
+            new bound(new Source().changed), clock_at(After), duration.of_seconds(0)));
+        test.assert_equal_string("tls.certificate", code_of(late));
+        test.assert_equal_string("the leaf certificate has expired: notAfter is 2120-01-01T00:00:00Z, the clock reads 2128-06-11T08:53:20Z", error.message(late));
+        // A running resolver: the same bundle is refused once the clock leaves the validity period, and the
+        // working bundle stays.
+        last source = new Source();
+        last clock = clock_at(Inside);
+        last rotating = test.assert_ok<resolver.DynamicCertResolver>(resolver.create(new bound(source.load),
+            new bound(source.changed), clock, duration.of_seconds(0)));
+        source.chain = Leaf + Intermediate;
+        clock.set(instant.of_epoch_seconds(Before, 0));
+        assert_reload_refused(rotating, "the leaf certificate is not valid yet: notBefore is 2020-01-01T00:00:00Z, the clock reads 2017-07-14T02:40:00Z");
+        clock.set(instant.of_epoch_seconds(After, 0));
+        assert_reload_refused(rotating, "the leaf certificate has expired: notAfter is 2120-01-01T00:00:00Z, the clock reads 2128-06-11T08:53:20Z");
+        clock.set(instant.of_epoch_seconds(Inside, 0));
+        test.assert(test.assert_ok<bool>(rotating.reload()));
+        test.assert_equal_int64(1, rotating.generation());
+    };
+
+    export let test_validity_period_is_inclusive = func {
+        // notBefore is 2020-01-01T00:00:00Z and notAfter 2120-01-01T00:00:00Z.
+        last source = new Source();
+        last clock = clock_at(1577836800);
+        last rotating = test.assert_ok<resolver.DynamicCertResolver>(resolver.create(new bound(source.load),
+            new bound(source.changed), clock, duration.of_seconds(0)));
+        clock.set(instant.of_epoch_seconds(4733510400, 0));
+        test.assert(!test.assert_ok<bool>(rotating.reload()));
+        clock.set(instant.of_epoch_seconds(1577836799, 0));
+        assert_reload_refused(rotating, "the leaf certificate is not valid yet: notBefore is 2020-01-01T00:00:00Z, the clock reads 2019-12-31T23:59:59Z");
+        clock.set(instant.of_epoch_seconds(4733510401, 0));
+        assert_reload_refused(rotating, "the leaf certificate has expired: notAfter is 2120-01-01T00:00:00Z, the clock reads 2120-01-01T00:00:01Z");
+    };
+
+    export let test_unsupported_and_encrypted_keys_are_refused = func {
+        assert_bundle_refused(Leaf, EncryptedKey, "", "the key is encrypted; a password-protected key is not supported");
+        assert_bundle_refused(Leaf, X25519Key, "", "the private key algorithm X25519 is not supported");
+        assert_bundle_refused(Leaf, "-----BEGIN PUBLIC KEY-----\nx\n-----END PUBLIC KEY-----\n", "", "the key is not valid PEM: parse error at 27: invalid PEM Base64");
+        assert_bundle_refused(Leaf, "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n", "",
+            "the key block OPENSSH PRIVATE KEY is not supported; use PRIVATE KEY, EC PRIVATE KEY or RSA PRIVATE KEY");
+        last source = new Source();
+        last rotating = resolver_at(source, Inside);
+        source.key = EncryptedKey;
+        assert_reload_refused(rotating, "the key is encrypted; a password-protected key is not supported");
+        source.key = X25519Key;
+        assert_reload_refused(rotating, "the private key algorithm X25519 is not supported");
+    };
+
+    export let test_trust_bundle_must_parse = func {
+        assert_bundle_refused(Leaf, Key, "not pem", "the trust bundle holds no PEM certificate");
+        assert_bundle_refused(Leaf, Key, "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n", "the trust bundle holds certificate 1, which does not parse as X.509: parse error at 0: end-of-contents tag is not DER");
+        assert_bundle_refused(Leaf, Key, RootCert + Key, "the trust bundle holds a PRIVATE KEY block; only CERTIFICATE blocks are allowed");
+        assert_bundle_refused(Leaf, Key, "-----BEGIN CERTIFICATE-----\n%%%\n-----END CERTIFICATE-----\n", "the trust bundle is not valid PEM: parse error at 28: invalid character in PEM line");
+        test.assert_ok<resolver.CertificateBundle>(resolver.bundle(Leaf, Key, RootCert + OtherCa));
+        last source = new Source();
+        last rotating = resolver_at(source, Inside);
+        source.trust = "not pem";
+        assert_reload_refused(rotating, "the trust bundle holds no PEM certificate");
+    };
+
+    export let test_chain_length_is_bounded = func {
+        let many = "";
+        for (let i in 0 .. 16) {
+            many += Leaf;
+        }
+        // Sixteen certificates are parsed (and then fail the order check, since a leaf did not issue itself).
+        test.assert_equal_string("tls.certificate", code_of(test.assert_err<resolver.CertificateBundle>(
+            resolver.bundle(many, Key, ""))));
+        assert_bundle_refused(many + Leaf, Key, "", "the chain holds more than 16 certificates");
+    };
+
+    // PKCS #8 and SEC1 EC keys, RSA in PKCS #8 and PKCS #1, Ed25519 and Ed448: each is accepted with its own
+    // certificate. Two tests, so each stays well inside the default step limit.
+    export let test_ec_keys_match_their_leaves = func {
+        test.assert_ok<resolver.CertificateBundle>(resolver.bundle(Leaf, Key, ""));
+        test.assert_ok<resolver.CertificateBundle>(resolver.bundle(Leaf, EcKey, ""));
+        test.assert_ok<resolver.CertificateBundle>(resolver.bundle(P384Cert, P384Key, ""));
+        test.assert_ok<resolver.CertificateBundle>(resolver.bundle(P384Cert, P384EcKey, ""));
+    };
+
+    export let test_rsa_and_edwards_keys_match_their_leaves = func {
+        test.assert_ok<resolver.CertificateBundle>(resolver.bundle(RsaCert, RsaKey, ""));
+        test.assert_ok<resolver.CertificateBundle>(resolver.bundle(RsaCert, RsaTraditionalKey, ""));
+        test.assert_ok<resolver.CertificateBundle>(resolver.bundle(EdCert, EdKey, ""));
+        test.assert_ok<resolver.CertificateBundle>(resolver.bundle(Ed448Cert, Ed448Key, ""));
+    };
+
+    export let test_rotation_to_another_valid_bundle = func {
+        last source = new Source();
+        last rotating = resolver_at(source, Inside);
+        last before = rotating.current();
+        test.assert_equal<int>(1, before.chain_length());
+        source.chain = OtherLeaf + Intermediate;
+        source.key = OtherKey;
+        test.assert(test.assert_ok<bool>(rotating.reload()));
+        test.assert_equal_int64(1, rotating.generation());
+        test.assert(!rotating.current().equals(before));
+        test.assert_equal<int>(2, rotating.current().chain_length());
+        test.assert_equal_string(OtherLeaf + Intermediate, rotating.current().chain_pem);
+        // A different key type rotates too, and the same material again does not.
+        source.chain = EdCert;
+        source.key = EdKey;
+        test.assert(test.assert_ok<bool>(rotating.reload()));
+        test.assert_equal_int64(2, rotating.generation());
+        test.assert(!test.assert_ok<bool>(rotating.reload()));
+        test.assert_equal_int64(2, rotating.generation());
     };
 );

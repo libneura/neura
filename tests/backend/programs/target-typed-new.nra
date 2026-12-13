@@ -1,7 +1,7 @@
 // Target-typed `new` in every position that gives it a type, and typed
 // multi-binding (ObjectLifecycle.md, Target-typed new; Types.md, Tuples).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Pair = class (
     export let left: int = 0;
@@ -36,23 +36,23 @@ let Tag = class (
 );
 
 // An overload is chosen by the class that 'new' can construct.
-let describe = func(pair: Pair) -> string => "pair " + pair.sum().to_string()
+const describe = func(pair: Pair) -> string => "pair " + pair.sum().to_string()
     or func(value: int) -> string => "int " + value.to_string();
 
-let make = func() -> Pair {
+const make = func() -> Pair {
     return new(4, 5);
 };
 
-let total = func(first: Pair, second: Pair) -> int => first.sum() + second.sum();
+const total = func(first: Pair, second: Pair) -> int => first.sum() + second.sum();
 
 let counter: int = 0;
-let next = func() -> int {
+const next = func() -> int {
     counter = counter + 1;
     return counter;
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // The two forms without arguments are the same.
         let a: Pair = new;
         let b: Pair = new Pair();
@@ -81,13 +81,13 @@ let Main = module:program.Entry (
 
         // Typed multi-binding: each value is lowered with its own expected
         // type, from left to right.
-        let [k, v]: [Pair, Tag] = new(5, 6), new;
+        let k: Pair, v: Tag = new(5, 6), new;
         console.print_line(k.sum().to_string() + " " + v.name);
-        const [first, second] = next(), next();
+        const first, second = next(), next();
         console.print_line(first.to_string() + " " + second.to_string());
-        let [label, amount]: [string, int64] = "total", 9;
+        let label: string, amount: int64 = "total", 9;
         console.print_line(label + " " + amount.to_string());
-        let [whole, _] = [11, "ignored"];
+        let (whole, _) = (11, "ignored");
         console.print_line(whole.to_string());
         return program.ExitCode.Ok;
     };

@@ -1,0 +1,13 @@
+error[E0911]: the constructor of 'Connection' is internal to its library
+    --> $DIR/internal-sql-connection.nra:5:55
+     |
+   5 | const forge = func(lease: int64) -> sql.Connection => new sql.Connection("main", lease);
+     |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ used outside the library that declares it
+    ::: $ROOT/stdlib/std/data/sql.nra:1061:9
+     |
+1061 |         .Internal
+     |         --------- 'init' is marked internal here
+     |
+     = note: an .Internal declaration of the standard library is usable only inside the standard library
+
+For more information about this error, try `neura explain E0911`.

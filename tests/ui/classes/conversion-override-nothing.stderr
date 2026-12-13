@@ -1,0 +1,13 @@
+error[E0502]: 'convert' overrides no conversion of a base class
+  --> $DIR/conversion-override-nothing.nra:10:12
+   |
+10 |     export override let convert = func() -> string => "named";
+   |            ^^^^^^^^ no alternative returns a type that a base class converts to
+   |
+   = note: an alternative that returns a type of its own adds a conversion, without 'override'
+help: remove 'override'
+   |
+10 |     export override let convert = func() -> string => "named";
+   |            ---------
+
+For more information about this error, try `neura explain E0502`.

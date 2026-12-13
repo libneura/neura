@@ -1,0 +1,15 @@
+error[E0911]: class 'Secret' is internal to its library
+ --> $DIR/internal-inferred-assignment.nra:7:12
+  |
+6 |     let held = kit.give();
+  |         ---- 'held' is declared here with type Secret
+7 |     held = new;
+  |            ^^^ used outside the library that declares it
+ ::: $DIR/acme/kit.nra:2:5
+  |
+2 |     .Internal
+  |     --------- 'Secret' is marked internal here
+  |
+  = note: an .Internal declaration is usable only from files in '$DIR/acme' and its subdirectories
+
+For more information about this error, try `neura explain E0911`.

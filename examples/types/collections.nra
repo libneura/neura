@@ -5,7 +5,7 @@ let Collections = module (
         names[0] = "Grace"; // Replacing an element does not change the length.
         last count: int = names.length; // 2
 
-        last queue: string[list] = new(["first"]);
+        last queue: List<string> = new(["first"]);
         queue.append("second");
         queue.remove_at(0); // queue now contains "second".
 
@@ -13,13 +13,13 @@ let Collections = module (
         last grid: string[][] = [["a", "b"], ["c"]];
         last cell: string = grid[0][1]; // "b"
 
-        last lists: string[list][list] = new([new(["a"]), new(["b", "c"])]);
+        last lists: List<List<string>> = new([new(["a"]), new(["b", "c"])]);
         lists[0].append("d");
-        last array_of_lists: string[list][] = [new(["a"]), new];
+        last array_of_lists: List<string>[] = [new(["a"]), new];
         array_of_lists[1].append("b");
 
         last indices = {0 .. names.length};
-        last even_indices: int[list] = new(0 .. names.length : 2);
+        last even_indices: List<int> = new(0 .. names.length : 2);
 
         // names[2] and names[-1] raise a bounds error; neither accesses memory.
         // names.append("new"); is invalid: arrays cannot change length.

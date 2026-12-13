@@ -2,14 +2,14 @@
 // status: 134
 // run-options: --gpu=off --deny-entropy --max-steps 1500000000
 // stderr: explicit program failure \(trap reason 3\): invalid argument: FROST identifier must be nonzero
-let frost = import:Std.Crypto.Advanced.Frost;
-let cases = import:FrostTestCases;
-let program = import:Std.Program;
-let test = import:Std.Test;
-let vectors = import:FrostVectors;
+import Std.Crypto.Advanced.Frost as frost;
+import FrostTestCases as cases;
+import Std.Program as program;
+import Std.Test as test;
+import FrostVectors as vectors;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let _ = frost.identifier(0);
         return program.ExitCode.Ok;
     };

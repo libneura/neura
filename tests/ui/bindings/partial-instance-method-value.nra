@@ -1,0 +1,9 @@
+// Taking a method as a value keeps the partly constructed 'instance'.
+let Counter = class (
+    export let count: int;
+    export let init = func() {
+        let step = next;
+        count = 0;
+    };
+    export let next = func() -> int => count + 1;
+);

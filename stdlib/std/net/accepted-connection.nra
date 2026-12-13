@@ -1,0 +1,122 @@
+import Std.Io.Internal.Bytes as bytes;
+import Std.Net.Internal.Handoff as handoff;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Result;
+import Std.Net.Internal.Socket as socket;
+import * from Std.Core.Unit;
+
+/// @brief A connection that a listener accepted for another task to serve (Concurrency.md section 8.4).
+///
+/// `TcpListener.accept_handle` and `TlsAcceptor.accept_handle` return one. It is an `.Immutable` handle: it holds
+/// the host's connection ID, its address text and, for TLS, the acceptor's server settings, so it crosses a spawn
+/// or a channel. The serving task turns it into a stream with `TcpStream.adopt` or `TlsStream.adopt`, which
+/// succeeds once. A TLS connection is handed off before its handshake: `TlsStream.adopt` runs the handshake in
+/// the adopting task, within the acceptor's `handshake_timeout`, so a slow client delays only that task. A
+/// failed handshake closes the connection and is reported to the adopting task alone. The host decides which adoption is first, so of two tasks that
+/// adopt copies of one handle, exactly one gets the stream and the other fails with the Custom error
+/// `AdoptedCode`. Adopting a closed connection fails with Closed, and adopting it as the wrong kind of stream
+/// with `KindCode`. The host never gives a closed connection's ID to a later one, so a stale handle cannot reach
+/// another connection.
+///
+/// A listener keeps at most its `max_unadopted` connections (64 by default) accepted and not yet adopted; at
+/// that limit `accept_handle` fails with `LimitCode` without taking a connection, which waits in the system's
+/// queue. `close` releases a connection no task will serve, and the end of the run closes any that are left.
+///
+/// After adoption the stream has one owner, the task that adopted it, so the hand-off shares no program state
+/// and leaves the memory model of section 5.4 unchanged. A handle is not for a parallel map item: a worker
+/// cannot make the host request that adopts it, so a parallel item can hold the handle but never adopt it
+/// (E0601). Needs the net capability.
+/// @see [Std.Net.AcceptedConnection](https://github.com/libneura/neura/wiki/Stdlib-Net-AcceptedConnection)
+.Since("0.3.1")
+export let AcceptedConnection = module (
+    /// @brief The stream a connection becomes: TCP for `TcpStream.adopt`, TLS for `TlsStream.adopt`.
+    export const ConnectionKind = enum (Tcp, Tls);
+
+    /// @brief The default of `TcpListener.max_unadopted`.
+    export const DefaultMaxUnadopted: int = 64;
+    /// @brief The code of the Custom error of a second adoption: "net.adopted".
+    export const AdoptedCode: string = "net.adopted";
+    /// @brief The code of the Custom error of an accept at the listener's limit: "net.unadopted_limit".
+    export const LimitCode: string = "net.unadopted_limit";
+    /// @brief The code of the Custom error of an adoption as the wrong kind of stream: "net.handoff_kind".
+    export const KindCode: string = "net.handoff_kind";
+
+    /// @brief An accepted connection waiting for the task that will serve it.
+    /// Made by `TcpListener.accept_handle` and `TlsAcceptor.accept_handle`; its constructor is internal.
+    .[Immutable]
+    export const AcceptedConnection = class (
+        /// @brief The kind of stream it becomes.
+        export last kind: ConnectionKind;
+        /// @brief The host's connection ID, never reused within a run.
+        .Internal
+        export last id: int64;
+        /// @brief The peer the accept reported, `address:port` with an IPv6 address in brackets, or "" when the
+        /// host reported none. The adopted stream's text and error messages use it.
+        export last label: string;
+        /// @brief For TLS, the certificate file of the acceptor's `TlsConfig`; empty for TCP. The TLS fields fix
+        /// the server handshake that `TlsStream.adopt` runs.
+        export last certificate_file: string;
+        /// @brief For TLS, the private key file; empty for TCP.
+        export last key_file: string;
+        /// @brief For TLS, the ALPN protocols, most preferred first, in the library's packed form; empty for TCP.
+        export last protocols: string;
+        /// @brief For TLS, the handshake deadline in nanoseconds, from the acceptor's `handshake_timeout`; 0 for TCP.
+        export last handshake_nanos: int64;
+        /// @brief For TLS, the lowest version, 12 or 13; 0 for TCP.
+        export last lowest_version: int;
+        /// @brief For TLS, the highest version, 12 or 13; 0 for TCP.
+        export last highest_version: int;
+        /// @brief For TLS, the client CA file, empty when no client certificate is required.
+        export last client_ca_file: string;
+        /// @brief For TLS, whether the handshake requests kernel TLS.
+        export last kernel_offload: bool;
+
+        /// @brief A TCP connection. Only the library creates one: its argument comes from an internal module.
+        .Internal
+        export const init = func(opened: socket.Handle) {
+            kind = ConnectionKind.Tcp;
+            id = opened.id;
+            label = opened.address;
+            certificate_file = "";
+            key_file = "";
+            protocols = "";
+            handshake_nanos = 0;
+            lowest_version = 0;
+            highest_version = 0;
+            client_ca_file = "";
+            kernel_offload = false;
+        }
+        /// @brief A TCP connection whose adopter runs the TLS server handshake. Only the library creates one.
+        or func(opened: socket.Handle, certificate: string, key: string, packed_protocols: string,
+            deadline_nanos: int64, lowest: int, highest: int, client_ca: string, offload: bool) {
+            kind = ConnectionKind.Tls;
+            id = opened.id;
+            label = opened.address;
+            certificate_file = certificate;
+            key_file = key;
+            protocols = packed_protocols;
+            handshake_nanos = deadline_nanos;
+            lowest_version = lowest;
+            highest_version = highest;
+            client_ca_file = client_ca;
+            kernel_offload = offload;
+        };
+
+        /// @brief Adopts the connection and closes it, for a connection no task will serve. Fails as `adopt`
+        /// does, and then closes nothing: a connection another task adopted stays that task's.
+        .NoDiscard
+        export const close = func -> Result<Unit> {
+            handoff.claim(handoff.KindTcp, id, label)?;
+            return match (host.close(id)) {
+                host.DoneOutcome.Ok => bytes.ok(),
+                host.DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "connection close failed", label)),
+            };
+        };
+
+        /// @brief "AcceptedConnection(Tcp, from PEER)" or "AcceptedConnection(Tls, from PEER)", or the kind alone when
+        /// the host reported no peer.
+        export override const to_string = func -> string =>
+            "AcceptedConnection(" + kind.to_string() + (if (label.byte_length > 0) ", from " + label else "") + ")";
+    );
+);

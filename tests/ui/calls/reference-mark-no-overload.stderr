@@ -1,0 +1,12 @@
+error[E0408]: no matching overload of 'choose'
+ --> $DIR/reference-mark-no-overload.nra:7:18
+  |
+3 | const choose = func(value: int, other: int) -> string => "value"
+  |       ------ this alternative takes (int32, int32)
+4 |     or func(value: &int, other: int) -> string => "reference";
+  |        ---- this alternative takes (&int32, int32)
+...
+7 |     let picked = choose(&a, "text");
+  |                  ^^^^^^^^^^^^^^^^^^ no alternative of 'choose' accepts these arguments
+
+For more information about this error, try `neura explain E0408`.

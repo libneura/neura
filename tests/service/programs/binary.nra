@@ -1,12 +1,12 @@
 // Writes the first argument's count of 64 KiB blocks to standard output:
 // every byte value in turn, NUL bytes included.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let Binary = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
-        last block: uint8[list] = new;
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last block: List<uint8> = new;
         let i = 0;
         while (i < 65536) {
             block.append((i % 256) as uint8);

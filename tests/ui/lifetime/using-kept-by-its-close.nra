@@ -1,0 +1,42 @@
+// E0475: the resource's own close keeps it.
+import Std.Io.Closeable as closeable;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let kept_any: any? = nil;
+let stored: bool = false;
+let Holder = class ( export let closed = func -> bool => false; );
+
+let Resource = class implements closeable.Closeable (
+    export let closed: bool = false;
+    export let close = func -> Result<Unit> {
+        closed = true;
+        kept_any = instance;
+        return Result<Unit>.Ok(Unit.Value);
+    };
+);
+
+const make = func() -> Resource => new Resource();
+
+const work = func() -> Result<int> {
+    using (const source = make()) {
+        let n = source.closed;
+    }
+    return Result<int>.Ok(0);
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let r = work();
+        if (kept_any is k: Resource) {
+            console.println("kept after close: closed={}", k.closed);
+        } else if (kept_any is w: Holder) {
+            console.println("kept a holder after close: closed={}", w.closed());
+        } else {
+            console.println("nothing kept");
+        }
+        return program.ExitCode.Ok;
+    };
+);

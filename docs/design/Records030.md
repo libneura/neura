@@ -2,7 +2,15 @@
 
 This note fixes the grammar and rules of the 0.3.0 data-and-contracts milestone before it is implemented, as [the 0.3.0 baseline](Release030.md) requires: immutable record classes with copy construction, interface properties and virtual accessors, static interface requirements with a small set of generic-math contracts, and compiler-owned derivation of JSON codecs. It builds on [grouped parameters and `=> set`](Parameters030.md), [semantic facts](Representation030.md) and [storage and construction](Storage030.md). The rows move to [Types](../lang/Types.md), [Polymorphism](../lang/Polymorphism.md), [Object lifecycle](../lang/ObjectLifecycle.md), [the standard library](../lang/Stdlib.md) and [the NeuraIR format](../NirFormat.md) in the change that implements them.
 
+Class hooks were removed in 0.3.1 ([Removed in 0.3.1](Hooks030.md#removed-in-031)); the rules here that mention them describe 0.3.0.
+
+This note is historical: it records the 0.3.0 forms as they were. Its `.Final` tag and `=> set` constructor were replaced in 0.3.1 by `const` and class headers ([Neura 0.3.1](../lang/Neura0.3.1.md)), and its examples keep the 0.3.0 spelling.
+
 Status: *proposed* on 2026-11-17, and *implemented* on the milestone branch the same day for steps 2 to 9 of the [order of work](#order-of-work). The owner was away and had asked for autonomous work toward 0.3.0, so the rows are implemented as written by autonomous agents and await the owner's confirmation; "proposed" stays until then, and a row marked "implemented, proposed" is in the compiler and still awaits it. Step 2 implements the value members of inline payload enums, and step 9 JSON derivation. The [tooling](#tooling) rows, the decompiler row and the debugger's raw display are implemented; the debugger does not yet step over generated functions. Changes to a row made in the implementation are listed, with the reason, under [Decisions taken in the implementation](#decisions-taken-in-the-implementation). A row the owner changes is changed here and on the page that owns it in one later change.
+
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [Types](../lang/Types.md) states the current form.
+
+Superseded in 0.3.1: this note's records are immutable classes, which a program constructs with `new`, compares by identity, holds as class or interface references and may share by `with`. In 0.3.1 a record is a value type ([Types](../lang/Types.md#records)): it is declared `const X = record (...)`, constructed by name without `new` (E0585), never `nil`, compared by `==` over its components (`===` is E0597) and not converted to a class or interface reference (E0596), and it is stored in the words of its components. The rows below that give a record a class, an object identity, a `let X = record` declaration or a conversion to an interface describe the 0.3.0 design and are not the 0.3.1 rules; the grammar of the header, copy construction, interface properties, static requirements and derivation stand where [Types](../lang/Types.md#records) and the [language status](../lang/Status.md) say so.
 
 The milestone adds no NVR operation and changes no image of a program that uses none of its features. It adds one NeuraIR operation (the call of a static requirement through a type parameter), five symbol attributes, and value members for payload enums. The calls milestone's note was written beside this one: it fixes a named argument as `name: expression` and makes the parameter names of an exported declaration part of its signature. The notes of the hooks and matching milestones were not written yet; where a rule depends on them it says what it assumes.
 
@@ -10,8 +18,8 @@ The milestone adds no NVR operation and changes no image of a program that uses 
 
 <!-- example: fragment: the 0.3.0 design; these forms do not compile yet -->
 ```neura
-let json = import:Std.Encoding.Json;
-let.promote _ = import:Std.Core.Arithmetic;
+import Std.Encoding.Json as json;
+import * from Std.Core.Arithmetic;
 
 let Named = interface (
     let name: string;
@@ -26,12 +34,12 @@ let User = record implements Named (
 
 let Shape = class (
     export let label: string = "shape";
-        | get.virtual: label;
+        | virtual get: label;
 );
 
 let Circle = class: Shape (
-    export let.override label: string;
-        | get.override: "circle of " + label;
+    export override let label: string;
+        | override get: "circle of " + label;
 );
 
 let sum = func<T: Additive<T>>(items: T[]) -> T {
@@ -48,8 +56,8 @@ let UserJson = derive json.Codec<User> {
 
 let main = func() -> int {
     last user = new User(7, "Ada", true);
-    last renamed = new with(user) { name: "Grace" };
-    return renamed === user ? 1 : 0;
+    last renamed = with(user) { name: "Grace" };
+    return if (renamed === user) 1 else 0;
 };
 ```
 
@@ -81,7 +89,7 @@ mapping      = ( "field" | "variant" ) qualified-name ":" string ";"
 | `record` begins a record only as the first token of the initializer of a `let` or `const` declaration that has no type annotation, and only when the tokens after it are `implements`, or `(` followed by any tags and then one of: a name and `:`; one of the keywords `export`, `let`, `const`, `static`; or the word `last` and a name. None of those begins an argument list today. Every other use of the name is an expression, so `let total = record();`, `let entry = record("B");`, `let small = record < limit;` and `record(first);` keep their meaning. | implemented, proposed |
 | A record is declared wherever a class declaration is accepted today, and nowhere else. | implemented, proposed |
 | `record<T> (...)` and `record: Base (...)` are therefore read as expressions and fail as such, at the first `:` (`E0202`) and at the `:` (`E0201`); when the initializer begins with `record <` or is the bare name `record`, the error carries the help `a record is not generic in this release` or `a record has no base class`. | implemented, proposed |
-| After the M5 named arguments, `let x = record(count: limit);` reads as a record with one field. A call of a function named `record` whose first argument is named, written as the whole initializer of an unannotated declaration, is written `(record)(count: limit)`. | implemented, proposed |
+| After the M5 named arguments, `let x = record(count: limit);` reads as a record with one field. A call of a function named `record` whose first argument is named, written as the whole initializer of an unannotated declaration, is written `(record)(count: limit)`. Since 0.3.1 `record` is a reserved word, and that parenthesised call is [`E0284`](../diagnostics/E0284.md). | implemented, proposed |
 | `new with` always begins copy construction. A class named `with` can no longer be constructed by `new with(...)`; no source in the repository does. The source expression is one expression in parentheses, the braces are required, and they may be empty. | implemented, proposed |
 | `derive` begins a derivation only as the first token of a declaration's initializer and only when an identifier follows it. Two adjacent identifiers begin no expression, so no accepted program changes. | implemented, proposed |
 | `field` and `variant` are words only at the start of a mapping inside a derivation's braces. A mapping's right side is one string literal: no concatenation, no constant name, no interpolation. | implemented, proposed |
@@ -103,14 +111,14 @@ A record is a nominal class that is final and deeply immutable, with a generated
 | --- | --- |
 | `let User = record (id: int64, name: string);` declares the class `User` with one `export last` field per component, in order, and the constructor `export let init = func(id: int64, name: string) => set;`. The parser builds those members and expands the shorthand with `expand_constructor_shorthands`, so construction, definite assignment and `last` are the rules of [the constructor shorthand](Parameters030.md#constructor-shorthand). No other constructor exists and no path writes a field outside it. | implemented, proposed |
 | A record is constructed like any class: `new User(7, "Ada")`, target-typed `new(7, "Ada")`, and with named arguments once M5 lands, whose labels are the field names. | implemented, proposed |
-| A record behaves as a class tagged `#Final` and `#Immutable`. Extending it is `E0912`. Its instances are shared between tasks as those of an `#Immutable` class are. Writing either tag is allowed and changes nothing; `#Sealed` and `#NotThreadSafe` conflict as they do with the written tags. | implemented, proposed |
+| A record behaves as a class tagged `.Final` and `.Immutable`. Extending it is `E0912`. Its instances are shared between tasks as those of an `.Immutable` class are. Writing either tag is allowed and changes nothing; `.Sealed` and `.NotThreadSafe` conflict as they do with the written tags. | implemented, proposed |
 | A record is a reference type. `nil` is a value of every record type, `==` and `!=` compare identity, `is` and `as` work as for classes, and a record may be stored in `class`. | implemented, proposed |
 | A record may implement interfaces whose requirements its fields, its generated value members or interface defaults satisfy: property requirements that need only `get`, `equals`, `hash_code`, `to_string`, and methods with default bodies. Any other requirement is unsatisfied (`E0504`). | implemented, proposed |
 | A field's type must be *record-eligible* (table below); otherwise `E0571` at the component's type. | implemented, proposed |
 | A record needs at least one component. A component may not be named `init`, `deinit`, `equals`, `hash_code`, `to_string` or `instance`. Two components with one name are `E0303`. | implemented, proposed |
 | `destroy` of a record is an error (`E0514`): copies share their children, so the collector owns every record. | implemented, proposed |
 | A record declares no class hook, and the hooks milestone gives it the identity hooks. No record field holds a class whose hooks could change the stored view, because the only class types a field may hold are records. | proposed |
-| A record has no deconstruction protocol. `let [a, b] = user;` stays an error. | implemented, proposed |
+| A record has no deconstruction protocol. `let (a, b) = user;` stays an error. | implemented, proposed |
 
 | Field type | Record-eligible |
 | --- | --- |
@@ -119,7 +127,7 @@ A record is a nominal class that is final and deeply immutable, with a generated
 | A tuple, or a payload enum (including `Optional<T>`) | When every element or payload is. The inline limit (`E0449`) applies as it does to any field. |
 | A record, including the record being declared | Yes |
 | `Std.Collections.Frozen.FrozenList<T>` | When the frozen-collection work lands and `T` is eligible; that work adds the row. Until then it is a class like any other. |
-| Any other class (also one tagged `#Immutable`), an interface, `class`, an array, a list, a function type, `&T`, `any`, a scope-bound type | No |
+| Any other class (also one tagged `.Immutable`), an interface, `class`, an array, a list, a function type, `&T`, `any`, a scope-bound type | No |
 
 ### Storage
 
@@ -202,7 +210,7 @@ The hooks milestone defines the admission events of a class-valued property; thi
 | A requirement is called only through a type parameter or through an implementing class's own name (an ordinary static call). `Additive<int>.zero()`, and `value.zero()` on an interface-typed value, are `E0576`: there is no dispatch on a run-time value. | implemented, proposed |
 | Specialization replaces every such call with a direct call of the implementation for the type argument. Nothing remains to resolve at run time, and nothing dispatches through `any`. | implemented, proposed |
 | A requirement adds no storage, per specialization or otherwise. A generic class still shares its static members across type arguments. | implemented, proposed |
-| A contract's name promises nothing. An implementation may trap, allocate, run its class's static initializer, or be unsafe to call from a task; each specialization has the effects of the implementation it calls, and `#Pure` and task safety are checked on the specialized program. No pass reassociates, reorders or parallelizes calls because the requirement is named `add`. | implemented, proposed |
+| A contract's name promises nothing. An implementation may trap, allocate, run its class's static initializer, or be unsafe to call from a task; each specialization has the effects of the implementation it calls, and `.Pure` and task safety are checked on the specialized program. No pass reassociates, reorders or parallelizes calls because the requirement is named `add`. | implemented, proposed |
 | An interface with static requirements is still an interface type. A class instance may be stored in it; a primitive may not. | implemented, proposed |
 
 ### Primitive conformance and the contracts
@@ -227,7 +235,7 @@ The new companion functions are the operators: `add` is `left + right` and `mult
 | `let Name = derive G<T>;` or `... { mappings };` asks a compiler-owned generator for a module named `Name`. `G` must resolve to a generator the compiler owns; the only one in 0.3.0 is `Std.Encoding.Json.Codec`, declared in the trusted library. Any other target is `E0579`. | implemented, proposed |
 | A derivation is a member of a file or a module. It is not written in a function body, a class or an interface, and is not an expression. `export` exports the module. | implemented, proposed |
 | The result is a module of ordinary checked functions. It is not an object: nothing is allocated to hold a codec, and `Name` is used as a module is (`UserJson.encode(user)`). | implemented, proposed |
-| Tags never cause generation. `#Serializable` stays reserved; `#SerialName` and `#Skip` are informational since [reflection](Reflect030.md) (`Std.Reflect.Codec` reads them), and a derivation does not read any of them. | implemented, proposed |
+| Tags never cause generation. `.Serializable` stays reserved; `.SerialName` and `.Skip` are informational since [reflection](Reflect030.md) (`Std.Reflect.Codec` reads them), and a derivation does not read any of them. | implemented, proposed |
 | A mapping `field Q.member: "wire";` pins the wire name of a record field, or of a named payload field written `Enum.Variant.field`; `variant Enum.Variant: "wire";` pins a variant's. `Q` is resolved like any type name. The member must exist, be accessible, and belong to a shape reachable from `T` (`E0318`). Two mappings for one member, an empty wire name, and two members of one record, one enum or one named payload with the same wire name after mapping are `E0319`. A mapping holds for every occurrence of the shape in this derivation and for no other derivation. | implemented, proposed |
 | Two derivations for one type are two independent modules. | implemented, proposed |
 
@@ -250,11 +258,12 @@ The new companion functions are the operators: `add` is `left + right` and `mult
 | Integers of every width | A number written as an integer, exactly. Decoding accepts only a number with no fraction and no exponent that the type holds; it goes through the type's `parse`, never through a float. | implemented, proposed |
 | Floats of every width | The shortest round-trip text. Encoding a NaN or an infinity returns an error; decoding a number that rounds to an infinity does too. | implemented, proposed |
 | `string` | A string | implemented, proposed |
-| Record | An object with one member per field, in declaration order. A nil record is `null`. | implemented, proposed |
+| `char` (0.3.1) | A string of that one character. Decoding refuses a string of any other length in Unicode scalar values, and any other JSON value, with `json.codec.type`. | implemented |
+| Record | An object with one member per field, in declaration order. From 0.3.1 a record is never absent, so it is never `null`, and a field whose type is not optional fails to decode when its member is missing or `null` (`json.codec.missing`). | implemented, proposed |
 | Tuple | An array of exactly the tuple's length | implemented, proposed |
 | Enum, fieldless or not | An object whose `"variant"` is the variant's wire name. A fieldless variant has no `"payload"`; positional payloads are a `"payload"` array in order; named payloads are a `"payload"` object. | implemented, proposed |
-| `Optional<U>` as the type of a record field | `None` omits the member; a missing member decodes as `None`; a present member decodes as `Some`. A present `null` is `Some(nil)` when `U` is a record and an error otherwise. | implemented, proposed |
-| `Optional` anywhere else (a tuple element, an enum payload, inside another `Optional`, the root) | Rejected (`E0590`) | implemented, proposed |
+| `U?` or `U??` as the type of a record field | From 0.3.1: for `U?`, absence omits the member, and a missing member and `null` both decode to `nil`. For `U??`, an absent outer layer omits the member and `Some(nil)` is `null`; a missing member decodes to `nil` and `null` to `Some(nil)`. | implemented, proposed |
+| `Optional` anywhere else (a tuple element, an enum payload, a third layer of a field, the root) | Rejected (`E0590`) | implemented, proposed |
 | `FrozenList<U>` | An array, when the frozen-collection work lands with its element and size limits. Until then rejected. | proposed |
 | A shape that can reach itself (a record holding its own type, directly or through others) | Rejected (`E0590`): the first generator accepts only acyclic shapes. | implemented, proposed |
 | Anything not record-eligible | Rejected (`E0590`) | implemented, proposed |
@@ -282,7 +291,7 @@ For text decoding, the codec uses the JSON parser's ordered member view so it ca
 | --- | --- |
 | A record is a `Class` symbol with the attribute `class.record`; its fields, constructor and value members are ordinary symbols and bodies. A program that imports it from a `.nir` file finds the same members, and may copy-construct it. | implemented, proposed |
 | A copy lowers to a scoped value: the source in a temporary, a nil check that fails as a nil field read does, the replacements, the field reads, and `Allocate` with the constructor. No new operation. | implemented, proposed |
-| `T.name(...)` lowers to the new operation `ConformanceCall`: its symbol is the requirement, its first type argument is the type the call goes through, and its operands are the arguments. It is the one NeuraIR format change of the milestone and is written under the next free NeuraIR minor version, which the lead assigns when the step merges (the reader is at 1.10 as this note is written). A file without the operation keeps its version and bytes. An earlier reader rejects the newer version. | implemented, proposed |
+| `T.name(...)` lowers to the new operation `ConformanceCall`: its symbol is the requirement, its first type argument is the type the call goes through, and its operands are the arguments. It is the one NeuraIR format change of the milestone and is written under the next free NeuraIR minor version, which is assigned when the step merges (the reader is at 1.10 as this note is written). A file without the operation keeps its version and bytes. An earlier reader rejects the newer version. | implemented, proposed |
 | The verifier accepts `ConformanceCall` only before specialization, only for a bodyless static function of an interface, and only with a type argument that is a type parameter bounded by that interface or a type that conforms. After specialization none remains; one that does is `E0899`. | implemented, proposed |
 | Specialization resolves a `ConformanceCall` by `static.implements`: the function that carries the attribute for that requirement's declaration and for the type, or for the nearest base of the type that has one. Lowering attaches it to every implementation when it checks a class or a companion, so a library compiled to `.nir` carries its conformances. A bound satisfied by a primitive makes lowering load the companion, by the mechanism that loads it for a primitive-qualified call. | implemented, proposed |
 | Analyses that run before specialization (purity, task safety, effect and retention summaries) treat a `ConformanceCall` as they treat a value member of a type parameter: deferred, and decided on each specialization. `DispatchTargets` and `Converter::implementation` find a function by its owner and name, hidden accessors included, so a `VirtualCall` of a getter has every override and adapter as a target and the converter builds its dispatch block unchanged. | implemented, proposed |
@@ -293,12 +302,12 @@ For text decoding, the codec uses the JSON parser's ordered member view so it ca
 | The collector and the ABI are unchanged: a record is traced as an object, and a property of a multiword type returns its words as any function does (NVR 1.7). | implemented, proposed |
 | The decompiler shows a record as a class with its generated methods, an adapter as a method, and a derived module as a module. With names in the image it uses them; it does not claim to recover `record`, `new with` or `derive` spellings, which lower as their written-out forms do. | implemented, proposed: the decompiler needed no change; `tests/records/records.py` checks the names with provenance and their absence without it |
 
-Where the work goes. The lowering lane has one writer, so each feature lives in its own file with a few call sites in `lowering.cpp`:
+Where the work goes. Lowering has one writer, so each feature lives in its own file with a few call sites in `lowering.cpp`:
 
 | Area | Files and functions |
 | --- | --- |
 | Syntax | `src/parser/syntax.hpp` (`Declaration`, `AccessorClause`, `Expr::Kind`); `src/parser/parser.cpp`: `declaration` (the `record` and `derive` branches beside `class`), `new_expression` (`with`), `accessor_clauses` and `skip_accessor_clauses` (`.virtual`, `.override`, bodyless), `recover` |
-| Records | new `src/neura-ir/lowering_records.inc`: eligibility, value members, copy construction; called from `Lowering::declare`, `Lowering::lower_declaration` and `Lowering::expression_node`; `Lowering::check_constructor_shorthand` unchanged; `src/neura-ir/tags.cpp` for the implied `#Final` and `#Immutable` |
+| Records | new `src/neura-ir/lowering_records.inc`: eligibility, value members, copy construction; called from `Lowering::declare`, `Lowering::lower_declaration` and `Lowering::expression_node`; `Lowering::check_constructor_shorthand` unchanged; `src/neura-ir/tags.cpp` for the implied `.Final` and `.Immutable` |
 | Payload-enum value members | `src/neura-ir/aggregate.hpp` (`supports_value_members`), `src/neura-ir/dispatch.cpp` (`DispatchTargets::value_members`), the value functions of `src/backend/converter.cpp` |
 | Properties and virtual accessors | `src/neura-ir/lowering_accessors.inc`: `check_accessor_member`, `declare_accessors`, `accessor`, `lower_accessors`, `route_field`, `read_place`, `store_place`; `Lowering::check_interfaces` and the interface-member check in `Lowering::lower_declaration`; `Lowering::check_override` |
 | Static requirements | `Lowering::resolve` (the body rule for static functions), `Lowering::find` (type parameters in a static requirement), `Lowering::select` and `Lowering::call` (`T.name`), `Lowering::check_interfaces`, `Lowering::type_arguments` (the bound check, `E0418`, for a primitive); `src/neura-ir/ir.hpp`, `nir_format.cpp`, `ir_print.cpp`, `verifier.cpp`, `linker.cpp`, `specialize.cpp`, `purity.cpp`, `task_analysis.cpp`, `src/ir-optimization/effects.cpp` |
@@ -323,7 +332,7 @@ Codes of this milestone: `E0570` to `E0579`, `E0318`, `E0319` and `E0590`. Synta
 | Code | Title | Span | Message and fix |
 | --- | --- | --- | --- |
 | `E0570` | invalid record declaration | The offending token or component | One message per cause: `a record component has no default value`, `a record component takes no 'export'` (or `let`, `last`, `const`, `static`), `a record needs at least one component`, `a record component cannot be named 'init'` (and the other reserved names), `a record holds components only`. Fix: remove the part, or write a class. |
-| `E0571` | record field of a type a record cannot hold | The component's type | `field 'tags' has type 'string[list]', which a record cannot hold`, with a label naming the rule (mutable, not a record, no value equality) and help: hold a record, a tuple or an enum of eligible types, or declare the type as an `#Immutable` class and not as a record. |
+| `E0571` | record field of a type a record cannot hold | The component's type | `field 'tags' has type 'string[list]', which a record cannot hold`, with a label naming the rule (mutable, not a record, no value equality) and help: hold a record, a tuple or an enum of eligible types, or declare the type as an `.Immutable` class and not as a record. |
 | `E0572` | copy construction of a value that is not a record | The source expression | `'new with' copies a record, and this is 'Shape'` (a class, an interface, `class`, nil, a type parameter). Fix: construct the class with `new`. |
 | `E0573` | invalid interface property | The clause or the property | `an interface property needs '| get;'`, `an interface property has no initializer`, `a property clause in an interface has no body`, `an interface property is declared with 'let'`. Suggestion: insert `| get;`, or delete the body. |
 | `E0574` | invalid virtual accessor | The clause's word | `'.virtual' has no meaning in an interface`, `a clause is '.virtual' or '.override', not both`. |
@@ -348,7 +357,7 @@ Reused codes, with the message this milestone adds:
 | `E0504` | A property or static requirement the class does not satisfy: `'Rank' must have an exported field 'name: string' that can be read`, `... that can be assigned`, `'Money' must declare 'static let zero = func() -> Money'`. |
 | `E0510`, `E0515`, `E0520`, `E0524` | A write to a get-only property; a missing inherited accessor inside an override; a repeated clause; `&` of a property. |
 | `E0514`, `E0912` | `destroy` of a record; a class that extends a record. |
-| `E0449`, `E0907` | A record field over the inline limit; `#Sealed` or `#NotThreadSafe` on a record. |
+| `E0449`, `E0907` | A record field over the inline limit; `.Sealed` or `.NotThreadSafe` on a record. |
 
 ## Edge cases
 
@@ -370,21 +379,21 @@ Records:
 12. `let total = record();`, `let e = record("B");`, `record(first);`, `return record(second);` with a function `record` in scope: accept; calls, unchanged.
 13. `let x = record(count: limit);` with a function `record` in scope: parsed as a record; reject `E0421` at `limit`, which names a value and not a type, with the help to write `(record)(...)`. `let x = (record)(count: limit);` accept.
 14. `let record = 1; let r: int = record;`: accept; a name.
-15. `#Since("0.3.0") let P = record (#Deprecated("use b") a: int, b: int);`: accept; tags on the record and on a field.
-16. `#Immutable #Final let P = record (x: int);`: accept. `#Sealed let P = record (...)`: reject `E0907`.
+15. `.Since("0.3.0") let P = record (.Deprecated("use b") a: int, b: int);`: accept; tags on the record and on a field.
+16. `.Immutable .Final let P = record (x: int);`: accept. `.Sealed let P = record (...)`: reject `E0907`.
 17. `let P = record (x: int, x: int);`: reject `E0303` at the second `x`.
 18. `let P = record (init: int);`: reject `E0570` at the name.
 19. `let P = record (items: int[list]);`, `(f: func() -> int)`, `(r: &int)`, `(c: class)`, `(n: Named)`: reject `E0571` at each type.
-20. `let P = record (m: Money);` with `Money` an `#Immutable` class: reject `E0571`, with help to make `Money` a record.
+20. `let P = record (m: Money);` with `Money` an `.Immutable` class: reject `E0571`, with help to make `Money` a record.
 21. `let Node = record (value: int, next: Node);`: accept; `new Node(1, nil)` and a chain of them.
-22. `let P = record (pair: [int, string], state: Optional<Node>, mode: Mode);`: accept.
+22. `let P = record (pair: (int, string), state: Optional<Node>, mode: Mode);`: accept.
 23. `let P = record (cell: Optional<int[list]>);`: reject `E0571` at the type, naming the list inside.
 24. `let Q = class: P ();` with `P` a record: reject `E0912`.
 25. `new P(1, 2)`, `let p: P = new(1, 2);`, `new P(y: 2, x: 1)` (M5): accept; fields as given.
 26. `new P(1)` and `new P()`: reject `E0407`.
 27. `p.x = 3;`: reject `E0445`; a record has no place where a field can be assigned again.
 28. `destroy p;`: reject `E0514`.
-29. `let [a, b] = p;`: reject, as for any class today.
+29. `let (a, b) = p;`: reject, as for any class today.
 30. `new P(1, 2) == new P(1, 2)` is false; `===` is true; `p == p` is true.
 31. Two records with the same components: `new A(1) === new B(1)` is false, and so is `a.equals(nil)`. `nil_record === p` traps (nil receiver).
 32. A `float64` field: NaN equals NaN under `===`; `0.0` and `-0.0` differ; hashes agree for equal values and differ for the zeros.
@@ -458,7 +467,7 @@ Virtual accessors:
 91. `shape.label += "!"` with virtual get and set: receiver once, dispatched getter, concatenation, dispatched setter.
 92. A virtual getter satisfying an interface requirement, overridden in a subclass: the interface read reaches the override.
 93. `&shape.label`: reject `E0524`, as today.
-94. `let.override` of a property of a `#Final` class's base, and `.virtual` in a `#Final` class: accept; nothing can override the second.
+94. `let.override` of a property of a `.Final` class's base, and `.virtual` in a `.Final` class: accept; nothing can override the second.
 
 Static requirements:
 
@@ -476,7 +485,7 @@ Static requirements:
 106. `Money.zero()`: accept; an ordinary static call.
 107. `let f = T.add;`: reject `E0576`; a requirement is called, not taken as a value, in 0.3.0.
 108. An implementation whose class has a static initializer: `sum<Money>` runs it at the first `T.zero()`, and a `spawn` of that specialization is rejected as it is for any call that may initialize.
-109. `#Pure` on `sum`: decided per specialization; pure for `int32`, rejected (`E0917`) at the specialization whose `add` is not.
+109. `.Pure` on `sum`: decided per specialization; pure for `int32`, rejected (`E0917`) at the specialization whose `add` is not.
 110. A generic function with a static bound compiled to `.nir`, instantiated by an importing program with its own class and with `int32`: accept, same image as from source.
 111. `class<T> implements Additive<Vec<T>>`: reject `E0501` (a static member using the class's type parameter).
 112. `module implements Additive<int> (...)` in user code: reject `E0578`.
@@ -518,7 +527,7 @@ Incomplete input in the editor, and the lookahead:
 142. `let P = record (id` at the end of the buffer: an expression by the lookahead; one `E0203`, and no record is declared.
 143. An interface with `let name: string;` and then `|` at the end of the buffer: one `E0202` (expected `get` or `set`); the interface keeps its other members, and completion offers `get;` and `set;`.
 144. `export let.override label: string;` followed by `| get.` at the end of the buffer: one `E0202`; completion offers `override:`. Under an ordinary field it offers `virtual:`.
-145. `let small = record < limit;` and `let pair = record > 0 ? record : 0;` with a binding `record`: accept; comparisons.
+145. `let small = record < limit;` and `let pair = if (record > 0) record else 0;` with a binding `record`: accept; comparisons.
 146. `let P = record implements` at the end of the buffer: one `E0206`; no later declaration is lost.
 
 ## Order of work
@@ -572,7 +581,7 @@ The standard library keeps its classes in this milestone. Converting library typ
 ## Decisions taken without the owner
 
 1. **A record is always a heap object**, never inline value words, because identity equality, nil, one allocation per copy and the exclusion of value-struct classes each require it.
-2. **Only records are class-typed record fields.** Other `#Immutable` classes are rejected until a derivation design checks their value contracts, since the compiler cannot verify that a hand-written `equals` agrees with its `hash_code`.
+2. **Only records are class-typed record fields.** Other `.Immutable` classes are rejected until a derivation design checks their value contracts, since the compiler cannot verify that a hand-written `equals` agrees with its `hash_code`.
 3. **Records are not generic, have no methods and no defaults in 0.3.0**, the stricter reading of "data-only"; **they may implement interfaces** their fields and generated members satisfy, so that a record can meet a property contract.
 4. **Payload enums gain value members**, since records must hold `Optional` and other payload enums and no contract existed for them.
 5. **Record hash is the tuple formula without the type; record text is the qualified name with named fields.** Both are free of identity numbers and image-local identifiers, so they are stable across builds.
@@ -594,9 +603,9 @@ The standard library keeps its classes in this milestone. Converting library typ
 
 ## Decisions taken in the implementation
 
-1. **A record's value members are written as source writes them.** Lowering declares `equals`, `hash_code` and `to_string` from syntax trees whose bodies it fills once the field types are known: a nil record field is tested with `== nil` before its own member is called, and the hash is computed in `uint64` and masked to 32 bits, since the language has no wrapping operator. A hand-written class with those bodies builds the same image (`tests/records/equivalence`).
+1. **A record's value members are intrinsic.** Since 0.3.1 a record is a value type, and its `equals`, `hash_code` and `to_string` are not declared from source bodies: they are the value operations that tuples and enums use, applied to the record's components (`==` compares a float by IEEE 754 and a class component by identity; `.equals()` compares a float by its bits and a class component with its `equals`). No source body could write them, since an optional component's member is not callable through the optional (`E0592`), so the 0.3.0 claim that a hand-written class with the generated bodies builds the same image no longer holds and is withdrawn, with the test that showed it. A record and the equivalent class differ in storage, so the equivalence tests now compare their output, and the value members are tested by programs run at every tier.
 2. **A record can hold a payload enum when every payload is an eligible record field.** Step 2 reads the active variant through the inline word layout and uses its field types for equality, hashing and text.
-3. **A record component cannot take its record's name** (`E0570`): the generated `equals` names the record's type, which such a field would hide.
+3. **A record component cannot take its record's name** (`E0570`): inside the record's own methods such a component would hide the record's name.
 4. **The nil check of a copy is the read of the record's first field.** NeuraIR has no operation that traps as a read through nil does, so the copy reads the first field first; when that field is not replaced, the read is its value, and when it is, the read is the check alone. The other unreplaced fields are read after the replacements, and nothing observable separates the two orders.
 5. **The parser marks no property requirement or accessor override.** Lowering recognizes them from the declaration (a binding with clauses in an interface; `let.override` on a binding in a class), and `AccessorClause::dispatch`, `dispatch_words` and `bodyless` carry the clause forms. An interface property is a field of the interface without storage, so the existing accessor routing serves interface receivers; the converter gives an interface no field storage (one condition in `Converter::layout`).
 6. **An accessor override calls the base accessor through a twin.** The runtime calls a method only by dispatch on the receiver's class, so a call of the base's accessor from an override would reach the override again. Each slot and override therefore also has a hidden method with the same body under a name only its class declares, `$get_name$D` with D its depth in its base chain, which an override's clause calls; the dispatched accessor keeps its own body, so tier 3 inlines it as before.

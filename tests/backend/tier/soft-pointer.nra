@@ -1,0 +1,38 @@
+// A loop that makes SoftPointers whose targets only they keep, for the tier
+// shadow's comparison of the soft-cell registry and the evictions (NVR
+// 1.13): under a small heap limit the runtime clears the armed cells, and
+// the shadow compares the registry and the eviction count with the run's.
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Pointer;
+
+let Blob = class (
+    export last values: List<int64>;
+    export let init = func(size: int64) {
+        values = new(0 .. size);
+    };
+);
+
+const make = func(size: int64) -> SharedPointer<Blob> {
+    let made: SharedPointer<Blob> = new(new Blob(size));
+    return made;
+};
+
+let SoftPointers = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let caches: List<SoftPointer<Blob>> = new;
+        let available: int64 = 0;
+        for (let i: int = 0; i < 400; i++) {
+            let strong = make(50);
+            caches.append(new SoftPointer<Blob>(strong));
+            strong.release();
+            for (let cache in caches) {
+                if (cache.is_available()) {
+                    available += 1;
+                }
+            }
+        }
+        console.print_line(available.to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -4,7 +4,7 @@ error[E0575]: invalid accessor override
 3 |     export let label: string = "shape";
   |                ----- 'label' has type string here
 ...
-7 |     export let.override label: int;
+7 |     export override let label: int;
   |                                ^^^ an accessor override repeats the property's type 'string'
 
 For more information about this error, try `neura explain E0575`.

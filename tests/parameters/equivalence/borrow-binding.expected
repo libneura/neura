@@ -1,0 +1,5 @@
+write P(x: 9, y: 2, q: Q(n: 3, label: a)) 9
+replaced 100
+two 105 105 105
+passed P(x: 106, y: 200, q: Q(n: 304, label: b))
+loop 498461 P(x: 2999, y: 2900, q: Q(n: 3000, label: c))

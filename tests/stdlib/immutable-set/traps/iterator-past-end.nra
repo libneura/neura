@@ -1,10 +1,10 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): no such element
-let immutable_set = import:Std.Collections.ImmutableSet;
-let program = import:Std.Program;
+import Std.Collections.ImmutableSet as immutable_set;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let set = immutable_set.of<int>(new([4]));
         let items = set.iterator();
         items.next();

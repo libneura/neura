@@ -1,0 +1,14 @@
+// A 'let' component tested present is not narrowed: 'f(&p)', and any other
+// call, can assign it.
+const C = class (export let n: int);
+const P = record (let maybe: C?);
+const f = func(p: &P) { p.maybe = nil; };
+
+const use = func(q: P) -> int {
+    let p = q;
+    if (p.maybe != nil) {
+        f(&p);
+        return p.maybe.n;
+    }
+    return 0;
+};

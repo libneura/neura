@@ -1,0 +1,14 @@
+error[E0284]: 'record' is a reserved word
+  --> $DIR/reserved-word-bare-member-typeof.nra:18:41
+   |
+18 |         export static const next: int = record + 1;
+   |                                         ^^^^^^ a member with this name is reached only through a receiver
+   |
+   = note: write 'Holder.record'
+   = help: give the member a name that is not a reserved word
+help: reach it through 'Holder'
+   |
+18 |         export static const next: int = Holder.record + 1;
+   |                                         +++++++
+
+For more information about this error, try `neura explain E0284`.

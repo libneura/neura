@@ -1,0 +1,88 @@
+import Std.Io.Internal.Bytes as bytes;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Net.Listener;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Net.Core.UnixAddr;
+import Std.Net.Core.UnixAddr as unix_addrs;
+import * from Std.Net.Socket.UnixSeqPacketSocket;
+import * from Std.Core.Unit;
+
+/// @brief A `Std.Net.Listener` of `UnixSeqPacketSocket`s bound to a Unix-domain address, including the Linux
+/// abstract namespace. Linux only: on other systems `bind` fails with Unsupported. Needs the net capability.
+///
+/// `bind` uses the host's `neura.net.unix.seqpacket.listen`; the host refuses a path that already exists.
+/// Accepting uses the host's shared accept service (`neura.net.accept` version 3), so it overlaps and is
+/// cancellable as `TcpListener.accept` is. Closing does not remove the socket file. After close, `accept` fails
+/// with Closed.
+/// @see [Std.Net.Socket.UnixSeqPacketListener](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-UnixSeqPacketListener)
+.Since("0.3.1")
+export let UnixSeqPacketListener = module (
+    /// @brief A listening Unix-domain sequenced-packet socket.
+    .[NoDiscard(reason: "a listener must be closed"), NotThreadSafe]
+    export const UnixSeqPacketListener = class implements Listener<UnixAddr, UnixSeqPacketSocket> (
+        /// @brief The host's listener ID.
+        last id: int64;
+        /// @brief The bound address.
+        last bound: UnixAddr;
+        /// @brief Tracks whether the listener may still use the host ID.
+        let open_now: bool = true;
+
+        /// @brief Use `bind`; the ID comes from the library.
+        .Internal
+        export const init = func(opened: int64, address: UnixAddr) {
+            id = opened;
+            bound = address;
+        };
+
+        /// @brief The bound address.
+        export const address = func -> UnixAddr => bound;
+
+        /// @brief Waits for the next connection; its local address is this listener's, and its peer is the address
+        /// the peer bound, or `None` for an unnamed peer (the usual case).
+        .NoDiscard
+        export const accept = func -> Result<UnixSeqPacketSocket> {
+            return unless (open_now) Result<UnixSeqPacketSocket>.Err(bytes.closed("listener", bound.to_string()));
+            return match (host.accept(id)) {
+                host.PeerOutcome.Ok(accepted) => Result<UnixSeqPacketSocket>.Ok(accepted_socket(accepted)),
+                host.PeerOutcome.Error(code) => Result<UnixSeqPacketSocket>.Err(
+                    host_error.io(code, "accept failed", bound.to_string())),
+            };
+        };
+
+        /// @brief Releases the listener. Closing again returns Ok.
+        export const close = func -> Result<Unit> {
+            return unless (open_now) bytes.ok();
+            open_now = false;
+            return match (host.close(id)) {
+                host.DoneOutcome.Ok => bytes.ok(),
+                host.DoneOutcome.Error(code) => Result<Unit>.Err(
+                    host_error.io(code, "listener close failed", bound.to_string())),
+            };
+        };
+
+        /// @brief Text such as "UnixSeqPacketListener(@bus)".
+        export override const to_string = func -> string => "UnixSeqPacketListener(" + bound.to_string() + ")";
+
+        /// @brief The socket of an accepted connection, with the peer's bound address when it has one.
+        const accepted_socket = func(accepted: (int64, string, int)) -> UnixSeqPacketSocket {
+            let (accepted_id, path, _) = accepted;
+            last peer = match (unix_addrs.parse(path)) {
+                Result.Ok(named) => Optional<UnixAddr>.Some(named),
+                Result.Err(_) => Optional<UnixAddr>.None,
+            };
+            return new UnixSeqPacketSocket(accepted_id, bound.to_string(), peer, Optional<UnixAddr>.Some(bound));
+        };
+    );
+
+    /// @brief Listens on `address` (`neura.net.unix.seqpacket.listen`). Fails with Unsupported off Linux.
+    .NoDiscard
+    export let bind = func(address: UnixAddr) -> Result<UnixSeqPacketListener> {
+        last text = address.to_string();
+        return match (host.seqpacket_listen(text)) {
+            host.IdOutcome.Ok(id) => Result<UnixSeqPacketListener>.Ok(new UnixSeqPacketListener(id, address)),
+            host.IdOutcome.Error(code) => Result<UnixSeqPacketListener>.Err(host_error.io(code, "bind failed", text)),
+        };
+    };
+);

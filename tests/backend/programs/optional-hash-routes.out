@@ -1,0 +1,6 @@
+int: 0 true, 12 true, 4294967293 true
+text: true true, true true, true true
+box: 0 true, 36 true
+int map: none twelve none twelve
+text set: true true true true
+box set: true true true true

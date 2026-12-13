@@ -1,7 +1,7 @@
-// A character literal names one byte: a character outside ASCII and a \u
-// escape above FF are E0260 (docs/design/Expressions030.md, edge case 27).
-let accent = 'é';
-let euro = '€';
-let escape = '\u{100}';
-let emoji = '\u{1F600}';
-let several = 'éa';
+// A byte literal names one byte: a character outside ASCII is E0260, and a \u
+// escape is E0261, since a byte literal has none (DESIGN-surface 12).
+let accent = b'é';
+let euro = b'€';
+let escape = b'\u{100}';
+let emoji = b'\u{1F600}';
+let several = b'éa';

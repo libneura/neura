@@ -1,0 +1,12 @@
+// E0286 without a fix that 'neura check --fix' applies: written with '&', the
+// call through a function value would keep a borrow of the local 'n' (E0452),
+// as would a call of a function that keeps its '&' parameter.
+const one = func(total: &int) { total += 1; };
+const keep = func(v: &int) -> func() -> int => new func() -> int => v;
+const f = func() -> int {
+    let n = 1;
+    const h = one;
+    h(n);
+    const read = keep(n);
+    return read();
+};

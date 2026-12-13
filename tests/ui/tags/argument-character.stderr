@@ -1,0 +1,13 @@
+error[E0905]: .Since expects a string for 'version', found a character
+ --> $DIR/argument-character.nra:3:8
+  |
+3 | .Since('a')
+  |        ^^^ expected a string
+  |
+  = help: the signature is .Since(version: string)
+help: write it as a string
+  |
+3 | .Since("a")
+  |        ~~~
+
+For more information about this error, try `neura explain E0905`.

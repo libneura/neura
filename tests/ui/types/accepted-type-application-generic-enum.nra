@@ -1,0 +1,4 @@
+// An instance of a generic enum is named by a const, as a type alias is.
+const Choice = enum<T> (None, Some(T));
+const IntChoice = Choice<int>;
+const present = IntChoice.Some(4);

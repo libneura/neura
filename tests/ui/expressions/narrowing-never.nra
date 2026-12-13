@@ -8,7 +8,7 @@ let Circle = class : Shape (
 let Other = class (
     export let value: int = 0;
 );
-let check = func(shape: Shape) -> int {
+const check = func(shape: Shape) -> int {
     if (shape is other: Other) {
         return other.value;
     }

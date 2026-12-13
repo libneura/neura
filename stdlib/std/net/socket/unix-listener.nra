@@ -1,13 +1,14 @@
-let bytes = import:Std.Io.Internal.Bytes;
-let host = import:Std.Net.Socket.Internal.HostCalls;
-let host_error = import:Std.Core.Internal.HostError;
-let.promote _ = import:Std.Net.Listener;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let socket = import:Std.Net.Internal.Socket;
-let.promote _ = import:Std.Net.Core.UnixAddr;
-let.promote _ = import:Std.Net.Socket.UnixStream;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Net.Listener;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Internal.Socket as socket;
+import * from Std.Net.Core.UnixAddr;
+import Std.Net.Core.UnixAddr as unix_addrs;
+import * from Std.Net.Socket.UnixStream;
+import * from Std.Core.Unit;
 
 /// @brief A `Std.Net.Listener` of `UnixStream`s bound to a Unix-domain address, including the Linux abstract
 /// namespace. Needs the net capability.
@@ -15,12 +16,12 @@ let.promote _ = import:Std.Core.Unit;
 /// `bind` uses the host's `neura.net.unix.listen`; the host refuses a path that already exists. Accepting uses the host's shared accept
 /// service. Closing does not remove the socket file. After close, `accept` fails with Closed. On Windows a listener
 /// is bound to a path; an abstract name fails with Unsupported there, as on every system but Linux.
-/// @see [Std.Net.Socket.UnixListener](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Socket-UnixListener)
-#Since("0.3.0")
+/// @see [Std.Net.Socket.UnixListener](https://github.com/libneura/neura/wiki/Stdlib-Net-Socket-UnixListener)
+.Since("0.3.0")
 export let UnixListener = module (
     /// @brief A listening Unix-domain stream socket.
-    #[Final, NoDiscard(reason: "a listener must be closed"), NotThreadSafe]
-    export let UnixListener = class implements Listener<UnixAddr, UnixStream> (
+    .[NoDiscard(reason: "a listener must be closed"), NotThreadSafe]
+    export const UnixListener = class implements Listener<UnixAddr, UnixStream> (
         /// @brief The host's listener ID.
         last id: int64;
         /// @brief The bound address.
@@ -29,30 +30,41 @@ export let UnixListener = module (
         let open_now: bool = true;
 
         /// @brief Use `bind`; the ID comes from the library.
-        export let init = func(opened: int64, address: UnixAddr) {
+        .Internal
+        export const init = func(opened: int64, address: UnixAddr) {
             id = opened;
             bound = address;
         };
 
         /// @brief The bound address.
-        export let address = func -> UnixAddr => bound;
+        export const address = func -> UnixAddr => bound;
 
-        /// @brief Waits for the next connection; its local address is this listener's and its peer is unknown.
-        #NoDiscard
-        export let accept = func -> Result<UnixStream> {
-            return Result<UnixStream>.Err(bytes.closed("listener", bound.to_string())) unless open_now;
+        /// @brief Waits for the next connection; its local address is this listener's, and its peer is the address
+        /// the peer bound, or `None` for an unnamed peer (the usual case).
+        .NoDiscard
+        export const accept = func -> Result<UnixStream> {
+            return unless (open_now) Result<UnixStream>.Err(bytes.closed("listener", bound.to_string()));
             return match (host.accept(id)) {
-                host.IdOutcome.Ok(accepted) => Result<UnixStream>.Ok(new UnixStream(
-                    new socket.Handle(accepted, bound.to_string()), Optional<UnixAddr>.None,
-                    Optional<UnixAddr>.Some(bound))),
-                host.IdOutcome.Error(code) => Result<UnixStream>.Err(
+                host.PeerOutcome.Ok(accepted) => Result<UnixStream>.Ok(accepted_stream(accepted)),
+                host.PeerOutcome.Error(code) => Result<UnixStream>.Err(
                     host_error.io(code, "accept failed", bound.to_string())),
             };
         };
 
+        /// @brief The stream of an accepted connection, with the peer's bound address when it has one.
+        const accepted_stream = func(accepted: (int64, string, int)) -> UnixStream {
+            let (accepted_id, path, _) = accepted;
+            last peer = match (unix_addrs.parse(path)) {
+                Result.Ok(named) => Optional<UnixAddr>.Some(named),
+                Result.Err(_) => Optional<UnixAddr>.None,
+            };
+            return new UnixStream(new socket.Handle(accepted_id, bound.to_string()), peer,
+                Optional<UnixAddr>.Some(bound));
+        };
+
         /// @brief Releases the listener. Closing again returns Ok.
-        export let close = func -> Result<Unit> {
-            return bytes.ok() unless open_now;
+        export const close = func -> Result<Unit> {
+            return unless (open_now) bytes.ok();
             open_now = false;
             return match (host.close(id)) {
                 host.DoneOutcome.Ok => bytes.ok(),
@@ -62,11 +74,11 @@ export let UnixListener = module (
         };
 
         /// @brief Text such as "UnixListener(/run/app.sock)".
-        export let.override to_string = func -> string => "UnixListener(" .. bound.to_string() .. ")";
+        export override const to_string = func -> string => "UnixListener(" + bound.to_string() + ")";
     );
 
     /// @brief Listens on `address`.
-    #NoDiscard
+    .NoDiscard
     export let bind = func(address: UnixAddr) -> Result<UnixListener> {
         last text = address.to_string();
         return match (host.unix_listen(text)) {

@@ -254,10 +254,12 @@ int run_image(const Options& options, std::span<const std::uint8_t> bytes, const
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
 #ifdef NEURA_HAS_SQL
-    neura::sql::LocalSql sql(options.sql_pools);
+    neura::sql::LocalSql sql(options.sql_pools, options.sql_memory_bytes);
     Host host(options.capabilities, nullptr, neura::nvm::default_response_bytes, sql.exchange());
 #else
-    if (!options.sql_pools.empty()) throw std::runtime_error("this build has no SQL providers");
+    if (!options.sql_pools.empty() || options.sql_memory_bytes) {
+        throw std::runtime_error("this build has no SQL providers");
+    }
     Host host(options.capabilities);
 #endif
     provide_native_library(image, host.services);

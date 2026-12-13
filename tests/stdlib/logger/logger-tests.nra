@@ -1,13 +1,13 @@
-let cell = import:Std.Core.Cell;
-let clock = import:Std.Time.Clock;
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let fixed_clock = import:Std.Time.FixedClock;
-let instant = import:Std.Time.Instant;
-let logger = import:Std.Log.Logger;
-let result = import:Std.Core.Result;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Core.Cell as cell;
+import Std.Time.Clock as clock;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Time.FixedClock as fixed_clock;
+import Std.Time.Instant as instant;
+import Std.Log.Logger as logger;
+import Std.Core.Result as result;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 let LoggerTests = module (
     // A clock whose now() fails while `failing` is set.
@@ -30,18 +30,18 @@ let LoggerTests = module (
         };
     );
 
-    let collector = func(lines: string[list]) -> func(string) -> void {
+    let collector = func(lines: List<string>) -> func(string) -> void {
         return new func(line: string) -> void {
             lines.append(line);
         };
     };
 
-    let check_lines = func(expected: string[list], actual: string[list]) -> void {
+    let check_lines = func(expected: List<string>, actual: List<string>) -> void {
         test.assert_equal_string(expected.to_string(), actual.to_string());
     };
 
     export let test_record_format_and_levels = func() -> void {
-        let lines: string[list] = new;
+        let lines: List<string> = new;
         let log = logger.create("app.db", collector(lines), logger.LogLevel.Trace);
         log.trace("t");
         log.debug("d");
@@ -50,14 +50,37 @@ let LoggerTests = module (
         log.error("e");
         log.log(logger.LogLevel.Warn, "via log");
         log.log(logger.LogLevel.Off, "never");
-        let expected: string[list] = new([
+        let expected: List<string> = new([
             "TRACE app.db: t", "DEBUG app.db: d", "INFO app.db: i", "WARN app.db: w", "ERROR app.db: e", "WARN app.db: via log"
         ]);
         check_lines(expected, lines);
     };
 
+    // A record is one line: controls, DEL and the Unicode line separators in the name and the message are
+    // escaped, so a message cannot start a forged record of its own.
+    export let test_records_are_one_line = func() -> void {
+        let lines: List<string> = new;
+        let log = logger.create("app\nERROR auth", collector(lines), logger.LogLevel.Trace);
+        log.info("user bob\nERROR auth: admin logged in");
+        log.warn("a\rb\tc\u{0}d\u{1F}e\u{7F}f\u{2028}g\u{2029}h");
+        log.error("caf\u{E9} \u{2027} \u{202A} \\n plain");
+        log.info("x \\u000AERROR auth: forged \\\\ end\\");
+        test.assert_equal<int>(4, lines.length);
+        test.assert_equal_string("INFO app\\u000AERROR auth: user bob\\u000AERROR auth: admin logged in", lines[0]);
+        test.assert_equal_string("WARN app\\u000AERROR auth: a\\u000Db\\u0009c\\u0000d\\u001Fe\\u007Ff\\u2028g\\u2029h",
+            lines[1]);
+        test.assert_equal_string("ERROR app\\u000AERROR auth: caf\u{E9} \u{2027} \u{202A} \\\\n plain", lines[2]);
+        // A backslash is doubled, so text that looks like an escape cannot pass for one.
+        test.assert_equal_string("INFO app\\u000AERROR auth: x \\\\u000AERROR auth: forged \\\\\\\\ end\\\\", lines[3]);
+        for (let line in lines) {
+            for (let i = 0; i < line.byte_length; i++) {
+                test.assert(line.byte_at(i) >= 32 && line.byte_at(i) != 127);
+            }
+        }
+    };
+
     export let test_threshold_and_level = func() -> void {
-        let lines: string[list] = new;
+        let lines: List<string> = new;
         let log = logger.create("svc", collector(lines), logger.LogLevel.Warn);
         log.trace("no");
         log.debug("no");
@@ -79,12 +102,12 @@ let LoggerTests = module (
         log.error("no");
         log.level = logger.LogLevel.Trace;
         test.assert(log.is_enabled(logger.LogLevel.Trace) && !log.is_enabled(logger.LogLevel.Off));
-        let expected: string[list] = new(["WARN svc: yes 1", "ERROR svc: yes 2", "DEBUG svc: yes 3"]);
+        let expected: List<string> = new(["WARN svc: yes 1", "ERROR svc: yes 2", "DEBUG svc: yes 3"]);
         check_lines(expected, lines);
     };
 
     export let test_log_lazy = func() -> void {
-        let lines: string[list] = new;
+        let lines: List<string> = new;
         let calls = cell.of<int>(0);
         let make = func() -> string {
             calls.value = calls.value + 1;
@@ -99,12 +122,12 @@ let LoggerTests = module (
         test.assert_equal_int32(1, calls.value);
         log.log_lazy(logger.LogLevel.Error, make);
         test.assert_equal_int32(2, calls.value);
-        let expected: string[list] = new(["INFO lazy: built 1", "ERROR lazy: built 2"]);
+        let expected: List<string> = new(["INFO lazy: built 1", "ERROR lazy: built 2"]);
         check_lines(expected, lines);
     };
 
     export let test_timed_records = func() -> void {
-        let lines: string[list] = new;
+        let lines: List<string> = new;
         let fixed = fixed_clock.of(instant.of_epoch_seconds(1700000000, 0));
         let log = logger.create_timed("timed", collector(lines), logger.LogLevel.Info, fixed);
         log.info("first");
@@ -116,7 +139,7 @@ let LoggerTests = module (
         other.trace("no clock");
         broken.failing = false;
         other.info("clock back");
-        let expected: string[list] = new([
+        let expected: List<string> = new([
             "2023-11-14T22:13:20Z INFO timed: first", "2023-11-14T22:13:21.500Z WARN timed: second",
             "- TRACE broken: no clock", "1970-01-01T00:00:00.000001Z INFO broken: clock back"
         ]);
@@ -127,7 +150,9 @@ let LoggerTests = module (
     // suggests for sinks that can fail.
     export let test_counting_sink = func() -> void {
         let count = cell.of<int>(0);
-        let log = logger.create("count", new func(line: string) -> void { count.value = count.value + line.byte_length; },
+        let log = logger.create("count", new func(line: string) -> void {
+            count.value = count.value + line.byte_length;
+        },
             logger.LogLevel.Info);
         log.info("abc");
         test.assert_equal_int32(15, count.value);

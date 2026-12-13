@@ -1,0 +1,11 @@
+error[E0451]: array stored in a field
+  --> $DIR/array-in-enum-cycle.nra:18:9
+   |
+17 |     export let init = func(value: B) {
+   |                            ----- array storage originates here
+18 |         b = value;
+   |         ^^^^^^^^^^
+   |
+   = help: keep the array within its owner's lifetime, or use an explicitly constructed list
+
+For more information about this error, try `neura explain E0451`.

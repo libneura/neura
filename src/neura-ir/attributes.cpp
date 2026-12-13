@@ -211,6 +211,32 @@ const AttributeInfo& attribute_info(AttributeId id) {
     return *find_attribute_info(static_cast<std::uint16_t>(id));
 }
 
+namespace {
+
+const IrAttributeValue& nil_default_payload() {
+    static const auto value = attribute_list({attribute_unsigned(5), attribute_bool(false)});
+    return value;
+}
+
+} // namespace
+
+// The root class's equals(other) had an implicit nil default while a class
+// type held nil. Its parameter has the type `class`, which is never absent
+// now, so it has none: a call passes the other object.
+const IrAttributeValue* literal_parameter_default(const IrProgram& program, SymbolId id) {
+    const auto* recorded = find_attribute(program.symbols[id], AttributeId::ParameterDefault);
+    return recorded ? &recorded->value : nullptr;
+}
+
+bool has_nil_parameter_default(const IrProgram& program, SymbolId id) {
+    const auto* value = literal_parameter_default(program, id);
+    return value && value->items.size() == 2 && value->items.front().integer == 5;
+}
+
+void set_nil_parameter_default(IrSymbol& parameter) {
+    set_attribute(parameter, AttributeId::ParameterDefault, nil_default_payload());
+}
+
 IrAttributeValue attribute_bool(bool value) {
     IrAttributeValue result;
     result.kind = AttributeValueKind::Bool;

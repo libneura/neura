@@ -1,0 +1,9 @@
+// A property with a getter, which a test does not narrow.
+let Owner = class (
+    export let name: string = "";
+);
+let Pet = class (
+    export last owner: Owner? = nil;
+        | get: owner;
+);
+const name = func(pet: Pet) -> string => pet.owner.name;

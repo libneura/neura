@@ -1,0 +1,20 @@
+// A '|' clause after a member is an accessor clause, which stays: these parse
+// and check, also on the first member of a class body.
+import Std.Program as program;
+
+let Box = class (
+    export let size: int = 0;
+        | get: size;
+        | set: size = if (value < 0) 0 else value;
+
+    export let label: string = "box";
+        | virtual get: label;
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let box = new Box();
+        box.size = -3;
+        return if (box.size == 0 && box.label == "box") program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

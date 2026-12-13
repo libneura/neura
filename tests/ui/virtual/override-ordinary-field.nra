@@ -1,9 +1,9 @@
-// '.override' needs 'let.override' (edge case 84).
+// An 'override' clause needs 'override let' (edge case 84).
 let Shape = class (
     export let label: string = "shape";
-        | get.virtual: label;
+        | virtual get: label;
 );
 let Circle = class : Shape (
     export let size: int = 0;
-        | get.override: size;
+        | override get: size;
 );

@@ -1,9 +1,9 @@
-let error = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let local_date = import:Std.Time.LocalDate;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
-let weekdays = import:Std.Time.DayOfWeek;
+import Std.Core.Error as error;
+import Std.Core.Hash as hashing;
+import Std.Time.LocalDate as local_date;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
+import Std.Time.DayOfWeek as weekdays;
 
 let LocalDateTests = module (
     // Expected values computed with Python: datetime for the date of the
@@ -297,7 +297,11 @@ let LocalDateTests = module (
     export let test_of_and_try_of = func() -> void {
         let date = local_date.of(2024, 2, 29);
         test.assert_equal_int32(2024, date.year);
-        test.assert(local_date.try_of(2024, 2, 29).equals(date));
+        let leap_day = local_date.try_of(2024, 2, 29);
+        if (leap_day == nil) {
+            trap_with_message("expected a valid leap day");
+        }
+        test.assert(leap_day.equals(date));
         test.assert(local_date.try_of(2023, 2, 29) == nil);
         test.assert(local_date.try_of(2024, 13, 1) == nil);
         test.assert(local_date.try_of(2024, 0, 1) == nil);
@@ -368,10 +372,10 @@ let LocalDateTests = module (
     export let test_order_and_equality = func() -> void {
         let a = local_date.of(2024, 3, 1);
         let b = local_date.of_epoch_day(a.to_epoch_day());
-        test.assert(a.equals(b) && a != b && a.hash_code() == b.hash_code());
+        test.assert(a.equals(b) && a !== b && a.hash_code() == b.hash_code());
         let expected = hashing.combine(hashing.combine(hashing.combine(17, 2024), 3), 1);
         test.assert(a.hash_code() == expected);
-        test.assert(!a.equals(nil) && !a.equals(local_date.of(2024, 3, 2)));
+        test.assert(!a.equals(local_date.of(2024, 3, 2)));
         test.assert(a.compare_to(b) == ordering.Ordering.Equal);
         test.assert(a.compare_to(local_date.of(2024, 3, 2)) == ordering.Ordering.Less);
         test.assert(a.compare_to(local_date.of(2024, 2, 29)) == ordering.Ordering.Greater);

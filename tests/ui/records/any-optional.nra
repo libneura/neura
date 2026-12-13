@@ -1,0 +1,3 @@
+// An optional record is not held in 'any?' either.
+const P = record (x: int);
+const f = func(p: P?) -> any? => p;

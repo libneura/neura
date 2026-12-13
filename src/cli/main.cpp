@@ -11,6 +11,7 @@
 
 #include "tool.hpp"
 #include "neura/version.hpp"
+#include "platform/host_memory.hpp"
 
 #include <cerrno>
 #include <cstdint>
@@ -335,6 +336,8 @@ int forward(const std::string& program, const tool::Command& command, int argc, 
 } // namespace
 
 int main(int argc, char** argv) {
+    // As every tool (docs/runtime/NVM.md, "Host memory").
+    neura::platform::end_process_when_host_memory_runs_out();
 #ifdef _WIN32
     // As tool::start sets up every tool: no error dialogs, and "\n" written
     // as one byte (W10, W17).

@@ -1,5 +1,7 @@
 // Two enabled sets with an extension function that accepts the receiver
 // (edge case 59).
-let.extensions words = import:App.Words;
-let.extensions other = import:App.Other;
+import App.Words as words;
+import extensions from App.Words;
+import App.Other as other;
+import extensions from App.Other;
 let loud = "ready".shout();

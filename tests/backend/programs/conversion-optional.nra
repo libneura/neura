@@ -1,0 +1,32 @@
+// `as T` takes the conformance to exactly T, optional layers included;
+// only when there is none and T is U? does it convert to U by the same
+// rule and lift (Types.md, Conversions).
+import { Convertible } from Std.Core.Convertible;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Both = class implements Convertible<string?>, Convertible<string> (
+    export let convert = func() -> string? => nil
+        or func() -> string => "plain";
+);
+
+let Plain = class implements Convertible<string> (
+    export let convert = func() -> string => "lifted";
+);
+
+const exact = func(b: Both) -> string? => b as string?;
+const lifted = func(p: Plain) -> string? => p as string?;
+const twice = func(b: Both) -> string?? => b as string??;
+const bounded = func<T: Convertible<string?>>(item: T) -> string? => item as string?;
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const both = new Both();
+        console.print_line(exact(both) ?? "absent");
+        console.print_line(lifted(new Plain()) ?? "absent");
+        const outer = twice(both);
+        console.print_line(if (outer == nil) "outer absent" else (outer as string?) ?? "inner absent");
+        console.print_line(bounded<Both>(both) ?? "absent");
+        return program.ExitCode.Ok;
+    };
+);

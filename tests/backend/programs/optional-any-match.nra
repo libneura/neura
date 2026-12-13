@@ -1,0 +1,44 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// An any? is tested with 'is' and 'match': an absent one matches only a
+// nil arm, a present one the patterns of an any, and a test for nil narrows
+// it to any.
+let Probes = module:program.Entry (
+    let Box = class (
+        export let n: int = 7;
+    );
+
+    let Other = class ();
+
+    let describe = func(value: any?) -> string => match (value) {
+        nil => "absent",
+        box: Box => "box " + box.n.to_string(),
+        number: int => "int " + number.to_string(),
+        _ => "other",
+    };
+
+    let boxed = func(value: any?) -> int {
+        if (value is box: Box) {
+            return box.n;
+        }
+        return -1;
+    };
+
+    let unwrapped = func(value: any?) -> string {
+        if (value != nil) {
+            let present: any = value;
+            return describe(present);
+        }
+        return "none";
+    };
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let missing: Box? = nil;
+        let values: any?[] = [nil, missing, new Box(), 3, new Other()];
+        for (let value in values) {
+            console.print_line(describe(value) + " " + boxed(value).to_string() + " " + unwrapped(value));
+        }
+        return program.ExitCode.Ok;
+    };
+);

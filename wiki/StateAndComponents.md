@@ -1,25 +1,20 @@
 <!-- Generated from docs/apps/Components.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # State and components
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-`Std.Ui` keeps application state in `ui.State<T>` values, renders it with components built by `ui.component`, and runs a root's event loop over a host: a browser document, a desktop window, or the model host that tests use. A component's view comes from an [HTML factory](HtmlFactories). `Std.Ui.Commands` runs work that waits, `Std.Ui.Routing` maps paths to components, and `Std.Ui.Forms` and `Std.Ui.Controls` provide validated fields and controls over the platform's own elements. This page states what Neura 0.3.0 implements; [the design note](https://github.com/Kayyo321/neura/blob/main/docs/design/Components030.md) holds the full contract and the rows that remain open.
+`Std.Ui` keeps application state in `ui.State<T>` values, renders it with components built by `ui.component`, and runs a root's event loop over a host: a browser document, a desktop window, or the model host that tests use. A component's view comes from an [HTML factory](HtmlFactories). `Std.Ui.Commands` runs work that waits, `Std.Ui.Routing` maps paths to components, and `Std.Ui.Forms` and `Std.Ui.Controls` provide validated fields and controls over the platform's own elements. This page states what Neura 0.3.1 implements; [the design note](https://github.com/libneura/neura/blob/main/docs/design/Components030.md) holds the full contract and the rows that remain open.
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
+import Std.Io.Console as console;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
 
-#Immutable
-let Stock = class (
-    export last name: string;
-    export last count: int32;
-
-    export let init = func(name: string, count: int32) => set;
-);
+.Immutable
+let Stock = class (export name: string, export count: int32);
 
 let stock_view = html(name: string, count: int32, on_restock: func(ui.ClickEvent) -> void) {
     <section class="stock">
@@ -29,7 +24,7 @@ let stock_view = html(name: string, count: int32, on_restock: func(ui.ClickEvent
     </section>
 };
 
-let make_stock = func(name: string) -> ui.Component {
+const make_stock = func(name: string) -> ui.Component {
     last state = new ui.State<Stock>(new Stock(name, 0));
     last restock = new func(event: ui.ClickEvent) {
         state.update(func(stock: Stock) -> Stock => new Stock(stock.name, stock.count + 12));
@@ -41,7 +36,7 @@ let make_stock = func(name: string) -> ui.Component {
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let host = new model.Host();
         let stock = make_stock("bolt");
         let root = result.expect<ui.Root>(ui.mount(host, "#app", stock), "mount");
@@ -71,7 +66,7 @@ The click in this example calls a handler that changes nothing, so the turn rend
 
 | Rule | Status |
 | --- | --- |
-| `ui.State<T>` holds one value of a deeply immutable `T`: `bool`, a number, `string`, a tuple or enum of such parts, an `#Immutable` class whose fields are too, or a [`FrozenList`](Collections#frozenlist) of them. Any other `T` is `E0580` at the type argument, also when a generic function passes its type parameter on. | implemented |
+| `ui.State<T>` holds one value of a deeply immutable `T`: `bool`, a number, `string`, a tuple or enum of such parts, an `.Immutable` class whose fields are too, or a [`FrozenList`](Collections#frozenlist) of them. Any other `T` is `E0580` at the type argument, also when a generic function passes its type parameter on. | implemented |
 | `get()` returns the current value. `set(value)` replaces it at once; `update(change)` calls `change` once with the current value, does not keep it, and sets the result. | implemented |
 | Each accepted `set` or `update` notifies every open subscriber once, in subscription order, with the new value, even when it equals the old one. `ui.with_equality<T>(initial, same)` builds a state that skips the notification when `same(old, new)` is true; there is no default equality. | implemented |
 | A `set` made while the state is notifying (by one of its subscribers, directly or through another state) replaces the value at once and queues the notification, which runs when the current round ends; `get` sees the new value immediately. More than 100 rounds in one notification traps with `state update loop`. | implemented |
@@ -82,9 +77,9 @@ The click in this example calls a handler that changes nothing, so the turn rend
 
 | Rule | Status |
 | --- | --- |
-| `ui.component<T>(state, render)` returns a `ui.Component`. `render` is kept, receives the state's value, and returns a view. The compiler does not yet check that a render only reads and allocates (`E1010` in [the HTML design](https://github.com/Kayyo321/neura/blob/main/docs/design/Html030.md)). | implemented, without the render check and without `styles` |
+| `ui.component<T>(state, render)` returns a `ui.Component`. `render` is kept, receives the state's value, and returns a view. The compiler does not yet check that a render only reads and allocates (`E1010` in [the HTML design](https://github.com/libneura/neura/blob/main/docs/design/Html030.md)). | implemented, without the render check and without `styles` |
 | `ui.slot(child)` is a view that embeds another component. The child renders by itself when its own state notifies; the parent's render does not run again for it. A child is mounted when a render first embeds it and unmounted when a render no longer does. | implemented |
-| A commit changes only the nodes of the components that rendered: a host that reconciles keeps the mounted view of every other component, matches its nodes, and writes none of its properties, so a child that rendered alone changes only its own nodes and a value being typed in a sibling stays ([subtree commits](https://github.com/Kayyo321/neura/blob/main/docs/design/Components030.md#subtree-commits)). | implemented in the browser host and the reconciling model host |
+| A commit changes only the nodes of the components that rendered: a host that reconciles keeps the mounted view of every other component, matches its nodes, and writes none of its properties, so a child that rendered alone changes only its own nodes and a value being typed in a sibling stays ([subtree commits](https://github.com/libneura/neura/blob/main/docs/design/Components030.md#subtree-commits)). | implemented in the browser host and the reconciling model host |
 | `ui.mount(host, target, component)` opens a root on `target`, renders the component and its children, and commits them. It returns `Err` when the host refuses the target (a second root on one element, more than the host's root limit, 16 by default) or the component is already mounted. | implemented |
 | A *turn* takes the next event, calls its handler, renders each component whose state notified since the last render, once, parents before children, and commits those renders as one host request. A turn with no render commits nothing. `root.turn()` runs one; `root.run()` runs turns until the root is closed or faulted or the host has no more events. A change made between turns renders in the next turn. | implemented |
 | A commit the host refuses (`Invalid`) is given to the root's `on_render_failure` handler and the loop continues. A host failure while applying (`Err`) faults the root: the handler gets `Fault`, turns stop, and `root.reset()` empties the root through the host and renders every component again. The default handler prints the failure. | implemented |
@@ -106,13 +101,13 @@ A handler should finish within its turn. Work that waits, such as a call to a se
 
 <!-- example: run -->
 ```neura
-let commands = import:Std.Ui.Commands;
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
+import Std.Ui.Commands as commands;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
 
 let status_view = html(text: string, on_load: func(ui.ClickEvent) -> void) {
     <p role="status">{text}</p>
@@ -120,14 +115,14 @@ let status_view = html(text: string, on_load: func(ui.ClickEvent) -> void) {
 };
 
 // Task-safe work with a transferable input and result.
-let count_parts = func(shelf: string) -> result.Result<int32> {
+const count_parts = func(shelf: string) -> result.Result<int32> {
     if (shelf == "") {
         return result.Result<int32>.Err(error.custom("parts.shelf", "no shelf given"));
     }
     return result.Result<int32>.Ok(shelf.byte_length as int32);
 };
 
-let describe = func(state: commands.CommandState<int32>) -> string => match (state) {
+const describe = func(state: commands.CommandState<int32>) -> string => match (state) {
     commands.CommandState.Idle => "Not loaded",
     commands.CommandState.Running => "Loading",
     commands.CommandState.Succeeded(count) => count.to_string() + " parts",
@@ -136,7 +131,7 @@ let describe = func(state: commands.CommandState<int32>) -> string => match (sta
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let load = new commands.Command<string, int32>(count_parts);
         let on_load = new func(event: ui.ClickEvent) {
             load.run("bolts");
@@ -165,7 +160,7 @@ render 5 parts
 
 | Rule | Status |
 | --- | --- |
-| `new commands.Command<I, O>(work)` takes `work: func(I) -> Result<O>`. The work runs as a task, so it must be task-safe and its captures, `I` and `O` transferable: a work function that captures a `ui.State` is `E0602`, reported at the program's call of `commands.run` with a label at the capture. Its `Err` reaches the state as `Failed` with the error's `PortableError`. The check is on the work's function type over the whole program, so another closure of the same type that captures a state, such as a `func(string) -> Result<string>` parser of a form field next to a `Command<string, string>`, makes the command's work non-transferable too; give the work a type of its own, for example by wrapping its input in a small `#Immutable` class. | implemented |
+| `new commands.Command<I, O>(work)` takes `work: func(I) -> Result<O>`. The work runs as a task, so it must be task-safe and its captures, `I` and `O` transferable: a work function that captures a `ui.State` is `E0602`, reported at the program's call of `commands.run` with a label at the capture. Its `Err` reaches the state as `Failed` with the error's `PortableError`. The check is on the work's function type over the whole program, so another closure of the same type that captures a state, such as a `func(string) -> Result<string>` parser of a form field next to a `Command<string, string>`, makes the command's work non-transferable too; give the work a type of its own, for example by wrapping its input in a small `.Immutable` class. | implemented |
 | `command.bind(component)` makes the component the command's owner. `command.run(input)` returns `commands.RunOutcome.Started` and sets the state to `Running`, or `Rejected` with nothing started when the command has no mounted owner or the owner's root has `U-10` runs in flight (32 by default; `root.set_command_limit` up to 1,024). | implemented |
 | Each `run`, each `cancel()` of a running command and each unmount of the owner raise `command.generation()`. A completion of an older generation is discarded and counted in `root.stale_completions()`: a command run twice quickly keeps the second result, and one that completes after its owner unmounted, or after a remount, changes nothing. `cancel()` with no run in flight does nothing. | implemented |
 | A run works in a scope of its own: `cancel()` and the owner's unmount cancel that scope, and the work learns of it through `Std.Concurrent.Cancellation.requested()` or a parked operation that returns `Cancelled`. There is no cancellation token argument. Nothing is detached, and no `Scope` is stored. | implemented |
@@ -178,25 +173,25 @@ render 5 parts
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let routing = import:Std.Ui.Routing;
-let ui = import:Std.Ui;
+import Std.Io.Console as console;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui.Routing as routing;
+import Std.Ui as ui;
 
 let page_view = html(title: string) {
     <h1>{title}</h1>
 };
 
-let page = func(title: string) -> ui.Component =>
+const page = func(title: string) -> ui.Component =>
     ui.component<string>(new ui.State<string>(title), new func(text: string) -> ui.View {
         console.print_line("render " + text);
         return page_view(text);
     });
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let router = new routing.Router();
         router.add("/", new func(params: routing.Params) -> ui.Component => page("Home"));
         router.add("/parts/{id}", new func(params: routing.Params) -> ui.Component =>
@@ -232,24 +227,24 @@ render Part 7
 
 ## Forms and controls
 
-`Std.Ui.Forms` pairs each input's draft text with the function that parses it, and `Std.Ui.Controls` renders fields and other controls as the platform's own elements, so focus, keyboard use and accessibility come from the browser. The [portfolio example](https://github.com/Kayyo321/neura/blob/main/examples/apps/portfolio.nra) combines a router and a contact form.
+`Std.Ui.Forms` pairs each input's draft text with the function that parses it, and `Std.Ui.Controls` renders fields and other controls as the platform's own elements, so focus, keyboard use and accessibility come from the browser. The [portfolio example](https://github.com/libneura/neura/blob/main/examples/apps/portfolio.nra) combines a router and a contact form.
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let controls = import:Std.Ui.Controls;
-let forms = import:Std.Ui.Forms;
-let model = import:Std.Ui.ModelHost;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let ui = import:Std.Ui;
+import Std.Io.Console as console;
+import Std.Ui.Controls as controls;
+import Std.Ui.Forms as forms;
+import Std.Ui.ModelHost as model;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Ui as ui;
 
 let order_view = html(name: ui.View, count: ui.View, send: ui.View) {
     {name}{count}{send}
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let name = new forms.Field<string>("name", "Name", "", forms.required_text("Enter a name"));
         let count = new forms.Field<int64>("count", "Count", "1", forms.integer(1, 99, "Enter 1 to 99"));
         let order = new forms.Form();
@@ -300,13 +295,13 @@ FormState(2 attempts, 1 submitted, invalid '')
 | `ui.HistoryHost` | `location()`, `push_location(path)`, `replace_location(path)`, `link(path)`; the host reports other navigations with `root.post_navigation(path)` | the router |
 | `ui.FocusHost` | `focus(root, element_id)` | `root.request_focus`, forms |
 
-`Std.Ui.ModelHost` implements all four in memory for tests: a test scripts clicks, input, change, submit, blur and pointer moves in batches, each `wait` posts the next batch, `await_completion()` makes a commands loop wait for a completion, `start_at(path)`, `back()`, `forward()` and `navigate_externally(path)` script the history, `focused` records the focus, and every request is recorded in `log`. `fail_next_commit()` and `refuse_next_commit(kind)` exercise render failures, `clear_log()` forgets the recorded lines, and the handle of a closed root is reused. On it, 10,000 mount and unmount cycles with 100,000 clicks, each a turn that updates, renders and commits, leave no open subscription and a peak heap within 32 cells (longer decimal counters in the log) of the 100-cycle run (`tests/apps/ui/retained.py`, the model-host half of budget B-W9 in [the application platform](https://github.com/Kayyo321/neura/blob/main/docs/design/Apps030.md)). By default the model host does not interpret views. After `reconcile_commits()` it reconciles each commit as the browser host does, logs every operation as one JSON line, refuses an invalid tree with the reconciler's diagnostic, reports the tree's counts from `stats`, and `dispatch_click(root, handler, event)` posts a click to a listener of the reconciled tree.
+`Std.Ui.ModelHost` implements all four in memory for tests: a test scripts every event a browser delivers (click, input, change, submit, key, focus, blur, pointer down, up and move, scroll, toggle and close) in batches, each `wait` posts the next batch, `await_completion()` makes a commands loop wait for a completion, `start_at(path)`, `back()`, `forward()` and `navigate_externally(path)` script the history, `focused` records the focus, and every request is recorded in `log`. Every field a browser gives can be chosen: a click's button, position, modifier keys (from `model.modifiers(alt, ctrl, meta, shift)`, since a program cannot construct `ui.Modifiers`) and detail; a pointer event's position, modifier keys, button and device; an input's `checked` and `composing`; a key event's key, code, modifier keys and repeat flag; a scroll's offsets; a toggle's `open`; a dialog's return value (`close_dialog`); and a submit's submitter, by `id`. Unset ones take the values the method names, so a program can test its handlers with the event values a browser gives; `tests/apps/ui/model-host-events.py` fails when an event class or field of `Std.Ui` has no way to be scripted. A root coalesces pointer moves and scrolls per listener, keeping the later; a listener is one element's registration for one event, so a test gives each scripted listener its own number. `fail_next_commit()` and `refuse_next_commit(kind)` exercise render failures, `clear_log()` forgets the recorded lines, and the handle of a closed root is reused. On it, 10,000 mount and unmount cycles with 100,000 clicks, each a turn that updates, renders and commits, leave no open subscription and a live heap, the smallest `--max-heap-cells` the run completes in, within 32 cells (longer decimal counters in the log) of the 100-cycle run (`tests/apps/ui/retained.py`, the model-host half of budget B-W9 in [the application platform](https://github.com/libneura/neura/blob/main/docs/design/Apps030.md)). By default the model host does not interpret views. After `reconcile_commits()` it reconciles each commit as the browser host does, logs every operation as one JSON line, refuses an invalid tree with the reconciler's diagnostic, reports the tree's counts from `stats`, and `dispatch_click(root, handler, event)` posts a click to a listener of the reconciled tree.
 
 The model-host figures of budget B-W8 are recorded in `tests/benchmarks/baseline.txt`: `ui-counter` (clicks on a counter component, each a turn that updates, renders and commits; about 890 steps a click) and `ui-list` (a keyed list control of 1,000 rows, each click replacing one row and rendering the list again; about 204,000 steps a change). They cover the Neura side of a turn only, without reconciliation or a document, so they are not evidence for the browser budgets B-W5 and B-W7. The list's peak heap rises slowly with the number of changes (98,250 cells after 10, 104,755 after about 490, 107,346 after 1,500), much less than one render allocates, and a run of 400 renders of an unchanged list stays under a cap of 115,000 cells: the growth follows the collector's schedule and is not retention of each render, but no test bounds it for lists yet.
 
 ## In a browser
 
-`Std.Web.mount(selector, component, tasks)` mounts a component on the first element `selector` matches, over the browser runtime's `neura.ui.*` services ([host providers](Providers#ui-services)). Each commit is reconciled into the version 1 commit encoding and applied by the page's adapter; each wait takes the browser's queued events, decodes them into `ui.ClickEvent`, `ui.InputEvent` and the other records, and posts each to the component whose view holds the listener. `tasks` is the enclosing `scope`'s handle; the root starts no task of its own in 0.3.0.
+`Std.Web.mount(selector, component, tasks)` mounts a component on the first element `selector` matches, over the browser runtime's `neura.ui.*` services ([host providers](Providers#ui-services)). Each commit is reconciled into the version 1 commit encoding and applied by the page's adapter; each wait takes the browser's queued events, decodes them into `ui.ClickEvent`, `ui.InputEvent` and the other records, and posts each to the component whose view holds the listener. `tasks` is the enclosing `scope`'s handle; the root starts no long-lived task of its own: each wait for events, navigations and completions runs in a scope of its own.
 
 <!-- example: fragment: runs only in a browser page; tests/apps/web/app-check.py runs a full application -->
 ```neura
@@ -329,4 +324,4 @@ scope (tasks) {
 | Every event kind of the [event encoding](Providers#event-encoding) is decoded into its record, and an overflow record reaches `on_overflow` through `root.post_overflow`. | implemented; every kind and the overflow record are checked in headless Chromium and Firefox (`tests/apps/web/events-test.mjs`) |
 | `root.run()` returns when `root.close()` is called, from a handler or elsewhere: the browser empties the element and detaches every listener. | implemented; checked in headless Chromium and Firefox |
 
-[Your first Neura web app](FirstWebApp) builds and serves a complete application, and calls a Neura backend. The browser host is also the page's `ui.HistoryHost` over `neura.history.*`, with hash or history routing: a router mounted in a page reads a deep link, its links come from the page (`#/path` or `/path`), following one adds a history entry, and the back and forward buttons reach it. It is a `ui.TaskHost`: each wait races the root's events, the page's navigations and command completions, so a command in flight holds no click. It is a `ui.FocusHost` over `neura.ui.focus`, so a refused form focuses its first invalid field. The portfolio of `tests/apps/web/portfolio/portfolio.nra` (a deep link, links, a contact form of `Std.Ui.Controls` refused by validation and then sent, back and forward) runs in headless Chromium and Firefox under both routing modes. Desktop mounting, gesture actions and contracts are not implemented in this release; [the design note](https://github.com/Kayyo321/neura/blob/main/docs/design/Components030.md) lists them.
+[Your first Neura web app](FirstWebApp) builds and serves a complete application, and calls a Neura backend. The browser host is also the page's `ui.HistoryHost` over `neura.history.*`, with hash or history routing: a router mounted in a page reads a deep link, its links come from the page (`#/path` or `/path`), following one adds a history entry, and the back and forward buttons reach it. It is a `ui.TaskHost`: each wait races the root's events, the page's navigations and command completions, so a command in flight holds no click. It is a `ui.FocusHost` over `neura.ui.focus`, so a refused form focuses its first invalid field. The portfolio of `tests/apps/web/portfolio/portfolio.nra` (a deep link, links, a contact form of `Std.Ui.Controls` refused by validation and then sent, back and forward) runs in headless Chromium and Firefox under both routing modes. Desktop mounting, gesture actions and contracts are not implemented in this release; [the design note](https://github.com/libneura/neura/blob/main/docs/design/Components030.md) lists them.

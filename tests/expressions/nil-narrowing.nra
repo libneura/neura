@@ -1,0 +1,277 @@
+import Std.Program as program;
+
+let Entry = class (
+    export last ready = true;
+);
+
+let Special = class : Entry ( );
+
+let Holder = class (
+    export let item: Entry? = nil;
+);
+
+let mutable_global: Entry? = nil;
+last stable_global: Entry? = new;
+
+const when_true = func(entry: Entry?) -> bool {
+    if (entry) {
+        return entry.ready;  // non-nil entry
+    }
+    return false;
+};
+
+const when_bang_false = func(entry: Entry?) -> bool {
+    if (!entry) {
+        return false;
+    } else {
+        return entry.ready;  // non-nil entry
+    }
+};
+
+const when_not_false = func(entry: Entry?) -> bool {
+    if (!entry) {
+        return false;
+    } else {
+        return entry.ready;  // non-nil entry
+    }
+};
+
+const after_return = func(entry: Entry?) -> bool {
+    if (!entry) {
+        return false;
+    }
+    return entry.ready;  // non-nil entry
+};
+
+const after_trap = func(entry: Entry?) -> bool {
+    if (!entry) {
+        trap_with_message("entry required");
+    }
+    return entry.ready;  // non-nil entry
+};
+
+const after_break = func(entry: Entry?, keep: bool) -> bool {
+    while (keep) {
+        if (!entry) {
+            break;
+        }
+        return entry.ready;  // non-nil entry
+    }
+    return (entry as Entry).ready;  // maybe-nil entry
+};
+
+const after_continue = func(entry: Entry?, keep: bool) -> bool {
+    while (keep) {
+        if (!entry) {
+            continue;
+        }
+        return entry.ready;  // non-nil entry
+    }
+    return false;
+};
+
+const while_guarded = func(entry: Entry) -> bool {
+    let current: Entry? = entry;
+    while (current) {
+        let ready = current.ready;  // non-nil current
+        current = nil;
+        if (ready) {
+            break;
+        }
+        return (current as Entry).ready;  // maybe-nil current
+    }
+    return false;
+};
+
+const while_exhausted = func(fallback: Entry) -> bool {
+    let current: Entry? = nil;
+    while (!current) {
+        current = fallback;
+    }
+    return current.ready;  // non-nil current
+};
+
+const do_first_iteration = func(entry: Entry, fallback: Entry) -> bool {
+    let current: Entry? = entry;
+    do {
+        let observed = (current as Entry).ready;  // maybe-nil current
+        current = fallback;
+    } while (!current);
+    return current.ready;  // non-nil current
+};
+
+const latch_overwrites = func(entry: Entry?, keep: bool) -> bool {
+    if (!entry) {
+        return false;
+    }
+    let current: Entry? = entry;
+    if (!current) {
+        return false;
+    }
+    for (; keep; current = nil) {
+        let observed = (current as Entry).ready;  // maybe-nil current
+        if (observed) {
+            continue;
+        }
+        break;
+    }
+    return false;
+};
+
+const both_necessary = func(entry: Entry?) -> bool {
+    if (entry != nil && entry.ready) {  // non-nil entry
+        return entry.ready;  // non-nil entry
+    }
+    return (entry as Entry).ready;  // maybe-nil entry
+};
+
+const either_sufficient = func(entry: Entry?) -> bool {
+    if (entry == nil || entry.ready) {  // non-nil entry
+        return (entry as Entry).ready;  // maybe-nil entry
+    }
+    return entry.ready;  // non-nil entry
+};
+
+const comparison_chain = func(entry: Entry?, distinct_from: Entry) -> bool {
+    if (entry != nil && entry !== distinct_from) {
+        return entry.ready;  // non-nil entry
+    }
+    return false;
+};
+
+const initializes = func(entry: Entry) -> bool {
+    if (let local: Entry? = entry; local) {
+        return local.ready;  // non-nil local
+    }
+    return false;
+};
+
+const modified = func(entry: Entry) -> bool {
+    let current: Entry? = entry;
+    if (current) {
+        let before = current.ready;  // non-nil current
+        current = nil;
+        return before && (current as Entry).ready;  // maybe-nil current
+    }
+    return false;
+};
+
+const shadows = func(entry: Entry?) -> bool {
+    if (entry) {
+        let entry: Entry? = nil;
+        return (entry as Entry).ready;  // maybe-nil entry
+    }
+    return false;
+};
+
+const external_reads = func(holder: Holder) -> bool {
+    if (holder.item) {
+        return (holder.item as Entry).ready;  // maybe-nil item
+    }
+    if (mutable_global) {
+        return (mutable_global as Entry).ready;  // maybe-nil mutable_global
+    }
+    if (stable_global) {
+        return stable_global.ready;  // non-nil stable_global
+    }
+    return false;
+};
+
+const captured = func(entry: Entry?) -> bool {
+    let check = func() -> bool {
+        if (entry) {
+            return entry.ready;  // non-nil entry
+        }
+        return false;
+    };
+    return check();
+};
+
+const selected = func(entry: Entry?, skip_nil: bool) -> bool {
+    match (entry) {
+        nil if skip_nil => {
+            return false;
+        },
+        _ if entry != nil => {
+            return entry.ready;  // non-nil entry
+        },
+        _ => {
+            return (entry as Entry).ready;  // maybe-nil entry
+        },
+    }
+};
+
+const exhaustive = func(entry: Entry?) -> bool => match (entry) {
+    nil => false,
+    _ => entry.ready,  // non-nil entry
+};
+
+const rejects_nil_pattern = func(entry: Entry) -> bool => match (entry) {
+    Entry => entry.ready,  // non-nil entry
+};
+
+// An arm `v: Special?` matches the absent value, so the arm after it reads
+// a subject declared `Entry?` as present; a local declared without a type
+// narrows nothing after it, since the pattern's facts need the subject's
+// type (`v: P?` on a `P??` matches only the present layer).
+const after_optional_type = func(entry: Entry?) -> bool => match (entry) {
+    v: Special? => false,
+    _ => entry.ready,  // non-nil entry
+};
+
+const after_optional_type_inferred = func(source: Entry?) -> bool {
+    let entry = source;
+    return match (entry) {
+        v: Special? => false,
+        _ => (entry as Entry).ready,  // maybe-nil entry
+    };
+};
+
+const after_optional_type_declared = func(source: Entry?) -> bool {
+    let entry: Entry? = source;
+    return match (entry) {
+        v: Special? => false,
+        _ => entry.ready,  // non-nil entry
+    };
+};
+
+// A pattern's binding and a narrowing `if`'s binding are constants, which a
+// nil test narrows as it narrows a `const`: `inner: Entry?` bound from an
+// `Entry??`, in the arm, in its guard, and from `layers is inner: Entry?`.
+const arm_binding = func(layers: Entry??) -> bool {
+    match (layers) {
+        nil => {
+            return false;
+        },
+        inner: Entry? => {
+            if (inner != nil) {
+                return inner.ready;  // non-nil inner
+            }
+            return (inner as Entry).ready;  // maybe-nil inner
+        },
+    }
+};
+
+const guard_binding = func(layers: Entry??) -> bool => match (layers) {
+    inner: Entry? if inner != nil && inner.ready => true,  // non-nil inner
+    _ => false,
+};
+
+const test_binding = func(layers: Entry??) -> bool {
+    if (layers is inner: Entry? && inner != nil) {
+        return inner.ready;  // non-nil inner
+    }
+    if (layers !is inner: Entry?) {
+        return false;
+    }
+    if (inner == nil) {
+        return false;
+    }
+    return inner.ready;  // non-nil inner
+};
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        return program.ExitCode.Ok;
+    };
+);

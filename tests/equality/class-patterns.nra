@@ -1,0 +1,38 @@
+// Patterns on a class subject (Types.md, Match): 'nil', a variant of
+// Optional, a wildcard and a record's literal and 'nil' components test
+// presence and built-in values only; no 'equals' runs, even one that
+// agrees with everything and records its calls.
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+
+let Log = class ( export static let text: string = ""; );
+let Key = class (export id: int) (
+    export override let equals = func(other: class) -> bool { Log.text = Log.text + "E"; return true; };
+    export override let hash_code = func() -> uint32 => 0;
+);
+const Pair = record (key: Key?, name: string);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let present: Key? = new Key(1);
+        let absent: Key? = nil;
+        for (let k in [present, absent]) {
+            match (k) {
+                nil => { console.print("nil "); },
+                _ => { console.print("some "); },
+            }
+            match (k) {
+                Optional.Some(found) => { console.print("Some "); },
+                Optional.None => { console.print("None "); },
+            }
+            match (Pair(k, "a")) {
+                Pair(nil, "a") => { console.print("pair-nil "); },
+                Pair(_, "a") => { console.print("pair-a "); },
+                _ => { console.print("other "); },
+            }
+        }
+        console.print_line("equals calls [" + Log.text + "]");
+        return program.ExitCode.Ok;
+    };
+);

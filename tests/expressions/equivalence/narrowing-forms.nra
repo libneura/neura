@@ -3,8 +3,8 @@
 // plain conjunct, a string subject, nested generic types, an else if on an
 // interface, unchanged '?:' and named arguments, an 'is not' guard clause and
 // a snapshot binding.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class (
     export let sides: int = 0;
@@ -19,26 +19,26 @@ let Holder = interface (
     let size = func -> int;
 );
 let Bag = class<T> implements Holder (
-    export let.override size = func -> int => 2;
+    export let size = func -> int => 2;
 );
 
-let check = func(flag: bool, scale: int) -> bool => flag;
+const check = func(flag: bool, scale: int) -> bool => flag;
 
-let several = func(a: Shape, b: Shape, ready: bool) -> string {
+const several = func(a: Shape, b: Shape, ready: bool) -> string {
     if (ready && a is p: Circle && b is q: Circle && p.radius == q.radius) {
         return "pair " + p.radius.to_string() + " " + q.radius.to_string();
     }
     return "no pair";
 };
 
-let text = func(s: string) -> string {
+const text = func(s: string) -> string {
     if (s is t: string) {
         return "text " + t;
     }
     return "never";
 };
 
-let nested = func(value: class) -> string {
+const nested = func(value: class) -> string {
     if (value is boxed: Box<Box<Shape>>) {
         return "box of box";
     } else if (value is holder: Holder) {
@@ -47,21 +47,21 @@ let nested = func(value: class) -> string {
     return "plain";
 };
 
-let unchanged = func(shape: Shape, c: bool) -> bool {
-    if (c ? shape is Circle : false) {
+const unchanged = func(shape: Shape, c: bool) -> bool {
+    if (if (c) shape is Circle else false) {
         return check(flag: shape is Circle, scale: 1);
     }
     return false;
 };
 
-let guard = func(shape: Shape) -> string {
-    if (shape is not circle: Circle) {
+const guard = func(shape: Shape) -> string {
+    if (shape !is circle: Circle) {
         return "not a circle";
     }
     return "circle";
 };
 
-let snapshot = func(shape: Shape) -> string {
+const snapshot = func(shape: Shape) -> string {
     if (shape is circle: Circle) {
         shape = new Shape();
         return circle.radius.to_string() + " " + (shape is Circle).to_string();
@@ -70,7 +70,7 @@ let snapshot = func(shape: Shape) -> string {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(several(new Circle(), new Circle(), true));
         console.print_line(several(new Circle(), new Shape(), true));
         console.print_line(several(new Circle(), new Circle(), false));

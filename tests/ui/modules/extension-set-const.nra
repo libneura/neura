@@ -1,2 +1,2 @@
-// let.extensions is written with let.
+// The retired 'let.extensions' is E0275 with 'const' as with 'let'.
 const.extensions words = import:App.Words;

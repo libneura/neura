@@ -1,0 +1,36 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const C = class ();
+const F = record (f: float64);
+const Q = record (p: (int, F), o: int?, c: C);
+const Node = record (value: int, children: List<Node>);
+const Expr = enum (Leaf(int), Pair(Two));
+const Two = record (l: Expr, r: Expr);
+const W = record (o: (F?, int));
+const E2 = enum (None, Some(W));
+const B = record<T> (v: T);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let z = F(0.0);
+        let nz = F(-0.0);
+        let nan = F(0.0 / 0.0);
+        console.print_line((z == nz).to_string() + " " + z.equals(nz).to_string() + " " + (nan == nan).to_string() + " " + nan.equals(nan).to_string());
+        let c = new C();
+        let a = Q((1, z), nil, c);
+        let b = Q((1, nz), nil, c);
+        let d = Q((1, z), 3, new C());
+        console.print_line((a == b).to_string() + " " + (a != d).to_string() + " " + (a.hash_code() == b.hash_code()).to_string());
+        let n = Node(1, new([Node(2, new([])), Node(3, new([]))]));
+        console.print_line(n.to_string() + " " + n.children.length.to_string());
+        let e = Expr.Pair(Two(Expr.Leaf(1), Expr.Leaf(2)));
+        console.print_line(e.to_string());
+        let w = E2.Some(W((F(1.5), 2)));
+        console.print_line(w.to_string());
+        let bo: B<int?> = B<int?>(nil);
+        console.print_line((bo == B<int?>(nil)).to_string() + " " + (bo == B<int?>(4)).to_string());
+        console.print_line(n.equals(n).to_string());
+        return program.ExitCode.Ok;
+    };
+);

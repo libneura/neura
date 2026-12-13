@@ -1,16 +1,16 @@
 // test-options: --gpu=off --deny-entropy --max-steps 1000000000
-let base64 = import:Std.Encoding.Base64;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let jwe = import:Std.Crypto.Token.Jwe;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:JweGcmkwPbes2Vectors;
+import Std.Encoding.Base64 as base64;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Token.Jwe as jwe;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import JweGcmkwPbes2Vectors as vectors;
 
 let JweGcmkwPbes2Tests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
     let text = func(data: string) -> string => test.assert_ok(utf8.decode(bytes(data)));
     let code = func(e: error.Error) -> string => match (e) {
         error.Error.Custom(detail) => detail.code(),
@@ -128,7 +128,7 @@ let JweGcmkwPbes2Tests = module (
 
         // Different protected bytes with the exact same key-wrapping IV/tag fail content authentication.
         last header = text(cases[row + 9]);
-        last reformatted = " " .. header;
+        last reformatted = " " + header;
         test.assert_equal_string("crypto.authentication_failed", code(test.assert_err(jwe.open(key, with_header(token, reformatted)))));
 
         let changed_iv = bytes(cases[row + 6]);
@@ -136,7 +136,7 @@ let JweGcmkwPbes2Tests = module (
         test.assert_equal_string("crypto.invalid_jwe", code(test.assert_err(jwe.seal_with(key, bytes(cases[row + 8]),
             bytes(cases[row + 4]), bytes(cases[row + 5]), changed_iv, header))));
         last invalid_tag = "{\"alg\":\"A128GCMKW\",\"enc\":\"A128GCM\",\"iv\":\""
-            .. base64.encode_url_unpadded(bytes(cases[row + 6])) .. "\",\"tag\":\"AAAAAAAAAAAAAAAAAAAAAA\"}";
+            + base64.encode_url_unpadded(bytes(cases[row + 6])) + "\",\"tag\":\"AAAAAAAAAAAAAAAAAAAAAA\"}";
         test.assert_equal_string("crypto.invalid_jwe", code(test.assert_err(jwe.seal_with(key, bytes(cases[row + 8]),
             bytes(cases[row + 4]), bytes(cases[row + 5]), bytes(cases[row + 6]), invalid_tag))));
         test.assert_equal_string("crypto.authentication_failed", code(test.assert_err(jwe.open(key, with_header(token, invalid_tag)))));
@@ -156,7 +156,7 @@ let JweGcmkwPbes2Tests = module (
 
         last prefix = "{\"alg\":\"PBES2-HS512+A256KW\",\"enc\":\"A128CBC-HS256\",\"p2s\":\"8Q1SzinasR3xchYz6ZZcHA\",\"p2c\":";
         for (let number in ["0", "-1", "1.5", "1e3", "\"1000\"", "2147483648", "9223372036854775808"]) {
-            test.assert_equal_string("crypto.invalid_jwe", code(test.assert_err(jwe.open(key, with_header(token, prefix .. number .. "}")))));
+            test.assert_equal_string("crypto.invalid_jwe", code(test.assert_err(jwe.open(key, with_header(token, prefix + number + "}")))));
         }
         last bad_salting = [
             "{\"alg\":\"PBES2-HS512+A256KW\",\"enc\":\"A128CBC-HS256\",\"p2c\":1000}",
@@ -180,7 +180,7 @@ let JweGcmkwPbes2Tests = module (
         last token = cases[row + 10];
         test.assert_equal_string("crypto.authentication_failed", code(test.assert_err(jwe.open(wrong, token))));
         test.assert_equal_string("crypto.authentication_failed", code(test.assert_err(jwe.open(key, flip_segment(token, 1)))));
-        test.assert_equal_string("crypto.authentication_failed", code(test.assert_err(jwe.open(key, with_header(token, " " .. text(cases[row + 9]))))));
+        test.assert_equal_string("crypto.authentication_failed", code(test.assert_err(jwe.open(key, with_header(token, " " + text(cases[row + 9]))))));
         test.assert_equal_string("crypto.invalid_jwe", code(test.assert_err(jwe.seal_with(key, bytes(cases[row + 8]),
             bytes(cases[row + 4]), bytes(cases[row + 5]), bytes(cases[row + 6]), 1001, text(cases[row + 9])))));
     };
@@ -192,7 +192,7 @@ let JweGcmkwPbes2Tests = module (
         defer gcm.wipe();
         last pbes2 = new jwe.Pbes2Key(jwe.ContentEncryption.A128Gcm, jwe.Pbes2Algorithm.Hs256A128Kw, bytes(cases[47]), 1000);
         defer pbes2.wipe();
-        last message: uint8[list] = new([5, 6]);
+        last message: List<uint8> = new([5, 6]);
         last first = test.assert_ok(jwe.seal(gcm, message, random));
         last second = test.assert_ok(jwe.seal(pbes2, message, 1000, random));
         test.assert_equal_string("0506", hex.encode(test.assert_ok(jwe.open(gcm, first))));

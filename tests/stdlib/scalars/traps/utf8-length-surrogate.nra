@@ -1,11 +1,11 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): invalid argument: not a Unicode scalar value
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let scalars = import:Std.Text.Scalars;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Scalars as scalars;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         let value = scalars.utf8_length(57343);
         console.print_line("after");

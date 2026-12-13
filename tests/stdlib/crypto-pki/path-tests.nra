@@ -1,17 +1,17 @@
-let certificate = import:Std.Crypto.Pki.Certificate;
-let der = import:Std.Crypto.Pki.Der;
-let hex = import:Std.Encoding.Hex;
-let host_name = import:Std.Crypto.Pki.HostName;
-let instant = import:Std.Time.Instant;
-let oids = import:Std.Crypto.Pki.Oids;
-let paths = import:Std.Crypto.Pki.PathValidation;
-let test = import:Std.Test;
-let vectors = import:PathVectors;
-let verifiers = import:TestVerifiers;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Pki.Certificate;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Crypto.Pki.Der as der;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Pki.HostName as host_name;
+import Std.Time.Instant as instant;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Pki.PathValidation as paths;
+import Std.Test as test;
+import PathVectors as vectors;
+import TestVerifiers as verifiers;
+import * from Std.Core.Error;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Pki.Certificate;
 
 // RFC 5280 path validation over the recorded openssl chains, with the signature truth table that Python
 // `cryptography` computed, and policy cases whose expected result is `openssl verify -policy_check`
@@ -32,8 +32,8 @@ let PathTests = module (
     };
 
     let table = func -> verifiers.Table {
-        let keys: string[list] = new;
-        let values: string[list] = new;
+        let keys: List<string> = new;
+        let values: List<string> = new;
         last rows = vectors.signatures;
         for (let i = 0; i < rows.length; i += 2) {
             keys.append(rows[i]);
@@ -58,6 +58,9 @@ let PathTests = module (
 
     let main_chain = func(leaf: string, settings: paths.ValidationOptions) -> Result<paths.ValidatedPath> =>
         paths.validate(cert(leaf), new([cert("inter")]), new([cert("root")]), settings);
+
+    let main_chain_of = func(leaf: Certificate, settings: paths.ValidationOptions) -> Result<paths.ValidatedPath> =>
+        paths.validate(leaf, new([cert("inter")]), new([cert("root")]), settings);
 
     export let test_main_chain_validates = func {
         let settings = options();
@@ -146,6 +149,21 @@ let PathTests = module (
         test.assert(!host_name.matches_dns(wild, "w.example.com"));
     };
 
+    // The verdict follows the certificates' encodings: an entry appended to the parsed leaf's subjectAltName list
+    // after parsing is not read, and the returned chain holds the certificates as parsed when the call started.
+    export let test_verdict_follows_the_encoding = func {
+        last leaf = cert("leaf");
+        last names = test.assert_some(leaf.subject_alt_names);
+        names.append(test.assert_some(cert("neg-wildcard").subject_alt_names)[0]);
+        test.assert(!host_name.matches_dns(leaf, "a.wild.example.com"));
+        let settings = options();
+        settings.dns_name = "a.wild.example.com";
+        test.assert_equal_string("pki.host_name", code_of(test.assert_err(main_chain_of(leaf, settings))));
+        last path = test.assert_ok(main_chain_of(leaf, options()));
+        test.assert_equal_int32(names.length - 1, test.assert_some(path.chain[0].subject_alt_names).length);
+        test.assert(path.chain[0].equals(leaf));
+    };
+
     export let test_ip_text = func {
         last cases: string[] = [
             "10.1.2.3", "0a010203",
@@ -174,7 +192,7 @@ let PathTests = module (
             settings.initial_explicit_policy = rows[i + 4] == "true";
             settings.initial_policy_mapping_inhibit = rows[i + 5] == "true";
             settings.initial_any_policy_inhibit = rows[i + 6] == "true";
-            let pool: Certificate[list] = new;
+            let pool: List<Certificate> = new;
             last names = rows[i + 2];
             let start = 0;
             for (let k = 0; k <= names.byte_length; k++) {

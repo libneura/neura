@@ -1,5 +1,5 @@
-let h3 = import:Std.Net.Http.H3;
-let test = import:Std.Test;
+import Std.Net.Http.H3 as h3;
+import Std.Test as test;
 
 // Std.Net.Http.H3 wire data. The varint samples are RFC 9000 Appendix A.1 (0xc2197c5eff14e88c decodes to
 // 151,288,809,941,952,652; 0x9d7f3e7d to 494,878,333; 0x7bbd to 15,293; 0x25 and 0x4025 to 37). The other
@@ -12,22 +12,22 @@ let test = import:Std.Test;
 // -> [63] [64, 64] [127, 255] [128, 0, 64, 0] [191, 255, 255, 255] [192, 0, 0, 0, 64, 0, 0, 0]
 //    [255, 255, 255, 255, 255, 255, 255, 255]; [6, 128, 0, 64, 0, 8, 1, 33, 0] [4, 8] [33, 65, 44].
 let H3Tests = module (
-    let bytes = func(values: int[]) -> uint8[list] {
-        last list: uint8[list] = new;
+    let bytes = func(values: int[]) -> List<uint8> {
+        last list: List<uint8> = new;
         for (let v in values) {
             list.append(v as uint8);
         }
         return list;
     };
 
-    let assert_bytes = func(expected: uint8[list], actual: uint8[list]) {
+    let assert_bytes = func(expected: List<uint8>, actual: List<uint8>) {
         test.assert_equal<int>(expected.length, actual.length);
         for (let i = 0; i < expected.length; i++) {
             test.assert_equal<uint8>(expected[i], actual[i]);
         }
     };
 
-    let value_of = func(wire: uint8[list]) -> uint64 => test.assert_ok<h3.Decoded>(h3.decode_varint(wire, 0)).value;
+    let value_of = func(wire: List<uint8>) -> uint64 => test.assert_ok<h3.Decoded>(h3.decode_varint(wire, 0)).value;
 
     export let test_rfc9000_samples = func {
         test.assert_equal<uint64>(151288809941952652, value_of(bytes([194, 25, 124, 94, 255, 20, 232, 140])));

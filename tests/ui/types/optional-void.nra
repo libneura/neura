@@ -1,0 +1,3 @@
+// `void` has no optional type.
+const nothing = func() -> void? {
+};

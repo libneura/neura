@@ -1,0 +1,6 @@
+// A component of an optional's record is borrowed through a copy.
+const P = record (let x: int, let y: int);
+const bump = func(value: &int) { value += 1; };
+const run = func(p: P?) {
+    bump(&p.x);
+};

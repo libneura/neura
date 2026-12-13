@@ -1,0 +1,11 @@
+// A member that replaces a base class's member and also implements an
+// interface's requirement is an override and keeps 'override'.
+let Shape = interface (
+    let sides = func -> int;
+);
+let Polygon = class (
+    export let sides = func -> int => 0;
+);
+let Square = class : Polygon implements Shape (
+    export override let sides = func -> int => 4;
+);

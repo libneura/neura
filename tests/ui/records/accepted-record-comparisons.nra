@@ -1,5 +1,6 @@
-// `record` followed by an operator is an expression (edge case 145).
-let record = 3;
+// `record` followed by an operator is an expression (edge case 145): here a
+// member named `record`, reached through its owner.
+let Names = module (export let record = 3;);
 let limit = 4;
-let small = record < limit;
-let pair = record > 0 ? record : 0;
+let small = Names.record < limit;
+let pair = if (Names.record > 0) Names.record else 0;

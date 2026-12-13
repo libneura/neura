@@ -1,28 +1,40 @@
 #include "lifetime.hpp"
+#include "value_record.hpp"
 
 #include "reference_storage.hpp"
 #include "util/diagnostic.hpp"
 
 #include <algorithm>
+#include <set>
 #include <string>
 
 namespace neura {
 namespace {
 
-// Storage that belongs to the frame: an array, a primitive reference, or a
-// tuple or enum that holds one (lowering_lifetime.inc keeps the same rule).
-bool frame_owned(const IrProgram& program, const IrType& type, unsigned depth = 0) {
-    if (depth > 8) return false;
+// Storage that belongs to the frame (frame_owned, lifetime.hpp). Each
+// enum's variants are read once per question, so the answer is whether such
+// storage is reachable, whatever the depth or the order of the payloads, and
+// a recursive enum ends. An enum written with type arguments is answered
+// from its arguments first and then from its own declaration's variants,
+// whose type parameters hold nothing by themselves: whatever stands for them
+// is an argument, already asked about. So Gen<int> of
+// Gen = enum<T> (A(&int), B(T)) holds frame storage through A.
+bool frame_owned_in(const IrProgram& program, const IrType& type, std::set<SymbolId>& expanded) {
     if (type.kind == TypeKind::Array || is_primitive_reference(type)) return true;
-    if (type.kind != TypeKind::Tuple && type.kind != TypeKind::Enum) return false;
-    if (std::ranges::any_of(type.arguments, [&](const IrType& item) { return frame_owned(program, item, depth + 1); }))
+    if (type.kind != TypeKind::Tuple && type.kind != TypeKind::Enum && type.kind != TypeKind::Record) return false;
+    if (std::ranges::any_of(type.arguments,
+                            [&](const IrType& item) { return frame_owned_in(program, item, expanded); }))
         return true;
-    if (type.kind == TypeKind::Enum && type.symbol < program.symbols.size() && type.arguments.empty())
+    if (type.kind == TypeKind::Enum && type.symbol < program.symbols.size() && expanded.insert(type.symbol).second)
         for (const auto& item : program.symbols)
             if (item.kind == SymbolKind::Variant && item.owner == type.symbol &&
                 std::ranges::any_of(item.payload_types,
-                                    [&](const IrType& payload) { return frame_owned(program, payload, depth + 1); }))
+                                    [&](const IrType& payload) { return frame_owned_in(program, payload, expanded); }))
                 return true;
+    // A record, as an enum: its arguments, then its declared components.
+    if (type.kind == TypeKind::Record && record_declaration(program, type.symbol) && expanded.insert(type.symbol).second)
+        for (const auto field : record_fields(program, type.symbol))
+            if (frame_owned_in(program, program.symbols[field].type, expanded)) return true;
     return false;
 }
 
@@ -103,9 +115,32 @@ void check_cleanups(const IrProgram& program, const IrBody& body, const std::vec
 
 } // namespace
 
+bool frame_owned(const IrProgram& program, const IrType& type) {
+    std::set<SymbolId> expanded;
+    return frame_owned_in(program, type, expanded);
+}
+
 void check_using_results(const IrProgram& program) {
     for (const auto& body : program.bodies)
         if (uses_lifetime_operations(body.instructions)) check_cleanups(program, body, body.instructions);
+    // A generator keeps its parameters, and the locals in scope at a
+    // `yield`, in fields of its state class (lowering_lifetime.inc). Lowering
+    // rejects frame storage there (E0477) for the types it sees; a generic
+    // generator's state gets its types only now, so each specialized state
+    // field is held to the same rule.
+    for (const auto& field : program.symbols) {
+        if (field.kind != SymbolKind::Field || field.owner >= program.symbols.size()) continue;
+        if (!program.symbols[field.owner].name.starts_with("$generator")) continue;
+        if (!field.name.starts_with("$local") && !field.name.starts_with("$temp")) continue;
+        if (!frame_owned(program, field.type)) continue;
+        const auto colon = field.name.find(':');
+        const auto name = colon == std::string::npos ? std::string("a value") : "'" + field.name.substr(colon + 1) + "'";
+        throw Diagnostic(field.span, name + " would live in a generator's state across a 'yield', but its type '" +
+                                         type_text(program, field.type) + "' holds storage that belongs to the frame")
+            .with_code("E0477")
+            .label("a generic generator with this type argument keeps it across a 'yield'")
+            .help("use a list, which the generator's state can hold, or a type argument without arrays or borrows");
+    }
 }
 
 bool uses_lifetime_operations(const std::vector<IrNode>& nodes) {

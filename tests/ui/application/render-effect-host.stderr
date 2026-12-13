@@ -6,9 +6,9 @@ error[E1010]: effect not allowed while rendering: it reaches 'print_line', which
 ...
  9 | let greeting = html(name: string) { <p>{ shout(name) }</p> };
    |                                          ^^^^^^^^^^^ calls 'shout' while the view is built
-  ::: $ROOT/stdlib/std/io/console.nra:75:16
+  ::: $ROOT/stdlib/std/io/console.nra:74:16
    |
-75 |         match (write_line(s)) {
+74 |         match (write_line(s)) {
    |                ------------- makes the host request neura.console.write_line here
    |
    = note: a template may allocate and read, but it may not write what it did not create, assign a binding, make a host request, start or wait for tasks, or call a function value

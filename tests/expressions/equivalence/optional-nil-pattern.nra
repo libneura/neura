@@ -1,0 +1,29 @@
+// `nil` matches the absent value of the outermost optional layer, also inside
+// a variant pattern: for C?? nil, Some(nil) and Some(Some(c)) (Types.md,
+// Optional types).
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+let Box = class ( export let n: int = 1; );
+const one = func(b: Box?) -> string => match (b) {
+    nil => "absent",
+    Optional.Some(box) => "box " + box.n.to_string(),
+};
+const two = func(b: Box??) -> string => match (b) {
+    nil => "outer",
+    Optional.Some(nil) => "inner",
+    Optional.Some(Optional.Some(box)) => "both " + box.n.to_string(),
+};
+const three = func(n: int?) -> string => match (n) {
+    Optional.Some(v) => "value " + v.to_string(),
+    nil => "none",
+};
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let x: Box?? = nil;
+        let y: Box?? = Optional<Box?>.Some(nil);
+        let z: Box?? = new Box() as Box?;
+        console.print_line(one(nil) + " " + one(new Box()) + " " + two(x) + " " + two(y) + " " + two(z) + " " + three(nil) + " " + three(4));
+        return program.ExitCode.Ok;
+    };
+);

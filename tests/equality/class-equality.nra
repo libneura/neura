@@ -1,0 +1,80 @@
+// Equality of class and interface references (Types.md, Equality): '=='
+// and '!=' call 'equals', once per comparison, and '===' and '!==' compare
+// identity without calling it. An 'equals' that returns false for the same
+// object, or that has an effect, is called each time: the optimizer folds
+// no 'a == a' and merges no two comparisons.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Calls = class ( export static let count: int = 0; );
+
+let Shape = interface (
+    let area = func() -> int;
+);
+
+let Key = class (export id: int) implements Shape (
+    export let area = func() -> int => id;
+    export override let equals = func(other: class) -> bool {
+        Calls.count = Calls.count + 1;
+        if (other is Key) {
+            return (other as Key).id == id;
+        }
+        return false;
+    };
+);
+
+// Unequal to everything, itself included.
+let Never = class (
+    export override let equals = func(other: class) -> bool {
+        Calls.count = Calls.count + 1;
+        return false;
+    };
+);
+
+// The default 'equals' is identity.
+let Plain = class ( );
+
+const same_bounded = func<T: Key>(a: T, b: T) -> bool => a == b;
+const same_never = func<T: Never>(a: T, b: T) -> bool => a == b;
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let a = new Key(1);
+        let b = new Key(1);
+        let c = new Key(2);
+        console.print_line($"{a == b} {a != b} {a == c} {a != c} {Calls.count}");
+        Calls.count = 0;
+        console.print_line($"{a === b} {a !== b} {a === a} {a !== a} {Calls.count}");
+        let never = new Never();
+        console.print_line($"{never == never} {never != never} {never === never} {Calls.count}");
+        Calls.count = 0;
+        let first = never == never;
+        let second = never == never;
+        console.print_line($"{first} {second} {Calls.count}");
+        let shape_a: Shape = a;
+        let shape_b: Shape = b;
+        Calls.count = 0;
+        console.print_line($"{shape_a == shape_b} {shape_a === shape_b} {Calls.count}");
+        let plain = new Plain();
+        console.print_line($"{plain == plain} {plain == new Plain()} {plain === plain}");
+        Calls.count = 0;
+        console.print_line($"{same_bounded(a, b)} {same_bounded(a, c)} {Calls.count}");
+        // Through a type parameter and inside a tuple, 'equals' is called
+        // as well: nothing compares the references in its place.
+        Calls.count = 0;
+        console.print_line($"{same_never(never, never)} {(never, 1) == (never, 1)} {Calls.count}");
+        // A present optional, proven present by a test, and a branch on the
+        // comparison: no nil proof and no branch takes the place of the call.
+        let maybe: Never? = never;
+        Calls.count = 0;
+        if (maybe != nil) {
+            console.print_line($"{maybe == maybe} {maybe == never} {Calls.count}");
+        }
+        if (never == never) {
+            console.print_line("folded");
+        } else {
+            console.print_line($"called {Calls.count}");
+        }
+        return program.ExitCode.Ok;
+    };
+);

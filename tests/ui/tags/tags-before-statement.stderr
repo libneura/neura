@@ -1,7 +1,7 @@
 error[E0909]: expected a declaration after tags
  --> $DIR/tags-before-statement.nra:5:5
   |
-4 |     #Unroll
+4 |     .Unroll
   |     ------- these tags need a declaration to apply to
 5 |     while (total < limit) {
   |     ^^^^^ expected 'let' or 'const', found 'while'

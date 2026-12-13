@@ -1,0 +1,27 @@
+// '==' on values (Types.md, Equality): integers, 'bool', 'string', a
+// character and a fieldless enum by value; a float by IEEE 754, where
+// '-0.0 == 0.0' and NaN is unequal to itself. '.equals()' and
+// 'hash_code()' on a float use its bit pattern: every NaN is equal to
+// every other and hashes alike, and '0.0' and '-0.0' differ.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Color = enum ( Red, Green );
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let text = "ab";
+        console.print_line($"{1 == 1} {1 != 2} {true == true} {text == "a" + "b"} {'x' == 'x'} {Color.Red == Color.Green}");
+        let zero = 0.0;
+        let negative = -0.0;
+        let nan = 0.0 / 0.0;
+        let other_nan = -(0.0 / 0.0);
+        console.print_line($"{zero == negative} {nan == nan} {nan != nan} {nan == other_nan}");
+        console.print_line($"{zero.equals(negative)} {nan.equals(nan)} {nan.equals(other_nan)}");
+        console.print_line($"{nan.hash_code() == other_nan.hash_code()} {zero.hash_code() == negative.hash_code()}");
+        let small: float32 = 0.0;
+        let small_negative: float32 = -0.0;
+        console.print_line($"{small == small_negative} {small.equals(small_negative)}");
+        return program.ExitCode.Ok;
+    };
+);

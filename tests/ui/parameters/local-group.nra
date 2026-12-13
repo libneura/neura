@@ -1,2 +1,3 @@
-// Locals are not grouped.
+// Names declared together with `let` need their values (E0404); only
+// `last` defers them, and only in a block.
 let a, b: int;

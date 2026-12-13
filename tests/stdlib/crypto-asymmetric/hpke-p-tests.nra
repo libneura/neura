@@ -1,13 +1,13 @@
 // test-options: --gpu=off --max-steps 200000000000
-let hex = import:Std.Encoding.Hex;
-let hpke = import:Std.Crypto.Asymmetric.Hpke;
-let test = import:Std.Test;
-let vectors = import:HpkeVectors;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Asymmetric.Hpke as hpke;
+import Std.Test as test;
+import HpkeVectors as vectors;
 
 // HPKE (RFC 9180) for DHKEM(P-256), DHKEM(P-384) and DHKEM(P-521) against the official test vectors and, for P-384 and HKDF-SHA384, an
 // independent reference checked against them (support/hpke-vectors.nra, scripts/crypto-vectors/gen-asymmetric-hpke.py).
 let HpkePTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let kem_of = func(id: string) -> hpke.Kem {
         if (id == "16") {
@@ -62,11 +62,11 @@ let HpkePTests = module (
     };
 
     /// @brief Runs every row whose KEM id is in `kems`; checks sequence 256 on the first row of each AEAD.
-    let run = func(kems: string[list]) -> int {
+    let run = func(kems: List<string>) -> int {
         last rows = vectors.vectors;
         last width = 32;
         let count = 0;
-        let long_runs: string[list] = new;
+        let long_runs: List<string> = new;
         for (let i = 0; i < rows.length; i += width) {
             let wanted = false;
             for (let k in kems) {
@@ -89,8 +89,8 @@ let HpkePTests = module (
             test.assert_equal_string(rows[i + 9], hex.encode(recipient.expose()));
             test.assert_equal_string(rows[i + 12], hex.encode(recipient.public_key_bytes()));
             test.assert_equal_string(rows[i + 11], hex.encode(ephemeral.expose()));
-            let senders: hpke.HpkePrivateKey[list] = new;
-            let sender_publics: hpke.HpkePublicKey[list] = new;
+            let senders: List<hpke.HpkePrivateKey> = new;
+            let sender_publics: List<hpke.HpkePublicKey> = new;
             if (rows[i + 8] != "") {
                 last sender = hpke.derive_key_pair(kem, decode(rows[i + 8]));
                 test.assert_equal_string(rows[i + 10], hex.encode(sender.expose()));
@@ -101,14 +101,14 @@ let HpkePTests = module (
             last suite = new hpke.Suite(kem, kdf_of(rows[i + 3]), aead);
             // The KEM alone: Encap / AuthEncap and the shared secret.
             last dhkem = suite.key_encapsulation();
-            last encapsulation = senders.length == 1
-                ? test.assert_ok(dhkem.auth_encapsulate_with(recipient.public_key(), senders[0], ephemeral))
-                : test.assert_ok(dhkem.encapsulate_with(recipient.public_key(), ephemeral));
+            last encapsulation = if (senders.length == 1)
+                test.assert_ok(dhkem.auth_encapsulate_with(recipient.public_key(), senders[0], ephemeral))
+                else test.assert_ok(dhkem.encapsulate_with(recipient.public_key(), ephemeral));
             test.assert_equal_string(rows[i + 18], hex.encode(encapsulation.shared_secret.expose()));
             test.assert_equal_string(rows[i + 17], hex.encode(encapsulation.ciphertext));
-            last decapsulated = senders.length == 1
-                ? test.assert_ok(dhkem.auth_decapsulate(recipient, encapsulation.ciphertext, sender_publics[0]))
-                : test.assert_ok(dhkem.decapsulate(recipient, encapsulation.ciphertext));
+            last decapsulated = if (senders.length == 1)
+                test.assert_ok(dhkem.auth_decapsulate(recipient, encapsulation.ciphertext, sender_publics[0]))
+                else test.assert_ok(dhkem.decapsulate(recipient, encapsulation.ciphertext));
             test.assert(decapsulated.ct_equals(encapsulation.shared_secret));
             // The contexts.
             last sender_context = test.assert_ok(suite.setup_sender_with(mode, recipient.public_key(), info, psk, psk_id,

@@ -1,0 +1,24 @@
+// An accessor clause's dispatch word stands before 'get' or 'set'.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Shape = class (
+    export let label: string = "shape";
+        | virtual get: label;
+        | virtual set: label = value;
+);
+
+let Ring = class:Shape (
+    export override let label: string;
+        | override get: "ring, " + label;
+        | override set: label = value + "!";
+);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let shape: Shape = new Ring();
+        shape.label = "r";
+        console.print_line(shape.label);
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,0 +1,18 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (x: int, y: string);
+
+let Inner = module (
+    export const P = record (a: bool, b: int);
+    export const make = func(n: int) -> P => P(n > 0, n);
+);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let outer = P(1, "a");
+        let inner = Inner.make(2);
+        console.print_line(outer.to_string() + " " + inner.to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,35 +1,415 @@
-let.promote _ = import:Std.Net.Socket.DatagramSocket;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Net.Core.SocketAddr;
-let.promote _ = import:Std.Net.Socket.StreamSocket;
-let.promote _ = import:Std.Net.Tls.TlsConfig;
-let.promote _ = import:Std.Net.Transport;
+import * from Std.Net.Socket.DatagramSocket;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Net.Core.SocketAddr;
+import * from Std.Net.Socket.StreamSocket;
+import * from Std.Net.Tls.TlsConfig;
+import * from Std.Net.Transport;
+import Std.Io.Internal.Bytes as bytes;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Core.Internal.HostError as host_error;
+import Std.Time.SystemClock as system_clock;
 
-/// @brief The pure-Neura TLS 1.3 (RFC 8446) and DTLS 1.3 (RFC 9147) handshake and record engines: planned, not
-/// part of Neura 0.3.0.
+/// @brief A TLS 1.3 record transport over a caller-supplied connected stream.
 ///
-/// In 0.3.0 the TLS provider is the host's OpenSSL (`TlsConnector`, `TlsAcceptor`, `TlsStream`, in builds configured
-/// with `NEURA_ENABLE_SERVER_TLS`). A memory-safe engine in Neura needs the TLS 1.3 key schedule over HKDF, AEAD
-/// record protection, X.25519/P-256 key exchange and certificate verification in the standard library, and
-/// none of these is qualified for 0.3.0; both entry points trap. Kernel TLS offload of a host stream is
-/// `TlsStream.enable_kernel_offload`.
-/// @see [Std.Net.Tls.Handshake](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Tls-Handshake)
-#Since("0.3.0")
+/// `tls13` wraps the stream using a host OpenSSL TLS 1.3 engine. The host consumes and produces TLS records;
+/// the library sends and receives them through the caller's stream and owns that stream after starting a
+/// handshake. The net capability is required, and explicit credentials require the fs capability. A nonzero
+/// handshake timeout also uses the clock capability.
+/// @see [Std.Net.Tls.Handshake](https://github.com/libneura/neura/wiki/Stdlib-Net-Tls-Handshake)
+.Since("0.3.0")
 export let Handshake = module (
-    /// @brief Runs a TLS 1.3 handshake in Neura over a connected stream and returns the protected transport.
-    /// @stub no pure-Neura TLS 1.3 engine in 0.3.0; the host's OpenSSL is the provider
-    #NoDiscard
+    const IdOutcome = enum (Ok(int64), Error(uint32));
+    const StepOutcome = enum (Ok((int, List<uint8>, List<uint8>, uint32)), Error(uint32));
+    const DoneOutcome = enum (Ok, Error(uint32));
+    const ChainOutcome = enum (Ok(List<List<uint8>>), Error(uint32));
+    let engine_open = func(server: bool, name: string, alpn: List<string>, ca: string, certificate: string,
+        key: string) -> IdOutcome host("neura.net.tls.engine.open", 1);
+
+    let engine_exchange = func(engine: int64, operation: int, inbound: List<uint8>, message: List<uint8>)
+        -> StepOutcome host("neura.net.tls.engine.exchange", 1);
+
+    let engine_release = func(engine: int64) -> DoneOutcome host("neura.net.tls.engine.release", 1);
+    const DatagramStepOutcome = enum (Ok((int, List<List<uint8>>, List<uint8>, int64, uint32)), Error(uint32));
+    let datagram_open = func(server: bool, name: string, alpn: List<string>, ca: string, certificate: string,
+        key: string, local_host: string, local_port: int, peer_host: string, peer_port: int, timeout: int64)
+        -> IdOutcome host("neura.net.dtls.engine.open", 1);
+
+    let datagram_exchange = func(engine: int64, operation: int, inbound: List<uint8>, sender_host: string,
+        sender_port: int, message: List<uint8>, timeout: int64) -> DatagramStepOutcome
+        host("neura.net.dtls.engine.exchange", 1);
+
+    let datagram_release = func(engine: int64) -> DoneOutcome host("neura.net.dtls.engine.release", 1);
+    let peer_chain = func(engine: int64) -> ChainOutcome host("neura.net.tls.peer_chain", 1);
+    const HandshakeStep: int = 0;
+    const ReadStep: int = 1;
+    const WriteStep: int = 2;
+    const CloseStep: int = 3;
+    const AbandonStep: int = 5;
+    const WantsInput: int = 0;
+    const PeerClosed: int = 2;
+    const RecordSize: int = 16384;
+
+    .[NotThreadSafe]
+    const RecordTransport = class implements Transport<List<uint8>, List<uint8>> (
+        last id: int64;
+        last wire: StreamSocket<SocketAddr>;
+        let opened: bool = true;
+
+        export const init = func(handle: int64, stream: StreamSocket<SocketAddr>) {
+            id = handle;
+            wire = stream;
+        };
+
+        export const handshake = func(timeout: duration.Duration) -> Result<Unit> {
+            last original = wire.read_timeout();
+            wire.set_read_timeout(duration.of_nanos(0));
+            last outcome = process(HandshakeStep, new, timeout);
+            wire.set_read_timeout(original);
+            return match (outcome) {
+                Result.Ok(_) => bytes.ok(),
+                Result.Err(e) => Result<Unit>.Err(e),
+            };
+        };
+
+        export const receive = func -> Result<List<uint8>?> {
+            if (!opened) {
+                return Result<List<uint8>?>.Err(bytes.closed("TLS stream", ""));
+            }
+            return process(ReadStep, new, duration.of_nanos(0));
+        };
+
+        export const send = func(data: List<uint8>) -> Result<Unit> {
+            if (!opened) {
+                return Result<Unit>.Err(bytes.closed("TLS stream", ""));
+            }
+            let from = 0;
+            while (from < data.length) {
+                last remaining = data.length - from;
+                last length = if (remaining < RecordSize) remaining else RecordSize;
+                last chunk: List<uint8> = new;
+                for (let i in 0 .. length) {
+                    chunk.append(data[from + i]);
+                }
+                process(WriteStep, chunk, duration.of_nanos(0))?;
+                from += length;
+            }
+            return bytes.ok();
+        };
+
+        export const close = func -> Result<Unit> {
+            return unless (opened) bytes.ok();
+            last notified = process(CloseStep, new, duration.of_nanos(0));
+            last released = abort();
+            return match (notified) {
+                Result.Ok(_) => released,
+                Result.Err(e) => Result<Unit>.Err(e),
+            };
+        };
+
+        export const abort = func -> Result<Unit> {
+            opened = false;
+            last released = engine_release(id);
+            last closed = wire.close();
+            return match (released) {
+                DoneOutcome.Ok => closed,
+                DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "TLS engine release failed", "")),
+            };
+        };
+
+        const process = func(operation: int, message: List<uint8>, timeout: duration.Duration)
+            -> Result<List<uint8>?> {
+            last limit = timeout.to_nanos();
+            last clock = system_clock.create();
+            let start: int64 = 0;
+            if (limit > 0) {
+                start = (clock.monotonic()?).to_nanos();
+            }
+            let inbound: List<uint8> = new;
+            while (true) {
+                match (engine_exchange(id, operation, inbound, message)) {
+                    StepOutcome.Error(code) => {
+                        return Result<List<uint8>?>.Err(host_error.io(code, "TLS record processing failed", ""));
+                    },
+                    StepOutcome.Ok(exchange) => {
+                        let (status, outgoing, received, failure) = exchange;
+                        if (failure != 0) {
+                            if (outgoing.length != 0) {
+                                let _ = wire.write(outgoing);
+                            }
+                            return Result<List<uint8>?>.Err(host_error.io(failure,
+                                "TLS record processing failed", ""));
+                        }
+                        if (outgoing.length != 0) {
+                            wire.write(outgoing)?;
+                        }
+                        if (status == PeerClosed || operation == CloseStep) {
+                            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
+                        }
+                        if (status != WantsInput) {
+                            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(received));
+                        }
+                    },
+                }
+                if (limit > 0) {
+                    last elapsed = (clock.monotonic()?).to_nanos() - start;
+                    if (elapsed >= limit) {
+                        return Result<List<uint8>?>.Err(host_error.io(12, "TLS handshake timed out", ""));
+                    }
+                    wire.set_read_timeout(duration.of_nanos(limit - elapsed));
+                }
+                inbound = wire.read(65536)?;
+                if (inbound.length == 0) {
+                    return Result<List<uint8>?>.Err(host_error.io(11, "TLS peer closed without close_notify", ""));
+                }
+            }
+        };
+    );
+
+    /// @brief Completes a TLS 1.3 handshake over `stream` as the configured client or server. A client verifies
+    /// the configured server name, or the peer's numeric address when the name is empty. Once the engine starts,
+    /// this call owns the supplied stream, including closing it on handshake failure.
+    .NoDiscard
     export let tls13 = func(config: TlsConfig, stream: StreamSocket<SocketAddr>)
-        -> Result<Transport<uint8[list], uint8[list]>> {
-        trap_with_message("unsupported: Std.Net.Tls.Handshake.tls13 is not implemented in Neura 0.3.0 (no pure-Neura TLS 1.3 engine in 0.3.0; the host's OpenSSL is the provider)");
+        -> Result<Transport<List<uint8>, List<uint8>>> {
+        if (config.max_version != TlsVersion.Tls13 || config.kernel_offload) {
+            return Result<Transport<List<uint8>, List<uint8>>>.Err(errors.custom("tls.config",
+                "stream TLS requires version 1.3 and does not use kernel offload"));
+        }
+        last server = config.role == TlsRole.Server;
+        let name = config.server_name;
+        if (!server && name.byte_length == 0) {
+            match (stream.peer_address()) {
+                Optional.Some(peer) => {
+                    name = peer.host_text();
+                },
+                Optional.None => {
+                    return Result<Transport<List<uint8>, List<uint8>>>.Err(errors.custom("tls.config",
+                        "a verified TLS client needs a server name or a numeric peer address"));
+                },
+            }
+        }
+        last ca = if (server) config.client_ca_file else config.ca_file;
+        match (engine_open(server, name, config.alpn(), ca, config.certificate_file, config.key_file)) {
+            IdOutcome.Error(code) => {
+                return Result<Transport<List<uint8>, List<uint8>>>.Err(host_error.io(code, "TLS engine initialization failed", name));
+            },
+            IdOutcome.Ok(id) => {
+                last transport = new RecordTransport(id, stream);
+                match (transport.handshake(config.handshake_timeout)) {
+                    Result.Ok(_) => {
+                        return Result<Transport<List<uint8>, List<uint8>>>.Ok(transport);
+                    },
+                    Result.Err(e) => {
+                        transport.abort();
+                        return Result<Transport<List<uint8>, List<uint8>>>.Err(e);
+                    },
+                }
+            },
+        }
     };
 
-    /// @brief Runs a DTLS 1.3 handshake in Neura with `peer` over a datagram socket and returns the protected
-    /// transport.
-    /// @stub no pure-Neura DTLS 1.3 engine in 0.3.0 and no host DTLS service
-    #NoDiscard
+    .[NotThreadSafe]
+    const DatagramTransport = class implements Transport<List<uint8>, List<uint8>> (
+        last id: int64;
+        last wire: DatagramSocket<SocketAddr>;
+        last peer: SocketAddr;
+        let opened: bool = true;
+
+        export const init = func(handle: int64, socket: DatagramSocket<SocketAddr>, address: SocketAddr) {
+            id = handle;
+            wire = socket;
+            peer = address;
+        };
+
+        export const handshake = func(timeout: duration.Duration) -> Result<Unit> {
+            process(HandshakeStep, new, timeout)?;
+            return bytes.ok();
+        };
+
+        export const receive = func -> Result<List<uint8>?> => process(ReadStep, new, wire.read_timeout());
+
+        export const verified_chain = func -> Result<List<List<uint8>>> {
+            return unless (opened) Result<List<List<uint8>>>.Err(bytes.closed("DTLS transport", peer.to_string()));
+            return match (peer_chain(id)) {
+                ChainOutcome.Ok(chain) => Result<List<List<uint8>>>.Ok(chain),
+                ChainOutcome.Error(code) => Result<List<List<uint8>>>.Err(
+                    host_error.io(code, "verified peer certificate chain unavailable", peer.to_string())),
+            };
+        };
+
+        export const send = func(data: List<uint8>) -> Result<Unit> {
+            if (data.length > 1024) {
+                return Result<Unit>.Err(host_error.io(4, "DTLS message exceeds 1024 bytes", peer.to_string()));
+            }
+            if (data.length == 0) {
+                return if (opened) bytes.ok() else Result<Unit>.Err(bytes.closed("DTLS transport", peer.to_string()));
+            }
+            process(WriteStep, data, duration.of_nanos(0))?;
+            return bytes.ok();
+        };
+
+        export const close = func -> Result<Unit> {
+            return unless (opened) bytes.ok();
+            last notified = process(CloseStep, new, duration.of_nanos(0));
+            last released = abort();
+            return match (notified) {
+                Result.Ok(_) => released,
+                Result.Err(e) => Result<Unit>.Err(e),
+            };
+        };
+
+        export const abort = func -> Result<Unit> {
+            return unless (opened) bytes.ok();
+            opened = false;
+            last released = datagram_release(id);
+            last closed = wire.close();
+            return match (released) {
+                DoneOutcome.Ok => closed,
+                DoneOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "DTLS engine release failed", "")),
+            };
+        };
+
+        const process = func(operation: int, message: List<uint8>, timeout: duration.Duration)
+            -> Result<List<uint8>?> {
+            if (!opened) {
+                return Result<List<uint8>?>.Err(bytes.closed("DTLS transport", peer.to_string()));
+            }
+            last original = wire.read_timeout();
+            last outcome = process_wire(operation, message, timeout);
+            wire.set_read_timeout(original);
+            match (outcome) {
+                Result.Err(_) => {
+                    // A socket error leaves no operation pending in the host: a read
+                    // stays usable, and an unfinished other operation ends the engine.
+                    let _ = datagram_exchange(id, AbandonStep, new, "", 0, new, 0);
+                },
+                Result.Ok(_) => {},
+            }
+            return outcome;
+        };
+
+        const process_wire = func(operation: int, message: List<uint8>, timeout: duration.Duration)
+            -> Result<List<uint8>?> {
+            let inbound: List<uint8> = new;
+            let sender_host = "";
+            let sender_port = 0;
+            while (true) {
+                match (datagram_exchange(id, operation, inbound, sender_host, sender_port, message, timeout.to_nanos())) {
+                    DatagramStepOutcome.Error(code) => {
+                        return Result<List<uint8>?>.Err(host_error.io(code, "DTLS processing failed", peer.to_string()));
+                    },
+                    DatagramStepOutcome.Ok(exchange) => {
+                        let (status, outgoing, received, wait_nanos, failure) = exchange;
+                        for (let packet in outgoing) {
+                            // One host packet remains one UDP datagram, including handshake flights.
+                            last sent = wire.send_to(packet, peer)?;
+                            if (sent != packet.length) {
+                                return Result<List<uint8>?>.Err(host_error.io(11, "short DTLS datagram send", peer.to_string()));
+                            }
+                        }
+                        if (failure != 0) {
+                            return Result<List<uint8>?>.Err(host_error.io(failure, "DTLS processing failed", peer.to_string()));
+                        }
+                        if (status == PeerClosed || operation == CloseStep) {
+                            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.None);
+                        }
+                        if (status != WantsInput) {
+                            return Result<List<uint8>?>.Ok(Optional<List<uint8>>.Some(received));
+                        }
+                        if (wait_nanos == 0) {
+                            // The host drained BIO backpressure; retry without
+                            // re-enqueueing the packet or waiting for a peer.
+                            inbound = new;
+                            sender_host = "";
+                            sender_port = 0;
+                            continue;
+                        }
+                        wire.set_read_timeout(duration.of_nanos(wait_nanos));
+                    },
+                }
+                inbound = new;
+                sender_host = "";
+                sender_port = 0;
+                match (wire.receive_from(65535)) {
+                    Result.Ok(packet) => {
+                        match (packet.sender) {
+                            Optional.Some(sender) => {
+                                inbound = packet.data;
+                                sender_host = sender.host_text();
+                                sender_port = sender.port;
+                            },
+                            Optional.None => {},
+                        }
+                    },
+                    Result.Err(e) => {
+                        // A receive timer is a protocol timer tick, not a fresh deadline.
+                        // The host keeps the operation's original absolute expiry.
+                        match (e) {
+                            errors.Error.Io { kind, message: text, path } => {
+                                if (kind != errors.IoErrorKind.TimedOut) {
+                                    return Result<List<uint8>?>.Err(e);
+                                }
+                            },
+                            _ => {
+                                return Result<List<uint8>?>.Err(e);
+                            },
+                        }
+                    },
+                }
+            }
+        };
+    );
+
+    /// @brief Runs DTLS 1.3 with a fixed numeric peer over a bound datagram socket. A client verifies
+    /// `server_name`, or the peer IP when empty; a server validates address cookies before accepting.
+    /// Takes ownership of the socket after the engine opens, including closing it on handshake failure.
+    /// Messages are at most 1,024 bytes and retain their boundaries. Unexpected senders are dropped.
+    /// Every operation has one absolute deadline: the configured handshake timeout, the socket's read timeout
+    /// for receive, or 30 seconds for send/close; a zero timeout uses 30 seconds. Timers drive retransmissions.
+    /// A receive that times out or fails on the socket leaves the association usable; a handshake, send or
+    /// close that times out or fails ends it.
+    /// Requires net; explicit credential files also require fs. DTLS never uses kernel TLS offload.
+    .[NoDiscard, Since("0.3.1")]
     export let dtls13 = func(config: TlsConfig, socket: DatagramSocket<SocketAddr>, peer: SocketAddr)
-        -> Result<Transport<uint8[list], uint8[list]>> {
-        trap_with_message("unsupported: Std.Net.Tls.Handshake.dtls13 is not implemented in Neura 0.3.0 (no pure-Neura DTLS 1.3 engine in 0.3.0 and no host DTLS service)");
+        -> Result<Transport<List<uint8>, List<uint8>>> {
+        if (config.max_version != TlsVersion.Tls13 || config.kernel_offload) {
+            return Result<Transport<List<uint8>, List<uint8>>>.Err(errors.custom("tls.config",
+                "DTLS requires version 1.3 and does not use kernel offload"));
+        }
+        last local = socket.local_address()?;
+        last server = config.role == TlsRole.Server;
+        last name = if (config.server_name.byte_length == 0) peer.host_text() else config.server_name;
+        last ca = if (server) config.client_ca_file else config.ca_file;
+        match (datagram_open(server, name, config.alpn(), ca, config.certificate_file, config.key_file,
+            local.host_text(), local.port, peer.host_text(), peer.port, config.handshake_timeout.to_nanos())) {
+            IdOutcome.Error(code) => {
+                return Result<Transport<List<uint8>, List<uint8>>>.Err(host_error.io(code, "DTLS engine initialization failed", name));
+            },
+            IdOutcome.Ok(id) => {
+                last transport = new DatagramTransport(id, socket, peer);
+                match (transport.handshake(config.handshake_timeout)) {
+                    Result.Ok(_) => {
+                        return Result<Transport<List<uint8>, List<uint8>>>.Ok(transport);
+                    },
+                    Result.Err(e) => {
+                        let _ = transport.abort();
+                        return Result<Transport<List<uint8>, List<uint8>>>.Err(e);
+                    },
+                }
+            },
+        }
+    };
+
+    /// @brief Gets the verified peer certificates in leaf-first DER order, including the trust anchor,
+    /// from a transport returned by `dtls13`. A server without client verification returns PermissionDenied.
+    .[NoDiscard, Since("0.3.1")]
+    export let dtls_peer_certificate_chain = func(stream: Transport<List<uint8>, List<uint8>>) -> Result<List<List<uint8>>> {
+        if (stream !is datagram: DatagramTransport) {
+            return Result<List<List<uint8>>>.Err(host_error.io(4, "expected a DTLS transport", ""));
+        }
+        return datagram.verified_chain();
     };
 );

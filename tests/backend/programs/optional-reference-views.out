@@ -1,0 +1,31 @@
+typeof Enum Shape? | Enum Shape? | Class Circle | Enum int32? | Enum Named? | Enum class? | Enum Shape??
+same type true true
+narrowed Class Circle
+any holds Class Circle
+any holds String string
+any holds Integer int32
+any holds Bool bool
+generic Enum Shape?, Shape?, text nil, hash 0
+generic Enum Shape?, Shape?, text Circle, hash 22
+generic Class Circle, Circle, text Circle, hash 22
+generic Enum Shape??, Shape??, text Some(nil), hash 0
+variants Shape?/Enum/absent, Shape?/Enum/present, Named?/Enum/absent, Shape??/Enum/present holding Shape?/Enum/absent
+variant index 0 1, payload Circle
+field Shape?/Enum/absent, int32?/Enum/absent
+set present Shape?/Enum/present, holds a shape
+set absent Shape?/Enum/absent, true
+invoke took nil
+invoke took Circle
+invoke give Shape?/Enum/absent
+invoke give Shape?/Enum/present
+construct Shape?/Enum/absent, Shape?/Enum/present
+proxy take Shape?/Enum/absent int32?/Enum/absent Named?/Enum/absent
+ok
+proxy take Shape?/Enum/present int32?/Enum/present Named?/Enum/present
+ok
+proxy give bool/Bool/present
+proxy give bool/Bool/present
+proxy result true false
+json {}
+json ok 2
+json error Custom(reflect.json.type: $.shape: null is not a Shape)

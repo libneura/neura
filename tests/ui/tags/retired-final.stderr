@@ -1,0 +1,95 @@
+error[E0234]: the tag '.Final' is retired; declare the class 'const'
+ --> $DIR/retired-final.nra:4:2
+  |
+4 | .Final
+  |  ^^^^^ retired tag
+  |
+  = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+help: remove the tag and write 'const' for 'let'
+
+error[E0234]: the tag '.Final' is retired; declare the class 'const'
+  --> $DIR/retired-final.nra:9:3
+   |
+ 9 | .[Final, NotThreadSafe]
+   |   ^^^^^ retired tag
+   |
+   = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+help: remove the tag and write 'const' for 'let'
+   |
+ 9 | .[Final, NotThreadSafe]
+   |   -------
+10 | const Counter = class (
+   | ~~~~~
+
+error[E0234]: the tag '.Final' is retired; declare the class 'const'
+  --> $DIR/retired-final.nra:14:18
+   |
+14 | .[NotThreadSafe, Final]
+   |                  ^^^^^ retired tag
+   |
+   = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+help: remove the tag and write 'const' for 'let'
+   |
+14 | .[NotThreadSafe, Final]
+   |                -------
+15 | const Gauge = class (
+   | ~~~~~
+
+error[E0234]: the tag '.Final' is retired; declare the class 'const'
+  --> $DIR/retired-final.nra:19:3
+   |
+19 | .[Final]
+   |   ^^^^^ retired tag
+   |
+   = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+help: remove the tag and write 'const' for 'let'
+
+error[E0234]: the tag '.Final' is retired; declare the method 'const'
+  --> $DIR/retired-final.nra:25:6
+   |
+25 |     .Final
+   |      ^^^^^ retired tag
+   |
+   = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+help: remove the tag and write 'const' for 'let'
+
+error[E0234]: the tag '.Final' is retired; declare the method 'const'
+  --> $DIR/retired-final.nra:27:6
+   |
+27 |     .Final export let name = func -> string => "shape";
+   |      ^^^^^ retired tag
+   |
+   = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+help: remove the tag and write 'const' for 'let'
+   |
+27 |     export const name = func -> string => "shape";
+   |            ~~~~~
+
+error[E0234]: the tag '.Final' is retired; declare the method 'const'
+  --> $DIR/retired-final.nra:29:6
+   |
+29 |     .Final
+   |      ^^^^^ retired tag
+   |
+   = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+help: remove the tag: the declaration is 'const' already
+
+error[E0234]: the tag '.Final' is retired; declare the method 'const'
+  --> $DIR/retired-final.nra:34:6
+   |
+34 |     .Final
+   |      ^^^^^ retired tag
+   |
+   = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+help: remove the tag and write 'const' for 'let'
+
+error[E0234]: the tag '.Final' is retired; declare the method 'const'
+  --> $DIR/retired-final.nra:43:6
+   |
+43 |     .Final
+   |      ^^^^^ retired tag
+   |
+   = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+help: remove the tag and write 'const' for 'let'
+
+For more information about this error, try `neura explain E0234`.

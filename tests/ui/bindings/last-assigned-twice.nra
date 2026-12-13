@@ -1,5 +1,5 @@
 // A deferred `last` binding assigned a second time (E0440).
-let main = func() -> int {
+const main = func() -> int {
     last x: int;
     x = 10;
     x = 20;

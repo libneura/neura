@@ -1,0 +1,6 @@
+// A listed export bound to the name of another export of a module whose
+// exports are all promoted is ambiguous there (E0307).
+import { of_days as of_hours } from Std.Time.Duration;
+import * from Std.Time.Duration;
+
+const hour = func -> int64 => of_hours(1).to_nanos();

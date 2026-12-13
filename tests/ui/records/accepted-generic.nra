@@ -1,0 +1,4 @@
+// A record may be generic; it is specialized like a generic class.
+const P = record<T> (x: T);
+let p = P<int>(3);
+let q = P<string>("three");

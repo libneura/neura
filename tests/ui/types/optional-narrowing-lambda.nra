@@ -1,0 +1,9 @@
+// A lambda is a body of its own: a read of a captured binding there is
+// not narrowed by a test outside it.
+const f = func(x: int?) -> int {
+    if (x != nil) {
+        let g = func() -> int => x + 1;
+        return g();
+    }
+    return 0;
+};

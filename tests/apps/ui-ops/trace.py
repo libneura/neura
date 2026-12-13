@@ -32,10 +32,10 @@ def copy_tools(bin_dir: Path) -> None:
         shutil.copytree(source / "lib/neura", bin_dir / "lib/neura")
 ENV = dict(os.environ, NEURA_GPU="off")
 
-SHIM = """let ui = import:Std.Ui;
-let storage = import:Std.Ui.Internal.Storage;
-let build = import:Std.Ui.Internal.Build;
-let console = import:Std.Io.Console;
+SHIM = """import Std.Ui as ui;
+import Std.Ui.Internal.Storage as storage;
+import Std.Ui.Internal.Build as build;
+import Std.Io.Console as console;
 
 /// Test access to the slots of a view; present only in the layout of tests/apps/ui-ops/trace.py.
 export let Testing = module (
@@ -63,10 +63,10 @@ export let Testing = module (
 """
 
 PROGRAM = r"""
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let ui = import:Std.Ui;
-let testing = import:Std.Ui.Testing;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Ui as ui;
+import Std.Ui.Testing as testing;
 
 let cell = html(label: string) { <em>{label}</em> };
 
@@ -89,12 +89,12 @@ let board = html(title: string, rows: string[], columns: int32[], show: bool, di
         } @else {
             <p>{ "hidden " + title }</p>
         }
-        <footer>{ cell("end") }{ 100 / divisor }{ rows[(divisor == 0) ? 9 : 0] }</footer>
+        <footer>{ cell("end") }{ 100 / divisor }{ rows[if (divisor == 0) 9 else 0] }</footer>
     </section>
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("shown");
         testing.walk(board("T", ["a", "b"], [1, 2], true, 4), "");
         console.print_line("skipped");

@@ -1,0 +1,182 @@
+// `x: P?` on a `P??` matches the present layer, as `x: T` on a `T?` does
+// (docs/lang/Types.md, Match): it matches when the outer layer is present and
+// binds `x: P?`, which may itself be absent. A class `Box??`, an `int??` and
+// an `any??`, with the `nil` arm before and after, the type form `_: P?`, a
+// guard, and an exhaustive match of `nil` and `x: P?` without `_`. The
+// binding is a constant that a nil test narrows, in the arm and in its
+// guard; `d is i: P?` binds the same way in an `if`, an `&&` chain and a
+// guard clause, and an arm binding captured by a closure is narrowed by a
+// test inside the closure, as a `const` is. `d is T` and `d is i: T` with
+// the inner type `T` test both layers present, as the pattern `i: T` does,
+// bare and bound, negated and in an `&&` chain. Each runs at every tier, optimized or not, with the elision
+// of nil checks or without it (tests/matching/programs.py,
+// OptionalElisionTests).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Box = class (
+    export let size: int = 2;
+);
+
+const nil_first = func(d: Box??) -> string => match (d) {
+    nil => "absent",
+    i: Box? => if (i == nil) "inner nil" else "box " + i.size.to_string(),
+};
+
+const unwrapped = func(d: Box??) -> int => match (d) {
+    nil => -1,
+    i: Box? => if (i == nil) 0 else (i as Box).size,
+};
+
+const nil_last = func(d: Box??) -> string => match (d) {
+    i: Box? => if (i == nil) "inner nil" else "box",
+    nil => "absent",
+};
+
+const typed = func(d: Box??) -> string => match (d) {
+    _: Box? => "present",
+    nil => "absent",
+};
+
+const guarded = func(d: Box??) -> string => match (d) {
+    i: Box? if i != nil && i.size > 1 => "full " + i.size.to_string(),
+    i: Box? => "inner nil",
+    nil => "absent",
+};
+
+const numbers = func(n: int??) -> string => match (n) {
+    nil => "absent",
+    i: int? => if (i == nil) "inner nil" else "int " + i.to_string(),
+};
+
+const kind = func(x: any) -> string {
+    if (x is n: int) {
+        return "int " + n.to_string();
+    }
+    return "any";
+};
+
+const anything = func(a: any??) -> string => match (a) {
+    i: any? => if (i == nil) "inner nil" else kind(i),
+    nil => "absent",
+};
+
+const tested_any = func(a: any??) -> string {
+    if (a is i: any? && i != nil) {
+        return kind(i);
+    }
+    return "no any";
+};
+
+const tested = func(d: Box??) -> string {
+    if (d is i: Box?) {
+        if (i != nil) {
+            return "box " + i.size.to_string();
+        }
+        return "inner nil";
+    }
+    return "absent";
+};
+
+const chained = func(d: Box??) -> string {
+    if (d is i: Box? && i != nil && i.size > 1) {
+        return "big " + i.size.to_string();
+    }
+    return "other";
+};
+
+const both_layers = func(d: Box??) -> string {
+    if (d is i: Box) {
+        return "box " + i.size.to_string();
+    }
+    return "not a box";
+};
+
+const bare = func(d: Box??) -> string {
+    if (d is Box && (d as Box?) != nil) {
+        return "box";
+    }
+    if (d !is Box) {
+        return if (d is Box?) "inner nil" else "absent";
+    }
+    return "unreached";
+};
+
+const both_clause = func(d: Box??) -> int {
+    if (d !is i: Box) {
+        return -1;
+    }
+    return i.size;
+};
+
+const int_layers = func(n: int??) -> string {
+    if (n is i: int && i > 4) {
+        return "big " + i.to_string();
+    }
+    return if (n is int) "int" else "no int";
+};
+
+const later = func(d: Box??) -> func() -> int => match (d) {
+    nil => new func() -> int => -1,
+    i: Box? => new func() -> int => if (i != nil) i.size else 0,
+};
+
+const guard_clause = func(d: Box??) -> string {
+    if (d !is i: Box?) {
+        return "absent";
+    }
+    if (i == nil) {
+        return "inner nil";
+    }
+    return "box " + i.size.to_string();
+};
+
+const statement = func(d: Box??) -> int {
+    match (d) {
+        nil => {
+            return 0;
+        },
+        i: Box? => {
+            return if (i == nil) 1 else 2;
+        },
+    }
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const no_box: Box? = nil;
+        const a_box: Box? = new Box();
+        const outer: Box?? = nil;
+        const inner: Box?? = no_box;
+        const full: Box?? = a_box;
+        console.println("{} {} {}", nil_first(outer), nil_first(inner), nil_first(full));
+        console.println("{} {} {}", nil_last(outer), nil_last(inner), nil_last(full));
+        console.println("{} {} {}", typed(outer), typed(inner), typed(full));
+        console.println("{} {} {}", guarded(outer), guarded(inner), guarded(full));
+        console.println("{} {} {}", statement(outer), statement(inner), statement(full));
+        console.println("{} {} {}", unwrapped(outer), unwrapped(inner), unwrapped(full));
+        console.println("{} {} {}", tested(outer), tested(inner), tested(full));
+        console.println("{} {} {}", chained(outer), chained(inner), chained(full));
+        console.println("{} {} {}", guard_clause(outer), guard_clause(inner), guard_clause(full));
+        console.println("{} {} {}", both_layers(outer), both_layers(inner), both_layers(full));
+        console.println("{} {} {}", bare(outer), bare(inner), bare(full));
+        console.println("{} {} {}", both_clause(outer), both_clause(inner), both_clause(full));
+        const calls = [later(outer), later(inner), later(full)];
+        console.println("{} {} {}", calls[0](), calls[1](), calls[2]());
+        const no_int: int? = nil;
+        const five: int? = 5;
+        const n_outer: int?? = nil;
+        const n_inner: int?? = no_int;
+        const n_full: int?? = five;
+        console.println("{} {} {}", numbers(n_outer), numbers(n_inner), numbers(n_full));
+        console.println("{} {} {}", int_layers(n_outer), int_layers(n_inner), int_layers(n_full));
+        const no_any: any? = nil;
+        const some_any: any? = 3 as any;
+        const a_outer: any?? = nil;
+        const a_inner: any?? = no_any;
+        const a_full: any?? = some_any;
+        console.println("{} {} {}", anything(a_outer), anything(a_inner), anything(a_full));
+        console.println("{} {} {}", tested_any(a_outer), tested_any(a_inner), tested_any(a_full));
+        return program.ExitCode.Ok;
+    };
+);

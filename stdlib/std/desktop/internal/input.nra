@@ -4,7 +4,7 @@
 /// state. Nothing else in a desktop child reads standard input: it is the channel to the window host.
 export let Input = module (
     /// @brief Bytes read, or the host's error code.
-    export let BytesOutcome = enum (Ok(uint8[list]), Error(uint32));
+    export const BytesOutcome = enum (Ok(List<uint8>), Error(uint32));
 
     /// @brief Reads up to `max` bytes; empty at the end of input. Overlapping and cancellable (version 2).
     export let read = func(max: int) -> BytesOutcome host("neura.console.read", 2);

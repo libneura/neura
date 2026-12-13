@@ -1,0 +1,24 @@
+// A list's element borrowed by an '&R' argument: appending to the list
+// during the call makes the next access through the borrow trap, as a
+// for-each loop does after the list changes length.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (let x: int);
+
+const grow = func(p: &P, xs: List<P>) {
+    console.print_line("before " + p.x.to_string());
+    for (let i in 0 .. 64) { xs.append(P(i)); }
+    console.print_line("appended " + xs.length.to_string());
+    p.x = 5;
+    console.print_line("not reached");
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let xs: List<P> = new([P(1), P(2)]);
+        grow(&xs[0], xs);
+        console.print_line("not reached");
+        return program.ExitCode.Ok;
+    };
+);

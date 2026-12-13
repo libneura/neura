@@ -1,0 +1,8 @@
+// An arm on a record of another file that the arms before it cover is
+// unreachable (E0491).
+import Lib.Pub as pub;
+
+const read = func(a: pub.Account) -> int => match (a) {
+    pub.Account(id, _) => id,
+    pub.Account(1, secret) => secret,
+};

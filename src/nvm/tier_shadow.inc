@@ -542,6 +542,18 @@
             d.note("static region handles", "one set", "another");
             return d.text;
         }
+        // Soft pointers (NVR 1.13): the run and the shadow collect at the
+        // same points (the collection threshold is compared above), so they
+        // register, sweep and clear the same cells in the same order.
+        if (d.differs(soft_evictions_, other.soft_evictions_, [] { return std::string("soft cells cleared"); }) ||
+            d.differs(soft_cells_.size(), other.soft_cells_.size(),
+                      [] { return std::string("registered soft cells"); })) {
+            return d.text;
+        }
+        if (soft_cells_ != other.soft_cells_) {
+            d.note("registered soft cells", "one sequence", "another");
+            return d.text;
+        }
         if (released_handles_ != other.released_handles_) {
             d.note("released handles", "one set", "another");
             return d.text;
@@ -575,7 +587,8 @@
         if (!pending_ || !other.pending_) return false;
         const auto& a = *pending_;
         const auto& b = *other.pending_;
-        return d.differs(a.import, b.import, [] { return std::string("waiting request import"); }) ||
+        return d.differs(pending_started_, other.pending_started_, [] { return std::string("waiting request started"); }) ||
+               d.differs(a.import, b.import, [] { return std::string("waiting request import"); }) ||
                d.differs(a.success_slot, b.success_slot, [] { return std::string("waiting request success slot"); }) ||
                d.differs(a.success_block, b.success_block, [] { return std::string("waiting request success block"); }) ||
                d.differs(a.error_slot, b.error_slot, [] { return std::string("waiting request error slot"); }) ||
@@ -657,6 +670,7 @@
             if (d.differs(a.request.import, b.request.import, [] { return std::string("host request import"); }) ||
                 d.differs(a.request.sequence, b.request.sequence, [] { return std::string("host request sequence"); }) ||
                 d.differs(a.overlapping, b.overlapping, [] { return std::string("host request overlapping"); }) ||
+                d.differs(a.started, b.started, [] { return std::string("host request started"); }) ||
                 d.differs(a.task, b.task, [] { return std::string("host request task"); }) ||
                 d.differs(a.tick, b.tick, [] { return std::string("host request tick"); })) {
                 return true;
@@ -853,6 +867,12 @@
                          [&] { return item() + " pending error block"; }) ||
                d.differs(task.cancellable, peer.cancellable, [&] { return item() + " cancellable"; }) ||
                d.differs(task.cancel_sent, peer.cancel_sent, [&] { return item() + " cancel sent"; }) ||
+               d.differs(task.started_wait, peer.started_wait, [&] { return item() + " waits for a started request"; }) ||
+               d.differs(task.deferred_fault, peer.deferred_fault, [&] { return item() + " deferred fault"; }) ||
+               d.differs(static_cast<std::uint64_t>(task.deferred_kind), static_cast<std::uint64_t>(peer.deferred_kind),
+                         [&] { return item() + " deferred fault kind"; }) ||
+               d.differs(task.deferred_detail, peer.deferred_detail, [&] { return item() + " deferred fault detail"; }) ||
+               d.differs(task.fault_block, peer.fault_block, [&] { return item() + " fault block"; }) ||
                d.differs(task.started, peer.started, [&] { return item() + " started"; }) ||
                d.differs(task.steps, peer.steps, [&] { return item() + " steps"; }) ||
                d.differs(task.since_tick, peer.since_tick, [&] { return item() + " state since tick"; }) ||
@@ -984,6 +1004,36 @@
                 return true;
             }
         }
+        // Started host requests (NVR 1.14): the records and their answers.
+        if (d.differs(a.started.size(), b.started.size(), [] { return std::string("started host requests"); }) ||
+            d.differs(a.held, b.held, [] { return std::string("started host requests held"); }) ||
+            d.differs(a.held_answer_cells, b.held_answer_cells, [] { return std::string("held answer cells"); }) ||
+            d.differs(a.over_limit_records, b.over_limit_records, [] { return std::string("answers over the held limit"); })) {
+            return true;
+        }
+        for (auto x = a.started.begin(), y = b.started.begin(); x != a.started.end(); ++x, ++y) {
+            const auto item = [&] { return "started host request " + std::to_string(x->first); };
+            const auto& p = x->second;
+            const auto& q = y->second;
+            if (d.differs(x->first, y->first, [] { return std::string("started host request"); }) ||
+                d.differs(p.task, q.task, [&] { return item() + " task"; }) ||
+                d.differs(p.import, q.import, [&] { return item() + " import"; }) ||
+                d.differs(p.delivered, q.delivered, [&] { return item() + " delivered"; }) ||
+                d.differs(p.cancellable, q.cancellable, [&] { return item() + " cancellable"; }) ||
+                d.differs(p.cancel_sent, q.cancel_sent, [&] { return item() + " cancel sent"; }) ||
+                d.differs(p.orphaned, q.orphaned, [&] { return item() + " orphaned"; }) ||
+                d.differs(p.waited, q.waited, [&] { return item() + " waited for"; }) ||
+                d.differs(p.arm, q.arm, [&] { return item() + " arm"; }) ||
+                d.differs(p.completion.success, q.completion.success, [&] { return item() + " success"; }) ||
+                d.differs(p.completion.exit_status.has_value(), q.completion.exit_status.has_value(),
+                          [&] { return item() + " exit"; }) ||
+                d.differs(p.completion.value == q.completion.value, true, [&] { return item() + " answer"; }) ||
+                d.differs(p.problem, q.problem, [&] { return item() + " problem"; }) ||
+                d.differs(p.answer_cells, q.answer_cells, [&] { return item() + " answer cells"; }) ||
+                d.differs(p.over_limit, q.over_limit, [&] { return item() + " over the held-answer limit"; })) {
+                return true;
+            }
+        }
         if (d.differs(a.peak_requests, b.peak_requests, [] { return std::string("peak pending host requests"); }) ||
             d.differs(a.deadlines.size(), b.deadlines.size(), [] { return std::string("armed deadlines"); })) {
             return true;
@@ -1090,7 +1140,8 @@
 
     // Entry by entry in handle order: presence, kind, type, cells and their
     // initialized flags (an uninitialized cell's bits are not compared),
-    // bytes, version, and identity number.
+    // bytes, version, identity number, and the pointer storage handles that
+    // share the entry.
     // Both heaps are walked in handle order in step, without copying; an
     // entry that Heap::same finds equal is passed over at once.
     bool shadow_compare_heap(ShadowDiff& d, const State& other) const {
@@ -1115,6 +1166,21 @@
             // Heap::same does not read.
             if (d.differs(heap_.in_region(a), other.heap_.in_region(b), [&] { return item() + " region entry"; })) {
                 return true;
+            }
+            // Which handles share the entry as pointer storage (NVR 1.11),
+            // which Heap::same does not read either.
+            if (d.differs(heap_.is_storage_handle(handle), other.heap_.is_storage_handle(handle),
+                          [&] { return item() + " storage handle"; })) {
+                return true;
+            }
+            if (const auto a_group = heap_.storage_group(handle), b_group = other.heap_.storage_group(handle);
+                a_group != b_group) {
+                const auto text = [](const std::vector<std::uint64_t>& group) {
+                    std::string out = "[";
+                    for (const auto member : group) out += (out.size() > 1 ? " " : "") + std::to_string(member);
+                    return out + "]";
+                };
+                return d.note(item() + " storage group", text(a_group), text(b_group));
             }
             if (Heap::same(heap_, a, other.heap_, b)) continue;
             const auto a_kind = heap_.kind(a);
@@ -1227,8 +1293,27 @@
                 if (done) break;
             }
             break;
+        case Perturb::StorageHandle:
+            for (auto handle = heap_.next_live(0); handle != 0; handle = heap_.next_live(handle)) {
+                if (!heap_.is_storage_handle(handle)) continue;
+                heap_.forget_storage_flag_for_test(handle);
+                done = true;
+                break;
+            }
+            break;
         case Perturb::LiveCells:
             ++live_cells_;
+            done = true;
+            break;
+        case Perturb::SoftCells:
+            // A second registration of the latest cell, which eviction
+            // tolerates (it clears a cell once).
+            if (soft_cells_.empty()) break;
+            soft_cells_.push_back(soft_cells_.back());
+            done = true;
+            break;
+        case Perturb::SoftEvictions:
+            ++soft_evictions_;
             done = true;
             break;
         case Perturb::StackCells:
@@ -1251,6 +1336,11 @@
         case Perturb::TaskSelects:
             if (!scheduler_ || scheduler_->tasks.empty()) break;
             ++scheduler_->tasks.begin()->second.selects;
+            done = true;
+            break;
+        case Perturb::StartedRequest:
+            if (!scheduler_ || scheduler_->started.empty()) break;
+            scheduler_->started.begin()->second.cancel_sent = !scheduler_->started.begin()->second.cancel_sent;
             done = true;
             break;
         case Perturb::ChannelBuffer:

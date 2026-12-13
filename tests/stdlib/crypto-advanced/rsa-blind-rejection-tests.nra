@@ -1,13 +1,13 @@
 // test-options: --gpu=off --max-steps 15000000000 --deny-entropy
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Crypto.Algorithm;
-let blind = import:Std.Crypto.Advanced.RsaBlindSignature;
-let cases = import:RsaBlindTestCases;
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let hex = import:Std.Encoding.Hex;
-let rsa = import:Std.Crypto.Asymmetric.Rsa;
-let test = import:Std.Test;
-let vectors = import:RsaBlindVectors;
+import * from Std.Core.Error;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Advanced.RsaBlindSignature as blind;
+import RsaBlindTestCases as cases;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Asymmetric.Rsa as rsa;
+import Std.Test as test;
+import RsaBlindVectors as vectors;
 
 let RsaBlindRejectionTests = module (
     let code = func(cause: Error) -> string => match (cause) {

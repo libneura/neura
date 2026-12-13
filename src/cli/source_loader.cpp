@@ -3,10 +3,14 @@
 #include "c-import/c_import.hpp"
 #include "lexer/lexer.hpp"
 #include "module_path.hpp"
+#include "neura-ir/host_binding.hpp"
 #include "neura-ir/ir.hpp"
+#include "neura-ir/legacy_optional.hpp"
 #include "neura-ir/linker.hpp"
 #include "neura-ir/nir_format.hpp"
+#include "neura-ir/optional_layout.hpp"
 #include "neura-ir/storage.hpp"
+#include "neura-ir/verifier.hpp"
 #include "nvr/format.hpp"
 #include "parser/html_template.hpp"
 #include "util/line_endings.hpp"
@@ -96,8 +100,8 @@ struct CImports {
     // Generated source by its virtual path: the header's path with the
     // module name and .nra appended.
     std::map<fs::path, std::string> sources;
-    // The C header each generated module was made from.
-    std::map<fs::path, std::string> headers;
+    // Each generated module owns a native unit with its C header and inputs.
+    std::map<fs::path, std::size_t> unit_by_source;
     std::vector<IrNativeUnit> units;
     // Declarations each generated module could not import, by module name.
     std::map<std::string, std::map<std::string, std::string>> unsupported;
@@ -128,6 +132,9 @@ struct SourceDependencies {
     // stylesheet files being resolved, to report a cycle.
     std::map<fs::path, std::pair<BundleFileSyntax, std::vector<BundleFileSyntax>>> imported_styles{};
     std::vector<fs::path> active_styles{};
+    // The comparison chains of the template files read (E0292), added to
+    // those of the file being loaded.
+    std::vector<Span>* comparison_chains{};
 };
 
 void collect_imports(const Declaration& declaration, SourceDependencies& dependencies);
@@ -173,8 +180,10 @@ ResolvedTemplate read_template(const Token& path, const fs::path& root) {
     if (!nvr::valid_utf8(source)) template_file_error(path, root, "the template must contain valid UTF-8");
     const auto bom = source.starts_with("\xEF\xBB\xBF") ? 3u : 0u;
     SourceMap::global().add(name, source, SourceKind::User);
-    return {parse_template(std::string_view(source).substr(bom), {name, 1, 1, bom, source.size() - bom}),
-            util::sha256_hex(source)};
+    std::vector<Span> chains;
+    auto body = parse_template_file(std::string_view(source).substr(bom), {name, 1, 1, bom, source.size() - bom},
+                                    chains);
+    return {std::move(body), util::sha256_hex(source), std::move(chains)};
 }
 
 // The bytes of a file the build reads, from an overlay or the disk, or
@@ -485,6 +494,10 @@ void collect_imports(const Expr& expression, SourceDependencies& dependencies) {
                 template_file_error(path, dependencies.root, "this template is already being loaded");
             collect_template_imports(factory.external->body.nodes, dependencies);
             dependencies.active_templates.erase(actual);
+            const auto& chains = factory.external->comparison_chains;
+            if (dependencies.comparison_chains)
+                dependencies.comparison_chains->insert(dependencies.comparison_chains->end(), chains.begin(),
+                                                       chains.end());
         }
         for (const auto& alternative : factory.overloads) collect_imports(alternative, dependencies);
     }
@@ -507,6 +520,9 @@ void collect_imports(const Declaration& declaration, SourceDependencies& depende
 }
 
 void collect_imports(const Statement& statement, SourceDependencies& dependencies) {
+    if (statement.kind == Statement::Kind::If) {
+        for (const auto& init : statement.initializer) collect_imports(init, dependencies);
+    }
     if (statement.declaration) {
         collect_imports(*statement.declaration, dependencies);
     }
@@ -595,6 +611,21 @@ fs::path find_module(const Expr& import, const std::vector<fs::path>& roots, con
         }
         auto error = Diagnostic(import.span, "cannot resolve standard library import '" + import.text + "'")
             .with_code("E0701").label("no standard library module has this name");
+        // The collection modules 0.3.1 renamed (Collections.md): the old
+        // path names its new module. `Std.Collections.Map` and `Set` were
+        // the read-only interfaces and are now the hash collections, so
+        // they resolve.
+        static const std::map<std::string, std::pair<std::string, std::string>, std::less<>> renamed{
+            {"Std.Collections.HashMap", {"Std.Collections.Map", "whose class is Map<K, V>"}},
+            {"Std.Collections.HashSet", {"Std.Collections.Set", "whose class is Set<T>"}},
+            {"Std.Collections.List", {"Std.Collections.ListView", "for the read-only interface ListView<T>; the "
+                                                                  "built-in list, List<T>, needs no import"}},
+        };
+        if (const auto found = renamed.find(import.text); found != renamed.end()) {
+            error.help("the module was renamed in 0.3.1: import '" + found->second.first + "', " +
+                       found->second.second);
+            throw error;
+        }
         if (const auto close = closest_name(import.text, library_modules(library))) {
             const auto at = import.span.offset + import.span.length - import.text.size();
             const auto span = import.span.length >= import.text.size()
@@ -706,154 +737,219 @@ struct ArtifactInput {
     std::map<std::string, Span> selectors{};
 };
 
-ArtifactInput read_artifact(const fs::path& path, const Span& span) {
-    std::ifstream input(path, std::ios::binary);
-    if (!input) throw Diagnostic(span, "cannot read NeuraIR artifact '" + path_name(path) + "'")
-        .with_code("E0706");
-    const std::vector<std::uint8_t> bytes(std::istreambuf_iterator<char>{input}, {});
-    if (input.bad()) throw Diagnostic(span, "error reading NeuraIR artifact '" + path_name(path) + "'")
-        .with_code("E0706");
+// Parses the bytes of a NeuraIR artifact. `path` names it in diagnostics.
+ArtifactInput parse_artifact(const fs::path& path, const Span& span, std::span<const std::uint8_t> bytes,
+                             std::size_t proof_fuel) {
     try {
         ArtifactInput artifact{path, span, {}};
-        artifact.program = read_nir(bytes, path_name(path), &artifact.minor_version);
+        artifact.program = read_nir(bytes, path_name(path), &artifact.minor_version, proof_fuel);
         return artifact;
     } catch (const NirError& error) {
         throw Diagnostic(span, error.what()).with_code("E0706");
     }
 }
 
+ArtifactInput read_artifact(const fs::path& path, const Span& span, std::size_t proof_fuel) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) throw Diagnostic(span, "cannot read NeuraIR artifact '" + path_name(path) + "'")
+        .with_code("E0706");
+    const std::vector<std::uint8_t> bytes(std::istreambuf_iterator<char>{input}, {});
+    if (input.bad()) throw Diagnostic(span, "error reading NeuraIR artifact '" + path_name(path) + "'")
+        .with_code("E0706");
+    return parse_artifact(path, span, bytes, proof_fuel);
+}
+
 std::vector<ParsedFile> read_sources_impl(const std::vector<fs::path>& files, const std::vector<fs::path>& roots,
                                           const fs::path& library, std::vector<ArtifactInput>* artifacts,
-                                          CImports* c_imports = nullptr) {
+                                          CImports* c_imports = nullptr, std::size_t proof_fuel = default_proof_fuel) {
     const auto trusted = library.empty() ? fs::path{} : fs::canonical(library);
     std::vector<fs::path> pending;
     for (const auto& file : files) pending.push_back(source_canonical(file));
     std::set<fs::path> visited;
     std::vector<ParsedFile> parsed;
-    for (std::size_t i = 0; i < pending.size(); ++i) {
-        const auto file = pending[i];
-        if (!visited.insert(file).second) {
-            continue;
-        }
-        std::string source;
-        const auto name = path_name(file);
-        const auto in_library = !library_path(file, trusted).empty();
-        if (c_imports && c_imports->sources.contains(file)) {
-            source = c_imports->sources.at(file);
-            SourceMap::global().add(name, source, SourceKind::Generated, c_imports->headers[file]);
-        } else if (source_overlays && source_overlays->contains(name)) {
-            source = source_overlays->at(name);
-            SourceMap::global().add(name, source, in_library ? SourceKind::Library : SourceKind::User);
-        } else {
-            if (!fs::is_regular_file(file)) {
-                throw std::runtime_error("not a regular input file: " + path_name(file));
-            }
-            std::ifstream input(file, std::ios::binary);
-            if (!input) {
-                throw std::runtime_error("cannot read " + path_name(file));
-            }
-            source.assign(std::istreambuf_iterator<char>{input}, {});
-            if (input.bad()) {
-                throw std::runtime_error("error reading " + path_name(file));
-            }
-            source = lf_source(std::move(source));
-            SourceMap::global().add(name, source, in_library ? SourceKind::Library : SourceKind::User);
-        }
-        auto syntax = parse(lex(source, name));
-        syntax.library_path = library_path(file, trusted);
-        SourceDependencies dependencies{pending.front().parent_path(), {}, {}};
-        for (const auto& statement : syntax.statements) {
-            collect_imports(statement, dependencies);
-        }
-        std::set<std::pair<std::string, std::string>> seen_imports;
-        if (syntax.untyped_variadic) {
-            const Expr dependency{Expr::Kind::Import, *syntax.untyped_variadic,
-                                  "Std.Core.Variadic", {}, {}, std::nullopt};
-            auto path = find_module(dependency, roots, trusted, !syntax.library_path.empty());
-            syntax.imports.push_back({dependency.text, path_name(path)});
-            seen_imports.emplace(dependency.text, std::string{});
-            pending.push_back(std::move(path));
-        }
-        for (const auto* import : dependencies.imports) {
-            const auto requested_path = import->import_path.value_or("");
-            if (!seen_imports.emplace(import->text, requested_path).second) {
+    // An error that stops the load before lowering carries the comparison
+    // chains (E0292) of the files read so far, which lowering would have
+    // reported: those of the file being loaded and of the template files it
+    // reads are in `loading_chains`.
+    std::vector<Span> loading_chains;
+    try {
+        for (std::size_t i = 0; i < pending.size(); ++i) {
+            const auto file = pending[i];
+            if (!visited.insert(file).second) {
                 continue;
             }
-            if (import->text.ends_with(".*")) {
-                for (auto& dependency : find_wildcard_modules(*import, roots, trusted, !syntax.library_path.empty())) {
+            std::string source;
+            const auto name = path_name(file);
+            const auto in_library = !library_path(file, trusted).empty();
+            if (c_imports && c_imports->sources.contains(file)) {
+                source = c_imports->sources.at(file);
+                const auto& unit = c_imports->units[c_imports->unit_by_source.at(file)];
+                SourceMap::global().add(name, source, SourceKind::Generated, unit.header);
+            } else if (source_overlays && source_overlays->contains(name)) {
+                source = source_overlays->at(name);
+                SourceMap::global().add(name, source, in_library ? SourceKind::Library : SourceKind::User);
+            } else {
+                if (!fs::is_regular_file(file)) {
+                    throw std::runtime_error("not a regular input file: " + path_name(file));
+                }
+                std::ifstream input(file, std::ios::binary);
+                if (!input) {
+                    throw std::runtime_error("cannot read " + path_name(file));
+                }
+                source.assign(std::istreambuf_iterator<char>{input}, {});
+                if (input.bad()) {
+                    throw std::runtime_error("error reading " + path_name(file));
+                }
+                source = lf_source(std::move(source));
+                SourceMap::global().add(name, source, in_library ? SourceKind::Library : SourceKind::User);
+            }
+            auto syntax = parse(lex(source, name));
+            syntax.library_path = library_path(file, trusted);
+            loading_chains = syntax.comparison_chains;
+            SourceDependencies dependencies{pending.front().parent_path(), {}, {}};
+            dependencies.comparison_chains = &loading_chains;
+            for (const auto& statement : syntax.statements) {
+                collect_imports(statement, dependencies);
+            }
+            // A template file read twice notes its chains twice.
+            std::ranges::sort(loading_chains, {}, [](const Span& site) { return std::pair(site.file, site.offset); });
+            const auto repeated_chains = std::ranges::unique(loading_chains, {}, [](const Span& site) {
+                return std::pair(site.file, site.offset);
+            });
+            loading_chains.erase(repeated_chains.begin(), repeated_chains.end());
+            syntax.comparison_chains = loading_chains;
+            std::set<std::pair<std::string, std::string>> seen_imports;
+            if (syntax.untyped_variadic) {
+                const Expr dependency{Expr::Kind::Import, *syntax.untyped_variadic,
+                                      "Std.Core.Variadic", {}, {}, std::nullopt};
+                auto path = find_module(dependency, roots, trusted, !syntax.library_path.empty());
+                syntax.imports.push_back({dependency.text, path_name(path)});
+                seen_imports.emplace(dependency.text, std::string{});
+                pending.push_back(std::move(path));
+            }
+            for (const auto* import : dependencies.imports) {
+                const auto requested_path = import->import_path.value_or("");
+                const bool first_import = seen_imports.emplace(import->text, requested_path).second;
+#ifdef _WIN32
+                // Repeated C imports can add static inputs to a header.
+                if (!first_import && import->c_import.empty()) {
+#else
+                if (!first_import) {
+#endif
+                    continue;
+                }
+                if (import->text.ends_with(".*")) {
+                    for (auto& dependency : find_wildcard_modules(*import, roots, trusted, !syntax.library_path.empty())) {
+                        syntax.imports.push_back({import->text, path_name(dependency)});
+                        pending.push_back(std::move(dependency));
+                    }
+                    continue;
+                }
+                const bool from_library = !syntax.library_path.empty();
+                if (!import->c_import.empty()) {
+                    if (source_overlays && !overlay_c_imports)
+                        throw Diagnostic(import->span, "C header analysis requires trusted workspace configuration").with_code("E0708");
+                    if (from_library || !c_imports)
+                        throw Diagnostic(import->span, "a C import is not available here").with_code("E0708");
+                    const auto header = find_c_header(import->c_import.front(), file.parent_path(), roots, import->span);
+                    std::vector<std::string> libraries;
+                    for (std::size_t l = 1; l < import->c_import.size(); ++l) {
+                        const auto path = file.parent_path() / utf8_path(import->c_import[l]);
+                        if (!fs::is_regular_file(path))
+                            throw Diagnostic(import->span, "cannot find C library '" + import->c_import[l] + "'")
+                                .with_code("E0709");
+                        const auto extension = path_name(path.extension());
+                        if (extension != ".a" && extension != ".o" && extension != ".lib" && extension != ".obj")
+                            throw Diagnostic(import->span, "a C import links static libraries (.a, .lib) and object "
+                                                           "files (.o, .obj); load shared libraries with "
+                                                           "Std.DynamicForeign.SymbolLookup").with_code("E0708");
+                        libraries.push_back(path_name(fs::canonical(path)));
+                    }
+                    const auto module = import->text.substr(2);
+                    // A virtual path that no checkout, header directory or machine
+                    // can change: the header's directories stay in the name (two
+                    // headers of one name stay apart) under <c-import>, which the
+                    // source map treats as synthetic like <anonymous class ...>.
+                    auto generated = fs::path(c_import_directory) / header.relative_path();
+                    generated += "." + module + ".nra";
+                    if (!c_imports->sources.contains(generated)) {
+                        if (!first_import) continue;
+                        auto imported = import_c_header(header, !libraries.empty(), module, c_import_options, import->span);
+                        c_imports->sources.emplace(generated, std::move(imported.source));
+                        c_imports->unit_by_source.emplace(generated, c_imports->units.size());
+                        c_imports->units.push_back({path_name(header), std::move(libraries), std::move(imported.shim),
+                                                    std::move(imported.symbols)});
+                        c_imports->unsupported[module] = std::move(imported.unsupported);
+                    } else if (!libraries.empty()) {
+                        auto& unit = c_imports->units[c_imports->unit_by_source.at(generated)];
+#ifdef _WIN32
+                        if (unit.libraries.empty()) {
+                            // A header first encountered without a library may
+                            // now need to look up symbols in the embedded DLL.
+                            auto imported = import_c_header(header, true, module, c_import_options, import->span);
+                            auto& source = c_imports->sources.at(generated);
+                            source = std::move(imported.source);
+                            unit.shim = std::move(imported.shim);
+                            unit.symbols = std::move(imported.symbols);
+                            c_imports->unsupported[module] = std::move(imported.unsupported);
+                            const auto name = path_name(generated);
+                            const auto previous = std::ranges::find(parsed, name, &ParsedFile::file);
+                            if (previous != parsed.end()) {
+                                // The two forms use the same Neura import set.
+                                SourceMap::global().add(name, source, SourceKind::Generated, unit.header);
+                                auto updated = parse(lex(source, name));
+                                updated.imports = std::move(previous->imports);
+                                updated.library_path = std::move(previous->library_path);
+                                *previous = std::move(updated);
+                            }
+                        }
+#endif
+                        for (auto& added : libraries)
+                            if (std::ranges::find(unit.libraries, added) == unit.libraries.end())
+                                unit.libraries.push_back(std::move(added));
+                    }
+                    if (first_import) {
+                        syntax.imports.push_back({import->text, path_name(generated)});
+                        pending.push_back(generated);
+                    }
+                    continue;
+                }
+                bool artifact = import->import_path.has_value();
+                auto dependency = artifact ? find_artifact(*import, roots)
+                                           : find_module(*import, roots, trusted, from_library);
+                if (!artifact && dependency.empty() && !from_library && !std_namespace(import->text)) {
+                    dependency = find_module(*import, roots, trusted, false, true);
+                    artifact = !dependency.empty();
+                }
+                if (dependency.empty()) continue;
+                if (artifact) {
+                    if (!artifacts || from_library)
+                        throw Diagnostic(import->span, "this source load cannot import a NeuraIR artifact")
+                            .with_code("E0706");
+                    auto found = std::ranges::find(*artifacts, dependency, &ArtifactInput::path);
+                    if (found == artifacts->end()) {
+                        artifacts->push_back(read_artifact(dependency, import->span, proof_fuel));
+                        found = artifacts->end() - 1;
+                    }
+                    auto selector = import->import_path ? import->text
+                        : import->text.substr(import->text.find_last_of('.') + 1);
+                    found->selectors.try_emplace(selector, import->span);
+                    syntax.imports.push_back({import->text, path_name(dependency), std::move(selector), true,
+                                              requested_path});
+                } else {
                     syntax.imports.push_back({import->text, path_name(dependency)});
                     pending.push_back(std::move(dependency));
                 }
-                continue;
             }
-            const bool from_library = !syntax.library_path.empty();
-            if (!import->c_import.empty()) {
-                if (source_overlays && !overlay_c_imports)
-                    throw Diagnostic(import->span, "C header analysis requires trusted workspace configuration").with_code("E0708");
-                if (from_library || !c_imports)
-                    throw Diagnostic(import->span, "a C import is not available here").with_code("E0708");
-                const auto header = find_c_header(import->c_import.front(), file.parent_path(), roots, import->span);
-                std::vector<std::string> libraries;
-                for (std::size_t l = 1; l < import->c_import.size(); ++l) {
-                    const auto path = file.parent_path() / utf8_path(import->c_import[l]);
-                    if (!fs::is_regular_file(path))
-                        throw Diagnostic(import->span, "cannot find C library '" + import->c_import[l] + "'")
-                            .with_code("E0709");
-                    const auto extension = path_name(path.extension());
-                    if (extension != ".a" && extension != ".o" && extension != ".lib" && extension != ".obj")
-                        throw Diagnostic(import->span, "a C import links static libraries (.a, .lib) and object "
-                                                       "files (.o, .obj); load shared libraries with "
-                                                       "Std.DynamicForeign.SymbolLookup").with_code("E0708");
-                    libraries.push_back(path_name(fs::canonical(path)));
-                }
-                const auto module = import->text.substr(2);
-                auto generated = header;
-                generated += "." + module + ".nra";
-                if (!c_imports->sources.contains(generated)) {
-                    auto imported = import_c_header(header, !libraries.empty(), module, c_import_options, import->span);
-                    c_imports->sources.emplace(generated, std::move(imported.source));
-                    c_imports->headers.emplace(generated, path_name(header));
-                    c_imports->units.push_back({path_name(header), std::move(libraries), std::move(imported.shim),
-                                                std::move(imported.symbols)});
-                    c_imports->unsupported[module] = std::move(imported.unsupported);
-                } else if (!libraries.empty()) {
-                    auto& unit = *std::ranges::find(c_imports->units, path_name(header), &IrNativeUnit::header);
-                    for (auto& added : libraries)
-                        if (std::ranges::find(unit.libraries, added) == unit.libraries.end())
-                            unit.libraries.push_back(std::move(added));
-                }
-                syntax.imports.push_back({import->text, path_name(generated)});
-                pending.push_back(generated);
-                continue;
-            }
-            bool artifact = import->import_path.has_value();
-            auto dependency = artifact ? find_artifact(*import, roots)
-                                       : find_module(*import, roots, trusted, from_library);
-            if (!artifact && dependency.empty() && !from_library && !std_namespace(import->text)) {
-                dependency = find_module(*import, roots, trusted, false, true);
-                artifact = !dependency.empty();
-            }
-            if (dependency.empty()) continue;
-            if (artifact) {
-                if (!artifacts || from_library)
-                    throw Diagnostic(import->span, "this source load cannot import a NeuraIR artifact")
-                        .with_code("E0706");
-                auto found = std::ranges::find(*artifacts, dependency, &ArtifactInput::path);
-                if (found == artifacts->end()) {
-                    artifacts->push_back(read_artifact(dependency, import->span));
-                    found = artifacts->end() - 1;
-                }
-                auto selector = import->import_path ? import->text
-                    : import->text.substr(import->text.find_last_of('.') + 1);
-                found->selectors.try_emplace(selector, import->span);
-                syntax.imports.push_back({import->text, path_name(dependency), std::move(selector), true,
-                                          requested_path});
-            } else {
-                syntax.imports.push_back({import->text, path_name(dependency)});
-                pending.push_back(std::move(dependency));
-            }
+            parsed.push_back(std::move(syntax));
+            loading_chains.clear();
         }
-        parsed.push_back(std::move(syntax));
+    } catch (Diagnostic& error) {
+        std::vector<Span> chains = std::move(loading_chains);
+        for (const auto& file : parsed)
+            chains.insert(chains.end(), file.comparison_chains.begin(), file.comparison_chains.end());
+        attach_comparison_chains(error, chains);
+        throw;
     }
     std::map<std::string_view, const ParsedFile*, std::less<>> by_path;
     for (const auto& source : parsed) by_path.emplace(source.file, &source);
@@ -899,8 +995,31 @@ SymbolId artifact_module(const ArtifactInput& artifact, std::string_view selecto
     throw Diagnostic(span, "ambiguous module in artifact '" + path + "'").with_code("E0703");
 }
 
-IrProgram lower_with_artifacts(std::vector<ParsedFile> parsed, std::vector<ArtifactInput> artifacts,
-                                const fs::path& library) {
+// The symbols of an artifact that its own source files declare, as opposed
+// to the library declarations it embeds.
+std::vector<bool> artifact_sources(const IrProgram& program) {
+    std::vector<bool> result(program.symbols.size());
+    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+        const auto file = source_file(program, id);
+        result[id] = file != no_symbol && program.symbols[file].library_path.empty();
+    }
+    return result;
+}
+
+// Whether an artifact is NeuraIR before 1.21 and names a class type, which
+// it then could hold nil, in its own declarations or bodies.
+bool reads_as_optional(const ArtifactInput& artifact) {
+    return artifact.minor_version < nir_non_null_minor &&
+        names_nullable_references(artifact.program, artifact_sources(artifact.program));
+}
+
+// Links the artifacts onto the installed standard library files they name.
+// The identity an artifact gives its library files is not trusted: each file is
+// rebuilt from `library`, and the linker rejects an artifact definition that
+// differs from it (E0706 for an identity that is not an installed file of the
+// library, E0707 for a definition that differs).
+LinkedImports link_artifacts(const std::vector<ParsedFile>& parsed, std::vector<ArtifactInput>& artifacts,
+                             const fs::path& library, std::size_t proof_fuel) {
     // Rebuild embedded standard library files from the trusted tree. Linker
     // comparisons make sure an artifact cannot replace the installed definitions.
     std::vector<fs::path> trusted_files;
@@ -923,11 +1042,16 @@ IrProgram lower_with_artifacts(std::vector<ParsedFile> parsed, std::vector<Artif
     for (const auto& source : parsed) {
         if (!source.library_path.empty()) add_trusted(source.library_path, Span{source.file});
     }
+    std::vector<bool> legacy;
     for (const auto& artifact : artifacts) {
         for (const auto& symbol : artifact.program.symbols) {
             if (symbol.kind == SymbolKind::File && !symbol.library_path.empty())
                 add_trusted(symbol.library_path, artifact.span);
         }
+        // Before 1.21 its class types are read as their optionals, which
+        // the library's Optional gives.
+        legacy.push_back(reads_as_optional(artifact));
+        if (legacy.back()) add_trusted("std/core/optional.nra", artifact.span);
     }
     LinkedImports linked;
     if (!trusted_files.empty()) linked.program = lower_sources(trusted_files, {}, library);
@@ -944,22 +1068,47 @@ IrProgram lower_with_artifacts(std::vector<ParsedFile> parsed, std::vector<Artif
     }
     std::set<std::string> references;
     for (const auto& artifact : artifacts) {
-        for (const auto& symbol : artifact.program.symbols) {
-            if (symbol.kind == SymbolKind::Class && symbol.type.kind == TypeKind::Object &&
-                symbol.type.name.starts_with('&')) references.insert(symbol.type.name.substr(1));
+        const auto& symbols = artifact.program.symbols;
+        for (SymbolId id = 0; id < symbols.size(); ++id) {
+            const auto& symbol = symbols[id];
+            if (symbol.kind != SymbolKind::Class || symbol.type.kind != TypeKind::Object ||
+                !symbol.type.name.starts_with('&'))
+                continue;
+            // A record's borrow box belongs to the artifact that declares
+            // the record, which links it with the record, and the box of a
+            // type parameter's `&T` to the artifact of the generic code.
+            const bool record = std::ranges::any_of(symbols, [&](const IrSymbol& field) {
+                return field.owner == id && field.kind == SymbolKind::Field && field.name == "$value" &&
+                       (field.type.kind == TypeKind::Record || field.type.kind == TypeKind::TypeParameter);
+            });
+            if (!record) references.insert(symbol.type.name.substr(1));
         }
     }
     for (const auto& name : references) {
         const auto& span = artifacts.front().span;
         link_ir(linked.program, builtin_reference_ir(name, span), span);
     }
-    for (auto& artifact : artifacts) {
+    // The artifacts before 1.21 are linked first, as they were written, so
+    // that one which embeds another's file links onto it; their class types
+    // are then read as optionals together.
+    std::vector<SymbolId> lifted;
+    std::string legacy_paths;
+    std::optional<Span> legacy_span;
+    for (std::size_t index = 0; index < artifacts.size(); ++index) {
+        auto& artifact = artifacts[index];
         const auto path = path_name(artifact.path);
         std::map<std::string, SymbolId> selectors;
         for (const auto& [selector, site] : artifact.selectors)
             selectors.emplace(selector, artifact_module(artifact, selector, site));
-        const auto remap = link_ir(linked.program, std::move(artifact.program), artifact.span,
-                                   artifact.minor_version < 6);
+        const auto sources = legacy[index] ? artifact_sources(artifact.program) : std::vector<bool>{};
+        const auto remap = link_ir(linked.program, std::move(artifact.program), artifact.span, proof_fuel);
+        if (legacy[index]) {
+            for (SymbolId id = 0; id < sources.size() && id < remap.size(); ++id) {
+                if (sources[id] && remap[id] != no_symbol) lifted.push_back(remap[id]);
+            }
+            legacy_paths += (legacy_paths.empty() ? "" : ", ") + path;
+            if (!legacy_span) legacy_span = artifact.span;
+        }
         for (const auto mapped : remap) {
             if (mapped == no_symbol) continue;
             const auto& item = linked.program.symbols[mapped];
@@ -971,6 +1120,36 @@ IrProgram lower_with_artifacts(std::vector<ParsedFile> parsed, std::vector<Artif
         for (const auto& [selector, id] : selectors)
             linked.modules.emplace(std::pair{path, selector}, remap[id]);
     }
+    if (legacy_span) {
+        std::vector<bool> marked(linked.program.symbols.size());
+        for (const auto id : lifted) marked[id] = true;
+        SymbolId optional = no_symbol;
+        for (SymbolId id = 0; id < linked.program.symbols.size() && optional == no_symbol; ++id) {
+            if (is_library_optional(linked.program, id)) optional = id;
+        }
+        try {
+            lift_nullable_references(linked.program, marked, optional);
+        } catch (const NirError& error) {
+            throw Diagnostic(*legacy_span, legacy_paths + ": " + error.what()).with_code("E0706");
+        }
+        // What the lift writes must be valid NeuraIR: a file it cannot read
+        // faithfully is refused here, by name, not by a later stage.
+        try {
+            require_valid_lowered_ir(linked.program, "after reading NeuraIR before 1.21");
+        } catch (const Diagnostic& error) {
+            throw Diagnostic(*legacy_span, legacy_paths + ": NeuraIR before 1.21, where a class type may hold nil, "
+                                                          "cannot be read with its class types as optionals (" +
+                                               std::string(error.what()) +
+                                               "); rebuild the artifact from source with this compiler")
+                .with_code("E0706");
+        }
+    }
+    return linked;
+}
+
+IrProgram lower_with_artifacts(std::vector<ParsedFile> parsed, std::vector<ArtifactInput> artifacts,
+                                const fs::path& library, std::size_t proof_fuel) {
+    auto linked = link_artifacts(parsed, artifacts, library, proof_fuel);
     std::set<std::string_view> embedded;
     for (const auto& symbol : linked.program.symbols) {
         if (symbol.kind == SymbolKind::File && symbol.library_path.empty()) embedded.insert(symbol.name);
@@ -981,10 +1160,32 @@ IrProgram lower_with_artifacts(std::vector<ParsedFile> parsed, std::vector<Artif
                 .with_code("E0707");
     }
     std::erase_if(parsed, [](const ParsedFile& source) { return !source.library_path.empty(); });
-    return lower(parsed, std::move(linked));
+    return lower(parsed, std::move(linked), proof_fuel);
 }
 
 } // namespace
+
+std::optional<IrProgram> check_artifact_library(const fs::path& file, std::span<const std::uint8_t> bytes,
+                                                const fs::path& library, std::size_t proof_fuel) {
+    const Span site{path_name(file)};
+    std::vector<ArtifactInput> artifacts;
+    artifacts.push_back(parse_artifact(file, site, bytes, proof_fuel));
+    // The library files it names, its root class and its primitive reference
+    // layouts are compared with the installed library's and the compiler's
+    // own, as for an imported artifact. A file with none has nothing to compare.
+    const auto compared = std::ranges::any_of(artifacts.front().program.symbols, [](const IrSymbol& symbol) {
+        return (symbol.kind == SymbolKind::File && !symbol.library_path.empty()) ||
+               (symbol.kind == SymbolKind::Class && symbol.owner == no_symbol && symbol.name == "$class") ||
+               (symbol.kind == SymbolKind::Class && symbol.type.kind == TypeKind::Object &&
+                symbol.type.name.starts_with('&'));
+    });
+    const auto legacy = reads_as_optional(artifacts.front());
+    if (!compared && !legacy) return std::nullopt;
+    const auto trusted = library.empty() ? fs::path{} : fs::canonical(library);
+    auto linked = link_artifacts({}, artifacts, trusted, proof_fuel);
+    if (!legacy) return std::nullopt;
+    return std::move(linked.program);
+}
 
 SourceOverlayScope::SourceOverlayScope(const std::map<std::string, std::string, std::less<>>& sources,
                                        bool allow_c_imports, const std::set<std::string>* hidden_sources)
@@ -1037,13 +1238,14 @@ namespace {
 // One load and lowering of `inputs`. A use of a C declaration that the
 // importer could not map gets a note that names the reason.
 IrProgram lower_once(const std::vector<fs::path>& inputs, const std::vector<fs::path>& roots,
-                     const fs::path& trusted) {
+                     const fs::path& trusted, std::size_t proof_fuel) {
     CImports c_imports;
     try {
         std::vector<ArtifactInput> artifacts;
-        auto parsed = read_sources_impl(inputs, roots, trusted, &artifacts, &c_imports);
-        auto program = artifacts.empty() ? lower(parsed)
-                                         : lower_with_artifacts(std::move(parsed), std::move(artifacts), trusted);
+        auto parsed = read_sources_impl(inputs, roots, trusted, &artifacts, &c_imports, proof_fuel);
+        auto program = artifacts.empty()
+            ? lower(parsed, {}, proof_fuel)
+            : lower_with_artifacts(std::move(parsed), std::move(artifacts), trusted, proof_fuel);
         for (auto& unit : c_imports.units) program.native_units.push_back(std::move(unit));
         return program;
     } catch (const MissingPrimitiveWrapper&) {
@@ -1082,16 +1284,17 @@ IrProgram lower_once(const std::vector<fs::path>& inputs, const std::vector<fs::
 } // namespace
 
 IrProgram lower_sources(const std::vector<fs::path>& files, const std::vector<fs::path>& roots,
-                        const fs::path& library) {
+                        const fs::path& library, std::size_t proof_fuel) {
     auto inputs = files;
     const auto trusted = library.empty() ? fs::path{} : fs::canonical(library);
     std::set<std::string> wrappers;
     for (;;) {
         // A load that is repeated with another wrapper reports its warnings
-        // again, so drop those of the abandoned attempt.
-        SpeculativeDiagnostics attempt;
+        // again, so drop those of the abandoned attempt, pinned or not: the
+        // next attempt lowers and resolves everything again.
+        SpeculativeDiagnostics attempt(SpeculativeDiagnostics::Discard::All);
         try {
-            auto program = lower_once(inputs, roots, trusted);
+            auto program = lower_once(inputs, roots, trusted, proof_fuel);
             check_storage(program, StorageStage::Lowered);
             attempt.commit();
             return program;

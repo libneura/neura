@@ -1,18 +1,18 @@
 <!-- Generated from docs/runtime/Sql.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # SQL
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-`Std.Data.Sql` reaches SQLite and PostgreSQL through connection pools that live in the host. Under [`neura-server-host`](Server-Host) the host owns every connection: a request's worker holds only numbered leases, and when the request ends the host rolls back whatever the request left open and returns its connections to their pools. `neura run` and `neura test` serve the same calls in process with `--sql-pool`, so repository code is tested the way it runs. The contract is the SQL section of [the backend design note](https://github.com/Kayyo321/neura/blob/main/docs/design/Backend030.md#sql); this page describes what 0.3.0 does.
+`Std.Data.Sql` reaches SQLite and PostgreSQL through connection pools that live in the host. Under [`neura-server-host`](Server-Host) the host owns every connection: a request's worker holds only numbered leases, and when the request ends the host rolls back whatever the request left open and returns its connections to their pools. `neura run` and `neura test` serve the same calls in process with `--sql-pool`, so repository code is tested the way it runs. The contract is the SQL section of [the backend design note](https://github.com/libneura/neura/blob/main/docs/design/Backend030.md#sql); this page describes what 0.3.1 does.
 
-Windows 0.3.0 includes SQLite. Configuring a PostgreSQL pool reports that the PostgreSQL provider is unavailable on Windows in 0.3.0.
+Windows includes SQLite. PostgreSQL on Windows is a limit of 0.3.1: configuring a PostgreSQL pool there reports `this build has no PostgreSQL adapter (a Windows limit of 0.3.1)`.
 
 ## A repository
 
 <!-- example: check -->
 ```neura
-let sql = import:Std.Data.Sql;
-let.promote _ = import:Std.Core.Result;
+import Std.Data.Sql as sql;
+import * from Std.Core.Result;
 
 let Parts = module (
     /// @brief The quantity of the part with `code`, or an error of kind NotFound.
@@ -29,7 +29,7 @@ A server image gets its pool from `context.sql_pool("main")`, which fails when t
 
 ## Configuring pools
 
-`neura-server-host --sql-pool <name>=<url>` declares a pool; its other settings are configuration keys `sql.<name>.<setting>`, given with `--config` or in the `--config-file`. These keys and every password stay in the host: they are removed from the configuration before any worker starts, and `Context.config` answers `None` for any key that starts with `sql.`, even when an environment variable under the configuration prefix names it.
+`neura-server-host --sql-pool <name>=<url>` declares a pool; its other settings are configuration keys `sql.<name>.<setting>`, given with `--config` or in the `--config-file`. These keys and every password stay in the host: they are removed from the configuration before any worker starts, and `Context.config` answers `None` for any key that starts with `sql.`, even when an environment variable under the configuration prefix names it. The variable a `password_env` setting names, and every `PG*` variable when a PostgreSQL pool is configured, is left out of the workers' environment, with `--allow-env` or without ([worker environment](Server-Host#worker-environment)).
 
 | URL | Database |
 | --- | --- |
@@ -48,12 +48,15 @@ A server image gets its pool from `context.sql_pool("main")`, which fails when t
 | `sql.<name>.page_rows` | S-11, the most rows one page may ask for; more is `TooLarge` | 1,000 |
 | `sql.<name>.migrations` | The migration directory; a relative path is relative to the directory of the last `--config-file`, or to the working directory | |
 | `sql.<name>.migrate` | `manual` or `on_start` | `manual` |
+| `sql.memory_bytes` | The bound on the memory SQLite holds in the whole host, for every pool together (8,388,608 to 17,179,869,184); see [Memory bounds](#memory-bounds) | 268,435,456 |
 
 The host checks every setting before it starts and lists every problem: an unknown setting, a pool with settings and no URL, a URL it cannot parse, a password in a URL, an SQLite pool with a password. It then opens one connection of each pool and checks its migrations; a pool that does not connect fails the start.
 
-PostgreSQL connects with `sslmode=verify-full` unless the URL names another mode, which the host accepts only when every host of the URL is a loopback address (`localhost`, `127.0.0.1`, `::1`) or a Unix socket directory. Name the certificate authority with `sslrootcert=<file>` in the URL, for example `sslrootcert=/etc/ssl/certs/ca-certificates.crt` for a server whose certificate a public authority signed. Without it libpq reads `~/.postgresql/root.crt` of the user who runs the host, and `sslrootcert=system` would read the trust store of the statically linked OpenSSL's build prefix, not the system's.
+PostgreSQL connects with `sslmode=verify-full` unless the URL names another mode, which the host accepts only when the URL itself names its hosts (`host` or `hostaddr`) and every one is a loopback address (`localhost`, `127.0.0.1`, `::1`) or a Unix socket directory, and names no `service`. A URL without a host, or with an empty entry in its host list, is refused with a weaker mode, because libpq would then take the host from its compiled default or a service file, which may name a remote server. Name the certificate authority with `sslrootcert=<file>` in the URL, for example `sslrootcert=/etc/ssl/certs/ca-certificates.crt` for a server whose certificate a public authority signed. Without it libpq reads `~/.postgresql/root.crt` of the user who runs the host, and `sslrootcert=system` would read the trust store of the statically linked OpenSSL's build prefix, not the system's.
 
-`neura run` and `neura test` take `--sql-pool <name>=<url>`, `--sql-pool <name>.migrations=<directory>` (applied before the program starts) and `--sql-pool <name>.password_env=<variable>`, and grant the `sql` group with them. Their pools have no deadline. A run through the [runtime service](Service) (`--runtime=auto` or `required`) does not carry pools to its worker, so `--sql-pool` with either is refused with status 1.
+A PostgreSQL pool connects with the parameters its URL gives and libpq's compiled defaults; the environment is not consulted. libpq would fill every parameter the URL leaves out from a `PG` variable (`PGHOST`, `PGHOSTADDR`, `PGPORT`, `PGSERVICE`, `PGSERVICEFILE`, `PGSSLMODE`, `PGSSLROOTCERT`, `PGSSLCERT`, `PGSSLKEY`, `PGPASSFILE`, `PGOPTIONS` and the others), so when the host is configured with a PostgreSQL pool it removes every environment variable whose name starts with `PG` before the program runs, and a connection is refused if one has been set again since. Programs therefore do not see those variables through `neura.env.get`. A URL that names a `service` still reads the service file, from `~/.pg_service.conf` or libpq's system configuration directory; the password file and client certificate files libpq reads by default from the home directory are read as before unless the URL names others. Give the password with `password_env` (read when the pool is configured, so `password_env=PGPASSWORD` works).
+
+`neura run` and `neura test` take `--sql-pool <name>=<url>`, `--sql-pool <name>.migrations=<directory>` (applied before the program starts) `--sql-pool <name>.password_env=<variable>` and `--sql-pool <name>.max_value_bytes=<n>` (the bound on one value, from 1,024 to 67,108,864; 16,777,216 by default; see [Memory bounds](#memory-bounds)), and grant the `sql` group with them. Their pools have no deadline. A run through the [runtime service](Service) (`--runtime=auto` or `required`) does not carry pools to its worker, so `--sql-pool` with either is refused with status 1.
 
 ## Connections, transactions and cursors
 
@@ -68,7 +71,7 @@ PostgreSQL connects with `sslmode=verify-full` unless the URL names another mode
 | `Connection.query_page(sql, limit, parameters...)` | At most `limit` rows as an `ImmutableList<Row>`; a limit of 0 runs the statement and returns none; a limit above S-11 is `TooLarge` |
 | `Connection.open_cursor(sql, parameters...)` | A `Cursor` whose `fetch(max)` returns the next rows; `has_more()`, `close()` |
 | `Connection.begin()` | A `Transaction` on this connection |
-| `execute_values`, `query_page_values` | The same with a `Value[list]`, for a parameter list built at run time |
+| `execute_values`, `query_page_values` | The same with a `List<Value>`, for a parameter list built at run time |
 | `Transaction.commit()`, `rollback()`, `close()` | `close` without a commit rolls back; after a commit, `close` only releases |
 | `in_transaction(pool, body)` | Runs `body` in a transaction: commits after `Ok`, rolls back after `Err`, and returns the connection |
 
@@ -80,7 +83,7 @@ SQLite transactions begin with `BEGIN IMMEDIATE`, which takes the write lock at 
 
 ## Parameters and values
 
-SQL is a string and values are parameters, written `$1`, `$2`, ... on both databases; text inside quotes is not a placeholder. The statement methods take the parameters as trailing arguments: a string is `Text`, a signed integer `Int`, an unsigned integer `Int` when it is at most 2^63 - 1 and otherwise `InvalidInput`, each float width `Float` (widened exactly), a `bool` `Bool`, and a `Value` object itself. `null_value()` and `bytes_value(list)` make the values a literal cannot write. An integer literal written directly as an argument is an `int32`; give it a type, such as a `last limit: int64 = ...`, when it needs more.
+SQL is a string and values are parameters, written `$1`, `$2`, ... on both databases; text inside quotes is not a placeholder. The statement methods take the parameters as trailing arguments: a string is `Text`, a `char` `Text` of that one character, a signed integer `Int`, an unsigned integer `Int` when it is at most 2^63 - 1 and otherwise `InvalidInput`, each float width `Float` (widened exactly), a `bool` `Bool`, and a `Value` object itself. `null_value()` and `bytes_value(list)` make the values a literal cannot write. An integer literal written directly as an argument is an `int32`; give it a type, such as a `last limit: int64 = ...`, when it needs more.
 
 On SQLite every placeholder must have the form `$n`, every `$n` must have a parameter, and every parameter must be used; `?`, `:name` and `@name` are `InvalidInput`. A call holds one statement: text after it other than white space and comments is `InvalidInput`. A migration may hold several.
 
@@ -96,7 +99,7 @@ On SQLite every placeholder must have the form `$n`, every `$n` must have a para
 | `bytes`, `optional_bytes` | `Bytes`, copied | `InvalidInput` |
 | `value(name)`, `at(index)` | Any | `NotFound` for a missing column |
 
-A missing column is `NotFound`; `NULL` read by a required accessor is `InvalidInput`, and by an `optional_` accessor `None`.
+A `Row` has no `char` accessor: read the column with `text` and take its character with `Character.from_text`. A missing column is `NotFound`; `NULL` read by a required accessor is `InvalidInput`, and by an `optional_` accessor `None`.
 
 | Database type | Value |
 | --- | --- |
@@ -113,7 +116,7 @@ PostgreSQL parameters are sent with their types: `Int` as `int8`, `Float` as `fl
 
 ## Errors
 
-Every failure is an `Error.Custom` whose detail is an `SqlError`: its `kind`, the `action` that failed, and the database's `detail` (a constraint, column or type name, or its message; never row values). `kind_of(error)` reads the kind, through `Context` errors too, and `code()` is `sql.` and the kind in lower case with underscores, such as `sql.constraint_violation`.
+Every failure is an `Error.Custom` whose detail is an `SqlError`: its `kind`, the `action` that failed, and the database's `detail` (a constraint, column or type name, or its message; never row values). A PostgreSQL data exception (SQLSTATE class 22, such as `22P02` for text that is not a valid `uuid`) quotes the value in its message, so its detail is a fixed text with the SQLSTATE and, when the server names it, the column: `invalid data value for column code (SQLSTATE 22001)`. `kind_of(error)` reads the kind, through `Context` errors too, and `code()` is `sql.` and the kind in lower case with underscores, such as `sql.constraint_violation`.
 
 | Kind | When |
 | --- | --- |
@@ -125,7 +128,7 @@ Every failure is an `Error.Custom` whose detail is an `SqlError`: its `kind`, th
 | `TimedOut` | The request's deadline interrupted the statement, or an acquire waited S-10 |
 | `Unsupported` | A column type that does not convert; a PostgreSQL pool in a build without the provider |
 | `CapabilityDenied` | No host pools: `neura run` without `--sql-pool`, or a host without pools |
-| `TooLarge` | A page above S-11 rows, or a page or a statement above the channel's 1 MiB |
+| `TooLarge` | A page above S-11 rows, or a page or a statement above the channel's 1 MiB; a value, parameter or statement text above the pool's bound on one value, or a statement that needs more memory than SQLite may hold in the host ([Memory bounds](#memory-bounds)) |
 | `Busy` | SQLite's lock is held past the busy timeout; PostgreSQL is out of resources |
 | `OutcomeUnknown` | The connection failed between `COMMIT` and its answer |
 | `PoolExhausted` | S-10 acquires already wait on the pool |
@@ -140,9 +143,38 @@ Retrying is the application's decision; the library and the host retry nothing.
 
 Each statement runs on a host thread with the request's deadline. SQLite's busy timeout is the time left until the deadline (60 s under `neura run` and `neura test`, which have no deadline), and a progress handler interrupts a running statement when it passes. PostgreSQL statements are sent with libpq in non-blocking mode; at the deadline the host sends `PQcancel` (`PQcancelBlocking`) and reads what the server still sends. Either way the call fails with `TimedOut` and the host answers the request with 504.
 
-The host keeps a session per request. When the request ends, by a response, an error, a trap or the deadline, the host closes the request's cursors, rolls back its open transactions, resets each connection (`DISCARD ALL` on PostgreSQL; on SQLite, no statement left and no transaction) and returns it to its pool. A connection whose state is unknown, or one that failed after `COMMIT`, is closed instead. Calls a program makes after its response has been sent fail with `ConnectionLost`, because the request's channel is closed by then.
+The host keeps a session per request. When the request ends, by a response, an error, a trap or the deadline, the host closes the request's cursors, rolls back its open transactions, resets each connection (`DISCARD ALL` on PostgreSQL; on SQLite, no statement left and no transaction) and returns it to its pool. A connection whose state is unknown, one that failed after `COMMIT`, and an SQLite connection a lease left with session state (see below) are closed instead. Calls a program makes after its response has been sent fail with `ConnectionLost`, because the request's channel is closed by then.
 
 A handle is a number valid in one execution; a number the session did not hand out, or one already released, is `InvalidInput`.
+
+## Files and session state on SQLite
+
+An SQLite pool reaches one file: the database its URL names, with its `-wal` and `-shm` files beside it. A statement cannot open, create or write any other file, whatever capabilities the program has, because the `sql` group grants a database and not the file system:
+
+- `ATTACH`, `DETACH` and `VACUUM INTO` are refused, however they are written: with comments, in any case, with a schema name, or with the target as a parameter.
+- Plain `VACUUM`, with or without a schema name (`VACUUM;`, `VACUUM main;`), rebuilds the pool's own database and returns its free pages. SQLite runs it as an `ATTACH` of a transient database, which the host allows only while a statement it has compiled as a plain `VACUUM` runs. Run it as a statement of its own, outside a transaction; inside a migration it is refused.
+- The pragmas that name a directory or a file (`temp_store_directory`, `data_store_directory`, `lock_proxy_file`) are refused, also when they only read.
+- No statement writes a temporary file: SQLite is built with `SQLITE_TEMP_STORE=3`, so temporary tables and indexes, sorts and statement journals stay in memory, under the [bound on SQLite's memory](#memory-bounds). Setting `temp_store` is refused, since it would have no effect.
+- The pragmas whose setting reaches past the connection are refused when they set a value and allowed when they read: `hard_heap_limit` and `soft_heap_limit` (the bound every pool shares, which one statement could otherwise lower for all of them or raise past the host's), `mmap_size` (memory outside that bound) and `threads` (host threads for sorts). Other pragmas that write, `journal_mode` and `locking_mode` among them, are session state: they apply to the pool's own database and connection, and the connection is closed when the lease ends (below).
+- Each connection runs in defensive mode (`SQLITE_DBCONFIG_DEFENSIVE`: no `writable_schema` edits of the schema table), with `trusted_schema` off and extension loading off; the build has no `load_extension` at all, and none of the functions or modules that reach files or pages (`readfile`, `writefile`, `edit`, FTS and its tokenizers, `sqlite_dbpage`).
+- The pool opens its own URL as a plain file name: a `file:` URI with query parameters is not interpreted.
+
+A refused statement fails with `PermissionDenied` and SQLite's text, `not authorized` or `authorization denied`, which names no file.
+
+On PostgreSQL, what a statement reaches is the server's: `COPY ... FROM PROGRAM`, `COPY ... TO` a file and the server's file functions run on the database server, as its operating-system user, and only for roles the server allows; they never reach the host's files. Grant a pool's role no more than its program needs.
+
+A connection is lent to one lease at a time, and a lease must not leave state behind for the next. A statement that changes session state marks its connection: a pragma that writes (such as `PRAGMA foreign_keys = OFF`; the pragmas that take an argument only to read, `table_info`, `table_xinfo`, `table_list`, `index_info`, `index_xinfo`, `index_list`, `foreign_key_list`, `foreign_key_check`, `integrity_check` and `quick_check`, do not), or a temporary table, index, view, trigger or virtual table. When the lease ends, the pool closes a marked connection instead of keeping it, and the next lease gets a fresh one with WAL mode and `foreign_keys` on. A statement is marked when it is prepared, so one that then fails marks its connection too. Migrations run on the same connections under the same rules.
+
+`sqlite::memory:` is a database that exists only in its one connection, so closing that connection would discard the database. On such a pool, a statement that would change session state is refused instead: it fails with `Unsupported`, and its detail says that a `sqlite::memory:` pool cannot keep session state. The database and the connection stay as they were. A lease released with a transaction open, also after its request's deadline, has the transaction rolled back with a few seconds of its own, so the connection is kept.
+
+## Memory bounds
+
+One statement cannot make the host hold memory without bound:
+
+- **One value.** A string or blob that a statement builds, binds as a parameter or reads, and the text of one statement, are bounded per pool. On SQLite the bound is `SQLITE_LIMIT_LENGTH` and `SQLITE_LIMIT_SQL_LENGTH` of every connection, so `randomblob`, `zeroblob`, `printf('%*c')`, `group_concat`, `||` and a recursive CTE that grows a string fail at the bound instead of past it; on PostgreSQL the host refuses a longer parameter or statement before sending it. A value over the bound fails with `TooLarge`, whose detail names the bound; no value is truncated. A server host's pools have the bound the worker channel can carry: the smaller of a page's 1,000,000 bytes and the channel's 1 MiB frame (1,048,576 bytes) less its 5-byte header, so 1,000,000 bytes. A program's own pool under `neura run` or `neura test` has 16,777,216 bytes unless `--sql-pool <name>.max_value_bytes` sets another, from 1,024 to 67,108,864. A database that already holds a longer value keeps it: reading the value through such a pool fails with `TooLarge`, while `length()`, other columns and a plain `VACUUM` work.
+- **SQLite's memory as a whole.** Rows wider than one value (many columns), sorts (`ORDER BY`, `GROUP BY`) and other work over many large values can need memory that no single bound covers, so the host bounds the memory SQLite holds in the whole process: 256 MiB unless `sql.memory_bytes` (`neura-server-host`) or `--sql-memory-bytes <n>` (`neura run`, `neura test`) sets another, from 8 MiB to 16 GiB. It is `sqlite3_hard_heap_limit64`, with SQLite's memory statistics turned on for it, and a soft limit at half of it so page caches give memory back first. A statement that would pass it fails with `TooLarge` and leaves its connection usable. Sorts, temporary tables and a plain `VACUUM`'s copy of the database are held in this memory too, since SQLite writes no temporary file: a sort or a `VACUUM` larger than the bound fails with `TooLarge`, and a program that sorts more needs the setting raised. The bound is shared by every pool and every connection of the process, the only form SQLite has: while one statement holds memory near it, statements on other pools and leases fail with `TooLarge` too, until that statement ends. An operator who gives SQL sessions to workers that run code they do not trust should size it for the pools together, so that one request near the bound cannot keep the others from working.
+- **Result rows.** Rows are read one at a time: SQLite steps one row per read, and the PostgreSQL provider reads every statement in single-row mode, also for `execute`, so a query's rows are dropped as they arrive. A page is bounded by S-11 rows and 1,000,000 bytes, and a row larger than a page is refused before it is copied; a cursor skips it. On PostgreSQL a row larger than the pool's bound on one value is `TooLarge` and also ends the statement, and its connection is closed instead of going back to the pool, since libpq keeps an input buffer as large as the largest row it received for as long as the connection is open; later statements on the same lease fail with `ConnectionLost`.
+- **One PostgreSQL row is not bounded.** libpq receives a whole row message before it returns the row: when the message's header arrives it enlarges its input buffer to the message's length, and only then builds the row's result from it ([`pqParseInput3`](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/interfaces/libpq/fe-protocol3.c), single-row mode included). Its public interface does not report how much it has buffered, so the host cannot stop a row at a budget; it can only refuse the row once it has arrived. PostgreSQL sends one row of up to about 1 GB, so a program or a worker with a PostgreSQL session can make the host hold up to about 1 GB for the row and as much again for its result, about 2 GB, with one statement such as `SELECT repeat('x', 999999999)`, and that much for each statement in flight: up to the pool's `max_connections` at once for each pool. What bounds it today: `sql.<name>.max_connections`, which bounds the statements in flight on a pool, and not giving PostgreSQL pools to servers whose workers run code you do not trust. Request deadlines bound how long a statement runs, not how much of a row arrives before them.
 
 ## Migrations
 
@@ -176,18 +208,18 @@ The SQL services are host services like any other: with `--record-dir` each requ
 | `neura.sql.close_cursor` | Cursor handle | none |
 | `neura.sql.detail` | none | The detail text of the execution's last failed SQL call |
 
-All are version 1 with a `uint32` error code, in the `sql` capability group. A host call cannot carry a list of tuples, so *values* are four parallel lists: kinds (`uint8[list]`: 0 Null, 1 Bool, 2 Int, 3 Float, 4 Text, 5 Bytes), bits (`uint64[list]`: the Boolean, the `int64` bits, the `float64` bits, or the index into the next list), the Text values (`string[list]`) and the Bytes values (`uint8[list][list]`). A page lists its values row by row. An error's detail travels separately and is read with `neura.sql.detail`, because a host error is a code only. The services do not overlap: a statement holds the execution, and every task in it, until it ends.
+All are version 1 with a `uint32` error code, in the `sql` capability group. A host call cannot carry a list of tuples, so *values* are four parallel lists: kinds (`List<uint8>`: 0 Null, 1 Bool, 2 Int, 3 Float, 4 Text, 5 Bytes), bits (`List<uint64>`: the Boolean, the `int64` bits, the `float64` bits, or the index into the next list), the Text values (`List<string>`) and the Bytes values (`List<List<uint8>>`). A page lists its values row by row. An error's detail travels separately and is read with `neura.sql.detail`, because a host error is a code only. The services do not overlap: a statement holds the execution, and every task in it, until it ends.
 
-A request worker forwards each call to the host as a `Call` frame of operation 2, and the host answers with a `Return` ([message bodies](https://github.com/Kayyo321/neura/blob/main/docs/design/Backend030.md#message-bodies)). Both frames are limited to the channel's 1 MiB. A statement with larger parameters fails with `TooLarge` without reaching the database. A `query_one` or `query_page` whose rows do not fit fails with `TooLarge` after the statement ran, so an `INSERT ... RETURNING` may have changed rows; read large results through a cursor, whose `fetch` stops each page before the limit and keeps the remaining rows for the next call. A single row larger than the limit fails its `fetch` with `TooLarge`, and that row is skipped.
+A request worker forwards each call to the host as a `Call` frame of operation 2, and the host answers with a `Return` ([message bodies](https://github.com/libneura/neura/blob/main/docs/design/Backend030.md#message-bodies)). Both frames are limited to the channel's 1 MiB. A statement with larger parameters fails with `TooLarge` without reaching the database. A `query_one` or `query_page` whose rows do not fit fails with `TooLarge` after the statement ran, so an `INSERT ... RETURNING` may have changed rows; read large results through a cursor, whose `fetch` stops each page before the limit and keeps the remaining rows for the next call. A single row larger than the limit fails its `fetch` with `TooLarge`, and that row is skipped.
 
 ## Building
 
-SQLite 3.54.1 is compiled in by default (`NEURA_ENABLE_SQL`, on). The build takes the amalgamation that [the server component lock](https://github.com/Kayyo321/neura/blob/main/packaging/server-components.lock.toml) pins, from `-DNEURA_SQLITE_AMALGAMATION=<sqlite-amalgamation-3540100.zip>` or, when that is not given, by downloading it at configure time; either way its SHA-256 must match the lock. It is compiled with `SQLITE_THREADSAFE=1`, `SQLITE_OMIT_LOAD_EXTENSION` and `SQLITE_DQS=0`, and every connection runs in WAL mode with `foreign_keys` on.
+SQLite 3.54.1 is compiled in by default (`NEURA_ENABLE_SQL`, on). The build takes the amalgamation that [the server component lock](https://github.com/libneura/neura/blob/main/packaging/server-components.lock.toml) pins, from `-DNEURA_SQLITE_AMALGAMATION=<sqlite-amalgamation-3540100.zip>` or, when that is not given, by downloading it at configure time; either way its SHA-256 must match the lock. It is compiled with `SQLITE_THREADSAFE=1`, `SQLITE_OMIT_LOAD_EXTENSION`, `SQLITE_DQS=0` and `SQLITE_TEMP_STORE=3`, and every connection runs in WAL mode with `foreign_keys` on, under the [file and session rules](#files-and-session-state-on-sqlite).
 
-The PostgreSQL provider needs `-DNEURA_ENABLE_POSTGRES=ON` with `NEURA_ENABLE_SERVER_TLS`, `-DNEURA_LIBPQ_SOURCE=<postgresql-18.7>` and `-DNEURA_LIBPQ_BUILD=<its configured build tree>`, which holds the static `libpq.a`, `libpgcommon_shlib.a` and `libpgport_shlib.a` built against the pinned OpenSSL. Without it a PostgreSQL pool fails the start with `Unsupported`. The release archives of every target have the provider; [`packaging/build-server-components.sh`](https://github.com/Kayyo321/neura/blob/main/packaging/build-server-components.sh) builds the three static libraries over its OpenSSL, with the configure options [the server host page](Server-Host#release-archives) lists.
+The PostgreSQL provider needs `-DNEURA_ENABLE_POSTGRES=ON` with `NEURA_ENABLE_SERVER_TLS`, `-DNEURA_LIBPQ_SOURCE=<postgresql-18.7>` and `-DNEURA_LIBPQ_BUILD=<its configured build tree>`, which holds the static `libpq.a`, `libpgcommon_shlib.a` and `libpgport_shlib.a` built against the pinned OpenSSL. Without it a PostgreSQL pool fails the start with `Unsupported`. The release archives of every target have the provider; [`packaging/build-server-components.sh`](https://github.com/libneura/neura/blob/main/packaging/build-server-components.sh) builds the three static libraries over its OpenSSL, with the configure options [the server host page](Server-Host#release-archives) lists.
 
 The `server-sql` test runs the example backend with curl and the lease, deadline, migration and replay probes on SQLite. `server-sql-postgres` runs them against PostgreSQL 16, 17 and 18 in Docker, by image digest, with host networking on 127.0.0.1; it exists only in a build with the provider (`-DNEURA_ENABLE_POSTGRES=ON`) and is skipped there without Docker.
 
-## Not in 0.3.0
+## Not in 0.3.1
 
-Overlapping and cancellable SQL calls (a statement holds its execution), cancellation of a statement when its client disconnects, the `Cancel` frame, a `using` owner for connections (this release has no `using`), `E1044` from a project build (there is no project build yet; the host reports the same rule), named or positional parameters other than `$n`, and PostgreSQL types beyond the table above. The outcome-unknown path of `commit` is implemented and has no test with a connection cut between `COMMIT` and its answer.
+Overlapping and cancellable SQL calls (a statement holds its execution), cancellation of a statement when its client disconnects, the `Cancel` frame, `E1044` from a project build (a project build copies the migrations without checking them; the host reports the rule when it starts), named or positional parameters other than `$n`, and PostgreSQL types beyond the table above. The outcome-unknown path of `commit` is implemented and has no test with a connection cut between `COMMIT` and its answer.

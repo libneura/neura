@@ -1,20 +1,21 @@
-let.promote _ = import:Std.Crypto.Algorithm;
-let blake2b = import:Std.Crypto.Internal.Blake2b;
-let crypto_policy = import:Std.Crypto.Core.CryptoPolicy;
-let hashing = import:Std.Core.Hash;
-let words = import:Std.Crypto.Internal.Words;
+import * from Std.Crypto.Algorithm;
+import Std.Crypto.Internal.Blake2b as blake2b;
+import Std.Crypto.Core.CryptoPolicy as crypto_policy;
+import Std.Core.Hash as hashing;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief Argon2id, version 0x13, of RFC 9106 (Stdlib.md section 21.6).
 ///
 /// Memory is one list of 64-bit words, 128 per 1 KiB block; lanes are filled one after another within each
 /// slice, which gives the same result as filling them in parallel. Argon2d and Argon2i are not offered.
-/// @see [Std.Crypto.Kdf.Argon2](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Kdf-Argon2)
-#Since("0.3.0")
+/// @see [Std.Crypto.Kdf.Argon2](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Kdf-Argon2)
+.Since("0.3.0")
 export let Argon2 = module (
     /// @brief The cost parameters of an Argon2id hash.
-    #[Final, Immutable, Since("0.3.0")]
-    export let Argon2Params = class (
-        /// @brief Memory in KiB (m), at least 8 per lane.
+    .[Immutable, Since("0.3.0")]
+    export const Argon2Params = class (
+        /// @brief Memory in KiB (m), at least 8 per lane and below 16 GiB (16,777,216 KiB), the most one list of
+        /// words holds.
         export last memory_kib: int;
         /// @brief Passes over memory (t), at least 1.
         export last iterations: int;
@@ -24,11 +25,11 @@ export let Argon2 = module (
         export last tag_length: int;
 
         /// @brief Stores the parameters; a value out of range traps with "invalid argument: Argon2 <name>".
-        export let init = func(memory: int, passes: int, lanes: int, length: int) {
+        export const init = func(memory: int, passes: int, lanes: int, length: int) {
             if (lanes < 1 || lanes > 16777215) {
                 trap_with_message("invalid argument: Argon2 parallelism");
             }
-            if (memory < 8 * lanes) {
+            if (memory < 8 * lanes || memory > 16777215) {
                 trap_with_message("invalid argument: Argon2 memory");
             }
             if (passes < 1) {
@@ -43,31 +44,31 @@ export let Argon2 = module (
             tag_length = length;
         };
 
-        export let.override equals = func(other: class) -> bool {
-            if (other is not params: Argon2Params) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is params: Argon2Params) {
                 return false;
             }
             return memory_kib == params.memory_kib && iterations == params.iterations
                 && parallelism == params.parallelism && tag_length == params.tag_length;
         };
 
-        export let.override hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
+        export override const hash_code = func -> uint32 => hashing.combine(hashing.combine(hashing.combine(
             hashing.combine(17, memory_kib.hash_code()), iterations.hash_code()), parallelism.hash_code()),
             tag_length.hash_code());
 
-        export let.override to_string = func -> string =>
+        export override const to_string = func -> string =>
             $"Argon2Params(m={memory_kib}, t={iterations}, p={parallelism}, length={tag_length})";
     );
 
     /// @brief The Argon2id tag of the password with the salt (at least 8 bytes) and parameters.
-    #[NoDiscard, Since("0.3.0")]
-    export let argon2id = func(password: uint8[list], salt: uint8[list], params: Argon2Params) -> uint8[list] =>
+    .[NoDiscard, Since("0.3.0")]
+    export let argon2id = func(password: List<uint8>, salt: List<uint8>, params: Argon2Params) -> List<uint8> =>
         argon2id_with(password, salt, new, new, params);
 
     /// @brief Argon2id with the optional secret value K and associated data X of RFC 9106, section 3.1.
-    #[NoDiscard, Since("0.3.0")]
-    export let argon2id_with = func(password: uint8[list], salt: uint8[list], secret: uint8[list],
-        associated_data: uint8[list], params: Argon2Params) -> uint8[list] {
+    .[NoDiscard, Since("0.3.0")]
+    export let argon2id_with = func(password: List<uint8>, salt: List<uint8>, secret: List<uint8>,
+        associated_data: List<uint8>, params: Argon2Params) -> List<uint8> {
         crypto_policy.require(Algorithm.Argon2id);
         if (salt.length < 8) {
             trap_with_message("invalid argument: Argon2 salt must be at least 8 bytes");
@@ -88,14 +89,14 @@ export let Argon2 = module (
         last lane_length: int;
         /// @brief q / 4.
         last segment: int;
-        let memory: uint64[list] = new;
-        let r: uint64[list] = new;
-        let z: uint64[list] = new;
-        let input: uint64[list] = new;
-        let address: uint64[list] = new;
-        let zero: uint64[list] = new;
+        let memory: List<uint64> = new;
+        let r: List<uint64> = new;
+        let z: List<uint64> = new;
+        let input: List<uint64> = new;
+        let address: List<uint64> = new;
+        let zero: List<uint64> = new;
         /// @brief The word positions of the eight row and eight column applications of P, 16 each.
-        let order: int[list] = new;
+        let order: List<int> = new;
 
         export let init = func(params: Argon2Params) {
             lanes = params.parallelism;
@@ -125,9 +126,9 @@ export let Argon2 = module (
             }
         };
 
-        export let run = func(password: uint8[list], salt: uint8[list], secret: uint8[list],
-            associated_data: uint8[list]) -> uint8[list] {
-            let h0_input: uint8[list] = new;
+        export let run = func(password: List<uint8>, salt: List<uint8>, secret: List<uint8>,
+            associated_data: List<uint8>) -> List<uint8> {
+            let h0_input: List<uint8> = new;
             words.append32_le(h0_input, lanes as uint32);
             words.append32_le(h0_input, tag_length as uint32);
             words.append32_le(h0_input, memory_kib as uint32);
@@ -162,7 +163,7 @@ export let Argon2 = module (
                     }
                 }
             }
-            let final_bytes: uint8[list] = new;
+            let final_bytes: List<uint8> = new;
             for (let k in 0 .. 128) {
                 let word: uint64 = 0;
                 for (let lane = 0; lane < lanes; lane++) {
@@ -190,14 +191,14 @@ export let Argon2 = module (
                 input[4] = passes as uint64;
                 input[5] = 2;
             }
-            last start = pass == 0 && slice == 0 ? 2 : 0;
+            last start = if (pass == 0 && slice == 0) 2 else 0;
             if (independent && start == 2) {
                 next_addresses();
             }
             let current = lane * lane_length + slice * segment + start;
             for (let index = start; index < segment; index++) {
-                last previous = current % lane_length == 0 ? current + lane_length - 1 : current - 1;
-                last pseudo: uint64 = independent ? next_pseudo(index) : memory[previous * 128];
+                last previous = if (current % lane_length == 0) current + lane_length - 1 else current - 1;
+                last pseudo: uint64 = if (independent) next_pseudo(index) else memory[previous * 128];
                 let ref_lane = ((pseudo >> 32) % (lanes as uint64)) as int;
                 if (pass == 0 && slice == 0) {
                     ref_lane = lane;
@@ -246,24 +247,24 @@ export let Argon2 = module (
                 } else if (same_lane) {
                     area = slice * segment + index - 1;
                 } else {
-                    area = slice * segment + (index == 0 ? -1 : 0);
+                    area = slice * segment + (if (index == 0) -1 else 0);
                 }
             } else {
                 if (same_lane) {
                     area = lane_length - segment + index - 1;
                 } else {
-                    area = lane_length - segment + (index == 0 ? -1 : 0);
+                    area = lane_length - segment + (if (index == 0) -1 else 0);
                 }
             }
             last size = area as uint64;
             last x = (j1 * j1) >> 32;
             last relative = size - 1 - ((size * x) >> 32);
-            last start = pass == 0 || slice == 3 ? 0 : (slice + 1) * segment;
+            last start = if (pass == 0 || slice == 3) 0 else (slice + 1) * segment;
             return (((start as uint64) + relative) % (lane_length as uint64)) as int;
         };
 
         /// @brief z = G(X, Y): P applied to the rows, then the columns, of R = X xor Y, xor R.
-        let compress = func(x: uint64[list], xo: int, y: uint64[list], yo: int) {
+        let compress = func(x: List<uint64>, xo: int, y: List<uint64>, yo: int) {
             for (let k = 0; k < 128; k++) {
                 last value = x[xo + k] ^ y[yo + k];
                 r[k] = value;
@@ -306,6 +307,6 @@ export let Argon2 = module (
             v[b] = (t >> 63) | (t << 1);
         };
 
-        export let.override to_string = func -> string => "Argon2.Filler(<redacted>)";
+        export override let to_string = func -> string => "Argon2.Filler(<redacted>)";
     );
 );

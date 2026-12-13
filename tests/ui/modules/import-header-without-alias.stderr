@@ -1,0 +1,10 @@
+error[E0712]: this import needs 'as' to name what it binds
+ --> $DIR/import-header-without-alias.nra:3:16
+  |
+3 | import c("m.h");
+  |                ^ expected 'as' and a name before ';'
+  |
+  = note: a C header has no name of its own to bind
+  = help: write 'as' and a name, or 'as _' to bind nothing
+
+For more information about this error, try `neura explain E0712`.

@@ -1,0 +1,7 @@
+// A missing ';' before a line that begins with the retired '#' sigil: the
+// missing ';' is the error (E0201, with its fix), and the parser skips the
+// tag while it recovers, so the sigil is reported (E0272) in the next run.
+// check --fix applies both, over two rounds.
+let value = 1;
+.Pure
+const f = func() -> int32 => 1;

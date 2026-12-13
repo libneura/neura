@@ -1,0 +1,20 @@
+// E0462: a function value made inside the callback captures the target,
+// and its body keeps it.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+    export let label: string = "";
+    export let next: Point? = nil;
+);
+
+let kept: Point? = nil;
+
+const run = func(owner: UniquePointer<Point>) {
+    owner.with_mut(func(point: Point) {
+        let keep = func() {
+            kept = point;
+        };
+        keep();
+    });
+};

@@ -1,0 +1,15 @@
+error[E0596]: the default member 'inner' of 'Count' uses its receiver as a value, and the record 'Plain' is not converted to 'Count'
+  --> $DIR/default-receiver-nested.nra:7:43
+   |
+ 6 |     export let outer = func() -> int => inner().count() + 1;
+   |                                         ------- the default is called on 'Plain' here
+ 7 |     export let inner = func() -> Count => instance;
+   |                                           ^^^^^^^^ the receiver is used here other than to call one of its members
+...
+13 | let result = call(Plain(1));
+   |              -------------- instantiated here
+   |
+   = note: a record gets an interface's default member as a copy whose receiver is the record
+   = help: declare 'inner' in 'Plain', or declare 'Plain' as a class
+
+For more information about this error, try `neura explain E0596`.

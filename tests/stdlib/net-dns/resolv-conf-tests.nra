@@ -1,15 +1,15 @@
-let error = import:Std.Core.Error;
-let ips = import:Std.Net.Core.IpAddr;
-let resolv = import:Std.Net.Dns.ResolvConf;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Net.Core.IpAddr as ips;
+import Std.Net.Dns.ResolvConf as resolv;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // The resolv.conf parser, following resolv.conf(5) (`man 5 resolv.conf`): comments, nameservers (at most 3),
 // last search/domain wins, options with caps, unknown options, and defaults.
 let ResolvConfTests = module (
     let servers_text = func(conf: resolv.ResolvConf) -> string {
-        last names: string[list] = new;
+        last names: List<string> = new;
         for (let ip in conf.nameservers()) {
             names.append(ips.to_string(ip));
         }
@@ -125,9 +125,9 @@ let ResolvConfTests = module (
     };
 
     export let test_constructor_caps_and_equality = func {
-        last servers: ips.IpAddr[list] = new;
+        last servers: List<ips.IpAddr> = new;
         servers.append(test.assert_ok<ips.IpAddr>(ips.parse("192.0.2.53")));
-        last search: string[list] = new;
+        last search: List<string> = new;
         search.append("corp.example");
         last built = new resolv.ResolvConf(servers, search, 40, 5, 2, false, true, new, new);
         test.assert_equal<int>(15, built.ndots);

@@ -1,0 +1,9 @@
+error[E0202]: expected '{'
+ --> $DIR/if-statement-expression-arms.nra:6:12
+  |
+6 |     if (c) f() else g();
+  |            ^ expected '{', found 'f'
+  |
+  = help: an 'if' that begins a statement takes blocks, as in 'if (c) { f(); } else { g(); }'; the 'if' expression 'if (c) a else b' stands where a value is expected
+
+For more information about this error, try `neura explain E0202`.

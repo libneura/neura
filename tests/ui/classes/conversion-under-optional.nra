@@ -1,0 +1,12 @@
+// No conversion runs under an optional layer (Types.md, Conversions):
+// `K? as Base?` through a Convertible<Base> conformance of a class that
+// Base is not a base of is E0403, as `Foo? as string?` is, and the help
+// unwraps first.
+import { Convertible } from Std.Core.Convertible;
+
+let Base = class ( export let size: int = 3; );
+let K = class implements Convertible<Base> (
+    export let convert = func() -> Base => new Base();
+);
+
+const both = func(k: K?) -> Base? => k as Base?;

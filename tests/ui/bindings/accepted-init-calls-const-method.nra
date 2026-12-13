@@ -1,0 +1,13 @@
+// A 'const' method is closed: no subclass overrides it
+// (init-calls-const-method-overridden.nra), so the constructor of a class
+// that can be subclassed may call it on 'instance'.
+let Heap = class (
+    let size: int;
+    export let init = func(n: int) {
+        size = n;
+        settle();
+    };
+    export const settle = func() {
+        size = size + 1;
+    };
+);

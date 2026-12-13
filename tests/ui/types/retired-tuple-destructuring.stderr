@@ -1,0 +1,49 @@
+error[E0276]: a destructuring in square brackets is retired; write 'let (a, b)'
+ --> $DIR/retired-tuple-destructuring.nra:6:9
+  |
+6 |     let [count,
+  |         ^^^^^^^... a tuple is written in parentheses
+  |
+help: write parentheses
+  |
+6 |     let (count,
+  |         ~
+8 |          label) = pair;
+  |               ~
+
+error[E0276]: a destructuring in square brackets is retired; write 'const (a, b)'
+ --> $DIR/retired-tuple-destructuring.nra:9:11
+  |
+9 |     const [left, right]: [int32,
+  |           ^^^^^^^^^^^^^ a tuple is written in parentheses
+  |
+help: write parentheses
+  |
+9 |     const (left, right): [int32,
+  |           ~           ~
+
+error[E0276]: a tuple type in square brackets is retired; write '(A, B)'
+  --> $DIR/retired-tuple-destructuring.nra:9:26
+   |
+ 9 |     const [left, right]: [int32,
+   |                          ^^^^^^^... a tuple is written in parentheses
+   |
+help: write parentheses
+   |
+ 9 |     const [left, right]: (int32,
+   |                          ~
+10 |                           string) = pair;
+   |                                 ~
+
+error[E0276]: a destructuring in square brackets is retired; write 'let (a, b)'
+  --> $DIR/retired-tuple-destructuring.nra:11:13
+   |
+11 |     if (let [p, q] = pair; p > 0) { }
+   |             ^^^^^^ a tuple is written in parentheses
+   |
+help: write parentheses
+   |
+11 |     if (let (p, q) = pair; p > 0) { }
+   |             ~    ~
+
+For more information about this error, try `neura explain E0276`.

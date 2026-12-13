@@ -1,0 +1,13 @@
+// A private method without a body stays unimplemented (E0505): a member of
+// the same name in a subclass is another member and does not implement it
+// (docs/lang/Polymorphism.md, "Private members").
+let Base = class (
+    let helper = func() -> int;
+    export let run = func() -> int => helper();
+);
+
+let Derived = class : Base (
+    let helper = func() -> int => 2;
+);
+
+const make = func() -> Base => new Derived();

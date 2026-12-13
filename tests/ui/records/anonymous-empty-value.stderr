@@ -1,0 +1,9 @@
+error[E0570]: invalid record declaration
+ --> $DIR/anonymous-empty-value.nra:2:17
+  |
+2 |     let value = record { };
+  |                 ^^^^^^^^^^ an anonymous record needs at least one field
+  |
+  = help: write its fields, as in 'record (x: int)' for the type or 'record { x: 1 }' for a value
+
+For more information about this error, try `neura explain E0570`.

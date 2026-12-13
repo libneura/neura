@@ -1,0 +1,6 @@
+close: Ok
+close again: Ok
+read after close: Closed: QUIC stream read failed: handle is closed (127.0.0.1:4433)
+write after close: Closed: QUIC stream write failed: handle is closed (127.0.0.1:4433)
+close_stream 4: Ok
+close after close_stream: Ok

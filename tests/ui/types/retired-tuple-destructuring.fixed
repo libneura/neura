@@ -1,0 +1,13 @@
+// A destructuring in square brackets is retired (E0276); its fix writes
+// parentheses. The annotation's brackets are a tuple type, fixed too.
+let pair = (1, "a");
+
+const f = func() -> int32 {
+    let (count,
+         // the label
+         label) = pair;
+    const (left, right): (int32,
+                          string) = pair;
+    if (let (p, q) = pair; p > 0) { }
+    return count + left;
+};

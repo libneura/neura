@@ -1,15 +1,15 @@
-let data = import:Std.Text.Internal.UnicodeCaseData;
-let scalars = import:Std.Text.Scalars;
-let string_builder = import:Std.Core.StringBuilder;
-let strings = import:Std.Text.Strings;
+import Std.Text.Internal.UnicodeCaseData as data;
+import Std.Text.Scalars as scalars;
+import Std.Core.StringBuilder as string_builder;
+import Std.Text.Strings as strings;
 
 /// @brief Applies generated Unicode case mappings with locale-specific context rules.
 export let UnicodeCase = module (
     /// @brief Selects root, Turkic, or Lithuanian casing rules.
-    let CasingLocale = enum (Root, Turkic, Lithuanian);
+    const CasingLocale = enum (Root, Turkic, Lithuanian);
 
     /// @brief Converts to lowercase using full mappings and applicable contextual rules.
-    #Pure
+    .Pure
     export let lower = func(s: string, language_tag: string) -> string {
         last locale = casing_locale(language_tag);
         last source = strings.scalars(s);
@@ -18,7 +18,7 @@ export let UnicodeCase = module (
         for (let index in 0 .. source.length) {
             last scalar = source[index];
             append_lowercase(result, source, index, locale, before_cased);
-            if (not case_ignorable(scalar)) {
+            if (!case_ignorable(scalar)) {
                 before_cased = cased(scalar);
             }
         }
@@ -26,7 +26,7 @@ export let UnicodeCase = module (
     };
 
     /// @brief Converts to uppercase using full mappings and applicable contextual rules.
-    #Pure
+    .Pure
     export let upper = func(s: string, language_tag: string) -> string {
         last locale = casing_locale(language_tag);
         last source = strings.scalars(s);
@@ -38,7 +38,7 @@ export let UnicodeCase = module (
     };
 
     /// @brief Applies full locale-independent Unicode case folding.
-    #Pure
+    .Pure
     export let fold = func(s: string) -> string {
         last result = string_builder.create();
         let offset = 0;
@@ -55,7 +55,7 @@ export let UnicodeCase = module (
     };
 
     /// @brief Orders scalars after simple uppercase and then simple lowercase mapping.
-    #Pure
+    .Pure
     export let compare_ignore_case = func(left: string, right: string) -> int {
         let a = 0;
         let b = 0;
@@ -66,13 +66,13 @@ export let UnicodeCase = module (
                 last folded_first = simple_fold(first);
                 last folded_second = simple_fold(second);
                 if (folded_first != folded_second) {
-                    return folded_first < folded_second ? -1 : 1;
+                    return if (folded_first < folded_second) -1 else 1;
                 }
             }
             a += scalars.utf8_length(first);
             b += scalars.utf8_length(second);
         }
-        return a < left.byte_length ? 1 : b < right.byte_length ? -1 : 0;
+        return if (a < left.byte_length) 1 else if (b < right.byte_length) -1 else 0;
     };
 
     /// @brief Selects a supported locale from the language tag's primary subtag.
@@ -85,12 +85,12 @@ export let UnicodeCase = module (
         if ((first == 116 && second == 114) || (first == 97 && second == 122)) {
             return CasingLocale.Turkic;
         }
-        return if (first == 108 && second == 116) -> CasingLocale.Lithuanian else -> CasingLocale.Root;
+        return if (first == 108 && second == 116) CasingLocale.Lithuanian else CasingLocale.Root;
     };
 
     /// @brief Appends the uppercase mapping of the scalar, including multi-scalar expansions.
     let append_uppercase =
-        func(result: string_builder.StringBuilder, source: uint32[list], index: int, locale: CasingLocale) {
+        func(result: string_builder.StringBuilder, source: List<uint32>, index: int, locale: CasingLocale) {
             last scalar = source[index];
             if (locale == CasingLocale.Turkic && scalar == 105) {
                 let _ = result.append_scalar(304);
@@ -106,7 +106,7 @@ export let UnicodeCase = module (
 
     /// @brief Appends the lowercase mapping of the scalar using its locale and surrounding text.
     let append_lowercase =
-        func(result: string_builder.StringBuilder, source: uint32[list], index: int, locale: CasingLocale,
+        func(result: string_builder.StringBuilder, source: List<uint32>, index: int, locale: CasingLocale,
             before_cased: bool) {
             last scalar = source[index];
             if (locale == CasingLocale.Turkic) {
@@ -124,18 +124,18 @@ export let UnicodeCase = module (
             }
             if (locale == CasingLocale.Lithuanian) {
                 if ((scalar == 73 || scalar == 74 || scalar == 302) && following_above(source, index) != 0) {
-                    let _ = result.append_scalar(scalar == 302 ? 303 : scalar + 32);
+                    let _ = result.append_scalar(if (scalar == 302) 303 else scalar + 32);
                     let _ = result.append_scalar(775);
                     return;
                 }
                 if (scalar == 204 || scalar == 205 || scalar == 296) {
                     let _ = result.append_scalar(105);
                     let _ = result.append_scalar(775);
-                    let _ = result.append_scalar(scalar == 204 ? 768 : scalar == 205 ? 769 : 771);
+                    let _ = result.append_scalar(if (scalar == 204) 768 else if (scalar == 205) 769 else 771);
                     return;
                 }
             }
-            if (scalar == 931 && before_cased && not following_cased(source, index)) {
+            if (scalar == 931 && before_cased && !following_cased(source, index)) {
                 let _ = result.append_scalar(962);
             } else if (scalar < 128) {
                 let _ = result.append_scalar(scalars.to_ascii_lower(scalar));
@@ -145,28 +145,28 @@ export let UnicodeCase = module (
         };
 
     /// @brief Tests membership in the Unicode Cased property.
-    let cased = func(scalar: uint32) -> bool => scalar < 128 ? scalars.is_ascii_alphabetic(scalar)
-        : contains_property(data.Cased, scalar);
+    let cased = func(scalar: uint32) -> bool => if (scalar < 128) scalars.is_ascii_alphabetic(scalar)
+        else contains_property(data.Cased, scalar);
 
     /// @brief Tests membership in the Unicode Case_Ignorable property.
-    let case_ignorable = func(scalar: uint32) -> bool => scalar < 128
-        ? scalar == 39 || scalar == 46 || scalar == 58 || scalar == 94 || scalar == 96
-        : contains_property(data.CaseIgnorable, scalar);
+    let case_ignorable = func(scalar: uint32) -> bool => if (scalar < 128)
+        scalar == 39 || scalar == 46 || scalar == 58 || scalar == 94 || scalar == 96
+        else contains_property(data.CaseIgnorable, scalar);
 
     /// @brief Looks for a following cased scalar, skipping case-ignorable scalars.
-    let following_cased = func(source: uint32[list], index: int) -> bool {
+    let following_cased = func(source: List<uint32>, index: int) -> bool {
         for (let next in index + 1 .. source.length) {
             last scalar = source[next];
-            return cased(scalar) unless case_ignorable(scalar);
+            return unless (case_ignorable(scalar)) cased(scalar);
         }
         return false;
     };
 
     /// @brief Return the first combining mark of class Above before the next base.
-    let following_above = func(source: uint32[list], index: int) -> uint32 {
+    let following_above = func(source: List<uint32>, index: int) -> uint32 {
         for (let next in index + 1 .. source.length) {
             last scalar = source[next];
-            return 0 unless contains_property(data.Combining, scalar);
+            return unless (contains_property(data.Combining, scalar)) 0;
             if (contains_property(data.Above, scalar)) {
                 return scalar;
             }
@@ -175,12 +175,12 @@ export let UnicodeCase = module (
     };
 
     /// @brief Find the base before the current mark, stopping at a class Above mark.
-    let preceding_base = func(source: uint32[list], index: int) -> uint32 {
+    let preceding_base = func(source: List<uint32>, index: int) -> uint32 {
         let previous = index;
         while (previous > 0) {
             previous -= 1;
             last scalar = source[previous];
-            return scalar unless contains_property(data.Combining, scalar);
+            return unless (contains_property(data.Combining, scalar)) scalar;
             if (contains_property(data.Above, scalar)) {
                 return 0;
             }
@@ -194,7 +194,7 @@ export let UnicodeCase = module (
             return scalars.to_ascii_lower(scalar);
         }
         last offset = mapping_offset(data.SimpleFold, 8, scalar);
-        return offset < 0 ? scalar : unpack(data.SimpleFold, offset + 4);
+        return if (offset < 0) scalar else unpack(data.SimpleFold, offset + 4);
     };
 
     /// @brief Appends a scalar's mapped values from a fixed-stride table if a record exists.
@@ -262,6 +262,6 @@ export let UnicodeCase = module (
         if (code >= 65 && code <= 90) {
             return code - 55;
         }
-        return if (code >= 48 && code <= 57) -> code - 48 else -> code == 45 ? 62 : 63;
+        return if (code >= 48 && code <= 57) code - 48 else if (code == 45) 62 else 63;
     };
 );

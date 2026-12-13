@@ -1,7 +1,9 @@
-error[E0228]: malformed extension declaration
- --> $DIR/extension-set-promote.nra:2:13
+error[E0273]: the dot modifier 'let.promote' is retired; write an import statement
+ --> $DIR/extension-set-promote.nra:2:4
   |
 2 | let.promote.extensions words = import:App.Words;
-  |             ^^^^^^^^^^ an extension set is not promoted; call its functions as members or through its alias
+  |    ^^^^^^^^ retired modifier form
+  |
+  = note: 'import * from M;' promotes the exports of a module, and 'import extensions from M;' enables its extension functions
 
-For more information about this error, try `neura explain E0228`.
+For more information about this error, try `neura explain E0273`.

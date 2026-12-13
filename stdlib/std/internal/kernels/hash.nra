@@ -33,17 +33,17 @@ export let Hash = module (
     /// @brief hash_code of a uint8 array or list: start with 1; for each element, 31 times the hash plus the
     /// element.
     /// Step charge: `1 + items / 64`.
-    export let list_u8 = func(items: uint8[list]) -> uint32 kernel("neura.hash.list_u8", 1);
+    export let list_u8 = func(items: List<uint8>) -> uint32 kernel("neura.hash.list_u8", 1);
 
     /// @brief hash_code of an int64 array or list, with the int64 element hash.
     /// Step charge: `1 + items / 16`.
-    export let list_i64 = func(items: int64[list]) -> uint32 kernel("neura.hash.list_i64", 1);
+    export let list_i64 = func(items: List<int64>) -> uint32 kernel("neura.hash.list_i64", 1);
 
     /// @brief hash_code of a uint64 array or list.
     /// Step charge: `1 + items / 16`.
-    export let list_u64 = func(items: uint64[list]) -> uint32 kernel("neura.hash.list_u64", 1);
+    export let list_u64 = func(items: List<uint64>) -> uint32 kernel("neura.hash.list_u64", 1);
 
     /// @brief hash_code of a float64 array or list.
     /// Step charge: `1 + items / 16`.
-    export let list_f64 = func(items: float64[list]) -> uint32 kernel("neura.hash.list_f64", 1);
+    export let list_f64 = func(items: List<float64>) -> uint32 kernel("neura.hash.list_f64", 1);
 );

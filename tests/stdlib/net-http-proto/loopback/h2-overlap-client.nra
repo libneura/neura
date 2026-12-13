@@ -1,0 +1,105 @@
+import Std.Concurrent.Channel as channels;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Http.H2 as h2;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Time.SystemClock as system_clock;
+import Std.Core.Unit as unit;
+
+let H2OverlapClient = module:program.Entry (
+    let heartbeat = func {
+        last clock = system_clock.create();
+        while (result.is_ok<unit.Unit>(clock.sleep(duration.of_millis(25)))) {
+            console.print_line("heartbeat");
+        }
+    };
+
+    // `ready` is told just before the operation a cancel case stalls in: the connect, or the close's read.
+    let exercise = func(scenario: string, authority: string, ca_file: string, ready: channels.Sender<int>)
+        -> result.Result<unit.Unit> {
+        last settings: h2.Settings = new;
+        settings.add(h2.SettingEnablePush, 0);
+        settings.add(h2.SettingHeaderTableSize, 0);
+        last builder = config.builder();
+        builder.set_alpn(new(["h2"]));
+        builder.set_ca_file(ca_file);
+        builder.set_server_name("localhost");
+        builder.set_handshake_timeout(duration.of_millis(500));
+        last client = builder.build_client()?;
+        if (scenario == "cancel-connect") {
+            let _ = ready.try_send(1);
+        }
+        last connection = h2.connect_with(authority, settings, client)?;
+        if (scenario != "blocked-write") {
+            if (scenario == "cancel-close") {
+                let _ = ready.try_send(1);
+            }
+            last closed = connection.close(h2.ErrorNoError);
+            connection.close(h2.ErrorNoError)?;
+            return closed;
+        }
+        last payload = strings.to_bytes(strings.repeat("x", 16384));
+        // An extension frame does not spend a DATA stream's flow-control window.
+        // Keep the maximum number of writes fixed as well as each write's deadline.
+        for (let i in 0 .. 1024) {
+            match (connection.send_frame(new h2.FrameHeader(payload.length, 250, 0, 0), payload)) {
+                result.Result.Ok(_) => {},
+                result.Result.Err(failure) => {
+                    connection.close(h2.ErrorNoError)?;
+                    return result.Result<unit.Unit>.Err(failure);
+                },
+            }
+        }
+        let _ = connection.close(h2.ErrorNoError);
+        return result.Result<unit.Unit>.Err(errors.custom("test.h2.no-backpressure", "all writes completed"));
+    };
+
+    // Cancels the stalled operation only after this task, not the one that waits, has printed four heartbeats
+    // since the waiting task said it was about to start it. The cancel no longer races the connect or handshake
+    // that comes first. The waiting task goes on from its signal to the request with a few local steps, so the
+    // trace holds another task's heartbeats between the request's issue and its cancelled delivery, unless that
+    // task is held back for the whole 100 ms of the four sleeps. The ten-second cancel only ends a run whose
+    // operation never started.
+    let cancel_operation = func(scenario: string, authority: string, ca_file: string) -> result.Result<unit.Unit> {
+        scope (request) {
+            request.cancel_after(duration.of_seconds(10))?;
+            const (ready, started, closer) = channels.open<int>(1);
+            last blocked = spawn exercise(scenario, authority, ca_file, ready);
+            let _ = started.receive();
+            last clock = system_clock.create();
+            for (let i in 0 .. 4) {
+                let _ = clock.sleep(duration.of_millis(25));
+                console.print_line("heartbeat");
+            }
+            request.cancel();
+            return blocked.join();
+        }
+    };
+
+    export override let main = func(args: string[]) -> program.ExitCode {
+        scope (test) {
+            let _ = spawn heartbeat();
+            last outcome = if (args[0] == "cancel-connect" || args[0] == "cancel-close")
+                cancel_operation(args[0], args[1], args[2])
+                else exercise(args[0], args[1], args[2], channels.open<int>(1)[0]);
+            test.cancel();
+            match (outcome) {
+                result.Result.Err(errors.Error.Io { kind, message: _, path: _ }) => {
+                    console.print_line(kind.to_string());
+                    return program.ExitCode.Ok;
+                },
+                result.Result.Err(problem) => {
+                    console.print_line(errors.message(problem));
+                },
+                result.Result.Ok(_) => {
+                    console.print_line("unexpected success");
+                },
+            }
+        }
+        return program.ExitCode.Failure;
+    };
+);

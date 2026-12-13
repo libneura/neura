@@ -1,7 +1,7 @@
 error[E0575]: invalid accessor override
  --> $DIR/initializer.nra:7:41
   |
-7 |     export let.override label: string = "x";
+7 |     export override let label: string = "x";
   |                                         ^^^ an accessor override has no initializer
   |                         ----- 'label' declares no field; the base class holds the value
   |

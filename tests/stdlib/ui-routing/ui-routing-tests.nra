@@ -1,8 +1,8 @@
-let model = import:Std.Ui.ModelHost;
-let result = import:Std.Core.Result;
-let routing = import:Std.Ui.Routing;
-let test = import:Std.Test;
-let ui = import:Std.Ui;
+import Std.Ui.ModelHost as model;
+import Std.Core.Result as result;
+import Std.Ui.Routing as routing;
+import Std.Test as test;
+import Std.Ui as ui;
 
 let page_view = html(title: string) {
     <h1>{title}</h1>
@@ -17,7 +17,7 @@ let UiRoutingTests = module (
     let mounted = func(host: model.Host, target: string, top: ui.Component) -> ui.Root =>
         test.assert_ok<ui.Root>(ui.mount(host, target, top));
 
-    let join = func(items: string[list]) -> string {
+    let join = func(items: List<string>) -> string {
         let text = "";
         for (let i = 0; i < items.length; i++) {
             if (i > 0) {
@@ -29,13 +29,13 @@ let UiRoutingTests = module (
     };
 
     // A page component that records each render.
-    let page = func(title: string, trace: string[list]) -> ui.Component =>
+    let page = func(title: string, trace: List<string>) -> ui.Component =>
         ui.component<string>(new ui.State<string>(title), new func(text: string) -> ui.View {
             trace.append("render " + text);
             return page_view(text);
         });
 
-    let parts_router = func(trace: string[list]) -> routing.Router {
+    let parts_router = func(trace: List<string>) -> routing.Router {
         let router = new routing.Router();
         router.add("/", new func(params: routing.Params) -> ui.Component => page("home", trace));
         router.add("/parts", new func(params: routing.Params) -> ui.Component => page("parts", trace));
@@ -51,7 +51,7 @@ let UiRoutingTests = module (
     // Matching: literals, parameters, a literal over a parameter, a trailing slash, a query, percent
     // escapes, and paths that match nothing.
     export let test_resolve = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let router = parts_router(trace);
         test.assert_equal_string("/", router.resolve("/").route);
         test.assert_equal_string("/parts", router.resolve("/parts/").route);
@@ -74,14 +74,18 @@ let UiRoutingTests = module (
     // A deep link: mounted on a host whose history starts at /parts/7, the router shows that part;
     // navigate pushes, back and forward are turns, and the replaced page is unmounted.
     export let test_history = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let router = parts_router(trace);
         let host = new model.Host();
         host.start_at("/parts/7");
         let top = router.component();
+        test.assert(router.current_page() == nil);
         let root = mounted(host, "#app", top);
         test.assert_equal_string("render part 7", join(trace));
         last first_page = router.current_page();
+        if (!first_page) {
+            trap_with_message("the mounted router has no current page");
+        }
         host.click(1, top, router.on_link("/parts/new"));
         host.end_batch();
         host.back();
@@ -107,7 +111,7 @@ let UiRoutingTests = module (
     // Two navigations queued in one batch coalesce to the latest; a navigation while no router
     // listens changes nothing.
     export let test_navigations_coalesce = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let router = parts_router(trace);
         let host = new model.Host();
         let root = mounted(host, "#app", router.component());
@@ -121,7 +125,7 @@ let UiRoutingTests = module (
 
     // Without a history host the router still navigates, and links use the hash form.
     export let test_without_history = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let router = parts_router(trace);
         router.navigate("/parts");
         test.assert_equal_string("#/parts/3", router.href("/parts/3"));
@@ -132,7 +136,7 @@ let UiRoutingTests = module (
     // A router embedded in a page: a click on its link renders the router and the new page, not
     // the page around it; closing the root unmounts the router and its page.
     export let test_embedded_router = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let router = parts_router(trace);
         let host = new model.Host();
         let outer = ui.component<string>(new ui.State<string>("app"), new func(name: string) -> ui.View {
@@ -148,14 +152,18 @@ let UiRoutingTests = module (
                                  + "commit 2 on root 1: 2 renders", join(host.log));
         root.close();
         test.assert(!router.component().is_mounted());
-        test.assert(!router.current_page().is_mounted());
+        last last_page = router.current_page();
+        if (!last_page) {
+            trap_with_message("the router lost its last rendered page after closing");
+        }
+        test.assert(!last_page.is_mounted());
     };
 
     // Under history routing, a page that renders the router's links before the router mounts first writes them
     // in the hash form; the router renders the page again before the turn commits, so the one commit carries
     // `/parts`, never `#/parts`.
     export let test_links_follow_history_routing = func() -> void {
-        let trace: string[list] = new;
+        let trace: List<string> = new;
         let router = parts_router(trace);
         let host = new model.Host();
         host.use_history_routing();

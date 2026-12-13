@@ -1,4 +1,4 @@
-let words = import:Std.Crypto.Internal.Words;
+import Std.Crypto.Internal.Words as words;
 
 /// @brief SHA-1 (FIPS 180-4, section 6.1) for identification only. Internal: only library source may import it.
 ///
@@ -6,10 +6,10 @@ let words = import:Std.Crypto.Internal.Words;
 /// module only where a standard fixes SHA-1 as a name and not as a security function: OCSP CertIDs and
 /// responder key hashes (RFC 6960 and the lightweight profile of RFC 5019, which most responders require). It
 /// never computes or checks a signature digest with it.
-#Since("0.3.0")
+.Since("0.3.0")
 export let PkiSha1 = module (
     /// @brief The 20-byte SHA-1 digest of the bytes.
-    export let digest = func(message: uint8[list]) -> uint8[list] {
+    export let digest = func(message: List<uint8>) -> List<uint8> {
         let h0: uint32 = 1732584193;
         let h1: uint32 = 4023233417;
         let h2: uint32 = 2562383102;
@@ -21,7 +21,7 @@ export let PkiSha1 = module (
             padded.append(0);
         }
         words.append64_be(padded, (message.length as uint64) * 8);
-        let w: uint32[list] = new;
+        let w: List<uint32> = new;
         for (let i in 0 .. 80) {
             w.append(0);
         }
@@ -66,7 +66,7 @@ export let PkiSha1 = module (
             h3 = words.add32(h3, d);
             h4 = words.add32(h4, e);
         }
-        let out: uint8[list] = new;
+        let out: List<uint8> = new;
         words.append32_be(out, h0);
         words.append32_be(out, h1);
         words.append32_be(out, h2);

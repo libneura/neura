@@ -3,6 +3,6 @@ let Named = interface (
     let name: string;
         | get;
 );
-let rename = func(value: Named) {
+const rename = func(value: Named) {
     value.name = "x";
 };

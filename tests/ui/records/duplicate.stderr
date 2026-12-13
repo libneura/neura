@@ -1,9 +1,9 @@
 error[E0303]: duplicate component 'x'
- --> $DIR/duplicate.nra:2:25
+ --> $DIR/duplicate.nra:2:27
   |
-2 | let P = record (x: int, x: int);
-  |                         ^ 'x' is declared again here
-  |                 - 'x' is first declared here
+2 | const P = record (x: int, x: int);
+  |                           ^ 'x' is declared again here
+  |                   - 'x' is first declared here
   |
   = help: rename one of them
 

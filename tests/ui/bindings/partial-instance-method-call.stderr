@@ -1,0 +1,13 @@
+error[E0593]: 'init' calls method 'banner' on 'instance' before every field is assigned
+ --> $DIR/partial-instance-method-call.nra:6:21
+  |
+4 |     export last name: string;
+  |                 ---- declared here without a value
+5 |     export let init = func(text: string) {
+6 |         let shown = banner();
+  |                     ^^^^^^^^ the call runs code of the class on a partly constructed 'instance', before 'name' is assigned
+  |
+  = note: until every field is assigned, 'instance' may only assign a field and read one already assigned
+  = help: assign 'name' first; a helper that computes a value can take parameters and return it for 'init' to assign
+
+For more information about this error, try `neura explain E0593`.

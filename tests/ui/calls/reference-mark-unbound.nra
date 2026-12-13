@@ -1,0 +1,24 @@
+// '&' before a value that is not bound as a reference is E0293: an argument
+// for a by-value parameter, the initializer of a binding that is not '&T',
+// and a value returned from a function that does not return '&T'. The fix
+// removes the '&', in a hole and a template hole too.
+import Std.Ui as ui;
+const shown = func(value: int) -> string => value.to_string();
+let total: int = 3;
+const copied = func(value: int) -> int {
+    let local = value;
+    return &local;
+};
+const doubled = func(value: int) -> int => & value;
+const run = func {
+    let count = 1;
+    shown(&count);
+    shown( // a comment
+        &count);
+    let copy: int = &count;
+    let inferred = &count;
+    let text = $"{shown(&count)}";
+};
+let view = html(count: int) {
+    <p>{shown(&total)}</p>
+};

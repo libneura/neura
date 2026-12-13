@@ -1,0 +1,6 @@
+// A reserved word is never a module path segment (E0284): a path names
+// modules, and no module has such a name. The parser reports it, since the
+// import could not resolve. An alias and a listed name are lowering's
+// (import-reserved-names).
+import Std.loop.Tools;
+import Std.Concurrent.scope as tasks;

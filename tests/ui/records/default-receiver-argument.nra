@@ -1,0 +1,12 @@
+// The receiver of a default copied into a record is not passed on as an
+// interface value, here through a type parameter bound by the interface.
+let Shape = interface (
+    export let area = func() -> int;
+    export let doubled = func() -> int => measure(instance) * 2;
+);
+const measure = func(shape: Shape) -> int => shape.area();
+const Square = record (side: int) implements Shape (
+    export const area = func() -> int => side * side;
+);
+const twice = func<T: Shape>(shape: T) -> int => shape.doubled();
+let eighteen = twice(Square(3));

@@ -1,8 +1,8 @@
-let app = import:Std.App;
-let header_maps = import:Std.Net.Http.Headers;
-let http = import:Std.Net.Http;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.App as app;
+import Std.Net.Http.Headers as header_maps;
+import Std.Net.Http as http;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
 /// @brief A `Std.Net.Http.Router` as a `Std.App.Handler`, so `context.serve(...)` can dispatch through it
 /// (docs/design/Backend030.md, "Handler interface for `Std.Net.Http`").
@@ -19,26 +19,26 @@ let strings = import:Std.Text.Strings;
 /// router's 500 envelope with the request identifier, reported to the router's `on_error` sink; the context's
 /// own `{"error":"internal"}` answer is not reached through this adapter. A request field whose name is not a token or
 /// whose value has a control character is skipped (the host has already refused such requests).
-/// @see [Std.Net.Http.AppHandler](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-AppHandler)
-#Since("0.3.0")
+/// @see [Std.Net.Http.AppHandler](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-AppHandler)
+.Since("0.3.0")
 export let AppHandler = module (
     /// @brief The fields the host owns or that apply to one connection only, lowercase.
     const HostOwned: string[] = ["content-length", "transfer-encoding", "connection", "keep-alive",
         "proxy-connection", "te", "trailer", "upgrade"];
 
     /// @brief A router answering the requests `Std.App.Context.serve` receives.
-    #[Final, NotThreadSafe]
-    export let RouterHandler = class implements app.Handler (
+    .[NotThreadSafe]
+    export const RouterHandler = class implements app.Handler (
         /// @brief The router.
         last router: http.Router;
 
         /// @brief Wraps `routes`.
-        export let init = func(routes: http.Router) {
+        export const init = func(routes: http.Router) {
             router = routes;
         };
 
         /// @brief Converts, dispatches and converts back.
-        export let handle = func(request: app.Request) -> Result<app.Response> {
+        export const handle = func(request: app.Request) -> Result<app.Response> {
             last converted = to_app_response(router.dispatch_for_host(to_http_request(request)));
             match (converted) {
                 Result.Ok(_) => {
@@ -53,15 +53,15 @@ export let AppHandler = module (
         };
 
         /// @brief The text "RouterHandler(Router(N routes))".
-        export let.override to_string = func -> string => "RouterHandler(" .. router.to_string() .. ")";
+        export override const to_string = func -> string => "RouterHandler(" + router.to_string() + ")";
     );
 
     /// @brief `router` as a handler.
-    #NoDiscard
+    .NoDiscard
     export let handler = func(router: http.Router) -> app.Handler => new RouterHandler(router);
 
     /// @brief The `http.Request` for a host request.
-    #NoDiscard
+    .NoDiscard
     export let to_http_request = func(request: app.Request) -> http.Request {
         last fields = new http.Headers();
         for (let field in request.headers) {
@@ -75,15 +75,15 @@ export let AppHandler = module (
 
     /// @brief The `app.Response` for a router response: status, fields without the host-owned ones, and the
     /// body (a stream collected in memory).
-    #NoDiscard
+    .NoDiscard
     export let to_app_response = func(response: http.Response) -> Result<app.Response> {
         last sink = new http.MemorySink();
         response.write_to(sink)?;
-        last fields: [string, string][list] = new;
+        last fields: List<(string, string)> = new;
         for (let i = 0; i < response.headers.size(); i++) {
             last name = response.headers.name_at(i);
-            if (not is_host_owned(name)) {
-                fields.append([name, response.headers.value_at(i)]);
+            if (!is_host_owned(name)) {
+                fields.append((name, response.headers.value_at(i)));
             }
         }
         return Result<app.Response>.Ok(new app.Response(response.status, fields, sink.bytes()));

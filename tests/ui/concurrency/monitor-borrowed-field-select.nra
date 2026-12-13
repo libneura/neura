@@ -1,0 +1,22 @@
+// A select send arm whose value is a class with a borrowed field (E0602),
+// reported at the value.
+import Std.Concurrent.Channel as channels;
+
+const bump = func(value: &int) {
+    value += 1;
+};
+
+synchronized let Counter = class (
+    let count: int = 0;
+
+    export let add = func {
+        bump(&count);
+    };
+);
+
+const offer = func(sender: channels.Sender<Counter>) {
+    select {
+        let _ = sender.send(new Counter()) => {},
+        _ => {},
+    }
+};

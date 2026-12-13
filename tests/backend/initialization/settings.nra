@@ -1,5 +1,5 @@
 // Imported by main.nra, so its initialization runs first.
-let console = import:Std.Io.Console;
+import Std.Io.Console as console;
 
 console.print_line("settings: first statement");
 

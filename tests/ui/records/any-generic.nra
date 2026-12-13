@@ -1,0 +1,4 @@
+// A generic body that packs its type parameter into 'any' is refused at a record instance.
+const P = record (x: int);
+const box = func<T>(v: T) -> any => v;
+const f = func() => box(P(1));

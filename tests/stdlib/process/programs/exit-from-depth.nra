@@ -1,6 +1,6 @@
 // status: 7
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 // Process.exit ends the run from inside nested calls with its status;
 // output written before it is kept and nothing after it runs.
@@ -15,7 +15,7 @@ export let ExitFromDepth = module:program.Entry (
         return below;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("start");
         descend(5);
         console.print_line("not reached");

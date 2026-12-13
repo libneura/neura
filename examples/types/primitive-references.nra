@@ -1,34 +1,31 @@
-let.promote _ = import:Std.Program;
-let term = import:Std.Io.Console;
+import * from Std.Program;
+import Std.Io.Console as term;
 
 let PrimitiveReferences = module (
     export let add = func(value: &int, amount: int) {
         value += amount;
     };
 
-    let CountStorage = class (
-        export let value: int;
-        export let init = func(value: int) => set;
-    );
+    let CountStorage = class (export let value: int);
 
     export let CounterView = class (
         export let total: &int;
 
         export let init = func(value: &int) {
-            instance.total = value;
+            instance.total = &value;
         };
     );
 
     export let example = func(initial: int, amount: int) -> int {
         last count: CountStorage = new(initial);
-        last view: CounterView = new(count.value);
-        add(view.total, amount);
+        last view: CounterView = new(&count.value);
+        add(&view.total, amount);
         return count.value;
     };
 );
 
 let App = module:Entry (
-    export let.override main = func(args: string[]) -> ExitCode {
+    export override let main = func(args: string[]) -> ExitCode {
         term.println("Hello, World!");
         return ExitCode.Ok;
     };

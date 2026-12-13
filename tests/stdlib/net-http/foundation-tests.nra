@@ -1,8 +1,8 @@
-let header_maps = import:Std.Net.Http.Headers;
-let methods = import:Std.Net.Http.Method;
-let optional = import:Std.Core.Optional;
-let statuses = import:Std.Net.Http.Status;
-let test = import:Std.Test;
+import Std.Net.Http.Headers as header_maps;
+import Std.Net.Http.Method as methods;
+import Std.Core.Optional as optional;
+import Std.Net.Http.Status as statuses;
+import Std.Test as test;
 
 // Std.Net.Http.Headers, Method and Status. Reason phrases from RFC 9110 section 15 and RFC 6585; safe and
 // idempotent methods from RFC 9110 sections 9.2.1 and 9.2.2; list syntax from RFC 9110 section 5.6.1.

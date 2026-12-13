@@ -1,7 +1,7 @@
 error[E0202]: expected ':'
- --> $DIR/propagate-minus.nra:7:33
+ --> $DIR/propagate-minus.nra:8:33
   |
-7 |     let value = parse(text)? - 1;
+8 |     let value = parse(text)? - 1;
   |                                 ^ expected ':', found ';'
   |
   = help: to return an error here, write '(parse(text)?) - 1'

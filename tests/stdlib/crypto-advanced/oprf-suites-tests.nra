@@ -1,16 +1,16 @@
 // test-options: --gpu=off --deny-entropy --max-steps 3000000000
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let hex = import:Std.Encoding.Hex;
-let oprf = import:Std.Crypto.Advanced.Oprf;
-let strings = import:Std.Core.String;
-let test = import:Std.Test;
-let vectors = import:OprfSuitesVectors;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Encoding.Hex as hex;
+import Std.Crypto.Advanced.Oprf as oprf;
+import Std.Core.String as strings;
+import Std.Test as test;
+import OprfSuitesVectors as vectors;
 
 let OprfSuitesTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
-    let items = func(text: string) -> uint8[list][list] {
-        let output: uint8[list][list] = new;
+    let items = func(text: string) -> List<List<uint8>> {
+        let output: List<List<uint8>> = new;
         for (let item in strings.split_regex(text, ",")) {
             output.append(bytes(item));
         }
@@ -21,10 +21,10 @@ let OprfSuitesTests = module (
         if (name == "OPRF") {
             return oprf.Mode.Base;
         }
-        return name == "VOPRF" ? oprf.Mode.Verifiable : oprf.Mode.Partial;
+        return if (name == "VOPRF") oprf.Mode.Verifiable else oprf.Mode.Partial;
     };
 
-    let assert_elements = func(expected, actual: uint8[list][list]) {
+    let assert_elements = func(expected, actual: List<List<uint8>>) {
         test.assert(expected.length == actual.length);
         for (let i = 0; i < expected.length; i++) {
             test.assert_equal_string(hex.encode(expected[i]), hex.encode(actual[i]));
@@ -93,8 +93,8 @@ let OprfSuitesTests = module (
         last server = test.assert_ok(oprf.generate_key_pair(oprf.Mode.Base, random, suite));
         defer server.wipe();
         last client = new oprf.Client(oprf.Mode.Base, new, suite);
-        let first: uint8[list] = new([1]);
-        last second: uint8[list] = new([2]);
+        let first: List<uint8> = new([1]);
+        last second: List<uint8> = new([2]);
         last state = test.assert_ok(client.blind_batch(new([first, second]), new, random));
         first[0] = 3;
         let copy = state.blinded_elements();
@@ -132,7 +132,7 @@ let OprfSuitesTests = module (
         let _ = test.assert_err(third.finalize_batch(new([elements[0]]), proof));
         test.assert(third.is_spent());
         last fourth = test.assert_ok(client.blind_batch_with(inputs, new, blinds));
-        let zero: uint8[list] = new;
+        let zero: List<uint8> = new;
         for (let n = 0; n < proof.length; n++) {
             zero.append(0);
         }
@@ -180,12 +180,12 @@ let OprfSuitesTests = module (
         last inputs = items(rows[i + 5]);
         last blinds = items(rows[i + 7]);
         last correct_info = bytes(rows[i + 6]);
-        last wrong_info: uint8[list] = new([1]);
+        last wrong_info: List<uint8> = new([1]);
         last state = test.assert_ok(client.blind_batch_with(inputs, wrong_info, blinds));
         let _ = test.assert_err(state.finalize_batch(items(rows[i + 9]), bytes(rows[i + 10])));
         test.assert(state.is_spent());
 
-        let too_long: uint8[list] = new;
+        let too_long: List<uint8> = new;
         for (let n = 0; n < 65535; n++) {
             too_long.append(0);
         }

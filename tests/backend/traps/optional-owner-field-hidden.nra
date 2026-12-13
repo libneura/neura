@@ -1,0 +1,26 @@
+// status: 134
+// stderr: reflection: Keeper has no field owner
+// A field of type UniquePointer<Point>? is hidden from reflection as one of type UniquePointer<Point>
+// is, so naming it traps as naming a field the class does not have.
+import * from Std.Core.Pointer;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+let Keeper = class (
+    export let count: int64 = 3;
+    export let owner: UniquePointer<Point>? = nil;
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last view = variants.of(new Keeper());
+        console.print_line(view.field_named("count").get<int64>().to_string());
+        view.field_named("owner");
+        return program.ExitCode.Ok;
+    };
+);

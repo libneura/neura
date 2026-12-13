@@ -1,0 +1,9 @@
+// A .Pure function cannot interpolate an object whose class does not
+// override to_string, which writes the object's identity (E0917); the help
+// says to override to_string or to use a value read from the object.
+let Plain = class (
+    export let size: int = 1;
+);
+
+.Pure
+const label = func(item: Plain) -> string => $"item {item}";

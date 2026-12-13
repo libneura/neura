@@ -1,0 +1,15 @@
+// The control of transfer-cycle-asked-first.nra: the same enums, with no
+// earlier question about A. B is not transferable.
+let Cycle = module (
+    const A = enum (Nil, X(B), Y(List<int>));
+    const B = enum (Z(A), W(int));
+
+    let take = func(value: B) -> int => 0;
+
+    export let run = func() -> int {
+        scope {
+            spawn take(B.W(1));
+        }
+        return 0;
+    };
+);

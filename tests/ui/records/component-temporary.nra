@@ -1,0 +1,4 @@
+// A call's result is a value, not a place.
+const P = record (let x: int);
+const make = func() -> P => P(1);
+const f = func() { make().x = 2; };

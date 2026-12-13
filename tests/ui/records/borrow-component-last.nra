@@ -1,0 +1,8 @@
+// A borrow of a component reaches it through 'let' components of a writable place.
+const P = record (let x: int, inner: Q);
+const Q = record (let n: int);
+const g = func(q: &Q) { };
+const f = func() {
+    let p = P(1, Q(2));
+    g(&p.inner);
+};

@@ -1,0 +1,12 @@
+error[E0446]: 'init' may return without assigning field 'name'
+ --> $DIR/let-field-return-before-assign.nra:6:13
+  |
+2 |     export let name: string;
+  |                ---- declared here without a value
+...
+6 |             return;
+  |             ^^^^^^ returns here before 'name' is assigned
+  |
+  = help: assign 'name' on every path through 'init', or declare it with a value or an optional type
+
+For more information about this error, try `neura explain E0446`.

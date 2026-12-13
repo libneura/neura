@@ -1,0 +1,4 @@
+// A list of places needs '=' and values (E0202).
+let f = func(a: int, b: int) {
+    a, b;
+};

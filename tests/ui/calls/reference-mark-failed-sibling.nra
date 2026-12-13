@@ -1,0 +1,10 @@
+// A '&' in a call to an overload group whose other argument fails to lower
+// is not reported as unbound (E0293): no overload was chosen, so nothing
+// shows that the value was bound by value, and removing the '&' would make
+// the corrected call choose the by-value overload.
+const choose = func(value: int, other: int) -> string => "value"
+    or func(value: &int, other: int) -> string => "reference";
+const run = func {
+    let a = 1;
+    let picked = choose(&a, cuont);
+};

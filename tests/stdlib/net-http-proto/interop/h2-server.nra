@@ -1,0 +1,123 @@
+// An HTTP/2 server of Std.Net.Http.H2 for tests/stdlib/net-http-proto/h2-interop.py. With `h2c` it serves
+// h2c with prior knowledge; with `tls CERTIFICATE KEY` it serves TLS with ALPN h2. It prints its address,
+// then serves connections until it is killed, each in a task of its own that adopted it. /hello answers
+// "hello", /echo the request body with x-body-length, /trailers adds trailers, /big?N answers N octets.
+import Std.Net.Tls.TlsAcceptor as acceptors;
+import Std.Net.AcceptedConnection as accepted;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Net.Http.H2 as h2;
+import Std.Net.Http.Headers as headers;
+import Std.Core.Int32 as int32;
+import Std.Net.TcpListener as listeners;
+import Std.Net.Http.Message as messages;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Text.Strings as strings;
+import Std.Net.TcpStream as tcp_streams;
+import Std.Net.Tls.TlsStream as tls_streams;
+
+const handle = func(request: messages.HttpRequest<List<uint8>>) -> result.Result<messages.HttpResponse<List<uint8>>> {
+    last fields = new headers.Headers();
+    let body: List<uint8> = strings.to_bytes("hello");
+    let target = request.target;
+    let query = "";
+    last mark = strings.index_of(target, "?");
+    if (mark >= 0) {
+        query = target.slice(mark + 1, target.byte_length);
+        target = target.slice(0, mark);
+    }
+    if (target == "/echo") {
+        body = request.body;
+        fields.add("x-body-length", body.length.to_string());
+    } else if (target == "/big") {
+        body = new;
+        last size = match (int32.parse(query)) {
+            result.Result.Ok(n) => n,
+            result.Result.Err(_) => 0,
+        };
+        for (let i = 0; i < size; i++) {
+            body.append(b'x');
+        }
+    }
+    fields.add("content-type", "text/plain");
+    last response = new messages.HttpResponse<List<uint8>>(200, fields, body, messages.Version.Http2);
+    if (target == "/trailers") {
+        response.trailers.add("grpc-status", "0");
+    }
+    return result.Result<messages.HttpResponse<List<uint8>>>.Ok(response);
+};
+
+const serve_tcp = func(connection: accepted.AcceptedConnection) {
+    match (tcp_streams.adopt(connection)) {
+        result.Result.Ok(stream) => {
+            match (h2.serve_connection(new h2.TcpTransport(stream), handle, new h2.H2Settings())) {
+                result.Result.Ok(_) => {},
+                result.Result.Err(problem) => {
+                    console.print_line("serve failed: " + problem.to_string());
+                },
+            }
+        },
+        result.Result.Err(_) => {},
+    }
+};
+
+const serve_tls = func(connection: accepted.AcceptedConnection) {
+    match (tls_streams.adopt(connection)) {
+        result.Result.Ok(stream) => {
+            match (h2.serve_connection(stream, handle, new h2.H2Settings())) {
+                result.Result.Ok(_) => {},
+                result.Result.Err(problem) => {
+                    console.print_line("serve failed: " + problem.to_string());
+                },
+            }
+            let _ = stream.close();
+        },
+        result.Result.Err(_) => {},
+    }
+};
+
+const serve_h2c = func -> result.Result<int> {
+    last listener = listeners.bind("127.0.0.1", 0)?;
+    console.print_line("127.0.0.1:" + listener.local_port.to_string());
+    scope {
+        while (true) {
+            last connection = listener.accept_handle()?;
+            spawn serve_tcp(connection);
+        }
+    }
+    return result.Result<int>.Ok(0);
+};
+
+const serve_https = func(certificate: string, key: string) -> result.Result<int> {
+    last builder = config.builder();
+    builder.set_certificate(certificate, key);
+    builder.set_alpn(new(["h2"]));
+    builder.set_handshake_timeout(duration.of_seconds(5));
+    last listener = acceptors.bind(socket_addr.parse("127.0.0.1:0")?, builder.build_server()?)?;
+    console.print_line(listener.address().to_string());
+    scope {
+        while (true) {
+            last connection = listener.accept_handle()?;
+            spawn serve_tls(connection);
+        }
+    }
+    return result.Result<int>.Ok(0);
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last outcome = if (args[0] == "tls") serve_https(args[1], args[2]) else serve_h2c();
+        match (outcome) {
+            result.Result.Ok(_) => {
+                return program.ExitCode.Ok;
+            },
+            result.Result.Err(problem) => {
+                console.print_line("failed: " + problem.to_string());
+                return program.ExitCode.Failure;
+            },
+        }
+    };
+);

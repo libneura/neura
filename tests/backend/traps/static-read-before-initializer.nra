@@ -1,0 +1,21 @@
+// status: 139
+// stderr: read of an uninitialized global
+import Std.Io.Console as console;
+import Std.Program as program;
+
+// A class static read through a call before its initializer has run is the
+// uninitialized-global fault, as a file global's is; no default is stored
+// first (Types.md, Static initialization).
+let Box = class ( export let n: int = 7; );
+let K = class (
+    export static let first: int = peek();
+    export static let second: Box = new Box();
+    static const peek = func() -> int => K.second.n;
+);
+
+let StaticReadBeforeInitializer = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(K.first.to_string());
+        return program.ExitCode.Ok;
+    };
+);

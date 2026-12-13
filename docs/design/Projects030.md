@@ -374,7 +374,7 @@ No 0.2 workflow changes: a directory without `neura.toml` behaves as before. A m
 
 ## Decisions taken without the owner
 
-Taken by the A6 lane on 2026-11-18, awaiting owner confirmation:
+Taken in A6 on 2026-11-18, awaiting owner confirmation:
 
 12. A target component's lock digest is the SHA-256 of `neura-component-v1`, its target kind, name and version, each followed by LF. Target components carry no installed metadata in 0.3.0; the bytes of the browser runtime are pinned by each bundle's file table instead. A component's version is the SDK's (the desktop engine's, 45.3.3), so an SDK update makes a lock out of date (`E1022`) until `--update-lock`.
 13. Files a host finds by name keep their names: a server bundle's `server.json` (the manifest's host settings) and `migrations/<pool>/NNNN_name.sql` (the host orders migrations by number), and a desktop bundle's `desktop.json`, `registry.json` and embedded `web/` directory, which together are the package directory the desktop host loads. A desktop bundle's `image` is its native child, `bin/app-<sha256>`.

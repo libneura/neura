@@ -1,0 +1,3 @@
+// The retired 'let.extensions' is E0275 with 'const' as with 'let'.
+import App.Words as words;
+import extensions from App.Words;

@@ -1,9 +1,9 @@
-error[E0205]: expected a type annotation or an initializer
- --> $DIR/local-group.nra:2:6
+error[E0404]: binding requires an initializer
+ --> $DIR/local-group.nra:3:1
   |
-2 | let a, b: int;
-  |      ^ 'a' needs a type, a value, or both
+3 | let a, b: int;
+  | ^^^^^^^^^^^^^^ 2 names declared without a value
   |
-  = help: write ': T' after the name for its type, and '= value' for its value
+  = help: give the names their values, as in 'let a, b = x, y;'
 
-For more information about this error, try `neura explain E0205`.
+For more information about this error, try `neura explain E0404`.

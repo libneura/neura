@@ -1,0 +1,24 @@
+let Kit = module (
+    export let Base = class (
+        export let init = func() {
+        };
+
+        .Internal
+        export let weigh = func -> int32 => 1;
+
+        export let total = func -> int32 => weigh() + 1;
+    );
+
+    export let Scale = interface (
+        .Internal
+        export let weigh = func -> int32;
+    );
+
+    export let Heavy = class:Base (
+        export let init = func() {
+            super.init();
+        };
+
+        export override let weigh = func -> int32 => 40;
+    );
+);

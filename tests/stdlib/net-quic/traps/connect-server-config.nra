@@ -1,0 +1,29 @@
+// status: 134
+// stderr: invalid argument: a QUIC connection needs a client configuration
+// Connecting with a server configuration is a programming error: a client would ignore its client-CA file.
+import Std.Net.Quic.QuicConfig as config;
+import Std.Net.Quic.QuicConnection as connections;
+import Std.Time.Duration as duration;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Quic.SessionTicket as ticket;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.Tls.TlsConfig as tls;
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last builder = tls.builder();
+        builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
+        builder.set_alpn(new(["h3"]));
+        builder.set_certificate("server.pem", "server.key");
+        builder.set_client_ca_file("clients.pem");
+        last server = result.expect<tls.TlsConfig>(builder.build_server(), "tls");
+        last settings = result.expect<config.QuicConfig>(config.create(server, connections.StackStreamLimit,
+            connections.StackStreamLimit, 0, duration.of_seconds(30), 1200, config.CongestionAlgorithm.NewReno, false),
+            "config");
+        last address = result.expect<socket_addr.SocketAddr>(socket_addr.parse("127.0.0.1:443"), "address");
+        let _ = connections.connect(address, settings, optional.Optional<ticket.SessionTicket>.None, new);
+        return program.ExitCode.Ok;
+    };
+);

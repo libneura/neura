@@ -1,0 +1,86 @@
+// test-options: --max-steps 60000000
+import Std.Net.Http.Chunked as chunked;
+import Mutator as mutator;
+import Std.Core.Result as results;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Net.Http.Wire as wire;
+import Std.Program as program;
+
+// Mutation fuzzing of the HTTP/1 response and request heads, Content-Length and the chunked body decoder, whole and
+// in random pieces (support/mutator.nra). Each input must give Ok or Err, never a trap.
+let Http1FuzzTests = module (
+    const Response: string = "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 12\r\n"
+        + "Cache-Control: max-age=60, stale-while-revalidate=30\r\nX-Folded: a\r\n b\r\nSet-Cookie: id=1; Path=/\r\n\r\n";
+
+    const Request: string = "POST /upload?name=a%20b HTTP/1.1\r\nHost: example.org:8080\r\nTransfer-Encoding: chunked\r\n"
+        + "Content-Type: multipart/form-data; boundary=x\r\nExpect: 100-continue\r\n\r\n";
+
+    // Chunks with extensions (one a quoted-string with a quoted-pair), a last-chunk of "000" and a trailer field.
+    const Body: string = "4\r\nWiki\r\n5;name=val ; q = \"a\\\"b\"\r\npedia\r\nE\r\n in\r\n\r\nchunks.\r\n"
+        + "000\r\nExpires: never\r\nX-Sum: 1\r\n\r\n";
+
+    let response_head = func(bytes: List<uint8>) -> bool {
+        match (wire.parse_response_head(bytes, new wire.Limits())) {
+            results.Result.Ok(head) => {
+                return results.is_ok(wire.content_length(head.headers));
+            },
+            results.Result.Err(_) => {
+                return false;
+            },
+        }
+    };
+
+    let request_head = func(bytes: List<uint8>) -> bool => results.is_ok(wire.parse_request_head(bytes, new wire.Limits()));
+
+    let whole_body = func(bytes: List<uint8>) -> bool => results.is_ok(chunked.decode(bytes, new wire.Limits()));
+
+    // The body in random pieces; a decoder keeps failing once it failed.
+    let pieced_body = func(bytes: List<uint8>) -> bool {
+        last decoder = new chunked.ChunkedDecoder(new wire.Limits());
+        last random = new mutator.Random(bytes.length as int64);
+        for (let piece in mutator.pieces(bytes, random)) {
+            if (results.is_err(decoder.feed(piece))) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    // The campaigns: each runs a check on the inputs made from a seed. The tests run them, and each input also
+    // runs alone under its own step budget (tests/fuzz/README.md).
+    export let campaigns = func -> List<mutator.Campaign> => new([
+        new mutator.Campaign("response-heads", new func -> List<uint8> => strings.to_bytes(Response),
+            1, 1500, 11, response_head, 72),
+        new mutator.Campaign("request-heads", new func -> List<uint8> => strings.to_bytes(Request),
+            1, 1500, 12, request_head, 69),
+        new mutator.Campaign("chunked-bodies", new func -> List<uint8> => strings.to_bytes(Body),
+            1, 1500, 13, whole_body, 159),
+        new mutator.Campaign("pieced-bodies", new func -> List<uint8> => strings.to_bytes(Body),
+            2, 1000, 14, pieced_body, 156)
+    ]);
+
+    export let test_response_heads = func {
+        test.assert(response_head(strings.to_bytes(Response)));
+        test.assert(mutator.run(mutator.named(campaigns(), "response-heads")) > 0);
+    };
+
+    export let test_request_heads = func {
+        test.assert(request_head(strings.to_bytes(Request)));
+        test.assert(mutator.run(mutator.named(campaigns(), "request-heads")) > 0);
+    };
+
+    export let test_chunked_bodies = func {
+        last seed = strings.to_bytes(Body);
+        test.assert(whole_body(seed));
+        test.assert(pieced_body(seed));
+        test.assert(mutator.run(mutator.named(campaigns(), "chunked-bodies")) > 0);
+        test.assert(mutator.run(mutator.named(campaigns(), "pieced-bodies")) > 0);
+    };
+);
+
+// Each input of the campaigns as a run of its own (support/mutator.nra, `member`).
+let Http1FuzzInputs = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode =>
+        mutator.member(Http1FuzzTests.campaigns(), args);
+);

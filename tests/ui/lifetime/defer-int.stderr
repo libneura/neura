@@ -1,8 +1,8 @@
 error[E0471]: a deferred call returns nothing, and this one returns 'int32'
  --> $DIR/defer-int.nra:6:11
   |
-2 | let compute = func() -> int {
-  |                         --- the callee returns 'int32'
+2 | const compute = func() -> int {
+  |                           --- the callee returns 'int32'
 ...
 6 |     defer compute();
   |           ^^^^^^^^^

@@ -3,15 +3,15 @@
 // server echoes with POST /api/echo. A reverse proxy serves the bundle and passes /api/ to neura-server-host, so
 // the page and the server share one origin. Each call runs as a command, so the page keeps taking input while it
 // waits, and its outcome is shown in the status line.
-let commands = import:Std.Ui.Commands;
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let http = import:Std.Net.Http.Fetch;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let ui = import:Std.Ui;
-let web = import:Std.Web;
+import Std.Ui.Commands as commands;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Net.Http.Fetch as http;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Ui as ui;
+import Std.Web as web;
 
 const PageStyles = css {
     .page { font-family: system-ui, sans-serif; max-width: 30rem; margin: 3rem auto; }
@@ -47,27 +47,21 @@ let page_view = html(form: ui.View, status: ui.View) {
 
 // One call to the backend: the command's input. A class of its own gives the work a function type no other
 // closure of the program shares (docs/apps/Components.md, "Commands").
-#Immutable
-let Call = class (
-    export last method: string;
-    export last path: string;
-    export last body: string;
+.Immutable
+let Call = class (export method: string, export path: string, export body: string) (
+    export override let to_string = func -> string => method + " " + path;
 
-    export let init = func(method: string, path: string, body: string) => set;
-
-    export let.override to_string = func -> string => method + " " + path;
-
-    export let.override equals = func(other: class) -> bool =>
+    export override let equals = func(other: class) -> bool =>
         other is Call && (other as Call).method == method && (other as Call).path == path
         && (other as Call).body == body;
 
-    export let.override hash_code = func -> uint32 => (method + " " + path + " " + body).hash_code();
+    export override let hash_code = func -> uint32 => (method + " " + path + " " + body).hash_code();
 );
 
 // Percent-encodes `text` for a query value: unreserved ASCII stays, every other byte becomes %XX.
-let query_value = func(text: string) -> string {
+const query_value = func(text: string) -> string {
     last digits = "0123456789ABCDEF";
-    last out: uint8[list] = new;
+    last out: List<uint8> = new;
     for (let byte in strings.to_bytes(text)) {
         last unreserved = (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
             || byte == 45 || byte == 46 || byte == 95 || byte == 126;
@@ -86,7 +80,7 @@ let query_value = func(text: string) -> string {
 };
 
 // Task-safe work: sends the call and answers the response's text. A status that is not 2xx is an error.
-let send_call = func(call: Call) -> result.Result<string> {
+const send_call = func(call: Call) -> result.Result<string> {
     let request = http.request(call.method, call.path);
     if (call.body != "") {
         request = request.with_text("text/plain; charset=utf-8", call.body);
@@ -109,7 +103,7 @@ let send_call = func(call: Call) -> result.Result<string> {
     }
 };
 
-let describe = func(state: commands.CommandState<string>) -> string => match (state) {
+const describe = func(state: commands.CommandState<string>) -> string => match (state) {
     commands.CommandState.Idle => "Ready",
     commands.CommandState.Running => "Waiting for the server",
     commands.CommandState.Succeeded(text) => text,
@@ -118,7 +112,7 @@ let describe = func(state: commands.CommandState<string>) -> string => match (st
 };
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last name = new ui.State<string>("Ada");
         last message = new ui.State<string>("");
         last call = new commands.Command<Call, string>(send_call);

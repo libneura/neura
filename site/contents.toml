@@ -49,6 +49,7 @@ pages = [
   { source = "docs/lang/Numbers.md", label = "Numbers" },
   { source = "docs/lang/Types.md", label = "Types" },
   { source = "docs/lang/Modules.md", label = "Modules and imports" },
+  { source = "docs/lang/Laws.md", label = "Laws" },
   { source = "docs/lang/Collections.md", label = "Collections" },
   { source = "docs/lang/ObjectLifecycle.md", label = "Object lifecycle" },
   { source = "docs/lang/Polymorphism.md", label = "Polymorphism" },
@@ -60,6 +61,9 @@ pages = [
   { source = "docs/lang/ForeignInterop.md", label = "Foreign interop" },
   { source = "docs/lang/GpuExecution.md", label = "GPU execution" },
   { source = "docs/lang/ProjectStructure.md", label = "Project structure" },
+  { source = "docs/lang/Comptime.md", label = "Proposal: compile-time evaluation" },
+  { source = "docs/lang/ModuleInterfaces.md", label = "Proposal: module interfaces" },
+  { source = "docs/lang/FullStack.md", label = "Proposal: full-stack applications" },
   { source = "docs/style/CodingStyle.md", label = "Coding style" },
 ]
 
@@ -111,6 +115,7 @@ pages = [
   { source = "docs/runtime/Service.md", label = "Runtime service" },
   { source = "docs/runtime/NVR.md", label = "NVR format" },
   { source = "docs/runtime/ServerHost.md", label = "Server host" },
+  { source = "docs/design/WorkerSandbox031.md", label = "Sandboxing server workers" },
   { source = "docs/runtime/Sql.md", label = "SQL" },
   { source = "docs/runtime/Kernels.md", label = "Kernels" },
   { source = "docs/runtime/Providers.md", label = "Application host providers" },

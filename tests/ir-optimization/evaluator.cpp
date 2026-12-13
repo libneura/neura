@@ -1,6 +1,7 @@
 #include "evaluator.hpp"
 
 #include "neura-ir/attributes.hpp"
+#include "neura-ir/dispatch.hpp"
 #include "neura-ir/host_binding.hpp"
 #include "neura-ir/kernel_signature.hpp"
 #include "neura-ir/nominal.hpp"
@@ -1545,11 +1546,13 @@ private:
     }
 
     // The method with `method`'s name that the runtime class or its nearest
-    // base defines with a body.
+    // base defines with a body, among those the call may run
+    // (neura-ir/dispatch.hpp): a private method runs itself.
     SymbolId implementation(SymbolId cls, SymbolId method, const IrNode& node) const {
         for (auto scope = cls; scope != no_symbol; scope = symbol(scope).base) {
             const auto found = own_member(scope, symbol(method).name);
-            if (found != no_symbol && symbol(found).kind == SymbolKind::Function && symbol(found).has_body) {
+            if (found != no_symbol && symbol(found).kind == SymbolKind::Function && symbol(found).has_body &&
+                may_select(program_, method, found)) {
                 return found;
             }
         }
@@ -1558,7 +1561,8 @@ private:
         for (const auto& view : nominal_views(program_, symbol(cls).type)) {
             if (view.symbol >= program_.symbols.size() || symbol(view.symbol).kind != SymbolKind::Interface) continue;
             const auto found = own_member(view.symbol, symbol(method).name);
-            if (found != no_symbol && symbol(found).kind == SymbolKind::Function && symbol(found).has_body) {
+            if (found != no_symbol && symbol(found).kind == SymbolKind::Function && symbol(found).has_body &&
+                may_select(program_, method, found)) {
                 return found;
             }
         }
@@ -1647,7 +1651,7 @@ private:
         return result;
     }
 
-    // A new uint8[list] of `bytes`, of type `type`.
+    // A new List<uint8> of `bytes`, of type `type`.
     Value byte_list(const std::vector<unsigned char>& bytes, const IrType& type, const IrNode& node) {
         if (type.kind != TypeKind::List || type.arguments.size() != 1) {
             unsupported(node, "a kernel bytes result that is not a list");
@@ -2032,7 +2036,10 @@ private:
         case TypeKind::Tuple:
         case TypeKind::Array:
         case TypeKind::List: {
-            std::string text = "[";
+            // A tuple as the source spells it: `(1, a)`, and `(7,)` for one
+            // element; an array or a list in brackets.
+            const bool tuple = type.kind == TypeKind::Tuple;
+            std::string text = tuple ? "(" : "[";
             // As in value_equals: to_string can allocate or change the
             // collection, so no reference into the heap is kept across it.
             for (std::size_t i = 0; i < entry(value, node).elements.size(); ++i) {
@@ -2040,7 +2047,8 @@ private:
                 const Value item = entry(value, node).elements[i];
                 text += (i == 0 ? "" : ", ") + value_text(item, element, node);
             }
-            return text + "]";
+            if (!tuple) return text + "]";
+            return text + (type.arguments.size() == 1 ? ",)" : ")");
         }
         case TypeKind::Object:
             if (value.handle == nil_handle) return "nil";

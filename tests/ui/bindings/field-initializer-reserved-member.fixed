@@ -1,0 +1,6 @@
+// A field named with a reserved word is read in a later initializer through
+// 'instance', which the fix writes and the initializer accepts.
+let Box = class (
+    export let unless: int = 2;
+    export let twice: int = instance.unless * 2;
+);

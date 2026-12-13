@@ -1,0 +1,4 @@
+// A `new` with components constructs the record its place expects (E0911).
+import Acme.Kit as kit;
+
+let total: int32 = kit.take_pair(new(1, 2));

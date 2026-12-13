@@ -1,0 +1,6 @@
+first 1a 10 | sender 2a 20
+got 1a 11 | sender 2a 20
+second 3c 30 | element 3changed 30
+in0 -1x 0 | in1 2y 0
+out0 101x! 1 | out1 102y! 99
+again0 99x! 1 | out0 101x! 1

@@ -1,0 +1,16 @@
+// Appending to a list while a `for` loop walks it changes its structural
+// version, and the loop's next step traps (docs/lang/Collections.md).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let items: List<int> = new([1, 2, 3]);
+        for (let item in items) {
+            console.print_line(item.to_string());
+            items.append(item);
+        }
+        console.print_line("not reached");
+        return program.ExitCode.Ok;
+    };
+);

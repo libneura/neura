@@ -1,0 +1,8 @@
+// A record holding a borrow cannot be a generator's parameter, as its component's type cannot.
+// gen_s (enum parameter) is E0477; gen (record holding the same enum) should be too.
+const S = enum (Empty, Borrow(&int));
+const RB = record (s: S);
+const gen = iterator(r: RB) -> int {
+    yield 1;
+    yield 2;
+};

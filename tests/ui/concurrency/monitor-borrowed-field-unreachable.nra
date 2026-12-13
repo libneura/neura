@@ -1,0 +1,26 @@
+// A field borrowed only in a method that nothing calls (E0602): every borrow
+// in the program puts the field in a reference box, reachable or not.
+const bump = func(value: &int) {
+    value += 1;
+};
+
+synchronized let Counter = class (
+    let count: int = 0;
+
+    export let add = func {
+        count += 1;
+    };
+
+    export let add_by_reference = func {
+        bump(&count);
+    };
+);
+
+const work = func(counter: Counter) => counter.add();
+
+const run = func() {
+    let counter = new Counter();
+    scope {
+        spawn work(counter);
+    }
+};

@@ -1,0 +1,25 @@
+// The hole of a class that can be subclassed runs whichever to_string the
+// object's class has: a subclass whose to_string prints makes the
+// interpolation not pure (E0917), as it makes a call of the method.
+import Std.Io.Console as console;
+
+let Size = class (
+    export last width: int;
+    export let init = func(width: int) {
+        instance.width = width;
+    };
+    export override let to_string = func -> string => "size " + width.to_string();
+);
+
+const Loud = class:Size (
+    export override const to_string = func -> string {
+        console.print_line("loud runs");
+        return "loud";
+    };
+    export const init = func() {
+        super.init(1);
+    };
+);
+
+.Pure
+const describe = func(size: Size) -> string => $"[{size}]";

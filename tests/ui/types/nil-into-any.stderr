@@ -1,0 +1,9 @@
+error[E0425]: nil requires an optional type
+ --> $DIR/nil-into-any.nra:2:32
+  |
+2 | const empty = func() -> any => nil;
+  |                                ^^^ an any is never absent
+  |
+  = help: expect 'any?' where the value may be absent
+
+For more information about this error, try `neura explain E0425`.

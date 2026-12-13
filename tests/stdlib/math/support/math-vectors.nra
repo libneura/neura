@@ -32,8 +32,8 @@
 //   hypot: 661 cases, 640 equal, 1 ulp
 export let MathVectors = module (
     // [x, fdlibm, libm] per case.
-    export let sqrt_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let sqrt_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 0, 0,
             9223372036854775808, 9223372036854775808, 9223372036854775808,
             9218868437227405312, 9218868437227405312, 9218868437227405312,
@@ -241,8 +241,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let cbrt_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let cbrt_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 0, 0,
             9223372036854775808, 9223372036854775808, 9223372036854775808,
             9218868437227405312, 9218868437227405312, 9218868437227405312,
@@ -450,8 +450,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let exp_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let exp_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 4607182418800017408, 4607182418800017408,
             9223372036854775808, 4607182418800017408, 4607182418800017408,
             9218868437227405312, 9218868437227405312, 9218868437227405312,
@@ -995,8 +995,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let expm1_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let expm1_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 0, 0,
             9223372036854775808, 9223372036854775808, 9223372036854775808,
             9218868437227405312, 9218868437227405312, 9218868437227405312,
@@ -1382,8 +1382,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let log_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let log_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 18442240474082181120, 18442240474082181120,
             9223372036854775808, 18442240474082181120, 18442240474082181120,
             9218868437227405312, 9218868437227405312, 9218868437227405312,
@@ -1754,8 +1754,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let log1p_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let log1p_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 0, 0,
             9223372036854775808, 9223372036854775808, 9223372036854775808,
             9218868437227405312, 9218868437227405312, 9218868437227405312,
@@ -2139,8 +2139,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let log10_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let log10_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 18442240474082181120, 18442240474082181120,
             9223372036854775808, 18442240474082181120, 18442240474082181120,
             9218868437227405312, 9218868437227405312, 9218868437227405312,
@@ -2529,8 +2529,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let log2_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let log2_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 18442240474082181120, 18442240474082181120,
             9223372036854775808, 18442240474082181120, 18442240474082181120,
             9218868437227405312, 9218868437227405312, 9218868437227405312,
@@ -2917,8 +2917,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let sin_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let sin_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 0, 0,
             9223372036854775808, 9223372036854775808, 9223372036854775808,
             9218868437227405312, 9221120237041090560, 9221120237041090560,
@@ -3338,8 +3338,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let cos_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let cos_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 4607182418800017408, 4607182418800017408,
             9223372036854775808, 4607182418800017408, 4607182418800017408,
             9218868437227405312, 9221120237041090560, 9221120237041090560,
@@ -3764,8 +3764,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let tan_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let tan_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 0, 0,
             9223372036854775808, 9223372036854775808, 9223372036854775808,
             9218868437227405312, 9221120237041090560, 9221120237041090560,
@@ -4187,8 +4187,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let asin_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let asin_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 0, 0,
             9223372036854775808, 9223372036854775808, 9223372036854775808,
             9218868437227405312, 9221120237041090560, 9221120237041090560,
@@ -4562,8 +4562,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let acos_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let acos_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 4609753056924675352, 4609753056924675352,
             9223372036854775808, 4609753056924675352, 4609753056924675352,
             9218868437227405312, 9221120237041090560, 9221120237041090560,
@@ -4934,8 +4934,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let atan_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let atan_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 0, 0,
             9223372036854775808, 9223372036854775808, 9223372036854775808,
             9218868437227405312, 4609753056924675352, 4609753056924675352,
@@ -5319,8 +5319,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let sinh_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let sinh_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 0, 0,
             9223372036854775808, 9223372036854775808, 9223372036854775808,
             9218868437227405312, 9218868437227405312, 9218868437227405312,
@@ -5701,8 +5701,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let cosh_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let cosh_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 4607182418800017408, 4607182418800017408,
             9223372036854775808, 4607182418800017408, 4607182418800017408,
             9218868437227405312, 9218868437227405312, 9218868437227405312,
@@ -6082,8 +6082,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let tanh_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let tanh_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 0, 0,
             9223372036854775808, 9223372036854775808, 9223372036854775808,
             9218868437227405312, 4607182418800017408, 4607182418800017408,
@@ -6456,8 +6456,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let to_radians_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let to_radians_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 0, 0,
             9223372036854775808, 9223372036854775808, 9223372036854775808,
             9218868437227405312, 9218868437227405312, 9218868437227405312,
@@ -6661,8 +6661,8 @@ export let MathVectors = module (
     };
 
     // [x, fdlibm, libm] per case.
-    export let to_degrees_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let to_degrees_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 0, 0,
             9223372036854775808, 9223372036854775808, 9223372036854775808,
             9218868437227405312, 9218868437227405312, 9218868437227405312,
@@ -6865,8 +6865,8 @@ export let MathVectors = module (
     };
 
     // [x, y, fdlibm, libm] per case.
-    export let pow_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let pow_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 0, 4607182418800017408, 4607182418800017408,
             0, 9223372036854775808, 4607182418800017408, 4607182418800017408,
             0, 4607182418800017408, 0, 0,
@@ -7974,8 +7974,8 @@ export let MathVectors = module (
     };
 
     // [x, y, fdlibm, libm] per case.
-    export let atan2_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let atan2_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 0, 0, 0,
             0, 9223372036854775808, 4614256656552045848, 4614256656552045848,
             0, 4607182418800017408, 0, 0,
@@ -8635,8 +8635,8 @@ export let MathVectors = module (
     };
 
     // [x, y, fdlibm, libm] per case.
-    export let hypot_cases = func() -> uint64[list] {
-        let cases: uint64[list] = new([
+    export let hypot_cases = func() -> List<uint64> {
+        let cases: List<uint64> = new([
             0, 0, 0, 0,
             0, 9223372036854775808, 0, 0,
             0, 4607182418800017408, 4607182418800017408, 4607182418800017408,

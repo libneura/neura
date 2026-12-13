@@ -4,8 +4,8 @@
 /// (docs/runtime/Kernels.md); sqrt is correctly rounded, and log2, which fdlibm 5.3 lacks, follows e_log10.c and
 /// is exact for powers of two. Every runtime gives bit-identical results, and every NaN result is the canonical
 /// NaN. The Neura port that the kernels replaced is the oracle of tests/stdlib/math/kernel-oracle.nra.
-/// @see [Std.Math.Math](https://github.com/Kayyo321/neura/wiki/Stdlib-Math-Math)
-#Since("0.1.0")
+/// @see [Std.Math.Math](https://github.com/libneura/neura/wiki/Stdlib-Math-Math)
+.Since("0.1.0")
 export let Math = module (
     /// @brief The nearest float64 approximation to pi.
     export const Pi: float64 = float64.from_bits(4614256656552045848); // 0x400921FB54442D18 3.141592653589793
@@ -22,91 +22,91 @@ export let Math = module (
 
     /// @brief Correctly rounded square root, to nearest with ties to even. sqrt(-0.0) is -0.0; other negatives
     /// give NaN.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let sqrt = func(x: float64) -> float64 kernel("neura.math.sqrt", 1);
 
     /// @brief The cube root (s_cbrt.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let cbrt = func(x: float64) -> float64 kernel("neura.math.cbrt", 1);
 
     /// @brief sqrt(x*x + y*y) without undue overflow or underflow (e_hypot.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let hypot = func(x: float64, y: float64) -> float64 kernel("neura.math.hypot", 1);
 
     /// @brief e raised to x (e_exp.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let exp = func(x: float64) -> float64 kernel("neura.math.exp", 1);
 
     /// @brief exp(x) - 1, accurate near zero (s_expm1.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let expm1 = func(x: float64) -> float64 kernel("neura.math.expm1", 1);
 
     /// @brief The natural logarithm (e_log.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let log = func(x: float64) -> float64 kernel("neura.math.log", 1);
 
     /// @brief log(1 + x), accurate near zero (s_log1p.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let log1p = func(x: float64) -> float64 kernel("neura.math.log1p", 1);
 
     /// @brief The base-10 logarithm (e_log10.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let log10 = func(x: float64) -> float64 kernel("neura.math.log10", 1);
 
     /// @brief The base-2 logarithm, shaped like e_log10.c: for x = 2^k * m it returns (k + i) + log(m') / ln 2,
     /// where m' is m or m/2 so that the logarithm is taken near 1, and exactly k for a power of two.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let log2 = func(x: float64) -> float64 kernel("neura.math.log2", 1);
 
     /// @brief x raised to y (e_pow.c, 2004). pow(±1, ±∞) and pow(1, NaN) are NaN, as in fdlibm.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let pow = func(x: float64, y: float64) -> float64 kernel("neura.math.pow", 1);
 
     /// @brief The sine (s_sin.c, with the argument reduction of e_rem_pio2.c and k_rem_pio2.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let sin = func(x: float64) -> float64 kernel("neura.math.sin", 1);
 
     /// @brief The cosine (s_cos.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let cos = func(x: float64) -> float64 kernel("neura.math.cos", 1);
 
     /// @brief The tangent (s_tan.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let tan = func(x: float64) -> float64 kernel("neura.math.tan", 1);
 
     /// @brief The arc sine (e_asin.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let asin = func(x: float64) -> float64 kernel("neura.math.asin", 1);
 
     /// @brief The arc cosine (e_acos.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let acos = func(x: float64) -> float64 kernel("neura.math.acos", 1);
 
     /// @brief The arc tangent (s_atan.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let atan = func(x: float64) -> float64 kernel("neura.math.atan", 1);
 
     /// @brief The angle of the point (x, y): the arc tangent of y/x in the point's quadrant (e_atan2.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let atan2 = func(y: float64, x: float64) -> float64 kernel("neura.math.atan2", 1);
 
     /// @brief The hyperbolic sine (e_sinh.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let sinh = func(x: float64) -> float64 kernel("neura.math.sinh", 1);
 
     /// @brief The hyperbolic cosine (e_cosh.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let cosh = func(x: float64) -> float64 kernel("neura.math.cosh", 1);
 
     /// @brief The hyperbolic tangent (s_tanh.c).
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let tanh = func(x: float64) -> float64 kernel("neura.math.tanh", 1);
 
     /// @brief Degrees to radians: x times the nearest float64 to pi/180.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let to_radians = func(degrees: float64) -> float64 kernel("neura.math.to_radians", 1);
 
     /// @brief Radians to degrees: x times the nearest float64 to 180/pi.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let to_degrees = func(radians: float64) -> float64 kernel("neura.math.to_degrees", 1);
 );

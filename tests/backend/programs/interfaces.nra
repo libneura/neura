@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Interfaces = module:program.Entry (
     let Comparable = interface<T> (
@@ -14,7 +14,7 @@ let Interfaces = module:program.Entry (
     );
 
     let Titled = interface:Named (
-        let.override title = func() -> string {
+        let title = func() -> string {
             return "[" + name() + "]";
         };
     );
@@ -80,7 +80,7 @@ let Interfaces = module:program.Entry (
         return "wrong bound dispatch";
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let values: Listing<int> = new Series(5);
         let read = values.iterator().reader();
         let total: int = 0;
@@ -96,7 +96,7 @@ let Interfaces = module:program.Entry (
         if (total == 4 && read() == 1) {
             let named: Named = values as Named;
             let umbrella: class = named;
-            let absent: Named = nil;
+            let absent: Named? = nil;
             if (umbrella is Titled && !(absent is Titled)) {
                 console.print_line(named.title());
             }

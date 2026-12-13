@@ -1,9 +1,9 @@
-let cell = import:Std.Core.Cell;
-let hash_map = import:Std.Collections.HashMap;
-let map_interface = import:Std.Collections.Map;
-let mutable_map = import:Std.Collections.MutableMap;
-let optional = import:Std.Core.Optional;
-let test = import:Std.Test;
+import Std.Core.Cell as cell;
+import Std.Collections.Map as hash_map;
+import Std.Collections.MapView as map_interface;
+import Std.Collections.MutableMap as mutable_map;
+import Std.Core.Optional as optional;
+import Std.Test as test;
 
 let HashMapTests = module (
     // A key class with value equality: equal when the codes are equal.
@@ -12,18 +12,18 @@ let HashMapTests = module (
         export let init = func(value: int) -> void {
             code = value;
         };
-        export let.override equals = func(other: class) -> bool {
+        export override let equals = func(other: class) -> bool {
             return other is Code && (other as Code).code == code;
         };
-        export let.override hash_code = func() -> uint32 {
+        export override let hash_code = func() -> uint32 {
             return (code % 4) as uint32;
         };
-        export let.override to_string = func() -> string {
+        export override let to_string = func() -> string {
             return "#" + code.to_string();
         };
     );
 
-    let sample = func() -> hash_map.HashMap<string, int> {
+    let sample = func() -> hash_map.Map<string, int> {
         let map = hash_map.create<string, int>();
         map.set("one", 1);
         map.set("two", 2);
@@ -31,7 +31,7 @@ let HashMapTests = module (
         return map;
     };
 
-    let text = func(map: hash_map.HashMap<string, int>) -> string {
+    let text = func(map: hash_map.Map<string, int>) -> string {
         return map.to_string();
     };
 
@@ -83,7 +83,7 @@ let HashMapTests = module (
         let entries = map.entries();
         test.assert_equal_string("[one, two, three]", keys.to_string());
         test.assert_equal_string("[1, 2, 3]", values.to_string());
-        test.assert_equal_string("[[one, 1], [two, 2], [three, 3]]", entries.to_string());
+        test.assert_equal_string("[(one, 1), (two, 2), (three, 3)]", entries.to_string());
         keys.append("four");
         map.set("five", 5);
         test.assert_equal_int32(4, keys.length);
@@ -97,8 +97,8 @@ let HashMapTests = module (
         let items = map.iterator();
         test.assert(items.has_next());
         test.assert(items.has_next());
-        test.assert_equal_string("[one, 1]", items.next().to_string());
-        test.assert_equal_string("[three, 3]", items.next().to_string());
+        test.assert_equal_string("(one, 1)", items.next().to_string());
+        test.assert_equal_string("(three, 3)", items.next().to_string());
         test.assert(!items.has_next());
         let seen = cell.of<string>("");
         map.for_each(func(key: string, value: int) -> void {
@@ -119,7 +119,7 @@ let HashMapTests = module (
         let items = map.iterator();
         map.set("two", 20);
         items.next();
-        test.assert_equal_string("[two, 20]", items.next().to_string());
+        test.assert_equal_string("(two, 20)", items.next().to_string());
         map.for_each(func(key: string, value: int) -> void {
             map.set(key, value + 1);
         });
@@ -189,13 +189,13 @@ let HashMapTests = module (
 
     export let test_compute = func() -> void {
         let map = sample();
-        let double = func(key: string, current: optional.Optional<int>) -> optional.Optional<int> {
+        let double = func(key: string, current: int?) -> int? {
             return match (current) {
                 optional.Optional.None => optional.Optional<int>.Some(key.byte_length),
                 optional.Optional.Some(value) => optional.Optional<int>.Some(value * 2),
             };
         };
-        let erase = func(key: string, current: optional.Optional<int>) -> optional.Optional<int> {
+        let erase = func(key: string, current: int?) -> int? {
             return optional.Optional<int>.None;
         };
         test.assert_equal_int32(4, test.assert_some<int>(map.compute("two", double)));
@@ -255,14 +255,13 @@ let HashMapTests = module (
         test.assert(!a.equals(b));
         let other_class: class = hash_map.create<string, string>();
         test.assert(!a.equals(other_class));
-        test.assert(!a.equals(nil));
         test.assert_equal_uint64(0, hash_map.create<int, int>().hash_code() as uint64);
     };
 
     // Keys with overridden equals and hash_code: distinct objects with equal
     // codes are the same key; the hash places codes 1, 5, and 9 together.
     export let test_class_keys_with_value_equality = func() -> void {
-        let map = hash_map.create<Code, string>();
+        let map = hash_map.create<Code?, string>();
         map.set(new Code(1), "a");
         map.set(new Code(5), "b");
         map.set(new Code(9), "c");
@@ -277,8 +276,8 @@ let HashMapTests = module (
 
     // A nil class key hashes to 0 and equals only nil.
     export let test_nil_key = func() -> void {
-        let map = hash_map.create<Code, int>();
-        let absent: Code = nil;
+        let map = hash_map.create<Code?, int>();
+        let absent: Code? = nil;
         map.set(absent, 1);
         map.set(new Code(0), 2);
         test.assert_equal_int32(2, map.size());
@@ -292,7 +291,7 @@ let HashMapTests = module (
     // with_keys stores the caller's functions: keys equal ignoring case.
     export let test_with_keys = func() -> void {
         let lower = func(s: string) -> string {
-            let bytes: uint8[list] = new;
+            let bytes: List<uint8> = new;
             let i = 0;
             while (i < s.byte_length) {
                 let b = s.byte_at(i);
@@ -302,7 +301,7 @@ let HashMapTests = module (
                 bytes.append(b);
                 i = i + 1;
             }
-            let [valid, text] = string.from_utf8(bytes);
+            let (valid, text) = string.from_utf8(bytes);
             return text;
         };
         let map = hash_map.with_keys<string, int>(new func(key: string) -> uint32 {
@@ -326,7 +325,7 @@ let HashMapTests = module (
 
     // A map that holds itself as a value prints "(this collection)".
     export let test_self_text = func() -> void {
-        let map = hash_map.create<string, class>();
+        let map = hash_map.create<string, class?>();
         map.set("me", map);
         map.set("none", nil);
         test.assert_equal_string("{me: (this collection), none: nil}", map.to_string());
@@ -335,7 +334,7 @@ let HashMapTests = module (
     // Through the read-only and mutable interfaces.
     export let test_interfaces = func() -> void {
         let map = sample();
-        let view: map_interface.Map<string, int> = map;
+        let view: map_interface.MapView<string, int> = map;
         test.assert_equal_int32(3, view.size());
         test.assert(!view.is_empty());
         let mutable: mutable_map.MutableMap<string, int> = map;

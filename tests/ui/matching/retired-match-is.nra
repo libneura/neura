@@ -1,0 +1,27 @@
+// The retired 'match.is' (E0299): each spelling is reported, and the fix
+// writes 'match', whose arms keep their meaning.
+let Shape = class (
+    export let sides: int = 0;
+);
+let Circle = class : Shape (
+    export let radius: int = 1;
+);
+const classify = func(value: class) -> int => match.is (value) {
+    c: Circle => c.radius,
+    Shape => 2,
+    _ => 0,
+};
+const spaced = func(value: Shape?) -> int => match . is (value) {
+    nil => 0,
+    _ => 1,
+};
+const statement = func(value: any) -> int {
+    match.is (value) {
+        n: int => {
+            return n;
+        },
+        _ => {
+            return 0;
+        },
+    }
+};

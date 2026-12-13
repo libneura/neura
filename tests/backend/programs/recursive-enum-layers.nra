@@ -1,0 +1,54 @@
+// Twenty layers of two enums, each holding both enums of the next layer by value, the last layer holding the
+// first: one strongly connected group of 42 enums. Whether `to_string` supports such an enum is decided once
+// per enum, not once per path through the layers, which took minutes here. Its CTest entry has a TIMEOUT.
+import Std.Io.Console as console;
+import Std.Program as program;
+const L0 = enum (LStop0, LA0(L1), LB0(M1));
+const M0 = enum (MStop0, MA0(L1), MB0(M1));
+const L1 = enum (LStop1, LA1(L2), LB1(M2));
+const M1 = enum (MStop1, MA1(L2), MB1(M2));
+const L2 = enum (LStop2, LA2(L3), LB2(M3));
+const M2 = enum (MStop2, MA2(L3), MB2(M3));
+const L3 = enum (LStop3, LA3(L4), LB3(M4));
+const M3 = enum (MStop3, MA3(L4), MB3(M4));
+const L4 = enum (LStop4, LA4(L5), LB4(M5));
+const M4 = enum (MStop4, MA4(L5), MB4(M5));
+const L5 = enum (LStop5, LA5(L6), LB5(M6));
+const M5 = enum (MStop5, MA5(L6), MB5(M6));
+const L6 = enum (LStop6, LA6(L7), LB6(M7));
+const M6 = enum (MStop6, MA6(L7), MB6(M7));
+const L7 = enum (LStop7, LA7(L8), LB7(M8));
+const M7 = enum (MStop7, MA7(L8), MB7(M8));
+const L8 = enum (LStop8, LA8(L9), LB8(M9));
+const M8 = enum (MStop8, MA8(L9), MB8(M9));
+const L9 = enum (LStop9, LA9(L10), LB9(M10));
+const M9 = enum (MStop9, MA9(L10), MB9(M10));
+const L10 = enum (LStop10, LA10(L11), LB10(M11));
+const M10 = enum (MStop10, MA10(L11), MB10(M11));
+const L11 = enum (LStop11, LA11(L12), LB11(M12));
+const M11 = enum (MStop11, MA11(L12), MB11(M12));
+const L12 = enum (LStop12, LA12(L13), LB12(M13));
+const M12 = enum (MStop12, MA12(L13), MB12(M13));
+const L13 = enum (LStop13, LA13(L14), LB13(M14));
+const M13 = enum (MStop13, MA13(L14), MB13(M14));
+const L14 = enum (LStop14, LA14(L15), LB14(M15));
+const M14 = enum (MStop14, MA14(L15), MB14(M15));
+const L15 = enum (LStop15, LA15(L16), LB15(M16));
+const M15 = enum (MStop15, MA15(L16), MB15(M16));
+const L16 = enum (LStop16, LA16(L17), LB16(M17));
+const M16 = enum (MStop16, MA16(L17), MB16(M17));
+const L17 = enum (LStop17, LA17(L18), LB17(M18));
+const M17 = enum (MStop17, MA17(L18), MB17(M18));
+const L18 = enum (LStop18, LA18(L19), LB18(M19));
+const M18 = enum (MStop18, MA18(L19), MB18(M19));
+const L19 = enum (LStop19, LA19(L20), LB19(M20));
+const M19 = enum (MStop19, MA19(L20), MB19(M20));
+const L20 = enum (LEnd, LBack(L0));
+const M20 = enum (MEnd, MBack(L0));
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let v = L0.LStop0;
+        console.print_line(v.to_string());
+        return program.ExitCode.Ok;
+    };
+);

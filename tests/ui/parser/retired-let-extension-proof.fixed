@@ -1,0 +1,18 @@
+// The retired 'let.extension' and 'let.proof' (E0273).
+export extension const shout = func(text: string) -> string => text + "!";
+
+let Base = module (
+    .Pure
+    export let value = func() -> bool;
+
+    export let AlwaysTrue = law (
+        claim: { value() == true : bool };
+    );
+);
+
+let Derived = module:Base (
+    .Pure
+    export override let value = func() -> bool => true;
+
+    proof let AlwaysTrue: {==};
+);

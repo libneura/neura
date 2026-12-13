@@ -1,0 +1,11 @@
+// Two interfaces give 'm' a default (E0504): the class declares 'm' itself,
+// without 'override'.
+let A = interface (
+    let m = func -> int => 1;
+);
+
+let B = interface (
+    let m = func -> int => 2;
+);
+
+let C = class implements A, B ();

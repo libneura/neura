@@ -60,25 +60,7 @@ request neura.fs.remove 1 ["host-data/missing.txt", 0]
 error 1
 request neura.console.write_line 1 ["NotFound: remove file failed (host-data/missing.txt)"]
 ok 0
-request neura.fs.stat 1 ["host-data", 0]
-ok [1, 80, 1794270740, 750435930]
-request neura.fs.list 1 ["host-data"]
-ok ["a.txt", "nested"]
-request neura.fs.stat 1 ["host-data/a.txt", 0]
-ok [0, 11, 1794270740, 750515359]
-request neura.fs.remove 1 ["host-data/a.txt", 0]
-ok 0
-request neura.fs.stat 1 ["host-data/nested", 0]
-ok [1, 60, 1794270740, 750515359]
-request neura.fs.list 1 ["host-data/nested"]
-ok ["b.txt"]
-request neura.fs.stat 1 ["host-data/nested/b.txt", 0]
-ok [0, 11, 1794270740, 750676138]
-request neura.fs.remove 1 ["host-data/nested/b.txt", 0]
-ok 0
-request neura.fs.remove 1 ["host-data/nested", 1]
-ok 0
-request neura.fs.remove 1 ["host-data", 1]
+request neura.fs.remove_tree 1 ["host-data"]
 ok 0
 request neura.console.write_line 1 ["ok"]
 ok 0

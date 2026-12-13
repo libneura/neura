@@ -1,0 +1,133 @@
+import Std.Net.Quic.QuicConfig as quic_config;
+import Std.Net.Quic.QuicConnection as quic_connections;
+import Std.Net.Quic.QuicEndpoint as quic_endpoints;
+import Std.Net.Quic.SessionTicket as tickets;
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Text.Strings as strings;
+import Std.Net.Tls.TlsAcceptor as tls_acceptor;
+import Std.Net.Tls.TlsConnector as tls_connector;
+
+// Executed by policy.py. One side of a TLS or QUIC connection whose trust bundle may hold CRLs:
+//   tls-server|quic-server <certificate> <key> <client CA bundle>  prints "ADDRESS <address>", then the outcome
+//   tls-client|tls12-client|quic-client <address> <CA bundle> [<certificate> <key>]
+// tls12-client allows TLS 1.2 and 1.3, every other mode TLS 1.3 only. A client writes "hi" and reads one answer.
+// The outcome is "OK <bytes the peer sent>" or "ERROR <IoErrorKind or Custom code>".
+export let RevocationPeer = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        match (exercise(args)) {
+            result.Result.Ok(text) => {
+                console.print_line("OK " + text);
+            },
+            result.Result.Err(failure) => {
+                match (failure) {
+                    errors.Error.Io { kind, message, path } => {
+                        console.print_line("ERROR " + kind.to_string());
+                    },
+                    errors.Error.Custom(detail) => {
+                        console.print_line("ERROR " + detail.code());
+                    },
+                    _ => {
+                        console.print_line("ERROR " + errors.message(failure));
+                    },
+                }
+            },
+        }
+        return program.ExitCode.Ok;
+    };
+
+    let settings = func(args: string[], server: bool) -> result.Result<config.TlsConfig> {
+        last builder = config.builder();
+        builder.set_versions(if (args[0] == "tls12-client") config.TlsVersion.Tls12 else config.TlsVersion.Tls13,
+            config.TlsVersion.Tls13);
+        builder.set_alpn(new(["policy"]));
+        builder.set_handshake_timeout(duration.of_seconds(5));
+        if (server) {
+            builder.set_certificate(args[1], args[2]);
+            if (args[3].byte_length > 0) {
+                builder.set_client_ca_file(args[3]);
+            }
+            return builder.build_server();
+        }
+        builder.set_ca_file(args[2]);
+        builder.set_server_name("localhost");
+        if (args.length > 4) {
+            builder.set_certificate(args[3], args[4]);
+        }
+        return builder.build_client();
+    };
+
+    let quic = func(tls: config.TlsConfig) -> result.Result<quic_config.QuicConfig> =>
+        quic_config.create(tls, quic_connections.StackStreamLimit, quic_connections.StackStreamLimit, 0u64,
+            duration.of_seconds(10), 1200, quic_config.CongestionAlgorithm.NewReno, false);
+
+    let exercise = func(args: string[]) -> result.Result<string> {
+        last local = socket_addr.parse("127.0.0.1:0")?;
+        if (args[0] == "tls-server") {
+            last listener = tls_acceptor.bind(local, settings(args, true)?)?;
+            console.print_line("ADDRESS " + listener.address().to_string());
+            last accepted = listener.accept();
+            let _ = listener.close();
+            last stream = accepted?;
+            stream.set_read_timeout(duration.of_seconds(5));
+            stream.write(strings.to_bytes("ok"))?;
+            last got = stream.read(16)?;
+            let _ = stream.close();
+            return result.Result<string>.Ok(strings.from_bytes(got)?);
+        }
+        if (args[0] == "tls-client" || args[0] == "tls12-client") {
+            last stream = new tls_connector.TlsConnector(socket_addr.parse(args[1])?, settings(args, false)?).connect()?;
+            stream.set_read_timeout(duration.of_seconds(5));
+            stream.write(strings.to_bytes("hi"))?;
+            last got = stream.read(16)?;
+            let _ = stream.close();
+            return result.Result<string>.Ok(strings.from_bytes(got)?);
+        }
+        if (args[0] == "quic-server") {
+            last endpoint = quic_endpoints.bind(local, quic(settings(args, true)?)?)?;
+            console.print_line("ADDRESS " + endpoint.address().to_string());
+            last accepted = endpoint.accept();
+            match (accepted) {
+                result.Result.Err(_) => {
+                    let _ = endpoint.close();
+                },
+                _ => {},
+            }
+            last connection = accepted?;
+            last stream = connection.accept()?;
+            let text = "";
+            match (stream.read(16)?) {
+                optional.Optional.Some(bytes) => {
+                    text = strings.from_bytes(bytes)?;
+                },
+                optional.Optional.None => {},
+            }
+            stream.write(strings.to_bytes("ok"))?;
+            // The client may close as soon as it has the answer, so the finish's outcome is not checked.
+            let _ = stream.finish();
+            let _ = connection.close();
+            let _ = endpoint.close();
+            return result.Result<string>.Ok(text);
+        }
+        last connection = quic_connections.connect(socket_addr.parse(args[1])?, quic(settings(args, false)?)?,
+            optional.Optional<tickets.SessionTicket>.None, new)?;
+        last stream = connection.open(true)?;
+        stream.write(strings.to_bytes("hi"))?;
+        let _ = stream.finish()?;
+        let text = "";
+        match (stream.read(16)?) {
+            optional.Optional.Some(bytes) => {
+                text = strings.from_bytes(bytes)?;
+            },
+            optional.Optional.None => {},
+        }
+        let _ = connection.close();
+        return result.Result<string>.Ok(text);
+    };
+);

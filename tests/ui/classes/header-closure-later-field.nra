@@ -1,0 +1,9 @@
+// A closure stored by a field initializer can be called by a later
+// initializer while 'instance' is partly built, so its body obeys the
+// initializer's rule: reading a field declared after it is E0593, at the
+// read.
+const Counter = class (export start: int) (
+    export let next: func() -> int = new func() -> int => start + step;
+    export let first: int = next();
+    export let step: int = 5;
+);

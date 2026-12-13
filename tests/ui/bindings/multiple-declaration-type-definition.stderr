@@ -1,0 +1,10 @@
+error[E0204]: a multiple declaration declares values, not definitions
+ --> $DIR/multiple-declaration-type-definition.nra:3:21
+  |
+3 | let Point, origin = record (x: int, y: int), 0;
+  |                     ^^^^^^ this declares a type
+  |     ----- 'Point' is given it
+  |
+  = help: declare each definition in its own declaration
+
+For more information about this error, try `neura explain E0204`.

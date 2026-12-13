@@ -1,15 +1,15 @@
 // test-options: --gpu=off --max-steps 4000000000
-let biscuit = import:Std.Crypto.Token.Biscuit;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:BiscuitVectors;
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Core.Result;
+import Std.Crypto.Token.Biscuit as biscuit;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import Std.Encoding.Utf8 as utf8;
+import BiscuitVectors as vectors;
+import * from Std.Core.Error;
+import * from Std.Core.Result;
 
 let BiscuitTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let key = func -> ed25519.Ed25519PublicKey => test.assert_ok(ed25519.parse_public_key(decode(vectors.root[0])));
 
@@ -73,6 +73,17 @@ let BiscuitTests = module (
             biscuit.authorize(token, root, "allow if right(\"file3\", \"read\");"))));
         test.assert_equal_string("biscuit.denied", code_of(test.assert_err(biscuit.authorize(token, root,
             "can_read($x) <- right($x, \"read\"); allow if can_read(\"file3\");"))));
+    };
+
+    export let test_tokens_altered_without_their_keys_are_refused = func {
+        last root = key();
+        last rows = vectors.forged;
+        for (let i = 0; i < rows.length; i += 3) {
+            last e = test.assert_err(biscuit.verify(decode(rows[i + 1]), root));
+            test.assert_with(code_of(e) == rows[i + 2], rows[i] + ": " + e.to_string());
+            last denied = test.assert_err(biscuit.authorize(decode(rows[i + 1]), root, "allow if true;"));
+            test.assert_with(code_of(denied) == rows[i + 2], rows[i] + ": " + denied.to_string());
+        }
     };
 
     export let test_rule_closure_and_ordered_policies = func {

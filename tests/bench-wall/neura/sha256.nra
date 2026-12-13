@@ -2,12 +2,12 @@
 // SHA-256 (FIPS 180-4) written out over uint32 words, applied to an n-byte
 // message whose byte i is i mod 251: the digest in hexadecimal. The size is
 // the first argument; java/Sha256.java prints the same line.
-let builders = import:Std.Core.StringBuilder;
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let lists = import:Std.Collections.Lists;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Core.StringBuilder as builders;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Collections.Lists as lists;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let Sha256 = module:program.Entry (
     const Mask: uint64 = 4294967295;
@@ -29,7 +29,7 @@ export let Sha256 = module:program.Entry (
     let add = func(a: uint32, b: uint32) -> uint32 => (((a as uint64) + (b as uint64)) & Mask) as uint32;
 
     // Processes the 64-byte block of `message` that starts at `start`.
-    let compress = func(state: uint32[], message: uint8[list], start: int, schedule: uint32[list]) {
+    let compress = func(state: uint32[], message: List<uint8>, start: int, schedule: List<uint32>) {
         for (let t = 0; t < 16; t = t + 1) {
             let at = start + 4 * t;
             schedule[t] = ((message[at] as uint32) << 24) | ((message[at + 1] as uint32) << 16) |
@@ -76,9 +76,9 @@ export let Sha256 = module:program.Entry (
         state[7] = add(state[7], h);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
-        let message: uint8[list] = new;
+        let message: List<uint8> = new;
         for (let i = 0; i < n; i = i + 1) {
             message.append((i % 251) as uint8);
         }

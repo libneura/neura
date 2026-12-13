@@ -1,6 +1,6 @@
 # The standard library in practice
 
-The standard library is Neura source installed with the tool and compiled with each program; an image contains only what the program reaches. This page shows how to use it. For exact signatures, grep [stdlib-api.md](stdlib-api.md). The specification is [Standard library](https://github.com/Kayyo321/neura/blob/main/docs/lang/StandardLibrary.md) and [Stdlib](https://github.com/Kayyo321/neura/blob/main/docs/lang/Stdlib.md).
+The standard library is Neura source installed with the tool and compiled with each program; an image contains only what the program reaches. This page shows how to use it. For exact signatures, grep [stdlib-api.md](stdlib-api.md). The specification is [Standard library](https://github.com/libneura/neura/blob/main/docs/lang/StandardLibrary.md) and [Stdlib](https://github.com/libneura/neura/blob/main/docs/lang/Stdlib.md).
 
 ## Contents
 
@@ -22,7 +22,7 @@ The standard library is Neura source installed with the tool and compiled with e
 ## How the library is organized
 
 - **One module per type.** `Std.Collections.ArrayList` is the file `stdlib/std/collections/array-list.nra`. The module `ArrayList` exports the class `ArrayList<T>` and functions that build one (`create`, `of`, `filled`, `wrap`).
-- So with `let lists = import:Std.Collections.ArrayList;` the **type** is `lists.ArrayList<string>` and a **new value** is `lists.create<string>()`. Several classes have private constructors; always prefer the module's factory functions over `new`.
+- So with `import Std.Collections.ArrayList as lists;` the **type** is `lists.ArrayList<string>` and a **new value** is `lists.create<string>()`. Several classes have private constructors; always prefer the module's factory functions over `new`.
 - Enums live in their module too: `optional.Optional<int>.Some(1)`, `result.Result<int>.Ok(1)`, `ordering.Ordering.Less`.
 - Expected failures return `Result<T>` (an `Ok(T)` or `Err(Error)`); absent values are `Optional<T>` (`Some(T)` or `None`). Violated preconditions (a bad index, an invalid argument) trap.
 - Functions that touch the outside world (files, network, clock, environment, entropy) are host services. They are granted by default and can be denied with `--deny-*` options, in which case they return an `Io` error of kind `CapabilityDenied`.
@@ -45,7 +45,7 @@ The standard library is Neura source installed with the tool and compiled with e
 
 Everything else stays a method, notably `size()` and `is_empty()` of every collection (an accessor cannot implement an interface member) and `LocalTime.hour()`, `minute()`, `second()`, `nano()`, which are computed.
 
-**Results you must use.** I/O results, resource handles (`File`, `TcpStream`, `TcpListener`), `Result`- and `Optional`-returning queries, value classes such as `Duration` and `BigInteger`, and most value-returning functions are `#NoDiscard`: a statement that drops one warns `W0003`. Use the value, or write `let _ = file.write(bytes);`. [stdlib-api.md](stdlib-api.md) shows the tag before each signature. The value and resource classes are `#Final`: extend them by composition, not inheritance.
+**Results you must use.** I/O results, resource handles (`File`, `TcpStream`, `TcpListener`), `Result`- and `Optional`-returning queries, value classes such as `Duration` and `BigInteger`, and most value-returning functions are `#NoDiscard`: a statement that drops one warns `W0003`. Use the value, or write `let _ = file.write(bytes);`. [stdlib-api.md](stdlib-api.md) shows the tag before each signature. The value and resource classes are `const`: extend them by composition, not inheritance.
 
 **Kernels.** `Std.Digest`, `Std.Math.Math`, the searches, splits, trims, replacements, and case maps of `Std.Text.Strings` (and the `string` members built on them), integer radix text, `Std.Encoding.Utf8.validate`, `Base64`, `Hex`, and `Sorting.sort_ascending` run on built-in C kernels: the same results and traps as the Neura code they replaced, far fewer steps, no capability needed, and callable from tasks. For a list of `int32`, `uint32`, `int64`, `uint64`, or `float64`, prefer `sorting.sort_ascending(values)` to `sorting.sort<T>(values, comparator)`.
 
@@ -53,11 +53,11 @@ Everything else stays a method, notably `size()` and `is_empty()` of every colle
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("plain text, no formatting");       // stdout + newline
         console.write("no newline; ");                         // stdout, as is
         console.println("{}, {}!", "hello", "Neura");          // formatted + newline
@@ -92,15 +92,15 @@ first before second
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let strings = import:Std.Text.Strings;
-let builders = import:Std.Core.StringBuilder;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+import Std.Core.StringBuilder as builders;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let csv = " alpha,beta,gamma ";
-        let parts = csv.trim().split(",");                 // string[list]
+        let parts = csv.trim().split(",");                 // List<string>
         console.print_line(strings.join(parts, " | "));
         console.print_line(parts[1].to_upper_case());
         console.print_line(csv.contains("beta").to_string());
@@ -144,13 +144,13 @@ ello
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let error = import:Std.Core.Error;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Error as error;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
 
-let parse_port = func(text: string) -> result.Result<int> {
+const parse_port = func(text: string) -> result.Result<int> {
     match (int32.parse(text)) {
         result.Result.Ok(value) => {
             if (value < 1 || value > 65535) {
@@ -164,12 +164,12 @@ let parse_port = func(text: string) -> result.Result<int> {
     }
 };
 
-let find_user = func(id: int) -> optional.Optional<string> {
-    return id == 1 ? optional.Optional<string>.Some("ada") : optional.Optional<string>.None;
+const find_user = func(id: int) -> string? {
+    return if (id == 1) optional.Optional<string>.Some("ada") else optional.Optional<string>.None;
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         for (let text in ["8080", "99999", "http"]) {
             let outcome = parse_port(text);
             let shown = match (outcome) {
@@ -208,22 +208,22 @@ ada true
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let array_lists = import:Std.Collections.ArrayList;
-let maps = import:Std.Collections.HashMap;
-let sets = import:Std.Collections.HashSet;
-let tree_maps = import:Std.Collections.TreeMap;
-let sorting = import:Std.Collections.Sorting;
-let lists = import:Std.Collections.Lists;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let strings = import:Std.Text.Strings;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.ArrayList as array_lists;
+import Std.Collections.Map as maps;
+import Std.Collections.Set as sets;
+import Std.Collections.TreeMap as tree_maps;
+import Std.Collections.Sorting as sorting;
+import Std.Collections.Lists as lists;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Text.Strings as strings;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         // Built-in list plus helpers
-        let numbers: int[list] = new([5, 3, 9, 1]);
+        let numbers: List<int> = new([5, 3, 9, 1]);
         sorting.sort_ascending(numbers);                          // in place, on a kernel
         lists.insert_at<int>(numbers, 0, 0);
         console.println("{} {} {}", numbers[0], numbers[1], numbers.length);
@@ -235,7 +235,7 @@ let App = module:program.Entry (
         names.sort(strings.compare);                              // a function value as comparator
         console.print_line(names.to_string());
 
-        // HashMap
+        // Map
         let ages = maps.create<string, int>();
         ages.set("ada", 36);
         ages.set("lin", 29);
@@ -251,11 +251,11 @@ let App = module:program.Entry (
         let sorted = tree_maps.create<string, int>(by_length);
         sorted.set("bb", 2);
         sorted.set("a", 1);
-        for (let entry in sorted) {                                 // entries are [K, V]
+        for (let entry in sorted) {                                 // entries are (K, V)
             console.println("{}={}", entry[0], entry[1]);
         }
 
-        // HashSet
+        // Set
         let seen = sets.create<int>();
         seen.add(3);
         seen.add(3);
@@ -276,8 +276,8 @@ set size 1
 ```
 
 - Comparators are `func(T, T) -> Std.Core.Ordering.Ordering` (`Less`, `Equal`, `Greater`). Companion `compare` functions fit directly as function values: `int32.compare`, `int64.compare`, `Std.Text.Strings.compare`. `Std.Core.Comparators` has `reversed`, `by_key`, and `then`.
-- Keys and set elements use `===`/`equals` and `hash_code`, so primitives, strings, and classes that override both work as keys. `maps.with_keys<K, V>(hash, same)` supplies custom functions.
-- Iterating a map yields `[K, V]` tuples; read them with `entry[0]` and `entry[1]` (the loop variable cannot be destructured). `keys()`, `values()`, and `entries()` return lists.
+- Keys and set elements use `.equals()` and `hash_code`, so primitives, strings, and classes that override both work as keys. `maps.with_keys<K, V>(hash, same)` supplies custom functions.
+- Iterating a map yields `(K, V)` tuples; read them with `entry[0]` and `entry[1]` (the loop variable cannot be destructured). `keys()`, `values()`, and `entries()` return lists.
 - Modifying a collection while iterating it traps. Collect changes, then apply them, or use `remove_if`.
 - Others: `ArrayDeque`, `LinkedList`, `PriorityQueue` (`create<T>(comparator)`), `TreeSet`, `BitSet`, `IntMap`, `StringMap`, `OrdinalMap`, `ImmutableList`/`Set`/`Map` (`of(...)`), and `Sequence` for lazy `map`/`filter`/`fold` pipelines (`array_list.sequence()`).
 - Collections are not transferable between tasks.
@@ -286,9 +286,9 @@ set size 1
 
 <!-- example: check -->
 ```neura
-let math = import:Std.Math.Math;
-let int32s = import:Std.Core.Int32;
-let bigs = import:Std.Math.BigInteger;
+import Std.Math.Math as math;
+import Std.Core.Int32 as int32s;
+import Std.Math.BigInteger as bigs;
 
 let hypotenuse = math.sqrt(3.0 * 3.0 + 4.0 * 4.0);   // float64 functions (an fdlibm port)
 let angle = math.atan2(1.0, 1.0);
@@ -307,15 +307,15 @@ Every sized number type has a companion module in `Std.Core`. The integer compan
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let fs = import:Std.Fs.Fs;
-let files = import:Std.Fs.File;
-let path = import:Std.Fs.Path;
-let result = import:Std.Core.Result;
-let unit = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Fs.Fs as fs;
+import Std.Fs.File as files;
+import Std.Fs.Path as path;
+import Std.Core.Result as result;
+import Std.Core.Unit as unit;
 
-let copy_upper = func(source: string, target: string) -> result.Result<unit.Unit> {
+const copy_upper = func(source: string, target: string) -> result.Result<unit.Unit> {
     match (fs.read_text(path.of(source))) {
         result.Result.Ok(text) => {
             return fs.write_text(path.of(target), text.to_upper_case());
@@ -326,7 +326,7 @@ let copy_upper = func(source: string, target: string) -> result.Result<unit.Unit
     }
 };
 
-let list_dir = func(directory: string) {
+const list_dir = func(directory: string) {
     match (fs.list(path.of(directory))) {
         result.Result.Ok(entries) => {
             for (let entry in entries) {
@@ -339,9 +339,9 @@ let list_dir = func(directory: string) {
     }
 };
 
-let first_bytes = func(location: string) -> result.Result<uint8[list]> {
-    return files.with_open<uint8[list]>(path.of(location), files.OpenMode.Read,
-        func(file: files.File) -> result.Result<uint8[list]> => file.read(16));   // closed for you
+const first_bytes = func(location: string) -> result.Result<List<uint8>> {
+    return files.with_open<List<uint8>>(path.of(location), files.OpenMode.Read,
+        func(file: files.File) -> result.Result<List<uint8>> => file.read(16));   // closed for you
 };
 ```
 
@@ -354,14 +354,14 @@ let first_bytes = func(location: string) -> result.Result<uint8[list]> {
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let json = import:Std.Encoding.Json;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Encoding.Json as json;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         match (json.parse("{\"name\": \"Ada\", \"tags\": [1, 2]}")) {
             result.Result.Ok(document) => {
                 match (document) {
@@ -384,9 +384,9 @@ let App = module:program.Entry (
                 return program.ExitCode.Failure;
             },
         }
-        let members: [string, json.JsonValue][list] = new;
-        members.append(["ok", json.JsonValue.Boolean(true)]);
-        members.append(["count", json.number_of_int64(3)]);
+        let members: List<(string, json.JsonValue)> = new;
+        members.append(("ok", json.JsonValue.Boolean(true)));
+        members.append(("count", json.number_of_int64(3)));
         console.print_line(json.write(json.JsonValue.Object(members)));
         return program.ExitCode.Ok;
     };
@@ -398,21 +398,21 @@ name: "Ada"
 {"ok":true,"count":3}
 ```
 
-`JsonValue` is `Null | Boolean(bool) | Number(string) | Text(string) | Array(JsonValue[list]) | Object([string, JsonValue][list])`. Numbers keep their text; convert with `number_to_int64` (an `Optional`) or `number_to_float64`. `write_pretty(value, indent)` indents. `Std.Encoding` also has `Utf8`, `Hex`, `Base64`, and `Csv`; `Std.Digest` has `Crc32` and `Sha256`.
+`JsonValue` is `Null | Boolean(bool) | Number(string) | Text(string) | Array(List<JsonValue>) | Object(List<(string, JsonValue)>)`. Numbers keep their text; convert with `number_to_int64` (an `Optional`) or `number_to_float64`. `write_pretty(value, indent)` indents. `Std.Encoding` also has `Utf8`, `Hex`, `Base64`, and `Csv`; `Std.Digest` has `Crc32` and `Sha256`.
 
 ## Time
 
 <!-- example: check -->
 ```neura
-let durations = import:Std.Time.Duration;
-let system_clocks = import:Std.Time.SystemClock;
-let stopwatches = import:Std.Time.Stopwatch;
-let result = import:Std.Core.Result;
+import Std.Time.Duration as durations;
+import Std.Time.SystemClock as system_clocks;
+import Std.Time.Stopwatch as stopwatches;
+import Std.Core.Result as result;
 
 let timeout = durations.of_seconds(30).plus(durations.of_millis(500));
 let millis = timeout.to_millis();
 
-let wait_a_bit = func {
+const wait_a_bit = func {
     let clock = system_clocks.create();
     let started = clock.monotonic();          // Result<Duration>
     let _ = clock.sleep(durations.of_millis(10));
@@ -423,23 +423,23 @@ let wait_a_bit = func {
 };
 ```
 
-`Duration` (nanosecond precision) and `Instant` are `#Final`, `#NoDiscard` value classes with arithmetic methods; their stored components are fields (`instant.epoch_seconds`, `date.year`, `offset.total_seconds`); `LocalDate`, `LocalTime`, `LocalDateTime`, `ZoneOffset` (fixed offsets only, no time zones), and `DayOfWeek` cover calendars. `Clock` is an interface implemented by `SystemClock` and `FixedClock`; take a `Clock` parameter to make code testable. Reading the clock needs the clock capability.
+`Duration` (nanosecond precision) and `Instant` are `const`, `#NoDiscard` value classes with arithmetic methods; their stored components are fields (`instant.epoch_seconds`, `date.year`, `offset.total_seconds`); `LocalDate`, `LocalTime`, `LocalDateTime`, `ZoneOffset` (fixed offsets only, no time zones), and `DayOfWeek` cover calendars. `Clock` is an interface implemented by `SystemClock` and `FixedClock`; take a `Clock` parameter to make code testable. Reading the clock needs the clock capability.
 
 ## Randomness
 
 <!-- example: run -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let randoms = import:Std.Random.Random;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Random.Random as randoms;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let rng = randoms.seeded(42);                  // deterministic xoshiro256**
         let first = rng.next_int_below(100);
         let again = randoms.seeded(42).next_int_below(100);
         console.println("{}", first == again);
-        let deck: int[list] = new([1, 2, 3, 4]);
+        let deck: List<int> = new([1, 2, 3, 4]);
         rng.shuffle<int>(deck);
         console.println("{}", deck.length);
         return program.ExitCode.Ok;
@@ -458,11 +458,11 @@ true
 
 <!-- example: check -->
 ```neura
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let loggers = import:Std.Log.Logger;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Log.Logger as loggers;
 
-let home = func -> string {
+const home = func -> string {
     return match (program.Environment.get("HOME")) {
         program.Environment.Lookup.Found(value) => value,
         program.Environment.Lookup.Missing => "",
@@ -472,7 +472,7 @@ let home = func -> string {
 
 let log = loggers.create("app", func(line: string) { console.error_line(line); }, loggers.LogLevel.Info);
 
-let stop = func {
+const stop = func {
     log.level = loggers.LogLevel.Debug;               // a field: no set_level
     log.info("stopping");
     program.Process.exit(program.ExitCode.Failure);   // or Process.exit(3)
@@ -485,9 +485,9 @@ A test is an exported, zero-argument, `void` function whose name starts with `te
 
 <!-- example: test -->
 ```neura
-let test = import:Std.Test;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
+import Std.Test as test;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
 
 let MathTests = module (
     export let test_arithmetic = func {
@@ -516,7 +516,7 @@ Assertions: `assert`, `assert_with`, `fail`, `assert_equal_int32`, `assert_equal
 | --- | --- |
 | `Std.Core` | `Optional`, `Result`, `Error`, `Unit`, `Cell`, `Ordering`, `Comparable`, `Comparators`, `Hash`, `IntRange`, `Version`, `String`, `StringBuilder`, `Variadic`, `Failure`, `Bool`, `Int8`..`Int64`, `UInt8`..`UInt64`, `Float16`, `BFloat16`, `Float32`, `Float64` |
 | `Std.Text` | `Strings`, `Scalars`, `Regex`, `Charsets` |
-| `Std.Collections` | Interfaces `Iterator`, `Iterable`, `Collection`, `MutableCollection`, `List`, `MutableList`, `Set`, `MutableSet`, `SortedSet`, `Queue`, `Deque`, `Map`, `MutableMap`, `SortedMap`; classes `ArrayList`, `ArrayDeque`, `LinkedList`, `PriorityQueue`, `BitSet`, `OrdinalMap`, `HashMap`, `HashSet`, `IntMap`, `StringMap`, `TreeMap`, `TreeSet`, `ImmutableList`, `ImmutableSet`, `ImmutableMap`, `Sequence`; helpers `Sorting`, `Lists`, `Sets`, `Maps` |
+| `Std.Collections` | Interfaces `Iterator`, `Iterable`, `Collection`, `MutableCollection`, `List`, `MutableList`, `Set`, `MutableSet`, `SortedSet`, `Queue`, `Deque`, `Map`, `MutableMap`, `SortedMap`; classes `ArrayList`, `ArrayDeque`, `LinkedList`, `PriorityQueue`, `BitSet`, `OrdinalMap`, `Map`, `Set`, `IntMap`, `StringMap`, `TreeMap`, `TreeSet`, `ImmutableList`, `ImmutableSet`, `ImmutableMap`, `Sequence`; helpers `Sorting`, `Lists`, `Sets`, `Maps` |
 | `Std.Math` | `Math`, `BigInteger`, `BigDecimal` |
 | `Std.Time` | `Duration`, `Instant`, `Clock`, `SystemClock`, `FixedClock`, `Stopwatch`, `LocalDate`, `LocalTime`, `LocalDateTime`, `ZoneOffset`, `DayOfWeek` |
 | `Std.Concurrent` | `Task`, `Scope`, `Channel`, `Cancellation`, `Timer`, `Tasks`, `WorkerGroup`, `Parallel`, `AtomicInt64`, `Semaphore`, `Guarded` |

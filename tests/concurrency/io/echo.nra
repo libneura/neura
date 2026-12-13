@@ -5,16 +5,16 @@
 // 10.4). A listener and a stream are class instances, which do not cross a
 // spawn (section 5.1), so each connection is served by the task that owns its
 // listener; the ports and the results cross through channels.
-let channels = import:Std.Concurrent.Channel;
-let console = import:Std.Io.Console;
-let durations = import:Std.Time.Duration;
-let listeners = import:Std.Net.TcpListener;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
-let streams = import:Std.Net.TcpStream;
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Time.Duration as durations;
+import Std.Net.TcpListener as listeners;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.TcpStream as streams;
 
-let bytes_of = func(text: string) -> uint8[list] {
-    let out: uint8[list] = new;
+const bytes_of = func(text: string) -> List<uint8> {
+    let out: List<uint8> = new;
     let i = 0;
     while (i < text.byte_length) {
         out.append(text.byte_at(i));
@@ -23,8 +23,8 @@ let bytes_of = func(text: string) -> uint8[list] {
     return out;
 };
 
-let text_of = func(data: uint8[list]) -> string {
-    let [valid, text] = string.from_utf8(data);
+const text_of = func(data: List<uint8>) -> string {
+    let (valid, text) = string.from_utf8(data);
     if (!valid) {
         return "<invalid>";
     }
@@ -33,7 +33,7 @@ let text_of = func(data: uint8[list]) -> string {
 
 // Echoes everything the peer sends until it closes its side; the number of
 // bytes echoed, or -1 on a failure.
-let echo_all = func(stream: streams.TcpStream) -> int {
+const echo_all = func(stream: streams.TcpStream) -> int {
     let total = 0;
     let more = true;
     while (more) {
@@ -55,7 +55,7 @@ let echo_all = func(stream: streams.TcpStream) -> int {
     return total;
 };
 
-let serve = func(ports: channels.Sender<int>, served: channels.Sender<int>) {
+const serve = func(ports: channels.Sender<int>, served: channels.Sender<int>) {
     match (listeners.bind("127.0.0.1", 0)) {
         result.Result.Err(_) => {
             ports.send(0 - 1);
@@ -77,10 +77,10 @@ let serve = func(ports: channels.Sender<int>, served: channels.Sender<int>) {
     }
 };
 
-let ask = func(stream: streams.TcpStream, line: string) -> string {
+const ask = func(stream: streams.TcpStream, line: string) -> string {
     let sent = stream.write(bytes_of(line));
     // Half-close is not offered, so read exactly what was sent.
-    let reply: uint8[list] = new;
+    let reply: List<uint8> = new;
     let wanted = line.byte_length;
     while (reply.length < wanted) {
         match (stream.read(64)) {
@@ -100,7 +100,7 @@ let ask = func(stream: streams.TcpStream, line: string) -> string {
     return text_of(reply);
 };
 
-let client = func(id: int, ports: channels.Receiver<int>, replies: channels.Sender<string>) {
+const client = func(id: int, ports: channels.Receiver<int>, replies: channels.Sender<string>) {
     let port = 0 - 1;
     match (ports.receive()) {
         channels.Received.Value(chosen) => {
@@ -123,7 +123,7 @@ let client = func(id: int, ports: channels.Receiver<int>, replies: channels.Send
     }
 };
 
-let collect = func(label: string, replies: channels.Receiver<string>, served: channels.Receiver<int>) {
+const collect = func(label: string, replies: channels.Receiver<string>, served: channels.Receiver<int>) {
     match (replies.receive()) {
         channels.Received.Value(text) => {
             console.print_line(label + " heard: " + text);
@@ -143,7 +143,7 @@ let collect = func(label: string, replies: channels.Receiver<string>, served: ch
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let ports0 = channels.open<int>(1);
         let ports1 = channels.open<int>(1);
         let served0 = channels.open<int>(1);

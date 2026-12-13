@@ -1,0 +1,539 @@
+import * from Std.Core.Error;
+import Std.Net.Http.Internal.Huffman as huffman;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
+
+/// @brief HPACK (RFC 7541), the field compression of HTTP/2: a stateful decoder and a stateless encoder.
+/// Library-internal: `Std.Net.Http.H2` uses it on both sides of a connection.
+///
+/// **Decoder.** One per connection, since its dynamic table lives as long as the connection. The table is
+/// bounded by the size the connection advertised in SETTINGS_HEADER_TABLE_SIZE. Every peer-controlled size is
+/// checked:
+///
+/// - an integer longer than 5 octets or above 2^31-1, a string longer than the rest of the block, index 0, and
+///   an index past the tables are errors;
+/// - a Huffman string must end with at most 7 bits of padding, all ones, and must not contain the EOS symbol
+///   (section 5.2);
+/// - a dynamic table size update above the advertised size, or after the first field of a block, is an error
+///   (section 4.2); several at the start of a block are allowed;
+/// - the decoded list is measured as SETTINGS_MAX_HEADER_LIST_SIZE measures it (RFC 9113 section 6.5.2): each
+///   field's name and value octets plus 32.
+///
+/// A malformed block fails with the Custom error `CompressionErrorCode` ("COMPRESSION_ERROR"). The table is
+/// then out of step with the peer's, so the connection must end (RFC 9113 section 4.3). A list over the
+/// caller's limit fails with `ListLimitCode`, and a name or value that is not UTF-8 with `InvalidFieldCode`.
+/// Both are reported only after the whole block is decoded, so the table stays in step: they concern one
+/// stream, and the connection can go on. A Huffman string is checked against the limit while it is decoded,
+/// so no string grows past it, whatever its coded length (decoded text can be about 8/5 of the coded octets).
+/// A string over the limit is not kept. If it is indexed, its entry is larger than any table the decoder
+/// allows, so inserting it empties the table, as section 4.4 requires, whatever its exact text.
+///
+/// **Encoder.** It never inserts into the peer's table. Its first block starts with a dynamic table size update
+/// to 0, so the peer's table size never matters. A field whose name and value are in the static table is sent
+/// as an index. Any other field is a literal without indexing, with an indexed name when the static table has
+/// the name, and with each string Huffman-coded when that is shorter. `authorization`, `proxy-authorization`,
+/// `cookie` and `set-cookie` are sent as never-indexed literals (section 7.1.3).
+.Since("0.3.1")
+export let Hpack = module (
+    /// @brief The code of the Custom error of a malformed block: the HTTP/2 error name.
+    export const CompressionErrorCode: string = "COMPRESSION_ERROR";
+    /// @brief The code of the Custom error of a field list over the caller's limit.
+    export const ListLimitCode: string = "hpack.header_list_size";
+    /// @brief The code of the Custom error of a name or value that is not UTF-8.
+    export const InvalidFieldCode: string = "hpack.invalid_field";
+    /// @brief The octets each entry and each field count beyond their name and value (section 4.1).
+    export const EntryOverhead: int = 32;
+    /// @brief The number of static table entries (Appendix A).
+    export const StaticLength: int = 61;
+    /// @brief The largest integer the decoder accepts, 2^31-1.
+    const MaxInteger: int64 = 2147483647;
+
+    /// @brief The names of the static table, index 1 first.
+    let static_names = func -> List<string> => new([
+        ":authority", ":method", ":method", ":path", ":path", ":scheme", ":scheme", ":status", ":status", ":status",
+        ":status", ":status", ":status", ":status", "accept-charset", "accept-encoding", "accept-language",
+        "accept-ranges", "accept", "access-control-allow-origin", "age", "allow", "authorization", "cache-control",
+        "content-disposition", "content-encoding", "content-language", "content-length", "content-location",
+        "content-range", "content-type", "cookie", "date", "etag", "expect", "expires", "from", "host", "if-match",
+        "if-modified-since", "if-none-match", "if-range", "if-unmodified-since", "last-modified", "link",
+        "location", "max-forwards", "proxy-authenticate", "proxy-authorization", "range", "referer", "refresh",
+        "retry-after", "server", "set-cookie", "strict-transport-security", "transfer-encoding", "user-agent",
+        "vary", "via", "www-authenticate"
+    ]);
+
+    /// @brief The values of the static table, parallel to the names.
+    let static_values = func -> List<string> => new([
+        "", "GET", "POST", "/", "/index.html", "http", "https", "200", "204", "206", "304", "400", "404", "500", "",
+        "gzip, deflate", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+        "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""
+    ]);
+
+    /// @brief The Custom error of a malformed block.
+    let malformed = func(text: string) -> Error => custom(CompressionErrorCode, text);
+
+    /// @brief A decoded integer and the offset after it, or why it is malformed.
+    const IntegerRead = enum (Value(int, int), Malformed(string));
+
+    /// @brief The integer with a `prefix`-bit prefix at `at` (section 5.1).
+    let read_integer = func(block: List<uint8>, at: int, prefix: int) -> IntegerRead {
+        last mask = (1 << prefix) - 1;
+        last value = (block[at] as int) & mask;
+        let next = at + 1;
+        if (value < mask) {
+            return IntegerRead.Value(value, next);
+        }
+        let total: int64 = value as int64;
+        let shift = 0;
+        while (true) {
+            if (next >= block.length) {
+                return IntegerRead.Malformed("truncated integer");
+            }
+            if (shift > 28) {
+                return IntegerRead.Malformed("integer longer than 5 octets");
+            }
+            last octet = block[next] as int;
+            next++;
+            total += ((octet & 127) as int64) << shift;
+            if (total > MaxInteger) {
+                return IntegerRead.Malformed("integer above 2^31-1");
+            }
+            if ((octet & 128) == 0) {
+                return IntegerRead.Value(total as int, next);
+            }
+            shift += 7;
+        }
+    };
+
+    /// @brief Appends `value` with a `prefix`-bit prefix in an octet whose higher bits are `pattern`.
+    let write_integer = func(out: List<uint8>, pattern: int, prefix: int, value: int) {
+        last mask = (1 << prefix) - 1;
+        if (value < mask) {
+            out.append((pattern | value) as uint8);
+            return;
+        }
+        out.append((pattern | mask) as uint8);
+        let rest = value - mask;
+        while (rest >= 128) {
+            out.append(((rest % 128) + 128) as uint8);
+            rest = rest / 128;
+        }
+        out.append(rest as uint8);
+    };
+
+    /// @brief One decoded string: its text, its length in octets, whether it is UTF-8, and the offset after it;
+    /// or a string over the limit with the offset after it; or why it is malformed.
+    const StringRead = enum (Text(string, int, bool, int), Oversized(int), Malformed(string));
+
+    /// @brief An HPACK decoder with its dynamic table (section 2.3.2).
+    .[NotThreadSafe]
+    export const Decoder = class (
+        /// @brief The table size this end advertised (SETTINGS_HEADER_TABLE_SIZE): the most a size update may set.
+        export last advertised: int;
+        /// @brief The table's current maximum size, as the last size update set it.
+        let limit: int;
+        /// @brief The table's current size: the sum of its entries' sizes.
+        let used: int = 0;
+        /// @brief The entries' names, oldest first from `oldest`; the newest is last.
+        let names: List<string> = new;
+        /// @brief The entries' values.
+        let values: List<string> = new;
+        /// @brief Each entry's name length in octets, as received; with the value's it gives the entry's size
+        /// (section 4.1), whatever text the table keeps.
+        let name_sizes: List<int> = new;
+        /// @brief Each entry's value length in octets.
+        let value_sizes: List<int> = new;
+        /// @brief Whether the entry's name is UTF-8.
+        let name_ok: List<bool> = new;
+        /// @brief Whether the entry's value is UTF-8.
+        let value_ok: List<bool> = new;
+        /// @brief The position of the oldest entry still in the table.
+        let oldest: int = 0;
+        /// @brief The Huffman tables.
+        last code: huffman.Code;
+        /// @brief The static table's names.
+        last fixed_names: List<string>;
+        /// @brief The static table's values.
+        last fixed_values: List<string>;
+
+        /// @brief A decoder whose table may grow to `table_size` octets. A negative size traps with "invalid
+        /// argument: table size".
+        export const init = func(table_size: int) {
+            if (table_size < 0) {
+                trap_with_message("invalid argument: table size");
+            }
+            advertised = table_size;
+            limit = table_size;
+            code = new huffman.Code();
+            fixed_names = static_names();
+            fixed_values = static_values();
+        };
+
+        /// @brief The number of entries in the dynamic table.
+        export const entries = func -> int => names.length - oldest;
+
+        /// @brief The dynamic table's size in octets (section 4.1).
+        export const table_octets = func -> int => used;
+
+        /// @brief The dynamic table's current maximum size.
+        export const table_limit = func -> int => limit;
+
+        /// @brief The name and value of dynamic entry `position`, 1 being the newest. A position outside the
+        /// table traps with "invalid argument: position".
+        export const entry = func(position: int) -> (string, string) {
+            if (position < 1 || position > entries()) {
+                trap_with_message("invalid argument: position");
+            }
+            return (names[names.length - position], values[names.length - position]);
+        };
+
+        /// @brief The fields of one complete header block, in order. `list_limit` bounds the decoded list as
+        /// SETTINGS_MAX_HEADER_LIST_SIZE does. The module documentation lists the errors.
+        .NoDiscard
+        export const decode = func(block: List<uint8>, list_limit: int) -> Result<List<(string, string)>> {
+            last fields: List<(string, string)> = new;
+            // A string longer than this cannot be part of an accepted list, and its entry would empty any table
+            // this decoder allows.
+            last string_limit = if (list_limit > advertised) list_limit else advertised;
+            let at = 0;
+            let started = false;
+            let list_size: int64 = 0;
+            let over = false;
+            let invalid = false;
+            while (at < block.length) {
+                last first = block[at] as int;
+                if ((first & 224) == 32) {
+                    // A dynamic table size update (section 6.3).
+                    if (started) {
+                        return Result<List<(string, string)>>.Err(
+                            malformed("dynamic table size update after the first field of a block"));
+                    }
+                    match (read_integer(block, at, 5)) {
+                        IntegerRead.Malformed(reason) => {
+                            return Result<List<(string, string)>>.Err(malformed(reason));
+                        },
+                        IntegerRead.Value(size, next) => {
+                            if (size > advertised) {
+                                return Result<List<(string, string)>>.Err(malformed("dynamic table size update to "
+                                    + size.to_string() + " above the advertised " + advertised.to_string()));
+                            }
+                            limit = size;
+                            evict(0);
+                            at = next;
+                        },
+                    }
+                    continue;
+                }
+                started = true;
+                let name = "";
+                let value = "";
+                let name_octets = 0;
+                let value_octets = 0;
+                let kept = true;
+                let name_good = true;
+                let value_good = true;
+                let indexing = false;
+                if ((first & 128) != 0) {
+                    // An indexed field (section 6.1).
+                    match (read_integer(block, at, 7)) {
+                        IntegerRead.Malformed(reason) => {
+                            return Result<List<(string, string)>>.Err(malformed(reason));
+                        },
+                        IntegerRead.Value(index, next) => {
+                            if (index == 0) {
+                                return Result<List<(string, string)>>.Err(malformed("index 0"));
+                            }
+                            if (index > StaticLength + entries()) {
+                                return Result<List<(string, string)>>.Err(
+                                    malformed("index " + index.to_string() + " past the tables"));
+                            }
+                            if (index <= StaticLength) {
+                                name = fixed_names[index - 1];
+                                value = fixed_values[index - 1];
+                                name_octets = name.byte_length;
+                                value_octets = value.byte_length;
+                            } else {
+                                last position = names.length - (index - StaticLength);
+                                name = names[position];
+                                value = values[position];
+                                name_good = name_ok[position];
+                                value_good = value_ok[position];
+                                name_octets = name_sizes[position];
+                                value_octets = value_sizes[position];
+                            }
+                            at = next;
+                        },
+                    }
+                } else {
+                    // A literal (section 6.2): with incremental indexing (01, 6-bit prefix), or without indexing
+                    // (0000) or never indexed (0001), both with a 4-bit prefix.
+                    indexing = (first & 64) != 0;
+                    match (read_integer(block, at, if (indexing) 6 else 4)) {
+                        IntegerRead.Malformed(reason) => {
+                            return Result<List<(string, string)>>.Err(malformed(reason));
+                        },
+                        IntegerRead.Value(index, next) => {
+                            at = next;
+                            if (index > StaticLength + entries()) {
+                                return Result<List<(string, string)>>.Err(
+                                    malformed("name index " + index.to_string() + " past the tables"));
+                            }
+                            if (index == 0) {
+                                match (read_string(block, at, string_limit)) {
+                                    StringRead.Malformed(reason) => {
+                                        return Result<List<(string, string)>>.Err(malformed(reason));
+                                    },
+                                    StringRead.Oversized(after) => {
+                                        kept = false;
+                                        name_octets = string_limit + 1;
+                                        at = after;
+                                    },
+                                    StringRead.Text(text, octets, good, after) => {
+                                        name = text;
+                                        name_octets = octets;
+                                        name_good = good;
+                                        at = after;
+                                    },
+                                }
+                            } else if (index <= StaticLength) {
+                                name = fixed_names[index - 1];
+                                name_octets = name.byte_length;
+                            } else {
+                                last position = names.length - (index - StaticLength);
+                                name = names[position];
+                                name_octets = name_sizes[position];
+                                name_good = name_ok[position];
+                            }
+                        },
+                    }
+                    match (read_string(block, at, string_limit)) {
+                        StringRead.Malformed(reason) => {
+                            return Result<List<(string, string)>>.Err(malformed(reason));
+                        },
+                        StringRead.Oversized(after) => {
+                            kept = false;
+                            value_octets = string_limit + 1;
+                            at = after;
+                        },
+                        StringRead.Text(text, octets, good, after) => {
+                            value = text;
+                            value_octets = octets;
+                            value_good = good;
+                            at = after;
+                        },
+                    }
+                }
+                list_size += (name_octets as int64) + (value_octets as int64) + (EntryOverhead as int64);
+                if (!kept || list_size > (list_limit as int64)) {
+                    over = true;
+                }
+                if (!name_good || !value_good) {
+                    invalid = true;
+                }
+                if (indexing) {
+                    insert(name, value, name_octets, value_octets, name_good, value_good);
+                }
+                if (!over && !invalid) {
+                    fields.append((name, value));
+                }
+            }
+            if (over) {
+                return Result<List<(string, string)>>.Err(custom(ListLimitCode,
+                    "the header list is larger than " + list_limit.to_string() + " octets"));
+            }
+            if (invalid) {
+                return Result<List<(string, string)>>.Err(
+                    custom(InvalidFieldCode, "a field name or value is not UTF-8"));
+            }
+            return Result<List<(string, string)>>.Ok(fields);
+        };
+
+        /// @brief The string literal at `at` (section 5.2).
+        const read_string = func(block: List<uint8>, at: int, string_limit: int) -> StringRead {
+            if (at >= block.length) {
+                return StringRead.Malformed("truncated string");
+            }
+            last coded = (block[at] & 128) != 0;
+            match (read_integer(block, at, 7)) {
+                IntegerRead.Malformed(reason) => {
+                    return StringRead.Malformed(reason);
+                },
+                IntegerRead.Value(length, start) => {
+                    if (length > block.length - start) {
+                        return StringRead.Malformed("string longer than the rest of the block");
+                    }
+                    last end = start + length;
+                    let octets: List<uint8> = new;
+                    if (coded) {
+                        match (code.decode(block, start, end, string_limit)) {
+                            Result.Ok(decoded) => {
+                                octets = decoded;
+                            },
+                            Result.Err(problem) => {
+                                return match (problem) {
+                                    Error.Custom(_) => StringRead.Oversized(end),
+                                    _ => StringRead.Malformed(message(problem)),
+                                };
+                            },
+                        }
+                    } else {
+                        for (let i = start; i < end; i++) {
+                            octets.append(block[i]);
+                        }
+                    }
+                    let (good, text) = string.from_utf8(octets);
+                    return StringRead.Text(text, octets.length, good, end);
+                },
+            }
+        };
+
+        /// @brief Adds an entry, evicting the oldest first (section 4.4). An entry larger than the table's
+        /// maximum empties it and is not added. A name or value that is not UTF-8 is stored as empty text, marked
+        /// unusable, with its length as received, so sizes and indices stay in step and a field that uses that
+        /// name or value fails too; a field that uses only the entry's good name does not.
+        const insert = func(name: string, value: string, name_octets: int, value_octets: int, name_good: bool,
+            value_good: bool) {
+            last size = (name_octets as int64) + (value_octets as int64) + (EntryOverhead as int64);
+            if (size > (limit as int64)) {
+                empty();
+                return;
+            }
+            evict(size as int);
+            names.append(name);
+            values.append(value);
+            name_sizes.append(name_octets);
+            value_sizes.append(value_octets);
+            name_ok.append(name_good);
+            value_ok.append(value_good);
+            used += size as int;
+        };
+
+        /// @brief Evicts the oldest entries until `room` more octets fit within the limit.
+        const evict = func(room: int) {
+            while (oldest < names.length && used + room > limit) {
+                used -= name_sizes[oldest] + value_sizes[oldest] + EntryOverhead;
+                oldest++;
+            }
+            if (oldest > 32 && oldest * 2 > names.length) {
+                compact();
+            }
+        };
+
+        /// @brief Evicts every entry.
+        const empty = func {
+            names = new;
+            values = new;
+            name_sizes = new;
+            value_sizes = new;
+            name_ok = new;
+            value_ok = new;
+            oldest = 0;
+            used = 0;
+        };
+
+        /// @brief Drops the evicted entries from the lists.
+        const compact = func {
+            last kept_names: List<string> = new;
+            last kept_values: List<string> = new;
+            last kept_name_sizes: List<int> = new;
+            last kept_value_sizes: List<int> = new;
+            last kept_name_ok: List<bool> = new;
+            last kept_value_ok: List<bool> = new;
+            for (let i = oldest; i < names.length; i++) {
+                kept_names.append(names[i]);
+                kept_values.append(values[i]);
+                kept_name_sizes.append(name_sizes[i]);
+                kept_value_sizes.append(value_sizes[i]);
+                kept_name_ok.append(name_ok[i]);
+                kept_value_ok.append(value_ok[i]);
+            }
+            names = kept_names;
+            values = kept_values;
+            name_sizes = kept_name_sizes;
+            value_sizes = kept_value_sizes;
+            name_ok = kept_name_ok;
+            value_ok = kept_value_ok;
+            oldest = 0;
+        };
+
+        /// @brief "Hpack.Decoder(ENTRIES entries, USED/LIMIT octets)".
+        export override const to_string = func -> string => "Hpack.Decoder(" + entries().to_string() + " entries, "
+            + used.to_string() + "/" + limit.to_string() + " octets)";
+    );
+
+    /// @brief An HPACK encoder that never inserts into the peer's table.
+    .[NotThreadSafe]
+    export const Encoder = class (
+        /// @brief Whether a block has been encoded, so the size update to 0 was sent.
+        let started: bool = false;
+        /// @brief The Huffman tables.
+        last code: huffman.Code;
+        /// @brief The static table's names.
+        last fixed_names: List<string>;
+        /// @brief The static table's values.
+        last fixed_values: List<string>;
+
+        /// @brief An encoder for one connection.
+        export const init = func {
+            code = new huffman.Code();
+            fixed_names = static_names();
+            fixed_values = static_values();
+        };
+
+        /// @brief The header block of `fields`, in order. Names are sent as given: the caller lowercases and
+        /// checks them.
+        .NoDiscard
+        export const encode = func(fields: List<(string, string)>) -> List<uint8> {
+            last out: List<uint8> = new;
+            if (!started) {
+                started = true;
+                write_integer(out, 32, 5, 0);
+            }
+            for (let field in fields) {
+                let (name, value) = field;
+                let name_index = 0;
+                let full_index = 0;
+                for (let i = 0; i < StaticLength; i++) {
+                    if (fixed_names[i] == name) {
+                        if (name_index == 0) {
+                            name_index = i + 1;
+                        }
+                        if (fixed_values[i] == value) {
+                            full_index = i + 1;
+                            break;
+                        }
+                    }
+                }
+                last sensitive = name == "authorization" || name == "proxy-authorization" || name == "cookie"
+                    || name == "set-cookie";
+                if (full_index > 0 && !sensitive) {
+                    write_integer(out, 128, 7, full_index);
+                    continue;
+                }
+                write_integer(out, if (sensitive) 16 else 0, 4, name_index);
+                if (name_index == 0) {
+                    write_string(out, name);
+                }
+                write_string(out, value);
+            }
+            return out;
+        };
+
+        /// @brief Appends a string literal, Huffman-coded when that is shorter (section 5.2).
+        const write_string = func(out: List<uint8>, text: string) {
+            last octets = strings.to_bytes(text);
+            last coded = code.encoded_length(octets);
+            if (coded < octets.length) {
+                write_integer(out, 128, 7, coded);
+                code.encode_into(octets, out);
+                return;
+            }
+            write_integer(out, 0, 7, octets.length);
+            for (let b in octets) {
+                out.append(b);
+            }
+        };
+
+        /// @brief "Hpack.Encoder".
+        export override const to_string = func -> string => "Hpack.Encoder";
+    );
+);

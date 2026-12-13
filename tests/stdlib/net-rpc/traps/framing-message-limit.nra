@@ -1,0 +1,12 @@
+// status: 134
+// stderr: invalid argument: max_size
+import Std.Net.Rpc.Framing as framing;
+import Std.Program as program;
+
+// A message decoder needs a limit of zero or more.
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last decoder = new framing.MessageDecoder(-1, false);
+        return if (decoder.to_string() == "") program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

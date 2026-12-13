@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/narrowing-arm-binding-capture.nra:7:59
+  |
+7 | ...inner: Box? => if (inner != nil) new func() -> int => inner.size else new func() -> int => 0,
+  |                                                          ^^^^^^^^^^
+  |                                                          ----- this has type Box?, which may be absent
+  |
+  = help: a test outside a lambda or generator does not narrow what it captures: test it inside, as in 'if (inner != nil) { ... }', or capture a copy made under the test, as in 'const kept = inner;'
+help: unwrap it, which traps when it is absent
+  |
+7 | ...x? => if (inner != nil) new func() -> int => (inner as Box).size else new func() -> int => 0,
+  |                                                 +     ++++++++
+
+For more information about this error, try `neura explain E0592`.

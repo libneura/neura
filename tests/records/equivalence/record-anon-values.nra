@@ -1,0 +1,51 @@
+// Anonymous records (Types.md, Anonymous records): `record (x: int, y: int)`
+// is a structural record type whose identity is its set of fields, and
+// `record { x: 1, y: 2 }` a value of it. The values are evaluated in written
+// order; the fields are read, compared, hashed, printed and copied as a
+// named record's components are, in canonical order (by name).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let log: string = "";
+
+const note = func(text: string, value: int) -> int {
+    log = log + text;
+    return value;
+};
+
+const point = func(x: int, y: int) -> record (x: int, y: int) => record { y: y, x: x };
+
+// The fields in another order: the same type.
+const total = func(p: record (y: int, x: int)) -> int => p.x + p.y;
+
+const wide = func() -> record (n: int64, name: string?) => record { name: nil, n: 1 };
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let p = record { y: note("y", 2), x: note("x", 1) };
+        console.print_line(log);
+        console.print_line(p.to_string());
+        console.print_line(typeof(p).to_string());
+        let q: record (x: int, y: int) = point(1, 2);
+        console.print_line((p == q).to_string() + " " + (p != q).to_string() + " " + p.equals(q).to_string() + " " +
+            (p.hash_code() == q.hash_code()).to_string());
+        console.print_line(total(q).to_string());
+        let moved = with(q) { x: 10 };
+        console.print_line(moved.to_string() + " " + (moved == q).to_string() + " " + q.x.to_string());
+        let w = wide();
+        console.print_line(w.to_string() + " " + (w.name ?? "-") + " " + (w == record { n: 1, name: nil }).to_string());
+        let z = record { f: 0.0 };
+        let nz = record { f: -0.0 };
+        let nan = record { f: 0.0 / 0.0 };
+        console.print_line((z == nz).to_string() + " " + z.equals(nz).to_string() + " " + (nan == nan).to_string() + " " +
+            nan.equals(nan).to_string());
+        let nested = record { outer: record { inner: 2.5 }, tag: (1, true) };
+        console.print_line(nested.to_string() + " " + nested.outer.inner.to_string());
+        console.print_line(typeof(nested).to_string());
+        let maybe: record (x: int, y: int)? = nil;
+        console.print_line((maybe == nil).to_string());
+        maybe = p;
+        console.print_line((maybe == p).to_string() + " " + (maybe?.x ?? 0).to_string());
+        return program.ExitCode.Ok;
+    };
+);

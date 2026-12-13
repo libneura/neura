@@ -16,8 +16,8 @@ The [standard library specification](Stdlib-Design) gives the shared contracts. 
 | [`Std.Collections.Collection`](Stdlib-Collections-Collection) | [Contracts](Stdlib-Collections-Collection#detailed-contracts) | [Declarations](Stdlib-Collections-Collection#exported-declarations) |
 | [`Std.Collections.Deque`](Stdlib-Collections-Deque) | [Contracts](Stdlib-Collections-Deque#detailed-contracts) | [Declarations](Stdlib-Collections-Deque#exported-declarations) |
 | [`Std.Collections.Frozen`](Stdlib-Collections-Frozen) | [Contracts](Stdlib-Collections-Frozen#detailed-contracts) | [Declarations](Stdlib-Collections-Frozen#exported-declarations) |
-| [`Std.Collections.HashMap`](Stdlib-Collections-HashMap) | [Contracts](Stdlib-Collections-HashMap#detailed-contracts) | [Declarations](Stdlib-Collections-HashMap#exported-declarations) |
-| [`Std.Collections.HashSet`](Stdlib-Collections-HashSet) | [Contracts](Stdlib-Collections-HashSet#detailed-contracts) | [Declarations](Stdlib-Collections-HashSet#exported-declarations) |
+| [`Std.Collections.Map`](Stdlib-Collections-Map) | [Contracts](Stdlib-Collections-Map#detailed-contracts) | [Declarations](Stdlib-Collections-Map#exported-declarations) |
+| [`Std.Collections.Set`](Stdlib-Collections-Set) | [Contracts](Stdlib-Collections-Set#detailed-contracts) | [Declarations](Stdlib-Collections-Set#exported-declarations) |
 | [`Std.Collections.ImmutableList`](Stdlib-Collections-ImmutableList) | [Contracts](Stdlib-Collections-ImmutableList#detailed-contracts) | [Declarations](Stdlib-Collections-ImmutableList#exported-declarations) |
 | [`Std.Collections.ImmutableMap`](Stdlib-Collections-ImmutableMap) | [Contracts](Stdlib-Collections-ImmutableMap#detailed-contracts) | [Declarations](Stdlib-Collections-ImmutableMap#exported-declarations) |
 | [`Std.Collections.ImmutableSet`](Stdlib-Collections-ImmutableSet) | [Contracts](Stdlib-Collections-ImmutableSet#detailed-contracts) | [Declarations](Stdlib-Collections-ImmutableSet#exported-declarations) |
@@ -25,9 +25,9 @@ The [standard library specification](Stdlib-Design) gives the shared contracts. 
 | [`Std.Collections.Iterable`](Stdlib-Collections-Iterable) | [Contracts](Stdlib-Collections-Iterable#detailed-contracts) | [Declarations](Stdlib-Collections-Iterable#exported-declarations) |
 | [`Std.Collections.Iterator`](Stdlib-Collections-Iterator) | [Contracts](Stdlib-Collections-Iterator#detailed-contracts) | [Declarations](Stdlib-Collections-Iterator#exported-declarations) |
 | [`Std.Collections.LinkedList`](Stdlib-Collections-LinkedList) | [Contracts](Stdlib-Collections-LinkedList#detailed-contracts) | [Declarations](Stdlib-Collections-LinkedList#exported-declarations) |
-| [`Std.Collections.List`](Stdlib-Collections-List) | [Contracts](Stdlib-Collections-List#detailed-contracts) | [Declarations](Stdlib-Collections-List#exported-declarations) |
+| [`Std.Collections.ListView`](Stdlib-Collections-ListView) | [Contracts](Stdlib-Collections-ListView#detailed-contracts) | [Declarations](Stdlib-Collections-ListView#exported-declarations) |
 | [`Std.Collections.Lists`](Stdlib-Collections-Lists) | [Contracts](Stdlib-Collections-Lists#detailed-contracts) | [Declarations](Stdlib-Collections-Lists#exported-declarations) |
-| [`Std.Collections.Map`](Stdlib-Collections-Map) | [Contracts](Stdlib-Collections-Map#detailed-contracts) | [Declarations](Stdlib-Collections-Map#exported-declarations) |
+| [`Std.Collections.MapView`](Stdlib-Collections-MapView) | [Contracts](Stdlib-Collections-MapView#detailed-contracts) | [Declarations](Stdlib-Collections-MapView#exported-declarations) |
 | [`Std.Collections.Maps`](Stdlib-Collections-Maps) | [Contracts](Stdlib-Collections-Maps#detailed-contracts) | [Declarations](Stdlib-Collections-Maps#exported-declarations) |
 | [`Std.Collections.MutableCollection`](Stdlib-Collections-MutableCollection) | [Contracts](Stdlib-Collections-MutableCollection#detailed-contracts) | [Declarations](Stdlib-Collections-MutableCollection#exported-declarations) |
 | [`Std.Collections.MutableList`](Stdlib-Collections-MutableList) | [Contracts](Stdlib-Collections-MutableList#detailed-contracts) | [Declarations](Stdlib-Collections-MutableList#exported-declarations) |
@@ -37,7 +37,7 @@ The [standard library specification](Stdlib-Design) gives the shared contracts. 
 | [`Std.Collections.PriorityQueue`](Stdlib-Collections-PriorityQueue) | [Contracts](Stdlib-Collections-PriorityQueue#detailed-contracts) | [Declarations](Stdlib-Collections-PriorityQueue#exported-declarations) |
 | [`Std.Collections.Queue`](Stdlib-Collections-Queue) | [Contracts](Stdlib-Collections-Queue#detailed-contracts) | [Declarations](Stdlib-Collections-Queue#exported-declarations) |
 | [`Std.Collections.Sequence`](Stdlib-Collections-Sequence) | [Contracts](Stdlib-Collections-Sequence#detailed-contracts) | [Declarations](Stdlib-Collections-Sequence#exported-declarations) |
-| [`Std.Collections.Set`](Stdlib-Collections-Set) | [Contracts](Stdlib-Collections-Set#detailed-contracts) | [Declarations](Stdlib-Collections-Set#exported-declarations) |
+| [`Std.Collections.SetView`](Stdlib-Collections-SetView) | [Contracts](Stdlib-Collections-SetView#detailed-contracts) | [Declarations](Stdlib-Collections-SetView#exported-declarations) |
 | [`Std.Collections.Sets`](Stdlib-Collections-Sets) | [Contracts](Stdlib-Collections-Sets#detailed-contracts) | [Declarations](Stdlib-Collections-Sets#exported-declarations) |
 | [`Std.Collections.SortedMap`](Stdlib-Collections-SortedMap) | [Contracts](Stdlib-Collections-SortedMap#detailed-contracts) | [Declarations](Stdlib-Collections-SortedMap#exported-declarations) |
 | [`Std.Collections.SortedSet`](Stdlib-Collections-SortedSet) | [Contracts](Stdlib-Collections-SortedSet#detailed-contracts) | [Declarations](Stdlib-Collections-SortedSet#exported-declarations) |
@@ -57,6 +57,7 @@ Tasks, channels, cancellation, timers, and shared-state handles. The [concurrenc
 | [`Std.Concurrent.Channel`](Stdlib-Concurrent-Channel) | [Contracts](Stdlib-Concurrent-Channel#detailed-contracts) | [Declarations](Stdlib-Concurrent-Channel#exported-declarations) |
 | [`Std.Concurrent.Guarded`](Stdlib-Concurrent-Guarded) | [Contracts](Stdlib-Concurrent-Guarded#detailed-contracts) | [Declarations](Stdlib-Concurrent-Guarded#exported-declarations) |
 | [`Std.Concurrent.Parallel`](Stdlib-Concurrent-Parallel) | [Contracts](Stdlib-Concurrent-Parallel#detailed-contracts) | [Declarations](Stdlib-Concurrent-Parallel#exported-declarations) |
+| [`Std.Concurrent.Pending`](Stdlib-Concurrent-Pending) | [Contracts](Stdlib-Concurrent-Pending#detailed-contracts) | [Declarations](Stdlib-Concurrent-Pending#exported-declarations) |
 | [`Std.Concurrent.Scope`](Stdlib-Concurrent-Scope) | [Contracts](Stdlib-Concurrent-Scope#detailed-contracts) | [Declarations](Stdlib-Concurrent-Scope#exported-declarations) |
 | [`Std.Concurrent.Semaphore`](Stdlib-Concurrent-Semaphore) | [Contracts](Stdlib-Concurrent-Semaphore#detailed-contracts) | [Declarations](Stdlib-Concurrent-Semaphore#exported-declarations) |
 | [`Std.Concurrent.Task`](Stdlib-Concurrent-Task) | [Contracts](Stdlib-Concurrent-Task#detailed-contracts) | [Declarations](Stdlib-Concurrent-Task#exported-declarations) |
@@ -72,9 +73,11 @@ Tasks, channels, cancellation, timers, and shared-state handles. The [concurrenc
 | [`Std.Core.BFloat16`](Stdlib-Core-BFloat16) | [Contracts](Stdlib-Core-BFloat16#detailed-contracts) | [Declarations](Stdlib-Core-BFloat16#exported-declarations) |
 | [`Std.Core.Bool`](Stdlib-Core-Bool) | [Contracts](Stdlib-Core-Bool#detailed-contracts) | [Declarations](Stdlib-Core-Bool#exported-declarations) |
 | [`Std.Core.Cell`](Stdlib-Core-Cell) | [Contracts](Stdlib-Core-Cell#detailed-contracts) | [Declarations](Stdlib-Core-Cell#exported-declarations) |
+| [`Std.Core.Pointer`](Stdlib-Core-Pointer) | [Contracts](Stdlib-Core-Pointer#detailed-contracts) | [Declarations](Stdlib-Core-Pointer#exported-declarations) |
 | [`Std.Core.Character`](Stdlib-Core-Character) | [Contracts](Stdlib-Core-Character#detailed-contracts) | [Declarations](Stdlib-Core-Character#exported-declarations) |
 | [`Std.Core.Comparable`](Stdlib-Core-Comparable) | [Contracts](Stdlib-Core-Comparable#detailed-contracts) | [Declarations](Stdlib-Core-Comparable#exported-declarations) |
 | [`Std.Core.Comparators`](Stdlib-Core-Comparators) | [Contracts](Stdlib-Core-Comparators#detailed-contracts) | [Declarations](Stdlib-Core-Comparators#exported-declarations) |
+| [`Std.Core.Convertible`](Stdlib-Core-Convertible) | [Contracts](Stdlib-Core-Convertible#detailed-contracts) | [Declarations](Stdlib-Core-Convertible#exported-declarations) |
 | [`Std.Core.Error`](Stdlib-Core-Error) | [Contracts](Stdlib-Core-Error#detailed-contracts) | [Declarations](Stdlib-Core-Error#exported-declarations) |
 | [`Std.Core.Failure`](Stdlib-Core-Failure) | [Contracts](Stdlib-Core-Failure#detailed-contracts) | [Declarations](Stdlib-Core-Failure#exported-declarations) |
 | [`Std.Core.Float16`](Stdlib-Core-Float16) | [Contracts](Stdlib-Core-Float16#detailed-contracts) | [Declarations](Stdlib-Core-Float16#exported-declarations) |
@@ -236,10 +239,11 @@ Native libraries, memory, and calls; see [Foreign interop](ForeignInterop). Gran
 
 ### `Std.Net`
 
-The networking contracts, TCP streams and listeners, and the packages added in 0.3.0 (proposed; some host calls are stubs). The [specification](Stdlib-Design#114-stdnet) describes each package, and the design note [`docs/design/Net030.md`](https://github.com/Kayyo321/neura/blob/main/docs/design/Net030.md) in the repository lists what each provides and what each stub needs.
+The networking contracts, TCP streams and listeners, and the packages added in 0.3.0 (proposed; some host calls are stubs). The [specification](Stdlib-Design#114-stdnet) describes each package, and the design note [`docs/design/Net030.md`](https://github.com/libneura/neura/blob/main/docs/design/Net030.md) in the repository lists what each provides and what each stub needs.
 
 | Module | Detailed contracts | Exported declarations |
 | --- | --- | --- |
+| [`Std.Net.AcceptedConnection`](Stdlib-Net-AcceptedConnection) | [Contracts](Stdlib-Net-AcceptedConnection#detailed-contracts) | [Declarations](Stdlib-Net-AcceptedConnection#exported-declarations) |
 | [`Std.Net.Connector`](Stdlib-Net-Connector) | [Contracts](Stdlib-Net-Connector#detailed-contracts) | [Declarations](Stdlib-Net-Connector#exported-declarations) |
 | [`Std.Net.Core.ByteRing`](Stdlib-Net-Core-ByteRing) | [Contracts](Stdlib-Net-Core-ByteRing#detailed-contracts) | [Declarations](Stdlib-Net-Core-ByteRing#exported-declarations) |
 | [`Std.Net.Core.CidrBlock`](Stdlib-Net-Core-CidrBlock) | [Contracts](Stdlib-Net-Core-CidrBlock#detailed-contracts) | [Declarations](Stdlib-Net-Core-CidrBlock#exported-declarations) |
@@ -316,6 +320,8 @@ The networking contracts, TCP streams and listeners, and the packages added in 0
 | [`Std.Net.Quic.QuicConfig`](Stdlib-Net-Quic-QuicConfig) | [Contracts](Stdlib-Net-Quic-QuicConfig#detailed-contracts) | [Declarations](Stdlib-Net-Quic-QuicConfig#exported-declarations) |
 | [`Std.Net.Quic.QuicConnection`](Stdlib-Net-Quic-QuicConnection) | [Contracts](Stdlib-Net-Quic-QuicConnection#detailed-contracts) | [Declarations](Stdlib-Net-Quic-QuicConnection#exported-declarations) |
 | [`Std.Net.Quic.QuicEndpoint`](Stdlib-Net-Quic-QuicEndpoint) | [Contracts](Stdlib-Net-Quic-QuicEndpoint#detailed-contracts) | [Declarations](Stdlib-Net-Quic-QuicEndpoint#exported-declarations) |
+| [`Std.Net.Quic.QuicPending`](Stdlib-Net-Quic-QuicPending) | [Contracts](Stdlib-Net-Quic-QuicPending#detailed-contracts) | [Declarations](Stdlib-Net-Quic-QuicPending#exported-declarations) |
+| [`Std.Net.Quic.QuicStream`](Stdlib-Net-Quic-QuicStream) | [Contracts](Stdlib-Net-Quic-QuicStream#detailed-contracts) | [Declarations](Stdlib-Net-Quic-QuicStream#exported-declarations) |
 | [`Std.Net.Quic.ReplayFilter`](Stdlib-Net-Quic-ReplayFilter) | [Contracts](Stdlib-Net-Quic-ReplayFilter#detailed-contracts) | [Declarations](Stdlib-Net-Quic-ReplayFilter#exported-declarations) |
 | [`Std.Net.Quic.SessionTicket`](Stdlib-Net-Quic-SessionTicket) | [Contracts](Stdlib-Net-Quic-SessionTicket#detailed-contracts) | [Declarations](Stdlib-Net-Quic-SessionTicket#exported-declarations) |
 | [`Std.Net.Quic.StreamId`](Stdlib-Net-Quic-StreamId) | [Contracts](Stdlib-Net-Quic-StreamId#detailed-contracts) | [Declarations](Stdlib-Net-Quic-StreamId#exported-declarations) |
@@ -359,12 +365,16 @@ The networking contracts, TCP streams and listeners, and the packages added in 0
 | [`Std.Net.Resilience.TokenBucketLimiter`](Stdlib-Net-Resilience-TokenBucketLimiter) | [Contracts](Stdlib-Net-Resilience-TokenBucketLimiter#detailed-contracts) | [Declarations](Stdlib-Net-Resilience-TokenBucketLimiter#exported-declarations) |
 | [`Std.Net.Resilience.VegasLimit`](Stdlib-Net-Resilience-VegasLimit) | [Contracts](Stdlib-Net-Resilience-VegasLimit#detailed-contracts) | [Declarations](Stdlib-Net-Resilience-VegasLimit#exported-declarations) |
 | [`Std.Net.Rpc.Call`](Stdlib-Net-Rpc-Call) | [Contracts](Stdlib-Net-Rpc-Call#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-Call#exported-declarations) |
+| [`Std.Net.Rpc.CapnProtoWire`](Stdlib-Net-Rpc-CapnProtoWire) | [Contracts](Stdlib-Net-Rpc-CapnProtoWire#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-CapnProtoWire#exported-declarations) |
 | [`Std.Net.Rpc.Codec`](Stdlib-Net-Rpc-Codec) | [Contracts](Stdlib-Net-Rpc-Codec#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-Codec#exported-declarations) |
 | [`Std.Net.Rpc.Deadline`](Stdlib-Net-Rpc-Deadline) | [Contracts](Stdlib-Net-Rpc-Deadline#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-Deadline#exported-declarations) |
+| [`Std.Net.Rpc.FlatBuffersWire`](Stdlib-Net-Rpc-FlatBuffersWire) | [Contracts](Stdlib-Net-Rpc-FlatBuffersWire#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-FlatBuffersWire#exported-declarations) |
 | [`Std.Net.Rpc.Framing`](Stdlib-Net-Rpc-Framing) | [Contracts](Stdlib-Net-Rpc-Framing#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-Framing#exported-declarations) |
 | [`Std.Net.Rpc.Grpc`](Stdlib-Net-Rpc-Grpc) | [Contracts](Stdlib-Net-Rpc-Grpc#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-Grpc#exported-declarations) |
+| [`Std.Net.Rpc.GrpcServer`](Stdlib-Net-Rpc-GrpcServer) | [Contracts](Stdlib-Net-Rpc-GrpcServer#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-GrpcServer#exported-declarations) |
 | [`Std.Net.Rpc.GrpcWeb`](Stdlib-Net-Rpc-GrpcWeb) | [Contracts](Stdlib-Net-Rpc-GrpcWeb#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-GrpcWeb#exported-declarations) |
 | [`Std.Net.Rpc.Health`](Stdlib-Net-Rpc-Health) | [Contracts](Stdlib-Net-Rpc-Health#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-Health#exported-declarations) |
+| [`Std.Net.Rpc.HealthServer`](Stdlib-Net-Rpc-HealthServer) | [Contracts](Stdlib-Net-Rpc-HealthServer#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-HealthServer#exported-declarations) |
 | [`Std.Net.Rpc.Metadata`](Stdlib-Net-Rpc-Metadata) | [Contracts](Stdlib-Net-Rpc-Metadata#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-Metadata#exported-declarations) |
 | [`Std.Net.Rpc.ProtoWire`](Stdlib-Net-Rpc-ProtoWire) | [Contracts](Stdlib-Net-Rpc-ProtoWire#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-ProtoWire#exported-declarations) |
 | [`Std.Net.Rpc.Reflection`](Stdlib-Net-Rpc-Reflection) | [Contracts](Stdlib-Net-Rpc-Reflection#detailed-contracts) | [Declarations](Stdlib-Net-Rpc-Reflection#exported-declarations) |
@@ -384,9 +394,12 @@ The networking contracts, TCP streams and listeners, and the packages added in 0
 | [`Std.Net.Socket.UdpSocket`](Stdlib-Net-Socket-UdpSocket) | [Contracts](Stdlib-Net-Socket-UdpSocket#detailed-contracts) | [Declarations](Stdlib-Net-Socket-UdpSocket#exported-declarations) |
 | [`Std.Net.Socket.UnixDatagram`](Stdlib-Net-Socket-UnixDatagram) | [Contracts](Stdlib-Net-Socket-UnixDatagram#detailed-contracts) | [Declarations](Stdlib-Net-Socket-UnixDatagram#exported-declarations) |
 | [`Std.Net.Socket.UnixListener`](Stdlib-Net-Socket-UnixListener) | [Contracts](Stdlib-Net-Socket-UnixListener#detailed-contracts) | [Declarations](Stdlib-Net-Socket-UnixListener#exported-declarations) |
+| [`Std.Net.Socket.UnixSeqPacketListener`](Stdlib-Net-Socket-UnixSeqPacketListener) | [Contracts](Stdlib-Net-Socket-UnixSeqPacketListener#detailed-contracts) | [Declarations](Stdlib-Net-Socket-UnixSeqPacketListener#exported-declarations) |
+| [`Std.Net.Socket.UnixSeqPacketSocket`](Stdlib-Net-Socket-UnixSeqPacketSocket) | [Contracts](Stdlib-Net-Socket-UnixSeqPacketSocket#detailed-contracts) | [Declarations](Stdlib-Net-Socket-UnixSeqPacketSocket#exported-declarations) |
 | [`Std.Net.Socket.UnixStream`](Stdlib-Net-Socket-UnixStream) | [Contracts](Stdlib-Net-Socket-UnixStream#detailed-contracts) | [Declarations](Stdlib-Net-Socket-UnixStream#exported-declarations) |
 | [`Std.Net.TcpListener`](Stdlib-Net-TcpListener) | [Contracts](Stdlib-Net-TcpListener#detailed-contracts) | [Declarations](Stdlib-Net-TcpListener#exported-declarations) |
 | [`Std.Net.Http.Fetch`](Stdlib-Net-Http-Fetch) | [Contracts](Stdlib-Net-Http-Fetch#api-and-shared-contracts) | [Declarations](Stdlib-Net-Http-Fetch#exported-declarations) |
+| [`Std.Net.TcpPending`](Stdlib-Net-TcpPending) | [Contracts](Stdlib-Net-TcpPending#detailed-contracts) | [Declarations](Stdlib-Net-TcpPending#exported-declarations) |
 | [`Std.Net.TcpStream`](Stdlib-Net-TcpStream) | [Contracts](Stdlib-Net-TcpStream#detailed-contracts) | [Declarations](Stdlib-Net-TcpStream#exported-declarations) |
 | [`Std.Net.Tls.Acme`](Stdlib-Net-Tls-Acme) | [Contracts](Stdlib-Net-Tls-Acme#detailed-contracts) | [Declarations](Stdlib-Net-Tls-Acme#exported-declarations) |
 | [`Std.Net.Tls.DynamicCertResolver`](Stdlib-Net-Tls-DynamicCertResolver) | [Contracts](Stdlib-Net-Tls-DynamicCertResolver#detailed-contracts) | [Declarations](Stdlib-Net-Tls-DynamicCertResolver#exported-declarations) |
@@ -444,6 +457,8 @@ The networking contracts, TCP streams and listeners, and the packages added in 0
 | Module | Detailed contracts | Exported declarations |
 | --- | --- | --- |
 | [`Std.Random.Random`](Stdlib-Random-Random) | [Contracts](Stdlib-Random-Random#detailed-contracts) | [Declarations](Stdlib-Random-Random#exported-declarations) |
+| [`Std.Random.RandomSource`](Stdlib-Random-RandomSource) | [Contracts](Stdlib-Random-RandomSource#detailed-contracts) | [Declarations](Stdlib-Random-RandomSource#exported-declarations) |
+| [`Std.Random.SecureRandom`](Stdlib-Random-SecureRandom) | [Contracts](Stdlib-Random-SecureRandom#detailed-contracts) | [Declarations](Stdlib-Random-SecureRandom#exported-declarations) |
 | [`Std.Random.Uuid`](Stdlib-Random-Uuid) | [Contracts](Stdlib-Random-Uuid#detailed-contracts) | [Declarations](Stdlib-Random-Uuid#exported-declarations) |
 
 ### `Std.Test`

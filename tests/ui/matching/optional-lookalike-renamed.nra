@@ -1,0 +1,8 @@
+// The same enum imported under another name: `Opt.None` is still a present
+// value, and the arm after it sees an optional subject (E0403).
+import { Optional as Opt } from Lib.Kinds;
+const use = func(o: Opt) -> int => 1;
+const f = func(x: Opt?) -> int => match (x) {
+    Opt.None => 1,
+    _ => use(x),
+};

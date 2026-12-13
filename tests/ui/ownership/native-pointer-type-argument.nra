@@ -1,0 +1,22 @@
+// E0403: a class whose type argument is a managed pointer is refused for native
+// code, as it is without a type parameter, when the type parameter is the class's
+// type argument.
+import * from Std.Core.Pointer;
+import Std.DynamicForeign.FunctionDescriptor as descriptor;
+import Std.DynamicForeign.ValueLayout as layouts;
+import Std.DynamicForeign.MemorySegment as segments;
+import Std.DynamicForeign.MethodHandle as methods;
+
+const native = func -> methods.MethodHandle {
+    return new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
+};
+
+let Box = class<T> (export let item: T);
+
+const invoke_generic = func<T>(value: Box<T>) {
+    native().invoke(value);
+};
+
+const reject = func(ptr: Pointer<int>) {
+    invoke_generic<Pointer<int>>(new Box<Pointer<int>>(ptr));
+};

@@ -1,0 +1,57 @@
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-elsewhere.nra:4:21
+  |
+4 | export let shared = import:Std.Io.Console;
+  |                     ^^^^^^^^^^^^^^^^^^^^^ retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-elsewhere.nra:5:20
+  |
+5 | let typed: int32 = import:Std.Io.Console;
+  |                    ^^^^^^^^^^^^^^^^^^^^^ retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-elsewhere.nra:6:11
+  |
+6 | let all = import:Std.Time.*;
+  |           ^^^^^^^^^^^^^^^^^ retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-elsewhere.nra:7:20
+  |
+7 | let.extensions _ = import:App.Words;
+  |                    ^^^^^^^^^^^^^^^^ retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+ --> $DIR/retired-import-elsewhere.nra:9:19
+  |
+9 |     let console = import:Std.Io.Console;
+  |                   ^^^^^^^^^^^^^^^^^^^^^ retired import form
+  |
+  = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+  --> $DIR/retired-import-elsewhere.nra:12:19
+   |
+12 |     let console = import:Std.Io.Console;
+   |                   ^^^^^^^^^^^^^^^^^^^^^ retired import form
+   |
+   = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+
+error[E0275]: 'import:' expressions are retired; write an import statement
+  --> $DIR/retired-import-elsewhere.nra:13:23
+   |
+13 |     let name = nameof(import:Std.Io.Console);
+   |                       ^^^^^^^^^^^^^^^^^^^^^ retired import form
+   |
+   = note: an import is a statement at the top of a file or in a module body, as in 'import Std.Io.Console;', which binds 'Console'
+
+For more information about this error, try `neura explain E0275`.

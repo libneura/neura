@@ -1,0 +1,13 @@
+// The values of a multiple assignment are evaluated before any of its
+// stores, so `instance` among them is used while the fields it assigns
+// are still unassigned (E0593).
+let Registry = class (
+    export let seen: Node? = nil;
+);
+
+let Node = class (
+    last count: int;
+    export let init = func(registry: Registry) {
+        count, registry.seen = 1, instance;
+    };
+);

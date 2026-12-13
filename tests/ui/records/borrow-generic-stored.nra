@@ -1,0 +1,4 @@
+// At an instance whose T is a record, '&T' as the type of a binding is a stored record borrow.
+const P = record (let x: int);
+const keep = func<T>(x: &T) -> int { let y: &T = &x; return 0; };
+const main = func() { let p = P(1); keep(&p); let n = 1; keep(&n); };

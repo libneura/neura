@@ -1,0 +1,8 @@
+// The retired `x is not` before `)` (edge case 4 of
+// docs/design/Expressions030.md) reports the missing type at the `)`, as
+// `x !is` does. E0291 waits for the type, so this is the only error and no
+// fix leaves the file still failing.
+let Shape = class (
+    export let sides: int = 0;
+);
+let check = func(shape: Shape) -> bool => (shape is not );

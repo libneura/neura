@@ -5,10 +5,10 @@
 // fields, a read after `destroy`, and narrow element widths. The first
 // argument picks the case, the second the size. tests/backend/tier3_heap_tests.cpp
 // runs it at every tier and limit.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 let Tier3Heap = module:program.Entry (
     const Mask: int64 = 1048575;
@@ -105,7 +105,7 @@ let Tier3Heap = module:program.Entry (
         };
     );
 
-    let Color = enum (Red, Green, Blue, Violet);
+    const Color = enum (Red, Green, Blue, Violet);
 
     let total: int64 = 0;
 
@@ -116,7 +116,7 @@ let Tier3Heap = module:program.Entry (
     // Objects allocated in a loop through a constructor, their fields read
     // and written, kept in a list and read back by index.
     let objects = func(n: int32) -> int64 {
-        let cells: Cell[list] = new;
+        let cells: List<Cell> = new;
         for (let i = 0; i < n; i = i + 1) {
             let cell = new Cell(i as int64);
             cell.next = cell.value * 2 + 1;
@@ -131,8 +131,8 @@ let Tier3Heap = module:program.Entry (
 
     // Appends to lists of two widths in a loop, and reads them back.
     let append = func(n: int32) -> int64 {
-        let bytes: uint8[list] = new;
-        let words: int64[list] = new;
+        let bytes: List<uint8> = new;
+        let words: List<int64> = new;
         for (let i = 0; i < n; i = i + 1) {
             bytes.append((i % 251) as uint8);
             words.append((i * 7) as int64);
@@ -156,7 +156,7 @@ let Tier3Heap = module:program.Entry (
     };
 
     let wide = func(n: int32) -> int64 {
-        let items: Base[list] = new([new Base(), new Wide(), new Small()]);
+        let items: List<Base> = new([new Base(), new Wide(), new Small()]);
         let sum: int64 = 0;
         for (let i = 0; i < n; i = i + 1) {
             sum = (sum + poke(items[i % 3], i as int64)) & Mask;
@@ -184,12 +184,12 @@ let Tier3Heap = module:program.Entry (
     // element storage are read again after each.
     let around = func(n: int32) -> int64 {
         let cell = new Cell(3);
-        let values: int64[list] = new;
+        let values: List<int64> = new;
         let sum: int64 = 0;
         for (let i = 0; i < n; i = i + 1) {
             values.append(cell.value + (i as int64));
-            let last = values[values.length - 1];
-            values.append(last + cell.next);
+            let last_ = values[values.length - 1];
+            values.append(last_ + cell.next);
             sum = (sum + values[values.length - 1] + (values.length as int64)) & Mask;
             cell.next = cell.next + 1;
         }
@@ -200,7 +200,7 @@ let Tier3Heap = module:program.Entry (
     // slow paths (a collection, a new chunk, a growth, a limit) materialize
     // the inlined frame and leave at the helper's resume block, while the
     // caller's loop values live in its frame across them.
-    let push = func(list: int64[list], value: int64) {
+    let push = func(list: List<int64>, value: int64) {
         list.append(value);
     };
 
@@ -211,7 +211,7 @@ let Tier3Heap = module:program.Entry (
     };
 
     let inlined = func(n: int32) -> int64 {
-        let values: int64[list] = new;
+        let values: List<int64> = new;
         let total: int64 = 0;
         let step: int64 = 7;
         for (let i = 0; i < n; i = i + 1) {
@@ -233,7 +233,7 @@ let Tier3Heap = module:program.Entry (
 
     // Class tests and casts on a list of mixed entries.
     let classes = func(n: int32) -> int64 {
-        let items: Base[list] = new([new Base(), new Wide(), new Small(), new Wide()]);
+        let items: List<Base> = new([new Base(), new Wide(), new Small(), new Wide()]);
         let sum: int64 = 0;
         for (let i = 0; i < n; i = i + 1) {
             let item = items[i % 4];
@@ -250,7 +250,7 @@ let Tier3Heap = module:program.Entry (
 
     // A cast that fails after some iterations.
     let bad_cast = func(n: int32) -> int64 {
-        let items: Base[list] = new([new Wide(), new Wide(), new Small()]);
+        let items: List<Base> = new([new Wide(), new Wide(), new Small()]);
         let sum: int64 = 0;
         for (let i = 0; i < n; i = i + 1) {
             sum = sum + (items[i % 3] as Wide).w1;
@@ -260,7 +260,7 @@ let Tier3Heap = module:program.Entry (
 
     // Enum names.
     let names = func(n: int32) -> int64 {
-        let colors: Color[list] = new([Color.Red, Color.Green, Color.Blue, Color.Violet]);
+        let colors: List<Color> = new([Color.Red, Color.Green, Color.Blue, Color.Violet]);
         let sum: int64 = 0;
         for (let i = 0; i < n; i = i + 1) {
             sum = sum + (colors[i % 4].to_string().byte_length as int64);
@@ -278,7 +278,7 @@ let Tier3Heap = module:program.Entry (
         return sum;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let kind = "objects";
         let size = 100;
         if (args.length > 0) {

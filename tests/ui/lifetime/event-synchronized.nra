@@ -1,8 +1,7 @@
 // Edge case 85: an event is not emitted in a #Synchronized method.
-let events = import:Std.Events.Event;
+import Std.Events.Event as events;
 
-#Synchronized
-let Account = class (
+synchronized let Account = class (
     let balance: int = 0;
     let changed = new events.Event<int>();
     export let deposit = func(amount: int) {

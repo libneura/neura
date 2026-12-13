@@ -1,0 +1,13 @@
+// Inside a template hole as elsewhere, E0280's fix declines when a comment
+// lies between the value and the guard: the error keeps its code and gives
+// no fix.
+import Std.Ui as ui;
+let view = html(count: int32) {
+    <button type="button" on:click={ new func(event: ui.ClickEvent) {
+        let guard = func(c: bool) -> int32 {
+            return 2 // why
+                unless c;
+            return 3;
+        };
+    } }>go</button>
+};

@@ -1,0 +1,26 @@
+// typeof names an optional as it is written, `T?`, for a value payload and
+// for a class payload, which is one word at run time; directly and through a
+// type parameter. The harness also runs it unoptimized, from .nir and
+// without names.
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Std.Core.Optional;
+
+const Node = record (value: int);
+const name_of = func<T>(value: T) -> string => typeof(value).name;
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let node = Node(7);
+        let count: int? = Optional<int>.Some(1);
+        let present: Node? = Optional<Node>.Some(node);
+        let absent: Node? = Optional<Node>.None;
+        let nested: Node?? = Optional<Node?>.Some(Optional<Node>.None);
+        let pair: (int, string)? = Optional<(int, string)>.None;
+        console.print_line(typeof(count).name + " " + typeof(present).name + " " + typeof(absent).name);
+        console.print_line(typeof(nested).name + " " + typeof(pair).name + " " + typeof(node).name);
+        console.print_line(name_of(count) + " " + name_of(present) + " " + name_of(nested));
+        console.print_line(typeof(present).qualified_name);
+        return program.ExitCode.Ok;
+    };
+);

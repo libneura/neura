@@ -49,10 +49,15 @@
         result.expressions.push_back(std::move(operand));
         return result;
     }
-    // `using` followed by `(`, an identifier and `=`, or by a balanced
-    // `(...)` that is directly followed by `{`, which no call is today.
+    // `using` followed by `(` and `const` (or the `let` or `last` written
+    // for it), by `(`, an identifier and `=`, or by a balanced `(...)` that
+    // is directly followed by `{`, which no call is today.
     bool at_using_statement() const {
         if (!at_contextual("using") || !next_is(1, "(")) return false;
+        if (next_is_keyword(2, "const") || next_is_keyword(2, "let")) return true;
+        if (cursor_ + 3 < tokens_.size() && tokens_[cursor_ + 2].kind == TokenKind::Identifier &&
+            tokens_[cursor_ + 2].text == "last" && tokens_[cursor_ + 3].kind == TokenKind::Identifier)
+            return true;
         if (cursor_ + 3 < tokens_.size() && tokens_[cursor_ + 2].kind == TokenKind::Identifier && next_is(3, "="))
             return true;
         std::size_t depth = 0;
@@ -70,27 +75,53 @@
         return false;
     }
 
-    // using-statement = "using" "(" name "=" expression ")" block
+    // using-statement = "using" "(" "const" name [":" type] "=" expression ")"
+    //                   block
+    // (CoreLanguage.md, Resources). The binding is fixed, as a `const` is;
+    // an annotation gives the value an expected type. The form without
+    // `const`, `using (name = value)`, builds the same statement.
     Statement using_statement() {
         Statement result{};
         result.kind = Statement::Kind::Using;
         result.keyword = advance().span;
-        const auto form = "'using' binds one resource: using (name = value) { ... }";
+        const auto form = "'using' binds one resource: using (const name = value) { ... }";
         const auto nest = "nest a second 'using' for a second resource";
         expect("(");
-        if (current().kind != TokenKind::Identifier || !next_is(1, "=")) {
+        // `let` or `last` there is read as `const`, after the error.
+        const bool other_word = (at("let") || at_contextual("last")) && cursor_ + 1 < tokens_.size() &&
+                                tokens_[cursor_ + 1].kind == TokenKind::Identifier;
+        if (other_word)
+            record(Diagnostic(current().span, "a 'using' binding is written with 'const'").with_code("E0220")
+                       .label("'" + current().text + "' here")
+                       .help("the resource binding is fixed: write 'const'")
+                       .suggest("write 'const'", current().span, "const", Applicability::MachineApplicable));
+        if (other_word || at("const")) {
+            advance();
+            result.bindings.push_back(declared_name());
+            if (match(":")) result.binding_type = type();
+            expect("=");
+            result.expressions.push_back(expression());
+        } else if (current().kind != TokenKind::Identifier || !next_is(1, "=")) {
             if (current().kind == TokenKind::Identifier && next_is(1, ":"))
-                throw Diagnostic(tokens_[cursor_ + 1].span, "a 'using' binding has no type annotation")
+                throw Diagnostic(tokens_[cursor_ + 1].span, "an annotated 'using' binding is written with 'const'")
                     .with_code("E0220")
-                    .label("the resource's type is the type of its value")
-                    .help("write 'using (" + current().text + " = value) { ... }'");
+                    .label("an annotation follows the name of a 'const' binding")
+                    .help("write 'using (const " + current().text + ": Type = value) { ... }'");
             throw Diagnostic(current().span, form).with_code("E0220")
-                .label("expected a name and '=' here, " + found_text(current()))
+                .label("expected 'const', a name and '=' here, " + found_text(current()))
                 .help("bind the resource to a name, which the block uses");
+        } else {
+            // `using (name = value)` is retired (E0282): the fix writes
+            // `const ` before the name.
+            const auto name = current().span;
+            record(Diagnostic(name, "'using (name = value)' is retired; write 'using (const name = value)'")
+                       .with_code("E0282").label("write 'const' before the name")
+                       .suggest("write 'const'", Span{name.file, name.line, name.column, name.offset, 0}, "const ",
+                                Applicability::MachineApplicable));
+            result.bindings.push_back(declared_name());
+            expect("=");
+            result.expressions.push_back(expression());
         }
-        result.bindings.push_back(declared_name());
-        expect("=");
-        result.expressions.push_back(expression());
         if (!at(")"))
             throw Diagnostic(current().span, form).with_code("E0220")
                 .label(at(",") ? "a second resource begins here" : "expected ')', " + found_text(current()))
@@ -99,7 +130,7 @@
         if (!at("{"))
             throw Diagnostic(current().span, "expected a block after 'using (...)'").with_code("E0220")
                 .label("expected '{', " + found_text(current()))
-                .help("the resource is closed when its block is left: using (name = value) { ... }");
+                .help("the resource is closed when its block is left: using (const name = value) { ... }");
         result.body = block();
         if (at(";"))
             throw Diagnostic(current().span, "a 'using' block has no ';' after its '}'").with_code("E0220")

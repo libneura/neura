@@ -1,9 +1,10 @@
-error[E0264]: a 'return if' needs a final 'else'
+error[E0279]: 'return if' with '->' arms is retired; write 'return if (c) a else b;'
  --> $DIR/return-if-no-else.nra:5:1
   |
 5 | };
-  | ^ expected 'else -> value'
+  | ^ expected 'else'
   |
-  = help: write each arm as '-> value', as in 'return if (c) -> a; else -> b;'
+  = note: an 'if' expression needs a final 'else'
+  = help: an 'if' expression has two arms, as in 'return if (c) a else b;'
 
-For more information about this error, try `neura explain E0264`.
+For more information about this error, try `neura explain E0279`.

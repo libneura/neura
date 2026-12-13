@@ -1,0 +1,9 @@
+error[E0413]: operator '==' is not defined for (int32, List<int32>)
+ --> $DIR/aggregate-equality-list.nra:3:72
+  |
+3 | const same = func(a: (int, List<int>), b: (int, List<int>)) -> bool => a == b;
+  |                                                                        ^^^^^^ '==' does not compare a part of type List<int32>
+  |
+  = help: compare with 'a.equals(b)', which compares every part
+
+For more information about this error, try `neura explain E0413`.

@@ -1,15 +1,15 @@
-let error = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let result = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Encoding.Hex as hex;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // Base 16. The expected text of the seeded byte sequences and of every byte
 // value comes from python3's bytes.hex().
 let HexTests = module (
     // x = (x * 1103515245 + 12345) mod 2^31; each byte is bits 16 through 23.
-    let seeded_bytes = func(length: int, seed: uint64) -> uint8[list] {
-        let bytes: uint8[list] = new;
+    let seeded_bytes = func(length: int, seed: uint64) -> List<uint8> {
+        let bytes: List<uint8> = new;
         let x = seed;
         for (let i = 0; i < length; i = i + 1) {
             x = (x * 1103515245 + 12345) & 2147483647;
@@ -21,12 +21,12 @@ let HexTests = module (
     let check_seeded = func(length: int, seed: uint64, expected: string) -> void {
         let bytes = seeded_bytes(length, seed);
         test.assert_equal_string(expected, hex.encode(bytes));
-        test.assert_equal<uint8[list]>(bytes, test.assert_ok<uint8[list]>(hex.decode(expected)));
-        test.assert_equal<uint8[list]>(bytes, test.assert_ok<uint8[list]>(hex.decode(strings.to_ascii_upper(expected))));
+        test.assert_equal<List<uint8>>(bytes, test.assert_ok<List<uint8>>(hex.decode(expected)));
+        test.assert_equal<List<uint8>>(bytes, test.assert_ok<List<uint8>>(hex.decode(strings.to_ascii_upper(expected))));
     };
 
     let check_error = func(text: string, offset: int, message: string) -> void {
-        match (test.assert_err<uint8[list]>(hex.decode(text))) {
+        match (test.assert_err<List<uint8>>(hex.decode(text))) {
             error.Error.Encoding { offset: at, message: reason } => {
                 test.assert_equal_string(message, reason);
                 test.assert_equal_int32(offset, at);
@@ -41,21 +41,21 @@ let HexTests = module (
         test.assert_equal_string("", hex.encode(new));
         test.assert_equal_string("00010f10ff", hex.encode(new([0, 1, 15, 16, 255])));
         test.assert_equal_string("666f6f626172", hex.encode(strings.to_bytes("foobar")));
-        let all: uint8[list] = new;
+        let all: List<uint8> = new;
         for (let b = 0; b < 256; b = b + 1) {
             all.append(b as uint8);
         }
         let text = hex.encode(all);
         test.assert_equal_string("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff", text);
-        test.assert_equal<uint8[list]>(all, test.assert_ok<uint8[list]>(hex.decode(text)));
+        test.assert_equal<List<uint8>>(all, test.assert_ok<List<uint8>>(hex.decode(text)));
     };
 
     export let test_decode_either_case = func() -> void {
-        test.assert_equal<uint8[list]>(new, test.assert_ok<uint8[list]>(hex.decode("")));
-        test.assert_equal<uint8[list]>(strings.to_bytes("foobar"), test.assert_ok<uint8[list]>(hex.decode("666F6F626172")));
-        test.assert_equal<uint8[list]>(new([171, 205, 239, 171, 205, 239]),
-            test.assert_ok<uint8[list]>(hex.decode("abCDefABcdEF")));
-        test.assert_equal<uint8[list]>(new([9, 144]), test.assert_ok<uint8[list]>(hex.decode("0990")));
+        test.assert_equal<List<uint8>>(new, test.assert_ok<List<uint8>>(hex.decode("")));
+        test.assert_equal<List<uint8>>(strings.to_bytes("foobar"), test.assert_ok<List<uint8>>(hex.decode("666F6F626172")));
+        test.assert_equal<List<uint8>>(new([171, 205, 239, 171, 205, 239]),
+            test.assert_ok<List<uint8>>(hex.decode("abCDefABcdEF")));
+        test.assert_equal<List<uint8>>(new([9, 144]), test.assert_ok<List<uint8>>(hex.decode("0990")));
     };
 
     export let test_seeded_python_vectors = func() -> void {
@@ -85,7 +85,7 @@ let HexTests = module (
         for (let b = 0; b < 256; b = b + 1) {
             let digit = (b >= 48 && b <= 57) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102);
             if (!digit && b < 128) {
-                let [_, text] = string.from_utf8([b as uint8, 48]);
+                let (_, text) = string.from_utf8([b as uint8, 48]);
                 check_error(text, 0, "invalid hex digit");
             }
         }

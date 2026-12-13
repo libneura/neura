@@ -1,11 +1,11 @@
 // status: 139
 // stderr: index out of bounds: text range \[2, 1\) for length 3
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let strings = import:Std.Text.Strings;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Text.Strings as strings;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         let value = strings.slice("abc", 2, 1);
         console.print_line("after");

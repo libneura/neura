@@ -1,0 +1,13 @@
+// A test outside a lambda does not narrow a binding that the lambda
+// captures: the test is made inside it, or a copy made under the test is
+// captured.
+let Box = class (
+    export let size: int = 1;
+);
+const run = func(box: Box?) -> int {
+    if (box != nil) {
+        const size = func() -> int => box.size;
+        return size();
+    }
+    return 0;
+};

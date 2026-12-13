@@ -1,0 +1,12 @@
+error[E0452]: reference to a local stored in a list element (held in a value of type 'Slot')
+ --> $DIR/reference-in-payload-list.nra:9:5
+  |
+7 |     let local: int = 41;
+  |     -------------------- borrow starts here
+8 |     let slots: List<Slot> = new;
+9 |     slots.append(Slot.Borrow(&local));
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: keep the borrow within the binding's lifetime or use a field of a long-lived owner
+
+For more information about this error, try `neura explain E0452`.

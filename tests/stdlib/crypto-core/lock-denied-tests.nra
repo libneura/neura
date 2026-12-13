@@ -1,7 +1,7 @@
 // test-options: --gpu=off --deny-entropy
-let.promote _ = import:Std.Core.Error;
-let.promote _ = import:Std.Crypto.Core.SecretBytes;
-let test = import:Std.Test;
+import * from Std.Core.Error;
+import * from Std.Crypto.Core.SecretBytes;
+import Std.Test as test;
 
 let LockDeniedTests = module (
     export let test_denial_preserves_original = func {

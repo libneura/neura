@@ -1,0 +1,17 @@
+// A library module in the 0.3.0 syntax that the 0.3.0 compiler (tag v0.3.0)
+// wrote to old-a.nir as NeuraIR 1.3, before 1.21, with `neura emit-ir
+// legacy-classes/old-a.nra -o legacy-classes/old-a.nir` run beside this
+// directory, as it wrote old-b.nir and old-node.nir. That compiler names each
+// source by its absolute path; the directory before legacy-classes/ was then
+// removed from the files' source paths, which only spans and source
+// identities use. The file names this source as legacy-classes/old-a.nra.
+export let A = module (
+    export let Node = class (
+        export let n: int = 0;
+        export let init = func(v: int) {
+            n = v;
+        };
+    );
+
+    export let value = func(node: Node) -> int => (node == nil) ? -1 : node.n;
+);

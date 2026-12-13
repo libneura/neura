@@ -1,9 +1,9 @@
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.DynamicForeign.Arena;
-let.promote _ = import:Std.DynamicForeign.ForeignValue;
-let.promote _ = import:Std.DynamicForeign.FunctionDescriptor;
-let.promote _ = import:Std.DynamicForeign.MemoryLayout;
-let codec = import:Std.DynamicForeign.Internal.Codec;
+import * from Std.Core.Optional;
+import * from Std.DynamicForeign.Arena;
+import * from Std.DynamicForeign.ForeignValue;
+import * from Std.DynamicForeign.FunctionDescriptor;
+import * from Std.DynamicForeign.MemoryLayout;
+import Std.DynamicForeign.Internal.Codec as codec;
 
 /// @brief The registry of upcall stubs and the callback through which native code reaches them
 /// (ForeignInterop.md, Upcalls).
@@ -12,12 +12,12 @@ let codec = import:Std.DynamicForeign.Internal.Codec;
 /// a downcall. The registry keeps every target alive until the end of the run.
 export let Upcalls = module (
     /// @brief The Neura function of each stub, by stub number.
-    let targets: (func(ForeignValue[list]) -> ForeignValue)[list] = new;
+    let targets: List<(func(List<ForeignValue>) -> ForeignValue)> = new;
     /// @brief The C signature of each stub, by stub number.
-    let signatures: FunctionDescriptor[list] = new;
+    let signatures: List<FunctionDescriptor> = new;
 
     /// @brief Registers `target` with `descriptor` and returns its stub number.
-    export let register = func(target: func(ForeignValue[list]) -> ForeignValue, descriptor: FunctionDescriptor)
+    export let register = func(target: func(List<ForeignValue>) -> ForeignValue, descriptor: FunctionDescriptor)
         -> int64 {
         targets.append(target);
         signatures.append(descriptor);
@@ -27,18 +27,18 @@ export let Upcalls = module (
     /// @brief Decodes the packed arguments of stub `stub`, calls its target, and encodes the result. A struct
     /// argument is a copy that lives until the target returns. A result that does not match the descriptor traps
     /// with "invalid argument: ...".
-    let dispatch = func(stub: int64, arguments: uint8[list]) -> uint8[list] {
+    let dispatch = func(stub: int64, arguments: List<uint8>) -> List<uint8> {
         last index = stub as int;
         last descriptor = signatures[index];
         last arena = of_confined();
-        last values: ForeignValue[list] = new;
+        last values: List<ForeignValue> = new;
         let offset = 0;
         for (let layout in descriptor.argument_layouts()) {
             values.append(codec.decode_value(arguments, offset, layout, arena));
             offset += codec.packed_size(layout) as int;
         }
         last result = targets[index](values);
-        last bytes: uint8[list] = new;
+        last bytes: List<uint8> = new;
         match (descriptor.return_layout()) {
             Optional.Some(layout) => {
                 codec.encode_value(bytes, result, layout);

@@ -1,0 +1,8 @@
+// A function value's body is not known to the check.
+let Base = class (
+    export let tag: string;
+    export let init = func(visit: func(Base) -> void) {
+        tag = "t";
+        visit(instance);
+    };
+);

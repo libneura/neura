@@ -1,0 +1,7 @@
+error[E0490]: a value of type int32 is never a character
+ --> $DIR/char-literal-on-integer.nra:4:5
+  |
+4 |     'A' => 1,
+  |     ^^^ the matched value has type int32
+
+For more information about this error, try `neura explain E0490`.

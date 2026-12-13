@@ -1,0 +1,12 @@
+error[E0491]: unreachable match arm
+  --> $DIR/bounded-type-parameter-own-type.nra:11:5
+   |
+10 |     x: T => x.size,
+   |     ---- this earlier arm covers every value it matches
+11 |     _ => 0,
+   |     ^ no value reaches this arm
+   |
+   = help: remove the arm, or move it before the arms that cover it
+help: remove the arm: the arms before it cover every value
+
+For more information about this error, try `neura explain E0491`.

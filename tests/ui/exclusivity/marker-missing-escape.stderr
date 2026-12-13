@@ -1,0 +1,19 @@
+error[E0286]: a place bound as a reference is written with '&'
+ --> $DIR/marker-missing-escape.nra:9:7
+  |
+9 |     h(n);
+  |       ^ bound as a reference here
+  |
+  = note: with '&' the call would keep a borrow that outlives the place's storage, which is E0452
+  = help: give the callee a parameter that is not '&', or pass a place that outlives the call, a global or a class instance's field, whole and with '&'
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-escape.nra:10:23
+   |
+10 |     const read = keep(n);
+   |                       ^ bound as a reference here
+   |
+   = note: with '&' the call would keep a borrow that outlives the place's storage, which is E0452
+   = help: give the callee a parameter that is not '&', or pass a place that outlives the call, a global or a class instance's field, whole and with '&'
+
+For more information about this error, try `neura explain E0286`.

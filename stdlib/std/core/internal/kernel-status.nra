@@ -1,6 +1,6 @@
-let.promote _ = import:Std.Core.Error;
+import * from Std.Core.Error;
 
-/// @brief Turns the status of a kernel's outcome tuple ([status, error offset, value]; docs/runtime/Kernels.md)
+/// @brief Turns the status of a kernel's outcome tuple ((status, error offset, value); docs/runtime/Kernels.md)
 /// into the Error that the Neura code the kernel replaced returned, with the same variant, kind, offset, and
 /// message (neura_kernel_status_message).
 ///
@@ -11,15 +11,15 @@ export let KernelStatus = module (
     export const Ok: uint32 = 0;
 
     /// @brief The Encoding error of a NEURA_ERR_* encoding status (16 through 24) at the offset.
-    #[NoDiscard, Pure]
+    .[NoDiscard, Pure]
     export let encoding_error = func(status: uint32, offset: int64) -> Error =>
         Error.Encoding { offset: offset as int, message: encoding_message(status) };
 
     /// @brief The Parse error of a NEURA_ERR_PARSE_* status (32 through 35) at the offset. An out-of-range value
     /// names `type_name`, as "value out of range for int32".
-    #[NoDiscard, Pure]
+    .[NoDiscard, Pure]
     export let parse_error = func(status: uint32, offset: int64, type_name: string) -> Error {
-        const [kind, message]: [ParseErrorKind, string] = parse_kind_and_message(status, type_name);
+        const (kind, message): (ParseErrorKind, string) = parse_kind_and_message(status, type_name);
         return Error.Parse { kind: kind, offset: offset as int, message: message };
     };
 
@@ -56,18 +56,18 @@ export let KernelStatus = module (
     };
 
     /// @brief The kind and message of a parse status.
-    let parse_kind_and_message = func(status: uint32, type_name: string) -> [ParseErrorKind, string] {
+    let parse_kind_and_message = func(status: uint32, type_name: string) -> (ParseErrorKind, string) {
         if (status == 32) {
-            return [ParseErrorKind.Empty, "empty input"];
+            return (ParseErrorKind.Empty, "empty input");
         }
         if (status == 33) {
-            return [ParseErrorKind.UnexpectedEnd, "expected a digit"];
+            return (ParseErrorKind.UnexpectedEnd, "expected a digit");
         }
         if (status == 34) {
-            return [ParseErrorKind.InvalidCharacter, "invalid character"];
+            return (ParseErrorKind.InvalidCharacter, "invalid character");
         }
         if (status == 35) {
-            return [ParseErrorKind.OutOfRange, "value out of range for " .. type_name];
+            return (ParseErrorKind.OutOfRange, "value out of range for " + type_name);
         }
         trap_with_message("invalid state: unknown kernel status");
     };

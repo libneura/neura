@@ -1,0 +1,11 @@
+// A class comparison in a law: '==' calls 'equals', a call a Phase 1
+// proposition cannot hold (Types.md, Equality).
+let Example = module (
+    let Key = class (export id: int) ( );
+    const key = new Key(1);
+
+    let Same = law (
+        claim: { (key == key) == true : bool };
+    );
+        | proof: {==};
+);

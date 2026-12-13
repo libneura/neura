@@ -1,0 +1,12 @@
+error[E0597]: '===' is not defined for record (x: int32, y: int32)
+ --> $DIR/anonymous-identity.nra:1:88
+  |
+1 | const same = func(a: record (x: int, y: int), b: record (y: int, x: int)) -> bool => a === b;
+  |                                                                                        ^^^ record (x: int32, y: int32) is a value and has no identity
+  |
+help: compare the values with '=='
+  |
+1 | const same = func(a: record (x: int, y: int), b: record (y: int, x: int)) -> bool => a == b;
+  |                                                                                        ~~
+
+For more information about this error, try `neura explain E0597`.

@@ -1,6 +1,6 @@
 // A 'last' field with a getter: assigned once inside the class, read through the getter outside (Types.md, Accessors).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Account = class (
     export last owner: string;
@@ -14,7 +14,7 @@ let Account = class (
 );
 
 let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let account = new Account("ada");
         console.print_line(account.owner + " " + account.currency);
         return program.ExitCode.Ok;

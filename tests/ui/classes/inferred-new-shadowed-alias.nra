@@ -1,0 +1,7 @@
+// An exported alias names the class that its own text names. Here `Open` is an alias of the nested module's
+// `Hidden`, not of the unexported `Hidden` around it, so a `new` for the outer class is still E0525. The
+// library is acme/kit.nra (in inferred-new-shadowed-alias.files).
+import Acme.Kit as kit;
+
+let total: int32 = kit.take_hidden(new);
+let other: kit.Inner.Open = new;

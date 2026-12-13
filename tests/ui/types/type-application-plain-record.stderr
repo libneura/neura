@@ -1,0 +1,7 @@
+error[E0417]: 'Point' is a record and takes no type arguments
+ --> $DIR/type-application-plain-record.nra:3:18
+  |
+3 | const IntPoint = Point<int>;
+  |                  ^^^^^^^^^^
+
+For more information about this error, try `neura explain E0417`.

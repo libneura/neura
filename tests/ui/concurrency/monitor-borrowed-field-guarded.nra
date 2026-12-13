@@ -1,0 +1,19 @@
+// A class with a borrowed field given to a Guarded constructor (E0602), which
+// requires a transferable state.
+import Std.Concurrent.Guarded as guarded;
+
+const bump = func(value: &int) {
+    value += 1;
+};
+
+synchronized let Counter = class (
+    let count: int = 0;
+
+    export let add = func {
+        bump(&count);
+    };
+);
+
+const run = func() {
+    let _ = new guarded.Guarded<Counter>(new Counter());
+};

@@ -1,0 +1,52 @@
+// Conversions through Convertible<T>: a class that conforms for two types,
+// reached through 'as', through each interface reference, through a bound
+// type parameter, by a direct call with an expected type, and through a
+// derived class.
+import { Convertible } from Std.Core.Convertible;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Reading = class implements Convertible<int64>, Convertible<string> (
+    let value: int16 = 0;
+    export let init = func(initial: int16) {
+        instance.value = initial;
+    };
+
+    export let convert = func() -> int64 => value as int64 + 1000
+        or func() -> string => "reading " + value.to_string();
+);
+
+let Later = class:Reading (
+    export let init = func(initial: int16) {
+        super.init(initial);
+    };
+);
+
+const twice = func<T: Convertible<int64>>(item: T) -> int64 => item.convert() * 2;
+const text = func<T: Convertible<string>>(item: T) -> string => item as string;
+const wide = func(value: int64) -> int64 => value;
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let r = new Reading(7);
+        let c: Convertible<int64> = r;
+        let s: Convertible<string> = r;
+        console.print_line((r as int64).to_string());
+        console.print_line(r as string);
+        console.print_line((c.convert() + 1).to_string());
+        console.print_line(s.convert());
+        console.print_line((c as int64).to_string());
+        console.print_line(s as string);
+        console.print_line(twice<Reading>(r).to_string());
+        console.print_line(text<Reading>(r));
+        let typed: string = r.convert();
+        console.print_line(typed);
+        let l = new Later(3);
+        console.print_line(l as string);
+        console.print_line((l as int64).to_string());
+        let lc: Convertible<string> = l;
+        console.print_line(lc.convert());
+        console.print_line(wide(r as int64).to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,5 +1,7 @@
 # Neura 0.3.0: state, components and contracts
 
+This note is a design record. Its examples keep the syntax of 0.3.0, the release it was written for, and some forms in them are retired; [Components](../apps/Components.md) states the current form.
+
 This note fixes the library and generation contracts that sit on [HTML factories](Html030.md): `Std.Ui` roots, state, components, events, commands and routing; `Std.Collections.Frozen.FrozenList<T>`; and typed contracts with their generated HTTP clients, server adapters and desktop bridges. It is one of the notes of [the application platform](Apps030.md), which owns the limits and code ranges referred to here. Rows move to `docs/apps/Components.md` and `docs/apps/Contracts.md` in the change that implements them.
 
 The owner approved the A0 design decisions on 2026-11-17. Rows marked *proposed* await implementation and qualification in A3. Later changes to a row are made here, with the reason.
@@ -325,7 +327,7 @@ A program that passed an `ImmutableList` to another task or stored one as shared
 1. `#Frozen` also marks a class: every type argument it is given must be deeply immutable. `FrozenList` and `ui.State` carry it, so `Std.Ui` may write the tag too. A type parameter given as such an argument inherits the requirement, so the check reaches the outermost written argument; requirements do not cross a prebuilt `.nir` boundary.
 2. The frozen-storage check is an allow-list: after the one constructor assignment, from a fresh list or a local that was only filled, a `#Frozen` field may only be indexed for reading, measured, hashed or printed.
 3. `frozen.copy_of` takes an array and `frozen.copy_of_list` a list, because a generic function cannot be overloaded. `equals`, `hash_code`, `contains` and `index_of` exist for every `T` and compare with `===`.
-4. A `FrozenList` is not transferable in 0.3.0. NVR 1.5 admits no list in a transferable layout, and widening that is a format decision this lane did not take.
+4. A `FrozenList` is not transferable in 0.3.0. NVR 1.5 admits no list in a transferable layout, and widening that is a format decision this change did not take.
 5. `set` during a notification replaces the value at once and queues only the notification, so `get` always returns the latest value. Rounds are counted per outermost notification, which bounds every turn. A subscriber added during a round is first notified in the next.
 6. `equal:` is `ui.with_equality<T>(initial, same)`; `ui.component` takes `(state, render)` without `styles` until a stylesheet value exists.
 7. Mounting is `ui.mount(host, target, component)` over the `ui.Host` interface (`open`, `commit`, `wait`, `resynchronize`, `reset`, `close`); a commit carries the turn's renders as component and view pairs. `Std.Web.mount` keeps its final signature as a stub, and `desktop.mount` waits for the desktop window type.
@@ -350,7 +352,7 @@ Not done in round 2, and what each part needs:
 
 | Part | Needs |
 | --- | --- |
-| Step 7: derived JSON codecs for `FrozenList<T>`, bounds `C-3` and `C-4`, `E0584` for an `Optional` element, cases 21 to 23 | Records and derived codecs (the records lane): a `FrozenList` codec is an extension of the derived codec, so it can only follow it |
+| Step 7: derived JSON codecs for `FrozenList<T>`, bounds `C-3` and `C-4`, `E0584` for an `Optional` element, cases 21 to 23 | Records and derived codecs (the records work): a `FrozenList` codec is an extension of the derived codec, so it can only follow it |
 | Step 8: `contracts.toml`, `E0582`, `E0583`, `E0584`, `E1040` to `E1043`, `E1045`, `neura contracts` and its generated files, cases 20, 24, 32 to 42 | Records, enums with record payloads and derived codecs for the wire schema; a manifest reader and a `neura contracts` command in the driver; the desktop target's `bridge.operations` for `E1045`. Nothing marks an interface as a contract without the manifest, so the eligibility codes cannot be added on their own |
 | Step 9: `neura.http.fetch` and the generated client, cases 45 to 47 | The native host service and the browser adapter's `fetch` (A2, A4), and the generated client of step 8 |
 | Transfer of a `FrozenList` (case 19) | A format decision on lists in transferable layouts (NVR 1.5 `TRNS`) |

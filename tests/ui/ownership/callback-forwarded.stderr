@@ -1,0 +1,11 @@
+error[E0464]: the callback of with_read is not written at the call
+  --> $DIR/callback-forwarded.nra:10:35
+   |
+10 |     return owner.with_read<int64>(body);
+   |                                   ^^^^ the compiler cannot check what this function value does with the target
+   |
+   = note: a with_read or with_mut callback is checked where it is written: it must not keep the target past the call, and a with_read callback must not change it
+   = note: a function value passed in or kept in a binding is not checked there
+   = help: pass a lambda or the name of a function to with_read directly
+
+For more information about this error, try `neura explain E0464`.

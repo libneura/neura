@@ -1,11 +1,11 @@
 // status: 136
 // stderr: source arithmetic failure \(trap reason 1\) in function [0-9]+ block [0-9]+ at std/core/u-int8[.]nra
-let console = import:Std.Io.Console;
-let uint8s = import:Std.Core.UInt8;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Core.UInt8 as uint8s;
+import Std.Program as program;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(uint8s.floor_mod(7, 3).to_string());
         console.print_line(uint8s.floor_mod(7, 0).to_string());
         console.print_line("unreachable");

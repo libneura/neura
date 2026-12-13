@@ -1,6 +1,6 @@
-let kernel_status = import:Std.Core.Internal.KernelStatus;
-let kernels = import:Std.Internal.Kernels.Encoding;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Internal.KernelStatus as kernel_status;
+import Std.Internal.Kernels.Encoding as kernels;
+import * from Std.Core.Result;
 
 /// @brief Base 16 (Stdlib.md section 13.1). The encoder writes lowercase digits; the decoder accepts either
 /// case.
@@ -8,23 +8,23 @@ let.promote _ = import:Std.Core.Result;
 /// The built-in kernels neura.encoding.hex_encode and hex_decode compute both directions
 /// (docs/runtime/Kernels.md). The Neura implementation they replaced is the oracle of
 /// tests/stdlib/hex/kernel-oracle.nra.
-/// @see [Std.Encoding.Hex](https://github.com/Kayyo321/neura/wiki/Stdlib-Encoding-Hex)
-#Since("0.1.0")
+/// @see [Std.Encoding.Hex](https://github.com/libneura/neura/wiki/Stdlib-Encoding-Hex)
+.Since("0.1.0")
 export let Hex = module (
     /// @brief Two lowercase hex digits per byte, most significant first.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let encode = func(bytes: uint8[list]) -> string => kernels.hex_encode(bytes);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let encode = func(bytes: List<uint8>) -> string => kernels.hex_encode(bytes);
 
     /// @brief The bytes the digits encode.
     ///
     /// A byte that is not a hex digit fails with an Encoding error at its offset ("invalid hex digit"); an odd
     /// number of digits fails at the text's length ("odd number of hex digits").
-    #[NoDiscard, Pure, ThreadSafe]
-    export let decode = func(text: string) -> Result<uint8[list]> {
-        let [status, offset, bytes] = kernels.hex_decode(text);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let decode = func(text: string) -> Result<List<uint8>> {
+        let (status, offset, bytes) = kernels.hex_decode(text);
         if (status != kernel_status.Ok) {
-            return Result<uint8[list]>.Err(kernel_status.encoding_error(status, offset));
+            return Result<List<uint8>>.Err(kernel_status.encoding_error(status, offset));
         }
-        return Result<uint8[list]>.Ok(bytes);
+        return Result<List<uint8>>.Ok(bytes);
     };
 );

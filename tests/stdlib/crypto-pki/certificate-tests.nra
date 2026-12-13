@@ -1,26 +1,26 @@
-let algorithm_ids = import:Std.Crypto.Pki.AlgorithmIdentifier;
-let certificate = import:Std.Crypto.Pki.Certificate;
-let instant = import:Std.Time.Instant;
-let der = import:Std.Crypto.Pki.Der;
-let hex = import:Std.Encoding.Hex;
-let int64s = import:Std.Core.Int64;
-let name = import:Std.Crypto.Pki.Name;
-let oid = import:Std.Crypto.Pki.Oid;
-let oids = import:Std.Crypto.Pki.Oids;
-let pem = import:Std.Crypto.Pki.Pem;
-let public_keys = import:Std.Crypto.Pki.PublicKeyInfo;
-let test = import:Std.Test;
-let vectors = import:CertVectors;
-let writer = import:Std.Crypto.Pki.DerWriter;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Crypto.Pki.Certificate;
-let.promote _ = import:Std.Crypto.Pki.GeneralName;
+import Std.Crypto.Pki.AlgorithmIdentifier as algorithm_ids;
+import Std.Crypto.Pki.Certificate as certificate;
+import Std.Time.Instant as instant;
+import Std.Crypto.Pki.Der as der;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int64 as int64s;
+import Std.Crypto.Pki.Name as name;
+import Std.Crypto.Pki.Oid as oid;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Pki.Pem as pem;
+import Std.Crypto.Pki.PublicKeyInfo as public_keys;
+import Std.Test as test;
+import CertVectors as vectors;
+import Std.Crypto.Pki.DerWriter as writer;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Crypto.Pki.Certificate;
+import * from Std.Crypto.Pki.GeneralName;
 
 // X.509 certificates and SubjectPublicKeyInfo against the fields Python `cryptography` reads from the recorded
 // openssl material (support/cert-vectors.nra, scripts/crypto-vectors/gen-pki.py).
 let CertificateTests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     export let test_name_equality_matches_each_rdn_attribute_once = func {
         last cn = writer.oid(oid.of(oids.CommonName));
@@ -54,10 +54,10 @@ let CertificateTests = module (
         test.assert(first.equals(second) && first.hash_code() == second.hash_code());
     };
 
-    let names_text = func(items: GeneralName[list]) -> string {
+    let names_text = func(items: List<GeneralName>) -> string {
         let text = "";
         for (let item in items) {
-            text += (text.byte_length > 0 ? "|" : "") + item.to_string();
+            text += (if (text.byte_length > 0) "|" else "") + item.to_string();
         }
         return text;
     };
@@ -157,20 +157,20 @@ let CertificateTests = module (
         if (field == "extensions") {
             let text = "";
             for (let e in c.extensions) {
-                text += (text.byte_length > 0 ? "|" : "") + e.oid.dotted + (e.critical ? ":c" : ":n");
+                text += (if (text.byte_length > 0) "|" else "") + e.oid.dotted + (if (e.critical) ":c" else ":n");
             }
             return text;
         }
         if (field == "basic_constraints") {
             last b = test.assert_some(c.basic_constraints);
-            return (b.ca ? "true" : "false") + "," + b.path_length.to_string();
+            return (if (b.ca) "true" else "false") + "," + b.path_length.to_string();
         }
         if (field == "key_usage") {
             last k = test.assert_some(c.key_usage);
             let text = "";
             for (let i = 0; i < 9; i++) {
                 if (k.has(i)) {
-                    text += (text.byte_length > 0 ? "," : "") + i.to_string();
+                    text += (if (text.byte_length > 0) "," else "") + i.to_string();
                 }
             }
             return text;
@@ -178,7 +178,7 @@ let CertificateTests = module (
         if (field == "extended_key_usage") {
             let text = "";
             for (let p in test.assert_some(c.extended_key_usage).purposes) {
-                text += (text.byte_length > 0 ? "," : "") + p.dotted;
+                text += (if (text.byte_length > 0) "," else "") + p.dotted;
             }
             return text;
         }
@@ -188,8 +188,8 @@ let CertificateTests = module (
         if (field == "permitted" || field == "excluded") {
             last nc = test.assert_some(c.name_constraints);
             let text = "";
-            for (let s in field == "permitted" ? nc.permitted : nc.excluded) {
-                text += (text.byte_length > 0 ? "|" : "") + s.base.to_string();
+            for (let s in if (field == "permitted") nc.permitted else nc.excluded) {
+                text += (if (text.byte_length > 0) "|" else "") + s.base.to_string();
             }
             return text;
         }
@@ -204,16 +204,16 @@ let CertificateTests = module (
             for (let info in test.assert_some(c.policies)) {
                 let part = info.policy.dotted + ";";
                 for (let i = 0; i < info.qualifiers.length; i++) {
-                    part += (i > 0 ? ";" : "") + info.qualifiers[i].text;
+                    part += (if (i > 0) ";" else "") + info.qualifiers[i].text;
                 }
-                text += (text.byte_length > 0 ? "|" : "") + part;
+                text += (if (text.byte_length > 0) "|" else "") + part;
             }
             return text;
         }
         if (field == "policy_mappings") {
             let text = "";
             for (let m in test.assert_some(c.policy_mappings)) {
-                text += (text.byte_length > 0 ? "|" : "") + m.issuer_domain.dotted + "->" + m.subject_domain.dotted;
+                text += (if (text.byte_length > 0) "|" else "") + m.issuer_domain.dotted + "->" + m.subject_domain.dotted;
             }
             return text;
         }
@@ -228,7 +228,7 @@ let CertificateTests = module (
             let text = "";
             for (let point in test.assert_some(c.crl_distribution_points)) {
                 for (let n in point.full_name) {
-                    text += (text.byte_length > 0 ? "|" : "") + n.to_string();
+                    text += (if (text.byte_length > 0) "|" else "") + n.to_string();
                 }
             }
             return text;
@@ -236,7 +236,7 @@ let CertificateTests = module (
         if (field == "authority_info_access") {
             let text = "";
             for (let a in test.assert_some(c.authority_info_access)) {
-                text += (text.byte_length > 0 ? "|" : "") + a.method.dotted + "=" + a.location.to_string();
+                text += (if (text.byte_length > 0) "|" else "") + a.method.dotted + "=" + a.location.to_string();
             }
             return text;
         }
@@ -247,7 +247,7 @@ let CertificateTests = module (
     export let test_every_field_matches_cryptography = func {
         last rows = vectors.certificates;
         let current = "";
-        let parsed: Optional<Certificate> = Optional<Certificate>.None;
+        let parsed: Certificate? = Optional<Certificate>.None;
         let checked = 0;
         for (let i = 0; i < rows.length; i += 3) {
             if (rows[i] != current) {
@@ -326,7 +326,7 @@ let CertificateTests = module (
             last key = test.assert_ok(public_keys.parse_der(decode(rows[i + 1])));
             if (rows[i + 2] == "Ed25519") {
                 // One byte short, and parameters where none are allowed.
-                let short: uint8[list] = der.copy_range(key.key, 0, 31);
+                let short: List<uint8> = der.copy_range(key.key, 0, 31);
                 let _ = test.assert_err(public_keys.of(key.algorithm, short));
                 let _ = test.assert_err(public_keys.of(new algorithm_ids.AlgorithmIdentifier(key.algorithm.oid,
                     writer.null()), key.key));

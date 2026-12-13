@@ -1,9 +1,9 @@
 // An accessor override is exported (edge case 84).
 let Shape = class (
     export let label: string = "shape";
-        | get.virtual: label;
+        | virtual get: label;
 );
 let Circle = class : Shape (
-    let.override label: string;
-        | get.override: "circle";
+    override let label: string;
+        | override get: "circle";
 );

@@ -1,15 +1,15 @@
-let arenas = import:Std.DynamicForeign.Arena;
-let error = import:Std.Core.Error;
-let fs = import:Std.Fs.Fs;
-let instant = import:Std.Time.Instant;
-let path = import:Std.Fs.Path;
-let program = import:Std.Program;
-let randoms = import:Std.Random.Random;
-let result = import:Std.Core.Result;
-let system_clock = import:Std.Time.SystemClock;
-let tcp_listener = import:Std.Net.TcpListener;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.DynamicForeign.Arena as arenas;
+import Std.Core.Error as error;
+import Std.Fs.Fs as fs;
+import Std.Time.Instant as instant;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Random.Random as randoms;
+import Std.Core.Result as result;
+import Std.Time.SystemClock as system_clock;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // One test per host service group. A test passes when its service is granted
 // and fails when the service answers CapabilityDenied, so the same file shows

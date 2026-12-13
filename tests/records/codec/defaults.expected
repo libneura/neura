@@ -1,0 +1,21 @@
+Row(size: 1, label: none, count: 5, inner: Inner(n: 4, tag: t), more: nil)
+bridge agrees
+Row(size: 2, label: l, count: 7, inner: Inner(n: 9, tag: t), more: nil)
+bridge agrees
+Row(size: 3, label: none, count: nil, inner: Inner(n: 4, tag: u), more: nil)
+bridge agrees
+error Custom(json.codec.missing: $.label: missing)
+bridge agrees
+error Custom(json.codec.missing: $.size: missing)
+bridge agrees
+error Custom(json.codec.missing: $.inner: missing)
+bridge agrees
+Row(size: 6, label: none, count: 5, inner: Inner(n: 4, tag: t), more: Inner(n: 1, tag: t))
+bridge agrees
+Row(size: 7, label: none, count: 5, inner: Inner(n: 4, tag: t), more: nil)
+bridge agrees
+{"size":8,"label":"eight","count":3,"inner":{"n":2,"tag":"two"},"more":{"n":4,"tag":"t"}} true
+bridge writes the same, reads it back
+{"size":9,"label":"nine","count":null,"inner":{"n":4,"tag":"t"}} true
+bridge writes the same, reads it back
+{"size":1,"level":null,"limit":null} true

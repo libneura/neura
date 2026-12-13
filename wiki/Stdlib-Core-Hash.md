@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Core.Hash`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/hash.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Core.Hash`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/core/hash.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,16 +17,16 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Hash** · [`export let combine = func(seed: uint32, value: uint32) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/hash.nra#L8)
-  31 * seed + value, modulo 2^32. The product is below 2^37 in uint64. Tagged `#Pure`, `#ThreadSafe`.
-- **Hash** · [`export let spread = func(hash: uint32) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/hash.nra#L15)
-  Mixes the high half into the low half before a table masks the hash. Tagged `#Pure`, `#ThreadSafe`.
-- **Hash** · [`export let of_bool = func(value: bool) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/hash.nra#L19)
-  1231 for true and 1237 for false. Tagged `#Pure`, `#ThreadSafe`.
-- **Hash** · [`export let of_int64 = func(value: int64) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/hash.nra#L23)
-  The low 32 bits exclusive-or the high 32 bits of the two's complement pattern. Tagged `#Pure`, `#ThreadSafe`.
-- **Hash** · [`export let of_uint64 = func(value: uint64) -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/hash.nra#L27)
-  Folds the high and low halves of an unsigned 64-bit value into a 32-bit hash. Tagged `#Pure`, `#ThreadSafe`.
+- **Hash** · [`export let combine = func(seed: uint32, value: uint32) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/hash.nra#L8)
+  31 * seed + value, modulo 2^32. The product is below 2^37 in uint64. Tagged `.Pure`, `.ThreadSafe`.
+- **Hash** · [`export let spread = func(hash: uint32) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/hash.nra#L15)
+  Mixes the high half into the low half before a table masks the hash. Tagged `.Pure`, `.ThreadSafe`.
+- **Hash** · [`export let of_bool = func(value: bool) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/hash.nra#L19)
+  1231 for true and 1237 for false. Tagged `.Pure`, `.ThreadSafe`.
+- **Hash** · [`export let of_int64 = func(value: int64) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/hash.nra#L23)
+  The low 32 bits exclusive-or the high 32 bits of the two's complement pattern. Tagged `.Pure`, `.ThreadSafe`.
+- **Hash** · [`export let of_uint64 = func(value: uint64) -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/core/hash.nra#L27)
+  Folds the high and low halves of an unsigned 64-bit value into a 32-bit hash. Tagged `.Pure`, `.ThreadSafe`.
 <!-- END SOURCE API -->
 
 ## Detailed contracts
@@ -44,12 +44,12 @@ The compiler supplies these results for supported value members. Companion funct
 | `int64`, `uint64` | Same value | Low 32 bits exclusive-or high 32 bits | Decimal, as above |
 | Floats | Same bit pattern, except that every NaN equals every NaN. `0.0` and `-0.0` are **not** equal. | The bit pattern with every NaN replaced by the canonical NaN; 16-bit patterns zero-extended, the 64-bit pattern folded like `uint64` | [Section 7.5](Stdlib-Design#75-float-text-conversion) |
 | Fieldless enum | Same variant | The ordinal | The variant name |
+| Payload enum | Same variant and equal payloads in declaration order | Start with ordinal + 1, then multiply by 31 and add each payload hash with wrapping arithmetic | Variant name, then positional values in parentheses or named fields in braces, separated by commas and spaces |
 | `string` | Same bytes | Start with 0; for each byte, 31 times the hash plus the byte, wrapping | The string itself |
 | Tuple | Same element types and each pair of elements equal, in order | Start with 1; for each element, 31 times the hash plus the element's hash, wrapping | `[`, the elements' text separated by `, `, `]` |
 | Array, list | Same kind, same length, and each pair of elements equal in index order | As for a tuple | As for a tuple |
 | Class (default, G3b) | Identity | The identity number times 2,654,435,761, wrapping | The qualified class name, `#`, and the identity number, for example `Acme.Shapes.Circle#3` |
 | Function value | Not comparable | None | None |
-| Payload enum | Not provided | Not provided | Not provided |
 
 Float equality here deliberately differs from `==`: it is an equivalence relation consistent with the hash, which hash tables need, while `==` stays IEEE 754. The multiplier 31 is chosen because multiplying by 31 is a shift and a subtraction.
 
@@ -84,7 +84,7 @@ Requires G2. The module `Optional` exports the enum and these functions; the las
 | `filter<T>(o, keep: (T) → bool) → Optional<T>` | | G1 |
 | `value_or_else<T>(o, make: () → T) → T` | Calls `make` only for `None`. | G1 |
 | `or_else<T>(o, other: () → Optional<T>) → Optional<T>` | `o` when it is `Some`, otherwise the result of `other`. | G1 |
-| `equals<T>(a, b) → bool`, `hash<T>(o) → uint32`, `to_string<T>(o) → string` | Both `None`, or both `Some` with equal values. Hash 0 for `None`, otherwise `Hash.combine(1, value hash)`. Text `None` or `Some(` value `)`. | G3a |
+| `equals<T>(a, b) → bool`, `hash<T>(o) → uint32`, `to_string<T>(o) → string` | Both `None`, or both `Some` with equal values. Hash 0 for `None`, otherwise the value's `hash_code()`, as every optional hashes. Text `None` or `Some(` value `)`. | G3a |
 
 The mapping functions are conveniences. A `match` is useful when the cases require different control flow or the caller wants to avoid a callback.
 
@@ -153,12 +153,12 @@ When compaction happens:
 | --- | --- | --- | --- |
 | `IntMap<V>` | `int` | `Int32.hash` and `==`, called directly | Nothing |
 | `StringMap<V>` | `string` | `Strings.hash` and `Strings.equals` | T1 |
-| `HashMap<K, V>`, `HashSet<T>` created with `with_keys<K, V>(hash: (K) → uint32, same: (K, K) → bool)` | Any | The two function values, stored in the collection | G1 |
-| `HashMap<K, V>`, `HashSet<T>` created with `create<K, V>()` | Any | `hash_code` and `equals` | G3 |
+| `Map<K, V>`, `Set<T>` created with `with_keys<K, V>(hash: (K) → uint32, same: (K, K) → bool)` | Any | The two function values, stored in the collection | G1 |
+| `Map<K, V>`, `Set<T>` created with `create<K, V>()` | Any | `hash_code` and `equals` | G3 |
 
-- `IntMap` and `StringMap` are permanent, not stopgaps. They follow the map contract with their key type fixed, call their key operations directly without a function value, and are the right choice for those key types after `HashMap` exists.
-- `HashMap` stores its two key operations as fields either way. `create` fills them with the universal members, so the rest of the class is written once.
-- `HashSet` owns a `HashCore` and a keys list. `HashMap` owns a `HashCore`, a keys list, and a values list.
+- `IntMap` and `StringMap` are permanent, not stopgaps. They follow the map contract with their key type fixed, call their key operations directly without a function value, and are the right choice for those key types after `Map` exists.
+- `Map` stores its two key operations as fields either way. `create` fills them with the universal members, so the rest of the class is written once.
+- `Set` owns a `HashCore` and a keys list. `Map` owns a `HashCore`, a keys list, and a values list.
 - `with_capacity` variants of each constructor choose the smallest power-of-two `T` that is at least `max(8, 2n)`; a negative `n` or one above 2^29 traps.
 - Setting a value for an existing key overwrites the value only: the entry keeps its position and the modification count does not change. A key removed and added again goes to the end of the order.
 - Iteration visits entry numbers in order and skips dead entries.
@@ -166,7 +166,7 @@ When compaction happens:
 
 ### 10.2 `BigInteger`
 
-An immutable arbitrary-precision integer. Parsing uses T1 and conversion to `float64` uses N1.
+An immutable arbitrary-precision integer. Its magnitude is a list of limbs, so the class is not marked `.Immutable`, and a task cannot be given one or read the constants `Zero`, `One`, and `Ten`. Parsing uses T1 and conversion to `float64` uses N1.
 
 - **Layout.** `sign` (`int`: -1, 0, or 1) and `magnitude`, a built-in `uint32` list of limbs, least significant first, with no zero limb at the top. Zero has sign 0 and an empty magnitude. The form is unique, so equality compares the fields. No method changes the list after construction.
 - **Limits.** At most 2^26 limbs; a larger result traps with `invalid argument: magnitude too large`.
@@ -177,12 +177,12 @@ An immutable arbitrary-precision integer. Parsing uses T1 and conversion to `flo
 | `add`, `subtract` | Limb-wise with carry or borrow held in `uint64`; signs handled by comparing magnitudes. |
 | `multiply` | Schoolbook with `uint64` partial products, which fit by the limb row of [section 7.2](Stdlib-Design#72-arithmetic-without-wrapping-intrinsics). When both operands have at least 48 limbs, Karatsuba: split at half of the larger length and recurse. |
 | `divide`, `remainder` | Knuth's Algorithm D in base 2^32. The quotient truncates toward zero and the remainder takes the dividend's sign, matching the integer operators. A single-limb divisor uses the short division loop. A zero divisor traps (reason 1), from the division it performs. |
-| `divide_and_remainder(other) → [BigInteger, BigInteger]` | Both results from one division, as a tuple. |
+| `divide_and_remainder(other) → (BigInteger, BigInteger)` | Both results from one division, as a tuple. |
 | `floor_mod(m)` | Non-negative result for a positive modulus. |
 | `pow(exponent: int)` | Square and multiply. A negative exponent traps. |
 | `gcd(other)` | Euclid's algorithm with `remainder`; the result is non-negative. |
 | `mod_pow(exponent, modulus)` | Left-to-right binary exponentiation, reducing after each step. A negative exponent or a non-positive modulus traps. |
-| `mod_inverse(modulus) → BigInteger` | Extended Euclid. Returns `nil` when no inverse exists. |
+| `mod_inverse(modulus) → BigInteger?` | Extended Euclid. Returns `nil` when no inverse exists. |
 | `negate`, `abs`, `sign`, `is_zero`, `is_even` | |
 | `shift_left(n)`, `shift_right(n)` | `shift_right` rounds toward negative infinity. A negative `n` traps. Limb shifts use counts from 1 through 31, so the built-in shifts never trap. |
 | `bit_length() → int`, `test_bit(n) → bool` | Of the magnitude. |
@@ -197,7 +197,7 @@ An immutable arbitrary-precision integer. Parsing uses T1 and conversion to `flo
 - **Compaction rule 1** also compacts when live entries plus tombstones fill `E`. Trailing releases leave tombstones behind, so without this addition the index could fill and a lookup for a missing key would not terminate.
 - **Modification counts are `uint64`**, as [section 5.4](Stdlib-Design#54-iteration) states; compaction and `trim()` advance them, so an iterator traps after either. `clear()` returns to the table size chosen at construction.
 - **Bulk removal.** `remove_if` and `retain_if` call the callback on every entry, then release the chosen entries and compact at most once. `compute` returns the result of its callback. A `with_keys` collection hashes with its stored function, so `hash_code` agrees with its equality.
-- **IntMap and StringMap** are generated from `hash-map.nra` with the key operations called directly (`tests/stdlib/hash-map/generators/gen_maps.py`); `StringMap` uses the string's built-in `hash_code` and `==`, which equal `Strings.hash` and `Strings.equals`, because `Std.Text` is above `Std.Collections` in the dependency order.
+- **IntMap and StringMap** are generated from `map.nra` with the key operations called directly (`tests/stdlib/hash-map/generators/gen_maps.py`); `StringMap` uses the string's built-in `hash_code` and `==`, which equal `Strings.hash` and `Strings.equals`, because `Std.Text` is above `Std.Collections` in the dependency order.
 - **Extra members.** `with_keys_and_capacity`; `trim` and `validate` on every hash collection; `TreeMap.key_iterator`, `key_range`, and `descending_keys`, which `TreeSet` uses to avoid a tuple per element; `Sequence.from_iterator`, a public `Sequence` constructor from two functions, and `Sequence.iterator()` so that a sequence works once in for-each. Constructors of these collections take a module-private token, so only their module functions build them.
 - **Sequence choices.** `range(from, to)` on a sorted collection is empty when `to` is not above `from`. `windowed` emits only full windows. `zip` and `chain` mark the other sequence used. `from_list` fails fast on a structural change to its list. `sum_float64` starts from the first element, so `[-0.0]` sums to `-0.0`, and an empty sequence sums to `0.0`. Maps and sets have no `sequence()` member; `ArrayList` and `LinkedList` build theirs with `from_iterator`.
 - **Trap details.** `duplicate key`, `negative count`, `chunk size`, and `window size` after `invalid argument: `; `invalid state: hash table …` and `invalid state: tree …` for a failed `validate()`.

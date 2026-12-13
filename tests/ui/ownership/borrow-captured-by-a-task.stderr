@@ -1,0 +1,13 @@
+error[E0462]: 'counter' is lent to this with_mut callback and cannot be captured by a task
+  --> $DIR/borrow-captured-by-a-task.nra:19:13
+   |
+17 |     owner.with_mut(func(counter: Counter) {
+   |     ----- this owner lends its target to the callback until it returns
+18 |         scope {
+19 |             spawn bump(counter);
+   |             ^^^^^^^^^^^^^^^^^^^
+   |
+   = note: the owner holds the only reference to its target; a reference kept after the callback could reach the target while the owner moves it or lends it again
+   = help: keep a number, a string or a deeply immutable value read from it instead, or move the owner to keep the target
+
+For more information about this error, try `neura explain E0462`.

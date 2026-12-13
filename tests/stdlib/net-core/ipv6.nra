@@ -1,10 +1,10 @@
-let errors = import:Std.Core.Error;
-let v4 = import:Std.Net.Core.Ipv4Addr;
-let v6 = import:Std.Net.Core.Ipv6Addr;
-let net = import:Std.Net.Core.NetAddress;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
+import Std.Core.Error as errors;
+import Std.Net.Core.Ipv4Addr as v4;
+import Std.Net.Core.Ipv6Addr as v6;
+import Std.Net.Core.NetAddress as net;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
 
 // Ipv6Addr: RFC 4291 section 2.2 text forms, RFC 5952 canonical text, zones, octets, ranges and ordering.
 let Ipv6Tests = module (
@@ -20,7 +20,7 @@ let Ipv6Tests = module (
         _ => -100,
     };
 
-    let hex_of = func(bytes: uint8[list]) -> string {
+    let hex_of = func(bytes: List<uint8>) -> string {
         last digits = "0123456789abcdef";
         let text = "";
         for (let b in bytes) {
@@ -193,6 +193,16 @@ let Ipv6Tests = module (
         test.assert(mapped.is_ipv4_mapped());
         test.assert_equal_string("129.144.52.38", test.assert_some<v4.Ipv4Addr>(mapped.to_ipv4_mapped()).to_string());
         test.assert_none<v4.Ipv4Addr>(parsed("::13.1.68.3").to_ipv4_mapped());
+        // The range tests look through an IPv4-mapped address (python3 -I -c "import ipaddress as I;
+        // a = I.IPv6Address(t); print(a.is_loopback, a.is_unspecified, a.is_multicast, a.is_link_local)" agrees
+        // from Python 3.13 on); an IPv4-compatible one (::a.b.c.d) is not mapped.
+        test.assert(parsed("::ffff:127.0.0.1").is_loopback());
+        test.assert(!parsed("::127.0.0.1").is_loopback());
+        test.assert(parsed("::ffff:0.0.0.0").is_unspecified());
+        test.assert(parsed("::ffff:239.1.2.3").is_multicast());
+        test.assert(parsed("::ffff:169.254.0.1").is_link_local());
+        test.assert(parsed("::ffff:203.0.113.7").is_documentation());
+        test.assert(!parsed("::ffff:129.144.52.38").is_loopback());
         test.assert(v6.from_ipv4_mapped(v4.of(129, 144, 52, 38)).equals(mapped));
         test.assert_equal_string("::1", v6.localhost().to_string());
         test.assert_equal_string("::", v6.unspecified().to_string());
@@ -212,7 +222,7 @@ let Ipv6Tests = module (
         test.assert_equal_int64(3512, groups[1] as int64);
         test.assert_equal_int64(0, groups[2] as int64);
         test.assert_equal_int64(16762, groups[7] as int64);
-        last bytes: uint8[list] = new;
+        last bytes: List<uint8> = new;
         bytes.append(7);
         for (let b in parsed("ff01::101").octets()) {
             bytes.append(b);

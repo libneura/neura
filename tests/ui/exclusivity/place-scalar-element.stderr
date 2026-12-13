@@ -1,0 +1,9 @@
+error[E0428]: a borrow of an array or list element that is not a record is not supported yet
+ --> $DIR/place-scalar-element.nra:5:10
+  |
+5 |     add(&xs[0], &xs[1]);
+  |          ^^^^^ &int32 would borrow this place in place
+  |
+  = help: copy the value into a 'let' binding, pass that, and assign the result back
+
+For more information about this error, try `neura explain E0428`.

@@ -1,0 +1,41 @@
+// A narrowing `if` whose type is the subject's own type, or a base of it,
+// always succeeds (docs/lang/Types.md, Narrowing): it is accepted, binds its
+// name and never runs its other arm, directly, with `!is` as a guard clause,
+// on a scalar, and in generic code through a type parameter bounded by the
+// tested class and instantiated with that class and with a subclass.
+import Std.Io.Console as console;
+import Std.Program as program;
+let Shape = class ( export let sides: int = 3; );
+let Square = class : Shape ( );
+const direct = func(s: Shape) -> int {
+    if (s is t: Shape) {
+        return t.sides;
+    } else {
+        return -1;
+    }
+};
+const guard = func(s: Shape) -> int {
+    if (s !is t: Shape) {
+        return -1;
+    }
+    return t.sides + 1;
+};
+const scalar = func(n: int) -> int {
+    if (n is m: int) {
+        return m * 2;
+    }
+    return -1;
+};
+const same = func<T: Shape>(value: T) -> int {
+    if (value is v: Shape) {
+        return 1;
+    }
+    return 0;
+};
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const shape = new Shape();
+        console.println("{} {} {} {} {}", direct(shape), guard(shape), scalar(4), same(shape), same(new Square()));
+        return program.ExitCode.Ok;
+    };
+);

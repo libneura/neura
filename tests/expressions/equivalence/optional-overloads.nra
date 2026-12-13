@@ -1,0 +1,32 @@
+// Overload selection with lifts and inference through `T?`
+// (CoreLanguage.md, Function overloads; Types.md, Optional types).
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Box = class ( export let size: int = 1; );
+let Sub = class : Box ( export let extra: int = 2; );
+
+const exact = func(x: int) -> int => 1 or func(x: int?) -> int => 2;
+const packs = func(x: any) -> int => 3 or func(x: int?) -> int => 4;
+const up = func(x: Box) -> int => 5 or func(x: Sub?) -> int => 6;
+const keep = func(x: Box?) -> int => 7 or func(x: any) -> int => 8;
+// A literal that fits uint8 matches it contextually, which ranks above
+// lifting it into int?; a typed int lifts.
+const narrow = func(x: uint8) -> int => 9 or func(x: int?) -> int => 10;
+const wrap = func<T>(value: T?) -> T? => value;
+const first_or = func<T>(value: T?, fallback: T) -> T => value ?? fallback;
+const either = func<T>(a: T, b: T) -> T => a;
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let n: int = 9;
+        let sub: Sub? = new Sub();
+        let none: Box? = nil;
+        let box = new Box();
+        console.print_line($"{exact(n)} {exact(5)} {packs(n)} {packs(5)} {up(new Sub())} {keep(sub)}");
+        console.print_line($"{(wrap(box) ?? box).size} {wrap(n) ?? 0} {first_or(none, box).size}");
+        console.print_line($"{either(none, box) == nil} {either(box as Box?, none) == nil}");
+        console.print_line($"{narrow(200)} {narrow(n)} {narrow(nil)}");
+        return program.ExitCode.Ok;
+    };
+);

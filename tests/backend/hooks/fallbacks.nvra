@@ -1,0 +1,360 @@
+; Neura assembly: the lossless text form of an NVR image.
+; `neura assemble` turns it back into the same image.
+nvr 1.9 profile 1
+entry 0
+
+type 0 text
+type 1 array 0
+type 2 signed 32
+type 3 unsigned 64
+type 4 float 64
+type 5 void
+type 6 unsigned 8
+type 7 list 6
+type 8 unsigned 32
+type 9 bool
+type 10 object 0
+layout 0 parent 1 fields [ 2 ] interfaces [ ]
+layout 1 parent - fields [ ] interfaces [ ]
+constant 0 type 4 bytes ffffffffffffef7f
+constant 1 type 4 bytes 0100000000000000
+constant 2 type 4 bytes 0000000000001000
+constant 3 type 4 bytes 000000000000b03c
+constant 4 type 4 bytes 000000000000f07f
+constant 5 type 4 bytes 000000000000f0ff
+constant 6 type 4 bytes 000000000000f87f
+constant 7 type 2 bytes 00000000 ; 0
+constant 8 type 2 bytes 01000000 ; 1
+constant 9 type 2 bytes 02000000 ; 2
+constant 10 type 2 bytes 7f000000 ; 127
+constant 11 type 2 bytes 84000000 ; 132
+constant 12 type 2 bytes 85000000 ; 133
+constant 13 type 2 bytes 86000000 ; 134
+constant 14 type 2 bytes 88000000 ; 136
+constant 15 type 2 bytes 89000000 ; 137
+constant 16 type 2 bytes 8a000000 ; 138
+constant 17 type 2 bytes 8b000000 ; 139
+constant 18 type 2 bytes 98000000 ; 152
+constant 19 type 2 bytes 99000000 ; 153
+constant 20 type 0 bytes 696e76616c696420617267756d656e743a206578697420737461747573 ; "invalid argument: exit status"
+constant 21 type 2 bytes 07000000 ; 7
+constant 22 type 0 bytes 20 ; " "
+constant 23 type 8 bytes 00000000 ; 0
+constant 24 type 8 bytes 01000000 ; 1
+constant 25 type 0 bytes 636f6e736f6c65207772697465206661696c6564 ; "console write failed"
+constant 26 type 2 bytes 2a000000 ; 42
+constant 27 type 2 bytes 0b000000 ; 11
+global 0 type 4 initializer -
+global 1 type 4 initializer -
+global 2 type 4 initializer -
+global 3 type 4 initializer -
+global 4 type 4 initializer -
+global 5 type 4 initializer -
+global 6 type 4 initializer -
+global 7 type 7 initializer -
+global 8 type 2 initializer -
+
+graph 0 inputs 0 outputs [ ]
+
+graph 1 inputs 32 outputs [ 33 ]
+  node 0 relu 1 [ 0*-1 1*-1 2*-1 3*-1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 2 inputs 32 outputs [ 33 ]
+  node 0 relu 0 [ 0*1 1*-1 2*-1 3*-1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 3 inputs 32 outputs [ 33 ]
+  node 0 relu -1 [ 0*1 1*1 2*-1 3*-1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 4 inputs 32 outputs [ 33 ]
+  node 0 relu 0 [ 0*-1 1*-1 2*1 3*-1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 5 inputs 32 outputs [ 33 ]
+  node 0 relu -1 [ 0*1 1*-1 2*1 3*-1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 6 inputs 32 outputs [ 33 ]
+  node 0 relu -1 [ 0*-1 1*1 2*1 3*-1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 7 inputs 32 outputs [ 33 ]
+  node 0 relu -2 [ 0*1 1*1 2*1 3*-1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 8 inputs 32 outputs [ 33 ]
+  node 0 relu 0 [ 0*-1 1*-1 2*-1 3*1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 9 inputs 32 outputs [ 33 ]
+  node 0 relu -1 [ 0*1 1*-1 2*-1 3*1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 10 inputs 32 outputs [ 33 ]
+  node 0 relu -1 [ 0*-1 1*1 2*-1 3*1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 11 inputs 32 outputs [ 33 ]
+  node 0 relu -2 [ 0*1 1*1 2*-1 3*1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 12 inputs 32 outputs [ 33 ]
+  node 0 relu -1 [ 0*-1 1*-1 2*1 3*1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 13 inputs 32 outputs [ 33 ]
+  node 0 relu -2 [ 0*1 1*-1 2*1 3*1 4*-1 5*-1 6*-1 7*-1 8*-1 9*-1 10*-1 11*-1 12*-1 13*-1 14*-1 15*-1 16*-1 17*-1 18*-1 19*-1 20*-1 21*-1 22*-1 23*-1 24*-1 25*-1 26*-1 27*-1 28*-1 29*-1 30*-1 31*-1 ]
+  node 1 identity 1 [ 32*-1 ]
+
+graph 14 inputs 32 outputs [ 32 ]
+  node 0 identity 1 [ 31*-1 ]
+
+graph 15 inputs 32 outputs [ 55 ]
+  node 0 relu 1 [ 8*-1 9*-1 ]
+  node 1 relu 0 [ 10*-1 32*1 ]
+  node 2 relu 0 [ 11*-1 33*1 ]
+  node 3 relu 0 [ 12*-1 34*1 ]
+  node 4 relu 0 [ 13*-1 35*1 ]
+  node 5 relu 0 [ 14*-1 36*1 ]
+  node 6 relu 0 [ 15*-1 37*1 ]
+  node 7 relu 0 [ 16*-1 38*1 ]
+  node 8 relu 0 [ 17*-1 39*1 ]
+  node 9 relu 0 [ 18*-1 40*1 ]
+  node 10 relu 0 [ 19*-1 41*1 ]
+  node 11 relu 0 [ 20*-1 42*1 ]
+  node 12 relu 0 [ 21*-1 43*1 ]
+  node 13 relu 0 [ 22*-1 44*1 ]
+  node 14 relu 0 [ 23*-1 45*1 ]
+  node 15 relu 0 [ 24*-1 46*1 ]
+  node 16 relu 0 [ 25*-1 47*1 ]
+  node 17 relu 0 [ 26*-1 48*1 ]
+  node 18 relu 0 [ 27*-1 49*1 ]
+  node 19 relu 0 [ 28*-1 50*1 ]
+  node 20 relu 0 [ 29*-1 51*1 ]
+  node 21 relu 0 [ 30*-1 52*1 ]
+  node 22 relu 1 [ 31*-1 53*-1 ]
+  node 23 identity 1 [ 54*-1 ]
+
+import 0 "neura.console.write_line" version 1 parameters [ 0 ] success 5 error 8
+
+function 0 parameters 1 result 2 frame [ 1 7 2 8 2 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit state write-global immediate 0 arguments [ constant:4:0 ] result - resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit state write-global immediate 1 arguments [ constant:4:1 ] result - resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit state write-global immediate 2 arguments [ constant:4:2 ] result - resume 3 assign [ ]
+  block 3 graph 0 selector 0 inputs [ ]
+    exit state write-global immediate 3 arguments [ constant:4:3 ] result - resume 4 assign [ ]
+  block 4 graph 0 selector 0 inputs [ ]
+    exit state write-global immediate 4 arguments [ constant:4:4 ] result - resume 5 assign [ ]
+  block 5 graph 0 selector 0 inputs [ ]
+    exit state write-global immediate 5 arguments [ constant:4:5 ] result - resume 6 assign [ ]
+  block 6 graph 0 selector 0 inputs [ ]
+    exit state write-global immediate 6 arguments [ constant:4:6 ] result - resume 7 assign [ ]
+  block 7 graph 0 selector 0 inputs [ ]
+    exit state allocate-collection immediate 7 arguments [ ] result 1 resume 8 assign [ ]
+  block 8 graph 0 selector 0 inputs [ ]
+    exit state write-global immediate 7 arguments [ slot:7:1 ] result - resume 9 assign [ ]
+  block 9 graph 0 selector 0 inputs [ ]
+    exit call target 1 arguments [ ] result 2 resume 10 assign [ ]
+  block 10 graph 0 selector 0 inputs [ ]
+    exit continue resume 11 assign [ ]
+  block 11 graph 0 selector 0 inputs [ ]
+    exit call target 2 arguments [ slot:1:0 ] result 3 resume 12 assign [ ]
+  block 12 graph 1 selector 0 inputs [ slot:8:3 ]
+    exit continue resume 13 assign [ ]
+    exit continue resume 14 assign [ ]
+  block 13 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:7 ] assign [ ]
+  block 14 graph 2 selector 0 inputs [ slot:8:3 ]
+    exit continue resume 15 assign [ ]
+    exit continue resume 16 assign [ ]
+  block 15 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:8 ] assign [ ]
+  block 16 graph 3 selector 0 inputs [ slot:8:3 ]
+    exit continue resume 17 assign [ ]
+    exit continue resume 18 assign [ ]
+  block 17 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:9 ] assign [ ]
+  block 18 graph 4 selector 0 inputs [ slot:8:3 ]
+    exit continue resume 19 assign [ ]
+    exit continue resume 20 assign [ ]
+  block 19 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:10 ] assign [ ]
+  block 20 graph 5 selector 0 inputs [ slot:8:3 ]
+    exit continue resume 21 assign [ ]
+    exit continue resume 22 assign [ ]
+  block 21 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:11 ] assign [ ]
+  block 22 graph 6 selector 0 inputs [ slot:8:3 ]
+    exit continue resume 23 assign [ ]
+    exit continue resume 24 assign [ ]
+  block 23 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:12 ] assign [ ]
+  block 24 graph 7 selector 0 inputs [ slot:8:3 ]
+    exit continue resume 25 assign [ ]
+    exit continue resume 26 assign [ ]
+  block 25 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:13 ] assign [ ]
+  block 26 graph 8 selector 0 inputs [ slot:8:3 ]
+    exit continue resume 27 assign [ ]
+    exit continue resume 28 assign [ ]
+  block 27 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:14 ] assign [ ]
+  block 28 graph 9 selector 0 inputs [ slot:8:3 ]
+    exit continue resume 29 assign [ ]
+    exit continue resume 30 assign [ ]
+  block 29 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:15 ] assign [ ]
+  block 30 graph 10 selector 0 inputs [ slot:8:3 ]
+    exit continue resume 31 assign [ ]
+    exit continue resume 32 assign [ ]
+  block 31 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:16 ] assign [ ]
+  block 32 graph 11 selector 0 inputs [ slot:8:3 ]
+    exit continue resume 33 assign [ ]
+    exit continue resume 34 assign [ ]
+  block 33 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:17 ] assign [ ]
+  block 34 graph 12 selector 0 inputs [ slot:8:3 ]
+    exit continue resume 35 assign [ ]
+    exit continue resume 36 assign [ ]
+  block 35 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:18 ] assign [ ]
+  block 36 graph 13 selector 0 inputs [ slot:8:3 ]
+    exit continue resume 37 assign [ ]
+    exit continue resume 38 assign [ ]
+  block 37 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:19 ] assign [ ]
+  block 38 graph 14 selector 0 inputs [ slot:2:4 ]
+    exit continue resume 39 assign [ ]
+    exit continue resume 40 assign [ ]
+  block 39 graph 0 selector 0 inputs [ ]
+    exit message-trap arguments [ constant:0:20 ] assign [ ]
+  block 40 graph 15 selector 0 inputs [ slot:2:4 ]
+    exit continue resume 39 assign [ ]
+    exit continue resume 41 assign [ ]
+  block 41 graph 0 selector 0 inputs [ ]
+    exit return arguments [ slot:2:4 ] assign [ ]
+
+function 1 parameters 0 result 2 frame [ ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:21 ] assign [ ]
+
+function 2 parameters 1 result 8 more [ 2 ] frame [ 1 10 2 10 2 0 2 0 0 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit call target 1 arguments [ ] result 2 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit state allocate-object immediate 0 arguments [ ] result 3 resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit call target 3 arguments [ slot:10:3 slot:2:2 ] result - resume 3 assign [ ]
+  block 3 graph 0 selector 0 inputs [ ]
+    exit state read-field immediate 0 arguments [ slot:10:3 constant:2:26 ] result 4 resume 4 assign [ 1 = slot:10:3 ]
+  block 4 graph 0 selector 0 inputs [ ]
+    exit state scalar-text immediate 0 arguments [ slot:2:4 ] result 5 resume 5 assign [ ]
+  block 5 graph 0 selector 0 inputs [ ]
+    exit state read-global immediate 8 arguments [ constant:2:27 ] result 6 resume 6 assign [ ]
+  block 6 graph 0 selector 0 inputs [ ]
+    exit state scalar-text immediate 0 arguments [ slot:2:6 ] result 7 resume 7 assign [ ]
+  block 7 graph 0 selector 0 inputs [ ]
+    exit state concat-text immediate 0 arguments [ slot:0:5 constant:0:22 slot:0:7 ] result 8 resume 8 assign [ ]
+  block 8 graph 0 selector 0 inputs [ ]
+    exit call target 4 arguments [ slot:0:8 ] result - resume 9 assign [ ]
+  block 9 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:8:23 constant:2:7 ] assign [ ]
+
+function 3 parameters 2 result 5 frame [ 10 2 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit continue resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit return arguments [ ] assign [ ]
+
+function 4 parameters 1 result 5 frame [ 0 8 8 8 8 8 8 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit host import 0 arguments [ slot:0:0 ] result - resume 1 error 5 error-resume 2 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit continue resume 3 assign [ 3 = constant:8:23 4 = constant:8:23 ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit continue resume 3 assign [ 3 = constant:8:24 4 = slot:8:5 ]
+  block 3 graph 1 selector 0 inputs [ slot:8:3 ]
+    exit continue resume 4 assign [ 1 = slot:8:3 2 = slot:8:4 6 = slot:8:3 ]
+    exit continue resume 5 assign [ 1 = slot:8:3 2 = slot:8:4 6 = slot:8:3 ]
+  block 4 graph 0 selector 0 inputs [ ]
+    exit return arguments [ ] assign [ ]
+  block 5 graph 0 selector 0 inputs [ ]
+    exit call target 5 arguments [ constant:0:25 ] result - resume 4 assign [ ]
+
+function 5 parameters 1 result 5 frame [ 0 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit message-trap arguments [ slot:0:0 ] assign [ ]
+
+source-map
+location 0 0 "std/core/float64.nra" 13 5
+location 0 1 "std/core/float64.nra" 15 5
+location 0 2 "std/core/float64.nra" 17 5
+location 0 3 "std/core/float64.nra" 19 5
+location 0 4 "std/core/float64.nra" 21 5
+location 0 5 "std/core/float64.nra" 23 5
+location 0 6 "std/core/float64.nra" 25 5
+location 0 7 "std/io/console.nra" 41 32
+location 0 8 "std/io/console.nra" 41 5
+location 0 9 "fallbacks.nra" 5 18
+location 0 10 "fallbacks.nra" 5 1
+location 0 11 "fallbacks.nra" 13 5
+location 0 12 "fallbacks.nra" 13 5
+location 0 13 "fallbacks.nra" 13 5
+location 0 14 "fallbacks.nra" 13 5
+location 0 15 "fallbacks.nra" 13 5
+location 0 16 "fallbacks.nra" 13 5
+location 0 17 "fallbacks.nra" 13 5
+location 0 18 "fallbacks.nra" 13 5
+location 0 19 "fallbacks.nra" 13 5
+location 0 20 "fallbacks.nra" 13 5
+location 0 21 "fallbacks.nra" 13 5
+location 0 22 "fallbacks.nra" 13 5
+location 0 23 "fallbacks.nra" 13 5
+location 0 24 "fallbacks.nra" 13 5
+location 0 25 "fallbacks.nra" 13 5
+location 0 26 "fallbacks.nra" 13 5
+location 0 27 "fallbacks.nra" 13 5
+location 0 28 "fallbacks.nra" 13 5
+location 0 29 "fallbacks.nra" 13 5
+location 0 30 "fallbacks.nra" 13 5
+location 0 31 "fallbacks.nra" 13 5
+location 0 32 "fallbacks.nra" 13 5
+location 0 33 "fallbacks.nra" 13 5
+location 0 34 "fallbacks.nra" 13 5
+location 0 35 "fallbacks.nra" 13 5
+location 0 36 "fallbacks.nra" 13 5
+location 0 37 "fallbacks.nra" 13 5
+location 0 38 "fallbacks.nra" 13 5
+location 0 39 "fallbacks.nra" 13 5
+location 0 40 "fallbacks.nra" 13 5
+location 0 41 "fallbacks.nra" 13 5
+location 1 0 "fallbacks.nra" 4 28
+location 2 0 "fallbacks.nra" 14 27
+location 2 1 "fallbacks.nra" 14 19
+location 2 2 "fallbacks.nra" 14 19
+location 2 3 "fallbacks.nra" 15 28
+location 2 4 "fallbacks.nra" 15 28
+location 2 5 "fallbacks.nra" 15 58
+location 2 6 "fallbacks.nra" 15 58
+location 2 7 "fallbacks.nra" 15 28
+location 2 8 "fallbacks.nra" 15 9
+location 2 9 "fallbacks.nra" 16 9
+location 3 0 "fallbacks.nra" 9 28
+location 3 1 "fallbacks.nra" 9 28
+location 4 0 "std/io/console.nra" 75 16
+location 4 1 "std/io/console.nra" 75 16
+location 4 2 "std/io/console.nra" 75 16
+location 4 3 "std/io/console.nra" 75 9
+location 4 4 "std/io/console.nra" 76 13
+location 4 5 "std/io/console.nra" 78 17
+location 5 0 "std/core/failure.nra" 9 9
+
+section "LIFT" 0100000001000000030000000008000000000000000108000000000000000000000003090000000a00000000010000000301000000020000000000000002000000000000000000000001000000040000000300000000000000
+section "NAME" 180000000000000000000000000e0000007374617274204170702e6d61696e00010000000000000005000000736576656e000200000000000000080000004170702e6d61696e00030000000000000008000000426f782e696e697400040000000000000012000000436f6e736f6c652e7072696e745f6c696e650005000000000000000c0000004661696c7572652e7472617001000000000000000003000000426f780101000000000000000600000024636c6173730200000000000000000500000076616c75650300000000000000000b000000466c6f617436342e4d617803010000000000000013000000466c6f617436342e4d696e506f73697469766503020000000000000011000000466c6f617436342e4d696e4e6f726d616c0303000000000000000f000000466c6f617436342e457073696c6f6e03040000000000000010000000466c6f617436342e496e66696e69747903050000000000000018000000466c6f617436342e4e65676174697665496e66696e6974790306000000000000000b000000466c6f617436342e4e614e0307000000000000000f000000436f6e736f6c652e70656e64696e67030800000000000000050000007374617274040200000000000000040000006172677304020000000100000003000000626f7804030000000000000004000000746869730403000000010000000500000076616c75650404000000000000000100000073040500000000000000070000006d657373616765
+section "OPTN" 010000000100000000030000000000000000

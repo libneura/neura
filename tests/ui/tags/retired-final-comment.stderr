@@ -1,0 +1,42 @@
+error[E0234]: the tag '.Final' is retired; declare the class 'const'
+ --> $DIR/retired-final-comment.nra:5:2
+  |
+5 | .Final // nothing extends it
+  |  ^^^^^ retired tag
+  |
+  = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+help: remove the tag and write 'const' for 'let'
+
+error[E0234]: the tag '.Final' is retired; declare the class 'const'
+ --> $DIR/retired-final-comment.nra:9:2
+  |
+9 | .Final // nothing extends it
+  |  ^^^^^ retired tag
+  |
+  = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+help: remove the tag and write 'const' for 'let'
+
+error[E0234]: the tag '.Final' is retired; declare the class 'const'
+  --> $DIR/retired-final-comment.nra:14:2
+   |
+14 | .Final
+   |  ^^^^^ retired tag
+   |
+   = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+help: remove the tag and write 'const' for 'let'
+
+error[E0234]: the tag '.Final' is retired; declare the class 'const'
+  --> $DIR/retired-final-comment.nra:19:2
+   |
+19 | .Final // no documentation: the comment stays
+   |  ^^^^^ retired tag
+   |
+   = note: a class or method declared 'const' is closed: no class extends the class and no method overrides the method
+help: remove the tag and write 'const' for 'let'
+   |
+19 | .Final // no documentation: the comment stays
+   | -------
+20 | const Plain = class ();
+   | ~~~~~
+
+For more information about this error, try `neura explain E0234`.

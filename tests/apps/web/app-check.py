@@ -44,14 +44,19 @@ def page(work, image, module, routing='hash'):
 
 
 def main():
+    host_check.utf8_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--neura', required=True, type=Path)
     parser.add_argument('--wasm', default=ROOT / 'build/wasm-runtime', type=Path)
-    parser.add_argument('--browser', action='append', default=[], help='chromium or firefox executable')
+    host_check.add_browser_arguments(parser)
     parser.add_argument('--only', action='append', default=[],
                         help='run only this journey (app, portfolio, tasks, ...) or "bundle"; repeatable')
     args = parser.parse_args()
-    browsers = [browser for browser in args.browser if shutil.which(browser)]
+    try:
+        browsers = host_check.found_browsers(args)
+    except host_check.BrowsersMissing as error:
+        print(f'FAIL {error}', file=sys.stderr)
+        return 1
     if not (args.wasm / 'nvm.wasm').exists() or not browsers or not shutil.which('node'):
         print(f'skipped: needs {args.wasm}/nvm.wasm (the wasm-runtime preset) and a browser', file=sys.stderr)
         return SKIP
@@ -83,7 +88,7 @@ def main():
             if sheets != linked:
                 raise SystemExit(f'{name}: expected {linked} linked stylesheets, found {sheets}')
             for browser in browsers:
-                version = subprocess.check_output([browser, '--version'], text=True, timeout=10).strip()
+                version = host_check.browser_version(browser)
                 report = host_check.run_browser(browser, directory, path=start, fallback=routing == 'history')
                 if 'error' in report:
                     raise SystemExit(f'{name}: {version}: {report["error"]}')
@@ -145,7 +150,7 @@ def walkthrough(args, work, browsers):
     if './' in index or 'href="/styles/' not in index:
         raise SystemExit('bundle: a history-routed page must reference its files from the base')
     for browser in browsers:
-        version = subprocess.check_output([browser, '--version'], text=True, timeout=10).strip()
+        version = host_check.browser_version(browser)
         report = probe(deep, work, browser, path='/parts/7', base='/')
         image = report.get('image', '')
         if report.get('state') != 'running' or not any(image.endswith('/' + entry['path']) for entry in assets):

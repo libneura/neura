@@ -1,8 +1,8 @@
 error[E0495]: invalid left operand of '??'
-  --> $DIR/coalesce-nil-left.nra:12:43
+  --> $DIR/coalesce-nil-left.nra:12:45
    |
-12 | let pick = func(owner: Owner) -> Owner => nil ?? owner;
-   |                                           ^^^ nil has no type of its own here
+12 | const pick = func(owner: Owner) -> Owner => nil ?? owner;
+   |                                             ^^^ nil has no type of its own here
    |
    = help: write the fallback alone
 

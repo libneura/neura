@@ -1,0 +1,7 @@
+// Each of a record's Convertible<T> conformances needs a 'convert'
+// alternative that returns T (E0504).
+import { Convertible } from Std.Core.Convertible;
+
+const Point = record (x: int64) implements Convertible<string>, Convertible<int64> (
+    export const convert = func -> string => x.to_string();
+);

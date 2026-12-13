@@ -1,0 +1,133 @@
+import Std.Concurrent.Internal.Started as started;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+import * from Std.Time.Duration;
+import Std.Io.Closeable as closeable;
+import Std.Reflect.Core.ReflectPolicy as reflect_policy;
+
+/// @brief A host operation that was started rather than awaited (Concurrency.md section 6): its task goes on,
+/// and `wait()` or a `select` arm `p.wait()` collects the result later. Only the library makes one: each
+/// `start_*` operation returns a `Pending` of what its blocking form returns.
+/// @see [Std.Concurrent.Pending](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-Pending)
+.Since("0.3.1")
+export let Pending = module (
+    /// @brief A started host request and, once waited for, its result. It belongs to the task that started the
+    /// request and is not transferable. Only the library makes one, through the `start_` functions of this module,
+    /// `Std.Net.TcpPending` and `Std.Net.Quic.QuicPending`: its constructor and `of` are internal and take a seal no
+    /// program can import, and reflection keeps only its name (`ReflectPolicy.Strip`), so no program can build one
+    /// around a handle it chose.
+    .[NotThreadSafe]
+    export const Pending = class<T> implements closeable.Closeable, reflect_policy.Strip (
+        let id: uint64;
+        last finish: func() -> T;
+        let kept: List<T>;
+        let abandoned: bool = false;
+        /// @brief What `abandon` runs when it gives the request up; see `when_abandoned`.
+        let abandon_hooks: List<(func() -> void)> = new;
+
+        /// @brief A Pending of a request a starting host binding started, whose result `collect` makes from the
+        /// request's outcome. Only the library holds the seal; see `of`.
+        .[Hidden, Internal]
+        export const init = func(seal: started.Seal, request: uint64, collect: func() -> T) {
+            id = request;
+            finish = collect;
+            kept = new;
+        };
+
+        /// @brief Parks until the request has completed, then returns its result. Later calls return the same
+        /// result. Not cancellable itself: cancelling the task cancels the request, whose result is then its
+        /// completion or the operation's Cancelled error. Fails after `abandon` or `close`.
+        export const wait = func -> T {
+            if (kept.length > 0) {
+                return kept[0];
+            }
+            if (abandoned) {
+                trap_with_message("invalid state: the started request was abandoned");
+            }
+            last result = finish();
+            kept.append(result);
+            id = 0;
+            return result;
+        };
+
+        /// @brief Asks the host to cancel the request if it has not completed, and returns at once. A later
+        /// `wait` returns the completion, if the operation finished first, or its Cancelled error.
+        export const cancel = func {
+            if (id != 0) {
+                request_cancel(id);
+            }
+        };
+
+        /// @brief Gives the request up when no result is kept: it is cancelled if its service can be, and its
+        /// answer is dropped. A later `wait` fails. Nothing happens once a result is kept. The request keeps its
+        /// `--max-pending-requests` slot until the answer to the cancel is delivered at a later scheduling point.
+        export const abandon = func {
+            if (id != 0) {
+                request_drop(id);
+                id = 0;
+                abandoned = true;
+                for (let hook: func() -> void in abandon_hooks) {
+                    hook();
+                }
+            }
+        };
+
+        /// @brief Runs `hook` when `abandon` (or `close`) gives the request up, never when a result is kept. For
+        /// the library's own started operations that must learn of it, such as `Std.Net.TcpPending.start_write`.
+        .[Hidden, Internal]
+        export const when_abandoned = func(hook: func() -> void) {
+            abandon_hooks.append(hook);
+        };
+
+        /// @brief `abandon`, for `using`. Always Ok.
+        export const close = func -> Result<Unit> {
+            abandon();
+            return Result<Unit>.Ok(Unit.Value);
+        };
+
+        /// @brief What a select waits on for this request: its handle, or 0 once a result is kept or the request
+        /// was abandoned, which makes the arm ready at once. Used by the select statement.
+        .Hidden
+        export const select_handle = func -> uint64 => id;
+
+        /// @brief The result of a wait that a select committed. Used by the select statement.
+        .Hidden
+        export const wait_selected = func(code: uint32) -> T => wait();
+
+        /// @brief Names the pending request.
+        export override const to_string = func -> string => "Pending";
+    );
+
+    /// @brief A Pending of a request a starting host binding started, whose result `collect` makes from the
+    /// request's outcome. Only the library holds the seal.
+    .[Hidden, Internal]
+    export let of = func<T>(seal: started.Seal, request: uint64, collect: func() -> T) -> Pending<T> =>
+        new Pending<T>(seal, request, collect);
+
+    /// @brief Starts a sleep of the duration and returns at once: the started form of `SystemClock.sleep`.
+    /// Its `wait()` returns Ok once the span has passed on the run's monotonic clock, or an Io error of kind
+    /// Cancelled when the request was cancelled first. Under `--virtual-time` it ends at the virtual deadline, so
+    /// a select over it, a channel and a timer has an exact order. Needs the clock capability.
+    .NoDiscard
+    export let start_sleep = func(span: Duration) -> Pending<Result<Unit>> {
+        last nanos = span.to_nanos();
+        last request = start_sleep_for(if (nanos < 0) 0 else nanos);
+        return of<Result<Unit>>(started.Seal.Library, request.handle(), new func() -> Result<Unit> {
+            return match (request.wait()) {
+                started.HostOutcome.Ok(_) => Result<Unit>.Ok(Unit.Value),
+                started.HostOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "sleep failed", "")),
+            };
+        });
+    };
+
+    /// @brief Asks the host to cancel a started request that has not completed.
+    let request_cancel = func(request: uint64) scheduler("request.cancel");
+
+    /// @brief Gives a started request up: a delivered answer is released, and a pending one is cancelled if its
+    /// service can be and its answer dropped on arrival.
+    let request_drop = func(request: uint64) scheduler("request.drop");
+
+    /// @brief The overlapping, cancellable sleep of `SystemClock.sleep` (version 2), started without waiting.
+    let start_sleep_for = func(nanos: int64) -> started.Started<Unit> host("neura.clock.sleep", 2);
+);

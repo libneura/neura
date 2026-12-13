@@ -1,8 +1,8 @@
 error[E0451]: array returned but not created
  --> $DIR/array-return-borrowed-row.nra:2:5
   |
-1 | let borrowed_row = func(row: int[]) -> int[][] {
-  |                         --- array storage originates here
+1 | const borrowed_row = func(row: int[]) -> int[][] {
+  |                           --- array storage originates here
 2 |     return [row, [9]];
   |     ^^^^^^^^^^^^^^^^^^
   |

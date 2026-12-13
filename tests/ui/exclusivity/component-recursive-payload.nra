@@ -1,0 +1,17 @@
+// A recursive enum boxes only its recursive payload (Types.md, Recursive
+// enums): a component's borrow in a payload that is not boxed is used in its
+// frame, as in any enum's payload.
+const P = record (let x: int, let y: int);
+const T = enum (Leaf, Node(T, &int));
+let G: int = 4;
+const read = func(t: T) -> int {
+    return match (t) {
+        T.Node(n, r) => r + read(n),
+        T.Leaf => 0,
+    };
+};
+const f = func() -> int {
+    let p = P(5, 6);
+    let t = T.Node(T.Node(T.Leaf, &G), &p.x);
+    return read(t);
+};

@@ -1,15 +1,15 @@
-let int64s = import:Std.Core.Int64;
-let json = import:Std.Encoding.Json;
-let jose = import:Std.Crypto.Internal.JoseJson;
-let jwk = import:Std.Crypto.Token.Jwk;
-let jws = import:Std.Crypto.Token.Jws;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Time.Clock;
+import Std.Core.Int64 as int64s;
+import Std.Encoding.Json as json;
+import Std.Crypto.Internal.JoseJson as jose;
+import Std.Crypto.Token.Jwk as jwk;
+import Std.Crypto.Token.Jws as jws;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import * from Std.Time.Clock;
 
 /// @brief The time claims of an authenticated JWT payload (RFC 7519, section 4.1).
-/// @see [Std.Crypto.Token.Jwt](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwt)
-#Since("0.3.0")
+/// @see [Std.Crypto.Token.Jwt](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwt)
+.Since("0.3.0")
 export let Jwt = module (
     /// @brief Returns the members of an authenticated JWT payload after evaluating its time claims.
     ///
@@ -20,20 +20,20 @@ export let Jwt = module (
     ///
     /// The clock is read once when time claims are present and its errors propagate. Negative leeway traps.
     /// Application-specific requirements such as issuer, audience, or maximum token age use the returned members.
-    /// @see [Std.Crypto.Token.Jwt](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwt)
-    #[NoDiscard, Since("0.3.0")]
-    export let validate_claims = func(payload: uint8[list], clock: Clock, leeway_seconds: int64)
-        -> Result<[string, json.JsonValue][list]> {
+    /// @see [Std.Crypto.Token.Jwt](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwt)
+    .[NoDiscard, Since("0.3.0")]
+    export let validate_claims = func(payload: List<uint8>, clock: Clock, leeway_seconds: int64)
+        -> Result<List<(string, json.JsonValue)>> {
         if (leeway_seconds < 0) {
             trap_with_message("invalid argument: negative JWT leeway");
         }
         last claims = jose.parse_object_bytes(payload, "jwt.claims")?;
-        let dates: [string, int64][list] = new;
+        let dates: List<(string, int64)> = new;
         for (let claim in claims) {
             last name = claim[0];
             if (name == "exp" || name == "nbf" || name == "iat") {
                 last seconds = numeric_date(name, claim[1])?;
-                dates.append([name, seconds]);
+                dates.append((name, seconds));
             }
         }
         if (dates.length > 0) {
@@ -48,27 +48,27 @@ export let Jwt = module (
                     match (earliest) {
                         Optional.Some(bound) => {
                             if (date[1] <= bound) {
-                                return jose.fail<[string, json.JsonValue][list]>("jwt.expired", "JWT has expired");
+                                return jose.fail<List<(string, json.JsonValue)>>("jwt.expired", "JWT has expired");
                             }
                         },
                         Optional.None => {},
                     }
                 } else if (date[1] > latest) {
                     if (date[0] == "nbf") {
-                        return jose.fail<[string, json.JsonValue][list]>("jwt.not_before", "JWT is not yet valid");
+                        return jose.fail<List<(string, json.JsonValue)>>("jwt.not_before", "JWT is not yet valid");
                     }
-                    return jose.fail<[string, json.JsonValue][list]>("jwt.issued_at", "JWT was issued in the future");
+                    return jose.fail<List<(string, json.JsonValue)>>("jwt.issued_at", "JWT was issued in the future");
                 }
             }
         }
-        return Result<[string, json.JsonValue][list]>.Ok(claims);
+        return Result<List<(string, json.JsonValue)>>.Ok(claims);
     };
 
     /// @brief Verifies a compact signed JWT with the caller's key before validating its time claims.
-    /// @see [Std.Crypto.Token.Jwt](https://github.com/Kayyo321/neura/wiki/Stdlib-Crypto-Token-Jwt)
-    #[NoDiscard, Since("0.3.0")]
+    /// @see [Std.Crypto.Token.Jwt](https://github.com/libneura/neura/wiki/Stdlib-Crypto-Token-Jwt)
+    .[NoDiscard, Since("0.3.0")]
     export let verify = func<Alg>(token: string, key: jwk.VerifierKey<Alg>, clock: Clock, leeway_seconds: int64)
-        -> Result<[string, json.JsonValue][list]> {
+        -> Result<List<(string, json.JsonValue)>> {
         return validate_claims(jws.verify<Alg>(token, key)?, clock, leeway_seconds);
     };
 
@@ -84,6 +84,6 @@ export let Jwt = module (
             },
             _ => {},
         }
-        return jose.fail<int64>("jwt.claims", name .. " must be an integer Unix timestamp in the int64 range");
+        return jose.fail<int64>("jwt.claims", name + " must be an integer Unix timestamp in the int64 range");
     };
 );

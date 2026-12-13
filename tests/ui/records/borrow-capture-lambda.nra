@@ -1,0 +1,6 @@
+// A lambda that captures a record borrow is refused, even when it is only called within the borrow's call.
+const P = record (let x: int, let y: int);
+const total = func(p: &P) -> int {
+    const read = func() -> int => p.x + p.y;
+    return read();
+};

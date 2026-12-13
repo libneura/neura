@@ -1,0 +1,127 @@
+error[E0284]: 'record' is a reserved word
+  --> $DIR/reserved-word-bare-member.nra:11:9
+   |
+11 |         record(true);
+   |         ^^^^^^ a member with this name is reached only through a receiver
+   |
+   = note: in its class, write 'instance.record'
+   = help: give the member a name that is not a reserved word
+help: reach it through 'instance'
+   |
+11 |         instance.record(true);
+   |         +++++++++
+
+error[E0284]: 'last' is a reserved word
+  --> $DIR/reserved-word-bare-member.nra:18:40
+   |
+18 |     export let next = func() -> int => last + 1;
+   |                                        ^^^^ a member with this name is reached only through a receiver
+   |
+   = note: in its class, write 'instance.last'
+   = help: give the member a name that is not a reserved word
+help: reach it through 'instance'
+   |
+18 |     export let next = func() -> int => instance.last + 1;
+   |                                        +++++++++
+
+error[E0284]: 'select' is a reserved word
+  --> $DIR/reserved-word-bare-member.nra:24:47
+   |
+24 |     export let twice = func(n: int) -> int => select(n) + Lists.select(n);
+   |                                               ^^^^^^ a member with this name is reached only through a receiver
+   |
+   = help: give the member a name that is not a reserved word
+help: reach it through 'Lists'
+   |
+24 |     export let twice = func(n: int) -> int => Lists.select(n) + Lists.select(n);
+   |                                               ++++++
+
+error[E0284]: 'unless' is a reserved word
+  --> $DIR/reserved-word-bare-member.nra:31:29
+   |
+31 |     export let twice: int = unless * 2;
+   |                             ^^^^^^ a member with this name is reached only through a receiver
+   |
+   = note: in its class, write 'instance.unless'
+   = help: give the member a name that is not a reserved word
+help: reach it through 'instance'
+   |
+31 |     export let twice: int = instance.unless * 2;
+   |                             +++++++++
+
+error[E0284]: 'unless' is a reserved word
+  --> $DIR/reserved-word-bare-member.nra:32:50
+   |
+32 |     export let name = func() -> string => nameof(unless);
+   |                                                  ^^^^^^ a member with this name is reached only through a receiver
+   |
+   = note: in its class, write 'Box.unless'
+   = help: give the member a name that is not a reserved word
+help: reach it through 'Box'
+   |
+32 |     export let name = func() -> string => nameof(Box.unless);
+   |                                                  ++++
+
+error[E0284]: 'defer' is a reserved word
+  --> $DIR/reserved-word-bare-member.nra:40:63
+   |
+40 |     export let both = func(first: string) -> string => first +defer;
+   |                                                               ^^^^^ a member with this name is reached only through a receiver
+   |
+   = help: give the member a name that is not a reserved word
+help: reach it through 'Names'
+   |
+40 |     export let both = func(first: string) -> string => first +Names.defer;
+   |                                                               ++++++
+
+error[E0284]: 'defer' is a reserved word
+  --> $DIR/reserved-word-bare-member.nra:41:66
+   |
+41 |     export let spaced = func(first: string) -> string => first + defer;
+   |                                                                  ^^^^^ a member with this name is reached only through a receiver
+   |
+   = help: give the member a name that is not a reserved word
+help: reach it through 'Names'
+   |
+41 |     export let spaced = func(first: string) -> string => first + Names.defer;
+   |                                                                  ++++++
+
+error[E0284]: 'spawn' is a reserved word
+  --> $DIR/reserved-word-bare-member.nra:44:28
+   |
+44 |         for (let i in 0 .. spawn) {
+   |                            ^^^^^ a member with this name is reached only through a receiver
+   |
+   = help: give the member a name that is not a reserved word
+help: reach it through 'Names'
+   |
+44 |         for (let i in 0 .. Names.spawn) {
+   |                            ++++++
+
+error[E0284]: 'virtual' is a reserved word
+  --> $DIR/reserved-word-bare-member.nra:55:9
+   |
+55 |         virtual = virtual + 1;
+   |         ^^^^^^^ a member with this name is reached only through a receiver
+   |
+   = note: write 'Counter.virtual'
+   = help: give the member a name that is not a reserved word
+help: reach it through 'Counter'
+   |
+55 |         Counter.virtual = virtual + 1;
+   |         ++++++++
+
+error[E0284]: 'virtual' is a reserved word
+  --> $DIR/reserved-word-bare-member.nra:55:19
+   |
+55 |         virtual = virtual + 1;
+   |                   ^^^^^^^ a member with this name is reached only through a receiver
+   |
+   = note: write 'Counter.virtual'
+   = help: give the member a name that is not a reserved word
+help: reach it through 'Counter'
+   |
+55 |         virtual = Counter.virtual + 1;
+   |                   ++++++++
+
+For more information about this error, try `neura explain E0284`.

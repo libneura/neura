@@ -1,0 +1,8 @@
+// E0599: a call of an interface's method.
+let I = interface (
+    let add = func(total: &int, amount: &int);
+);
+const f = func(i: I) {
+    let n = 1;
+    i.add(&n, &n);
+};

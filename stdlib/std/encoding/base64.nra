@@ -1,6 +1,6 @@
-let kernel_status = import:Std.Core.Internal.KernelStatus;
-let kernels = import:Std.Internal.Kernels.Encoding;
-let.promote _ = import:Std.Core.Result;
+import Std.Core.Internal.KernelStatus as kernel_status;
+import Std.Internal.Kernels.Encoding as kernels;
+import * from Std.Core.Result;
 
 /// @brief Base 64 (RFC 4648; Stdlib.md section 13.1) with the standard alphabet (section 4) and the URL- and
 /// filename-safe alphabet (section 5).
@@ -25,49 +25,49 @@ let.promote _ = import:Std.Core.Result;
 /// The built-in kernels neura.encoding.base64_encode and base64_decode compute every variant
 /// (docs/runtime/Kernels.md). The Neura implementation they replaced is the oracle of
 /// tests/stdlib/base64/kernel-oracle.nra.
-/// @see [Std.Encoding.Base64](https://github.com/Kayyo321/neura/wiki/Stdlib-Encoding-Base64)
-#Since("0.1.0")
+/// @see [Std.Encoding.Base64](https://github.com/libneura/neura/wiki/Stdlib-Encoding-Base64)
+.Since("0.1.0")
 export let Base64 = module (
     /// @brief Encodes bytes with the standard alphabet and padding.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let encode = func(bytes: uint8[list]) -> string => kernels.base64_encode(bytes, false, true);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let encode = func(bytes: List<uint8>) -> string => kernels.base64_encode(bytes, false, true);
 
     /// @brief Encodes bytes with the standard alphabet and omits padding.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let encode_unpadded = func(bytes: uint8[list]) -> string => kernels.base64_encode(bytes, false, false);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let encode_unpadded = func(bytes: List<uint8>) -> string => kernels.base64_encode(bytes, false, false);
 
     /// @brief Encodes bytes with the URL-safe alphabet and padding.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let encode_url = func(bytes: uint8[list]) -> string => kernels.base64_encode(bytes, true, true);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let encode_url = func(bytes: List<uint8>) -> string => kernels.base64_encode(bytes, true, true);
 
     /// @brief Encodes bytes with the URL-safe alphabet and omits padding.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let encode_url_unpadded = func(bytes: uint8[list]) -> string =>
+    .[NoDiscard, Pure, ThreadSafe]
+    export let encode_url_unpadded = func(bytes: List<uint8>) -> string =>
         kernels.base64_encode(bytes, true, false);
 
     /// @brief Strict decoding of padded standard text.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let decode = func(text: string) -> Result<uint8[list]> => decode_with(text, false, true);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let decode = func(text: string) -> Result<List<uint8>> => decode_with(text, false, true);
 
     /// @brief Strict decoding of unpadded standard text.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let decode_unpadded = func(text: string) -> Result<uint8[list]> => decode_with(text, false, false);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let decode_unpadded = func(text: string) -> Result<List<uint8>> => decode_with(text, false, false);
 
     /// @brief Strict decoding of padded URL-safe text.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let decode_url = func(text: string) -> Result<uint8[list]> => decode_with(text, true, true);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let decode_url = func(text: string) -> Result<List<uint8>> => decode_with(text, true, true);
 
     /// @brief Strict decoding of unpadded URL-safe text.
-    #[NoDiscard, Pure, ThreadSafe]
-    export let decode_url_unpadded = func(text: string) -> Result<uint8[list]> => decode_with(text, true, false);
+    .[NoDiscard, Pure, ThreadSafe]
+    export let decode_url_unpadded = func(text: string) -> Result<List<uint8>> => decode_with(text, true, false);
 
     /// @brief Decodes with the selected alphabet and padding policy and turns a kernel failure into its
     /// Encoding error.
-    let decode_with = func(text: string, url: bool, padded: bool) -> Result<uint8[list]> {
-        let [status, offset, bytes] = kernels.base64_decode(text, url, padded);
+    let decode_with = func(text: string, url: bool, padded: bool) -> Result<List<uint8>> {
+        let (status, offset, bytes) = kernels.base64_decode(text, url, padded);
         if (status != kernel_status.Ok) {
-            return Result<uint8[list]>.Err(kernel_status.encoding_error(status, offset));
+            return Result<List<uint8>>.Err(kernel_status.encoding_error(status, offset));
         }
-        return Result<uint8[list]>.Ok(bytes);
+        return Result<List<uint8>>.Ok(bytes);
     };
 );

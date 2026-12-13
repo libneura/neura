@@ -1,0 +1,58 @@
+// Values of several representations returned through a conditional: text,
+// float, an interface joining two classes, a record and an array.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Shape = interface (
+    let area = func -> int;
+);
+
+let Square = class implements Shape (
+    let side: int;
+    export let init = func(length: int) -> void { side = length; };
+    export let area = func -> int => side * side;
+);
+
+let Circle = class implements Shape (
+    let radius: int;
+    export let init = func(length: int) -> void { radius = length; };
+    export let area = func -> int => 3 * radius * radius;
+);
+
+const Point = record (x: int, y: int);
+
+const label = func(n: int) -> string {
+    return if (n > 0) "positive " + n.to_string() else if (n < 0) "negative" else "zero";
+};
+
+const scale = func(x: float64) -> float64 {
+    return if (x > 1.0) x / 2.0 else x * 3.0;
+};
+
+const make = func(wide: bool) -> Shape {
+    return if (wide) new Square(2) else new Circle(3);
+};
+
+const corner = func(n: int) -> Point {
+    return if (n > 0) Point(n, n + 1) else Point(-n, 0);
+};
+
+const pair = func(n: int) -> int[] {
+    return if (n > 0) [n, n + 1] else [7];
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        for (let i = -1; i < 2; i++) {
+            console.print_line(label(i));
+        }
+        console.print_line(scale(5.0).to_string());
+        console.print_line(scale(0.5).to_string());
+        console.print_line(make(true).area().to_string());
+        console.print_line(make(false).area().to_string());
+        console.print_line(corner(4).to_string());
+        console.print_line(corner(-4).to_string());
+        console.print_line((pair(2).length + pair(0).length).to_string());
+        return program.ExitCode.Ok;
+    };
+);

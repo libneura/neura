@@ -1,0 +1,21 @@
+// E0462: a function value that returns the target is
+// kept in a local before a callee calls it and keeps what it returns.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+    export let next: Point? = nil;
+);
+
+let kept: Point? = nil;
+
+const stash_result = func(body: func() -> Point) {
+    kept = body();
+};
+
+const run = func(owner: UniquePointer<Point>) {
+    owner.with_mut(func(point: Point) {
+        let give = func() -> Point => point;
+        stash_result(give);
+    });
+};

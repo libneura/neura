@@ -1,0 +1,5 @@
+// A header component declares a field, so a member of the same name is
+// declared twice (E0302): no component can name a method.
+let C = class (export x: int) (
+    export let x = func -> int => 1;
+);

@@ -1,0 +1,11 @@
+error[E0302]: 'init' is declared again
+ --> $DIR/header-second-init.nra:4:16
+  |
+3 | let Point = class (x: int, y: int) (
+  |                   - the header declares the class's one constructor
+4 |     export let init = func() {
+  |                ^^^^ a second constructor
+  |
+  = help: a class with a header has no other 'init': give the class an explicit 'init' instead of a header to construct it in other ways
+
+For more information about this error, try `neura explain E0302`.

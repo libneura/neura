@@ -1,0 +1,16 @@
+// The fixes of E0234, E0296 and E0582 on one class: the first round
+// removes '.Final' and writes 'const' for the class's 'let', and writes the
+// header for '=> set'; the next declares the methods of the now 'const'
+// class 'const', and the function at file level. Each fix has its own
+// position, and the result checks.
+.Final
+let Point = class (
+    export last x: int;
+    export last y: int;
+
+    export let init = func(x, y: int) => set;
+
+    export let sum = func -> int => x + y;
+);
+
+let origin = func -> Point => new Point(0, 0);

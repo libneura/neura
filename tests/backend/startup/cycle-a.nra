@@ -1,5 +1,5 @@
-let console = import:Std.Io.Console;
-let cycle_b = import:CycleB;
+import Std.Io.Console as console;
+import CycleB as cycle_b;
 
 static scope {
     console.print_line("cycle-a: block");

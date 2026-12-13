@@ -1,10 +1,26 @@
-let.promote _ = import:Std.Core.Error;
-let hashing = import:Std.Core.Hash;
-let.promote _ = import:Std.Core.Result;
-let strings = import:Std.Text.Strings;
+import Std.Crypto.Algorithm as algorithms;
+import Std.Crypto.Pki.Certificate as certificates;
+import Std.Crypto.Core.CryptoPolicy as policy;
+import Std.Crypto.Pqc.MlDsa as mldsa;
+import Std.Crypto.Asymmetric.Ecdsa as ecdsa;
+import Std.Crypto.Pki.Extensions as extensions;
+import Std.Crypto.Pki.GeneralName as names;
+import Std.Crypto.Pki.Oids as oids;
+import Std.Crypto.Pki.PathValidation as path_validation;
+import Std.Crypto.Internal.JoseJson as jose;
+import Std.Encoding.Json as json;
+import Std.Crypto.Token.Jwk as jwk;
+import Std.Crypto.Token.Jws as jws;
+import Std.Crypto.Token.Jwt as jwt;
+import * from Std.Core.Optional;
+import * from Std.Time.Clock;
+import Std.Time.SystemClock as system_clock;
+import * from Std.Core.Error;
+import Std.Core.Hash as hashing;
+import * from Std.Core.Result;
+import Std.Text.Strings as strings;
 
-/// @brief SPIFFE identities (the SPIFFE ID standard, `SPIFFE-ID.md`): parsing and validation of SPIFFE IDs and
-/// trust domains, which are real, and SVID verification, which is a stub.
+/// @brief SPIFFE identity parsing and X.509-SVID and JWT-SVID authentication.
 ///
 /// A SPIFFE ID is `spiffe://<trust domain><path>`. The parser applies section 2: the scheme is `spiffe`, matched
 /// without regard to case (section 2.4) and kept as `spiffe`; the trust domain is non-empty, at most 255 bytes,
@@ -15,10 +31,10 @@ let strings = import:Std.Text.Strings;
 /// errors with the byte offset of the problem. Equality is exact: the trust domain is lowercase by the rules and
 /// the path is case-sensitive.
 ///
-/// Verifying an X.509-SVID or JWT-SVID needs X.509 path validation or JWS verification against a trust bundle,
-/// which Neura 0.3.0 does not provide; those functions trap.
-/// @see [Std.Net.Tls.Spiffe](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Tls-Spiffe)
-#Since("0.3.0")
+/// Supply the trust bundle for the required `trust_domain`. The verified workload must belong to that domain.
+/// Verification uses the supplied clock or the host wall clock.
+/// @see [Std.Net.Tls.Spiffe](https://github.com/libneura/neura/wiki/Stdlib-Net-Tls-Spiffe)
+.Since("0.3.0")
 export let Spiffe = module (
     /// @brief The longest SPIFFE ID implementations must support, in bytes (section 2.3).
     export const MaxIdLength: int = 2048;
@@ -26,64 +42,64 @@ export let Spiffe = module (
     export const MaxTrustDomainLength: int = 255;
 
     /// @brief Restricts construction to this module's checks.
-    let Seal = enum (Token);
+    const Seal = enum (Token);
 
     /// @brief A validated SPIFFE ID.
-    #[Final, Immutable]
-    export let SpiffeId = class (
+    .[Immutable]
+    export const SpiffeId = class (
         /// @brief The trust domain name.
         export last trust_domain: string;
         /// @brief The path, empty or starting with `/`.
         export last path: string;
 
         /// @brief Use `parse` or `of`.
-        export let init = func(seal: Seal, domain: string, path_text: string) {
+        export const init = func(seal: Seal, domain: string, path_text: string) {
             trust_domain = domain;
             path = path_text;
         };
 
         /// @brief True when the ID belongs to `domain`.
-        #Pure
-        export let member_of = func(domain: string) -> bool => trust_domain == domain;
+        .Pure
+        export const member_of = func(domain: string) -> bool => trust_domain == domain;
 
         /// @brief The path segments; empty for an ID without a path.
-        #NoDiscard
-        export let segments = func -> string[list] {
-            return if (path.byte_length == 0) -> new
-                else -> strings.split(path.slice(1, path.byte_length), "/");
+        .NoDiscard
+        export const segments = func -> List<string> {
+            return if (path.byte_length == 0) new
+                else strings.split(path.slice(1, path.byte_length), "/");
         };
 
         /// @brief The ID of the trust domain itself (`spiffe://<domain>`), as a signing authority uses.
-        #NoDiscard
-        export let trust_domain_id = func -> SpiffeId => new SpiffeId(Seal.Token, trust_domain, "");
+        .NoDiscard
+        export const trust_domain_id = func -> SpiffeId => new SpiffeId(Seal.Token, trust_domain, "");
 
         /// @brief Equal when the trust domain and path are.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: SpiffeId) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: SpiffeId) {
                 return false;
             }
             return trust_domain == that.trust_domain && path == that.path;
         };
 
         /// @brief A hash consistent with equals.
-        export let.override hash_code = func -> uint32 => hashing.combine(trust_domain.hash_code(), path.hash_code());
+        export override const hash_code = func -> uint32 => hashing.combine(trust_domain.hash_code(), path.hash_code());
 
         /// @brief The URI text, `spiffe://<trust domain><path>`.
-        export let.override to_string = func -> string => "spiffe://" .. trust_domain .. path;
+        export override const to_string = func -> string => "spiffe://" + trust_domain + path;
     );
 
     /// @brief Parses a SPIFFE ID (see the module documentation).
-    #NoDiscard
+    .NoDiscard
     export let parse = func(text: string) -> Result<SpiffeId> {
         if (text.byte_length > MaxIdLength) {
             return fail(ParseErrorKind.OutOfRange, MaxIdLength, "a SPIFFE ID is longer than 2048 bytes");
         }
-        if (text.byte_length < 9 || not strings.equals_ignore_ascii_case(text.slice(0, 9), "spiffe://")) {
+        if (text.byte_length < 9 || !strings.equals_ignore_ascii_case(text.slice(0, 9), "spiffe://")) {
             return fail(ParseErrorKind.Syntax, 0, "a SPIFFE ID starts with spiffe://");
         }
         last rest = text.slice(9, text.byte_length);
         last slash = strings.index_of(rest, "/");
-        last domain_end = slash < 0 ? rest.byte_length : slash;
+        last domain_end = if (slash < 0) rest.byte_length else slash;
         check_trust_domain(rest.slice(0, domain_end), 9)?;
         check_path(rest.slice(domain_end, rest.byte_length), 9 + domain_end)?;
         return Result<SpiffeId>.Ok(new SpiffeId(Seal.Token, rest.slice(0, domain_end),
@@ -92,29 +108,292 @@ export let Spiffe = module (
 
     /// @brief A SPIFFE ID from a trust domain and a path (empty, or starting with `/`), checked as by `parse`;
     /// offsets refer to the joined text.
-    #NoDiscard
+    .NoDiscard
     export let of = func(trust_domain: string, path: string) -> Result<SpiffeId> =>
-        parse("spiffe://" .. trust_domain .. path);
+        parse("spiffe://" + trust_domain + path);
 
     /// @brief Ok when `domain` is a valid trust domain name (section 2.1).
-    #NoDiscard
+    .NoDiscard
     export let check_trust_domain_name = func(domain: string) -> Result<string> {
         check_trust_domain(domain, 0)?;
         return Result<string>.Ok(domain);
     };
 
-    /// @brief Verifies an X.509-SVID chain (PEM) against a trust bundle (PEM) and returns its SPIFFE ID.
-    /// @stub needs X.509 certificate path validation, not in Neura 0.3.0
-    #NoDiscard
-    export let verify_x509_svid = func(chain_pem: string, bundle_pem: string) -> Result<SpiffeId> {
-        trap_with_message("unsupported: Std.Net.Tls.Spiffe.verify_x509_svid is not implemented in Neura 0.3.0 (needs X.509 certificate path validation, not in Neura 0.3.0)");
+    /// @brief Verifies a leaf-first X.509-SVID chain with a PEM trust bundle. Requires one URI SAN and an
+    /// end-entity certificate. The supplied bundle is authoritative for the requested trust domain.
+    .NoDiscard
+    export let verify_x509_svid = func(chain_pem: string, bundle_pem: string, trust_domain: string,
+        clock: Clock? = nil) -> Result<SpiffeId> {
+        check_trust_domain_name(trust_domain)?;
+        last chain = certificates.parse_pem(chain_pem)?;
+        last anchors = certificates.parse_pem(bundle_pem)?;
+        if (chain.length == 0) {
+            return jose.fail<SpiffeId>("spiffe.certificate", "the SVID contains no leaf certificate");
+        }
+        last leaf = chain[0];
+        match (leaf.basic_constraints) {
+            Optional.Some(constraints) => {
+                if (constraints.ca || constraints.path_length >= 0) {
+                    return jose.fail<SpiffeId>("spiffe.certificate", "an SVID leaf cannot be a CA");
+                }
+            },
+            Optional.None => {
+                return jose.fail<SpiffeId>("spiffe.certificate", "the SVID leaf requires basic constraints");
+            },
+        }
+        match (leaf.key_usage) {
+            Optional.Some(usage) => {
+                if (!usage.has(extensions.DigitalSignature) || usage.has(extensions.KeyCertSign) || usage.has(extensions.CrlSign)) {
+                    return jose.fail<SpiffeId>("spiffe.certificate", "the SVID leaf must permit only end-entity key usages");
+                }
+            },
+            Optional.None => {
+                return jose.fail<SpiffeId>("spiffe.certificate", "the SVID leaf requires key usage");
+            },
+        }
+        match (leaf.extension(oids.KeyUsage)) {
+            Optional.Some(key_usage) => {
+                if (!key_usage.critical) {
+                    return jose.fail<SpiffeId>("spiffe.certificate", "the SVID leaf requires critical key usage");
+                }
+            },
+            Optional.None => {
+                return jose.fail<SpiffeId>("spiffe.certificate", "the SVID leaf requires key usage");
+            },
+        }
+        // SPIFFE X.509-SVID specification §4.4. The extension may be absent.
+        // When present, it must name both clientAuth and serverAuth.
+        match (leaf.extended_key_usage) {
+            Optional.Some(usage) => {
+                if (!usage.has(oids.ClientAuth) || !usage.has(oids.ServerAuth)) {
+                    return jose.fail<SpiffeId>("spiffe.certificate", "an SVID leaf's extended usage must permit client and server authentication");
+                }
+            },
+            Optional.None => {},
+        }
+        let uri = "";
+        let count = 0;
+        match (leaf.subject_alt_names) {
+            Optional.Some(sans) => {
+                for (let san in sans) {
+                    if (san.kind == names.GeneralNameKind.Uri) {
+                        uri = san.text;
+                        count++;
+                    }
+                }
+            },
+            Optional.None => {},
+        }
+        if (count != 1) {
+            return jose.fail<SpiffeId>("spiffe.certificate", "an SVID leaf must contain exactly one URI SAN");
+        }
+        last id = workload(uri, trust_domain)?;
+        last intermediates: List<certificates.Certificate> = new;
+        for (let i in 1 .. chain.length) {
+            intermediates.append(chain[i]);
+        }
+        last now = (source(clock).now())?;
+        path_validation.validate(leaf, intermediates, anchors, new path_validation.ValidationOptions(now))?;
+        return Result<SpiffeId>.Ok(id);
     };
 
-    /// @brief Verifies a JWT-SVID against a JWK set (JSON) and an audience and returns its SPIFFE ID.
-    /// @stub needs JWS signature verification, not in Neura 0.3.0
-    #NoDiscard
-    export let verify_jwt_svid = func(token: string, jwks_json: string, audience: string) -> Result<SpiffeId> {
-        trap_with_message("unsupported: Std.Net.Tls.Spiffe.verify_jwt_svid is not implemented in Neura 0.3.0 (needs JWS signature verification, not in Neura 0.3.0)");
+    /// @brief Verifies a compact JWT-SVID against a SPIFFE JWK bundle and the expected audience. Requires
+    /// an asymmetric signature, the `jwt-svid` key use, and `sub`, `aud` and `exp`. A `kid` selects one key;
+    /// without it, the supported signatures are checked against at most 16 bundle keys.
+    .NoDiscard
+    export let verify_jwt_svid = func(token: string, jwks_json: string, audience: string, trust_domain: string,
+        clock: Clock? = nil) -> Result<SpiffeId> {
+        check_trust_domain_name(trust_domain)?;
+        if (audience.byte_length == 0 || token.byte_length > 1048576 || jwks_json.byte_length > 1048576) {
+            return jose.fail<SpiffeId>("spiffe.token", "invalid audience or oversized token or bundle");
+        }
+        last parts = jose.split_dots(token);
+        if (parts.length != 3) {
+            return jose.fail<SpiffeId>("spiffe.token", "the token must be a compact JWS");
+        }
+        last header = jose.parse_object_bytes(jose.decode(parts[0], "spiffe.token", "invalid JWS header")?,
+            "spiffe.token")?;
+        for (let field in header) {
+            last name = field[0];
+            if (name != "alg" && name != "typ" && name != "kid") {
+                return jose.fail<SpiffeId>("spiffe.token", "unsupported JWT-SVID header member");
+            }
+        }
+        if (jose.has(header, "typ")) {
+            last type = jose.required_text(header, "typ", "spiffe.token")?;
+            if (type != "JWT" && type != "JOSE") {
+                return jose.fail<SpiffeId>("spiffe.token", "invalid JWT-SVID type");
+            }
+        }
+        last algorithm = jose.required_text(header, "alg", "spiffe.token")?;
+        last kid = jose.text_member(header, "kid", "spiffe.token")?;
+        if (kid.byte_length == 0 && jose.has(header, "kid")) {
+            return jose.fail<SpiffeId>("spiffe.token", "an explicit key ID must not be empty");
+        }
+        last candidates = select_keys(jwks_json, kid)?;
+        last payload = authenticate(token, algorithm, candidates)?;
+        last claims = jwt.validate_claims(payload, source(clock), 0)?;
+        if (!jose.has(claims, "exp") || !has_audience(claims, audience)) {
+            return jose.fail<SpiffeId>("spiffe.claims", "missing expiration or mismatched audience");
+        }
+        return workload(jose.required_text(claims, "sub", "spiffe.claims")?, trust_domain);
+    };
+
+    let source = func(clock: Clock? = nil) -> Clock {
+        return unless (clock == nil) clock;
+        return system_clock.create();
+    };
+
+    let workload = func(uri: string, domain: string) -> Result<SpiffeId> {
+        last id = parse(uri)?;
+        if (id.path.byte_length == 0 || !id.member_of(domain)) {
+            return jose.fail<SpiffeId>("spiffe.identity", "the SVID must identify a workload in the expected trust domain");
+        }
+        return Result<SpiffeId>.Ok(id);
+    };
+
+    let has_audience = func(claims: List<(string, json.JsonValue)>, audience: string) -> bool {
+        match (json.member(claims, "aud")) {
+            Optional.Some(value) => {
+                match (value) {
+                    json.JsonValue.Text(text) => {
+                        return text == audience;
+                    },
+                    json.JsonValue.Array(values) => {
+                        let found = false;
+                        for (let item in values) {
+                            match (item) {
+                                json.JsonValue.Text(text) => {
+                                    found = found || text == audience;
+                                },
+                                _ => {
+                                    return false;
+                                },
+                            }
+                        }
+                        return found;
+                    },
+                    _ => {},
+                }
+            },
+            Optional.None => {},
+        }
+        return false;
+    };
+
+    let select_keys = func(bundle: string, kid: string) -> Result<List<string>> {
+        last members = jose.parse_object(bundle, "spiffe.bundle", true)?;
+        last matching: List<string> = new;
+        match (json.member(members, "keys")) {
+            Optional.Some(value) => {
+                match (value) {
+                    json.JsonValue.Array(keys) => {
+                        for (let key in keys) {
+                            match (key) {
+                                json.JsonValue.Object(fields) => {
+                                    last use = jose.text_member(fields, "use", "spiffe.bundle")?;
+                                    if (use != "jwt-svid") {
+                                        continue;
+                                    }
+                                    last candidate = jose.required_text(fields, "kid", "spiffe.bundle")?;
+                                    if (candidate.byte_length == 0 || (kid.byte_length > 0 && candidate != kid)) {
+                                        continue;
+                                    }
+                                    if (kid.byte_length > 0 && matching.length != 0) {
+                                        return jose.fail<List<string>>("spiffe.bundle", "duplicate JWT-SVID key ID");
+                                    }
+                                    if (matching.length >= 16) {
+                                        return jose.fail<List<string>>("spiffe.bundle", "a key ID is required for this bundle");
+                                    }
+                                    last translated: List<(string, json.JsonValue)> = new;
+                                    for (let field in fields) {
+                                        // Convert the SPIFFE usage after selection for the RFC 7517 verifier.
+                                        translated.append(if (field[0] == "use") ("use", json.JsonValue.Text("sig")) else field);
+                                    }
+                                    matching.append(json.write(json.JsonValue.Object(translated)));
+                                },
+                                _ => {},
+                            }
+                        }
+                    },
+                    _ => {},
+                }
+            },
+            Optional.None => {},
+        }
+        if (matching.length == 0) {
+            return jose.fail<List<string>>("spiffe.bundle", "no JWT-SVID key with the requested ID");
+        }
+        return Result<List<string>>.Ok(matching);
+    };
+
+    let authenticate = func(token: string, algorithm: string, keys: List<string>) -> Result<List<uint8>> {
+        let last_problem = custom("spiffe.bundle", "the bundle has no verification keys");
+        for (let key in keys) {
+            match (verify_signature(token, algorithm, key)) {
+                Result.Ok(payload) => {
+                    return Result<List<uint8>>.Ok(payload);
+                },
+                Result.Err(problem) => {
+                    last_problem = problem;
+                },
+            }
+        }
+        return Result<List<uint8>>.Err(last_problem);
+    };
+
+    let verify_signature = func(token: string, algorithm: string, key: string) -> Result<List<uint8>> {
+        if (algorithm == "ES256" || algorithm == "ES384" || algorithm == "ES512") {
+            last curve = if (algorithm == "ES256") ecdsa.Curve.P256 else if (algorithm == "ES384") ecdsa.Curve.P384 else ecdsa.Curve.P521;
+            return jws.verify<jwk.EcKey>(token, jwk.parse_ec(key, curve)?);
+        }
+        if (algorithm == "ML-DSA-44" || algorithm == "ML-DSA-65" || algorithm == "ML-DSA-87") {
+            return verify_akp(token, algorithm, key);
+        }
+        for (let variant in [jwk.RsaAlgorithm.Rs256, jwk.RsaAlgorithm.Rs384, jwk.RsaAlgorithm.Rs512,
+            jwk.RsaAlgorithm.Ps256, jwk.RsaAlgorithm.Ps384, jwk.RsaAlgorithm.Ps512]) {
+            if (algorithm == jwk.rsa_name(variant)) {
+                return jws.verify<jwk.RsaKey>(token, jwk.parse_rsa(key, variant)?);
+            }
+        }
+        return jose.fail<List<uint8>>("spiffe.token", "the token must use a supported asymmetric signing algorithm");
+    };
+
+    let verify_akp = func(token: string, algorithm: string, key: string) -> Result<List<uint8>> {
+        last fields = jose.parse_object(key, "spiffe.bundle")?;
+        if ((jose.required_text(fields, "kty", "spiffe.bundle")?) != "AKP"
+            || (jose.required_text(fields, "alg", "spiffe.bundle")?) != algorithm || jose.has(fields, "priv")) {
+            return jose.fail<List<uint8>>("spiffe.bundle", "an ML-DSA key must be a matching public AKP JWK");
+        }
+        match (json.member(fields, "key_ops")) {
+            Optional.Some(ops) => {
+                match (ops) {
+                    json.JsonValue.Array(values) => {
+                        if (values.length != 1 || !json.equals(values[0], json.JsonValue.Text("verify"))) {
+                            return jose.fail<List<uint8>>("spiffe.bundle", "the ML-DSA key must authorize verification");
+                        }
+                    },
+                    _ => {
+                        return jose.fail<List<uint8>>("spiffe.bundle", "key_ops must be an array");
+                    },
+                }
+            },
+            Optional.None => {},
+        }
+        last variant = if (algorithm == "ML-DSA-44") mldsa.ParameterSet.MlDsa44
+            else if (algorithm == "ML-DSA-65") mldsa.ParameterSet.MlDsa65 else mldsa.ParameterSet.MlDsa87;
+        last policy_algorithm = if (algorithm == "ML-DSA-44") algorithms.Algorithm.MlDsa44
+            else if (algorithm == "ML-DSA-65") algorithms.Algorithm.MlDsa65 else algorithms.Algorithm.MlDsa87;
+        if (!policy.allows(policy_algorithm)) {
+            return jose.fail<List<uint8>>("spiffe.bundle", "the crypto policy denies this algorithm");
+        }
+        last public_key = mldsa.parse_public_key(variant, jose.required_bytes(fields, "pub", "spiffe.bundle")?)?;
+        last parts = jose.split_dots(token);
+        last signature = jose.decode(parts[2], "spiffe.token", "invalid JWS signature encoding")?;
+        if (!new mldsa.MlDsaVerifier(public_key).verify(strings.to_bytes(parts[0] + "." + parts[1]), signature)) {
+            return jose.fail<List<uint8>>("jws.signature", "signature verification failed");
+        }
+        return jose.decode(parts[1], "spiffe.token", "invalid JWS payload encoding");
     };
 
     /// @brief Checks a trust domain whose first byte is at `base` in the parsed text.
@@ -128,7 +407,7 @@ export let Spiffe = module (
         let i = 0;
         while (i < domain.byte_length) {
             last c = domain.byte_at(i);
-            if (not ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 46 || c == 45 || c == 95)) {
+            if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 46 || c == 45 || c == 95)) {
                 return fail_bool(ParseErrorKind.InvalidCharacter, base + i,
                     "a trust domain holds only lowercase letters, digits, dots, dashes and underscores");
             }
@@ -147,7 +426,7 @@ export let Spiffe = module (
             let end = start;
             while (end < path.byte_length && path.byte_at(end) != 47) {
                 last c = path.byte_at(end);
-                if (not ((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 46 || c == 45
+                if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 46 || c == 45
                     || c == 95)) {
                     return fail_bool(ParseErrorKind.InvalidCharacter, base + end,
                         "a path segment holds only letters, digits, dots, dashes and underscores");
@@ -157,7 +436,7 @@ export let Spiffe = module (
             last segment = path.slice(start, end);
             if (segment.byte_length == 0) {
                 return fail_bool(ParseErrorKind.Syntax, base + start - 1,
-                    end == path.byte_length ? "a SPIFFE ID path has no trailing /" : "a path segment is empty");
+                    if (end == path.byte_length) "a SPIFFE ID path has no trailing /" else "a path segment is empty");
             }
             if (segment == "." || segment == "..") {
                 return fail_bool(ParseErrorKind.Syntax, base + start, "a path segment is . or ..");

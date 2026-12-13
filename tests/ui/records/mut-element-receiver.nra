@@ -1,0 +1,10 @@
+// A 'mut' call on a list element and an '&' argument of another element of
+// the same list overlap, whatever their indices.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+    export mut const take = func(o: &P) { x += o.x; };
+);
+const f = func(xs: List<P>) {
+    xs[0].bump();
+    xs[0].take(&xs[1]);
+};

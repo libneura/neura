@@ -1,0 +1,10 @@
+// An unrelated func(int) -> int closure touches a global, which makes the #ThreadSafe Guarded.with unsafe for every
+// closure of that type. E0608 points at the call of `with`, not at the library's tag.
+import Std.Concurrent.Guarded as guards;
+let counter: int = 0;
+const apply = func(f: func(int) -> int, v: int) -> int => f(v);
+const run = func() {
+    let y = apply(func(v: int) -> int { counter += v; return v; }, 2);
+    let guard = guards.create<int>(func -> int => 5);
+    let z = guard.with<int>(func(s: int) -> int => s + 1);
+};

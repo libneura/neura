@@ -1,0 +1,60 @@
+// `return if` at the two kinds of library site whose arms are not plain
+// values: an arm with postfix `?`, which leaves the function from inside
+// the arm, and arms of two classes that agree only through the interface
+// the function returns.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Core.Error as error;
+import * from Std.Core.Result;
+
+let Shape = interface (
+    let area = func -> int;
+);
+
+let Square = class implements Shape (
+    let side: int;
+    export let init = func(length: int) -> void { side = length; };
+    export let area = func -> int => side * side;
+);
+
+let Circle = class implements Shape (
+    let radius: int;
+    export let init = func(length: int) -> void { radius = length; };
+    export let area = func -> int => 3 * radius * radius;
+);
+
+const parse = func(text: string) -> Result<int> {
+    console.print_line("parse " + text);
+    if (text == "bad") {
+        return Result<int>.Err(error.custom("E1", "bad"));
+    }
+    return Result<int>.Ok(5);
+};
+
+const encode = func(version: int, text: string) -> Result<string> {
+    return if (version == 1) Result<string>.Ok("v1 " + (parse(text)?).to_string())
+        else Result<string>.Ok("v2");
+};
+
+const make = func(wide: bool) -> Shape {
+    return if (wide) new Square(2)
+        else new Circle(3);
+};
+
+const show = func(result: Result<string>) -> void {
+    match (result) {
+        Result.Ok(value) => { console.print_line("ok " + value); },
+        Result.Err(failure) => { console.print_line("error"); },
+    }
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        show(encode(1, "good"));
+        show(encode(1, "bad"));
+        show(encode(2, "good"));
+        console.print_line(make(true).area().to_string());
+        console.print_line(make(false).area().to_string());
+        return program.ExitCode.Ok;
+    };
+);

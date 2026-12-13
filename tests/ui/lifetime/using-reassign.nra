@@ -1,14 +1,14 @@
 // Edge case 41: the binding is immutable.
-let closeable = import:Std.Io.Closeable;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Closeable as closeable;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 let Resource = class implements closeable.Closeable (
     export let flush = func() -> void {};
     export let close = func -> Result<Unit> => Result<Unit>.Ok(Unit.Value);
 );
-let open = func() -> Resource => new Resource();
-let work = func(other: Resource) -> Result<int> {
-    using (source = open()) {
+const open = func() -> Resource => new Resource();
+const work = func(other: Resource) -> Result<int> {
+    using (const source = open()) {
         source = other;
     }
     return Result<int>.Ok(0);

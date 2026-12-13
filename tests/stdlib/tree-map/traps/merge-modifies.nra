@@ -1,11 +1,11 @@
 // status: 134
 // stderr: explicit program failure \(trap reason 3\): collection modified during iteration
-let int32 = import:Std.Core.Int32;
-let program = import:Std.Program;
-let tree_map = import:Std.Collections.TreeMap;
+import Std.Core.Int32 as int32;
+import Std.Program as program;
+import Std.Collections.TreeMap as tree_map;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let map = tree_map.create<int, int>(int32.compare);
         map.set(2, 2);
         map.set(1, 1);

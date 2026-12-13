@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Collections.TreeMap`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Collections.TreeMap`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,97 +17,97 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **TreeMap** · [`export let TreeMap = class<K, V> implements MutableMap<K, V>, SortedMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L47)
-  A mutable AVL tree map that identifies keys by comparator equality. Tagged `#NotThreadSafe`.
-- **TreeMap.TreeMap** · [`export let init = func(seal: Seal, comparator: func(K, K) -> ordering.Ordering)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L60)
+- **TreeMap** · [`export let TreeMap = class<K, V> implements MutableMap<K, V>, SortedMap<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L47)
+  A mutable AVL tree map that identifies keys by comparator equality. Tagged `.NotThreadSafe`.
+- **TreeMap.TreeMap** · [`export let init = func(seal: Seal, comparator: func(K, K) -> ordering.Ordering)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L60)
   Starts an empty tree with the comparator supplied by the factory.
-- **TreeMap.TreeMap** · [`export let size = func -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L66)
+- **TreeMap.TreeMap** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L66)
   Returns the number of entries.
-- **TreeMap.TreeMap** · [`export let is_empty = func -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L69)
+- **TreeMap.TreeMap** · [`export let is_empty = func -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L69)
   Returns true when there are no entries.
-- **TreeMap.TreeMap** · [`export let clear = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L72)
+- **TreeMap.TreeMap** · [`export let clear = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L72)
   Removes all entries and invalidates iterators.
-- **TreeMap.TreeMap** · [`export let contains_key = func(key: K) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L79)
+- **TreeMap.TreeMap** · [`export let contains_key = func(key: K) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L79)
   Tests for an existing key that compares equal to the probe.
-- **TreeMap.TreeMap** · [`export let get = func(key: K) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L83)
-  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `#NoDiscard`.
-- **TreeMap.TreeMap** · [`export let get_or = func(key: K, fallback: V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L89)
+- **TreeMap.TreeMap** · [`export let get = func(key: K) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L83)
+  Returns the associated value as `Some`, or `None` when the key is absent. Tagged `.NoDiscard`.
+- **TreeMap.TreeMap** · [`export let get_or = func(key: K, fallback: V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L89)
   Returns the associated value, or `fallback` when the key is absent.
-- **TreeMap.TreeMap** · [`export let require = func(key: K) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L95)
+- **TreeMap.TreeMap** · [`export let require = func(key: K) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L95)
   Returns the associated value. Traps with `no such element` when the key is absent.
-- **TreeMap.TreeMap** · [`export let set = func(key: K, value: V)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L104)
+- **TreeMap.TreeMap** · [`export let set = func(key: K, value: V)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L104)
   Stores the value for `key`. A comparator-equal entry keeps its original key and iterator validity.
-- **TreeMap.TreeMap** · [`export let put = func(key: K, value: V) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L112)
+- **TreeMap.TreeMap** · [`export let put = func(key: K, value: V) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L112)
   Stores the value for `key` and returns its previous value as `Some`, or `None` for a new key.
-- **TreeMap.TreeMap** · [`export let delete = func(key: K) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L123)
+- **TreeMap.TreeMap** · [`export let delete = func(key: K) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L123)
   Removes the entry for `key`. Returns true if an entry was present.
-- **TreeMap.TreeMap** · [`export let remove = func(key: K) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L133)
+- **TreeMap.TreeMap** · [`export let remove = func(key: K) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L133)
   Removes the entry for `key` and returns its value as `Some`, or `None` when absent.
-- **TreeMap.TreeMap** · [`export let keys = func -> K[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L144)
+- **TreeMap.TreeMap** · [`export let keys = func -> List<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L144)
   Copies the keys to a new built-in list in ascending key order.
-- **TreeMap.TreeMap** · [`export let values = func -> V[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L155)
+- **TreeMap.TreeMap** · [`export let values = func -> List<V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L155)
   Copies the values to a new built-in list in ascending key order.
-- **TreeMap.TreeMap** · [`export let entries = func -> [K, V][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L166)
+- **TreeMap.TreeMap** · [`export let entries = func -> List<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L166)
   Copies the `[key, value]` tuples to a new built-in list in ascending key order.
-- **TreeMap.TreeMap** · [`export let iterator = func -> iterators.Iterator<[K, V]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L178)
+- **TreeMap.TreeMap** · [`export let iterator = func -> iterators.Iterator<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L178)
   Returns a fail-fast iterator over `[key, value]` tuples in ascending key order.
-- **TreeMap.TreeMap** · [`export let key_iterator = func -> iterators.Iterator<K>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L182)
+- **TreeMap.TreeMap** · [`export let key_iterator = func -> iterators.Iterator<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L182)
   Returns a fail-fast iterator over keys in ascending order.
-- **TreeMap.TreeMap** · [`export let put_all = func(other: TreeMap<K, V>)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L186)
+- **TreeMap.TreeMap** · [`export let put_all = func(other: TreeMap<K, V>)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L186)
   Sets each entry of `other` in its ascending order.
-- **TreeMap.TreeMap** · [`export let for_each = func(action: func(K, V) -> void)`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L199)
+- **TreeMap.TreeMap** · [`export let for_each = func(action: func(K, V) -> void)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L199)
   Calls `action` with the key and value of each entry in ascending key order. The action leaves the map structure unchanged.
-- **TreeMap.TreeMap** · [`export let remove_if = func(drop: func(K, V) -> bool) -> int`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L214)
+- **TreeMap.TreeMap** · [`export let remove_if = func(drop: func(K, V) -> bool) -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L214)
   Calls `drop` once per entry in ascending key order, then removes the matches. The predicate leaves the map structure unchanged. The number of removed entries.
-- **TreeMap.TreeMap** · [`export let get_or_put = func(key: K, make: func() -> V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L239)
+- **TreeMap.TreeMap** · [`export let get_or_put = func(key: K, make: func() -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L243)
   Returns the associated value, or calls `make` once, stores its result, and returns it when absent. The factory leaves the map structure unchanged.
-- **TreeMap.TreeMap** · [`export let merge = func(key: K, value: V, combine: func(V, V) -> V) -> V`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L255)
+- **TreeMap.TreeMap** · [`export let merge = func(key: K, value: V, combine: func(V, V) -> V) -> V`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L259)
   Stores and returns `value` when the key is absent. Otherwise stores and returns `combine(old, value)`. The combiner leaves the map structure unchanged.
-- **TreeMap.TreeMap** · [`export let compute = func(key: K, f: func(K, optional.Optional<V>) -> optional.Optional<V>) -> optional.Optional<V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L273)
+- **TreeMap.TreeMap** · [`export let compute = func(key: K, f: func(K, V?) -> V?) -> V?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L277)
   Calls `f` with the key and its optional current value. Stores a `Some` result or removes the entry for `None`. The callback leaves the map structure unchanged. The result of the callback.
-- **TreeMap.TreeMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L302)
+- **TreeMap.TreeMap** · [`export let contains_value = func(value: V) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L306)
   Tests whether `value.equals(held_value)` is true for any entry.
-- **TreeMap.TreeMap** · [`export let first = func -> [K, V]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L314)
+- **TreeMap.TreeMap** · [`export let first = func -> (K, V)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L318)
   Returns the entry with the least key. Traps with `no such element` when empty.
-- **TreeMap.TreeMap** · [`export let last = func -> [K, V]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L324)
+- **TreeMap.TreeMap** · [`export let last = func -> (K, V)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L329)
   Returns the entry with the greatest key. Traps with `no such element` when empty.
-- **TreeMap.TreeMap** · [`export let remove_first = func -> [K, V]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L335)
+- **TreeMap.TreeMap** · [`export let remove_first = func -> (K, V)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L341)
   Removes and returns the entry with the least key. Traps with "no such element" when empty.
-- **TreeMap.TreeMap** · [`export let remove_last = func -> [K, V]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L347)
+- **TreeMap.TreeMap** · [`export let remove_last = func -> (K, V)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L354)
   Removes and returns the entry with the greatest key. Traps with "no such element" when empty.
-- **TreeMap.TreeMap** · [`export let range = func(from: K, to: K) -> [K, V][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L359)
+- **TreeMap.TreeMap** · [`export let range = func(from: K, to: K) -> List<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L367)
   Returns a new list of entries in ascending key order from `from` inclusive to `to` exclusive. Returns an empty list when `to` is at or below `from`.
-- **TreeMap.TreeMap** · [`export let key_range = func(from: K, to: K) -> K[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L371)
+- **TreeMap.TreeMap** · [`export let key_range = func(from: K, to: K) -> List<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L379)
   Copies the keys from `from` inclusive to `to` exclusive in ascending order.
-- **TreeMap.TreeMap** · [`export let descending = func -> [K, V][list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L382)
+- **TreeMap.TreeMap** · [`export let descending = func -> List<(K, V)>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L390)
   Copies entries into a new list in descending key order.
-- **TreeMap.TreeMap** · [`export let descending_keys = func -> K[list]`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L394)
+- **TreeMap.TreeMap** · [`export let descending_keys = func -> List<K>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L402)
   Copies the keys into a new list in descending order.
-- **TreeMap.TreeMap** · [`export let floor = func(key: K) -> optional.Optional<K>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L406)
-  Returns the greatest key at most `key` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
-- **TreeMap.TreeMap** · [`export let ceiling = func(key: K) -> optional.Optional<K>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L410)
-  Returns the least key at least `key` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
-- **TreeMap.TreeMap** · [`export let lower = func(key: K) -> optional.Optional<K>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L414)
-  Returns the greatest key strictly below `key` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
-- **TreeMap.TreeMap** · [`export let higher = func(key: K) -> optional.Optional<K>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L418)
-  Returns the least key strictly above `key` as `Some`, or `None` when absent. Tagged `#NoDiscard`.
-- **TreeMap.TreeMap** · [`export let floor_entry = func(key: K) -> optional.Optional<[K, V]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L422)
-  Returns the entry with the greatest key at most `key`, or `None` when absent. Tagged `#NoDiscard`.
-- **TreeMap.TreeMap** · [`export let ceiling_entry = func(key: K) -> optional.Optional<[K, V]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L426)
-  Returns the entry with the least key at least `key`, or `None` when absent. Tagged `#NoDiscard`.
-- **TreeMap.TreeMap** · [`export let lower_entry = func(key: K) -> optional.Optional<[K, V]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L431)
-  Returns the entry with the greatest key strictly below `key`, or `None` when absent. Tagged `#NoDiscard`.
-- **TreeMap.TreeMap** · [`export let higher_entry = func(key: K) -> optional.Optional<[K, V]>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L435)
-  Returns the entry with the least key strictly above `key`, or `None` when absent. Tagged `#NoDiscard`.
-- **TreeMap.TreeMap** · [`export let validate = func`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L441)
+- **TreeMap.TreeMap** · [`export let floor = func(key: K) -> K?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L414)
+  Returns the greatest key at most `key` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
+- **TreeMap.TreeMap** · [`export let ceiling = func(key: K) -> K?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L418)
+  Returns the least key at least `key` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
+- **TreeMap.TreeMap** · [`export let lower = func(key: K) -> K?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L422)
+  Returns the greatest key strictly below `key` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
+- **TreeMap.TreeMap** · [`export let higher = func(key: K) -> K?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L426)
+  Returns the least key strictly above `key` as `Some`, or `None` when absent. Tagged `.NoDiscard`.
+- **TreeMap.TreeMap** · [`export let floor_entry = func(key: K) -> (K, V)?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L430)
+  Returns the entry with the greatest key at most `key`, or `None` when absent. Tagged `.NoDiscard`.
+- **TreeMap.TreeMap** · [`export let ceiling_entry = func(key: K) -> (K, V)?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L434)
+  Returns the entry with the least key at least `key`, or `None` when absent. Tagged `.NoDiscard`.
+- **TreeMap.TreeMap** · [`export let lower_entry = func(key: K) -> (K, V)?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L439)
+  Returns the entry with the greatest key strictly below `key`, or `None` when absent. Tagged `.NoDiscard`.
+- **TreeMap.TreeMap** · [`export let higher_entry = func(key: K) -> (K, V)?`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L443)
+  Returns the entry with the least key strictly above `key`, or `None` when absent. Tagged `.NoDiscard`.
+- **TreeMap.TreeMap** · [`export let validate = func`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L449)
   Traps with "invalid state: tree ..." on a broken invariant: AVL balance, stored heights, ascending key order, reciprocal parent links, a nil parent at the root, and the count.
-- **TreeMap.TreeMap** · [`export let.override equals = func(other: class) -> bool`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L488)
+- **TreeMap.TreeMap** · [`export override let equals = func(other: class) -> bool`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L496)
   Another TreeMap of the same size in which, for each of its entries, this map holds an equal value for the key.
-- **TreeMap.TreeMap** · [`export let.override hash_code = func -> uint32`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L511)
+- **TreeMap.TreeMap** · [`export override let hash_code = func -> uint32`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L519)
   The wrapping sum over entries of the key hash exclusive-or the value hash.
-- **TreeMap.TreeMap** · [`export let.override to_string = func -> string`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L524)
+- **TreeMap.TreeMap** · [`export override let to_string = func -> string`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L532)
   Formats entries as `{k: v, k2: v2}` in ascending order. The map prints "(this collection)" where its own text reaches it again.
-- **TreeMap** · [`export let create = func<K, V>(comparator: func(K, K) -> ordering.Ordering) -> TreeMap<K, V>`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/collections/tree-map.nra#L868)
+- **TreeMap** · [`export let create = func<K, V>(comparator: func(K, K) -> ordering.Ordering) -> TreeMap<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/tree-map.nra#L898)
   An empty map ordered by `comparator`, which must define a total order.
 <!-- END SOURCE API -->
 
@@ -123,11 +123,11 @@ These are the intended source-module contracts. Compiler support for the operati
 | --- | --- | --- | --- | --- |
 | Integers, floats, `bool`, fieldless enums, `string`, tuples | Built in (G3a) | Companion `compare` functions | No (`Strings.scalars` gives a list) | |
 | Array, list | Built in, structural (G3a) | No | Built-in for-each | |
-| `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Module functions; payload enums have no built-in equality | No | No | |
+| `Optional<T>`, `Result<T>`, `Error`, `JsonValue` | Built in when each payload supports value members | No | No | |
 | `ArrayList`, `LinkedList` | As lists | No | Yes | `MutableList`; `LinkedList` also `Deque` |
 | `ArrayDeque`, `PriorityQueue` | Identity | No | Yes | `Deque` or `Queue` |
-| `HashSet`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
-| `HashMap`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `[K, V]` | `MutableMap`; `TreeMap` also `SortedMap` |
+| `Set`, `TreeSet`, `BitSet` | As sets | No | Yes | `MutableSet`; `TreeSet` also `SortedSet` |
+| `Map`, `TreeMap`, `OrdinalMap` | As maps | No | Yes, of `(K, V)` | `MutableMap`; `TreeMap` also `SortedMap` |
 | `BigInteger`, `BigDecimal`, `Duration`, `Instant`, the calendar types, `Path`, `Uuid` | Yes, by value | `compare_to` member | No | `Comparable` |
 | `RegexFlags`, `RegexMatch`, `Regex` | By value | No | No | |
 | `StringBuilder`, `ByteBuffer` | Current byte sequence | No | No | |
@@ -146,7 +146,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `size() → int`, `is_empty() → bool` | | |
 | `get(index) → T`, `set(index, value)` | `set` is not structural. | |
 | `first() → T`, `last() → T` | Trap with `no such element` when empty. | |
-| `add(value)`, `add_at(index, value)`, `add_all(items: T[list])` | `add` appends. `add_at` accepts an index equal to the size. | |
+| `add(value)`, `add_at(index, value)`, `add_all(items: List<T>)` | `add` appends. `add_at` accepts an index equal to the size. | |
 | `remove_at(index) → T`, `remove_first() → T`, `remove_last() → T` | The last two trap when empty. | |
 | `swap(i, j)`, `reverse()`, `fill(value)`, `truncate(size)`, `clear()` | `truncate` traps for a size above the current size. | |
 | `slice(start, end)` | A new collection of the same class. It copies; there are no sublist views. | |
@@ -170,7 +170,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `add_first(value)`, `add_last(value)`, `remove_first() → T`, `remove_last() → T`, `first() → T`, `last() → T` | Deques only. | |
 | `peek() → Optional<T>`, `try_dequeue() → Optional<T>` | | G2 |
 
-**Map contract** (`HashMap`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
+**Map contract** (`Map`, `TreeMap`, `IntMap`, `StringMap`, `OrdinalMap`)
 
 | Member | Behavior | Needs |
 | --- | --- | --- |
@@ -180,8 +180,8 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 | `require(key) → V` | Traps with `no such element` when the key is absent. | |
 | `set(key, value)` | Associates the value, replacing any previous one. | |
 | `delete(key) → bool` | Removes the key; returns whether it was present. | |
-| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `[K, V]`, in iteration order. They are copies. | |
-| `iterator()` | Yields `[K, V]`. | |
+| `keys()`, `values()`, `entries()` | New built-in lists of `K`, of `V`, and of `(K, V)`, in iteration order. They are copies. | |
+| `iterator()` | Yields `(K, V)`. | |
 | `put_all(other)` | From a map of the same class, in its iteration order. | |
 | `get(key) → Optional<V>`, `put(key, value) → Optional<V>`, `remove(key) → Optional<V>` | `put` and `remove` return the previous value. | G2 |
 | `for_each(action: (K, V) → void)`, `remove_if(drop: (K, V) → bool) → int` | | G1 |
@@ -192,7 +192,7 @@ The **Needs** column names the compiler facilities of [section 3](Stdlib-Design#
 
 `set` and `delete` avoid constructing an `Optional` when the caller does not need the previous value.
 
-**Set contract** (`HashSet`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: T[list])`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
+**Set contract** (`Set`, `TreeSet`, `BitSet`): `size`, `is_empty`, `clear`, `contains(value)`, `add(value) → bool` (false for a duplicate), `remove(value) → bool`, `to_list`, `iterator`, `add_all(items: List<T>)`, and `is_subset_of`, `is_disjoint_from`, `union`, `intersection`, `difference` with a set of the same class (each of the last three returns a new set of that class: this set's elements first, then for `union` the other's new elements). With G1: `for_each`, `remove_if`, `retain_if`. With G3: `equals`, `hash_code`, `to_string`.
 
 **Sorted contract** (`TreeSet`, `TreeMap`): `first`, `last` (trap when empty), `range(from, to)` (a built-in list of the elements or entries from `from` inclusive to `to` exclusive, ascending), `descending()` (a built-in list in descending order), and `remove_first`, `remove_last`. With G2: `floor`, `ceiling`, `lower`, `higher`, and for maps the `_entry` forms, each returning `Optional`.
 
@@ -248,12 +248,12 @@ When compaction happens:
 | --- | --- | --- | --- |
 | `IntMap<V>` | `int` | `Int32.hash` and `==`, called directly | Nothing |
 | `StringMap<V>` | `string` | `Strings.hash` and `Strings.equals` | T1 |
-| `HashMap<K, V>`, `HashSet<T>` created with `with_keys<K, V>(hash: (K) → uint32, same: (K, K) → bool)` | Any | The two function values, stored in the collection | G1 |
-| `HashMap<K, V>`, `HashSet<T>` created with `create<K, V>()` | Any | `hash_code` and `equals` | G3 |
+| `Map<K, V>`, `Set<T>` created with `with_keys<K, V>(hash: (K) → uint32, same: (K, K) → bool)` | Any | The two function values, stored in the collection | G1 |
+| `Map<K, V>`, `Set<T>` created with `create<K, V>()` | Any | `hash_code` and `equals` | G3 |
 
-- `IntMap` and `StringMap` are permanent, not stopgaps. They follow the map contract with their key type fixed, call their key operations directly without a function value, and are the right choice for those key types after `HashMap` exists.
-- `HashMap` stores its two key operations as fields either way. `create` fills them with the universal members, so the rest of the class is written once.
-- `HashSet` owns a `HashCore` and a keys list. `HashMap` owns a `HashCore`, a keys list, and a values list.
+- `IntMap` and `StringMap` are permanent, not stopgaps. They follow the map contract with their key type fixed, call their key operations directly without a function value, and are the right choice for those key types after `Map` exists.
+- `Map` stores its two key operations as fields either way. `create` fills them with the universal members, so the rest of the class is written once.
+- `Set` owns a `HashCore` and a keys list. `Map` owns a `HashCore`, a keys list, and a values list.
 - `with_capacity` variants of each constructor choose the smallest power-of-two `T` that is at least `max(8, 2n)`; a negative `n` or one above 2^29 traps.
 - Setting a value for an existing key overwrites the value only: the entry keeps its position and the modification count does not change. A key removed and added again goes to the end of the order.
 - Iteration visits entry numbers in order and skips dead entries.
@@ -282,7 +282,7 @@ Lookup, insertion, and removal take logarithmic time.
 - **Compaction rule 1** also compacts when live entries plus tombstones fill `E`. Trailing releases leave tombstones behind, so without this addition the index could fill and a lookup for a missing key would not terminate.
 - **Modification counts are `uint64`**, as [section 5.4](Stdlib-Design#54-iteration) states; compaction and `trim()` advance them, so an iterator traps after either. `clear()` returns to the table size chosen at construction.
 - **Bulk removal.** `remove_if` and `retain_if` call the callback on every entry, then release the chosen entries and compact at most once. `compute` returns the result of its callback. A `with_keys` collection hashes with its stored function, so `hash_code` agrees with its equality.
-- **IntMap and StringMap** are generated from `hash-map.nra` with the key operations called directly (`tests/stdlib/hash-map/generators/gen_maps.py`); `StringMap` uses the string's built-in `hash_code` and `==`, which equal `Strings.hash` and `Strings.equals`, because `Std.Text` is above `Std.Collections` in the dependency order.
+- **IntMap and StringMap** are generated from `map.nra` with the key operations called directly (`tests/stdlib/hash-map/generators/gen_maps.py`); `StringMap` uses the string's built-in `hash_code` and `==`, which equal `Strings.hash` and `Strings.equals`, because `Std.Text` is above `Std.Collections` in the dependency order.
 - **Extra members.** `with_keys_and_capacity`; `trim` and `validate` on every hash collection; `TreeMap.key_iterator`, `key_range`, and `descending_keys`, which `TreeSet` uses to avoid a tuple per element; `Sequence.from_iterator`, a public `Sequence` constructor from two functions, and `Sequence.iterator()` so that a sequence works once in for-each. Constructors of these collections take a module-private token, so only their module functions build them.
 - **Sequence choices.** `range(from, to)` on a sorted collection is empty when `to` is not above `from`. `windowed` emits only full windows. `zip` and `chain` mark the other sequence used. `from_list` fails fast on a structural change to its list. `sum_float64` starts from the first element, so `[-0.0]` sums to `-0.0`, and an empty sequence sums to `0.0`. Maps and sets have no `sequence()` member; `ArrayList` and `LinkedList` build theirs with `from_iterator`.
 - **Trap details.** `duplicate key`, `negative count`, `chunk size`, and `window size` after `invalid argument: `; `invalid state: hash table …` and `invalid state: tree …` for a failed `validate()`.
@@ -290,7 +290,7 @@ Lookup, insertion, and removal take logarithmic time.
 ### 18.11 Test layout
 
 - **Layout.** Each area of `tests/stdlib` holds test files, `support/` modules, `traps/` programs with `// status:` and `// stderr:` headers, and `programs/` with expected output (`tests/stdlib/area.cmake`). Every area runs against a fresh installation (`stdlib-install`), its tests optimized twice and unoptimized, its programs and traps in both modes, and its program images through `disassemble`, `assemble`, and `decompile`.
-- **Reference evaluator.** `backend-reference` runs every library test function under the NeuraIR reference evaluator and NVM and compares the outcome, the console output, and any trap message. A call of a kernel-bound function runs the runtime's own kernel through the kernel table, so those tests are compared. Tests that need host responses (files, sockets, console input), open a channel, or exceed the evaluator's budget or call depth are counted and not compared.
+- **Reference evaluator.** The `backend-reference-library-*` entries run every library test function under the NeuraIR reference evaluator and NVM and compares the outcome, the console output, and any trap message. A call of a kernel-bound function runs the runtime's own kernel through the kernel table, so those tests are compared. Tests that need host responses (files, sockets, console input), open a channel, or exceed the evaluator's budget or call depth are counted and not compared.
 - **Host services** are tested with the capability denied, with real providers in temporary directories and on localhost, and by replaying checked-in traces.
 - **Cost baseline.** `tests/benchmarks` holds the workloads of this section's cost baseline and a few more (ArrayList, TreeMap, strings, JSON, dates); `benchmarks` compares their steps, peak heap cells, neurons, and image bytes with `baseline.txt` and checks that steps grow as expected between two sizes.
 - **Not established.** Agreement of `Math` with a reference fdlibm 5.3 build (no reference build was available); `with_capacity(2^29)` and other limits that need billions of elements were only inspected.

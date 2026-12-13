@@ -1,0 +1,17 @@
+error[E0704]: an import is a statement, not a value
+ --> $DIR/import-as-value.nra:3:15
+  |
+3 | let console = import Std.Io.Console;
+  |               ^^^^^^ 'import' begins a statement
+  |
+  = help: write the import at the top of the file or in a module body, as in 'import Std.Io.Console as console;', and use the name it binds here
+
+error[E0704]: an import is a statement, not a value
+ --> $DIR/import-as-value.nra:4:34
+  |
+4 | let total = func -> int => count(import Std.Core.Error);
+  |                                  ^^^^^^ 'import' begins a statement
+  |
+  = help: write the import at the top of the file or in a module body, as in 'import Std.Io.Console as console;', and use the name it binds here
+
+For more information about this error, try `neura explain E0704`.

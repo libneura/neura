@@ -1,0 +1,29 @@
+; expect: 132 the value does not have the channel's element type
+; A channel of int32 sent a text: the loader cannot know the channel's
+; element type, which the open recorded at run time.
+nvr 1.5 profile 1
+entry 0
+
+type 0 text
+type 1 array 0
+type 2 signed 32
+type 3 unsigned 32
+type 4 object 0
+type 5 signed 64
+layout 0 parent - fields [ ] interfaces [ ]
+constant 0 type 2 bytes 00000000
+constant 1 type 5 bytes 0400000000000000
+constant 2 type 0 bytes 6869 ; "hi"
+transferable-layouts [ 0 ]
+
+graph 0 inputs 0 outputs [ ]
+
+function 0 parameters 1 result 2 frame [ 1 4 3 ]
+  block 0 graph 0 selector 0 inputs [ ]
+    exit state allocate-object immediate 0 arguments [ ] result 1 resume 1 assign [ ]
+  block 1 graph 0 selector 0 inputs [ ]
+    exit scheduler channel-open target 2 arguments [ slot:4:1 constant:5:1 ] result - resume 2 assign [ ]
+  block 2 graph 0 selector 0 inputs [ ]
+    exit scheduler channel-send target 0 arguments [ slot:4:1 constant:0:2 ] result 2 resume 3 assign [ ]
+  block 3 graph 0 selector 0 inputs [ ]
+    exit return arguments [ constant:2:0 ] assign [ ]

@@ -1,17 +1,17 @@
 // test-options: --gpu=off --max-steps 10000000000 --deny-entropy
-let drbg = import:Std.Crypto.Random.ChaCha20Drbg;
-let ed25519 = import:Std.Crypto.Asymmetric.Ed25519;
-let ed448 = import:Std.Crypto.Asymmetric.Ed448;
-let frost = import:Std.Crypto.Advanced.Frost;
-let hex = import:Std.Encoding.Hex;
-let test = import:Std.Test;
-let vectors = import:FrostSuiteVectors;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Asymmetric.Ed25519 as ed25519;
+import Std.Crypto.Asymmetric.Ed448 as ed448;
+import Std.Crypto.Advanced.Frost as frost;
+import Std.Encoding.Hex as hex;
+import Std.Test as test;
+import FrostSuiteVectors as vectors;
 
 let FrostSuiteTests = module (
-    let bytes = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let bytes = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
     let roster = func(suite: frost.Suite, data: string[]) -> frost.SigningGroup {
-        let members: frost.Member[list] = new;
+        let members: List<frost.Member> = new;
         for (let i = 6; i < 15; i += 3) {
             members.append(test.assert_ok(frost.parse_member(suite, bytes(data[i] + data[i + 2]))));
         }

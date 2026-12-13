@@ -1,0 +1,7 @@
+// E0599: one local borrowed twice by one call.
+const add = func(total: &int, amount: &int) { total += amount; };
+const f = func() -> int {
+    let n = 1;
+    add(&n, &n);
+    return n;
+};

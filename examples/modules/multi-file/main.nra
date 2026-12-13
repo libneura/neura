@@ -1,9 +1,9 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let.promote _ = import:Acme.Greetings;
+import Std.Io.Console as console;
+import Std.Program as program;
+import * from Acme.Greetings;
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(message("Neura"));
         return program.ExitCode.Ok;
     };

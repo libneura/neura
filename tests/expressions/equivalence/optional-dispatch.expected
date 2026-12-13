@@ -1,0 +1,5 @@
+interface absent
+interface present true
+virtual present true, final method absent
+virtual absent, final method absent
+final class absent

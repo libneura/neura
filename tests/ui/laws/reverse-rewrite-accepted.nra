@@ -1,0 +1,11 @@
+// 'reverse' before 'rewrite' rewrites with the evidence equation's right side.
+let Example = module (
+    export let Flipped = law (
+        given identity: { true == true : bool };
+        claim: { true == true : bool };
+    );
+        | proof: {
+            reverse rewrite identity in { true == _ : bool };
+            {==}
+        };
+);

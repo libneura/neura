@@ -137,6 +137,8 @@ void compute_budgets(Function& f);
 
 // Constant folding, trivial phis, and unreachable blocks, to a fixed point.
 bool simplify(Function& f, Counts& counts);
+// Trivial SSA aliases and phis that join identical constants.
+bool copy_phis(Function& f, Counts& counts);
 // Value numbering over pure ops and identical checks.
 bool number_values(Function& f, Counts& counts);
 // Pure values nothing reads.
@@ -156,7 +158,10 @@ std::string audit_lift(const lift::Instruction& l, unsigned result_width, unsign
 std::string audit_refine(lift::Opcode op, bool sense, bool is_signed, unsigned w, unsigned dx, unsigned dy, std::uint64_t x_lo,
                          std::uint64_t x_hi, std::uint64_t y_lo, std::uint64_t y_hi, std::uint64_t samples);
 // Preheaders and loop-invariant code motion.
-bool hoist_invariants(Function& f, Counts& counts);
+bool hoist_invariants(const nvr::Image& image, Function& f, Counts& counts,
+                      std::span<const LoopSite> checked_loops = {});
+// Bounds checks covered by stable heap metadata and a preheader guard.
+bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> checked_loops = {});
 
 // A natural loop with a single header that dominates it.
 struct Loop {
@@ -179,10 +184,26 @@ std::uint32_t make_preheader(Function& f, const Loop& loop);
 // A copy of the header's entry state, in the preheader: the header's phis
 // replaced by what the preheader gives them.
 std::uint32_t preheader_state(Function& f, const Loop& loop, std::uint32_t preheader);
+bool loop_preflight_disabled(const Function& f, const Loop& loop, std::span<const LoopSite> checked_loops);
 // The value the preheader gives the header's phi `phi`.
 std::uint32_t entry_operand(const Function& f, const Loop& loop, std::uint32_t phi);
 
 // --- Floats (tier3_float.cpp, design 7.2) ---------------------------------------------------------
+
+// These producers compute a fresh binary32 and clear the rest of its word.
+// FloatNegate only flips one bit, including when its input is a raw word.
+inline bool rounded_binary32(const Inst& in) {
+    if (in.op != Op::Lift || in.type.type != Type::F32) return false;
+    switch (in.lifted.op) {
+    case lift::Opcode::FloatAdd:
+    case lift::Opcode::FloatSubtract:
+    case lift::Opcode::FloatMultiply:
+    case lift::Opcode::FloatDivide:
+    case lift::Opcode::FloatFromInteger:
+    case lift::Opcode::FloatConvert: return true;
+    default: return false;
+    }
+}
 
 // What a value's bits are, measured against the reference's (the program
 // interpreter, whose float arithmetic gives the canonical NaN):

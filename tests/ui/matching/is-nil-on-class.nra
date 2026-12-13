@@ -1,0 +1,3 @@
+// A class reference is never absent, so 'nil' is no pattern of it.
+let Box = class ( export let n: int = 1; );
+const f = func(b: Box) -> int => match (b) { nil => 0, _ => 1, };

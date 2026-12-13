@@ -1,14 +1,14 @@
-let errors = import:Std.Core.Error;
-let hex = import:Std.Encoding.Hex;
-let listeners = import:Std.Net.Listener;
-let connectors = import:Std.Net.Connector;
-let pp = import:Std.Net.Mesh.ProxyProtocol;
-let ppl = import:Std.Net.Mesh.ProxyProtocolListener;
-let result = import:Std.Core.Result;
-let sockets = import:Std.Net.Core.SocketAddr;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
-let units = import:Std.Core.Unit;
+import Std.Core.Error as errors;
+import Std.Encoding.Hex as hex;
+import Std.Net.Listener as listeners;
+import Std.Net.Connector as connectors;
+import Std.Net.Mesh.ProxyProtocol as pp;
+import Std.Net.Mesh.ProxyProtocolListener as ppl;
+import Std.Core.Result as result;
+import Std.Net.Core.SocketAddr as sockets;
+import Std.Text.Strings as strings;
+import Std.Test as test;
+import Std.Core.Unit as units;
 
 // The PROXY protocol listener and connector over in-memory connections. The version 2 header is the "tcp4" vector
 // of proxy-protocol-tests.nra (generated there with Python struct; command recorded in that file); the version 1
@@ -19,16 +19,16 @@ let ProxyListenerTests = module (
     // A connection over a byte list. `chunk` caps each read; a greedy connection ignores the requested count.
     let MemConn = class (
         export last name: string;
-        last inbound: uint8[list];
+        last inbound: List<uint8>;
         let position: int = 0;
         export last chunk: int;
         export last greedy: bool;
         export last failing: bool;
         export let closed: bool = false;
-        export last written: uint8[list] = new;
+        export last written: List<uint8> = new;
         export let reads: int = 0;
 
-        export let init = func(label: string, bytes: uint8[list], limit: int, ignores_count: bool, fails: bool) {
+        export let init = func(label: string, bytes: List<uint8>, limit: int, ignores_count: bool, fails: bool) {
             name = label;
             inbound = bytes;
             chunk = limit;
@@ -36,9 +36,9 @@ let ProxyListenerTests = module (
             failing = fails;
         };
 
-        export let take = func(n: int) -> uint8[list] {
-            last out: uint8[list] = new;
-            let count = greedy ? inbound.length - position : (n < chunk ? n : chunk);
+        export let take = func(n: int) -> List<uint8> {
+            last out: List<uint8> = new;
+            let count = if (greedy) inbound.length - position else (if (n < chunk) n else chunk);
             while (count > 0 && position < inbound.length) {
                 out.append(inbound[position]);
                 position++;
@@ -49,18 +49,18 @@ let ProxyListenerTests = module (
         };
 
         export let rest = func -> string {
-            last out: uint8[list] = new;
+            last out: List<uint8> = new;
             for (let i = position; i < inbound.length; i++) {
                 out.append(inbound[i]);
             }
             return strings.from_bytes_lossy(out);
         };
 
-        export let.override to_string = func -> string => "MemConn(" + name + ")";
+        export override let to_string = func -> string => "MemConn(" + name + ")";
     );
 
     let FakeListener = class implements listeners.Listener<string, MemConn> (
-        last pending: MemConn[list] = new;
+        last pending: List<MemConn> = new;
         let next_index: int = 0;
         export let init = func { };
         export let add = func(conn: MemConn) {
@@ -76,11 +76,11 @@ let ProxyListenerTests = module (
             return result.Result<MemConn>.Ok(pending[next_index - 1]);
         };
         export let close = func -> result.Result<units.Unit> => result.Result<units.Unit>.Ok(units.Unit.Value);
-        export let.override to_string = func -> string => "FakeListener";
+        export override let to_string = func -> string => "FakeListener";
     );
 
     let FakeConnector = class implements connectors.Connector<string, MemConn> (
-        export last made: MemConn[list] = new;
+        export last made: List<MemConn> = new;
         export let init = func { };
         export let address = func -> string => "backend:80";
         export let connect = func -> result.Result<MemConn> {
@@ -88,18 +88,18 @@ let ProxyListenerTests = module (
             made.append(conn);
             return result.Result<MemConn>.Ok(conn);
         };
-        export let.override to_string = func -> string => "FakeConnector";
+        export override let to_string = func -> string => "FakeConnector";
     );
 
-    let read_mem = func(conn: MemConn, n: int) -> result.Result<uint8[list]> {
+    let read_mem = func(conn: MemConn, n: int) -> result.Result<List<uint8>> {
         if (conn.failing) {
-            return result.Result<uint8[list]>.Err(errors.Error.Io {
+            return result.Result<List<uint8>>.Err(errors.Error.Io {
                 kind: errors.IoErrorKind.ConnectionReset, message: "reset", path: "" });
         }
-        return result.Result<uint8[list]>.Ok(conn.take(n));
+        return result.Result<List<uint8>>.Ok(conn.take(n));
     };
 
-    let write_mem = func(conn: MemConn, bytes: uint8[list]) -> result.Result<units.Unit> {
+    let write_mem = func(conn: MemConn, bytes: List<uint8>) -> result.Result<units.Unit> {
         for (let b in bytes) {
             conn.written.append(b);
         }
@@ -111,8 +111,8 @@ let ProxyListenerTests = module (
         return result.Result<units.Unit>.Ok(units.Unit.Value);
     };
 
-    let joined = func(first: uint8[list], text: string) -> uint8[list] {
-        last out: uint8[list] = new;
+    let joined = func(first: List<uint8>, text: string) -> List<uint8> {
+        last out: List<uint8> = new;
         for (let b in first) {
             out.append(b);
         }
@@ -122,7 +122,7 @@ let ProxyListenerTests = module (
         return out;
     };
 
-    let v2_bytes = func -> uint8[list] => test.assert_ok<uint8[list]>(hex.decode(Tcp4));
+    let v2_bytes = func -> List<uint8> => test.assert_ok<List<uint8>>(hex.decode(Tcp4));
 
     let wrap = func(fake: FakeListener) -> ppl.ProxyProtocolListener<string, MemConn> =>
         new ppl.ProxyProtocolListener<string, MemConn>(fake, read_mem, close_mem);
@@ -204,7 +204,7 @@ let ProxyListenerTests = module (
 
     export let test_local_uses_the_real_peer = func {
         last fake = new FakeListener();
-        fake.add(new MemConn("health", test.assert_ok<uint8[list]>(pp.encode(pp.local(new), false)), 1000, false, false));
+        fake.add(new MemConn("health", test.assert_ok<List<uint8>>(pp.encode(pp.local(new), false)), 1000, false, false));
         last accepted = test.assert_ok<ppl.ProxiedConnection<MemConn>>(wrap(fake).accept());
         test.assert_equal_bool(true, accepted.header.is_local());
         test.assert_none<sockets.SocketAddr>(accepted.source());
@@ -212,8 +212,8 @@ let ProxyListenerTests = module (
         test.assert_equal_string("10.1.1.1:9000", accepted.client_or(peer).to_string());
     };
 
-    let failing_header = func(conn: MemConn) -> result.Result<uint8[list]> =>
-        result.Result<uint8[list]>.Err(errors.custom("test.no_header", "no header"));
+    let failing_header = func(conn: MemConn) -> result.Result<List<uint8>> =>
+        result.Result<List<uint8>>.Err(errors.custom("test.no_header", "no header"));
 
     export let test_connector_writes_the_header_first = func {
         last fake = new FakeConnector();

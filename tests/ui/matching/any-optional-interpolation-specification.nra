@@ -1,0 +1,2 @@
+// An any? hole with a format specification is refused as formatting.
+const read = func(v: any?) -> string => $"[{v:>5}]";

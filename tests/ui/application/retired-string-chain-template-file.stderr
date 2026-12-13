@@ -1,0 +1,13 @@
+error[E0287]: a string chain is retired; join strings with '+'
+ --> $DIR/view.html:1:5
+  |
+1 | <b>{name .. "!"}</b>
+  |     ^^^^^^^^^^^ these strings are joined with '..'
+  |
+  = note: '..' and '..=' make ranges only; '+' joins strings and '+=' appends to one
+help: join with '+'
+  |
+1 | <b>{name + "!"}</b>
+  |          ~
+
+For more information about this error, try `neura explain E0287`.

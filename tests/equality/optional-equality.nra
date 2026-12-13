@@ -1,0 +1,52 @@
+// The 'T?' row of equality (Types.md, Equality): two absent operands are
+// equal, an absent one is unequal to a present one, and two present ones
+// are compared as '==' compares the payload, which for a class calls
+// 'equals' exactly once and never for an absent operand. '===' on 'C?' is
+// identity, an absent operand identical to another absent one. 'x == nil'
+// is an absence test and calls nothing.
+import * from Std.Core.Optional;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Calls = class ( export static let count: int = 0; );
+
+let Key = class (export id: int) (
+    export override let equals = func(other: class) -> bool {
+        Calls.count = Calls.count + 1;
+        if (other is Key) {
+            return (other as Key).id == id;
+        }
+        return false;
+    };
+);
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let none: Key? = nil;
+        let other: Key? = nil;
+        let one: Key? = new Key(1);
+        let same: Key? = new Key(1);
+        let key = new Key(1);
+        console.print_line($"{none == other} {none != other} {none == one} {one == none} {Calls.count}");
+        console.print_line($"{one == same} {Calls.count}");
+        console.print_line($"{one == key} {key == one} {Calls.count}");
+        Calls.count = 0;
+        console.print_line($"{none === other} {none === one} {one === same} {one === one} {one !== same} {Calls.count}");
+        console.print_line($"{none == nil} {one == nil} {one != nil} {none === nil} {one !== nil} {Calls.count}");
+        // A class on the left and an optional on the right.
+        let held: Key? = key;
+        console.print_line($"{key === one} {key !== one} {key === held} {key === none} {Calls.count}");
+        let count: int? = 3;
+        let missing: int? = nil;
+        console.print_line($"{count == 3} {count == missing} {missing == nil} {missing == missing}");
+        let ratio: float64? = -0.0;
+        console.print_line($"{ratio == 0.0}");
+        // Every layer: 'C??' compares as 'C?' does.
+        Calls.count = 0;
+        let lead: Key?? = one;
+        let empty: Key?? = Optional<Key?>.Some(nil);
+        let unset: Key?? = nil;
+        console.print_line($"{lead == same} {lead === same} {lead === one} {empty === Optional<Key?>.Some(nil)} {empty === unset} {unset === nil} {Calls.count}");
+        return program.ExitCode.Ok;
+    };
+);

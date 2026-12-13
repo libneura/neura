@@ -1,0 +1,12 @@
+error[E0602]: a value of type Pair is not transferable, so it cannot be given to a spawned task
+  --> $DIR/monitor-borrowed-field-member.nra:28:20
+   |
+16 |     let first: Counter = new Counter();
+   |     ----------------------------------- 'Pair' is not shareable: its field 'first' has the type Counter, which is not transferable
+...
+28 |         spawn work(pair);
+   |                    ^^^^ not transferable
+   |
+   = note: tasks may share an instance of a monitor: a class whose exported methods are all 'synchronized', whose fields are transferable, and whose state only its own methods reach through their receiver
+
+For more information about this error, try `neura explain E0602`.

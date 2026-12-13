@@ -1,0 +1,54 @@
+// Functions that each show one shape of the write facts of a summary: a
+// write of a slot's own object, of an object reached from it, the same
+// through an alias and through a call, no write, and a slot handed to a
+// function value, which writes what the slot reaches and leaks it.
+import Std.Program as program;
+
+let Node = class (
+    export let value: int64 = 0;
+    export let next: Node? = nil;
+);
+
+let Writes = module (
+    // Writes the parameter's own object.
+    export let own = func(node: Node) {
+        node.value = 1;
+    };
+
+    // Writes the same object through a local alias.
+    export let alias = func(node: Node) {
+        let other = node;
+        other.value = 2;
+    };
+
+    // Writes an object reached from the parameter: a deep write.
+    export let reached = func(node: Node) {
+        if (let next = node.next; next) {
+            next.value = 3;
+        }
+    };
+
+    // Writes what the callee writes, deep included.
+    export let through_call = func(node: Node) {
+        reached(node);
+    };
+
+    // Reads only.
+    export let reads = func(node: Node) -> int64 => node.value;
+
+    // Hands the parameter to a function value.
+    export let through_value = func(node: Node, body: func(Node) -> void) {
+        body(node);
+    };
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let node = new Node();
+        Writes.own(node);
+        Writes.alias(node);
+        Writes.through_call(node);
+        Writes.through_value(node, func(item: Node) {});
+        return if (Writes.reads(node) > 0) program.ExitCode.Ok else program.ExitCode.Ok;
+    };
+);

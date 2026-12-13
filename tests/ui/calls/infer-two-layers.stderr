@@ -1,0 +1,9 @@
+error[E0403]: expected Box??, got Box
+ --> $DIR/infer-two-layers.nra:3:13
+  |
+3 | let r = two(new Box());
+  |             ^^^^^^^^^ expected Box??, found Box
+  |
+  = help: a lift adds exactly one optional layer: cast to Box? first, 'value as Box?'
+
+For more information about this error, try `neura explain E0403`.

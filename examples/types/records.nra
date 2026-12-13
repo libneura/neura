@@ -1,18 +1,18 @@
-let json = import:Std.Encoding.Json;
+import Std.Encoding.Json as json;
 
 let Records = module (
     /// A point in the plane.
-    export let Point = record (x: int, y: int);
+    export const Point = record (x: int, y: int);
 
     /// A labelled segment between two points.
-    export let Segment = record (
+    export const Segment = record (
         start: Point,
         end: Point,
         label: string,
     );
 
-    export let Endpoint = enum (Origin, At { point: Point });
-    export let Pin = record (label: string, endpoint: Endpoint);
+    export const Endpoint = enum (Origin, At { point: Point });
+    export const Pin = record (label: string, endpoint: Endpoint);
 
     /// Encodes a pin with the public field name "name".
     export let PinJson = derive json.Codec<Pin> {
@@ -22,10 +22,12 @@ let Records = module (
     /// Prints the named payload in declaration order.
     export let describe_pin = func(pin: Pin) -> string => pin.endpoint.to_string();
 
-    /// Whether two segments built from equal parts are equal values but distinct objects.
+    /// Whether two segments built from equal parts are equal values with equal hashes, and a
+    /// copy with one component replaced is a different value.
     export let example = func() -> bool {
-        let first = new Segment(new Point(0, 0), new Point(3, 4), "a");
-        let second = new Segment(start: new Point(0, 0), end: new Point(3, 4), label: "a");
-        return first === second && first != second && first.hash_code() == second.hash_code();
+        let first = Segment(Point(0, 0), Point(3, 4), "a");
+        let second = Segment(start: Point(0, 0), end: Point(3, 4), label: "a");
+        let moved = with(first) { label: "b" };
+        return first == second && first.hash_code() == second.hash_code() && moved != first;
     };
 );

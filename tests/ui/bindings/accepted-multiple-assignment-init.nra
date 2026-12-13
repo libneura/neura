@@ -1,0 +1,18 @@
+// A constructor may assign its fields by a multiple assignment, through
+// `instance.` or bare: a deferred `last` field exactly once, a `let` field
+// without an initializer at least once. The places are not reads of a
+// partly constructed `instance`.
+let Span = class (
+    last low: int;
+    export let high: int;
+    export let width = func() -> int => high - low;
+    export let init = func(a: int, b: int) {
+        instance.low, high = a, b;
+        high, _ = high + 1, a;
+    };
+);
+
+const f = func() -> int {
+    let s = new Span(1, 5);
+    return s.width();
+};

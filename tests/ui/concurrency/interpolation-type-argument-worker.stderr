@@ -1,0 +1,23 @@
+error[E0601]: the worker of a parallel map must compute in isolation: it reaches 'print_line', which issues a host request
+  --> $DIR/interpolation-type-argument-worker.nra:31:28
+   |
+15 |         console.print_line("loud runs");
+   |         ------------------------------- calls 'print_line'
+...
+20 | const describe = func<T>(x: T) -> string => $"<{x}>";
+   |                                                 - calls 'to_string'
+...
+24 | const louds = func(loud: Loud) -> string => describe<Loud>(loud);
+   |                                             -------------------- calls 'describe<Loud>'
+...
+31 | ...print_line(parallel.map<Loud, string>(items, louds, parallel.limits(100000000, 100000))[0]);
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this call must be task-safe
+   |                                                 ----- calls 'louds'
+  ::: $ROOT/stdlib/std/io/console.nra:74:16
+   |
+74 |         match (write_line(s)) {
+   |                ------------- issues a host request here
+   |
+   = note: `neura check --task-safety` reports for every function whether it is task-safe, and why not
+
+For more information about this error, try `neura explain E0601`.

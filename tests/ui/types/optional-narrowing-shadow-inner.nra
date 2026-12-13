@@ -1,0 +1,8 @@
+// A binding declared in an inner block is a different binding.
+const f = func(x: int?) -> int {
+    if (x != nil) {
+        let x: int? = nil;
+        return x + 1;
+    }
+    return 0;
+};

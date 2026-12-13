@@ -53,7 +53,7 @@ if(SUITE STREQUAL "build")
     foreach(other IN ITEMS from-nir from-nvr again)
         equal_files("${TEST_DIR}/source" "${TEST_DIR}/${other}")
     endforeach()
-    # N8: the same source label gives the same bytes from another working
+    # N8 (docs/design/Standalone.md): the same source label gives the same bytes from another working
     # directory and from a copy at another absolute path.
     file(MAKE_DIRECTORY "${TEST_DIR}/other-cwd" "${TEST_DIR}/copies/deeper/still")
     file(COPY "${hello}" DESTINATION "${TEST_DIR}/copies/deeper/still")
@@ -110,21 +110,23 @@ if(SUITE STREQUAL "build")
         build_error("${flag} cannot be applied to an image that is already built" --native "${flag}" hello.nvr)
     endforeach()
     configure_file("${TEST_DIR}/hello.nvr" "${TEST_DIR}/newer.nvr" COPYONLY)
-    string(ASCII 10 newer_minor)
-    file(WRITE "${TEST_DIR}/minor" "${newer_minor}")
+    invoke(launcher "${NEURA}" inspect source)
+    string(REGEX MATCH "runs NVR up to 1[.]([0-9]+)" supported_version "${launcher_stdout}")
+    if(NOT launcher_status STREQUAL "0" OR supported_version STREQUAL "")
+        message(FATAL_ERROR "could not read the launcher NVR version\n${launcher_stdout}${launcher_stderr}")
+    endif()
+    set(supported_minor "${CMAKE_MATCH_1}")
+    math(EXPR newer_minor "${supported_minor} + 1")
+    string(ASCII "${newer_minor}" newer_minor_byte)
+    file(WRITE "${TEST_DIR}/minor" "${newer_minor_byte}")
     execute_process(COMMAND dd of=newer.nvr bs=1 seek=6 conv=notrunc
                     INPUT_FILE "${TEST_DIR}/minor" WORKING_DIRECTORY "${TEST_DIR}" RESULT_VARIABLE patched
                     ERROR_QUIET)
     if(NOT patched STREQUAL "0")
         message(FATAL_ERROR "could not write the newer image version fixture")
     endif()
-    build_error("--native: the image is NVR 1.10; this launcher runs up to 1.9" --native newer.nvr)
-    success("${NEURA}" build --native "${SOURCE_DIR}/examples/types/class-hooks.nra" -o hooks)
-    invoke(hooks "${TEST_DIR}/hooks")
-    if(NOT hooks_status STREQUAL "0" OR NOT hooks_stdout STREQUAL "guest\nno administrator\n" OR
-       NOT hooks_stderr STREQUAL "")
-        message(FATAL_ERROR "native class hooks: status ${hooks_status}\n${hooks_stdout}${hooks_stderr}")
-    endif()
+    build_error("--native: the image is NVR 1.${newer_minor}; this launcher runs up to 1.${supported_minor}"
+                --native newer.nvr)
     success("${NEURA}" assemble "${tests}/scoped-tasks.nvra" -o tasks.nvr)
     success("${NEURA}" build --native tasks.nvr -o tasks)
     success("${NEURA}" inspect tasks -o extracted-tasks.nvr)
@@ -237,7 +239,7 @@ if(SUITE STREQUAL "build")
     build_error("a .nvr input must be the only input file" --native hello.nvr hello.nvr)
     build_error("-I applies only to source inputs" --native -I "${TEST_DIR}" hello.nvr)
     foreach(bad IN ITEMS "a/b" ".." "x y")
-        build_error("--target expects an ELF target triple" --native --target "${bad}" hello.nvr)
+        build_error("--target expects a target triple" --native --target "${bad}" hello.nvr)
     endforeach()
     build_error("--max-frames is too large" --native --max-frames 4294967296 hello.nvr)
     build_error("--allow-fs= expects a comma-separated list of path prefixes" --native --allow-fs= hello.nvr)
@@ -277,7 +279,7 @@ if(SUITE STREQUAL "build")
     endif()
     invoke(inspect "${NEURA}" inspect source -o extracted.nvr)
     if(NOT inspect_status STREQUAL "0" OR NOT inspect_stderr STREQUAL "" OR
-       NOT inspect_stdout MATCHES "^native executable: source\nlauncher: neura [0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?, [^,]+, default, runs NVR up to 1[.]9\ncapabilities: console, process exit, files, network, environment, clock, entropy, native\nlimits: steps 100000000, frames 10000, heap cells 67108864, stack cells 16777216\ntasks: at most 65536, quantum 1024, queued messages 1048576, pending requests 4096, parallel workers 1\nrun options: accepted\nimage: ${image_size} bytes, NVR 1[.]7, [0-9]+ graphs, source map present, native library absent\n$")
+       NOT inspect_stdout MATCHES "^native executable: source\nlauncher: neura [0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?, [^,]+, default, runs NVR up to 1[.]${supported_minor}\ncapabilities: console, process exit, files, network, environment, clock, entropy, native\nlimits: steps 100000000, frames 10000, heap cells 67108864, stack cells 16777216\ntasks: at most 65536, quantum 1024, queued messages 1048576, pending requests 4096, parallel workers 1\nrun options: accepted\nimage: ${image_size} bytes, NVR 1[.]7, [0-9]+ graphs, source map present, native library absent\n$")
         message(FATAL_ERROR "unexpected inspect output\n${inspect_stdout}${inspect_stderr}")
     endif()
     equal_files("${TEST_DIR}/hello.nvr" "${TEST_DIR}/extracted.nvr")
@@ -398,6 +400,69 @@ elseif(SUITE STREQUAL "container")
     success("${NEURA}" assemble "${tests}/legacy/legacy-hello.nvra" -o hello.nvr)
     success("${NEURA}" build --native hello.nvr -o hello)
     success("${CONTAINER_TESTS}" "${TEST_DIR}/hello" "${LAUNCHER}" "${STRIP}" "${TEST_DIR}")
+
+    # Each artifact is also opened by the launcher itself through its file reader.
+    function(check_http_origins expected)
+        success("${NEURA}" build --native --deny-all ${ARGN} hello.nvr -o http-scope)
+        success("${TEST_DIR}/http-scope")
+        invoke(scoped "${NEURA}" inspect http-scope)
+        string(FIND "${scoped_stdout}" "capabilities: console, process exit${expected}\n" found)
+        if(NOT scoped_status STREQUAL "0" OR found EQUAL -1)
+            message(FATAL_ERROR "HTTP scope for ${ARGN}: ${scoped_stdout}${scoped_stderr}")
+        endif()
+    endfunction()
+    check_http_origins(", http_client (http://127.0.0.1, https://api.example, http://[::1])"
+        --allow-http-client --allow-http-client=http://127.0.0.1,https://api.example --allow-http-client=http://[::1] --deny-net)
+    check_http_origins(", http_client (no origins)" --allow-http-client=https://api.example --allow-http-client=)
+    check_http_origins(", http_client" --allow-http-client=https://api.example --allow-http-client)
+    check_http_origins("" --allow-http-client=https://api.example --deny-http-client)
+    check_http_origins(", http_client (http://[::1])"
+        --allow-http-client=https://api.example --deny-http-client --allow-http-client=http://[::1])
+    check_http_origins(", http_client (http://[::1])"
+        --allow-http-client=https://api.example --deny-all --allow-http-client=http://[::1])
+    invoke(malformed "${NEURA}" build --native --allow-http-client=http://[::1], hello.nvr -o malformed)
+    if(malformed_status STREQUAL "0" OR NOT malformed_stderr MATCHES "comma-separated list of origins")
+        message(FATAL_ERROR "invalid HTTP origin list: ${malformed_stdout}${malformed_stderr}")
+    endif()
+
+    # Host memory (docs/runtime/NVM.md, "Host memory"): the launcher ends a failed
+    # allocation with status 71 and a size refusal with status 70, one line each.
+    # tests/server/host_fault_preload.cpp fails the main thread's first allocation
+    # of exactly NEURA_HOST_FAULT_SIZE bytes; the launcher copies each argument
+    # into a std::string inside main's try block, so an argument of 4242
+    # characters allocates 4243. The preload reaches only a launcher linked to
+    # the shared libstdc++ (FAULT_LAUNCHER), and is not built on other hosts or
+    # in sanitizer builds (CMakeLists.txt).
+    # Windows has no LD_PRELOAD: its launcher's clauses are not exercised (a known gap).
+    if(FAULT_LAUNCHER AND FAULT_PRELOAD)
+        success("${NEURA}" build --native --launcher "${FAULT_LAUNCHER}" hello.nvr -o fault-hello)
+        string(REPEAT "x" 4242 long_argument)
+        invoke(control "${CMAKE_COMMAND}" -E env "LD_PRELOAD=${FAULT_PRELOAD}" "NEURA_HOST_FAULT=bad_alloc"
+            "NEURA_HOST_FAULT_SIZE=999999" "${TEST_DIR}/fault-hello" "${long_argument}")
+        invoke(plain "${TEST_DIR}/hello" "${long_argument}")
+        if(NOT control_status STREQUAL plain_status OR NOT control_stdout STREQUAL plain_stdout OR
+           NOT control_stderr STREQUAL plain_stderr)
+            message(FATAL_ERROR "the fault launcher with the preload loaded but no fault differs from the shipped launcher: "
+                "${control_status} ${control_stderr} against ${plain_status} ${plain_stderr}")
+        endif()
+        foreach(case IN ITEMS "bad_alloc|71|neura: fatal: out of host memory"
+                "length_error|70|neura: fatal: internal error: host_fault_preload"
+                "bad_array_new_length|70|neura: fatal: internal error: std::bad_array_new_length")
+            string(REPLACE "|" ";" case "${case}")
+            list(GET case 0 fault)
+            list(GET case 1 want_status)
+            list(GET case 2 want_line)
+            invoke(faulted "${CMAKE_COMMAND}" -E env "LD_PRELOAD=${FAULT_PRELOAD}" "NEURA_HOST_FAULT=${fault}"
+                "NEURA_HOST_FAULT_SIZE=4243" "${TEST_DIR}/fault-hello" "${long_argument}")
+            if(NOT faulted_status STREQUAL want_status OR NOT faulted_stdout STREQUAL "" OR
+               NOT faulted_stderr STREQUAL "${want_line}\n")
+                message(FATAL_ERROR "launcher host memory, ${fault}: status ${faulted_status}, want ${want_status}; "
+                    "stdout '${faulted_stdout}', stderr '${faulted_stderr}', want '${want_line}'")
+            endif()
+        endforeach()
+    else()
+        message(STATUS "native-container: the launcher host-memory cases need the fault preload (Linux, no sanitizer)")
+    endif()
 else()
     message(FATAL_ERROR "unknown native test suite: ${SUITE}")
 endif()

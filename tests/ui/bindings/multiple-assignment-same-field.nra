@@ -1,0 +1,8 @@
+// The same chain of fields from one binding twice (E0598); `instance.x`
+// and `x` name the same field in a method.
+let Point = class (
+    export let x: int = 0;
+    export let reset = func() {
+        instance.x, x = 1, 2;
+    };
+);

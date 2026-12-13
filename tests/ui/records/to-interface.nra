@@ -1,0 +1,4 @@
+// A record is not converted to an interface it implements.
+let Shape = interface ( export let area = func() -> int; );
+const Sq = record (s: int) implements Shape ( export const area = func() -> int => s * s; );
+const f = func(q: Sq) -> Shape => q;

@@ -1,0 +1,9 @@
+error[E0593]: the initializer of 'add' uses method 'increment'
+ --> $DIR/closure-initializer-calls-method.nra:6:68
+  |
+6 |     export let add: func(int) -> int = new func(by: int) -> int => increment(by);
+  |                                                                    ^^^^^^^^^ field initializers run in declaration order, before the body of 'init', on a partly constructed 'instance'
+  |
+  = help: an initializer may read an earlier field that has a value; compute this one in 'init'
+
+For more information about this error, try `neura explain E0593`.

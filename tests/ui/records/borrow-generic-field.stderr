@@ -1,0 +1,9 @@
+error[E0428]: '&T' borrows a type parameter, and it is the type of a field
+ --> $DIR/borrow-generic-field.nra:2:40
+  |
+2 | const Holder = class<T> (export let r: &T);
+  |                                        ^^ an instance may borrow a record here
+  |
+  = help: take '&T' as a parameter
+
+For more information about this error, try `neura explain E0428`.

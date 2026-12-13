@@ -1,0 +1,36 @@
+import Std.Io.Console as console;
+import Std.Core.Failure as failure;
+import Std.Program as program;
+
+// A setter that prints each value it stores, so the output shows which
+// stores ran and in which order.
+let Gauge = class (
+    export let level: int = 0;
+        | get: level;
+        | set: {
+            console.print_line($"set level {value}");
+            level = value;
+        };
+);
+
+const note = func(text: string, value: int) -> int {
+    console.print_line(text);
+    return value;
+};
+
+const stop = func(text: string) -> int {
+    console.print_line(text);
+    failure.trap(text);
+    return 0;
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let gauge: Gauge = new;
+        let other: Gauge = new;
+        let xs: List<int> = new([1, 2]);
+        gauge.level, xs[5], other.level = 1, 2, 3;
+        console.print_line("not reached");
+        return program.ExitCode.Ok;
+    };
+);

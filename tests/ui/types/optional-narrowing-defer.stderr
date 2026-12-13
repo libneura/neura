@@ -1,0 +1,10 @@
+error[E0403]: expected int32, got int32?
+ --> $DIR/optional-narrowing-defer.nra:5:15
+  |
+2 | const use = func(value: int) { };
+  |                  ----- parameter 'value' is declared here
+...
+5 |     defer use(x);
+  |               ^ expected int32, found int32?
+
+For more information about this error, try `neura explain E0403`.

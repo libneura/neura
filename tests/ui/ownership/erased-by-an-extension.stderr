@@ -1,0 +1,10 @@
+error[E0466]: a value of type UniquePointer<Point> cannot be converted to class
+  --> $DIR/erased-by-an-extension.nra:18:12
+   |
+18 |     return owner.describe();
+   |            ^^^^^ this owner would be copied where the compiler cannot follow it
+   |
+   = note: a UniquePointer has one owner at a time, so it is never held as a class, an interface or any
+   = help: pass the UniquePointer itself, or the value its with_read callback returns
+
+For more information about this error, try `neura explain E0466`.

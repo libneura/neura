@@ -1,0 +1,29 @@
+// status: 134
+// stderr: reflection: argument 1 of new Holder must be Box
+// A class-typed constructor parameter is never absent: constructing by reflection with nil traps.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Type.TypeDescriptor as types;
+import Std.Reflect.Dynamic.Variant as variants;
+
+let Box = class (export let size: int32 = 1;);
+let Holder = class (
+    export last box: Box;
+    export let init = func(value: Box) {
+        box = value;
+    };
+);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last live: List<variants.Variant> = new;
+        live.append(variants.of(new Box()));
+        let made = variants.construct(types.of<Holder>(), 0, live).get<Holder>();
+        console.print_line(made.box.size.to_string());
+        last absent: List<variants.Variant> = new;
+        absent.append(variants.of<Box?>(nil));
+        variants.construct(types.of<Holder>(), 0, absent);
+        console.print_line("after");
+        return program.ExitCode.Ok;
+    };
+);

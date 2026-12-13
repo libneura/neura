@@ -1,0 +1,9 @@
+// E0599: a record borrowed as '&R' beside a borrow of its own nested scalar
+// component.
+const Q = record (let n: int);
+const P = record (let x: int, let inner: Q);
+const both = func(p: &P, v: &int) { p.x += v; };
+const f = func() {
+    let p = P(1, Q(2));
+    both(&p, &p.inner.n);
+};

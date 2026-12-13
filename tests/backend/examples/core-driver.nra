@@ -1,11 +1,11 @@
 // Exercises examples/guide/core.nra, a library without an entry point.
 // Build with -I examples/guide.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let core = import:Core;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Core as core;
 
 let CoreDriver = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (core.sum_to(3) == 6) {
             console.print_line("Core.sum_to(3) = 6");
         }

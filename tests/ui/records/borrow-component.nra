@@ -1,0 +1,7 @@
+// A component borrow takes a 'let' component of any type; a 'last' one is not borrowed (E0402).
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+    export mut const take = func(o: &P) { x += o.x; };
+);
+const g = func(v: &int) { };
+const f = func() { let p = P(1, 2); g(&p.x); g(&p.y); };

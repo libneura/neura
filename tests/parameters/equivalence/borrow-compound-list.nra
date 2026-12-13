@@ -1,0 +1,28 @@
+// A compound assignment through a borrow of a list element's component
+// (Types.md, Exclusivity) after the callee appended to the list: the append
+// changes the list's version, so the compound assignment, the borrow's
+// first access after it, traps with reason 5, as a for-each loop does,
+// before it reads or writes the element. A compound assignment to the
+// element through the list, before the append, leaves the version and the
+// borrow as they were.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const P = record (let x: int, let y: int);
+const grow = func(v: &int, all: List<P>) {
+    all[0].y += 5;
+    v += 1;
+    console.print_line("before " + all[0].to_string());
+    all.append(P(0, 0));
+    v += 1;
+    console.print_line("not reached");
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let xs: List<P> = new([P(1, 2)]);
+        grow(&xs[0].x, xs);
+        console.print_line("not reached");
+        return program.ExitCode.Ok;
+    };
+);

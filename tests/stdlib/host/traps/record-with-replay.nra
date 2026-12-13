@@ -1,10 +1,10 @@
 // status: 1
 // stderr: neura: error: --record and --replay cannot be combined
 // run-options: --record a.trace --replay b.trace
-let program = import:Std.Program;
+import Std.Program as program;
 
 export let RecordWithReplay = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );

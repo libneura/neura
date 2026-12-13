@@ -5,13 +5,19 @@ let Point = class (
         return x + y;
     };
 
-    export let init = func(x, y: int) => set;
+    export let init = func(x, y: int) {
+        instance.x = x;
+        instance.y = y;
+    };
 );
 let Named = class (
     export let name: string = "";
     export let size: int = 1;
 
-    export let init = func(name: string, size: int) => set;
+    export let init = func(name: string, size: int) {
+        instance.name = name;
+        instance.size = size;
+    };
 );
 let Base = class (
     export let id: int = 0;
@@ -19,14 +25,9 @@ let Base = class (
 let Derived = class : Base (
     export last tag: string;
 
-    export let init = func(tag: string) => set;
+    export let init = func(tag: string) {
+        super.init();
+        instance.tag = tag;
+    };
 );
-let Shadow = class (
-    export let instance: int = 0;
-
-    // A parameter named like the receiver cannot redirect the store.
-    export let init = func(instance: int) => set;
-);
-let Empty = class (
-    export let init = func() => set;
-);
+let Empty = class ();

@@ -1,0 +1,47 @@
+error[E0279]: 'return if' with '->' arms is retired; write 'return if (c) a else b;'
+  --> $DIR/template-retired-handler.nra:16:27
+   |
+16 |             return if (c) -> 1; else -> 2;
+   |                           ^^ retired '->' arm
+   |
+help: write an 'if' expression
+   |
+16 |             return if (c) -> 1; else -> 2;
+   |                           --- -      ---
+
+error[E0280]: 'return v unless g;' is retired; write 'return unless (g) v;'
+  --> $DIR/template-retired-handler.nra:19:22
+   |
+19 |             return 1 unless c;
+   |                      ^^^^^^ retired guard after the value
+   |
+help: write the guard first
+   |
+19 |             return unless (c) 1;
+   |                    ~~~~~~~~~~~~
+
+error[E0281]: a 'do' block without 'while' is retired; write 'loop { ... }'
+  --> $DIR/template-retired-handler.nra:22:9
+   |
+22 |         do {
+   |         ^^ write 'loop' here
+   |
+   = note: 'do' begins only the loop 'do { ... } while (c);', which tests its condition after the block
+help: replace 'do' with 'loop'
+   |
+22 |         loop {
+   |         ~~~~
+
+error[E0282]: 'using (name = value)' is retired; write 'using (const name = value)'
+  --> $DIR/template-retired-handler.nra:27:20
+   |
+27 |             using (source = open()) {
+   |                    ^^^^^^ write 'const' before the name
+   |
+help: write 'const'
+   |
+27 |             using (const source = open()) {
+   |                    ++++++
+
+Some errors have detailed explanations: E0279, E0280, E0281, E0282.
+For more information about an error, try `neura explain E0279`.

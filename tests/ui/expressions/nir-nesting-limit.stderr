@@ -1,0 +1,10 @@
+error[E0811]: NeuraIR nests more than 1,024 levels deep here, more than a .nir file holds
+ --> $DIR/nir-nesting-limit.nra:3:1041
+  |
+3 | ...!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!true;
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ its NeuraIR reaches level 1,025 of the file
+  |
+  = note: a .nir file counts one level for each list of nodes and each type, law term, proof and attribute value inside another
+  = help: build an image from the source instead, or move part of the nested code into a function
+
+For more information about this error, try `neura explain E0811`.

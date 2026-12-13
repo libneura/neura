@@ -1,0 +1,33 @@
+// A value holding a borrow assigned to a binding of an outer block is accepted when the borrowed local is declared
+// in that block or an outer one, or is a global: the borrow outlives the binding.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const S = enum (Empty, Borrow(&int));
+
+const peek = func(s: S) -> int => match (s) {
+    S.Borrow(value) => value,
+    S.Empty => 0,
+};
+
+let total: int = 5;
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let local: int = 41;
+        let kept: S = S.Empty;
+        let slots: S[] = [S.Empty];
+        scope {
+            kept = S.Borrow(&local);
+            slots[0] = S.Borrow(&local);
+        }
+        let global_kept: S = S.Empty;
+        for (let i: int = 0; i < 2; i++) {
+            global_kept = S.Borrow(&total);
+        }
+        console.print_line(peek(slots[0]).to_string());
+        console.print_line(peek(global_kept).to_string());
+        console.print_line(peek(kept).to_string());
+        return program.ExitCode.Ok;
+    };
+);

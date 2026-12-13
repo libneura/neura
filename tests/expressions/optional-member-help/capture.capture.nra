@@ -1,0 +1,11 @@
+let Box = class (
+    export let size: int = 1;
+);
+const run = func(box: Box?) -> int {
+    if (box != nil) {
+        const kept = box;
+        const size = func() -> int => kept.size;
+        return size();
+    }
+    return 0;
+};

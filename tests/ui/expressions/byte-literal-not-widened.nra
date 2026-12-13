@@ -1,0 +1,4 @@
+// A byte literal is a `byte` whatever the context (docs/lang/CoreLanguage.md,
+// Byte literals): it does not widen to another integer type, which takes it
+// through `as`, and a minus makes it the range error of an unsigned literal.
+let code: int32 = b'B';

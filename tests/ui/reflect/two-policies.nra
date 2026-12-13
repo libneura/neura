@@ -1,7 +1,7 @@
 // A class keeps one reflection policy (E1302).
-let policies = import:Std.Reflect.Core.ReflectPolicy;
-let types = import:Std.Reflect.Type.TypeDescriptor;
+import Std.Reflect.Core.ReflectPolicy as policies;
+import Std.Reflect.Type.TypeDescriptor as types;
 
 let Secret = class implements policies.Strip, policies.Layout ( );
 
-let describe = func -> string => types.of<Secret>().name;
+const describe = func -> string => types.of<Secret>().name;

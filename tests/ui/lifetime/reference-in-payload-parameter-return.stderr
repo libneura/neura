@@ -1,0 +1,10 @@
+error[E0452]: primitive borrow returned without a long-lived owner (held in a value of type 'S')
+ --> $DIR/reference-in-payload-parameter-return.nra:5:36
+  |
+5 | const pass = func(slot: S) -> S => slot;
+  |                                    ^^^^
+  |                   ---- borrow starts here
+  |
+  = help: keep the borrow within the binding's lifetime or use a field of a long-lived owner
+
+For more information about this error, try `neura explain E0452`.

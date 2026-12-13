@@ -1,12 +1,12 @@
 // typeof of a type (docs/design/Expressions030.md, typeof): the kind and the
 // names are constants of the program, so `typeof(int32)` builds the image of
 // the call of TypeInfo.from_parts with those constants.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let reflect = import:Std.Reflect.Core.TypeInfo;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Core.TypeInfo as reflect;
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let info = typeof(int32);
         console.print_line(info.name);
         return program.ExitCode.Ok;

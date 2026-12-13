@@ -1,0 +1,6 @@
+channel absent
+guarded absent
+spawn absent
+channel t
+guarded t
+spawn t

@@ -2,5 +2,8 @@
 let Point = class (
     export let x: int;
     export let y: int;
-    export let init = func(x, y: int = 0) => set;
+    export let init = func(x, y: int = 0) {
+        instance.x = x;
+        instance.y = y;
+    };
 );

@@ -1,0 +1,15 @@
+error[E0502]: inherited member 'f' requires 'override'
+ --> $DIR/override-missing-order.nra:8:5
+  |
+4 |     export let f = func -> int => 1;
+  |                - 'f' is inherited from here
+...
+8 |     export synchronized let f = func -> int => 2;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ replaces the inherited 'f'
+  |
+help: declare it as an override
+  |
+8 |     export override synchronized let f = func -> int => 2;
+  |            +++++++++
+
+For more information about this error, try `neura explain E0502`.

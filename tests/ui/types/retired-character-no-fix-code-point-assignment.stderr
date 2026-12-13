@@ -1,0 +1,17 @@
+error[E0402]: assignment requires a mutable binding, field, or element
+ --> $DIR/retired-character-no-fix-code-point-assignment.nra:5:5
+  |
+5 |     c.code_point = 66;
+  |     ^^^^^^^^^^^^
+
+error[E0587]: a char has no field 'code_point'; convert with 'as uint32'
+ --> $DIR/retired-character-no-fix-code-point-assignment.nra:5:5
+  |
+5 |     c.code_point = 66;
+  |     ^^^^^^^^^^^^ no fix: the rewrite would not compile
+  |
+  = note: Std.Core.Character's class is retired: a character is the built-in type 'char', whose companion is Std.Core.Character
+  = help: a char does not change: assign the binding a new char, as 'c = v as char'
+
+Some errors have detailed explanations: E0402, E0587.
+For more information about an error, try `neura explain E0402`.

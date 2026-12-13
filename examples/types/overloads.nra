@@ -1,13 +1,14 @@
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import { Convertible } from Std.Core.Convertible;
+import Std.Io.Console as console;
+import Std.Program as program;
 
-let write = func(text: string) {
+const write = func(text: string) {
     write(text, text.byte_length);
 } or func(text: string, byte_count: int) {
     console.print_line(text.substring(0, byte_count));
 };
 
-let MultiInt = class (
+let MultiInt = class implements Convertible<int16>, Convertible<int64>, Convertible<string> (
     let value: int64 = 0;
 
     export let init = func(initial: int16) {
@@ -16,18 +17,17 @@ let MultiInt = class (
         instance.value = initial;
     };
 
-    export let.as int16 = func -> int16 => value as int16
-        or as int64 = func -> int64 => value;
-
-    export let.as string = func -> string => value.to_string();
+    export let convert = func -> int16 => value as int16
+        or func -> int64 => value
+        or func -> string => value.to_string();
 );
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         last initial: int16 = 12;
         last value: MultiInt = new(initial); // target-typed new selects init(int16)
         write("Neura", 3);
-        write(value);
+        write(value as string);
         write((value as int64).to_string());
         return program.ExitCode.Ok;
     };

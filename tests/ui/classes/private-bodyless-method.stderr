@@ -1,0 +1,7 @@
+error[E0505]: cannot instantiate abstract class Derived with unimplemented method 'helper'
+  --> $DIR/private-bodyless-method.nra:13:32
+   |
+13 | const make = func() -> Base => new Derived();
+   |                                ^^^^^^^^^^^^^
+
+For more information about this error, try `neura explain E0505`.

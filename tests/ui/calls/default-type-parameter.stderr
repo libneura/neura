@@ -1,7 +1,7 @@
 error[E0226]: parameter 'a' takes no default
- --> $DIR/default-type-parameter.nra:2:25
+ --> $DIR/default-type-parameter.nra:2:27
   |
-2 | let keep = func<T>(a: T = 1) -> T => a;
-  |                         ^^^ its type mentions a type parameter
+2 | const keep = func<T>(a: T = 1) -> T => a;
+  |                           ^^^ only an optional type takes a default, nil, when its type mentions a type parameter
 
 For more information about this error, try `neura explain E0226`.

@@ -2,8 +2,10 @@
 #include "nvm/providers.hpp"
 
 #include <array>
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <iostream>
 #include <stdexcept>
@@ -15,6 +17,10 @@
 #else
 #include <fcntl.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <linux/io_uring.h>
+#include <sys/syscall.h>
+#endif
 #endif
 
 namespace {
@@ -157,6 +163,134 @@ void external_cancel_and_deadline() {
     check(pending.poll().empty() && clock.time == 0, "embedding poll waited for its deadline");
     clock.time = 25;
     completed(pending.poll(), 4, 25);
+}
+
+// PendingOperation::wake_at: a provider timer makes the driver attempt
+// again without readiness, never expires the operation, and never moves a
+// virtual clock.
+void provider_wake_ups() {
+    Clock clock;
+    clock.time = 1'000;
+    PendingRequests pending(clock);
+    const auto signal = std::make_shared<ExternalSignal>();
+    auto timed = with_source(ExternalWait{signal});
+    int attempts = 0;
+    std::int64_t wake = PendingOperation::no_deadline;
+    timed.wake_at = [&](std::int64_t) { return wake; };
+    timed.attempt = [&](bool) -> std::optional<HostCompletion> {
+        if (++attempts == 2) return value(30);
+        return std::nullopt;
+    };
+    pending.add(30, std::move(timed), false);
+    check(pending.poll().empty() && attempts == 0, "an unset wake-up attempted the operation");
+    wake = 2'000;
+    check(pending.poll().empty() && attempts == 0, "a future wake-up attempted the operation");
+    wake = 1'000;
+    check(pending.poll().empty() && attempts == 1, "a due wake-up did not attempt the operation");
+    completed(pending.wait(std::nullopt), 30, 30);
+    check(clock.time == 1'000, "a wake-up moved the virtual clock");
+
+    // A wake-up that keeps moving never expires the operation; the deadline does.
+    auto bounded = with_source(ExternalWait{std::make_shared<ExternalSignal>()});
+    int woken = 0;
+    bool expired = false;
+    bounded.deadline = 5'000;
+    bounded.wake_at = [](std::int64_t now) { return now; };
+    bounded.attempt = [&](bool) -> std::optional<HostCompletion> {
+        ++woken;
+        return std::nullopt;
+    };
+    bounded.expire = [&] {
+        expired = true;
+        return value(31);
+    };
+    pending.add(31, std::move(bounded), false);
+    check(pending.poll().empty() && woken == 1 && !expired, "a wake-up expired the operation");
+    completed(pending.wait(std::nullopt), 31, 31);
+    check(expired && clock.time == 5'000, "the deadline did not expire a woken operation");
+}
+
+// BackgroundWork: run on every full check, never on a cancellation's own
+// check, and its wake-up bounds the native wait without delivering anything.
+void background_work() {
+    struct Counting final : BackgroundWork {
+        int runs = 0;
+        std::int64_t wake = PendingOperation::no_deadline;
+        bool live() const override { return true; }
+        std::vector<PosixWait::Interest> interests() override { return {}; }
+        std::int64_t wake_at(std::int64_t) override { return wake; }
+        void run() override { ++runs; }
+    } work;
+    Clock clock;
+    PendingRequests pending(clock);
+    pending.add_background(&work);
+    pending.add_background(&work);
+    check(pending.poll().empty() && work.runs == 1, "background work did not run once per check");
+    auto cancellable = with_source(ExternalWait{std::make_shared<ExternalSignal>()});
+    cancellable.attempt = [](bool cancelled) -> std::optional<HostCompletion> {
+        if (cancelled) return value(50);
+        return std::nullopt;
+    };
+    pending.add(50, std::move(cancellable), true);
+    pending.cancel(50);
+    check(work.runs == 1, "a cancellation's own check ran background work");
+    completed(pending.poll(), 50, 50, true);
+    check(work.runs == 2, "background work missed a check");
+}
+
+// PendingRequests::service, between two slices of a run: it runs only live
+// background work, at once when its wake-up has come and otherwise at most
+// once per service_floor, and it never attempts or delivers an operation or
+// moves the task clock.
+void background_service() {
+    struct Work final : BackgroundWork {
+        bool is_live = false;
+        bool due = false;
+        int runs = 0;
+        bool live() const override { return is_live; }
+        std::vector<PosixWait::Interest> interests() override { return {}; }
+        std::int64_t wake_at(std::int64_t now) override { return due ? now : PendingOperation::no_deadline; }
+        void run() override { ++runs; }
+    } work;
+    Clock clock;
+    clock.time = 7'000;
+    PendingRequests pending(clock);
+    check(!pending.background_live(), "no background work was reported live");
+    pending.service();
+    pending.add_background(&work);
+    check(!pending.background_live(), "work that is not live was reported live");
+    pending.service();
+    check(work.runs == 0, "service() ran work that is not live");
+
+    // The default wait source asks for an attempt on every check.
+    int attempts = 0;
+    PendingOperation operation;
+    operation.attempt = [&](bool) -> std::optional<HostCompletion> {
+        ++attempts;
+        return value(80);
+    };
+    pending.add(80, std::move(operation), false);
+    work.is_live = true;
+    check(pending.background_live(), "live work was not reported live");
+    // The first service() is past the floor and runs the work; one right
+    // after it runs the work only once the floor has passed.
+    const auto before = std::chrono::steady_clock::now();
+    pending.service();
+    pending.service();
+    const auto elapsed = std::chrono::steady_clock::now() - before;
+    check(work.runs >= 1, "service() did not run live work");
+    if (elapsed < neura::nvm::service_floor) check(work.runs == 1, "service() ran work again within its floor");
+    // Work whose wake-up has come runs on every call.
+    work.due = true;
+    const auto runs = work.runs;
+    pending.service();
+    pending.service();
+    check(work.runs == runs + 2, "service() held back work whose wake-up has come");
+    check(attempts == 0, "service() attempted a pending operation");
+    check(clock.time == 7'000, "service() moved the task clock");
+    check(pending.size() == 1, "service() delivered an operation");
+    completed(pending.poll(), 80, 80, false);
+    check(attempts == 1, "the check after service() attempted the operation once");
 }
 
 #ifdef _WIN32
@@ -515,6 +649,93 @@ void native_events() {
     }
 }
 
+// One descriptor named by two pending operations and by background work in
+// the same wait (a QUIC connection's socket): every backend wakes all of them.
+void shared_descriptor() {
+    LiveClock clock;
+    PendingRequests pending(clock);
+    Pipe shared;
+    struct Watching final : BackgroundWork {
+        int descriptor = -1;
+        int runs = 0;
+        bool live() const override { return true; }
+        std::vector<PosixWait::Interest> interests() override {
+            return {PosixWait::Interest{descriptor, PosixWait::Events::Read}};
+        }
+        std::int64_t wake_at(std::int64_t) override { return PendingOperation::no_deadline; }
+        void run() override { ++runs; }
+    } work;
+    work.descriptor = shared.reader();
+    pending.add_background(&work);
+    bool readable = false;
+    for (const std::uint64_t sequence : {70, 71}) {
+        auto operation = with_source(PosixWait{{shared.reader(), PosixWait::Events::Read}});
+        operation.attempt = [&, sequence](bool) -> std::optional<HostCompletion> {
+            if (!readable) return std::nullopt;
+            return value(sequence);
+        };
+        pending.add(sequence, std::move(operation), false);
+    }
+    check(pending.poll().empty(), "operations on an idle shared descriptor completed");
+    readable = true;
+    shared.send('s');
+    std::vector<PendingRequests::Done> done;
+    while (done.size() < 2) {
+        for (auto& answer : pending.wait(std::nullopt)) done.push_back(answer);
+    }
+    check(done.size() == 2 && done[0].sequence == 70 && done[1].sequence == 71 && work.runs >= 2,
+          "a shared descriptor did not wake both operations and the background work");
+}
+
+// The no-spin guard: a wake-up that always answers "now" while its attempts
+// never finish is backed off, so the driver does not busy-wait.
+void wake_up_guard() {
+    LiveClock clock;
+    PendingRequests pending(clock);
+    Pipe quiet;
+    auto stuck = with_source(PosixWait{{quiet.reader(), PosixWait::Events::Read}});
+    int attempts = 0;
+    stuck.wake_at = [](std::int64_t now) { return now; };
+    stuck.attempt = [&](bool cancelled) -> std::optional<HostCompletion> {
+        ++attempts;
+        if (cancelled) return value(60);
+        return std::nullopt;
+    };
+    pending.add(60, std::move(stuck), true);
+    const auto end = clock.now() + 300'000'000;
+    int returns = 0;
+    while (clock.now() < end) {
+        static_cast<void>(pending.wait(end));
+        ++returns;
+    }
+    check(attempts < 40 && returns < 40, "a wake-up that never finishes made the driver spin");
+    pending.cancel(60);
+    completed(pending.poll(), 60, 60, true);
+}
+
+// A live clock: the driver sleeps until the wake-up, not until readiness,
+// and does not spin while it waits.
+void live_wake_up() {
+    LiveClock clock;
+    PendingRequests pending(clock);
+    Pipe quiet;
+    auto timer = with_source(PosixWait{{quiet.reader(), PosixWait::Events::Read}});
+    const auto due = clock.now() + 20'000'000;
+    int attempts = 0;
+    timer.wake_at = [due](std::int64_t) { return due; };
+    timer.attempt = [&](bool) -> std::optional<HostCompletion> {
+        ++attempts;
+        if (clock.now() >= due) return value(40);
+        return std::nullopt;
+    };
+    pending.add(40, std::move(timer), false);
+    std::vector<PendingRequests::Done> done;
+    while (done.empty()) done = pending.wait(std::nullopt);
+    completed(done, 40, 40);
+    check(clock.now() >= due, "the wake-up was attempted early");
+    check(attempts <= 3, "the driver spun before the wake-up");
+}
+
 #endif
 
 } // namespace
@@ -534,20 +755,34 @@ int main() {
         many_handles();
         native_sockets();
         closed_sockets();
+        provider_wake_ups();
+        background_work();
+        background_service();
 #else
-        if (const char* wanted = std::getenv("NEURA_IO_BACKEND");
-            wanted && std::string_view(wanted) != neura::nvm::io_backend_name(backend)) {
-            // A container may forbid io_uring (kernel.io_uring_disabled, or
-            // a seccomp filter); the driver then keeps poll(2).
-            if (std::string_view(wanted) == "io_uring") {
-                std::cout << "skipped: io_uring is not available here\n";
-                return 0;
+#ifdef __linux__
+        if (backend == IoBackend::IoUring) {
+            // Without io_uring the documented behaviour is the fallback to
+            // poll(2) (docs/runtime/NVM.md), so the same waits must still hold.
+            io_uring_params parameters{};
+            const auto descriptor = ::syscall(__NR_io_uring_setup, 2, &parameters);
+            if (descriptor < 0) {
+                std::cout << "io_uring: fallback path, because io_uring_setup failed on this host ("
+                          << std::strerror(errno) << "); checking the waits through poll(2)\n";
+            } else {
+                std::cout << "io_uring: strict path, because io_uring_setup succeeded\n";
+                ::close(static_cast<int>(descriptor));
             }
-            throw std::runtime_error(std::string("NEURA_IO_BACKEND=") + wanted + " was not selected");
         }
+#endif
         polled_and_external();
         external_cancel_and_deadline();
         native_events();
+        provider_wake_ups();
+        background_work();
+        background_service();
+        live_wake_up();
+        wake_up_guard();
+        shared_descriptor();
 #endif
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

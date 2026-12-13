@@ -1,0 +1,10 @@
+error[E0466]: a UniquePointer cannot be a type argument
+  --> $DIR/type-argument.nra:20:5
+   |
+20 |     let maybe = optional.Optional<UniquePointer<Point>?>.Some(make());
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 'Optional<Optional<UniquePointer<Point>>>' would hold an owner the compiler cannot follow
+   |
+   = note: a generic type or function can copy what its type parameter stands for; a UniquePointer is a local, a parameter, a result, a field or a global, and nil stands for no owner
+   = help: keep the owner in a field of a class, or pass the value its with_read callback returns
+
+For more information about this error, try `neura explain E0466`.

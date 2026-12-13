@@ -1,7 +1,7 @@
 // test-options: --allow-env
-let error = import:Std.Core.Error;
-let program = import:Std.Program;
-let test = import:Std.Test;
+import Std.Core.Error as error;
+import Std.Program as program;
+import Std.Test as test;
 
 // Environment.get against the real environment of the test run.
 let EnvironmentTests = module (

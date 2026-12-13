@@ -1,0 +1,11 @@
+// 'let.promote' and 'let.extensions' are retired wherever they stand
+// (E0273 without an 'import:' value, E0275 with one), a class and a block
+// included, and with no value at all.
+let.promote first;
+let.extensions second: int;
+let Holder = class (
+    let.extensions inside = 4;
+);
+let run = func {
+    let.extensions words = import:App.Words;
+};

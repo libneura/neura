@@ -1,10 +1,10 @@
 // Exercises examples/types/overlay.nra. Build with -I examples/types.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let overlay = import:Overlay;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Overlay as overlay;
 
 let OverlayDriver = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         if (overlay.next_user_id(overlay.default_user_id) == 2) {
             console.print_line("next_user_id(default_user_id) = 2");
         }

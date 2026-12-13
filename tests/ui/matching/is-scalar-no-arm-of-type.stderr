@@ -1,10 +1,12 @@
-error[E0410]: non-exhaustive match.is on a value of type int32
-  --> $DIR/is-scalar-no-arm-of-type.nra:14:40
+error[E0410]: non-exhaustive match on a value of type int32
+  --> $DIR/is-scalar-no-arm-of-type.nra:14:42
    |
-14 | let width = func(x: int32) -> int32 => match.is (x) {
-   |                                        ^^^^^ a value may match no arm
+14 | const width = func(x: int32) -> int32 => match (x) {
+   |                                          ^^^^^ a value may match no arm
    |
-   = help: add an arm for int32, or a final '_' arm
+   = note: a guarded arm covers no value; a match without a '_' arm needs an unguarded arm for every value
+   = note: a type pattern covers every value only when it names the value's type or a base of it
+   = help: add a final '_' arm
 help: insert the '_' arm before the closing brace
    |
 16 |     _ => <value>,

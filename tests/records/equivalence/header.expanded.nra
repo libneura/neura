@@ -1,0 +1,62 @@
+// The classes of header.header.nra written out with an explicit 'init'. A
+// header's constructor gives the body's fields their values after it
+// stores the components, so 'count' is assigned there.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Named = interface (
+    let name = func -> string;
+);
+
+let Point = class (
+    export last x: int;
+    export last y: int;
+    export let init = func(x: int, y: int) {
+        instance.x = x;
+        instance.y = y;
+    };
+);
+
+let Tally = class implements Named (
+    export last key: string;
+    export let total: int;
+    export let init = func(key: string, total: int = 0) {
+        instance.key = key;
+        instance.total = total;
+        instance.count = 0;
+    };
+    export let count: int;
+    export let name = func -> string => key;
+    export let add = func(amount: int) {
+        total += amount;
+        count += 1;
+    };
+);
+
+let Box = class<T> (
+    export last value: T;
+    export let init = func(value: T) {
+        instance.value = value;
+    };
+);
+
+let Tagged = class (
+    .SerialName("id")
+    export last number: int64;
+    export let init = func(number: int64) {
+        instance.number = number;
+    };
+);
+
+let App = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let p = new Point(3, 4);
+        let t = new Tally("apples");
+        t.add(5);
+        t.add(7);
+        let b = new Box<string>("boxed");
+        let g = new Tagged(9);
+        console.print_line($"{p.x + p.y} {t.name()} {t.total} {t.count} {b.value} {g.number}");
+        return program.ExitCode.Ok;
+    };
+);

@@ -150,6 +150,11 @@ private:
 // the file.
 bool replace_file(const std::filesystem::path& from, const std::filesystem::path& to, std::error_code& error);
 
+// Creates `path`, which must not exist (O_EXCL, CREATE_NEW, a link at it
+// refused), writes `bytes` and flushes them to the device. On failure the
+// file is removed. POSIX files get mode 0666 & ~umask.
+bool write_new_file(const std::filesystem::path& path, std::string_view bytes, std::error_code& error);
+
 // Writes `bytes` to a new file beside `path` with a unique name (O_EXCL,
 // CREATE_NEW), flushes it to the device (fsync, FlushFileBuffers) and
 // replaces `path` with replace_file(). On failure the temporary is removed

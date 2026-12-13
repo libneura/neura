@@ -1,0 +1,77 @@
+// Literal patterns of the unified match (docs/lang/Types.md, Match):
+// integers, negative integers, strings and Booleans, compared with the
+// built-in equality of their type, on plain and optional values, in tuples
+// and payloads, with guards.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Reply = enum (Text(string), Code(int), Empty);
+
+const number = func(n: int) -> string => match (n) {
+    0 => "zero",
+    1 => "one",
+    -1 => "minus one",
+    2147483647 => "max",
+    -2147483648 => "min",
+    x: int if x > 100 => "big",
+    _ => "other",
+};
+
+const small = func(n: uint8) -> int => match (n) {
+    0 => 0,
+    255 => 2,
+    _ => 1,
+};
+
+const word = func(s: string) -> int => match (s) {
+    "" => 0,
+    "a" => 1,
+    "é" => 2,
+    "line\n" => 3,
+    _ => 4,
+};
+
+const flag = func(b: bool) -> string => match (b) {
+    true => "yes",
+    false => "no",
+};
+
+const maybe = func(o: int?) -> int => match (o) {
+    nil => -1,
+    0 => 100,
+    7 => 107,
+    _ => 1,
+};
+
+const pair = func(a: bool, b: int) -> int => match (a, b) {
+    (true, 0) => 1,
+    (true, _) => 2,
+    (false, 3) => 3,
+    (false, _) => 4,
+};
+
+const reply = func(r: Reply) -> string => match (r) {
+    Reply.Text("") => "blank",
+    Reply.Text("ok") => "fine",
+    Reply.Text(other) => other,
+    Reply.Code(200) => "success",
+    Reply.Code(code) if code >= 500 => "server",
+    Reply.Code(_) => "client",
+    Reply.Empty => "nothing",
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.println("{} {} {} {} {} {} {}", number(0), number(1), number(-1), number(2147483647),
+                        number(-2147483648), number(500), number(7));
+        console.println("{} {} {}", small(0), small(255), small(9));
+        console.println("{} {} {} {} {}", word(""), word("a"), word("é"), word("line\n"), word("line"));
+        console.println("{} {}", flag(true), flag(false));
+        console.println("{} {} {} {}", maybe(nil), maybe(0), maybe(7), maybe(8));
+        console.println("{} {} {} {}", pair(true, 0), pair(true, 9), pair(false, 3), pair(false, 0));
+        console.println("{} {} {} {} {} {} {}", reply(Reply.Text("")), reply(Reply.Text("ok")),
+                        reply(Reply.Text("hi")), reply(Reply.Code(200)), reply(Reply.Code(503)),
+                        reply(Reply.Code(404)), reply(Reply.Empty));
+        return program.ExitCode.Ok;
+    };
+);

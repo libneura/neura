@@ -1,17 +1,17 @@
 /// @brief Multicore computation over isolated work (Concurrency.md section 12). A map means what calling the
 /// worker on each item in index order would return; more workers may change only wall time and peak process
 /// memory.
-/// @see [Std.Concurrent.Parallel](https://github.com/Kayyo321/neura/wiki/Stdlib-Concurrent-Parallel)
-#Since("0.1.0")
+/// @see [Std.Concurrent.Parallel](https://github.com/libneura/neura/wiki/Stdlib-Concurrent-Parallel)
+.Since("0.1.0")
 export let Parallel = module (
     // ItemLimits keeps identity equality: an `equals(other: class)` reads `other`, which can run any class's
-    // getter (docs/design/Hooks030.md, Events), so this #ThreadSafe class would fail E0608 in every program
+    // getter (docs/design/Hooks030.md, Events), so this .ThreadSafe class would fail E0608 in every program
     // that declares a getter that is not task-safe.
 
     /// @brief The limits each item of a map runs under, the same under any number of workers. An item that
     /// exceeds one traps as that item. The fields are read-only.
-    #[Final, Immutable, ThreadSafe]
-    export let ItemLimits = class (
+    .[Immutable, ThreadSafe]
+    export const ItemLimits = class (
         /// @brief The most steps one item may execute.
         export last max_steps: int64;
         /// @brief The most heap cells one item may hold at once, the copies of the program's constants it
@@ -19,7 +19,7 @@ export let Parallel = module (
         export last max_heap_cells: int64;
 
         /// @brief Limits of the given steps and heap cells, both positive.
-        export let init = func(steps: int64, heap_cells: int64) {
+        export const init = func(steps: int64, heap_cells: int64) {
             if (steps <= 0) {
                 trap_with_message("invalid argument: steps");
             }
@@ -31,21 +31,21 @@ export let Parallel = module (
         };
 
         /// @brief Formats the limits with both bounds.
-        export let.override to_string = func -> string =>
-            "ItemLimits(" .. max_steps.to_string() .. " steps, " .. max_heap_cells.to_string() .. " heap cells)";
+        export override const to_string = func -> string =>
+            "ItemLimits(" + max_steps.to_string() + " steps, " + max_heap_cells.to_string() + " heap cells)";
     );
 
     /// @brief Limits of the given steps and heap cells for each item.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let limits = func(steps: int64, heap_cells: int64) -> ItemLimits => new(steps, heap_cells);
 
     /// @brief Returns what `worker` returns for each item, in input order. T and U are transferable. The worker
     /// is task-safe, issues no host request, uses no task, channel, or other scheduler operation, and uses no
     /// object identity; the compiler checks this. Each item runs alone under `limits`. If items trap, the run
     /// reports the trap of the lowest index.
-    #NoDiscard(reason: "the worker has no effects, so the results are all a map gives")
+    .NoDiscard(reason: "the worker has no effects, so the results are all a map gives")
     export let map = func<T, U>(items: T[], worker: func(T) -> U, limits: ItemLimits) -> U[] {
-        last started: uint64[list] = new;
+        last started: List<uint64> = new;
         for (let item: T in items) {
             started.append(start<U>(new func -> U => worker(item), limits.max_steps, limits.max_heap_cells));
         }
@@ -54,5 +54,5 @@ export let Parallel = module (
 
     let start = func<U>(body: func() -> U, max_steps: int64, max_heap_cells: int64) -> uint64 scheduler("parallel.start");
 
-    let finish = func<U>(started: uint64[list]) -> U[] scheduler("parallel.finish");
+    let finish = func<U>(started: List<uint64>) -> U[] scheduler("parallel.finish");
 );

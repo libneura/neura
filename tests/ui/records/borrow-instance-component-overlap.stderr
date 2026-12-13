@@ -1,0 +1,11 @@
+error[E0599]: two borrows of one call overlap
+ --> $DIR/borrow-instance-component-overlap.nra:4:57
+  |
+4 |     export mut const split = func() { mixed(&instance, &q); };
+  |                                                         ^ 'q' is borrowed here
+  |                                              -------- 'instance' is borrowed here
+  |
+  = note: 'instance' contains 'q', and each borrow is the place itself for the call, so a write through one changes what the other holds
+  = help: copy one of them into a 'let' binding, pass that, and assign it back
+
+For more information about this error, try `neura explain E0599`.

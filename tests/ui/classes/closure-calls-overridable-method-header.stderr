@@ -1,0 +1,9 @@
+error[E0593]: the initializer of 'reading' uses method 'doubled'
+ --> $DIR/closure-calls-overridable-method-header.nra:5:62
+  |
+5 |     export let reading: func() -> int = new func() -> int => doubled();
+  |                                                              ^^^^^^^ field initializers run in declaration order, after the header's components are stored, on a partly constructed 'instance'
+  |
+  = help: an initializer may read the components and an earlier field that has a value
+
+For more information about this error, try `neura explain E0593`.

@@ -1,0 +1,17 @@
+// A trap written with the text of the unmatched-arm trap is a trap like any
+// other (E1411): the prover does not skip a branch by its message.
+let M = module (
+    .Pure
+    let f = func(flag: bool) -> bool {
+        if (flag) {
+            trap_with_message("no match arm matches the value");
+        }
+        return false;
+    };
+
+    export let L = law (
+        for flag: bool;
+        claim: { f(flag) == false : bool };
+    );
+        | proof: {==};
+);

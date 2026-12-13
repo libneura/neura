@@ -1,0 +1,9 @@
+error[E0495]: invalid left operand of '??'
+ --> $DIR/coalesce-never-absent.nra:3:41
+  |
+3 | const pick = func(value: int) -> int => value ?? 0;
+  |                                         ^^^^^ int32 is not an optional type
+  |
+  = note: '??' gives its right operand when the left one is absent
+
+For more information about this error, try `neura explain E0495`.

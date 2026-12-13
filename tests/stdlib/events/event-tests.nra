@@ -1,8 +1,8 @@
 // Std.Events.Event (docs/design/Lifetime030.md, Events, edge cases 80 to 83
 // and 87): retention, snapshot delivery, nested emission, idempotent
 // unsubscribe and an emission with no handlers.
-let events = import:Std.Events.Event;
-let test = import:Std.Test;
+import Std.Events.Event as events;
+import Std.Test as test;
 
 let Log = class (
     export let text: string = "";
@@ -29,7 +29,7 @@ let EventTests = module (
         last handler = new func(value: int) { log.add("h"); };
         last first = event.subscribe(handler);
         last second = event.subscribe(handler);
-        test.assert(first != second);
+        test.assert(first !== second);
         event.emit(0);
         test.assert_equal_string("hh", log.text);
         first.unsubscribe();
@@ -58,14 +58,19 @@ let EventTests = module (
         last holder = new SubscriptionHolder();
         let first = event.subscribe(new func(value: int) {
             log.add("first");
-            holder.held.unsubscribe();
+            let held = holder.held;
+            if (held == nil) {
+                trap_with_message("expected the second subscription");
+            }
+            held.unsubscribe();
         });
-        holder.held = event.subscribe(new func(value: int) { log.add("second"); });
+        let second = event.subscribe(new func(value: int) { log.add("second"); });
+        holder.held = second;
         event.emit(1);
         test.assert_equal_string("firstsecond", log.text);
         event.emit(2);
         test.assert_equal_string("firstsecondfirst", log.text);
-        test.assert(!holder.held.active());
+        test.assert(!second.active());
     };
 
     export let test_unsubscribe_twice_does_nothing = func() -> void {
@@ -109,5 +114,5 @@ let EventTests = module (
 );
 
 let SubscriptionHolder = class (
-    export let held: events.Subscription = nil;
+    export let held: events.Subscription? = nil;
 );

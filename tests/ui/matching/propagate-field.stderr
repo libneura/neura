@@ -1,8 +1,8 @@
-error[E0497]: '?' outside a function that returns a Result
- --> $DIR/propagate-field.nra:7:39
+error[E0497]: '?' outside a function that returns a Result or an optional
+ --> $DIR/propagate-field.nra:8:39
   |
-7 |     export let value: int = parse("1")?;
-  |                                       ^ this context has no result to return an error through
+8 |     export let value: int = parse("1")?;
+  |                                       ^ this context has no result to return an error or nil through
   |
   = help: handle the result with 'match'
 

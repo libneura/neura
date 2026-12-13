@@ -1,0 +1,13 @@
+error[E0911]: method 'scope' is internal to its library
+  --> $DIR/internal-library-method.nra:7:57
+   |
+ 7 | const lifetime = func(arena: arenas.Arena) -> string => arena.scope().to_string();
+   |                                                         ^^^^^^^^^^^ used outside the library that declares it
+  ::: $ROOT/stdlib/std/dynamic-foreign/arena.nra:68:11
+   |
+68 |         .[Internal, Pure]
+   |           -------- 'scope' is marked internal here
+   |
+   = note: an .Internal declaration of the standard library is usable only inside the standard library
+
+For more information about this error, try `neura explain E0911`.

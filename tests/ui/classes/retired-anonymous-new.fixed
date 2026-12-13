@@ -1,0 +1,6 @@
+// 'new class ( ... )()' of a fields-only anonymous class whose every field
+// has an initializer is retired (E0298); the fix writes the record value.
+const fresh = func() -> int {
+    let made = record { x: 99, label: "body" };
+    return made.x;
+};

@@ -1,0 +1,6 @@
+// A 'mut' method is called on a writable place, and a 'const' binding is not one.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+    export mut const take = func(o: &P) { x += o.x; };
+);
+const f = func() { const p = P(1, 2); p.bump(); };

@@ -1,0 +1,13 @@
+error[E0911]: method 'started_socket' is internal to its library
+   --> $DIR/internal-host-id-getter.nra:13:55
+    |
+ 13 |                 console.print_line("own socket id " + listener.started_socket().to_string());
+    |                                                       ^^^^^^^^^^^^^^^^^^^^^^^ used outside the library that declares it
+   ::: $ROOT/stdlib/std/net/tcp-listener.nra:130:19
+    |
+130 |         .[Hidden, Internal]
+    |                   -------- 'started_socket' is marked internal here
+    |
+    = note: an .Internal declaration of the standard library is usable only inside the standard library
+
+For more information about this error, try `neura explain E0911`.

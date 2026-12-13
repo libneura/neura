@@ -1,0 +1,27 @@
+// A modifier written before 'let' and again after its dot is written twice
+// (E0274), as for an accessor clause: no E0273 and no fix.
+let Base = class (
+    export let f = func -> int => 1;
+);
+
+let Sub = class : Base (
+    export override let.override f = func -> int => 2;
+);
+
+let Words = module (
+    export extension let.extension twice = func(x: int) -> int => x * 2;
+);
+
+let Laws = module (
+    .Pure
+    export let value = func() -> bool;
+    export let AlwaysTrue = law (
+        claim: { value() == true : bool };
+    );
+);
+
+let Proved = module:Laws (
+    .Pure
+    export override let value = func() -> bool => true;
+    proof let.proof AlwaysTrue: {==};
+);

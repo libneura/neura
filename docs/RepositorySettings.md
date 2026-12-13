@@ -38,8 +38,8 @@ The script reads each setting with the `gh` command, which must be signed in to 
 2. After it merges, apply the same change to the repository. For a ruleset, send the file to the API:
 
    ```sh
-   gh api repos/Kayyo321/neura/rulesets --jq '.[] | "\(.id) \(.name)"'
-   gh api -X PUT repos/Kayyo321/neura/rulesets/<id> --input .github/settings/ruleset-main.json
+   gh api repos/libneura/neura/rulesets --jq '.[] | "\(.id) \(.name)"'
+   gh api -X PUT repos/libneura/neura/rulesets/<id> --input .github/settings/ruleset-main.json
    ```
 
    Other settings are changed on the repository's **Settings** pages or with the API path that is the key in `repository.json`.

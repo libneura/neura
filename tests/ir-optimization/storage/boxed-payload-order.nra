@@ -1,0 +1,12 @@
+// A recursive enum whose `Next` payload is boxed. storage_tests corrupts the
+// construct's payload order and expects the storage check to stop.
+import Std.Program as program;
+
+const Rows = enum (Row(int), Next(Rows));
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let rows = Rows.Next(Rows.Row(1));
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,11 +1,9 @@
-error[E0912]: class 'Q' extends the final class 'P'
+error[E0503]: a record cannot be extended
  --> $DIR/extend.nra:3:17
   |
-2 | let P = record (x: int);
-  |         ------ 'P' is marked #Final here
 3 | let Q = class : P ();
-  |                 ^ extends a final class
+  |                 ^ 'P' is a record, a value type
   |
-  = help: extend another class, or hold a 'P' in a field instead
+  = help: hold the record in a field of the class instead
 
-For more information about this error, try `neura explain E0912`.
+For more information about this error, try `neura explain E0503`.

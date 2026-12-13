@@ -38,7 +38,7 @@
     tier3::Variant tier3_variant() const {
         if (limits_.profile) return tier3::Variant::Profile;
         if (tier_check_) return tier3::Variant::Checkable;
-        return tier3::Variant::Standard;
+        return tier3_full_frames_ ? tier3::Variant::Standard : tier3::Variant::SparseFrames;
     }
 
     // The native code of `program`, or null. At a checkpoint (`count`), an
@@ -47,6 +47,26 @@
     const tier3::Program* tier3_code(const tier2::Region& program, bool count) {
         if (!tier3_ready()) return nullptr;
         const auto variant = tier3_variant();
+        if (!tier3_checked_loops_.empty()) {
+            const auto found = tier3_checked_loops_.find(program.function);
+            if (found != tier3_checked_loops_.end()) {
+                auto& checked = found->second;
+                if (checked.compiled_sites != checked.sites.size()) {
+                    // The failure that adds an exclusion clears the callee
+                    // cell and unwinds the entire native chain before the
+                    // next lookup. Its superseded builds can now be freed.
+                    checked.versions.clear();
+                    checked.compiled_sites = checked.sites.size();
+                }
+                auto version = checked.versions.find(&program);
+                if (version == checked.versions.end()) {
+                    const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
+                    auto replacement = tier_->rebuild_native(program, variant, checked.sites);
+                    version = checked.versions.emplace(&program, std::move(replacement)).first;
+                }
+                return version->second.get();
+            }
+        }
         if (const auto* code = tier_->native_code(program, variant)) return code;
         if (!count) return nullptr;
         const auto arrivals = tier_->count_native(program.program_id);
@@ -54,6 +74,18 @@
         // Building the program is timed as tier 1 (--tier-stats).
         const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
         return tier_->compile_native(program, variant);
+    }
+
+    void tier3_note_preflight_failure(std::uint32_t function, tier3::LoopSite site) {
+        // Count failures at the original loop header, including across OSR,
+        // direct native entry and Tier 2 program refreshes. Other runs using
+        // the same cache have independent feedback and callee cells.
+        constexpr unsigned failure_limit = 3;
+        auto& failures = tier3_preflight_failures_[{function, site}];
+        if (failures >= failure_limit || ++failures != failure_limit) return;
+        tier3_checked_loops_[function].sites.push_back(site);
+        if (function < tier3_cells_.size()) tier3_cells_[function] = {};
+        ++native_counts_.loop_preflight_backoffs;
     }
 
     // The speculation record of a Dispatch op (tier3::DispatchRecord): kept
@@ -197,7 +229,7 @@
         }
         ++self.region_counts_.helpers;
         if (exit->kind == nvr::ExitKind::State && exit->operation == nvr::StateOp::Kernel) ++self.native_counts_.kernel_helpers;
-        // A kernel charged steps of its own.
+        // A state helper may charge steps of its own.
         self.tier3_room(*context);
         return tier3::Status::Ok;
     }
@@ -260,6 +292,64 @@
         }
     }
 
+#ifdef NEURA_TEST_FRAME_HOOKS
+    // The checker compares full and sparse executions using the original
+    // image's continuation mask, computed independently of the native IR.
+    void record_frame_replay(const tier3::Function& fn, std::uint32_t state_id) {
+        ++frame_replay_events_;
+        // Keep a separate sample of specializations with one native entry.
+        // The interpreter-resume graph may otherwise use the entire budget.
+        const bool entry_only = fn.region && fn.entries.size() == 1 && fn.region->entries.size() > 1;
+        auto& sampled = entry_only ? frame_replay_entry_reports_ : frame_replay_reports_;
+        if (sampled == 32) return;
+        ++sampled;
+        const auto& leaf = fn.states[state_id];
+        std::size_t omitted = 0;
+        for (auto state = state_id; state != tier3::none; state = fn.states[state].caller) {
+            omitted += std::ranges::count_if(fn.states[state].slots, [](const auto& slot) {
+                return slot.kind == tier3::StateSlot::Kind::Dead;
+            });
+        }
+        frame_replay_omitted_ += omitted;
+        std::ostringstream output;
+        output << "frame-recovery {\"function\":" << leaf.function << ",\"block\":" << leaf.block
+               << ",\"step\":" << steps_ << ",\"variant\":" << static_cast<unsigned>(fn.variant)
+               << ",\"omitted\":" << omitted << ",\"frames\":[";
+        std::map<std::uint32_t, tier3::detail::FrameLiveness> liveness;
+        for (std::size_t i = 0; i < frames_.size(); ++i) {
+            const auto& frame = frames_.header(i);
+            const auto& live = liveness.try_emplace(frame.function, image_, frame.function).first->second;
+            const auto size = image_.functions[frame.function].frame_types.size();
+            const auto* flags = frames_.initialized(i);
+            const auto* slots = frames_.slots(i);
+            if (i != 0) output << ',';
+            output << "{\"function\":" << frame.function << ",\"block\":" << frame.block
+                   << ",\"initialized\":[";
+            for (std::size_t slot = 0; slot < size; ++slot) {
+                if (slot != 0) output << ',';
+                output << (flags[slot] != 0 ? "true" : "false");
+            }
+            output << "],\"values\":[";
+            std::vector<std::uint32_t> dead;
+            for (std::uint32_t slot = 0; slot < size; ++slot) {
+                if (slot != 0) output << ',';
+                const auto masked = live.dead_scalar(frame.block, slot);
+                if (masked) dead.push_back(slot);
+                if (masked || flags[slot] == 0) output << "null";
+                else output << slots[slot];
+            }
+            output << "],\"dead\":[";
+            for (std::size_t slot = 0; slot < dead.size(); ++slot) {
+                if (slot != 0) output << ',';
+                output << dead[slot];
+            }
+            output << "]}";
+        }
+        output << "]}\n";
+        std::fputs(output.str().c_str(), stderr);
+    }
+#endif
+
     // Leaves compiled code at `state_id`: its frames materialized, the
     // counters of the state in the context, the steps flushed.
     static void tier3_deoptimize(tier3::Context* context, const tier3::Function* fn, std::uint32_t state_id,
@@ -274,6 +364,13 @@
         context->next_block = leaf.block;
         context->reason = reason;
         self.tier3_flush(*context);
+#ifdef NEURA_TEST_FRAME_HOOKS
+        if (reason == tier3::Reason::FrameReplay) {
+            self.record_frame_replay(*fn, state_id);
+            return;
+        }
+#endif
+        if (leaf.loop_preflight) self.tier3_note_preflight_failure(fn->function, {leaf.function, leaf.block});
     }
 
     static void tier3_leave(tier3::Context* context, std::uint32_t block) {
@@ -325,20 +422,32 @@
             const auto width = program->slot_widths[slot];
             if (width < 64 && (frame.slots[slot] >> width) != 0) return nullptr;
         }
-        const auto* code = self.tier3_code(*program, false);
-        if (code == nullptr || self.frames_.size() + code->ir.max_inline_depth > self.limits_.max_frames) return nullptr;
-        if (code->ir.uses_float && !context->float_default) return nullptr;
-        if (!tier3_clean_entry(code->ir, 0, frame.slots)) return nullptr;
-        return code;
+        const auto* published = self.tier3_code(*program, false);
+        if (published == nullptr) return nullptr;
+        const auto& code = published->for_entry(0);
+        if (self.frames_.size() + code.ir.max_inline_depth > self.limits_.max_frames) return nullptr;
+        if (code.ir.uses_float && !context->float_default) return nullptr;
+        if (!tier3_clean_entry(code.ir, 0, frame.slots)) return nullptr;
+        return &code;
     }
 
     // Widen: the reference store of an element, which widens the storage
-    // first when the value does not fit it.
+    // first when the value does not fit it. The IR's bounds check runs
+    // before it (V10); the helper checks again, because Heap::set_element
+    // writes at `index` unchecked and this is the one place native code hands
+    // the heap an index (docs/design/MemorySafety031.md, gap 3). A failure
+    // here is a fault of tier 3, not of the program: the run ends with it.
     static tier3::Status tier3_set_element(tier3::Context* context, std::uint64_t handle, std::uint64_t index,
                                            std::uint64_t bits) {
         auto& self = tier3_self(context);
         try {
-            self.heap_.set_element(self.heap_.find(handle), static_cast<std::size_t>(index), bits);
+            const auto item = self.heap_.find(handle);
+            if (!item || (self.heap_.kind(item) != EntryKind::Array && self.heap_.kind(item) != EntryKind::List) ||
+                index >= self.heap_.length(item)) {
+                throw std::logic_error("tier 3 widened element " + std::to_string(index) + " of handle " +
+                                       std::to_string(handle) + ", which no bounds check covered");
+            }
+            self.heap_.set_element(item, static_cast<std::size_t>(index), bits);
             return tier3::Status::Ok;
         } catch (...) {
             self.region_exception_ = std::current_exception();
@@ -420,8 +529,17 @@
     // cell accounting (tier3::Context). Inline allocation is off when the
     // pool is not in use, a fleet shares the cell count, or a heap log
     // records writes.
-    void tier3_publish(tier3::Context& context) {
+    void tier3_publish(tier3::Context& context, bool float_default) {
         if (tier3_cells_.size() != image_.functions.size()) tier3_cells_.assign(image_.functions.size(), {});
+        // A host boundary can change the environment between native chains.
+        // Drop floating-point entries before a nondefault chain can use them.
+        // Its enter helper will refuse to cache them again in that environment.
+        if (context.float_default && !float_default) {
+            for (auto& cell : tier3_cells_) {
+                if (cell.program && (cell.region->uses_float || cell.program->ir.uses_float)) cell = {};
+            }
+        }
+        context.float_default = float_default;
         context.callee_cells = tier3_cells_.data();
         context.handle_table = heap_.handle_table();
         context.allocator = heap_.native_allocator();
@@ -616,15 +734,15 @@
     // that native code enters it again without the helper while what the
     // helper settled from the program and the variant alone still holds:
     // the standard variant (the profile and checkable ones keep the helper),
-    // no floating-point code (whose entry depends on the floating-point
-    // environment), no clean slots at entry 0 (whose NaNs the helper checks),
-    // and machine code with its entry 0 made. What depends on the call (the
-    // argument widths, the native depth, the frame limit) is checked by the
-    // native code that uses the cell; the cell is cleared by use_program.
+    // no clean slots at entry 0 (whose NaNs the helper checks), and machine
+    // code with its entry 0 made. What depends on the call (the argument
+    // widths, the native depth, the frame limit) is checked by the native code
+    // that uses the cell. The dispatcher drops floating-point cells before a
+    // nondefault chain, and use_program clears a cell when its program changes.
     void tier3_cache_callee(std::uint32_t callee, const tier3::Program& code) {
-        if (tier3_variant() != tier3::Variant::Standard || callee >= tier3_cells_.size()) return;
+        if (!tier3::standard_variant(tier3_variant()) || callee >= tier3_cells_.size()) return;
         const auto* program = callee < function_programs_.size() ? function_programs_[callee] : nullptr;
-        if (program == nullptr || program->uses_float || code.ir.uses_float || !code.machine) return;
+        if (program == nullptr || !code.machine) return;
         if (!code.ir.clean_slots.empty() && !code.ir.clean_slots.front().empty()) return;
         if (code.entry_code.at(0) == jit::native::lazy) return;
         auto& cell = tier3_cells_[callee];
@@ -732,28 +850,32 @@
     // checks run_program makes, then the IR runs until it ends. At every
     // ending every frame is as tier 1 would have it, the innermost frame's
     // block is where the run goes on, and the steps are in the run's.
-    RegionOutcome run_native_program(const tier3::Program& code, std::uint32_t entry_index, std::uint64_t allowance) {
-        const auto& entered = *code.ir.region;
-        // The machine code of the entry, made now if it is made on first use;
+    RegionOutcome run_native_program(const tier3::Program& published, std::uint32_t entry_index, std::uint64_t allowance) {
+        const auto& initial = published.for_entry(entry_index);
+        tier3::Program::EntryCode selected{&initial, nullptr, entry_index};
+        // The code of the entry, made now if it is made on first use;
         // an entry without it is refused.
-        const std::uint8_t* address = nullptr;
-        if (tier3_native_ && code.machine) {
+        if (tier3_native_ && initial.machine) {
             std::uint64_t bytes = 0;
             std::string failure;
-            if (code.entry_code.at(entry_index) == jit::native::lazy) {
+            if (initial.entry_code.at(entry_index) == jit::native::lazy) {
                 const TierTimes::Scope timing(times_, TierTimes::Category::Tier1);
-                address = code.entry(entry_index, bytes, failure);
+                selected = initial.entry(image_, entry_index, bytes, failure);
             } else {
-                address = code.entry(entry_index, bytes, failure);
+                selected = initial.entry(image_, entry_index, bytes, failure);
             }
-            if (bytes != 0 || !failure.empty()) tier_->note_native_entry(bytes, failure);
+            if (bytes != 0 || !failure.empty()) tier_->note_native_entry(bytes, failure, selected.program != &initial);
         }
+        const auto& code = *selected.program;
+        const auto& entered = *code.ir.region;
+        const auto* address = selected.address;
+        const bool float_default = lift::float_environment_is_default();
         {
             auto frame = frames_.back();
             const auto& entry = entered.entries[entry_index];
             // Native float code (the program's, or an inline sqrt's) runs only
             // in the default floating-point environment.
-            bool refuse = (entered.uses_float || code.ir.uses_float) && !lift::float_environment_is_default();
+            bool refuse = (entered.uses_float || code.ir.uses_float) && !float_default;
             refuse = refuse || (tier3_native_ && code.machine && address == nullptr);
             for (const auto slot : entry.reads) refuse = refuse || !frame.initialized[slot];
             // The machine code of a function program's entry 0 takes the
@@ -772,7 +894,7 @@
             // (Region::Entry::flags) are the frame's.
             if (code.verify && tier3_native_ && code.machine) tier3_check_flag_facts(entered, entry, frame.initialized);
             refuse = refuse || frames_.size() + code.ir.max_inline_depth > limits_.max_frames;
-            refuse = refuse || !tier3_clean_entry(code.ir, entry_index, frame.slots);
+            refuse = refuse || !tier3_clean_entry(code.ir, selected.index, frame.slots);
             if (refuse) {
                 ++region_counts_.refused;
                 ++native_counts_.refused;
@@ -781,6 +903,7 @@
         }
         ++region_counts_.entries;
         ++native_counts_.entered;
+        if (selected.program != &initial) ++native_counts_.osr_entries;
         auto& context = tier3_context_;
         context.owner = this;
         context.helpers = &tier3_helpers_;
@@ -789,10 +912,9 @@
         context.flushed = 0;
         context.allowance = allowance;
         context.native_depth = 0;
-        context.float_default = lift::float_environment_is_default();
         context.region = &entered;
         context.next_block = 0;
-        tier3_publish(context);
+        tier3_publish(context, float_default);
         tier3_room(context);
         tier3::Result result;
         if (tier3_native_ && code.machine) {
@@ -815,7 +937,7 @@
             result.outcome = static_cast<tier3::Outcome>(context.outcome);
             if (result.outcome == tier3::Outcome::Return) result.outcome = tier3::Outcome::Leave;
         } else {
-            result = tier3::interpret(context, code, entry_index, false);
+            result = tier3::interpret(context, code, selected.index, false);
         }
         tier3_count_fast(context);
         std::uint64_t blocks = context.C;
@@ -835,6 +957,7 @@
             case tier3::Reason::StateTraps: ++region_counts_.state_traps; ++native_counts_.state_traps; break;
             case tier3::Reason::Guards: ++region_counts_.checks; ++native_counts_.guards; break;
             case tier3::Reason::Exits: ++region_counts_.exits; ++native_counts_.exits; break;
+            case tier3::Reason::FrameReplay: break;
             }
             break;
         case tier3::Outcome::Trapped:
@@ -888,10 +1011,9 @@
         context.flushed = 0;
         context.allowance = std::numeric_limits<std::uint64_t>::max();
         context.native_depth = 0;
-        context.float_default = lift::float_environment_is_default();
         context.region = program.ir.region;
         context.next_block = 0;
-        tier3_publish(context);
+        tier3_publish(context, lift::float_environment_is_default());
         tier3_room(context);
         // Tests only: the step limit of a stopped run does not apply.
         context.room = std::numeric_limits<std::uint64_t>::max();

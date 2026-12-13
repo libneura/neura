@@ -1,0 +1,15 @@
+// A call through a function value may keep or return its argument, so passing it a value that holds a borrow of a
+// local is E0452 even when the call happens in the borrow's frame (as for `&T`). A named function that neither keeps
+// nor returns the value may take it (accepted-reference-in-payload.nra).
+const S = enum (Empty, Borrow(&int));
+
+const peek = func(s: S) -> int => match (s) {
+    S.Borrow(value) => value,
+    S.Empty => 0,
+};
+
+const use = func() -> int {
+    let local: int = 41;
+    let read = peek;
+    return read(S.Borrow(&local));
+};

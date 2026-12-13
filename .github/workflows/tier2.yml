@@ -5,6 +5,13 @@ name: Tier 2
 # workflow. It holds no secrets and its token can only read the repository.
 on:
   workflow_dispatch:
+    inputs:
+      blacksmith_sanitizers:
+        description: >-
+          Also run the six address sanitizer shards on Blacksmith runners
+          (paid minutes, counted at twice their wall time)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,7 +57,15 @@ jobs:
           ldd --version | head -1
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNEURA_TEST_TIMEOUT_SCALE=12
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNEURA_TEST_TIMEOUT_SCALE=12 -DNEURA_TEST_FRAME_HOOKS=ON
+
+      # The configured CTest inventory, for the expected-inventory check
+      # (docs/ContinuousIntegration.md, "Test inventories").
+      - name: Save the test inventory
+        continue-on-error: true
+        run: |
+          ctest --test-dir build --show-only=json-v1 > build/ctest-inventory.json
+          python3 -c "import json, sys; print(len(json.load(open(sys.argv[1], encoding='utf-8'))['tests']), 'tests registered')" build/ctest-inventory.json
 
       - name: Build
         run: cmake --build build --parallel "$(nproc)" 2>&1 | tee build/build.log
@@ -63,6 +78,15 @@ jobs:
           ctest --test-dir build --parallel "$(nproc)" --no-tests=error
           --output-on-failure --output-junit ctest-junit.xml
 
+      # docs/ContinuousIntegration.md, "Test inventories"
+      - name: Require every inventoried test to have run
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check-test-inventory.py ran tests/inventory/tier2-linux-arm64.txt build/ctest-inventory.json build/ctest-junit.xml
+
+      - name: Require the registered tests to match the inventory
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check-test-inventory.py registered tests/inventory/tier2-linux-arm64.txt build/ctest-inventory.json
+
       - name: Upload the build log and the test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -70,29 +94,105 @@ jobs:
           name: tier2-linux-arm64
           path: |
             build/build.log
+            build/ctest-inventory.json
             build/ctest-junit.xml
             build/Testing/Temporary/LastTest.log
           if-no-files-found: warn
           retention-days: 30
 
+  # The eBPF provider needs CAP_BPF and cgroup v2, so its strict path runs as
+  # root here only; every other run takes the refusal path.
+  linux-ebpf:
+    name: eBPF with CAP_BPF (Linux x86-64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CC: gcc-14
+      CXX: g++-14
+    steps:
+      - name: Check out the repository and its submodule
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install the build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends gcc-14 g++-14 libffi-dev
+
+      - name: Describe the machine
+        run: |
+          uname -a
+          test -f /sys/fs/cgroup/cgroup.controllers && echo "cgroup v2"
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel "$(nproc)" --target neura neura_backend_tests 2>&1 | tee build/build.log
+
+      - name: Test the eBPF provider as root
+        run: |
+          sudo ./build/neura_backend_tests host "$PWD" ebpf_services_check_their_groups
+          sudo ./build/neura_backend_tests host "$PWD" ebpf_services_check_the_kind_of_the_handle > build/ebpf-kinds.log
+          cat build/ebpf-kinds.log
+          if grep -q "no CAP_BPF" build/ebpf-kinds.log; then
+            echo "the kind checks over a real map and program were skipped"
+            exit 1
+          fi
+          sudo python3 tests/stdlib/net-socket/loopback/optional.py --neura build/neura --feature ebpf \
+            | tee build/ebpf.log
+          grep -q "ebpf: strict path" build/ebpf.log
+
+      - name: Upload the build log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tier2-linux-ebpf
+          path: |
+            build/build.log
+            build/ebpf.log
+          if-no-files-found: warn
+          retention-days: 30
+
   macos:
-    name: Build and test (macOS ${{ matrix.architecture }})
+    name: Build and test (macOS ${{ matrix.title }})
     runs-on: ${{ matrix.runner }}
     # Without the x86-64 JIT the suite takes hours on these runners. The
     # time-limit scale and the crypto suites the Intel runner leaves to the
     # other targets follow release.yml (docs/ContinuousIntegration.md, "Time
-    # limits" and "Tests that run on fewer targets").
+    # limits" and "Tests that run on fewer targets"). The Intel runner's
+    # speed varies by a factor of two: one job took 2 h 49 min for the suite
+    # and the next did not finish it in 5 h 30 min, so its suite runs in two
+    # jobs of one build each, split by the times in its weights file
+    # (docs/ContinuousIntegration.md, "Test inventories").
     timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
         include:
+          # Each leaves out what its inventory marks `not run`: both leave out
+          # server-sql-postgres, which starts its servers in Docker, which the
+          # macOS runners lack, and x86-64 also the slowest crypto suites.
           - architecture: arm64
+            title: arm64
+            artifact: tier2-macos-arm64
             runner: macos-15
-            exclude: "^$"
+            inventory: tests/inventory/tier2-macos-arm64.txt
+            sharding: ""
           - architecture: x86-64
+            title: x86-64, shard 1 of 2
+            artifact: tier2-macos-x86-64-shard-1
             runner: macos-15-intel
-            exclude: "^(stdlib-crypto-advanced|stdlib-crypto-asymmetric|stdlib-crypto-pqc(-.*)?)$"
+            inventory: tests/inventory/tier2-macos-x86_64.txt
+            sharding: --shards 2 --shard 1 --weights tests/inventory/macos-x86_64-weights.txt
+          - architecture: x86-64
+            title: x86-64, shard 2 of 2
+            artifact: tier2-macos-x86-64-shard-2
+            runner: macos-15-intel
+            inventory: tests/inventory/tier2-macos-x86_64.txt
+            sharding: --shards 2 --shard 2 --weights tests/inventory/macos-x86_64-weights.txt
     env:
       NEURA_LIBCLANG_REQUIRED: "1"
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -106,8 +206,34 @@ jobs:
 
       - name: Install the build dependencies
         run: |
-          brew install libffi pkgconf gnu-tar
+          # On the Intel runner Homebrew builds gnupg's dependencies from
+          # source, and linking one of them (python) fails where the runner
+          # image already has that Python's files in /usr/local. The install
+          # then exits 1 with every formula this job uses in place, so the
+          # formulas and the three programs are what is required.
+          brew install libffi pkgconf gnu-tar gnupg || {
+            brew list --versions libffi pkgconf gnu-tar gnupg &&
+              command -v gpg && command -v gtar && command -v pkg-config
+          }
           echo "PKG_CONFIG_PATH=$(brew --prefix libffi)/lib/pkgconfig" >> "$GITHUB_ENV"
+
+      # The server components of the release archives (TLS, HTTP/2 and the
+      # PostgreSQL provider), as in tier1.yml's Linux job, so the macOS HTTPS,
+      # HTTP/2, TLS-material and PostgreSQL tests run in this job. Without
+      # them, macOS-only TLS and HTTP/2 failures reached no CI job. The built
+      # libraries are cached under a key of the runner, the component lock and
+      # the script that builds them; release.yml rebuilds them from verified
+      # sources every time.
+      - name: Restore the server components
+        id: server-components
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/server-components
+          key: server-components-${{ runner.os }}-${{ runner.arch }}-${{ matrix.runner }}-${{ hashFiles('packaging/server-components.lock.toml', 'packaging/build-server-components.sh', 'packaging/server-component-keys/*.asc') }}
+
+      - name: Build the server components
+        if: ${{ steps.server-components.outputs.cache-hit != 'true' }}
+        run: sh packaging/build-server-components.sh --jobs "$(sysctl -n hw.ncpu)" "$HOME/server-components"
 
       - name: Describe the machine
         run: |
@@ -118,32 +244,68 @@ jobs:
           xcode-select --print-path
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNEURA_TEST_TIMEOUT_SCALE=12
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNEURA_TEST_TIMEOUT_SCALE=12 -DNEURA_TEST_FRAME_HOOKS=ON
+          -DNEURA_ENABLE_SERVER_TLS=ON "-DOPENSSL_ROOT_DIR=$HOME/server-components/openssl"
+          "-DOPENSSL_INCLUDE_DIR=$HOME/server-components/openssl/include"
+          -DNEURA_ENABLE_SERVER_HTTP2=ON "-DNEURA_NGHTTP2_ROOT=$HOME/server-components/nghttp2"
+          -DNEURA_ENABLE_POSTGRES=ON "-DNEURA_LIBPQ_SOURCE=$HOME/server-components/postgresql"
+          "-DNEURA_LIBPQ_BUILD=$HOME/server-components/postgresql"
+          "-DNEURA_COMPONENT_LICENSES=$HOME/server-components/licenses"
+          "-DNEURA_SERVER_TEST_OPENSSL=$HOME/server-components/openssl/bin/openssl"
+
+      # The configured CTest inventory, for the expected-inventory check
+      # (docs/ContinuousIntegration.md, "Test inventories").
+      - name: Save the test inventory
+        continue-on-error: true
+        run: |
+          ctest --test-dir build --show-only=json-v1 > build/ctest-inventory.json
+          python3 -c "import json, sys; print(len(json.load(open(sys.argv[1], encoding='utf-8'))['tests']), 'tests registered')" build/ctest-inventory.json
 
       - name: Build
         run: cmake --build build --parallel "$(sysctl -n hw.ncpu)" 2>&1 | tee build/build.log
 
+      # The release build refuses warnings, and some appear only on macOS (code that only
+      # another platform uses), so the macOS build is checked like the Linux and MSVC ones.
+      - name: Require a build of Neura's sources without compiler warnings
+        run: |
+          if grep -F "warning:" build/build.log | grep -v -F "/third_party/"; then
+            echo "::error::The build reported the compiler warnings above in Neura's sources."
+            exit 1
+          fi
+
       - name: Test
         env:
-          EXCLUDE: ${{ matrix.exclude }}
-        run: >
-          ctest --test-dir build --parallel "$(sysctl -n hw.ncpu)" --no-tests=error
-          --output-on-failure --output-junit ctest-junit.xml -E "$EXCLUDE"
+          INVENTORY: ${{ matrix.inventory }}
+          SHARDING: ${{ matrix.sharding }}
+        run: |
+          # SHARDING holds no shell pattern characters, so it splits into words.
+          selection=$(python3 scripts/check-test-inventory.py select "$INVENTORY" $SHARDING)
+          ctest --test-dir build --parallel "$(sysctl -n hw.ncpu)" --no-tests=error \
+            --output-on-failure --output-junit ctest-junit.xml -R "$selection"
 
-      # 174 = the historical 180-test floor on Linux without a GPU, less the 6
-      # that need the Linux native launcher (native-build, native-run,
-      # native-container, native-policy, native-install, native-c-import).
-      - name: Require every test to have run
+      # docs/ContinuousIntegration.md, "Test inventories"
+      - name: Require every test of this job to have run
         if: ${{ !cancelled() }}
-        run: python3 scripts/check-test-report.py build/ctest-junit.xml --minimum 174
+        env:
+          INVENTORY: ${{ matrix.inventory }}
+          SHARDING: ${{ matrix.sharding }}
+        run: python3 scripts/check-test-inventory.py ran "$INVENTORY" build/ctest-inventory.json build/ctest-junit.xml $SHARDING
+
+      - name: Require the registered tests to match the inventory
+        if: ${{ !cancelled() }}
+        env:
+          INVENTORY: ${{ matrix.inventory }}
+        run: python3 scripts/check-test-inventory.py registered "$INVENTORY" build/ctest-inventory.json
 
       - name: Upload the build log and the test report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tier2-macos-${{ matrix.architecture }}
+          name: ${{ matrix.artifact }}
           path: |
             build/build.log
+            build/ctest-inventory.json
             build/ctest-junit.xml
             build/Testing/Temporary/LastTest.log
           if-no-files-found: warn
@@ -152,14 +314,22 @@ jobs:
   # The tests are split into six shards by CTest number, each built and run
   # by its own job: in two shards the 0.3.0 suite no longer fit the time
   # limits.
+  #
+  # With the blacksmith_sanitizers input, each shard also runs on a 4-vCPU
+  # Blacksmith runner, beside the copy on GitHub's runner and not in its
+  # place: those minutes are paid for, so the input is off unless the person
+  # who starts the run sets it, and a Blacksmith shard ends after 200 minutes.
+  # A difference between the two copies of a shard is first a finding about
+  # the runner's image.
   sanitizers:
-    name: Address and undefined-behavior sanitizers (Linux x86-64, shard ${{ matrix.shard }} of 6)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    name: Address and undefined-behavior sanitizers (Linux x86-64, shard ${{ matrix.shard }} of 6${{ matrix.runner != 'ubuntu-24.04' && ', Blacksmith' || '' }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.runner == 'ubuntu-24.04' && 360 || 200 }}
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
+        runner: ${{ fromJSON(inputs.blacksmith_sanitizers && '["ubuntu-24.04", "blacksmith-4vcpu-ubuntu-2404"]' || '["ubuntu-24.04"]') }}
     env:
       CC: gcc-14
       CXX: g++-14
@@ -167,6 +337,12 @@ jobs:
       # Tells the suites with a latency limit of their own that the build is
       # sanitized (tests/server/server_host_test.py).
       NEURA_TEST_SANITIZERS: "1"
+      # The decompiler's trace replay, its lift claims and the placement tests
+      # take every fifth compiled image of the corpus here: the whole corpus,
+      # 4 to 8 hours each under the address sanitizer, does not fit a job.
+      # Five is not a multiple of a program's four builds, so the builds
+      # alternate. Every other job takes every image.
+      NEURA_TEST_CORPUS_STRIDE: "5"
       ASAN_OPTIONS: detect_leaks=1:strict_string_checks=1:abort_on_error=0
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
     steps:
@@ -186,21 +362,41 @@ jobs:
       # launcher and the static dispatcher are left out of this configuration.
       # Every time limit is multiplied by 6: at the usual limits 28 tests of
       # the 0.3.0 suite ran out of time here without a sanitizer report. With
-      # the scale, backend-reference gets 5.5 hours (it ran for more than 3),
-      # decompiler-behavior 3 hours (it took 2.6), program-fuzz 2 hours
-      # (it took 1) and lifetime-programs 5 hours (3 were not enough while it
-      # decompiled every image; with NEURA_TEST_SANITIZERS it decompiles only
-      # where a check needs the names).
+      # the scale, each backend-reference-library shard inherits the former
+      # suite's 5.5-hour limit (it ran for more than 3),
+      # each decompiler behavior case gets 4 hours (trace-replay took 2.2,
+      # then reached its former 3, and replays a fifth of its corpus now),
+      # and program-fuzz 2 hours
+      # (it took 1), expressions-equivalence 1 hour (it reached its former
+      # 30 minutes), and each lifecycle-* suite 3 hours (lifecycle-update took
+      # 59 minutes and then reached its former 90), backend-tier3 4 hours (it
+      # took 1.5 and reached its former 2.5 in a shard with
+      # pointer-qualification), and pointer-qualification 1.5 hours (it
+      # reached its former 30 minutes after UniquePointer). Keep the previous
+      # lifetime suite limit of 5 hours for
+      # each independent fixture until the split entries have sanitizer data.
+      # With NEURA_TEST_SANITIZERS they decompile only where a check needs the names.
+      # backend-placement gets 4 hours: it took 8,369 s of its 9,000 in run
+      # 47451310522. A test without a limit of its own gets 4 hours and
+      # backend-fleet gets 4: lift-corpus took 8,745 s of the former 9,000,
+      # stdlib-crypto-pki 7,405 and backend-fleet 7,045.
       - name: Configure
         run: >
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNEURA_TEST_FRAME_HOOKS=ON
           -DNEURA_STATIC_LAUNCHER=OFF
           -DNEURA_STATIC_DISPATCHER=OFF
           -DNEURA_TEST_TIMEOUT_SCALE=6
+          -DDART_TESTING_TIMEOUT=2400
+          -DNEURA_BACKEND_FLEET_TEST_TIMEOUT=2400
           -DNEURA_REFERENCE_TEST_TIMEOUT=3300
-          -DNEURA_DECOMPILER_BEHAVIOR_TEST_TIMEOUT=1800
+          -DNEURA_DECOMPILER_BEHAVIOR_TEST_TIMEOUT=2400
           -DNEURA_PROGRAM_FUZZ_TEST_TIMEOUT=1200
           -DNEURA_LIFETIME_PROGRAMS_TEST_TIMEOUT=3000
+          -DNEURA_EXPRESSIONS_EQUIVALENCE_TEST_TIMEOUT=600
+          -DNEURA_LIFECYCLE_TEST_TIMEOUT=1800
+          -DNEURA_BACKEND_TIER3_TEST_TIMEOUT=2400
+          -DNEURA_BACKEND_PLACEMENT_TEST_TIMEOUT=2400
+          -DNEURA_POINTER_QUALIFICATION_TEST_TIMEOUT=900
           "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
           "-DCMAKE_C_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
           "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined"
@@ -217,7 +413,7 @@ jobs:
       # busy").
       #
       # The stack is raised to 1 GiB because sanitized frames are several
-      # times larger: backend-reference runs test programs 400 calls deep in
+      # times larger: the reference library shards run test programs 400 calls deep in
       # an evaluator that recurses on the native stack, and overflows the
       # default 8 MiB before the evaluator's own depth limit stops it.
       #
@@ -238,7 +434,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tier2-sanitizers-${{ matrix.shard }}
+          name: tier2-sanitizers-${{ matrix.shard }}${{ matrix.runner != 'ubuntu-24.04' && '-blacksmith' || '' }}
           path: |
             build/build.log
             build/ctest-junit.xml
@@ -246,15 +442,117 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # The memory-safety case, gap 8 (docs/design/MemorySafety031.md): parallel
+  # workers share the TierCache and the worker pool across OS threads, and
+  # providers start host threads. The entries that run them, under
+  # ThreadSanitizer. Machine code is not instrumented, as under ASan.
+  thread-sanitizer:
+    name: Thread sanitizer (Linux x86-64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      CC: gcc-14
+      CXX: g++-14
+      NEURA_LIBCLANG_REQUIRED: "1"
+      NEURA_TEST_SANITIZERS: "1"
+      TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1:history_size=4
+    steps:
+      - name: Check out the repository and its submodule
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+
+      - name: Install the build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            gcc-14 g++-14 libffi-dev libclang1-19 libclang-common-19-dev
+
+      # ThreadSanitizer's shadow layout does not fit the runner kernel's
+      # default of 32 random bits in mmap addresses.
+      - name: Allow ThreadSanitizer's memory layout
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+
+      # As for the address sanitizer: no static launcher or dispatcher, time
+      # limits multiplied by 6, and the shards' limit for program-fuzz
+      # (NEURA_PROGRAM_FUZZ_TEST_TIMEOUT). backend-fleet and backend-placement
+      # get 14,400 s and 19,800 s: they took 7,460 s and more than their
+      # 9,000 s in run 47451310522 (CMakeLists.txt, at the two variables).
+      # The server components are not configured, so the TLS entries are not
+      # registered and are not selected below.
+      - name: Configure
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DNEURA_STATIC_LAUNCHER=OFF
+          -DNEURA_STATIC_DISPATCHER=OFF
+          -DNEURA_TEST_TIMEOUT_SCALE=6
+          -DNEURA_PROGRAM_FUZZ_TEST_TIMEOUT=1200
+          -DNEURA_BACKEND_FLEET_TEST_TIMEOUT=2400
+          -DNEURA_BACKEND_PLACEMENT_TEST_TIMEOUT=3300
+          "-DCMAKE_CXX_FLAGS=-fsanitize=thread -fno-omit-frame-pointer"
+          "-DCMAKE_C_FLAGS=-fsanitize=thread -fno-omit-frame-pointer"
+          "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread"
+          "-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread"
+
+      - name: Build
+        run: cmake --build build --parallel "$(nproc)" 2>&1 | tee build/build.log
+
+      # Parallel maps on worker threads (concurrency-parallel*,
+      # backend-concurrency, backend-fleet, backend-placement), the image
+      # fuzzer's corpus with two workers, program-fuzz, and the suites whose
+      # providers start threads: the HTTP fetch pool and the server's worker
+      # channel. Eighteen entries: 2 concurrency-parallel*, 7 concurrency-tiers-*
+      # (io, monitors, nonvacuity, parallel, programs, schedules, special),
+      # backend-concurrency, backend-fleet, backend-placement, image-fuzz-corpus,
+      # program-fuzz, stdlib-concurrent, stdlib-net-http-native-fetch,
+      # stdlib-http-fetch and server-worker-channel.
+      - name: Test
+        run: |
+          ulimit -s 1048576
+          ctest --test-dir build --parallel "$(nproc)" --no-tests=error \
+            --output-on-failure --output-junit ctest-junit.xml \
+            -R "^(concurrency-parallel|concurrency-parallel-globals|concurrency-tiers-.*|backend-concurrency|backend-fleet|backend-placement|image-fuzz-corpus|program-fuzz|stdlib-concurrent|stdlib-net-http-native-fetch|stdlib-http-fetch|server-worker-channel)$"
+
+      - name: Require every selected test to have run
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check-test-report.py build/ctest-junit.xml --minimum 18
+
+      - name: Upload the build log and the test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tier2-thread-sanitizer
+          path: |
+            build/build.log
+            build/ctest-junit.xml
+            build/Testing/Temporary/LastTest.log
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Each preset runs in three jobs of one build each: shard 1 runs every
+  # entry but the crypto suites that had never run on Windows before 0.3.1,
+  # and shards 2 and 3 share those by their estimated Windows times
+  # (docs/ContinuousIntegration.md, "Test inventories").
   windows:
-    name: Build and test (Windows ${{ matrix.preset }})
+    name: Build and test (Windows ${{ matrix.preset }}, shard ${{ matrix.shard }} of 3)
     runs-on: windows-2022
     timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
         preset: [windows-msvc, windows-clang-cl]
+        shard: [1, 2, 3]
+    env:
+      INVENTORY: tests/inventory/tier2-${{ matrix.preset }}.txt
+      WEIGHTS: tests/inventory/windows-weights.txt
+      DEDICATED: "^stdlib-crypto-(asymmetric|advanced|pqc)"
+      SHARDING: --shards 3 --dedicated-shards 2
+      SHARD: ${{ matrix.shard }}
+      PARALLEL: ${{ matrix.shard >= 2 && '4' || '6' }}
     steps:
+      - name: Record when the job started
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - name: Keep LF line endings before checkout
         shell: pwsh
         run: git config --global core.autocrlf false
@@ -266,7 +564,14 @@ jobs:
       - name: Select the Windows build environment
         uses: ./.github/actions/windows
       - name: Configure
-        run: cmake --preset '${{ matrix.preset }}' -DNEURA_TEST_TIMEOUT_SCALE=12
+        run: cmake --preset '${{ matrix.preset }}' -DNEURA_TEST_TIMEOUT_SCALE=12 -DNEURA_TEST_FRAME_HOOKS=ON
+      # The configured CTest inventory, for the expected-inventory check
+      # (docs/ContinuousIntegration.md, "Test inventories").
+      - name: Save the test inventory
+        continue-on-error: true
+        run: |
+          ctest --test-dir build-${{ matrix.preset }} --show-only=json-v1 > build-${{ matrix.preset }}/ctest-inventory.json
+          python -c "import json, sys; print(len(json.load(open(sys.argv[1], encoding='utf-8'))['tests']), 'tests registered')" build-${{ matrix.preset }}/ctest-inventory.json
       - name: Build
         run: cmake --build --preset '${{ matrix.preset }}' --parallel 4 2>&1 | tee build-${{ matrix.preset }}/build.log
       - name: Require an MSVC build without Neura compiler warnings
@@ -278,25 +583,31 @@ jobs:
           python scripts/check-windows-binaries.py build-${{ matrix.preset }}
           python scripts/check-core-closure.py build-${{ matrix.preset }}
           sh scripts/check-kernels.sh build-${{ matrix.preset }}
-      # The crypto suites that x86-64 macOS leaves out are left out here too:
-      # without the JIT stdlib-crypto-asymmetric alone runs for hours
-      # (docs/ContinuousIntegration.md, "Tests that run on fewer targets").
-      # 321 = the 327 tests CMake registers on Windows, less those 6.
+      # CTest stops every test still running 340 minutes after the job
+      # started, so the report is written, checked and uploaded in time.
       - name: Test
-        run: >
-          ctest --test-dir build-${{ matrix.preset }} --parallel 6 --no-tests=error
-          --output-on-failure --output-junit ctest-junit.xml
-          -E "^(stdlib-crypto-advanced|stdlib-crypto-asymmetric|stdlib-crypto-pqc(-.*)?)$"
-      - name: Require every registered test to have run
+        run: |
+          # SHARDING holds no shell pattern characters, so it splits into words.
+          selection=$(python scripts/check-test-inventory.py select "$INVENTORY" $SHARDING --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$DEDICATED")
+          stop=$(date -d "@$((JOB_START + 340 * 60))" +%H:%M:%S)
+          ctest --test-dir build-${{ matrix.preset }} --parallel "$PARALLEL" --no-tests=error \
+            --output-on-failure --output-junit ctest-junit.xml -R "$selection" --stop-time "$stop"
+      - name: Require every test of this shard to have run
         if: ${{ !cancelled() }}
-        run: python scripts/check-test-report.py build-${{ matrix.preset }}/ctest-junit.xml --minimum 321
+        run: >
+          python scripts/check-test-inventory.py ran "$INVENTORY" build-${{ matrix.preset }}/ctest-inventory.json
+          build-${{ matrix.preset }}/ctest-junit.xml $SHARDING --shard "$SHARD" --weights "$WEIGHTS" --dedicated "$DEDICATED"
+      - name: Require the registered tests to match the inventory
+        if: ${{ !cancelled() }}
+        run: python scripts/check-test-inventory.py registered "$INVENTORY" build-${{ matrix.preset }}/ctest-inventory.json
       - name: Upload the build and test evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tier2-${{ matrix.preset }}
+          name: tier2-${{ matrix.preset }}-shard-${{ matrix.shard }}
           path: |
             build-${{ matrix.preset }}/build.log
+            build-${{ matrix.preset }}/ctest-inventory.json
             build-${{ matrix.preset }}/ctest-junit.xml
             build-${{ matrix.preset }}/Testing/Temporary/LastTest.log
           if-no-files-found: warn

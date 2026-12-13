@@ -2,16 +2,19 @@
 
 Builds retained-growth.nra for 100 cycles and for 10,000 cycles
 (100,000 clicks, each a turn that updates, renders and commits). Both runs must end with no open subscription, and the
-peak heap cells of the long run must stay within a small allowance of the
+live heap of the long run must stay within a small allowance of the
 short run's (longer decimal counters in the host log), so nothing a cycle
-allocates outlives it. Peak cells stand in for the live cells the budget names,
-which the runtime does not report. Listener counts belong to the browser
+allocates outlives it. The live heap is the smallest --max-heap-cells the run
+completes in: a request traps exactly when the cells reachable at it, plus the
+request, exceed the limit (docs/runtime/NVM.md, "Garbage collection"). The peak
+heap cells of --stats are not used, since they include garbage that the
+collector's soft threshold has not yet reclaimed, and so depend on how a run's
+allocations fall against that schedule. Listener counts belong to the browser
 host and are not measured here.
 """
 
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -35,26 +38,37 @@ def run(directory, cycles):
                            env=ENV)
     if built.returncode != 0:
         sys.exit(built.stderr)
-    result = subprocess.run([str(NEURA), "run", "--stats", str(image)], capture_output=True, text=True, env=ENV)
-    if result.returncode != 0:
-        sys.exit(f"run failed with status {result.returncode}\n{result.stdout}{result.stderr}")
-    peak = re.search(r"peak heap cells (\d+)", result.stderr)
-    if not peak:
-        sys.exit("no heap statistics\n" + result.stderr)
     expected = f"subscriptions 0, value {cycles * 10}"
-    if result.stdout.strip() != expected:
-        sys.exit(f"expected {expected!r}: subscriptions remain open or clicks were lost\n{result.stdout}")
-    return int(peak.group(1))
+
+    def completes(limit):
+        result = subprocess.run([str(NEURA), "run", "--max-heap-cells", str(limit), str(image)], capture_output=True,
+                                text=True, env=ENV)
+        if result.returncode == 0 and result.stdout.strip() != expected:
+            sys.exit(f"expected {expected!r}: subscriptions remain open or clicks were lost\n{result.stdout}")
+        if result.returncode != 0 and "heap limit exceeded" not in result.stderr:
+            sys.exit(f"run failed with status {result.returncode}\n{result.stdout}{result.stderr}")
+        return result.returncode == 0
+
+    low, high = 0, 1 << 16
+    if not completes(high):
+        sys.exit(f"the run does not complete in {high} heap cells")
+    while high - low > 1:
+        middle = (low + high) // 2
+        if completes(middle):
+            high = middle
+        else:
+            low = middle
+    return high
 
 
 def main():
     with TemporaryDirectory() as temporary:
-        short_peak = run(Path(temporary), 100)
-        long_peak = run(Path(temporary), 10000)
-    print(f"peak heap cells: {short_peak} after 100 cycles, {long_peak} after 10,000")
+        short_live = run(Path(temporary), 100)
+        long_live = run(Path(temporary), 10000)
+    print(f"live heap cells: {short_live} after 100 cycles, {long_live} after 10,000")
     # The host log of one cycle holds sequence numbers, which have more digits
     # in a long run; anything that a cycle kept would add cells per cycle.
-    if long_peak > short_peak + TEXT_ALLOWANCE:
+    if long_live > short_live + TEXT_ALLOWANCE:
         sys.exit("the heap grows with mount and unmount cycles")
     return 0
 

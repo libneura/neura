@@ -1,0 +1,13 @@
+// E0502's suggestion puts 'override' before the introducer that the parser
+// read, not before a 'let' in the body.
+let Base = class (
+    export let f = func -> int => 1;
+);
+
+let Sub = class : Base (
+    export let
+        f = func -> int {
+            let y = 2;
+            return y;
+        };
+);

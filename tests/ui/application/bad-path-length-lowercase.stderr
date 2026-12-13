@@ -1,0 +1,9 @@
+error[E1002]: unknown attribute, property or event
+ --> $DIR/bad-path-length-lowercase.nra:1:41
+  |
+1 | let view = html() { <svg><path d="M0 0" pathlength="3"></path></svg> };
+  |                                         ^^^^^^^^^^ 'pathlength' cannot bind this element
+  |
+  = help: did you mean 'pathLength'?
+
+For more information about this error, try `neura explain E1002`.

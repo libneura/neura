@@ -1,0 +1,7 @@
+error[E0513]: reference field 'value' may be read before it is bound
+ --> $DIR/multiple-assignment-reference-field.nra:7:9
+  |
+7 |         value, count = &storage, 1;
+  |         ^^^^^
+
+For more information about this error, try `neura explain E0513`.

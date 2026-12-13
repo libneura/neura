@@ -1,0 +1,9 @@
+error[E0402]: the 'mut' method 'bump' is called, not taken as a value
+ --> $DIR/mut-method-value.nra:5:47
+  |
+5 | const f = func() { let p = P(1, 2); const g = p.bump; g(); };
+  |                                               ^^^^^^ a function value would hold a copy of the record
+  |
+  = help: call the method, or wrap the call in a lambda that takes the record as an '&' parameter
+
+For more information about this error, try `neura explain E0402`.

@@ -1,8 +1,8 @@
 // `not` in conditions, a conditional and a return (docs/design/
 // Expressions030.md, Negation words), built against
 // not-statements.expanded.nra, the same program written with `!`.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Shape = class (
     export let sides: int = 0;
@@ -11,25 +11,25 @@ let Circle = class : Shape (
     export let radius: int = 1;
 );
 
-let describe = func(shape: Shape, a: bool, b: bool) -> string {
+const describe = func(shape: Shape, a: bool, b: bool) -> string {
     let parts = "";
-    if (not a) {
+    if (!a) {
         parts = parts + " not a";
     }
-    while (not b) {
+    while (!b) {
         b = true;
         parts = parts + " loop";
     }
-    parts = parts + " " + (a ? not b : b).to_string();
-    return parts + " " + check(shape is not Circle).to_string();
+    parts = parts + " " + (if (a) !b else b).to_string();
+    return parts + " " + check(shape !is Circle).to_string();
 };
 
-let check = func(value: bool) -> bool {
-    return not value;
+const check = func(value: bool) -> bool {
+    return !value;
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(describe(new Circle(), true, false));
         console.print_line(describe(new Shape(), false, true));
         return program.ExitCode.Ok;

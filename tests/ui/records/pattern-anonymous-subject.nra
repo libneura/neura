@@ -1,0 +1,5 @@
+// An anonymous record pattern on a value that is no anonymous record.
+const P = record (a: int);
+const h = func(p: P) -> int => match (p) {
+    record { a } => a,
+};

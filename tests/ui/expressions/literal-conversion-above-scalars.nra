@@ -1,0 +1,3 @@
+// A literal converted with `as char` above U+10FFFF is no Unicode scalar
+// value (E0424); the note says which.
+let above = 1114112 as char;

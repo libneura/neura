@@ -1,15 +1,15 @@
-let console = import:Std.Io.Console;
-let desktop = import:Std.Desktop;
-let program = import:Std.Program;
-let closeable = import:Std.Io.Closeable;
-let errors = import:Std.Core.Error;
-let cancellation = import:Std.Concurrent.Cancellation;
-let durations = import:Std.Time.Duration;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let timers = import:Std.Concurrent.Timer;
-let strings = import:Std.Text.Strings;
-let.promote _ = import:Std.Core.Unit;
+import Std.Io.Console as console;
+import Std.Desktop as desktop;
+import Std.Program as program;
+import Std.Io.Closeable as closeable;
+import Std.Core.Error as errors;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Time.Duration as durations;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Concurrent.Timer as timers;
+import Std.Text.Strings as strings;
+import * from Std.Core.Unit;
 
 // The native child of the desktop application fixture (tests/desktop/app_test.js). Its standard output is the
 // channel to the window host, so it logs only to standard error; the tests read the "child:" lines. Every bridge
@@ -39,10 +39,10 @@ let AppChild = module:program.Entry (
     };
 
     /// @brief An Ok reply of `text`.
-    let reply = func(text: string) -> Result<uint8[list]> => Result<uint8[list]>.Ok(strings.to_bytes(text));
+    let reply = func(text: string) -> Result<List<uint8>> => Result<List<uint8>>.Ok(strings.to_bytes(text));
 
     /// @brief The text of a failed host request, as the fixture's pages read it.
-    let failed = func(problem: errors.Error) -> Result<uint8[list]> => Result<uint8[list]>.Err(problem);
+    let failed = func(problem: errors.Error) -> Result<List<uint8>> => Result<List<uint8>>.Err(problem);
 
     /// @brief The window whose handle is the request's decimal text, open or not.
     let window_named = func(call: desktop.Call) -> desktop.Window => call.host().window(number_of(call) as uint32);
@@ -70,18 +70,18 @@ let AppChild = module:program.Entry (
         }
         last dispatcher = new desktop.Dispatcher(registry);
         dispatcher.on_event(log_event);
-        dispatcher.add("fixture.echo", func(call: desktop.Call) -> Result<uint8[list]> =>
-            Result<uint8[list]>.Ok(call.request()));
-        dispatcher.add("fixture.fail", func(call: desktop.Call) -> Result<uint8[list]> =>
-            Result<uint8[list]>.Err(errors.Error.Io { kind: errors.IoErrorKind.PermissionDenied, message: "refused by the fixture", path: "" }));
-        dispatcher.add("fixture.title", func(call: desktop.Call) -> Result<uint8[list]> {
+        dispatcher.add("fixture.echo", func(call: desktop.Call) -> Result<List<uint8>> =>
+            Result<List<uint8>>.Ok(call.request()));
+        dispatcher.add("fixture.fail", func(call: desktop.Call) -> Result<List<uint8>> =>
+            Result<List<uint8>>.Err(errors.Error.Io { kind: errors.IoErrorKind.PermissionDenied, message: "refused by the fixture", path: "" }));
+        dispatcher.add("fixture.title", func(call: desktop.Call) -> Result<List<uint8>> {
             match (call.window().set_title(text_of(call))) {
                 Result.Ok(_) => { return reply("titled"); },
                 Result.Err(problem) => { return failed(problem); },
             }
             return reply("unreachable");
         });
-        dispatcher.add("fixture.open", func(call: desktop.Call) -> Result<uint8[list]> {
+        dispatcher.add("fixture.open", func(call: desktop.Call) -> Result<List<uint8>> {
             match (call.host().open_window_at("Second", 320, 240, 100, 100, "/second.html")) {
                 Result.Ok(window) => { return reply(window.handle.to_string()); },
                 Result.Err(problem) => { return failed(problem); },
@@ -89,7 +89,7 @@ let AppChild = module:program.Entry (
             return reply("unreachable");
         });
         // Opens windows until one is refused; answers how many opened and the refusal.
-        dispatcher.add("fixture.open_many", func(call: desktop.Call) -> Result<uint8[list]> {
+        dispatcher.add("fixture.open_many", func(call: desktop.Call) -> Result<List<uint8>> {
             let opened = 0;
             while (true) {
                 match (call.host().open_window_at("Many", 200, 150, 0, 0, "/second.html")) {
@@ -101,21 +101,21 @@ let AppChild = module:program.Entry (
             }
             return reply("unreachable");
         });
-        dispatcher.add("fixture.close", func(call: desktop.Call) -> Result<uint8[list]> {
+        dispatcher.add("fixture.close", func(call: desktop.Call) -> Result<List<uint8>> {
             match (window_named(call).close()) {
                 Result.Ok(_) => { return reply("closed"); },
                 Result.Err(problem) => { return failed(problem); },
             }
             return reply("unreachable");
         });
-        dispatcher.add("fixture.focus", func(call: desktop.Call) -> Result<uint8[list]> {
+        dispatcher.add("fixture.focus", func(call: desktop.Call) -> Result<List<uint8>> {
             match (window_named(call).focus()) {
                 Result.Ok(_) => { return reply("focused"); },
                 Result.Err(problem) => { return failed(problem); },
             }
             return reply("unreachable");
         });
-        dispatcher.add("fixture.notify", func(call: desktop.Call) -> Result<uint8[list]> {
+        dispatcher.add("fixture.notify", func(call: desktop.Call) -> Result<List<uint8>> {
             match (call.host().notify("Fixture", text_of(call))) {
                 Result.Ok(outcome) => {
                     return match (outcome) {
@@ -128,28 +128,28 @@ let AppChild = module:program.Entry (
             }
             return reply("unreachable");
         });
-        dispatcher.add("fixture.clipboard_write", func(call: desktop.Call) -> Result<uint8[list]> {
+        dispatcher.add("fixture.clipboard_write", func(call: desktop.Call) -> Result<List<uint8>> {
             match (call.host().clipboard_write(text_of(call))) {
                 Result.Ok(_) => { return reply("written"); },
                 Result.Err(problem) => { return failed(problem); },
             }
             return reply("unreachable");
         });
-        dispatcher.add("fixture.clipboard_read", func(call: desktop.Call) -> Result<uint8[list]> {
+        dispatcher.add("fixture.clipboard_read", func(call: desktop.Call) -> Result<List<uint8>> {
             match (call.host().clipboard_read()) {
                 Result.Ok(text) => { return reply(text); },
                 Result.Err(problem) => { return failed(problem); },
             }
             return reply("unreachable");
         });
-        dispatcher.add("fixture.data_dir", func(call: desktop.Call) -> Result<uint8[list]> {
+        dispatcher.add("fixture.data_dir", func(call: desktop.Call) -> Result<List<uint8>> {
             match (call.host().data_directory()) {
                 Result.Ok(path) => { return reply(path); },
                 Result.Err(problem) => { return failed(problem); },
             }
             return reply("unreachable");
         });
-        dispatcher.add("fixture.quit", func(call: desktop.Call) -> Result<uint8[list]> {
+        dispatcher.add("fixture.quit", func(call: desktop.Call) -> Result<List<uint8>> {
             match (call.host().quit(7)) {
                 Result.Ok(_) => {},
                 Result.Err(problem) => { return failed(problem); },
@@ -159,7 +159,7 @@ let AppChild = module:program.Entry (
         // Counts to the request's decimal number; 120,000,000 iterations take the child past the 100,000,000 steps
         // that `neura run` allows by default, which a desktop child must not be held to. It never asks whether it
         // was cancelled.
-        dispatcher.add("fixture.spin", func(call: desktop.Call) -> Result<uint8[list]> {
+        dispatcher.add("fixture.spin", func(call: desktop.Call) -> Result<List<uint8>> {
             last limit = number_of(call);
             let count: int64 = 0;
             while (count < limit) {
@@ -168,18 +168,18 @@ let AppChild = module:program.Entry (
             return reply(count.to_string());
         });
         // The application menu: a native item, a window item, a disabled item, and the copy and paste roles.
-        dispatcher.add("fixture.menu", func(call: desktop.Call) -> Result<uint8[list]> {
-            last file: desktop.MenuItem[list] = new([
+        dispatcher.add("fixture.menu", func(call: desktop.Call) -> Result<List<uint8>> {
+            last file: List<desktop.MenuItem> = new([
                 desktop.action("file.export", "Export…", desktop.MenuTarget.Native).with_accelerator("CmdOrCtrl+E"),
                 desktop.action("view.refresh", "Refresh", desktop.MenuTarget.Window),
                 desktop.separator(),
                 desktop.action("file.never", "Unavailable \"quoted\"", desktop.MenuTarget.Native).with_enabled(false)
             ]);
-            last edit: desktop.MenuItem[list] = new([
+            last edit: List<desktop.MenuItem> = new([
                 desktop.role_item("edit.copy", "Copy", "copy"),
                 desktop.role_item("edit.paste", "Paste", "paste")
             ]);
-            last menu: desktop.MenuItem[list] = new([desktop.submenu("File", file), desktop.submenu("Edit", edit)]);
+            last menu: List<desktop.MenuItem> = new([desktop.submenu("File", file), desktop.submenu("Edit", edit)]);
             match (call.host().set_menu(menu)) {
                 Result.Ok(_) => { return reply("menu set"); },
                 Result.Err(problem) => { return failed(problem); },
@@ -187,8 +187,8 @@ let AppChild = module:program.Entry (
             return reply("unreachable");
         });
         // A menu the host refuses: one identifier used twice.
-        dispatcher.add("fixture.menu_bad", func(call: desktop.Call) -> Result<uint8[list]> {
-            last twice: desktop.MenuItem[list] = new([
+        dispatcher.add("fixture.menu_bad", func(call: desktop.Call) -> Result<List<uint8>> {
+            last twice: List<desktop.MenuItem> = new([
                 desktop.action("same.id", "One", desktop.MenuTarget.Native),
                 desktop.action("same.id", "Two", desktop.MenuTarget.Native)
             ]);
@@ -199,8 +199,8 @@ let AppChild = module:program.Entry (
             return reply("unreachable");
         });
         // Asks where to save, suggesting the request's name, and writes two lines (cases 6 to 8).
-        dispatcher.add("fixture.save", func(call: desktop.Call) -> Result<uint8[list]> {
-            last filters: desktop.FileFilter[list] = new([new desktop.FileFilter("Text", new(["txt"]))]);
+        dispatcher.add("fixture.save", func(call: desktop.Call) -> Result<List<uint8>> {
+            last filters: List<desktop.FileFilter> = new([new desktop.FileFilter("Text", new(["txt"]))]);
             match (call.host().save_file_dialog(call.window(), text_of(call), filters)) {
                 Result.Ok(outcome) => {
                     match (outcome) {
@@ -232,15 +232,15 @@ let AppChild = module:program.Entry (
             return reply("unreachable");
         });
         // Asks for a file to read and reads it in chunks of five bytes; a write is refused.
-        dispatcher.add("fixture.open_read", func(call: desktop.Call) -> Result<uint8[list]> {
-            last none: desktop.FileFilter[list] = new;
+        dispatcher.add("fixture.open_read", func(call: desktop.Call) -> Result<List<uint8>> {
+            last none: List<desktop.FileFilter> = new;
             match (call.host().open_file_dialog(call.window(), none)) {
                 Result.Ok(outcome) => {
                     match (outcome) {
                         desktop.DialogOutcome.Cancelled => { return reply("cancelled"); },
                         desktop.DialogOutcome.Chosen(file) => {
                             // Five-byte chunks split UTF-8 sequences, so the bytes are decoded once at the end.
-                            last content_bytes: uint8[list] = new;
+                            last content_bytes: List<uint8> = new;
                             while (true) {
                                 match (file.read(5)) {
                                     Result.Ok(chunk) => {
@@ -259,7 +259,7 @@ let AppChild = module:program.Entry (
                                 Result.Err(problem) => errors.message(problem),
                             };
                             file.close();
-                            let [valid, content] = string.from_utf8(content_bytes);
+                            let (valid, content) = string.from_utf8(content_bytes);
                             return reply(file.name + ": " + content + "; " + refused);
                         },
                     }
@@ -268,12 +268,12 @@ let AppChild = module:program.Entry (
             }
             return reply("unreachable");
         });
-        dispatcher.add("fixture.trap", func(call: desktop.Call) -> Result<uint8[list]> {
+        dispatcher.add("fixture.trap", func(call: desktop.Call) -> Result<List<uint8>> {
             trap_with_message("fixture trap in a bridge operation");
-            return Result<uint8[list]>.Ok(call.request());
+            return Result<List<uint8>>.Ok(call.request());
         });
         // Waits the request's number of milliseconds on a timer (case 4): a parked operation that a cancel wakes.
-        dispatcher.add("fixture.wait", func(call: desktop.Call) -> Result<uint8[list]> {
+        dispatcher.add("fixture.wait", func(call: desktop.Call) -> Result<List<uint8>> {
             match (timers.after(durations.of_millis(number_of(call)))) {
                 Result.Ok(timer) => {
                     match (timer.wait()) {
@@ -289,7 +289,7 @@ let AppChild = module:program.Entry (
             return reply("unreachable");
         });
         // Computes until its call is cancelled, asking between steps: a running operation that a cancel stops.
-        dispatcher.add("fixture.work", func(call: desktop.Call) -> Result<uint8[list]> {
+        dispatcher.add("fixture.work", func(call: desktop.Call) -> Result<List<uint8>> {
             let steps: int64 = 0;
             while (!cancellation.requested()) {
                 steps = steps + 1;
@@ -300,7 +300,7 @@ let AppChild = module:program.Entry (
         return context.run(dispatcher);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         return desktop.run_application(registry, start);
     };
 );

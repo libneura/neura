@@ -1,8 +1,8 @@
 error[E0410]: non-exhaustive match, 'Tree.Node(Tree.Node(_, _), _)' is not covered
- --> $DIR/nested-uncovered.nra:6:43
+ --> $DIR/nested-uncovered.nra:6:45
   |
-6 | let leftmost = func(tree: Tree) -> int => match (tree) {
-  |                                           ^^^^^ 'Tree.Node(Tree.Node(_, _), _)' is not covered
+6 | const leftmost = func(tree: Tree) -> int => match (tree) {
+  |                                             ^^^^^ 'Tree.Node(Tree.Node(_, _), _)' is not covered
   |
   = note: a guarded arm covers no value; a match without a '_' arm needs an unguarded arm for every value
   = help: add an arm for 'Tree.Node(Tree.Node(_, _), _)', or a '_' arm

@@ -1,0 +1,9 @@
+// In a class with a header, a field initializer's `instance.f` outside a closure is the read `f`: it may name a
+// component or an earlier field, and a later field is E0593 with the header wording. Inside a closure that an
+// initializer stores, `instance` is used, which is E0593 (header-closure-instance).
+const Meter = class (export base: int) (
+    export let doubled: int = instance.base * 2;
+    export let tripled: int = instance.doubled + instance.base;
+    export let early: int = instance.late;
+    export let late: int = 1;
+);

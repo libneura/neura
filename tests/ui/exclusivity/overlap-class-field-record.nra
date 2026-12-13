@@ -1,0 +1,11 @@
+// E0599: a record held inline in a class field contains its components, so a
+// borrow of the record and one of its component through the same reference
+// conflict.
+const P = record (let x: int, let y: int);
+let H = class (
+    export let p: P = P(1, 2);
+);
+const both = func(p: &P, v: &int) { };
+const f = func(h: H) {
+    both(&h.p, &h.p.x);
+};

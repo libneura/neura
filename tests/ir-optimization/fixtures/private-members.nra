@@ -1,0 +1,75 @@
+// Calls of private members (docs/lang/Polymorphism.md, "Private members"): a
+// call that names a member that is not exported runs that member, so a
+// namesake in a subclass or an inheriting module is not one of its targets.
+// A module call of a private function is bound to it, and a call of an
+// exported namesake is bound to the exported function.
+let PrivateMembers = module (
+    export let trace: int64 = 0;
+
+    // Records `tag`, so the final trace shows the order of the calls.
+    export let mark = func(tag: int8) -> int8 {
+        trace = (trace % 1000000000000) * 1000 + (tag as int64) + 500;
+        return tag;
+    };
+
+    let Steps = module (
+        let step = func -> int8 => 1;
+        export let run = func -> int8 => step();
+    );
+
+    let MoreSteps = module : Steps (
+        // Another function: Steps's call of step never runs it.
+        let step = func -> int8 => mark(2);
+    );
+
+    let LouderSteps = module : Steps (
+        // A new exported function, which replaces nothing of Steps.
+        export let step = func -> int8 => 3;
+    );
+
+    // Runs Steps's step: the trace is unchanged.
+    export let run_more_steps = func(x: int8) -> int8 => MoreSteps.run() + x;
+
+    // Inlined to LouderSteps's own step.
+    export let louder_step = func(x: int8) -> int8 => LouderSteps.step() + x;
+
+    let Base = class (
+        export let value: int8 = 1;
+
+        // Pure: it reads the state of its receiver.
+        let step = func -> int8 => value;
+
+        export let twice = func -> int8 => step() + step();
+    );
+
+    let Derived = class : Base (
+        // Impure, and never a target of Base's calls.
+        let step = func -> int8 => mark(2);
+    );
+
+    let Exported = class : Base (
+        // A new member: it is not Base's step, and it does not replace it.
+        export let step = func -> int8 => 3;
+    );
+
+    let Further = class : Exported (
+        export override let step = func -> int8 => mark(4);
+    );
+
+    // Base's step runs on a Derived: the result is twice the value, and the
+    // trace is unchanged.
+    export let run_on_derived = func(x: int8) -> int8 {
+        let item: Base = new Derived();
+        item.value = x;
+        return item.twice();
+    };
+
+    // The call may run Exported's step or Further's, never Base's.
+    export let exported_call = func(x: int8) -> int8 {
+        let item: Exported = new Exported();
+        if (x > 0) {
+            item = new Further();
+        }
+        return item.step() + item.twice();
+    };
+);

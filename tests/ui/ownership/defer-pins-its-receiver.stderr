@@ -1,0 +1,12 @@
+error[E0463]: 'owner' is borrowed by a deferred call and cannot move here
+  --> $DIR/defer-pins-its-receiver.nra:22:21
+   |
+19 |         defer owner.with_mut(func(point: Point) {
+   |               ----- the deferred call that borrows it runs when this block ends
+...
+22 |         return take(owner);
+   |                     ^^^^^ 'owner' moves while a deferred call still borrows it
+   |
+   = help: move it after the block of the defer ends, or defer the move instead
+
+For more information about this error, try `neura explain E0463`.

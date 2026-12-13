@@ -1,0 +1,56 @@
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/retired-list-suffix-adjacent.nra:4:15
+  |
+4 | let first: int[list]= new;
+  |               ^^^^^^ a list type is written 'List<T>'
+  |
+help: write 'List<T>'
+  |
+4 | let first: List<int> = new;
+  |            +++++   ~~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/retired-list-suffix-adjacent.nra:6:16
+  |
+6 | let second: int[list][list]= new;
+  |                ^^^^^^^^^^^^ a list type is written 'List<T>'
+  |
+help: write 'List<T>'
+  |
+6 | let second: List<List<int>> = new;
+  |             ++++++++++   ~~~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+ --> $DIR/retired-list-suffix-adjacent.nra:8:15
+  |
+8 | let third: int[list] = new;
+  |               ^^^^^^ a list type is written 'List<T>'
+  |
+help: write 'List<T>'
+  |
+8 | let third: List<int> = new;
+  |            +++++   ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $DIR/retired-list-suffix-adjacent.nra:10:19
+   |
+10 | let spaced: class [list] = new;
+   |                   ^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+10 | let spaced: List<class> = new;
+   |             +++++     ~
+
+error[E0297]: the list suffix '[list]' is retired; write 'List<T>'
+  --> $DIR/retired-list-suffix-adjacent.nra:12:16
+   |
+12 | let twice: int [list] [list] = new;
+   |                ^^^^^^^^^^^^^ a list type is written 'List<T>'
+   |
+help: write 'List<T>'
+   |
+12 | let twice: List<List<int>> = new;
+   |            ++++++++++   ~~
+
+For more information about this error, try `neura explain E0297`.

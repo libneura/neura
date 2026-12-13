@@ -1,0 +1,36 @@
+import Std.Io.Console as console;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Program as program;
+import Std.Core.Result as result;
+
+// Reads pre/d/secret as often as the first argument says, while
+// fs_prefix_race.py swaps pre/d between a directory inside the granted
+// prefix and a link to a directory outside it. Prints ESCAPED when a read
+// returns the text outside, and the counts otherwise.
+let Race = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last reads = match (int.parse(args[0])) {
+            result.Result.Ok(count) => count,
+            result.Result.Err(_) => 0,
+        };
+        let inside = 0;
+        let failed = 0;
+        for (let i in 0 .. reads) {
+            match (fs.read_text(path.of("pre/d/secret"))) {
+                result.Result.Ok(text) => {
+                    if (text != "inside\n") {
+                        console.print_line("ESCAPED at read " + i.to_string() + ": " + text);
+                        return program.ExitCode.Status(1);
+                    }
+                    inside++;
+                },
+                result.Result.Err(_) => {
+                    failed++;
+                },
+            }
+        }
+        console.print_line("inside " + inside.to_string() + " failed " + failed.to_string());
+        return program.ExitCode.Ok;
+    };
+);

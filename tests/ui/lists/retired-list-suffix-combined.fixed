@@ -1,0 +1,7 @@
+// One `neura check --fix` run applies the fixes of 0.3.1's revision
+// together on one line: E0297 (`[list]` to `List<T>`, here around an
+// optional), E0582 (a file-level function is `const`) and E0415 (no `?` in
+// a test on a value that is never absent); a second run changes nothing.
+let Shape = class ( export let sides: int = 0; );
+let Circle = class : Shape ( export let radius: int = 1; );
+const round = func(shape: Shape, xs: List<List<Shape?>?>) -> bool => shape is Circle && xs.length > 0;

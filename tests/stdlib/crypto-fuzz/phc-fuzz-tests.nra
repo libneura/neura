@@ -1,0 +1,139 @@
+// test-options: --gpu=off --deny-all --max-steps 150000000
+import * from Std.Core.Result;
+import Std.Crypto.Kdf.Argon2 as argon2;
+import Std.Crypto.Random.ChaCha20Drbg as drbg;
+import Std.Crypto.Kdf.PasswordHash as password_hash;
+import Std.Crypto.Kdf.Phc as phc;
+import Std.Test as test;
+
+// Mutation fuzzing of stored password hashes: every truncation, two single-byte changes per byte and a seeded
+// pass of random edits of a valid Argon2id and a valid scrypt string. `Phc.parse` and `verify_password` must
+// give a Result, never a trap, within the file's step limit, and only the unchanged string may verify: PHC
+// strings are canonical, so no other spelling of a stored hash is accepted. The limits keep any string that
+// still parses at the seeds' own tiny costs, so each verification is bounded.
+let PhcFuzzTests = module (
+    const Password: List<uint8> = new([112, 119]);
+
+    let limits = func -> password_hash.VerifyLimits {
+        last bounded = new password_hash.VerifyLimits();
+        bounded.max_memory_kib = 16;
+        bounded.max_argon2_iterations = 2;
+        bounded.max_argon2_parallelism = 2;
+        bounded.max_scrypt_parallelism = 2;
+        bounded.max_encoded_length = 160;
+        return bounded;
+    };
+
+    let seeds = func -> List<string> {
+        last salt: List<uint8> = new([1, 2, 3, 4, 5, 6, 7, 8]);
+        return new([password_hash.hash_password(Password, salt, new argon2.Argon2Params(8, 1, 1, 16)),
+            password_hash.hash_password_scrypt(Password, salt, 2, 1, 1, 16)]);
+    };
+
+    /// @brief Parses and verifies one candidate; returns whether it verified.
+    let probe = func(candidate: string, original: string, bounded: password_hash.VerifyLimits) -> bool {
+        let _ = phc.parse(candidate);
+        last verified = match (password_hash.verify_password(Password, candidate, bounded)) {
+            Result.Ok(value) => value,
+            Result.Err(_) => false,
+        };
+        test.assert_with(!verified || candidate == original, "a changed string verified: " + candidate);
+        return verified;
+    };
+
+    let prefix = func(bytes: List<uint8>, end: int) -> List<uint8> {
+        let out: List<uint8> = new;
+        for (let i = 0; i < end; i++) {
+            out.append(bytes[i]);
+        }
+        return out;
+    };
+
+    /// @brief The bytes with `removed` bytes at `at` replaced by `inserted`.
+    let spliced = func(bytes: List<uint8>, at: int, removed: int, inserted: List<uint8>) -> List<uint8> {
+        let out = prefix(bytes, at);
+        for (let b in inserted) {
+            out.append(b);
+        }
+        for (let i = at + removed; i < bytes.length; i++) {
+            out.append(bytes[i]);
+        }
+        return out;
+    };
+
+    let from_bytes = func(bytes: List<uint8>) -> (bool, string) => string.from_utf8(bytes);
+
+    let bytes_of = func(text: string) -> List<uint8> {
+        let out: List<uint8> = new;
+        for (let i = 0; i < text.byte_length; i++) {
+            out.append(text.byte_at(i));
+        }
+        return out;
+    };
+
+    export let test_truncations_and_bit_flips = func {
+        last bounded = limits();
+        for (let original in seeds()) {
+            test.assert(probe(original, original, bounded));
+            last bytes = bytes_of(original);
+            for (let n = 0; n < bytes.length; n++) {
+                let (valid, cut) = from_bytes(prefix(bytes, n));
+                test.assert(valid);
+                test.assert(!probe(cut, original, bounded));
+            }
+            for (let i = 0; i < bytes.length; i++) {
+                for (let mask in [1 as uint8, 2 as uint8, 32 as uint8]) {
+                    let changed = prefix(bytes, bytes.length);
+                    changed[i] = changed[i] ^ mask;
+                    let (valid, text) = from_bytes(changed);
+                    if (valid) {
+                        test.assert(!probe(text, original, bounded));
+                    }
+                }
+            }
+        }
+    };
+
+    export let test_seeded_random_edits = func {
+        // Edits draw from the characters PHC strings are made of, so most candidates get past the first checks.
+        last alphabet = bytes_of("$=,+/.-0123456789AZaz19vmtplnr");
+        last random = new drbg.ChaCha20Drbg(new([80, 72, 67, 32, 102, 117, 122, 122, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]));
+        last bounded = limits();
+        let verified = 0;
+        for (let original in seeds()) {
+            last bytes = bytes_of(original);
+            for (let round = 0; round < 300; round++) {
+                let candidate = prefix(bytes, bytes.length);
+                last edits = 1 + random.next_below(3);
+                for (let e = 0; e < edits; e++) {
+                    last at = random.next_below(candidate.length);
+                    last kind = random.next_below(4);
+                    last letter = alphabet[random.next_below(alphabet.length)];
+                    if (kind == 0) {
+                        candidate[at] = letter;
+                    } else if (kind == 1) {
+                        candidate = spliced(candidate, at, 0, new([letter]));
+                    } else if (kind == 2 && candidate.length > 1) {
+                        candidate = spliced(candidate, at, 1, new);
+                    } else {
+                        // Repeat a span: a duplicated field or parameter.
+                        let span: List<uint8> = new;
+                        last end = at + random.next_below(8);
+                        for (let k = at; k < end && k < candidate.length; k++) {
+                            span.append(candidate[k]);
+                        }
+                        candidate = spliced(candidate, at, 0, span);
+                    }
+                }
+                let (valid, text) = from_bytes(candidate);
+                test.assert(valid);
+                if (probe(text, original, bounded)) {
+                    verified++;
+                }
+            }
+        }
+        // An edit can restore the original string, nothing else verifies.
+        test.assert(verified <= 600);
+    };
+);

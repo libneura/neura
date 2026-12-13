@@ -1,0 +1,24 @@
+// A record of another file in patterns: by position and by name, nested, in
+// a tuple, an optional and an alias, with literals and guards. Outside the
+// library an .Internal component is matched by '_' or left out of a braced
+// pattern.
+import Lib.Pub as pub;
+
+const Alias = pub.Account;
+
+const read = func(a: pub.Account) -> int => match (a) {
+    pub.Account(0, secret) => secret,
+    pub.Account { id, secret: 1 } if id > 2 => id,
+    Alias(id, _) => -id,
+};
+
+const pair = func(p: (pub.Account?, int)) -> int => match (p) {
+    (nil, n) => n,
+    (pub.Account { secret }, 0) => secret,
+    (pub.Account(id, _), n) => id + n,
+};
+
+const hidden = func(v: pub.Vault) -> int => match (v) {
+    pub.Vault(0, _) => 0,
+    pub.Vault { id } => id,
+};

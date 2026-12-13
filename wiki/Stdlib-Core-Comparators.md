@@ -2,7 +2,7 @@
 
 [Standard library index](Stdlib) · [Standard library specification](Stdlib-Design) · [Language status](Status)
 
-Import this module as `Std.Core.Comparators`. Its [source](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/comparators.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
+Import this module as `Std.Core.Comparators`. Its [source](https://github.com/libneura/neura/blob/main/stdlib/std/core/comparators.nra) defines the shipped declarations. The [declaration reference](#exported-declarations) lists its exported members and links each declaration to its source.
 
 ## API and shared contracts
 
@@ -17,11 +17,11 @@ These declarations are extracted from the module source. Notes reproduce adjacen
 <!-- BEGIN SOURCE API -->
 The following public declarations are taken from the module source; each links to its definition. Notes reproduce adjacent source comments where present. Inherited members are documented on their declaring types. Consult the contracts and source for behavior, preconditions, and failures that are not stated here.
 
-- **Comparators** · [`export let reversed = func<T>(c: func(T, T) -> Ordering) -> func(T, T) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/comparators.nra#L9)
+- **Comparators** · [`export let reversed = func<T>(c: func(T, T) -> Ordering) -> func(T, T) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/core/comparators.nra#L9)
   The opposite order of `c`.
-- **Comparators** · [`export let by_key = func<T, K>(key: func(T) -> K, c: func(K, K) -> Ordering) -> func(T, T) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/comparators.nra#L17)
+- **Comparators** · [`export let by_key = func<T, K>(key: func(T) -> K, c: func(K, K) -> Ordering) -> func(T, T) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/core/comparators.nra#L17)
   Orders values by the keys that `key` extracts, compared with `c`. `key` runs once per operand on each comparison.
-- **Comparators** · [`export let then = func<T>(first: func(T, T) -> Ordering, second: func(T, T) -> Ordering) -> func(T, T) -> Ordering`](https://github.com/Kayyo321/neura/blob/main/stdlib/std/core/comparators.nra#L25)
+- **Comparators** · [`export let then = func<T>(first: func(T, T) -> Ordering, second: func(T, T) -> Ordering) -> func(T, T) -> Ordering`](https://github.com/libneura/neura/blob/main/stdlib/std/core/comparators.nra#L25)
   `first`, and `second` only where `first` finds the values equal.
 <!-- END SOURCE API -->
 
@@ -45,3 +45,4 @@ The following sections are taken from the [standard library specification](Stdli
 
 - The module **`Comparators`** uses generic function values (G1) for `reversed<T>(c)`, `by_key<T, K>(key: (T) → K, c: (K, K) → Ordering)`, and `then<T>(first, second)`.
 - **`Comparable<T>`**, an interface with `compare_to(other: T) → Ordering`, arrives with G4. Nothing in the library requires it: sorted structures always take a comparator.
+- **`Convertible<T>`** (`Std.Core.Convertible`, 0.3.1) is an interface with `convert() → T`, which `value as T` calls ([Conversions](Types#conversions)). A class may implement it for several `T`. No library class implements it yet.

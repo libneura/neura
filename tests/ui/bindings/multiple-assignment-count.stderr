@@ -1,0 +1,11 @@
+error[E0436]: 3 values for 2 places
+ --> $DIR/multiple-assignment-count.nra:5:12
+  |
+5 |     a, b = 1, 2, 3;
+  |            ^^^^^^^ 3 values
+  |     ---- 2 places
+  |
+  = note: a list of values after '=' gives one value to each place, in order
+  = help: write one value for each place, or a single tuple value
+
+For more information about this error, try `neura explain E0436`.

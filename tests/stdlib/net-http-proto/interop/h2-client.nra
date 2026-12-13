@@ -1,0 +1,75 @@
+// An HTTP/2 client of Std.Net.Http.H2 for tests/stdlib/net-http-proto/h2-interop.py. `h2c PORT` connects with
+// prior knowledge to 127.0.0.1; `tls ADDRESS CA` connects with TLS and ALPN h2, trusting CA. It sends GET
+// /hello, POST /echo with 100,000 octets and GET /big?300000, and prints one line per exchange.
+import Std.Net.Tls.TlsConfig as config;
+import Std.Io.Console as console;
+import Std.Time.Duration as duration;
+import Std.Net.Http.H2 as h2;
+import Std.Net.Http.Headers as headers;
+import Std.Core.Int32 as int32;
+import Std.Net.Http.Message as messages;
+import Std.Net.Http.Method as methods;
+import Std.Core.Optional as optional;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Text.Strings as strings;
+
+const describe = func(response: messages.HttpResponse<List<uint8>>) -> string {
+    last length = optional.value_or<string>(response.headers.get("x-body-length"), "-");
+    last first = if (response.body.length > 0) strings.from_bytes_lossy(new([response.body[0]])) else "";
+    return response.status.to_string() + " " + response.body.length.to_string() + " " + length + " " + first;
+};
+
+const run = func(client: h2.H2Client) -> result.Result<int> {
+    last get = new messages.HttpRequest<List<uint8>>(methods.HttpMethod.Get, "/hello", new headers.Headers(), new,
+        messages.Version.Http2);
+    console.print_line("hello " + describe(client.exchange(get, 1000000)?));
+    last payload: List<uint8> = new;
+    for (let i = 0; i < 100000; i++) {
+        payload.append(b'y');
+    }
+    last fields = new headers.Headers();
+    fields.add("content-type", "application/octet-stream");
+    last post = new messages.HttpRequest<List<uint8>>(methods.HttpMethod.Post, "/echo", fields, payload,
+        messages.Version.Http2);
+    console.print_line("echo " + describe(client.exchange(post, 1000000)?));
+    last big = new messages.HttpRequest<List<uint8>>(methods.HttpMethod.Get, "/big?300000", new headers.Headers(), new,
+        messages.Version.Http2);
+    console.print_line("big " + describe(client.exchange(big, 1000000)?));
+    client.close()?;
+    return result.Result<int>.Ok(0);
+};
+
+const open = func(args: string[]) -> result.Result<h2.H2Client> {
+    if (args[0] == "tls") {
+        last builder = config.builder();
+        builder.set_alpn(new(["h2"]));
+        builder.set_ca_file(args[2]);
+        builder.set_server_name("localhost");
+        builder.set_handshake_timeout(duration.of_seconds(10));
+        return h2.connect_client_with(args[1], new h2.H2Settings(), builder.build_client()?);
+    }
+    return h2.connect_cleartext("127.0.0.1", int32.parse(args[1])?, duration.of_seconds(5), new h2.H2Settings());
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        match (open(args)) {
+            result.Result.Ok(client) => {
+                match (run(client)) {
+                    result.Result.Ok(_) => {
+                        return program.ExitCode.Ok;
+                    },
+                    result.Result.Err(problem) => {
+                        console.print_line("failed: " + problem.to_string());
+                        return program.ExitCode.Failure;
+                    },
+                }
+            },
+            result.Result.Err(problem) => {
+                console.print_line("connect failed: " + problem.to_string());
+                return program.ExitCode.Failure;
+            },
+        }
+    };
+);

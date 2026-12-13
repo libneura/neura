@@ -1,0 +1,33 @@
+// A class without a constructor uses only its direct base's constructor. The library's Corner uses its own
+// library's #Internal Origin constructor, so a program may make a Corner and derive from it: nothing it uses is
+// internal. The library is acme/ (in internal-implicit-chain.files).
+import Acme.Shapes as shapes;
+
+// Origin, Corner (library), Mine (program).
+let Mine = class:shapes.Corner ();
+
+// Origin, Corner, Edge (library), Far (program).
+let Far = class:shapes.Edge ();
+
+// `=> set` uses Corner's public implicit constructor.
+let Labelled = class:shapes.Corner (
+    export last label: string;
+
+    export let init = func(label: string) {
+        super.init();
+        instance.label = label;
+    };
+);
+
+// An explicit super.init() calls Corner's implicit constructor too.
+let Explicit = class:shapes.Corner (
+    export let init = func() {
+        super.init();
+    };
+);
+
+let corner = new shapes.Corner();
+let mine = new Mine();
+let far = new Far();
+let labelled = new Labelled("a");
+let explicit = new Explicit();

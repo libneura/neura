@@ -1,10 +1,10 @@
-let array_list = import:Std.Collections.ArrayList;
-let cell = import:Std.Core.Cell;
-let collection = import:Std.Collections.Collection;
-let mutable_list = import:Std.Collections.MutableList;
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let test = import:Std.Test;
+import Std.Collections.ArrayList as array_list;
+import Std.Core.Cell as cell;
+import Std.Collections.Collection as collection;
+import Std.Collections.MutableList as mutable_list;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Test as test;
 
 let ArrayListTests = module (
     let Tagged = class (
@@ -40,7 +40,7 @@ let ArrayListTests = module (
         test.assert_equal_int32(0, empty.size());
         test.assert(empty.is_empty());
 
-        let source: int[list] = new([1, 2]);
+        let source: List<int> = new([1, 2]);
         let copied = array_list.of<int>(source);
         source.append(3);
         test.assert_equal_string("[1, 2]", text(copied));
@@ -48,7 +48,7 @@ let ArrayListTests = module (
         test.assert_equal_string("[7, 7, 7]", text(array_list.filled<int>(3, 7)));
         test.assert_equal_string("[]", text(array_list.filled<int>(0, 7)));
 
-        let shared: int[list] = new([1]);
+        let shared: List<int> = new([1]);
         let wrapped = array_list.wrap<int>(shared);
         shared.append(2);
         wrapped.add(3);
@@ -91,7 +91,7 @@ let ArrayListTests = module (
         test.assert_equal_string("[1, 2, 3, 4]", text(items));
         items.add_all(items.items());
         test.assert_equal_string("[1, 2, 3, 4, 1, 2, 3, 4]", text(items));
-        let empty: int[list] = new;
+        let empty: List<int> = new;
         items.add_all(empty);
         test.assert_equal_int32(8, items.size());
     };
@@ -143,7 +143,7 @@ let ArrayListTests = module (
 
     // clear and truncate shorten the same backing list the wrapper adopted.
     export let test_clear_and_truncate_through_wrapped_list = func() -> void {
-        let backing: int[list] = new([1, 2, 3, 4]);
+        let backing: List<int> = new([1, 2, 3, 4]);
         let wrapped = array_list.wrap<int>(backing);
         let version = backing.version;
         wrapped.truncate(2);
@@ -190,7 +190,7 @@ let ArrayListTests = module (
         test.assert_equal_int32(2, walk.next());
         test.assert(!walk.has_next());
         test.assert(!walk.has_next());
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         for (let value in items) {
             seen.append(value);
         }
@@ -222,7 +222,7 @@ let ArrayListTests = module (
     };
 
     export let test_for_each_order = func() -> void {
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         numbers().for_each(func(value: int) -> void {
             seen.append(value);
         });
@@ -231,7 +231,7 @@ let ArrayListTests = module (
 
     export let test_remove_if_and_retain_if = func() -> void {
         let items = numbers();
-        let seen: int[list] = new;
+        let seen: List<int> = new;
         let removed = items.remove_if(func(value: int) -> bool {
             seen.append(value);
             return value == 1;
@@ -317,7 +317,7 @@ let ArrayListTests = module (
         test.assert_equal_int32(-1, floats.index_of(-0.0));
 
         let marker: class = new Tagged(1, 0);
-        let objects = array_list.of<class>(new([nil, marker]));
+        let objects = array_list.of<class?>(new([nil, marker]));
         test.assert_equal_int32(0, objects.index_of(nil));
         test.assert_equal_int32(1, objects.index_of(marker));
         test.assert(!objects.contains(new Tagged(1, 0)));
@@ -327,13 +327,12 @@ let ArrayListTests = module (
         let a = array_list.of<int>(new([1, 2]));
         let b = array_list.of<int>(new([1, 2]));
         test.assert(a.equals(b));
-        test.assert(a != b);
+        test.assert(a !== b);
         test.assert_equal_int32(994, a.hash_code() as int);
         test.assert_equal_int32(994, b.hash_code() as int);
         test.assert(!a.equals(array_list.of<int>(new([1, 2, 3]))));
         test.assert(!a.equals(array_list.of<int>(new([2, 1]))));
         test.assert(!a.equals(array_list.of<int64>(new([1, 2]))));
-        test.assert(!a.equals(nil));
         test.assert(!a.equals(new Tagged(1, 0)));
         test.assert_equal_int32(1, array_list.create<int>().hash_code() as int);
         test.assert_equal_string("[]", array_list.create<int>().to_string());
@@ -345,13 +344,13 @@ let ArrayListTests = module (
     };
 
     export let test_self_containment_text = func() -> void {
-        let outer = array_list.create<class>();
+        let outer = array_list.create<class?>();
         let inner = array_list.of<int>(new([1]));
         outer.add(outer);
         outer.add(inner);
         outer.add(nil);
         test.assert_equal_string("[(this collection), [1], nil]", outer.to_string());
-        let holder = array_list.create<class>();
+        let holder = array_list.create<class?>();
         holder.add(outer);
         test.assert_equal_string("[[(this collection), [1], nil]]", holder.to_string());
         test.assert_equal_string("[(this collection), [1], nil]", outer.to_string());

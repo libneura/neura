@@ -1,0 +1,9 @@
+error[E0403]: expected Node, got Node?
+ --> $DIR/optional-narrowing-field-let.nra:6:36
+  |
+5 | const f = func(node: Node) -> Node {
+  |                               ---- expected because of this result type
+6 |     if (node.next != nil) { return node.next; }
+  |                                    ^^^^^^^^^ expected Node, found Node?
+
+For more information about this error, try `neura explain E0403`.

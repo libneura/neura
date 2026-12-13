@@ -22,9 +22,11 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 service_check = import_module('check')
+sys.path.insert(0, str(ROOT / 'tests/wasm'))
+host_check = import_module('check-host')
 
 
-class Handler(SimpleHTTPRequestHandler):
+class Handler(host_check.FixedMediaTypes, host_check.Recording, SimpleHTTPRequestHandler):
     def __init__(self, *args, wasm_type, fallback=None, **kwargs):
         self.wasm_type = wasm_type
         self.fallback = fallback
@@ -55,6 +57,7 @@ def dump(browser, root, path, wasm_type, until=COUNTER_UP, seconds=60, page='ind
     a path that names no file is answered with that file, as the host of a history-routed bundle must."""
     with ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=root, wasm_type=wasm_type,
                                                        fallback=fallback)) as server:
+        server.served = []
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -63,6 +66,9 @@ def dump(browser, root, path, wasm_type, until=COUNTER_UP, seconds=60, page='ind
                                     capture_output=True, text=True, timeout=seconds * 4 + 120)
             if result.returncode != 0:
                 raise RuntimeError(f'{browser} did not load the page: {result.stderr.strip()[-500:]}')
+            if result.stderr.strip():
+                print(result.stderr.strip()[-6000:], file=sys.stderr, flush=True)
+                print(host_check.served_text(server), file=sys.stderr, flush=True)
             return json.loads(result.stdout)['html']
         finally:
             server.shutdown()
@@ -75,6 +81,7 @@ def expect(dom, pattern, label):
 
 
 def main():
+    host_check.utf8_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--neura', required=True, type=Path)
     parser.add_argument('--wasm', default=ROOT / 'build/wasm-runtime', type=Path)

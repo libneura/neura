@@ -1,0 +1,7 @@
+// A braced pattern on a record of another file names only its components
+// (E0427).
+import { Account } from Lib.Pub;
+
+const read = func(a: Account) -> int => match (a) {
+    Account { id, balance } => id,
+};

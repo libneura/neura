@@ -1,0 +1,83 @@
+import Std.Io.Internal.Bytes as bytes;
+import * from Std.Core.Error;
+import Std.Net.Socket.Internal.HostCalls as host;
+import Std.Core.Internal.HostError as host_error;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+/// @brief The host calls of the connection hand-off (`neura.net.handoff.*`, NVM.md "Connection hand-off"):
+/// marking an accepted connection unadopted, counting a listener's unadopted connections, and claiming one.
+/// Library use only: `Std.Net.AcceptedConnection`, `TcpListener`, `TcpStream`, `TlsAcceptor` and `TlsStream`.
+///
+/// None of the services overlaps, so each completes before another task runs: of two tasks that adopt the same
+/// connection, the host serves the first request and refuses the second.
+export let Handoff = module (
+    /// @brief The host's kind of a TCP connection (an ID of `neura.net.accept`).
+    export const KindTcp: int = 0;
+    /// @brief The code of the Custom error of a second adoption.
+    export const AdoptedCode: string = "net.adopted";
+    /// @brief The code of the Custom error of an accept at the listener's limit of unadopted connections.
+    export const LimitCode: string = "net.unadopted_limit";
+    /// @brief The code of the Custom error of a connection adopted as the wrong kind of stream.
+    export const KindCode: string = "net.handoff_kind";
+
+    /// @brief Marks the open connection `id` of `kind` unadopted, counted against `listener`.
+    export let detach = func(kind: int, id: int64, listener: int64) -> host.DoneOutcome
+        host("neura.net.handoff.detach", 1);
+
+    /// @brief The number of open, unadopted connections of `kind` that `listener` accepted.
+    export let pending = func(kind: int, listener: int64) -> host.CountOutcome host("neura.net.handoff.pending", 1);
+    /// @brief Claims the unadopted connection `id`: busy (17) when it was already adopted, invalid input (4) when it
+    /// is closed.
+    let adopt_host = func(kind: int, id: int64) -> host.DoneOutcome host("neura.net.handoff.adopt", 1);
+
+    /// @brief Claims the connection for the caller: `AdoptedCode` when another adoption came first, Closed when the
+    /// connection is closed.
+    .NoDiscard
+    export let claim = func(kind: int, id: int64, label: string) -> Result<Unit> => match (adopt_host(kind, id)) {
+        host.DoneOutcome.Ok => bytes.ok(),
+        host.DoneOutcome.Error(code) => Result<Unit>.Err(if (code == 17)
+            custom(AdoptedCode, "the connection was already adopted")
+            else if (code == 4) bytes.closed("connection", label) else host_error.io(code, "adopt failed", label)),
+    };
+
+    /// @brief The protocol IDs as one string: each ID's byte length in decimal, a colon, then the ID, so that an
+    /// `.Immutable` handle can carry the list.
+    .Pure
+    export let pack = func(names: List<string>) -> string {
+        let out = "";
+        for (let name in names) {
+            out += name.byte_length.to_string() + ":" + name;
+        }
+        return out;
+    };
+
+    /// @brief The protocol IDs of `pack`'s text.
+    .NoDiscard
+    export let unpack = func(text: string) -> List<string> {
+        last names: List<string> = new;
+        let at = 0;
+        while (at < text.byte_length) {
+            let length = 0;
+            while (text.byte_at(at) != b':') {
+                length = length * 10 + ((text.byte_at(at) - b'0') as int);
+                at++;
+            }
+            at++;
+            names.append(text.slice(at, at + length));
+            at += length;
+        }
+        return names;
+    };
+
+    /// @brief Fails with `LimitCode` when `listener` has `limit` or more unadopted connections of `kind`.
+    .NoDiscard
+    export let check_limit = func(kind: int, listener: int64, limit: int, label: string) -> Result<Unit> =>
+        match (pending(kind, listener)) {
+            host.CountOutcome.Ok(count) => if (count < limit)
+                bytes.ok()
+                else Result<Unit>.Err(custom(LimitCode, "the listener has " + count.to_string()
+                    + " accepted connections that no task has adopted, its limit")),
+            host.CountOutcome.Error(code) => Result<Unit>.Err(host_error.io(code, "accept failed", label)),
+        };
+);

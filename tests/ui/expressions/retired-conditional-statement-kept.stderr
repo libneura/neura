@@ -1,0 +1,27 @@
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+ --> $DIR/retired-conditional-statement-kept.nra:6:10
+  |
+6 |     flag ? say(1) // the first
+  |          ^ retired conditional operator
+  |
+  = note: a conditional used as a statement becomes an 'if' statement
+  = help: write an 'if' statement, as in 'if (c) { f(); } else { g(); }'
+
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+ --> $DIR/retired-conditional-statement-kept.nra:8:10
+  |
+8 |     flag ? say(3) : other ? say(4) : say(5);
+  |          ^ retired conditional operator
+  |
+  = note: a conditional used as a statement becomes an 'if' statement
+  = help: write an 'if' statement, as in 'if (c) { f(); } else { g(); }'
+
+error[E0278]: the conditional operator is retired; write 'if (c) a else b'
+ --> $DIR/retired-conditional-statement-kept.nra:8:27
+  |
+8 |     flag ? say(3) : other ? say(4) : say(5);
+  |                           ^ retired conditional operator
+  |
+  = note: it is inside a conditional used as a statement, which is written by hand
+
+For more information about this error, try `neura explain E0278`.

@@ -1,5 +1,5 @@
-let channels = import:Std.Concurrent.Channel;
-let test = import:Std.Test;
+import Std.Concurrent.Channel as channels;
+import Std.Test as test;
 
 // Tests for schedule exploration (Concurrency.md section 14.4). The second
 // one holds a bug that the reference scheduler never shows.
@@ -15,7 +15,7 @@ let OrderTests = module (
 
     // Holds under every schedule: a sum does not depend on the order.
     export let test_sum_is_order_free = func() -> void {
-        let [out, incoming, closer] = channels.open<int>(2);
+        let (out, incoming, closer) = channels.open<int>(2);
         let total = 0;
         scope {
             spawn report(1, out);
@@ -29,7 +29,7 @@ let OrderTests = module (
     // scheduler runs tasks in the order they became runnable, so only
     // another legal schedule shows the failure.
     export let test_assumes_spawn_order = func() -> void {
-        let [out, incoming, closer] = channels.open<int>(2);
+        let (out, incoming, closer) = channels.open<int>(2);
         let first = 0;
         scope {
             spawn report(1, out);

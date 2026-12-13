@@ -1,0 +1,7 @@
+error[E0427]: unknown or repeated record component 'balance'
+ --> $DIR/record-pattern-imported-unknown.nra:6:19
+  |
+6 |     Account { id, balance } => id,
+  |                   ^^^^^^^ Account has no other component of this name
+
+For more information about this error, try `neura explain E0427`.

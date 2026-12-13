@@ -29,4 +29,19 @@ bool always_returns(const std::vector<IrNode>& region);
 // completes, a branch whose arms both never complete, or an infinite loop.
 bool never_completes(const IrNode& statement);
 
+// The height of `region`: 1 for a region of nodes without operands or
+// regions, and one more for each level of operands, bodies and alternatives
+// below. Computed without recursion, so it is safe on IR of any depth; the
+// walks that recurse over IR run only on IR whose height lowering checked
+// (docs/lang/CoreLanguage.md, "Limits"; E0810).
+std::size_t height(const std::vector<IrNode>& region);
+
+// The first node, in a depth-first order, whose height in `region` is more
+// than `limit`, or nullptr. Computed without recursion.
+const IrNode* deeper_than(const std::vector<IrNode>& region, std::size_t limit);
+
+// Every node whose height in `region` is more than `limit`, in a depth-first
+// order. Computed without recursion.
+std::vector<const IrNode*> all_deeper_than(const std::vector<IrNode>& region, std::size_t limit);
+
 } // namespace neura

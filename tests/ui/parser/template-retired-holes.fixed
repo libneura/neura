@@ -1,0 +1,19 @@
+// A retired form inside a template hole keeps its own code and its fix
+// (E0277, E0278, E0291, E0283), in the coordinates of the file, so that
+// 'check --fix' rewrites it there.
+import Std.Ui as ui;
+let Shape = class (
+    export let sides: int = 0;
+);
+const User = record (id: int64, name: string);
+let view = html(on: bool, count: int32, s: Shape, u: User) {
+    <section class={if (on) "a" else "b"}>
+        <p hidden={!on}>x</p>
+        <p hidden={! // a comment after 'not'
+            on}>y</p>
+        <p hidden={s !is Shape}>z</p>
+        <h1>{if (count > 0)
+            u.name else "none"}</h1>
+        <p>{with(u) { name: "b" }.name}</p>
+    </section>
+};

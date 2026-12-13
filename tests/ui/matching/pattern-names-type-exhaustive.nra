@@ -1,0 +1,11 @@
+// The fix of E0499 writes '_: T', which tests the type and binds nothing, so
+// the fixed file checks: here the type pattern also covers its element.
+let Shape = class (
+    export let sides: int = 0;
+);
+let Circle = class : Shape (
+    export let radius: int = 1;
+);
+const classify = func(pair: (Shape, int)) -> int => match (pair) {
+    (Shape, n) => n,
+};

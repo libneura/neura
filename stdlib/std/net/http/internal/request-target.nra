@@ -1,0 +1,76 @@
+import Std.Text.Strings as strings;
+
+/// @brief The request-target and Host rules a server applies to a request, shared by the HTTP/1 head parser, the
+/// HTTP/2 session and the WebSocket handshake (library-internal).
+///
+/// A target is origin form (`/` then visible ASCII), absolute form (`http://` or `https://`, or `ws://` or
+/// `wss://` when `websocket`, then an authority and an optional path or query), the authority alone for CONNECT,
+/// or `*` for OPTIONS (RFC 9112 section 3.2); it holds no fragment. A Host value is a host and an optional port
+/// without userinfo (RFC 9110 section 7.2). The authority of an absolute-form target must name the same host as the
+/// Host field, compared without regard to ASCII case, so the two cannot disagree.
+/// @see [Std.Net.Http.Wire](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Wire)
+.Since("0.3.1")
+export let RequestTarget = module (
+    /// @brief Why `target` is not a request-target `method` may carry, with the Host value `host` (empty when the
+    /// request has none), or "" when it is one.
+    .Pure
+    export let problem = func(method: string, target: string, host: string, websocket: bool) -> string {
+        if (target.byte_length == 0) {
+            return "an empty request-target";
+        }
+        for (let i = 0; i < target.byte_length; i++) {
+            last b = target.byte_at(i);
+            if (b <= 32 || b >= 127) {
+                return "a request-target with a byte outside visible ASCII";
+            }
+            if (b == 35) {
+                return "a request-target with a fragment";
+            }
+        }
+        if (target == "*") {
+            return if (method == "OPTIONS") "" else "the asterisk form outside OPTIONS";
+        }
+        if (target.byte_at(0) == 47) {
+            return "";
+        }
+        if (method == "CONNECT") {
+            return if (is_host_value(target)) "" else "a CONNECT target that is not a host and port";
+        }
+        last scheme_end = strings.index_of(target, "://");
+        if (scheme_end <= 0) {
+            return "a request-target that is neither origin nor absolute form";
+        }
+        last scheme = strings.to_ascii_lower(target.slice(0, scheme_end));
+        if (!(scheme == "http" || scheme == "https" || (websocket && (scheme == "ws" || scheme == "wss")))) {
+            return "an absolute-form target of scheme " + scheme;
+        }
+        let end = scheme_end + 3;
+        while (end < target.byte_length && target.byte_at(end) != 47 && target.byte_at(end) != 63) {
+            end++;
+        }
+        last authority = target.slice(scheme_end + 3, end);
+        if (authority.byte_length == 0 || !is_host_value(authority)) {
+            return "an absolute-form target whose authority is not a host and port, such as one with userinfo";
+        }
+        if (!strings.equals_ignore_ascii_case(authority, host)) {
+            return "an absolute-form target whose authority differs from the Host field";
+        }
+        return "";
+    };
+
+    /// @brief Whether `text` is uri-host [":" port] of reg-name, IP-literal and port characters (RFC 9110 section
+    /// 7.2, RFC 3986 section 3.2.2): unreserved, sub-delims, "%", ":", "[" and "]", so no userinfo. May be empty.
+    .Pure
+    export let is_host_value = func(text: string) -> bool {
+        for (let i = 0; i < text.byte_length; i++) {
+            last b = text.byte_at(i);
+            last alnum = (b >= b'0' && b <= b'9') || (b >= b'A' && b <= b'Z') || (b >= b'a' && b <= b'z');
+            if (!alnum && !(b == b'-' || b == b'.' || b == b'_' || b == b'~' || b == b'!' || b == b'$' || b == b'&'
+                || b == b'\'' || b == b'(' || b == b')' || b == b'*' || b == b'+' || b == b',' || b == b';' || b == b'='
+                || b == b'%' || b == b':' || b == b'[' || b == b']')) {
+                return false;
+            }
+        }
+        return true;
+    };
+);

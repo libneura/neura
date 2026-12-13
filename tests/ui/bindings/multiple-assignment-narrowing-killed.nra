@@ -1,0 +1,15 @@
+// A multiple assignment that stores into a tested optional forgets the
+// test, as a single assignment does: after `a, b = nil, 1;` a read through
+// `a` is E0592 again.
+let Gauge = class (
+    export let level: int = 0;
+);
+
+const f = func(a: Gauge?) -> int {
+    let b = 0;
+    if (a != nil) {
+        a, b = nil, 1;
+        return a.level + b;
+    }
+    return b;
+};

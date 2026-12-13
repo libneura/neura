@@ -1,0 +1,5 @@
+global: 12
+local: 5
+chosen: value reference
+field: 8
+hole: reference

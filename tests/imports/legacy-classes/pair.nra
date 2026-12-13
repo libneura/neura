@@ -1,0 +1,15 @@
+// Links old-a.nir and old-b.nir, which embeds old-a.nra: both are read
+// with their class types as optionals, together, so the copy of old-a.nra
+// in old-b.nir links onto old-a.nir.
+import Std.Io.Console as console;
+import Std.Program as program;
+import "old-a.nir".A as a;
+import "old-b.nir".B as b;
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(b.twice(b.wrap(4)).to_string() + " " + b.twice(b.wrap(-1)).to_string());
+        console.print_line(a.value(b.wrap(3)).to_string() + " " + a.value(nil).to_string());
+        return program.ExitCode.Ok;
+    };
+);

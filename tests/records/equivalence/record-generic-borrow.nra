@@ -1,0 +1,34 @@
+// '&T' of a local in generic code, and a component borrowed in generic code
+// whose record no other code borrows.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Cell = record<T> (let value: T) (
+    export mut const put = func(next: T) { value = next; };
+);
+const Pair = record<A, B> (let first: Cell<A>, let second: B);
+
+const set = func<T>(x: &T, v: T) { x = v; };
+
+const replace = func<U>(value: U, other: U) -> U {
+    let held = value;
+    set(&held, other);
+    return held;
+};
+
+const go = func<T>(v: T, w: T) -> string {
+    let pair = Pair<T, int>(Cell<T>(v), 1);
+    pair.first.put(w);
+    let xs: List<Pair<T, int>> = new([pair]);
+    xs[0].first.put(v);
+    return pair.to_string() + " " + xs[0].to_string();
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(replace(1, 2).to_string() + " " + replace("a", "b"));
+        console.print_line(go<int>(3, 4));
+        console.print_line(go<string>("x", "y"));
+        return program.ExitCode.Ok;
+    };
+);

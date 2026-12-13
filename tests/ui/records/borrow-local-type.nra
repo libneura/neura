@@ -1,0 +1,6 @@
+// A record is borrowed only by a parameter: a local of type '&R' is not in this release.
+const P = record (let x: int, y: int) (
+    export mut const bump = func() { x++; };
+    export mut const take = func(o: &P) { x += o.x; };
+);
+const f = func() { let p = P(1, 2); let a: &P = &p; };

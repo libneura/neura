@@ -1,0 +1,9 @@
+error[E0293]: '&' stands before something that is not a place
+ --> $DIR/place-captured.nra:7:14
+  |
+7 |         add(&n, &n);
+  |              ^ a reference reaches a variable or a field
+  |
+  = note: &int32 requires mutable storage of type int32
+
+For more information about this error, try `neura explain E0293`.

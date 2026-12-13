@@ -1,5 +1,5 @@
 // A FrozenList of a class with a let field (E0580; Components030 case 25).
-let frozen = import:Std.Collections.Frozen;
+import Std.Collections.Frozen as frozen;
 
 let Tally = class (
     export let count: int32 = 0;

@@ -1,12 +1,12 @@
 // status: 134
 // stderr: state update loop
 // Components030 case 44: a subscriber that keeps setting its state traps after 100 rounds.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let ui = import:Std.Ui;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Ui as ui;
 
 export let Main = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let state = new ui.State<int32>(0);
         state.subscribe(new func(value: int32) {
             console.print_line(value.to_string());

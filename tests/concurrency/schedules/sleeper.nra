@@ -1,19 +1,19 @@
 // Under --virtual-time: a task-free sleep moves the clock exactly, and two
 // tasks with timers of one and three hours finish in timer order at once.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let channels = import:Std.Concurrent.Channel;
-let clocks = import:Std.Time.SystemClock;
-let durations = import:Std.Time.Duration;
-let result = import:Std.Core.Result;
-let timers = import:Std.Concurrent.Timer;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Time.SystemClock as clocks;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+import Std.Concurrent.Timer as timers;
 
-let nanos = func(reading: result.Result<durations.Duration>) -> int64 => match (reading) {
+const nanos = func(reading: result.Result<durations.Duration>) -> int64 => match (reading) {
     result.Result.Ok(elapsed) => elapsed.to_nanos(),
     result.Result.Err(_) => -1,
 };
 
-let after = func(hours: int64, name: string, done: channels.Sender<string>) {
+const after = func(hours: int64, name: string, done: channels.Sender<string>) {
     match (timers.after(durations.of_hours(hours))) {
         result.Result.Ok(timer) => {
             timer.wait();
@@ -25,18 +25,18 @@ let after = func(hours: int64, name: string, done: channels.Sender<string>) {
     }
 };
 
-let received = func(incoming: channels.Receiver<string>) -> string => match (incoming.receive()) {
+const received = func(incoming: channels.Receiver<string>) -> string => match (incoming.receive()) {
     channels.Received.Value(name) => name,
     _ => "nothing",
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let clock = clocks.create();
         let before = nanos(clock.monotonic());
         clock.sleep(durations.of_hours(2));
         let slept = nanos(clock.monotonic()) - before;
-        let [done, incoming, closer] = channels.open<string>(2);
+        let (done, incoming, closer) = channels.open<string>(2);
         let order = "";
         scope {
             spawn after(3, "long", done);

@@ -3,24 +3,24 @@
 // integrator: the system's energy before and after n steps, as float64 bit
 // patterns. The size is the first argument; java/NBody.java prints the same
 // line.
-let console = import:Std.Io.Console;
-let int32s = import:Std.Core.Int32;
-let math = import:Std.Math.Math;
-let program = import:Std.Program;
-let result = import:Std.Core.Result;
+import Std.Io.Console as console;
+import Std.Core.Int32 as int32s;
+import Std.Math.Math as math;
+import Std.Program as program;
+import Std.Core.Result as result;
 
 export let NBody = module:program.Entry (
     const Bodies: int = 5;
     const DaysPerYear: float64 = 365.24;
 
     let Planets = class (
-        export let x: float64[list];
-        export let y: float64[list];
-        export let z: float64[list];
-        export let vx: float64[list];
-        export let vy: float64[list];
-        export let vz: float64[list];
-        export let mass: float64[list];
+        export let x: List<float64>;
+        export let y: List<float64>;
+        export let z: List<float64>;
+        export let vx: List<float64>;
+        export let vy: List<float64>;
+        export let vz: List<float64>;
+        export let mass: List<float64>;
 
         // The sun, Jupiter, Saturn, Uranus, and Neptune.
         export let init = func {
@@ -90,7 +90,7 @@ export let NBody = module:program.Entry (
         };
     );
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let planets = new Planets();
         let before = planets.energy();

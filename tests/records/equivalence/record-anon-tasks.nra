@@ -1,0 +1,43 @@
+// An anonymous record crosses between tasks as a named record does: an
+// argument of a spawned call, the result of a join, and a channel message.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+const grow = func(item: record (id: int, text: string)) -> record (id: int, text: string) =>
+    record { text: item.text + "!", id: item.id * 2 };
+
+const forward = func(out: channels.Sender<record (id: int, text: string)>, id: int) -> int {
+    out.send(record { id: id, text: "sent" });
+    return 1;
+};
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let seed = record { id: 4, text: "seed" };
+        scope {
+            last grown = spawn grow(seed);
+            seed = record { id: 5, text: "changed" };
+            console.print_line(grown.join().to_string());
+        }
+        console.print_line(seed.to_string());
+        const (out, inbox, closer) = channels.open<record (id: int, text: string)>(2);
+        scope {
+            last sent = spawn forward(out, 8);
+            match (inbox.receive()) {
+                channels.Received.Value(item) => {
+                    console.print_line("received " + item.to_string());
+                },
+                channels.Received.Closed => {
+                    console.print_line("closed");
+                },
+                channels.Received.Cancelled => {
+                    console.print_line("cancelled");
+                },
+            }
+            console.print_line(sent.join().to_string());
+        }
+        closer.close();
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,0 +1,5 @@
+// An element, which a test does not narrow.
+let Owner = class (
+    export let name: string = "";
+);
+const name = func(owners: Owner?[], at: int) -> string => owners[at].name;

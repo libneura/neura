@@ -1,0 +1,11 @@
+error[E0302]: duplicate declaration of 'x'
+ --> $DIR/header-component-static.nra:4:23
+  |
+3 | let C = class (export x: int) (
+  |                       - 'x' is first declared here
+4 |     export static let x: int = 1;
+  |                       ^ 'x' is declared again here
+  |
+  = help: rename one of them
+
+For more information about this error, try `neura explain E0302`.

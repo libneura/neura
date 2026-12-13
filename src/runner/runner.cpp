@@ -6,6 +6,7 @@
 #include "nvm/trace.hpp"
 #include "nvm/trace_file.hpp"
 #include "nvr/names.hpp"
+#include "platform/host_memory.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -405,8 +406,29 @@ bool times_runs(const nvm::RunLimits& limits) {
     return !limits.graph_device && limits.parallel_workers <= 1;
 }
 
+nvm::RunResult run_bound(const nvr::Image& image, Host& host, const nvm::Bindings& bindings,
+                         std::span<const std::string> arguments, const nvm::RunLimits& limits, bool virtual_time) {
+    nvm::VirtualTaskClock virtual_clock;
+    auto* clock = virtual_time ? &virtual_clock : nullptr;
+    host.services.set_clock(clock);
+    struct ResetClock {
+        nvm::StandardServices& services;
+        ~ResetClock() { services.set_clock(nullptr); }
+    } reset{host.services};
+    return nvm::run(image, bindings, arguments, limits, clock);
+}
+
+void end_run(Host& host) {
+    host.services.end_run();
+    host.secrets.release_all();
+}
+
 int run(const nvr::Image& image, Host& host, std::span<const std::string> arguments,
         const RunOptions& options, std::string_view name, std::size_t image_bytes) {
+    // A host that started without neura::tool::start, such as a native
+    // executable's launcher, ends the same way when host memory runs out
+    // (docs/runtime/NVM.md, "Host memory").
+    platform::end_process_when_host_memory_runs_out();
     // --tier-stats: the timeline starts when the caller started reading
     // the image, or here.
     std::optional<nvm::TierTimes> times;

@@ -1,6 +1,6 @@
 // test-options: --gpu=off --max-steps 15000000000 --deny-entropy
-let blind = import:Std.Crypto.Advanced.RsaBlindSignature;
-let cases = import:RsaBlindTestCases;
+import Std.Crypto.Advanced.RsaBlindSignature as blind;
+import RsaBlindTestCases as cases;
 
 let RsaBlindRandomizedTests = module (
     export let test_appendix_a1 = func => cases.verify_case(0, blind.Variant.PssRandomized);

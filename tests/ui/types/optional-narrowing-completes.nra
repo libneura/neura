@@ -1,0 +1,7 @@
+// Code after an `if (x == nil)` whose block completes reads `x` as optional.
+const f = func(x: int?) -> int {
+    if (x == nil) {
+        let z = 1;
+    }
+    return x + 1;
+};

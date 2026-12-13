@@ -1,0 +1,5 @@
+// An initializer cannot use 'instance', which is partly constructed.
+const owners = func(window: Window) -> int => 1;
+let Window = class (
+    export let count: int = owners(instance);
+);

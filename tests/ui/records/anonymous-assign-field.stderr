@@ -1,0 +1,9 @@
+error[E0402]: a 'last' component of a record cannot be assigned
+ --> $DIR/anonymous-assign-field.nra:3:5
+  |
+3 |     point.x = 3;
+  |     ^^^^^^^
+  |
+  = help: build a changed copy with 'with(point) { x: ... }'
+
+For more information about this error, try `neura explain E0402`.

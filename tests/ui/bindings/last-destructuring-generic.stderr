@@ -1,0 +1,14 @@
+error[E0536]: a destructuring declaration cannot use 'last'
+ --> $DIR/last-destructuring-generic.nra:9:5
+  |
+9 |     last (a, b) = make<int, int>(1, 2);
+  |     ^^^^ 'last' does not take a tuple apart
+  |     ----------- these names are destructured
+  |
+  = note: 'last' is a contextual word: followed by '(' it is a call of a binding named 'last'
+help: declare the names with 'const', which binds each of them once
+  |
+9 |     const (a, b) = make<int, int>(1, 2);
+  |     ~~~~~
+
+For more information about this error, try `neura explain E0536`.

@@ -1,0 +1,20 @@
+// '.Final' where it never applied (E0234 without a fix): a field, a
+// parameter, an enum variant, a file-level function and a tag with
+// arguments.
+let Holder = class (
+    .Final
+    export let size: int = 0;
+    export let take = func(.Final count: int) -> int => count;
+);
+
+let Color = enum (
+    .Final
+    Red,
+    Green,
+);
+
+.Final
+let helper = func -> int => 1;
+
+.Final(true)
+let Other = class ();

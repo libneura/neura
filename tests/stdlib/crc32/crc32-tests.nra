@@ -1,14 +1,14 @@
-let crc32s = import:Std.Digest.Crc32;
-let strings = import:Std.Text.Strings;
-let test = import:Std.Test;
+import Std.Digest.Crc32 as crc32s;
+import Std.Text.Strings as strings;
+import Std.Test as test;
 
 // CRC-32 (IEEE 802.3). The expected values were computed with python3's
 // zlib.crc32; the seeded byte sequences come from the same linear
 // congruential generator in both programs.
 let Crc32Tests = module (
     // x = (x * 1103515245 + 12345) mod 2^31; each byte is bits 16 through 23.
-    let seeded = func(length: int, seed: uint64) -> uint8[list] {
-        let bytes: uint8[list] = new;
+    let seeded = func(length: int, seed: uint64) -> List<uint8> {
+        let bytes: List<uint8> = new;
         let x = seed;
         for (let i = 0; i < length; i = i + 1) {
             x = (x * 1103515245 + 12345) & 2147483647;
@@ -31,8 +31,8 @@ let Crc32Tests = module (
         }
         test.assert_equal_uint64(expected, running.value() as uint64);
         let split = crc32s.create();
-        let first: uint8[list] = new;
-        let second: uint8[list] = new;
+        let first: List<uint8> = new;
+        let second: List<uint8> = new;
         for (let i = 0; i < length; i = i + 1) {
             if (i < length / 3) {
                 first.append(bytes[i]);
@@ -56,7 +56,7 @@ let Crc32Tests = module (
         check_text("abc", 891568578);
         check_text("message digest", 538287487);
         check_text("The quick brown fox jumps over the lazy dog", 1095738169);
-        let all: uint8[list] = new;
+        let all: List<uint8> = new;
         for (let b = 0; b < 256; b = b + 1) {
             all.append(b as uint8);
         }

@@ -1,0 +1,12 @@
+error[E0452]: primitive borrow returned without a long-lived owner
+ --> $DIR/binding-escape.nra:7:5
+  |
+6 |     let r: &int = &g.x;
+  |     ------------------- borrow starts here
+7 |     return &r;
+  |     ^^^^^^^^^^
+  |
+  = note: a borrow of a component or an element is held by the function that writes it, whatever holds the place, so it ends when that function returns
+  = help: return the component's value, or the record, rather than a borrow of it
+
+For more information about this error, try `neura explain E0452`.

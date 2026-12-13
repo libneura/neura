@@ -1,0 +1,44 @@
+// Hidden members still dispatch by name: a virtual accessor's override runs
+// through a base-typed receiver, and an interface property reaches a class
+// field through its generated adapter, next to private members of the
+// classes involved.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Shape = class (
+    export let label: string = "shape";
+        | virtual get: label;
+    let detail = func() -> string => "base detail";
+    export let describe = func() -> string => label + ", " + detail();
+);
+
+let Circle = class : Shape (
+    export override let label: string;
+        | override get: "circle of " + label;
+    let detail = func() -> string => "circle detail";
+);
+
+let Named = interface (
+    let name: string;
+        | get;
+);
+
+let Plain = class implements Named (
+    export let name: string = "plain";
+    let secret = func() -> string => "plain secret";
+);
+
+let Fancy = class : Plain (
+    let secret = func() -> string => "fancy secret";
+);
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        last shape: Shape = new Circle();
+        console.print_line(shape.label);
+        console.print_line(shape.describe());
+        last named: Named = new Fancy();
+        console.print_line(named.name);
+        return program.ExitCode.Ok;
+    };
+);

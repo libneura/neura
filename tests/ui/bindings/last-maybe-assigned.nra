@@ -1,5 +1,5 @@
 // A deferred `last` binding that one branch already assigned (E0440).
-let pick = func(flag: bool) -> int {
+const pick = func(flag: bool) -> int {
     last x: int;
     if (flag) {
         x = 1;

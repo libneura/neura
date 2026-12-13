@@ -1,0 +1,9 @@
+error[E0204]: expected 'else' and a second value in an 'if' expression
+ --> $DIR/if-expression-without-else.nra:3:21
+  |
+3 |     let x = if (c) 1;
+  |                     ^ expected 'else'
+  |
+  = help: an 'if' expression has both arms, as in 'if (c) a else b'; an 'if' without 'else' is a statement and stands only at the start of one
+
+For more information about this error, try `neura explain E0204`.

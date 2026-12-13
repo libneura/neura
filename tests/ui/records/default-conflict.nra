@@ -1,0 +1,9 @@
+// Two unrelated interfaces give a record the default 'm': the record must
+// declare 'm' itself, as a class must.
+let A = interface (
+    export let m = func() -> int => 1;
+);
+let B = interface (
+    export let m = func() -> int => 2;
+);
+const R = record (v: int) implements A, B;

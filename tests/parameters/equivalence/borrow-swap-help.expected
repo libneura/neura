@@ -1,0 +1,4 @@
+array P(x: 3, y: 4) P(x: 1, y: 2) P(x: 5, y: 6)
+indices P(x: 5, y: 6) P(x: 1, y: 2) P(x: 3, y: 4)
+list P(x: 9, y: 10) P(x: 7, y: 8)
+ints 12 11

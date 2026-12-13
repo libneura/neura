@@ -1,0 +1,19 @@
+// A generic class's type arguments may not make a conformance convert to
+// one of its bases: the instantiation that does is rejected.
+import { Convertible } from Std.Core.Convertible;
+
+let Shape = class ();
+
+let Wrapper = class<T>:Shape implements Convertible<T> (
+    let item: T;
+
+    export let init = func(value: T) {
+        super.init();
+        instance.item = value;
+    };
+
+    export let convert = func() -> T => item;
+);
+
+let numbers = new Wrapper<int64>(1);
+let shapes = new Wrapper<Shape>(new Shape());

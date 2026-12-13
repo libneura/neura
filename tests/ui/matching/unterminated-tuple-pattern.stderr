@@ -1,0 +1,19 @@
+error[E0203]: expected ')'
+ --> $DIR/unterminated-tuple-pattern.nra:4:29
+  |
+4 |     return match (p) { (a, b
+  |                             ^ expected ')' here
+  |                        - unclosed '(' opened here
+5 |
+  | - found the end of the file
+
+error[E0203]: expected '}'
+ --> $DIR/unterminated-tuple-pattern.nra:4:29
+  |
+4 |     return match (p) { (a, b
+  |                             ^ expected '}' here
+  |                      - unclosed '{' opened here
+5 |
+  | - found the end of the file
+
+For more information about this error, try `neura explain E0203`.

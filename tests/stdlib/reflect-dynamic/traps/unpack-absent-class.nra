@@ -1,0 +1,21 @@
+// status: 134
+// stderr: reflection: the value is not a Box
+// A class type is never absent: an absent Variant read as one traps, while an optional type reads it as nil.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+
+let Box = class (export let size: int32 = 1;);
+let Holder = class (
+    export let spare: Box?;
+);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let spare = variants.of(new Holder()).field_named("spare");
+        console.print_line($"absent {spare.get<Box?>() == nil}");
+        let box = spare.get<Box>();
+        console.print_line($"after {box.size}");
+        return program.ExitCode.Ok;
+    };
+);

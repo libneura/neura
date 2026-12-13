@@ -1,0 +1,14 @@
+// A lambda in a default that calls a member of the receiver captures the
+// receiver as an interface value, which a record's copy of the default
+// cannot do.
+let Count = interface (
+    export let count = func() -> int;
+    export let later = func() -> int {
+        const next = func() -> int => count() + 1;
+        return next();
+    };
+);
+const Plain = record (n: int) implements Count (
+    export const count = func() -> int => n;
+);
+let five = Plain(4).later();

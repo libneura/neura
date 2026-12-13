@@ -1,0 +1,6 @@
+// A header's constructor runs the body's field initializers on a partly
+// built 'instance': an initializer reads the components and the fields
+// declared before it, and using 'instance' itself is E0593.
+let Gauge = class (export level: int) (
+    export let owner: Gauge = instance;
+);

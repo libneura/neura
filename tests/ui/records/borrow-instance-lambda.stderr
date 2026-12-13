@@ -1,0 +1,10 @@
+error[E0452]: a lambda in the 'mut' method 'later' uses its receiver, which is the caller's borrowed place
+ --> $DIR/borrow-instance-lambda.nra:4:33
+  |
+4 |         const f = func() { one(&instance); };
+  |                                 ^^^^^^^^ 'instance' is used through the borrowed receiver here
+  |
+  = note: a lambda in a 'mut' method cannot capture 'instance' or its components in this release
+  = help: copy it into a local before the lambda, as in 'const s = instance;', and use the local in the lambda
+
+For more information about this error, try `neura explain E0452`.

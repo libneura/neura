@@ -1,0 +1,51 @@
+// A Variant holds an any?, absent for nil: a void method's result, an
+// optional field that starts absent, and an absent optional all read as nil,
+// and nil reaches an optional field, parameter or result as its absence. A
+// present payload is lifted into an optional field or parameter.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Reflect.Dynamic.Variant as variants;
+
+let Box = class (export let size: int32 = 1;);
+let Holder = class (
+    export let spare: Box?;
+    export let count: int32 = 0;
+    export let touch = func() {
+        count += 1;
+    };
+    export let pick = func(value: Box?) -> Box? => value;
+    export let size_of = func(value: Box?) -> int32 => value?.size ?? -1;
+    export let twice = func(value: int32?) -> int32 => (value ?? -1) * 2;
+);
+
+export let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let holder = new Holder();
+        let target = variants.of(holder);
+        let spare = target.field_named("spare");
+        console.print_line($"unset optional field: nil {spare.is_nil()}, absent {spare.get<Box?>() == nil}");
+        let nothing = target.invoke_named("touch", new([]));
+        console.print_line($"void result: nil {nothing.is_nil()}, count {holder.count}, {nothing}");
+        console.print_line($"as Box?: absent {nothing.get<Box?>() == nil}");
+        let again = target.invoke_named("touch", new([]));
+        console.print_line($"nil equals nil: {nothing.equals(again)}");
+        target.set_field_named("spare", variants.of<Box?>(new Box()));
+        console.print_line($"set a Box: {holder.spare?.size ?? 0}");
+        target.set_field_named("spare", nothing);
+        console.print_line($"set nil: absent {holder.spare == nil}");
+        let given = target.invoke_named("size_of", new([nothing]));
+        console.print_line($"nil argument: {given.get<int32>()}");
+        let back = target.invoke_named("pick", new([nothing]));
+        console.print_line($"absent result: nil {back.is_nil()}, absent {back.get<Box?>() == nil}");
+        target.set_field_named("spare", variants.of(new Box()));
+        console.print_line($"set a lifted Box: {holder.spare?.size ?? 0}");
+        let lifted = target.invoke_named("size_of", new([variants.of(new Box())]));
+        console.print_line($"lifted argument: {lifted.get<int32>()}");
+        let number = target.invoke_named("twice", new([variants.of(21 as int32)]));
+        let no_number = target.invoke_named("twice", new([nothing]));
+        console.print_line($"lifted int32: {number.get<int32>()}, nil int32: {no_number.get<int32>()}");
+        let some = target.invoke_named("pick", new([variants.of<Box?>(new Box())]));
+        console.print_line($"present result: nil {some.is_nil()}, size {some.get<Box?>()?.size ?? 0}");
+        return program.ExitCode.Ok;
+    };
+);

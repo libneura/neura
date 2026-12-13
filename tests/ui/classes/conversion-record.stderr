@@ -1,0 +1,9 @@
+error[E0504]: record must declare 'convert' for its Convertible conformances
+ --> $DIR/conversion-record.nra:6:1
+  |
+6 | const Point = record (x: int64, y: int64) implements Convertible<string>;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ conforms to Convertible<T> for string
+  |
+  = help: declare 'export const convert = func() -> T => ...', with an 'or func() -> U => ...' alternative for each further type
+
+For more information about this error, try `neura explain E0504`.

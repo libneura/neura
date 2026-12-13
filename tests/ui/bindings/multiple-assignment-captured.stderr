@@ -1,0 +1,7 @@
+error[E0402]: a captured binding cannot be reassigned
+ --> $DIR/multiple-assignment-captured.nra:8:12
+  |
+8 |         c, a = 1, 2;
+  |            ^
+
+For more information about this error, try `neura explain E0402`.

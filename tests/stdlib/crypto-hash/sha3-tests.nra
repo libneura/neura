@@ -1,20 +1,20 @@
-let hex = import:Std.Encoding.Hex;
-let int32s = import:Std.Core.Int32;
-let.promote _ = import:Std.Crypto.ExtendableOutput;
-let sha3 = import:Std.Crypto.Hash.Sha3;
-let sp800185 = import:Sp800185Vectors;
-let test = import:Std.Test;
-let tuple_hash = import:Std.Crypto.Hash.TupleHash;
-let turbo = import:TurboShakeVectors;
-let utf8 = import:Std.Encoding.Utf8;
-let vectors = import:HashVectors;
+import Std.Encoding.Hex as hex;
+import Std.Core.Int32 as int32s;
+import * from Std.Crypto.ExtendableOutput;
+import Std.Crypto.Hash.Sha3 as sha3;
+import Sp800185Vectors as sp800185;
+import Std.Test as test;
+import Std.Crypto.Hash.TupleHash as tuple_hash;
+import TurboShakeVectors as turbo;
+import Std.Encoding.Utf8 as utf8;
+import HashVectors as vectors;
 
 // SHA-3 and SHAKE against hashlib; cSHAKE and TupleHash against the NIST SP 800-185 samples; TurboSHAKE
 // against RFC 9861 (support/, scripts/crypto-vectors/).
 let Sha3Tests = module (
-    let decode = func(text: string) -> uint8[list] => test.assert_ok(hex.decode(text));
+    let decode = func(text: string) -> List<uint8> => test.assert_ok(hex.decode(text));
 
-    let digest_of = func(name: string, message: uint8[list]) -> uint8[list] {
+    let digest_of = func(name: string, message: List<uint8>) -> List<uint8> {
         if (name == "sha3_224") {
             return sha3.sha3_224(message);
         }
@@ -56,7 +56,7 @@ let Sha3Tests = module (
 
     // Squeezing in pieces continues one output stream; `read` and `reader` give the same bytes.
     export let test_shake_streams = func {
-        last message: uint8[list] = new([1, 2, 3]);
+        last message: List<uint8> = new([1, 2, 3]);
         last whole = hex.encode(sha3.shake128(message, 400));
         let xof = new sha3.Shake128();
         xof.update(message);
@@ -73,7 +73,7 @@ let Sha3Tests = module (
             last name = utf8.encode(rows[i + 2]);
             last custom = utf8.encode(rows[i + 3]);
             last length = test.assert_ok(int32s.parse(rows[i + 4]));
-            last out = rows[i] == "128" ? sha3.cshake128(data, length, name, custom) : sha3.cshake256(data, length, name, custom);
+            last out = if (rows[i] == "128") sha3.cshake128(data, length, name, custom) else sha3.cshake256(data, length, name, custom);
             test.assert_equal_string(rows[i + 5], hex.encode(out));
         }
         // Empty N and S: cSHAKE is SHAKE.
@@ -83,30 +83,30 @@ let Sha3Tests = module (
     export let test_tuple_hash_samples = func {
         last rows = sp800185.tuple_hash;
         for (let i = 0; i < rows.length; i += 6) {
-            let items: uint8[list][list] = new;
+            let items: List<List<uint8>> = new;
             for (let part in Splitter.split(rows[i + 5])) {
                 items.append(decode(part));
             }
             last custom = utf8.encode(rows[i + 2]);
             last length = test.assert_ok(int32s.parse(rows[i + 3]));
             last xof = rows[i + 1] == "true";
-            last out = rows[i] == "128"
-                ? (xof ? tuple_hash.tuple_hash128_xof(items, length, custom) : tuple_hash.tuple_hash128(items, length, custom))
-                : (xof ? tuple_hash.tuple_hash256_xof(items, length, custom) : tuple_hash.tuple_hash256(items, length, custom));
+            last out = if (rows[i] == "128")
+                (if (xof) tuple_hash.tuple_hash128_xof(items, length, custom) else tuple_hash.tuple_hash128(items, length, custom))
+                else (if (xof) tuple_hash.tuple_hash256_xof(items, length, custom) else tuple_hash.tuple_hash256(items, length, custom));
             test.assert_equal_string(rows[i + 4], hex.encode(out));
         }
     };
 
     export let test_tuple_hash_separates_items = func {
-        let one: uint8[list][list] = new([new([97, 98]), new([99])]);
-        let two: uint8[list][list] = new([new([97]), new([98, 99])]);
+        let one: List<List<uint8>> = new([new([97, 98]), new([99])]);
+        let two: List<List<uint8>> = new([new([97]), new([98, 99])]);
         test.assert(hex.encode(tuple_hash.tuple_hash128(one, 32, new)) != hex.encode(tuple_hash.tuple_hash128(two, 32, new)));
     };
 
     export let test_turboshake_rfc9861 = func {
         last rows = turbo.cases;
         for (let i = 0; i < rows.length; i += 5) {
-            let message: uint8[list] = new;
+            let message: List<uint8> = new;
             last described = rows[i + 1];
             if (described.byte_length > 4 && described.slice(0, 4) == "ptn:") {
                 last n = test.assert_ok(int32s.parse(described.slice(4, described.byte_length)));
@@ -119,7 +119,7 @@ let Sha3Tests = module (
             last domain = test.assert_ok(int32s.parse(rows[i + 2])) as uint8;
             last skip = test.assert_ok(int32s.parse(rows[i + 3]));
             last expected = rows[i + 4];
-            let out: uint8[list] = new;
+            let out: List<uint8> = new;
             if (rows[i] == "128") {
                 let xof = new sha3.TurboShake128(domain);
                 xof.update(message);
@@ -138,8 +138,8 @@ let Sha3Tests = module (
 
 // Splits "aa:bb" at ':' (an empty text gives no parts).
 let Splitter = module (
-    export let split = func(text: string) -> string[list] {
-        let parts: string[list] = new;
+    export let split = func(text: string) -> List<string> {
+        let parts: List<string> = new;
         let start = 0;
         for (let i = 0; i <= text.byte_length; i++) {
             if (i == text.byte_length || text.byte_at(i) == 58) {

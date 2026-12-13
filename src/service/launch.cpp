@@ -59,6 +59,8 @@ std::vector<std::string> loader_variables(const std::vector<std::string>& enviro
 std::optional<std::string> unsupported_option(const cli::Options& options) {
     if (options.each) return "--each";
     if (options.record) return "--record";
+    // eBPF programs are privileged tools of one run, not services.
+    if (options.capabilities.ebpf) return "--allow-ebpf";
     if (options.replay) return "--replay";
 #ifdef NEURA_HAS_GPU
     // A graph device: any mode but off may open one.
@@ -99,6 +101,9 @@ Envelope make_envelope(const cli::Options& options, std::span<const std::uint8_t
     const auto& policy = options.capabilities;
     envelope.fs = policy.fs;
     envelope.net = policy.net;
+    envelope.raw = policy.raw;
+    envelope.http_client = policy.http_client;
+    envelope.http_client_origins = policy.http_client_origins;
     envelope.env = policy.env;
     envelope.clock = policy.clock;
     envelope.entropy = policy.entropy;
@@ -139,6 +144,9 @@ cli::Options options_of(const Envelope& envelope) {
     auto& policy = options.capabilities;
     policy.fs = envelope.fs;
     policy.net = envelope.net;
+    policy.raw = envelope.raw;
+    policy.http_client = envelope.http_client;
+    policy.http_client_origins = envelope.http_client_origins;
     policy.env = envelope.env;
     policy.clock = envelope.clock;
     policy.entropy = envelope.entropy;

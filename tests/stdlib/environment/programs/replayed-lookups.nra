@@ -1,7 +1,7 @@
 // run-options: --replay @AREA_DIR@/programs/replayed-lookups.trace
-let console = import:Std.Io.Console;
-let error = import:Std.Core.Error;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Core.Error as error;
+import Std.Program as program;
 
 // Lookups answered from a recorded trace: a set variable with non-ASCII
 // text, an empty value, and an unset variable.
@@ -20,7 +20,7 @@ export let ReplayedLookups = module:program.Entry (
         }
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         show("NEURA_GREETING");
         show("NEURA_EMPTY");
         show("NEURA_UNSET");

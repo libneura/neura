@@ -8,6 +8,7 @@
 #include <limits>
 #include <optional>
 #include <sstream>
+#include <utility>
 #include <vector>
 
 namespace neura::decompiler {
@@ -29,7 +30,8 @@ constexpr std::array<std::string_view, nvr::state_op_count> state_ops{
     "class-is",        "class-cast",       "scalar-text", "repeat-collection", "kernel",
     "read-component",  "write-component",
     "enter-region",    "release-region",   "region-object", "region-collection", "region-repeat",
-    "move-to-region",  "hook-enter",       "hook-leave",    "concat-text",
+    "move-to-region",  "hook-enter",       "hook-leave",    "concat-text", "append-run",
+    "retain-cell-storage", "retain-object-storage", "register-soft-cell",
 };
 constexpr std::array<std::string_view, 3> value_kinds{"slot", "constant", "lanes"};
 
@@ -341,7 +343,7 @@ std::vector<nvr::Assignment> assignments(Tokens& in) {
 } // namespace
 
 std::string disassemble(const nvr::Image& image) {
-    const auto minor = std::max(image.minor_version, nvr::required_minor_version(image));
+    const auto minor = nvr::written_minor_version(image);
     std::ostringstream out;
     out << "; Neura assembly: the lossless text form of an NVR image.\n";
     out << "; `neura assemble` turns it back into the same image.\n";
@@ -434,7 +436,9 @@ std::string disassemble(const nvr::Image& image) {
                     out << " arguments " << values(exit.arguments);
                     break;
                 case nvr::ExitKind::State:
-                    out << " " << state_ops.at(static_cast<std::size_t>(exit.operation)) << " immediate "
+                    out << " " << state_ops.at(static_cast<std::size_t>(exit.operation));
+                    if (exit.receiver_non_nil && minor >= 2) out << " non-nil-receiver";
+                    out << " immediate "
                         << exit.immediate << " arguments " << values(exit.arguments) << " result "
                         << index_or_absent(exit.result_slot) << " resume " << exit.resume;
                     break;
@@ -480,6 +484,8 @@ std::string disassemble(const nvr::Image& image) {
     }
     if (image.transferable_layouts) {
         out << "\ntransferable-layouts " << indices(*image.transferable_layouts) << "\n";
+        for (const auto& cell : image.transferable_cell_layouts)
+            out << "transferable-cell-layout " << cell.cell_layout << " box " << index_or_absent(cell.box_layout) << "\n";
     }
     if (image.source_map) {
         out << "\nsource-map\n";
@@ -500,6 +506,7 @@ std::string disassemble(const nvr::Image& image) {
 
 nvr::Image assemble(std::string_view text) {
     nvr::Image image;
+    std::vector<std::pair<std::size_t, std::uint32_t>> receiver_hint_types;
     bool header = false;
     bool entry = false;
     std::size_t number = 0;
@@ -522,12 +529,16 @@ nvr::Image assemble(std::string_view text) {
             }
             header = true;
             const auto version = in.next("format version");
-            if (version.size() != 3 || !version.starts_with("1.") ||
-                version[2] < '0' || version[2] - '0' > nvr::minor_version) {
+            const auto digits = std::string_view(version).substr(version.starts_with("1.") ? 2 : version.size());
+            std::uint16_t minor{};
+            const auto digits_end = digits.data() + digits.size();
+            const auto [next, error] = std::from_chars(digits.data(), digits_end, minor);
+            if (error != std::errc{} || next != digits_end || minor > nvr::minor_version ||
+                (digits.size() > 1 && digits.front() == '0')) {
                 in.error("NVR " + version + " is not supported; this assembler writes 1.0 through 1." +
                          std::to_string(nvr::minor_version));
             }
-            image.minor_version = static_cast<std::uint16_t>(version.back() - '0');
+            image.minor_version = minor;
             in.keyword("profile");
             if (in.index("graph profile") != nvr::graph_profile) {
                 in.error("only graph profile 1 is supported");
@@ -725,6 +736,13 @@ nvr::Image assemble(std::string_view text) {
                 break;
             case nvr::ExitKind::State:
                 exit.operation = static_cast<nvr::StateOp>(in.choice(state_ops, "state operation"));
+                if (in.peek("non-nil-receiver")) {
+                    in.keyword("non-nil-receiver");
+                    if (image.minor_version < 2 || !nvr::has_nil_checked_receiver(exit.operation)) {
+                        in.error("non-nil-receiver requires a nil-checked object state operation");
+                    }
+                    exit.receiver_non_nil = true;
+                }
                 if (exit.operation == nvr::StateOp::Kernel && image.minor_version < 6) {
                     in.error("kernel exits require NVR 1.6");
                 }
@@ -741,9 +759,27 @@ nvr::Image assemble(std::string_view text) {
                 if (exit.operation == nvr::StateOp::ConcatText && image.minor_version < nvr::concat_minor_version) {
                     in.error("concat-text requires NVR 1." + std::to_string(nvr::concat_minor_version));
                 }
+                if (exit.operation == nvr::StateOp::AppendRun && image.minor_version < nvr::append_run_minor_version) {
+                    in.error("append-run requires NVR 1." + std::to_string(nvr::append_run_minor_version));
+                }
+                if (exit.operation == nvr::StateOp::RetainCellStorage && image.minor_version < nvr::pointer_minor_version) {
+                    in.error("retain-cell-storage requires NVR 1." + std::to_string(nvr::pointer_minor_version));
+                }
+                if (exit.operation == nvr::StateOp::RegisterSoftCell && image.minor_version < nvr::soft_minor_version) {
+                    in.error("register-soft-cell requires NVR 1." + std::to_string(nvr::soft_minor_version));
+                }
+                if (exit.operation == nvr::StateOp::RetainObjectStorage &&
+                    image.minor_version < nvr::object_storage_minor_version) {
+                    in.error("retain-object-storage requires NVR 1." +
+                             std::to_string(nvr::object_storage_minor_version));
+                }
                 in.keyword("immediate");
                 exit.immediate = in.index("immediate");
                 arguments();
+                if (exit.receiver_non_nil) {
+                    if (exit.arguments.empty()) in.error("non-nil-receiver requires an object receiver");
+                    receiver_hint_types.emplace_back(number, exit.arguments.front().type);
+                }
                 result();
                 resume();
                 break;
@@ -767,9 +803,18 @@ nvr::Image assemble(std::string_view text) {
                 break;
             case nvr::ExitKind::Scheduler:
                 exit.scheduler = static_cast<nvr::SchedulerOp>(in.choice(scheduler_ops, "scheduler operation"));
+                if (nvr::is_request_operation(exit.scheduler) &&
+                    image.minor_version < nvr::started_request_minor_version) {
+                    in.error("started host request operations require NVR 1." +
+                             std::to_string(nvr::started_request_minor_version));
+                }
                 in.keyword("target");
                 exit.target = in.index("scheduler target");
                 arguments();
+                if (image.minor_version < nvr::started_request_minor_version && nvr::selects_a_request(image, exit)) {
+                    in.error("a request select arm requires NVR 1." +
+                             std::to_string(nvr::started_request_minor_version));
+                }
                 result();
                 resume();
                 break;
@@ -802,6 +847,13 @@ nvr::Image assemble(std::string_view text) {
             if (image.minor_version < 5) in.error("transferable layouts require NVR 1.5");
             if (image.transferable_layouts) in.error("a second transferable layout list");
             image.transferable_layouts = in.indices("transferable layout");
+        } else if (record == "transferable-cell-layout") {
+            if (image.minor_version < nvr::pointer_minor_version || !image.transferable_layouts)
+                in.error("transferable Cell layouts require NVR 1.11 transferable-layouts");
+            const auto cell = in.index("transferable Cell layout");
+            in.keyword("box");
+            const auto box = in.index_or_absent("primitive borrow box layout");
+            image.transferable_cell_layouts.push_back({cell, box});
         } else if (record == "source-map") {
             if (image.source_map) {
                 in.error("a second source map");
@@ -837,6 +889,11 @@ nvr::Image assemble(std::string_view text) {
     }
     if (!entry) {
         throw AssemblyError(number, "the text has no entry");
+    }
+    for (const auto& [line, type] : receiver_hint_types) {
+        if (type >= image.types.size() || image.types[type].kind != nvr::TypeKind::Object) {
+            throw AssemblyError(line, "non-nil-receiver requires an object receiver");
+        }
     }
     return image;
 }

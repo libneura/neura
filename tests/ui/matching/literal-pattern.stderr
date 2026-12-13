@@ -1,9 +1,0 @@
-error[E0231]: a literal pattern is not supported
- --> $DIR/literal-pattern.nra:7:16
-  |
-7 |     Shape.Line(1) => 1,
-  |                ^ literal patterns are not part of 0.3.0
-  |
-  = help: bind the value and test it in a guard
-
-For more information about this error, try `neura explain E0231`.

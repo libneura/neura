@@ -1,8 +1,8 @@
 // for and for-each loops: scope, continue running the step, nested loops,
 // early exits, empty collections, a collection expression evaluated once,
 // and element writes that the loop observes.
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
+import Std.Io.Console as console;
+import Std.Program as program;
 
 let Loops = module:program.Entry (
     let report = func(holds: bool, label: string) -> void {
@@ -67,7 +67,7 @@ let Loops = module:program.Entry (
         return total;
     };
 
-    let first_negative = func(values: int32[list]) -> int32 {
+    let first_negative = func(values: List<int32>) -> int32 {
         for (let value: int32 in values) {
             if (value < 0) {
                 return value;
@@ -76,7 +76,7 @@ let Loops = module:program.Entry (
         return 0;
     };
 
-    let count_until_zero = func(values: int32[list]) -> int32 {
+    let count_until_zero = func(values: List<int32>) -> int32 {
         let count: int32 = 0;
         for (let value in values) {
             if (value == 0) {
@@ -98,7 +98,7 @@ let Loops = module:program.Entry (
     };
 
     let visit_changed = func() -> int32 {
-        let values: int32[list] = new([1, 2, 3]);
+        let values: List<int32> = new([1, 2, 3]);
         let total: int32 = 0;
         for (let value in values) {
             values[2] = 30;
@@ -107,14 +107,14 @@ let Loops = module:program.Entry (
         return total;
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         report(sum_below(5) == 10, "for: sum below 5 is 10");
         report(sum_below(0) == 0, "for: no iterations below 0");
         report(sum_odd_below(10) == 25, "for: continue runs the step");
         report(pairs_until(3) == 10, "for: nested loops with break");
         report(first_power_above(100) == 128, "for (;;) leaves by return");
         report(sum([4, 5, 6]) == 15, "for-each over an array");
-        let empty: int32[list] = new;
+        let empty: List<int32> = new;
         report(first_negative(empty) == 0, "for-each over an empty list");
         report(first_negative(new([3, -4, -5])) == -4, "for-each returns early");
         report(count_until_zero(new([1, -1, 2, 0, 3])) == 2, "for-each with continue and break");

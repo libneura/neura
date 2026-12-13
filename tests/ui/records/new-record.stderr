@@ -1,0 +1,13 @@
+error[E0585]: a record is constructed without 'new'
+ --> $DIR/new-record.nra:3:26
+  |
+3 | const f = func() -> P => new P(1, 2);
+  |                          ^^^ remove 'new'
+  |
+  = note: a record is a value: it is stored in its words wherever it is held
+help: remove 'new'
+  |
+3 | const f = func() -> P => new P(1, 2);
+  |                          ----
+
+For more information about this error, try `neura explain E0585`.

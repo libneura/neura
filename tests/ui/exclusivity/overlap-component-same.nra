@@ -1,0 +1,11 @@
+// E0599: one scalar component of a record borrowed twice by one call.
+const P = record (let x: int, let y: int);
+const swap = func(a: &int, b: &int) {
+    const t = a;
+    a = b;
+    b = t;
+};
+const f = func() {
+    let p = P(1, 2);
+    swap(&p.x, &p.x);
+};

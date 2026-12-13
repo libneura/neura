@@ -10,7 +10,8 @@ const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const test = require('node:test');
 const {
-    BridgeRouter, DesktopStatus, FrameQueue, NativeChildChannel, NativeFrameKind: Kind, desktopLimits, parseRegistry,
+    BridgeRouter, DesktopStatus, FrameQueue, NativeChildChannel, NativeFrameKind: Kind, desktopLimits, openWindow,
+    parseRegistry,
 } = require('../../hosts/desktop/main');
 
 const fixtureOperations = [
@@ -156,6 +157,19 @@ test('a call past D-4 is TimedOut, the child gets Cancel, and the late reply is 
     assert.equal(cancel.body.readUInt32LE(0), readCall(call.body).id);
     bridge.onReturn(Buffer.concat([u32(readCall(call.body).id), u32(0), Buffer.from('late')]));
     assert.match(logged.at(-1), /late or unknown/);
+});
+
+test('a Return for a call ID the router never sent is dropped, and the pending call is answered', async () => {
+    const { channel, logged, router: bridge } = router();
+    const pending = bridge.call(1, 'fixture.echo', Buffer.from('real'));
+    await until(() => channel.frames.length === 1, 'the Call frame');
+    const id = readCall(channel.frames[0].body).id;
+    for (const unknown of [id + 1, 0, 0xffffffff]) {
+        bridge.onReturn(Buffer.concat([u32(unknown), u32(0), Buffer.from('forged')]));
+        assert.match(logged.at(-1), /late or unknown/);
+    }
+    bridge.onReturn(Buffer.concat([u32(id), u32(0), Buffer.from('real')]));
+    assert.equal(Buffer.from((await pending).bytes).toString(), 'real');
 });
 
 test('closing a window cancels its calls in the child and leaves the others', async () => {
@@ -468,6 +482,8 @@ test('the Neura child reassembles frames larger than one read, up to the largest
     await channel.ready;
     const large = Buffer.alloc(300000, 0x61);
     large[0] = 0x7b;
+    // Windows CRT text mode would change the CRLF or stop at Ctrl+Z.
+    large.set([0x0d, 0x0a, 0x1a, 0x00, 0xff], 65534);
     large[large.length - 1] = 0x7d;
     await queue.send(Kind.Call, callBody(1, 1, 'fixture.echo', large));
     // The largest request the host forwards: a Call frame of exactly D-3.
@@ -521,4 +537,19 @@ test('the Neura child runs past the 100,000,000 steps that neura run allows by d
     const closed = await channel.close();
     assert.equal(closed.error, null);
     assert.equal(closed.code, 0);
+});
+
+test('a window service refuses a window number never handed out and a closed window\'s number', () => {
+    let destroyed = false;
+    const window = { isDestroyed: () => destroyed };
+    const windows = new Map([[1, { window }]]);
+    const refused = { name: 'DesktopServiceError', status: DesktopStatus.InvalidInput, message: 'unknown window' };
+    assert.equal(openWindow(windows, 1), window);
+    assert.throws(() => openWindow(windows, 2), refused);
+    assert.throws(() => openWindow(windows, 0), refused);
+    // Closed, before the host removes it from its table, and after.
+    destroyed = true;
+    assert.throws(() => openWindow(windows, 1), refused);
+    windows.delete(1);
+    assert.throws(() => openWindow(windows, 1), refused);
 });

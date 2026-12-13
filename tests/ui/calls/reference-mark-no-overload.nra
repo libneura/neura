@@ -1,0 +1,8 @@
+// A '&' in a call that no overload matches is not reported as unbound
+// (E0293): the error stands alone, and check --fix removes nothing.
+const choose = func(value: int, other: int) -> string => "value"
+    or func(value: &int, other: int) -> string => "reference";
+const run = func {
+    let a = 1;
+    let picked = choose(&a, "text");
+};

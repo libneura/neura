@@ -1,8 +1,8 @@
-let clocks = import:Std.Time.SystemClock;
-let durations = import:Std.Time.Duration;
-let result = import:Std.Core.Result;
-let timers = import:Std.Concurrent.Timer;
-let test = import:Std.Test;
+import Std.Time.SystemClock as clocks;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+import Std.Concurrent.Timer as timers;
+import Std.Test as test;
 
 // Under --virtual-time these take no real time and are exact; without it
 // each would wait two hours.

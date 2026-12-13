@@ -9,7 +9,9 @@ tests/apps/web. Then it checks the refusals of the edge cases (E1022, E1024, E10
 of each kind of bundle, and that a tampered bundle is refused before anything runs.
 
 On Windows a server bundle runs only where this build has neura-server-host.exe, and the desktop target is
-built only where it has the native launcher; otherwise those cases say that they are not run.
+built only where it has the native launcher; otherwise those cases say that they are not run. Under the
+sanitizers (NEURA_TEST_SANITIZERS=1) it is not built either: a sanitized native child is larger than W-1, the
+64 MiB limit of one bundle file, which a desktop target cannot raise.
 
 usage: build.py <neura> <source directory> <scratch directory>
 """
@@ -44,6 +46,64 @@ def check(condition, what):
 def run(*args, cwd=None, env=None):
     return subprocess.run([str(NEURA), *map(str, args)], cwd=cwd, env=env, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace', timeout=600)
+
+
+def http_client_operator_arguments(first):
+    """The HTTP client option `neura run` gives the server host, seen through a stand-in host.
+
+    The bundle's `http_client_origins` requirement, not the presence of `origins.connect`, decides whether the
+    grant is scoped, and operator arguments after `--` cannot widen a scoped grant.
+    """
+    if WINDOWS:
+        print('note: the stand-in server host is a shell script; the HTTP client option checks are not run here')
+        return
+    tools = SCRATCH / 'stand-in-tools'
+    shutil.rmtree(tools, ignore_errors=True)
+    tools.mkdir()
+    # `neura run` hands a bundle to neura-run, which finds the server host beside itself.
+    run_tool = NEURA.parent / 'neura-run'
+    try:
+        os.link(run_tool, tools / 'neura-run')
+    except OSError:
+        shutil.copy2(run_tool, tools / 'neura-run')
+    host = tools / 'neura-server-host'
+    host.write_text('#!/bin/sh\nfor argument in "$@"; do printf "%s\\n" "$argument"; done\n')
+    host.chmod(0o755)
+
+    def host_arguments(bundle, *operator):
+        result = subprocess.run([str(tools / 'neura-run'), str(bundle), '--', *operator], stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace', timeout=60)
+        return result, [line for line in result.stdout.splitlines() if 'http-client' in line]
+
+    def bundle_copy(name, change):
+        copy = SCRATCH / name
+        shutil.rmtree(copy, ignore_errors=True)
+        shutil.copytree(first / 'dist/server', copy)
+        change(copy / 'bundle.json')
+        return copy
+
+    listed = first / 'dist/server'
+    no_key = bundle_copy('server-no-connect-key', lambda b: edit(b, '"origins":{"connect":[]}', '"origins":{}'))
+    unscoped = bundle_copy('server-unscoped', lambda b: edit(b, '"http_client_origins":1,', ''))
+    for bundle, expected, what in ((listed, ['--allow-http-client='], 'an explicit empty origin list'),
+                                   (no_key, ['--allow-http-client='], 'the requirement without a connect list'),
+                                   (unscoped, ['--allow-http-client'], 'a connect list without the requirement')):
+        result, options = host_arguments(bundle)
+        check(result.returncode == 0 and options == expected, f'the server host is given {expected} for {what}')
+        if result.returncode != 0 or options != expected:
+            print(result.stdout + result.stderr)
+    for bundle in (listed, no_key):
+        for option in ('--allow-http-client', '--allow-http-client=https://other.example'):
+            result, _ = host_arguments(bundle, option)
+            check(result.returncode != 0 and "cannot widen the bundle's HTTP client origin list" in result.stderr
+                  and option in result.stderr, f'{bundle.name}: {option} after -- is refused')
+        result, options = host_arguments(bundle, '--deny-http-client')
+        check(result.returncode == 0 and options == ['--allow-http-client=', '--deny-http-client'],
+              f'{bundle.name}: --deny-http-client after -- narrows the grant')
+    result, options = host_arguments(unscoped, '--allow-http-client=https://other.example')
+    check(result.returncode == 0 and options == ['--allow-http-client', '--allow-http-client=https://other.example'],
+          'an unscoped bundle passes the operator HTTP client options through')
+    shutil.rmtree(tools, ignore_errors=True)
 
 
 def refused(result, code, text, what):
@@ -108,16 +168,17 @@ def main():
     # A desktop target's child is a native executable, which needs this system's native launcher.
     native = any((NEURA.parent / 'lib/neura/launchers').glob(f'*/neura-launcher{EXE}'))
     if WINDOWS:
-        native = False
-        result = run('build', '--target', 'desktop', cwd=first, env=env)
-        check(result.returncode != 0 and 'the desktop host is unavailable on Windows in Neura 0.3.0' in result.stderr
-              and not (first / 'dist/desktop').exists(), f'desktop target is refused: {result.stdout}{result.stderr}')
-    elif not native:
+        check(native, 'the Windows SDK includes the PE launcher')
+    if not native:
         print(f'note: no native launcher in {NEURA.parent / "lib/neura/launchers"}; the desktop target is not built')
+    if native and os.environ.get('NEURA_TEST_SANITIZERS') == '1':
+        native = False
+        print('note: under the sanitizers the desktop child exceeds W-1 (64 MiB), so only the unsanitized jobs '
+              'build the desktop target')
     for name in ('server', 'web', 'desktop') if native else ('server', 'web'):
         for project in (first, second):
             result = run('build', '--project', '../neura.toml', '--target', name, cwd=project / 'server', env=env)
-            if name == 'desktop' and result.returncode != 0 and 'native' in (result.stdout + result.stderr):
+            if not WINDOWS and name == 'desktop' and result.returncode != 0 and 'native' in (result.stdout + result.stderr):
                 native = False
                 print(f'note: the desktop target needs native builds, which this build lacks: {result.stderr.strip()}')
                 break
@@ -156,6 +217,9 @@ def main():
     check(html.unescape(page).count(web['csp']) == 1 and "default-src 'none'" in web['csp'] and 'form-action' in web['csp'],
           'index.html carries the content-security policy of bundle.json')
     check(page.index('styles/') < page.index('neura-boot'), 'global stylesheet linked before the boot script')
+    server = json.loads((first / 'dist/server/bundle.json').read_text())
+    check(server['requires'].get('http_client_origins') == 1 and server['origins'].get('connect') == [],
+          'a server bundle preserves an explicit empty HTTP origin list')
     if native:
         desktop = json.loads((first / 'dist/desktop/bundle.json').read_text())
         import hashlib
@@ -163,6 +227,31 @@ def main():
               'desktop bundle embeds the web bundle with the same digest')
         check((first / 'dist/desktop/web/bundle.json').read_bytes() == (first / 'dist/web/bundle.json').read_bytes(),
               'embedded web bundle unchanged')
+        check(desktop['requires'].get('http_client_origins') == 1 and
+              desktop['origins'].get('connect') == ['https://api.example:8443'],
+              'desktop bundle inherits the embedded web target connect list')
+        child = first / 'dist/desktop' / desktop['image']['path']
+        if WINDOWS:
+            with child.open('rb') as executable:
+                check(child.suffix == '.exe' and executable.read(2) == b'MZ', 'desktop bundle contains a Win64 PE child')
+        policy = run('inspect', child)
+        check(policy.returncode == 0 and 'http_client (https://api.example:8443)' in policy.stdout,
+              'the desktop native child records its HTTP origin list')
+        # With no connect list on the desktop target or its ui target, the native child reaches no origin.
+        unlisted = copy_project('desktop-no-connect')
+        shutil.copy(first / 'neura.lock', unlisted / 'neura.lock')
+        edit(unlisted / 'neura.toml', '[targets.web.origins]\nconnect = ["https://api.example:8443"]\n', '')
+        result = run('build', '--target', 'desktop', cwd=unlisted, env=env)
+        check(result.returncode == 0, 'build a desktop target with no connect list')
+        if result.returncode == 0:
+            bare = json.loads((unlisted / 'dist/desktop/bundle.json').read_text())
+            check(bare['requires'].get('http_client_origins') == 1 and bare['origins'].get('connect') == [],
+                  'a desktop bundle with no connect list has an empty HTTP origin list')
+            policy = run('inspect', unlisted / 'dist/desktop' / bare['image']['path'])
+            check(policy.returncode == 0 and 'http_client (no origins)' in policy.stdout,
+                  'the desktop native child with no connect list reaches no origin')
+        else:
+            print(result.stdout + result.stderr)
 
     # Case 12: history routing writes 404.html and says what the host must do.
     routed = copy_project('routed')
@@ -204,6 +293,7 @@ def main():
             output, _ = host.communicate(timeout=30)
             if body != 'hi, Ada\n':
                 print(output)
+        http_client_operator_arguments(first)
     else:
         print(f'note: neura-server-host{EXE} is not built here; neura run of a server bundle is not run')
 
@@ -241,10 +331,11 @@ def main():
             'web', 'E1029', 'over W-1', 'a file over W-1 (case 35)')
 
     def fs_use(project):
-        edit(project / 'ui/main.nra', 'let web = import:Std.Web;', 'let web = import:Std.Web;\nlet files = import:Std.Fs.Fs;\nlet paths = import:Std.Fs.Path;')
+        edit(project / 'ui/main.nra', 'import Std.Web as web;', 'import Std.Web as web;\nimport Std.Fs.Fs as files;\nimport Std.Fs.Path as paths;')
         edit(project / 'ui/main.nra', 'last counter = make_counter();', 'last counter = make_counter();\n        last found = files.exists(paths.of("x"));')
     variant('fs', fs_use, 'web', 'E1027', 'neura.fs.', 'a web target that reaches the file system (case 28)')
-    variant('unlisted', lambda p: edit(p / 'neura.toml', 'capabilities = ["http_server", "app", "sql"]', 'capabilities = ["sql"]'),
+    variant('unlisted', lambda p: edit(p / 'neura.toml', 'capabilities = ["http_server", "app", "sql", "http_client"]',
+                                       'capabilities = ["sql"]'),
             'server', 'E1027', "group 'app', not listed", 'a server image using a group it does not list')
 
     if failures:

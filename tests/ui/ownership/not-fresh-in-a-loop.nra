@@ -1,0 +1,23 @@
+// E0465: a construction inside a loop runs once per iteration, so a target
+// defined outside the loop would get one owner per iteration.
+import * from Std.Core.Pointer;
+
+let Point = class (
+    export let x: int64 = 0;
+);
+
+let Holder = class (
+    export let owner: UniquePointer<Point>? = nil;
+);
+
+const run = func(first: Holder, second: Holder) {
+    let target = new Point();
+    for (let i: int = 0; i < 2; i++) {
+        let made: UniquePointer<Point> = new(target);
+        if (i == 0) {
+            first.owner = made;
+        } else {
+            second.owner = made;
+        }
+    }
+};

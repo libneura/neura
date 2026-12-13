@@ -1,9 +1,9 @@
 error[E0491]: unreachable match arm
  --> $DIR/tuple-unreachable.nra:8:5
   |
-7 |     [_, _] => 1,
+7 |     (_, _) => 1,
   |     ------ this earlier arm covers every value it matches
-8 |     [Light.Red, _] => 2,
+8 |     (Light.Red, _) => 2,
   |     ^^^^^^^^^^^^^^ no value reaches this arm
   |
   = help: remove the arm, or move it before the arms that cover it

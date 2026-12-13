@@ -4,14 +4,14 @@
 // default) or, with the argument "running", loops and asks between steps
 // whether it is cancelled. The latency is the time from the cancel event to
 // the last finish event in the trace (--trace-events with --trace-wall-time).
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let cancellation = import:Std.Concurrent.Cancellation;
-let channels = import:Std.Concurrent.Channel;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Concurrent.Channel as channels;
 
 const tasks: int = 1000;
 
-let parked = func(ready: channels.Sender<int>, never: channels.Receiver<int>) -> int {
+const parked = func(ready: channels.Sender<int>, never: channels.Receiver<int>) -> int {
     ready.send(1);
     return match (never.receive()) {
         channels.Received.Value(value) => value,
@@ -19,7 +19,7 @@ let parked = func(ready: channels.Sender<int>, never: channels.Receiver<int>) ->
     };
 };
 
-let running = func(ready: channels.Sender<int>) -> int {
+const running = func(ready: channels.Sender<int>) -> int {
     ready.send(1);
     let rounds = 0;
     while (!cancellation.requested()) {
@@ -29,10 +29,10 @@ let running = func(ready: channels.Sender<int>) -> int {
 };
 
 export let Main = module : program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         let spin = args.length > 0 && args[0] == "running";
-        let [ready, started, ready_closer] = channels.open<int>(64);
-        let [unused, never, never_closer] = channels.open<int>(1);
+        let (ready, started, ready_closer) = channels.open<int>(64);
+        let (unused, never, never_closer) = channels.open<int>(1);
         let stopped = 0;
         scope (group) {
             for (let index: int = 0; index < tasks; index++) {

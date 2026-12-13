@@ -1,0 +1,17 @@
+close falls
+falls: ok 5
+closes 1
+close propagates
+propagates: error propagates failed
+closes 2
+close returns ok
+returns ok: ok 10
+closes 3
+close returns err
+returns err: error the body failed
+closes 4
+close loop 0
+close loop 1
+close loop 2
+loops: ok 6
+closes 7

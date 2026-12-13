@@ -1,0 +1,11 @@
+error[E0492]: a value of type P cannot be held in any
+ --> $DIR/any-generic.nra:3:37
+  |
+3 | const box = func<T>(v: T) -> any => v;
+  |                                     ^ packed here in a generic body
+4 | const f = func() => box(P(1));
+  |                     --------- instantiated here
+  |
+  = help: hold it in a class and pack the reference
+
+For more information about this error, try `neura explain E0492`.

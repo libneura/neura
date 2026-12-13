@@ -1,0 +1,2 @@
+// '#' outside a tag is not a token of the language (E0272), and has no fix.
+let value = 1 # 2;

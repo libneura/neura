@@ -1,18 +1,18 @@
 // Discarded results (W0003): of a #NoDiscard function, and of any call that
 // returns a #NoDiscard type. A result bound to '_' or used is not reported.
-#NoDiscard(reason: "check whether it was written")
-let write = func(text: string) -> bool {
+.NoDiscard(reason: "check whether it was written")
+const write = func(text: string) -> bool {
     return text.byte_length > 0;
 };
 
-#NoDiscard
-let Status = enum (Done, Failed);
+.NoDiscard
+const Status = enum (Done, Failed);
 
-let finish = func() -> Status {
+const finish = func() -> Status {
     return Status.Done;
 };
 
-let main_body = func() -> void {
+const main_body = func() -> void {
     write("data");
     finish();
     let _ = write("data");

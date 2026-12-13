@@ -1,0 +1,13 @@
+error[E0201]: expected ';'
+ --> $DIR/missing-semicolon-guess.nra:5:8
+  |
+5 |     var n = 0;
+  |        ^ expected ';' here
+  |         - found 'n'
+  |
+help: add the missing ';'
+  |
+5 |     var; n = 0;
+  |        +
+
+For more information about this error, try `neura explain E0201`.

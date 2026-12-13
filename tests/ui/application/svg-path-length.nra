@@ -1,0 +1,2 @@
+// pathLength is in the SVG attribute tables, so it keeps its capital on an SVG element.
+let view = html() { <svg viewBox="0 0 10 10"><path d="M0 0 L10 10" pathLength="3"></path></svg> };

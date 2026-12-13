@@ -1,0 +1,14 @@
+error[E0592]: a member read or call through an optional
+ --> $DIR/optional-narrowing-module-let.nra:9:59
+  |
+9 |     export let read = func() -> int => if (shared != nil) shared.n else 0;
+  |                                                           ^^^^^^^^
+  |                                                           ------ this has type Leaf?, which may be absent
+  |
+  = help: bind it to a local and test that: a test does not narrow a 'let' global, which any call can change ('const value = shared;')
+help: unwrap it, which traps when it is absent
+  |
+9 |     export let read = func() -> int => if (shared != nil) (shared as Leaf).n else 0;
+  |                                                           +      +++++++++
+
+For more information about this error, try `neura explain E0592`.

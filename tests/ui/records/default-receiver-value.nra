@@ -1,0 +1,11 @@
+// A record gets an interface's default member as a copy whose receiver is
+// the record, so the copy may call members on its receiver but may not use
+// it as a value of the interface, which a record is not converted to.
+let Shape = interface (
+    export let area = func() -> int;
+    export let same = func() -> Shape => instance;
+);
+const Square = record (side: int) implements Shape (
+    export const area = func() -> int => side * side;
+);
+let nine = Square(3).same().area();

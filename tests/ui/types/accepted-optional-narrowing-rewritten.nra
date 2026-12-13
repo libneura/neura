@@ -1,0 +1,13 @@
+// A read a test proves present stays narrowed where lowering rewrites the
+// expression around it: `x === nil` as `x == nil`, `a !== b` as
+// `!(a === b)`, and the arguments of a call through `?.`
+// (Types.md, Narrowing).
+let Box = class ( export let n: int = 1; export last next: Box? = nil;
+    export let take = func(v: int) -> int => v; );
+const a = func(n: Box?) -> bool => n != nil && n.next == nil;
+const b = func(n: Box?, other: Box?) -> int => if (n != nil) other?.take(n.n) ?? 0 else 0;
+const d = func(n: Box?) -> int => if (n !is Box) 0 else n.n;
+const e = func(n: Box?) -> int {
+    if (n != nil && n.next != nil) { return n.next.n; }
+    return 0;
+};

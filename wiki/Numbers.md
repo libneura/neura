@@ -1,7 +1,7 @@
 <!-- Generated from docs/lang/Numbers.md by scripts/generate-wiki.py. Edit that file, not this one. -->
 # Numbers
 
-[Wiki home](https://github.com/Kayyo321/neura/wiki) · [Language overview](https://github.com/Kayyo321/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/Kayyo321/neura/wiki/Status)
+[Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
 This page specifies Neura's integer and floating-point types: their representation, literals, arithmetic, comparisons, conversions, and failures. The compiler, the optimizer's constant folding, the neuron circuits, and NVM implement these rules, and the [release checklist](Release) lists the tests that check each one.
 
@@ -18,7 +18,38 @@ This page specifies Neura's integer and floating-point types: their representati
 
 ### Integer literals
 
-A literal is a sequence of decimal digits. It takes the integer type that its context expects. With no expected type it is `int32`. A [character literal](CoreLanguage#character-literals), such as `'A'`, is an integer literal of its byte's value with the same contextual typing, except that with no expected type it is `byte`. A literal outside its type's range is a compile-time error at the literal. A leading `-` belongs to the literal, so `-128` is a valid `int8` and `-9223372036854775808` a valid `int64`. A minus applied to an unsigned literal other than zero is out of range.
+A literal is a sequence of decimal digits. It takes the integer type that its context expects. With no expected type it is `int32`. A [byte literal](CoreLanguage#byte-literals), such as `b'A'`, is an integer literal of its byte's value whose type is always `byte`. A literal outside its type's range is a compile-time error at the literal. A leading `-` belongs to the literal, so `-128` is a valid `int8` and `-9223372036854775808` a valid `int64`. A minus applied to an unsigned literal other than zero is out of range.
+
+### Digit separators and type suffixes
+
+A numeric literal may group its digits with `'` and may end in a suffix that names its type.
+
+<!-- example: check -->
+```neura
+let population = 120'000'000u64;
+let offset = 64'000s32;
+let level = 100s16;
+let ratio = 13.885f64;
+let unit = 1f32;
+```
+
+| Suffix | Type |
+| --- | --- |
+| `s8`, `s16`, `s32`, `s64` | `int8`, `int16`, `int32`, `int64` |
+| `u8`, `u16`, `u32`, `u64` | `uint8`, `uint16`, `uint32`, `uint64` |
+| `f16`, `bf16`, `f32`, `f64` | `float16`, `bfloat16`, `float32`, `float64` |
+
+A suffix names a width, so `s32` is `int32` and therefore also `int`. No suffix means the names `int`, `byte`, or `float` by themselves.
+
+- A suffixed literal has its suffix's type whatever the context expects. `let small: uint8 = 1u32;` is a type error, and in `1 + 2u8` the unsuffixed `1` takes `uint8` from the other operand.
+- An integer suffix applies to a literal written with integer digits only. On a literal with a fraction or an exponent it is [E0107](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0107.md).
+- A float suffix applies to a float literal and to a literal written with integer digits only, so `1f32` is the `float32` value 1.
+- A suffix that is not in the table is [E0105](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0105.md).
+- The range and rounding rules above still apply: `300u8` and `-1u32` are out of range, and a float literal is rounded once into its suffix's format.
+
+`'` is ignored when the compiler reads the value, so `120'000'000` is 120000000. A separator sits between two digits of the same part of the number: the integer part, the fraction, or the exponent. A separator that starts or ends a part, repeats (`1''0`), or touches `.`, `e`, a sign, or the suffix is [E0106](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0106.md).
+
+A literal with no suffix keeps the contextual typing described above.
 
 ### Integer arithmetic
 
@@ -92,6 +123,8 @@ Float arithmetic is not reassociated or contracted: `a * b + c` rounds the produ
 | Float | Integer | The value truncated toward zero | Traps for a NaN, an infinity, or a truncated value outside the target range |
 | Float | Float | Exact when the target holds the value; otherwise rounded to nearest, ties to even, with infinities on overflow | None; a NaN becomes the target's canonical NaN |
 | Enum | Integer | The variant's ordinal, in declaration order from 0 | Traps when the ordinal is outside the target range |
+
+A conversion to an integer type or to `char` whose operand is a literal expression is checked when the program compiles: when it would trap, it is [E0424](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0424.md) at the operand, which names the value, the target, and a type that holds the value. A literal expression is a numeric literal, possibly negated, with or without a suffix; or unsuffixed integer literals combined with unary `-` and `~` and binary `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `<<` and `>>`; either in any number of parentheses. Its value is the one the conversion receives: the arithmetic is done in the type the literals take, `int32` (`uint32` for `as char`), and a float literal is its value in its format, truncated toward zero. So `300 as uint8`, `-1 as uint32`, `(200 + 100) as uint8`, `256.0 as uint8` and `1e10 as int32` are errors, and `255.9 as uint8` is 255. When the literal arithmetic itself traps, as in `(1 / 0) as uint8`, the program builds and that operation traps when it runs. A conditional is not evaluated, and a named value is no literal expression, whether a `let`, `last` or `const` binding: `let x = 300; x as uint8` builds and traps when it runs.
 
 A conversion trap uses trap reason 1. There are no implicit conversions, no conversions to or from `bool`, and no conversion from an integer to an enum. Conversions between enums are not provided.
 

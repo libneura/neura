@@ -1,8 +1,8 @@
 error[E0494]: optional access on a receiver that is never absent
-  --> $DIR/optional-module-receiver.nra:15:22
+  --> $DIR/optional-module-receiver.nra:15:24
    |
-15 | let read = func() => Tools?.answer;
-   |                      ^^^^^ this names a module, not a value
+15 | const read = func() => Tools?.answer;
+   |                        ^^^^^ this names a module, not a value
    |
    = help: use '.' to read a member of a module
 

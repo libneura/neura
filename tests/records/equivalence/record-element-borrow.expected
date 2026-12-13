@@ -1,0 +1,10 @@
+7 8 2
+P(x: 8, inner: Inner(n: 2)) P(x: 40, inner: Inner(n: 2))
+P(x: 8, inner: Inner(n: 14)) P(x: 94, inner: Inner(n: 13)) 1
+8 99
+P(x: 4, inner: Inner(n: 11)) P(x: 8, inner: Inner(n: 99))
+P(x: 0, inner: Inner(n: 22))
+P(x: 0, inner: Inner(n: 11))
+P(x: 1508, inner: Inner(n: 15014)) P(x: 1594, inner: Inner(n: 15013)) 22555500
+P(x: 0, inner: Inner(n: 11)) P(x: 0, inner: Inner(n: 0))
+P(x: 0, inner: Inner(n: 11)) P(x: 0, inner: Inner(n: 11))

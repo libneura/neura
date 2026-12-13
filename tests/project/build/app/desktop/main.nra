@@ -1,11 +1,11 @@
 // The desktop child of the project build fixture: one window over the web bundle and one bridge operation.
-let desktop = import:Std.Desktop;
-let program = import:Std.Program;
-let.promote _ = import:Std.Core.Result;
-let.promote _ = import:Std.Core.Unit;
+import Std.Desktop as desktop;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
 
 let Main = module:program.Entry (
-    let rename = func(call: desktop.Call) -> Result<uint8[list]> => Result<uint8[list]>.Ok(call.request());
+    let rename = func(call: desktop.Call) -> Result<List<uint8>> => Result<List<uint8>>.Ok(call.request());
 
     let start = func(context: desktop.Context) -> Result<Unit> {
         match (context.open_window("Counter", 640, 480)) {
@@ -19,6 +19,6 @@ let Main = module:program.Entry (
         return context.run(dispatcher);
     };
 
-    export let.override main = func(args: string[]) -> program.ExitCode =>
+    export override let main = func(args: string[]) -> program.ExitCode =>
         desktop.run_application(new desktop.Registry(new(["counter.rename"])), start);
 );

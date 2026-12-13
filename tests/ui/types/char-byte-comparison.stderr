@@ -1,0 +1,7 @@
+error[E0403]: expected char, got uint8
+ --> $DIR/char-byte-comparison.nra:3:22
+  |
+3 | let same = letter == b'A';
+  |                      ^^^^ expected char, found uint8
+
+For more information about this error, try `neura explain E0403`.

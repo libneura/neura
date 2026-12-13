@@ -1,0 +1,15 @@
+// A lambda in a 'mut' method cannot read the receiver's components: the
+// receiver is the caller's borrowed place. A copy in a local is what it reads.
+const P = record (let x: int, scale: int) (
+    export mut const grow = func() -> int {
+        const s = scale;
+        const copied = func() -> int => s + 1;
+        x += copied();
+        const direct = func() -> int => scale + 1;
+        return direct();
+    };
+    export const read = func() -> int {
+        const f = func() -> int => scale + x;
+        return f();
+    };
+);

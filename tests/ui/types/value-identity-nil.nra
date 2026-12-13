@@ -1,0 +1,3 @@
+// '=== nil' on an optional value (E0597): the fix writes '== nil', the
+// absence test.
+const missing = func(a: int?) -> bool => a === nil;

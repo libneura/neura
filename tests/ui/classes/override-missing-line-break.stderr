@@ -1,0 +1,15 @@
+error[E0502]: inherited member 'f' requires 'override'
+ --> $DIR/override-missing-line-break.nra:8:5
+  |
+4 |     export let f = func -> int => 1;
+  |                - 'f' is inherited from here
+...
+8 |     export let
+  |     ^^^^^^^^^^... replaces the inherited 'f'
+  |
+help: declare it as an override
+  |
+8 |     export override let
+  |            +++++++++
+
+For more information about this error, try `neura explain E0502`.

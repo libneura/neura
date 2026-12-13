@@ -1,14 +1,14 @@
-let cc = import:Std.Net.Http.CacheControl;
-let.promote _ = import:Std.Time.Clock;
-let dates = import:Std.Net.Http.Date;
-let hashing = import:Std.Core.Hash;
-let header_map = import:Std.Net.Http.Headers;
-let instant = import:Std.Time.Instant;
-let methods = import:Std.Net.Http.Method;
-let.promote _ = import:Std.Core.Optional;
-let.promote _ = import:Std.Core.Result;
-let statuses = import:Std.Net.Http.Status;
-let strings = import:Std.Text.Strings;
+import Std.Net.Http.CacheControl as cc;
+import * from Std.Time.Clock;
+import Std.Net.Http.Date as dates;
+import Std.Core.Hash as hashing;
+import Std.Net.Http.Headers as header_map;
+import Std.Time.Instant as instant;
+import Std.Net.Http.Method as methods;
+import * from Std.Core.Optional;
+import * from Std.Core.Result;
+import Std.Net.Http.Status as statuses;
+import Std.Text.Strings as strings;
 
 /// @brief HTTP caching (RFC 9111): stored responses, the freshness and age calculations of section 4.2, the
 /// storage rules of section 3, and an in-memory `ResponseCache`.
@@ -24,8 +24,8 @@ let strings = import:Std.Text.Strings;
 /// reading: a qualified `no-cache` or `private` is treated like the unqualified directive. `Vary: *` responses
 /// are not stored; other `Vary` responses are stored with the nominated request fields, and a lookup whose
 /// fields differ is a miss (section 4.1).
-/// @see [Std.Net.Http.Cache](https://github.com/Kayyo321/neura/wiki/Stdlib-Net-Http-Cache)
-#Since("0.3.0")
+/// @see [Std.Net.Http.Cache](https://github.com/libneura/neura/wiki/Stdlib-Net-Http-Cache)
+.Since("0.3.0")
 export let Cache = module (
     /// @brief The saturation bound of age and lifetime arithmetic, in seconds (RFC 9111 section 1.2.2).
     export const Infinity: int64 = 2147483648;
@@ -35,21 +35,21 @@ export let Cache = module (
 
     /// @brief A response as a cache keeps it: status, header fields, content, and the times of the request and
     /// of the response's arrival (section 4.2.3).
-    #[Final, NotThreadSafe]
-    export let StoredResponse = class (
+    .[NotThreadSafe]
+    export const StoredResponse = class (
         /// @brief The status code.
         export last status: int;
         /// @brief The response header fields (a copy owned by the stored response).
         export last fields: header_map.Headers;
         /// @brief The response content (a copy owned by the stored response).
-        export last body: uint8[list];
+        export last body: List<uint8>;
         /// @brief The clock reading when the request was sent ("request_time").
         export last request_time: instant.Instant;
         /// @brief The clock reading when the response was received ("response_time").
         export last response_time: instant.Instant;
 
         /// @brief Copies the header fields and the content.
-        export let init = func(code: int, response_fields: header_map.Headers, content: uint8[list],
+        export const init = func(code: int, response_fields: header_map.Headers, content: List<uint8>,
             requested: instant.Instant, received: instant.Instant) {
             status = code;
             fields = response_fields.copy();
@@ -62,12 +62,12 @@ export let Cache = module (
         };
 
         /// @brief Equal status, fields, content and times.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: StoredResponse) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: StoredResponse) {
                 return false;
             }
-            if (status != that.status || not fields.equals(that.fields) || body.length != that.body.length
-                || not request_time.equals(that.request_time) || not response_time.equals(that.response_time)) {
+            if (status != that.status || !fields.equals(that.fields) || body.length != that.body.length
+                || !request_time.equals(that.request_time) || !response_time.equals(that.response_time)) {
                 return false;
             }
             for (let i = 0; i < body.length; i++) {
@@ -79,7 +79,7 @@ export let Cache = module (
         };
 
         /// @brief Combines the status, fields, content and times.
-        export let.override hash_code = func -> uint32 {
+        export override const hash_code = func -> uint32 {
             let hash = hashing.combine(17, status.hash_code());
             hash = hashing.combine(hash, fields.hash_code());
             for (let b in body) {
@@ -90,15 +90,15 @@ export let Cache = module (
         };
 
         /// @brief The status, the number of fields and content bytes, and the two times.
-        export let.override to_string = func -> string =>
-            "StoredResponse{status=" .. status.to_string() .. ", fields=" .. fields.size().to_string() .. ", body="
-            .. body.length.to_string() .. " bytes, request_time=" .. request_time.to_string() .. ", response_time="
-            .. response_time.to_string() .. "}";
+        export override const to_string = func -> string =>
+            "StoredResponse{status=" + status.to_string() + ", fields=" + fields.size().to_string() + ", body="
+            + body.length.to_string() + " bytes, request_time=" + request_time.to_string() + ", response_time="
+            + response_time.to_string() + "}";
     );
 
     /// @brief Every term of the age calculation of RFC 9111 section 4.2.3, in seconds.
-    #[Final, Immutable, ThreadSafe]
-    export let AgeTerms = class (
+    .[Immutable, ThreadSafe]
+    export const AgeTerms = class (
         /// @brief The Age field value, or 0 when absent or invalid.
         export last age_value: int64;
         /// @brief The Date field value as epoch seconds (the response time when absent or invalid).
@@ -117,7 +117,7 @@ export let Cache = module (
         export last current_age: int64;
 
         /// @brief Stores the eight terms.
-        export let init = func(age: int64, date: int64, apparent: int64, delay: int64, corrected: int64,
+        export const init = func(age: int64, date: int64, apparent: int64, delay: int64, corrected: int64,
             initial: int64, resident: int64, current: int64) {
             age_value = age;
             date_value = date;
@@ -130,27 +130,27 @@ export let Cache = module (
         };
 
         /// @brief Equal terms.
-        export let.override equals = func(other: class) -> bool {
-            if (other is not that: AgeTerms) {
+        export override const equals = func(other: class) -> bool {
+            if (other !is that: AgeTerms) {
                 return false;
             }
             return to_string() == that.to_string();
         };
 
         /// @brief The hash of the text form.
-        export let.override hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
+        export override const hash_code = func -> uint32 => hashing.combine(17, strings.hash(to_string()));
 
         /// @brief The terms by name.
-        export let.override to_string = func -> string =>
-            "AgeTerms{age_value=" .. age_value.to_string() .. ", date_value=" .. date_value.to_string()
-            .. ", apparent_age=" .. apparent_age.to_string() .. ", response_delay=" .. response_delay.to_string()
-            .. ", corrected_age_value=" .. corrected_age_value.to_string() .. ", corrected_initial_age="
-            .. corrected_initial_age.to_string() .. ", resident_time=" .. resident_time.to_string()
-            .. ", current_age=" .. current_age.to_string() .. "}";
+        export override const to_string = func -> string =>
+            "AgeTerms{age_value=" + age_value.to_string() + ", date_value=" + date_value.to_string()
+            + ", apparent_age=" + apparent_age.to_string() + ", response_delay=" + response_delay.to_string()
+            + ", corrected_age_value=" + corrected_age_value.to_string() + ", corrected_initial_age="
+            + corrected_initial_age.to_string() + ", resident_time=" + resident_time.to_string()
+            + ", current_age=" + current_age.to_string() + "}";
     );
 
     /// @brief Which rule of RFC 9111 section 4.2.1 gave the freshness lifetime, with the lifetime in seconds.
-    export let Lifetime = enum (SharedMaxAge(int64), MaxAge(int64), Expires(int64), Heuristic(int64), Unknown);
+    export const Lifetime = enum (SharedMaxAge(int64), MaxAge(int64), Expires(int64), Heuristic(int64), Unknown);
 
     /// @brief The result of a cache lookup. `Fresh`: the stored response may be used without contacting the
     /// origin (it is fresh and meets the request's max-age and min-fresh, or it is stale within the request's
@@ -158,10 +158,10 @@ export let Cache = module (
     /// (section 4.3) before use. `Miss`: nothing usable is stored. The payload is the cache's own stored
     /// response: treat it as read-only and copy its fields (`fields.copy()`) before changing them, for example
     /// to replace `Age` (section 4), or the stored entry changes too.
-    export let Lookup = enum (Fresh(StoredResponse), Stale(StoredResponse), Miss);
+    export const Lookup = enum (Fresh(StoredResponse), Stale(StoredResponse), Miss);
 
     /// @brief The age terms of section 4.2.3 at `now`.
-    #NoDiscard
+    .NoDiscard
     export let age_terms = func(stored: StoredResponse, now: instant.Instant) -> AgeTerms {
         last response_time = stored.response_time.epoch_seconds;
         last age_value = age_field(stored.fields);
@@ -184,7 +184,7 @@ export let Cache = module (
     /// only), max-age, Expires minus Date, then, when `heuristic` is true and the status is heuristically
     /// cacheable or the response is `public`, 10% of Date minus Last-Modified (section 4.2.2; never negative).
     /// `Unknown` when no rule applies.
-    #NoDiscard
+    .NoDiscard
     export let lifetime = func(stored: StoredResponse, shared: bool, heuristic: bool) -> Lifetime {
         last directives = cc.of_headers(stored.fields);
         if (shared) {
@@ -213,10 +213,10 @@ export let Cache = module (
             },
             Optional.None => {},
         }
-        if (not heuristic || not (statuses.is_heuristically_cacheable(stored.status) || directives.is_public())) {
+        if (!heuristic || !(statuses.is_heuristically_cacheable(stored.status) || directives.is_public())) {
             return Lifetime.Unknown;
         }
-        return Lifetime.Unknown unless stored.fields.contains("Last-Modified");
+        return unless (stored.fields.contains("Last-Modified")) Lifetime.Unknown;
         last date_value = date_field(stored, "Date", response_time);
         // An invalid Last-Modified counts as the Date value, which gives a lifetime of 0.
         last modified = date_field(stored, "Last-Modified", date_value);
@@ -225,7 +225,7 @@ export let Cache = module (
     };
 
     /// @brief The seconds of a lifetime; 0 for `Unknown`.
-    #[Pure, ThreadSafe]
+    .[Pure, ThreadSafe]
     export let lifetime_seconds = func(value: Lifetime) -> int64 => match (value) {
         Lifetime.SharedMaxAge(seconds) => seconds,
         Lifetime.MaxAge(seconds) => seconds,
@@ -256,7 +256,7 @@ export let Cache = module (
     /// with Authorization and no must-revalidate, public or s-maxage, section 3.5), "vary *", and "no freshness
     /// information" (none of public, private in a private cache, Expires, max-age, s-maxage in a shared cache,
     /// or a heuristically cacheable status).
-    #NoDiscard
+    .NoDiscard
     export let refusal = func(method: string, request_fields: header_map.Headers, status: int,
         response_fields: header_map.Headers, shared: bool) -> string {
         if (method != "GET" && method != "HEAD") {
@@ -267,18 +267,18 @@ export let Cache = module (
         }
         last response = cc.of_headers(response_fields);
         last understood = status != 206 && status != 304;
-        return "status not understood" unless understood;
+        return unless (understood) "status not understood";
         if (cc.of_headers(request_fields).no_store()) {
             return "request no-store";
         }
-        if (response.no_store() && not response.must_understand()) {
+        if (response.no_store() && !response.must_understand()) {
             return "no-store";
         }
         if (shared && response.is_private()) {
             return "private";
         }
-        if (shared && request_fields.contains("Authorization") && not response.must_revalidate() && not response.is_public()
-            && not response.has("s-maxage")) {
+        if (shared && request_fields.contains("Authorization") && !response.must_revalidate() && !response.is_public()
+            && !response.has("s-maxage")) {
             return "authorization";
         }
         for (let name in response_fields.list_elements("Vary")) {
@@ -286,16 +286,16 @@ export let Cache = module (
                 return "vary *";
             }
         }
-        last explicit = response.is_public() || (not shared && response.is_private())
+        last explicit = response.is_public() || (!shared && response.is_private())
             || response_fields.contains("Expires") || response.has("max-age") || (shared && response.has("s-maxage"))
             || statuses.is_heuristically_cacheable(status);
-        return "no freshness information" unless explicit;
+        return unless (explicit) "no freshness information";
         return "";
     };
 
     /// @brief One stored response with its key, the request fields its Vary names, and its last use.
-    #[Final, NotThreadSafe]
-    let Entry = class (
+    .[NotThreadSafe]
+    const Entry = class (
         /// @brief The request method.
         export last method: string;
         /// @brief The target URI text.
@@ -303,16 +303,16 @@ export let Cache = module (
         /// @brief The stored response.
         export last stored: StoredResponse;
         /// @brief The lowercase field names that Vary nominates.
-        export last vary_names: string[list] = new;
+        export last vary_names: List<string> = new;
         /// @brief The joined request values of `vary_names` ("" when absent), parallel to it.
-        export last vary_values: string[list] = new;
+        export last vary_values: List<string> = new;
         /// @brief Whether each nominated field was present in the request, parallel to `vary_names`.
-        export last vary_present: bool[list] = new;
+        export last vary_present: List<bool> = new;
         /// @brief The use counter value of the last store or lookup hit.
         export let used: int64 = 0;
 
         /// @brief Records the response and the request fields Vary nominates.
-        export let init = func(request_method: string, target: string, response: StoredResponse,
+        export const init = func(request_method: string, target: string, response: StoredResponse,
             request_fields: header_map.Headers, tick: int64) {
             method = request_method;
             uri = target;
@@ -335,19 +335,19 @@ export let Cache = module (
         };
 
         /// @brief Whether the request's nominated fields equal the stored ones (section 4.1).
-        export let vary_matches = func(request_fields: header_map.Headers) -> bool {
+        export const vary_matches = func(request_fields: header_map.Headers) -> bool {
             for (let i = 0; i < vary_names.length; i++) {
                 last matched = match (request_fields.joined(vary_names[i])) {
                     Optional.Some(value) => vary_present[i] && value == vary_values[i],
-                    Optional.None => not vary_present[i],
+                    Optional.None => !vary_present[i],
                 };
-                return false unless matched;
+                return unless (matched) false;
             }
             return true;
         };
 
         /// @brief The method and URI.
-        export let.override to_string = func -> string => "Entry{" .. method .. " " .. uri .. "}";
+        export override const to_string = func -> string => "Entry{" + method + " " + uri + "}";
     );
 
     /// @brief An in-memory HTTP cache keyed by request method and target URI text, holding responses to GET and
@@ -359,8 +359,8 @@ export let Cache = module (
     /// (s-maxage, private, proxy-revalidate, Authorization). Heuristic freshness is on by default. The cache does
     /// not validate, collapse requests or serve `only-if-cached` itself: a Miss for an only-if-cached request is
     /// the caller's 504 (section 5.2.1.7).
-    #[Final, NotThreadSafe]
-    export let ResponseCache = class (
+    .[NotThreadSafe]
+    export const ResponseCache = class (
         /// @brief Whether the cache is shared (a proxy) rather than private (one user agent).
         export last shared: bool;
         /// @brief The maximum number of stored responses.
@@ -368,12 +368,12 @@ export let Cache = module (
         /// @brief Whether heuristic freshness (section 4.2.2) is used.
         let heuristic: bool = true;
         /// @brief The entries, in insertion order.
-        last entries: Entry[list] = new;
+        last entries: List<Entry> = new;
         /// @brief The use counter.
         let tick: int64 = 0;
 
         /// @brief An empty cache. Traps with "invalid argument: capacity" when `max_entries` is below 1.
-        export let init = func(is_shared: bool, max_entries: int) {
+        export const init = func(is_shared: bool, max_entries: int) {
             if (max_entries < 1) {
                 trap_with_message("invalid argument: capacity");
             }
@@ -382,19 +382,19 @@ export let Cache = module (
         };
 
         /// @brief Turns heuristic freshness on or off.
-        export let set_heuristic = func(enabled: bool) {
+        export const set_heuristic = func(enabled: bool) {
             heuristic = enabled;
         };
 
         /// @brief The number of stored responses.
-        export let size = func -> int => entries.length;
+        export const size = func -> int => entries.length;
 
         /// @brief Whether a response is stored for `method` and `uri`.
-        export let contains = func(method: string, uri: string) -> bool => find(method, uri) >= 0;
+        export const contains = func(method: string, uri: string) -> bool => find(method, uri) >= 0;
 
         /// @brief Stores the response to a `method` request for `uri` when section 3 allows it (see
         /// `refusal`); returns whether it was stored.
-        export let store = func(method: string, uri: string, request_fields: header_map.Headers,
+        export const store = func(method: string, uri: string, request_fields: header_map.Headers,
             response: StoredResponse) -> bool {
             if (refusal(method, request_fields, response.status, response.fields, shared) != "") {
                 return false;
@@ -416,15 +416,15 @@ export let Cache = module (
         /// @brief Looks up a stored response for a `method` request for `uri` at `now`, applying the request's
         /// no-cache, max-age, min-fresh and max-stale directives (section 5.2.1) and the response's no-cache,
         /// must-revalidate, proxy-revalidate and s-maxage limits on serving stale responses (section 4.2.4).
-        #NoDiscard
-        export let lookup = func(method: string, uri: string, request_fields: header_map.Headers,
+        .NoDiscard
+        export const lookup = func(method: string, uri: string, request_fields: header_map.Headers,
             now: instant.Instant) -> Lookup {
             last at = find(method, uri);
             if (at < 0) {
                 return Lookup.Miss;
             }
             last entry = entries[at];
-            return Lookup.Miss unless entry.vary_matches(request_fields);
+            return unless (entry.vary_matches(request_fields)) Lookup.Miss;
             tick++;
             entry.used = tick;
             last stored = entry.stored;
@@ -448,27 +448,27 @@ export let Cache = module (
                     Optional.Some(margin) => life - age >= margin,
                     Optional.None => true,
                 };
-                return enough ? Lookup.Fresh(stored) : Lookup.Stale(stored);
+                return if (enough) Lookup.Fresh(stored) else Lookup.Stale(stored);
             }
             last forbidden = response.must_revalidate()
                 || (shared && (response.proxy_revalidate() || response.has("s-maxage")));
             last tolerated = match (request.max_stale()) {
-                Optional.Some(limit) => not forbidden && age - life <= limit,
+                Optional.Some(limit) => !forbidden && age - life <= limit,
                 Optional.None => false,
             };
-            return tolerated ? Lookup.Fresh(stored) : Lookup.Stale(stored);
+            return if (tolerated) Lookup.Fresh(stored) else Lookup.Stale(stored);
         };
 
         /// @brief `lookup` at the clock's current time; the clock's error, if any, is returned.
-        #NoDiscard
-        export let lookup_with = func(clock: Clock, method: string, uri: string,
+        .NoDiscard
+        export const lookup_with = func(clock: Clock, method: string, uri: string,
             request_fields: header_map.Headers) -> Result<Lookup> {
             last now = clock.now()?;
             return Result<Lookup>.Ok(lookup(method, uri, request_fields, now));
         };
 
         /// @brief Removes every stored response for `uri` (any method); returns how many were removed.
-        export let invalidate = func(uri: string) -> int {
+        export const invalidate = func(uri: string) -> int {
             let removed = 0;
             let i = entries.length - 1;
             while (i >= 0) {
@@ -483,13 +483,13 @@ export let Cache = module (
 
         /// @brief Section 4.4: after a non-error (2xx or 3xx) response to a request whose method is not safe
         /// (unknown methods included), invalidates `uri`; returns how many responses were removed.
-        export let record_response = func(method: string, uri: string, status: int) -> int {
-            return if (methods.is_safe_name(method) || status < 200 || status > 399) -> 0
-                else -> invalidate(uri);
+        export const record_response = func(method: string, uri: string, status: int) -> int {
+            return if (methods.is_safe_name(method) || status < 200 || status > 399) 0
+                else invalidate(uri);
         };
 
         /// @brief Removes the response stored for `method` and `uri`; returns whether one was stored.
-        export let remove = func(method: string, uri: string) -> bool {
+        export const remove = func(method: string, uri: string) -> bool {
             last at = find(method, uri);
             if (at < 0) {
                 return false;
@@ -499,19 +499,19 @@ export let Cache = module (
         };
 
         /// @brief Removes every stored response.
-        export let clear = func {
+        export const clear = func {
             while (entries.length > 0) {
                 entries.remove_at(entries.length - 1);
             }
         };
 
         /// @brief The kind of cache, the number of entries and the capacity.
-        export let.override to_string = func -> string =>
-            "ResponseCache{" .. (shared ? "shared" : "private") .. ", " .. entries.length.to_string() .. "/"
-            .. capacity.to_string() .. "}";
+        export override const to_string = func -> string =>
+            "ResponseCache{" + (if (shared) "shared" else "private") + ", " + entries.length.to_string() + "/"
+            + capacity.to_string() + "}";
 
         /// @brief The index of the entry for `method` and `uri`, or -1.
-        let find = func(method: string, uri: string) -> int {
+        const find = func(method: string, uri: string) -> int {
             for (let i = 0; i < entries.length; i++) {
                 if (entries[i].method == method && entries[i].uri == uri) {
                     return i;
@@ -521,7 +521,7 @@ export let Cache = module (
         };
 
         /// @brief The index of the entry with the smallest use counter.
-        let least_recent = func -> int {
+        const least_recent = func -> int {
             let best = 0;
             for (let i = 1; i < entries.length; i++) {
                 if (entries[i].used < entries[best].used) {
@@ -572,13 +572,13 @@ export let Cache = module (
         if (value > bound) {
             return bound;
         }
-        return if (value < -bound) -> -bound
-            else -> value;
+        return if (value < -bound) -bound
+            else value;
     };
 
     /// @brief `value` limited to plus or minus 2147483648 (section 1.2.2).
     let saturate = func(value: int64) -> int64 => clamp(value, Infinity);
 
     /// @brief The larger of two values.
-    let maximum = func(a: int64, b: int64) -> int64 => a > b ? a : b;
+    let maximum = func(a: int64, b: int64) -> int64 => if (a > b) a else b;
 );

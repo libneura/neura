@@ -1,0 +1,3 @@
+// An anonymous class with an untyped field is a class of its own: retired
+// (E0298) without a fix.
+let point: class (export let x = 0;) = new;

@@ -1,0 +1,18 @@
+// E0462: ArrayList.remove_at returns the element it
+// removes from a list the target holds, and the callback keeps it in a global.
+import * from Std.Core.Pointer;
+import Std.Collections.ArrayList as lists;
+
+let Point = class (
+    export let x: int64 = 0;
+    export let parts: lists.ArrayList<Point> = new(new());
+);
+
+let kept: Point? = nil;
+
+const run = func(owner: UniquePointer<Point>) {
+    owner.with_mut(func(point: Point) {
+        let local = point.parts;
+        kept = local.remove_at(0);
+    });
+};

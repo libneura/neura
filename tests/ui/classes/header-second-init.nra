@@ -1,0 +1,8 @@
+// A class with a header has no other 'init' (E0302): the header declares
+// the class's one constructor.
+let Point = class (x: int, y: int) (
+    export let init = func() {
+        instance.x = 0;
+        instance.y = 0;
+    };
+);

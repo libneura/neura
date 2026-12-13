@@ -1,0 +1,7 @@
+let Shapes = module (
+    let Hidden = class (export size: int) (
+        export let twice: int = size * 2;
+    );
+
+    export let Shape = Hidden;
+);

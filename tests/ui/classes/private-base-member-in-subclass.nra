@@ -1,0 +1,10 @@
+// A subclass cannot name its base's private method (E0304): the member is
+// private to the class that declares it (docs/lang/Polymorphism.md,
+// "Private members").
+let Base = class (
+    let helper = func() -> int => 1;
+);
+
+let Derived = class : Base (
+    export let twice = func() -> int => helper() * 2;
+);

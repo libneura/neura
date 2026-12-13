@@ -1,0 +1,168 @@
+// test-options: --allow-net
+// host-dependent-counts: the client and the server exchange bytes over a real loopback socket
+import Std.Net.AcceptedConnection as accepted;
+import Std.Net.Rpc.Call as calls;
+import Std.Time.Duration as duration;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Net.Http.H2 as h2;
+import Std.Net.Rpc.Health as health;
+import Std.Net.TcpListener as listeners;
+import Std.Net.Rpc.Metadata as meta;
+import Std.Core.Optional as optional;
+import Std.Net.Rpc.ProtoWire as proto;
+import Std.Net.Rpc.Reflection as reflection;
+import Std.Core.Result as result;
+import Std.Net.Rpc.Status as statuses;
+import Std.Net.TcpStream as streams;
+import Std.Test as test;
+import Std.Core.Unit as unit;
+
+// Health Check and reflection's ServerReflectionInfo over Std.Net.Http.H2 on loopback, and Watch's
+// typed UNIMPLEMENTED.
+let GrpcServicesTests = module (
+    let none = func -> duration.Duration? => optional.Optional<duration.Duration>.None;
+
+    let make_server = func() -> grpc.GrpcServer {
+        last server = new grpc.GrpcServer(65536);
+        last checks = new health.HealthService();
+        checks.set_status("test.v1.Echo", health.ServingStatus.NotServing);
+        health.register(checks, server);
+        last registry = new reflection.ReflectionRegistry();
+        registry.add_service("test.v1.Echo", new);
+        reflection.register(registry, server);
+        return server;
+    };
+
+    let serve = func(connection: accepted.AcceptedConnection) -> string {
+        match (streams.adopt(connection)) {
+            result.Result.Ok(stream) => {
+                last served = make_server().serve_connection(new h2.TcpTransport(stream), new h2.H2Settings());
+                let _ = stream.close();
+                return match (served) {
+                    result.Result.Ok(_) => "served",
+                    result.Result.Err(problem) => "serve failed: " + problem.to_string(),
+                };
+            },
+            result.Result.Err(problem) => {
+                return "adopt failed: " + problem.to_string();
+            },
+        }
+    };
+
+    let connect = func(port: int) -> result.Result<h2.H2Client> =>
+        h2.connect_cleartext("127.0.0.1", port, duration.of_seconds(5), new h2.H2Settings());
+
+    let with_server = func(body: func(grpc.GrpcChannel) -> void) {
+        last listener = test.assert_ok<listeners.TcpListener>(listeners.bind("127.0.0.1", 0));
+        let outcome = "";
+        scope {
+            last client_task = spawn connect(listener.local_port);
+            last connection = test.assert_ok<accepted.AcceptedConnection>(listener.accept_handle());
+            last server_task = spawn serve(connection);
+            last client = test.assert_ok<h2.H2Client>(client_task.join());
+            body(grpc.channel_over(client, "proto", 65536));
+            let _ = client.close();
+            outcome = server_task.join();
+        }
+        let _ = listener.close();
+        test.assert_equal_string("served", outcome);
+    };
+
+    export let test_health_check = func() -> void {
+        with_server(func(channel: grpc.GrpcChannel) {
+            test.assert(test.assert_ok<health.ServingStatus>(health.check_remote(channel, "", none()))
+                == health.ServingStatus.Serving);
+            test.assert(test.assert_ok<health.ServingStatus>(health.check_remote(channel, "test.v1.Echo", none()))
+                == health.ServingStatus.NotServing);
+            last unknown = test.assert_err<health.ServingStatus>(health.check_remote(channel, "nope", none()));
+            test.assert_equal<int>(5, statuses.number(statuses.of_error(unknown).code));
+        });
+    };
+
+    // Watch would hold the connection's other calls while it runs (head-of-line blocking), so in this release it
+    // answers a typed UNIMPLEMENTED that says why (Health.WatchUnavailable), and the connection goes on. When
+    // Watch ships, this test changes with it.
+    export let test_health_watch_is_unimplemented = func() -> void {
+        with_server(func(channel: grpc.GrpcChannel) {
+            last call = test.assert_ok<grpc.ClientCall>(channel.open_call(health.watch_path(), meta.empty(), none()));
+            test.assert_ok<unit.Unit>(call.send(health.encode_request("")));
+            test.assert_ok<unit.Unit>(call.close_send());
+            last ended = statuses.of_error(test.assert_err<List<uint8>?>(call.receive()));
+            test.assert_equal<int>(12, statuses.number(ended.code));
+            test.assert_equal_string(health.WatchUnavailable, ended.message);
+            test.assert(test.assert_ok<health.ServingStatus>(health.check_remote(channel, "", none()))
+                == health.ServingStatus.Serving);
+        });
+    };
+
+    // ServerReflectionRequest { host = 1; file_by_filename = 3; list_services = 7; }.
+    let list_request = func -> List<uint8> {
+        last w = proto.writer();
+        w.write_string(1, "localhost");
+        w.write_string(7, "*");
+        return w.to_bytes();
+    };
+
+    let file_request = func -> List<uint8> {
+        last w = proto.writer();
+        w.write_string(3, "test/v1/echo.proto");
+        return w.to_bytes();
+    };
+
+    // The error_response (field 7) of a ServerReflectionResponse: its code, or -1 without one.
+    let error_code = func(bytes: List<uint8>) -> int {
+        last r = proto.reader(bytes);
+        while (r.has_next()) {
+            last key = test.assert_ok<proto.FieldKey>(r.read_key());
+            if (key.field == 7) {
+                last inner = test.assert_ok<proto.ProtoReader>(r.read_message());
+                while (inner.has_next()) {
+                    last inner_key = test.assert_ok<proto.FieldKey>(inner.read_key());
+                    if (inner_key.field == 1) {
+                        return test.assert_ok<int32>(inner.read_int32()) as int;
+                    }
+                    test.assert_ok<unit.Unit>(inner.skip(inner_key.wire_type));
+                }
+            } else {
+                test.assert_ok<unit.Unit>(r.skip(key.wire_type));
+            }
+        }
+        return -1;
+    };
+
+    // ServerReflectionInfo is bidirectional: one answer per request, on one stream, over both protocol versions.
+    export let test_reflection_streams = func() -> void {
+        with_server(func(channel: grpc.GrpcChannel) {
+            for (let service in [reflection.ServiceName, reflection.AlphaServiceName]) {
+                last call = test.assert_ok<grpc.ClientCall>(channel.open_call(
+                    new calls.MethodPath(service, "ServerReflectionInfo"), meta.empty(), none()));
+                test.assert_ok<unit.Unit>(call.send(list_request()));
+                last listed = optional.expect<List<uint8>>(test.assert_ok<List<uint8>?>(call.receive()),
+                    "the list");
+                last names = test.assert_ok<List<string>>(reflection.decode_list_services_response(listed));
+                // The services the server serves and those registered, sorted.
+                test.assert_equal<int>(4, names.length);
+                test.assert_equal_string("grpc.health.v1.Health", names[0]);
+                test.assert_equal_string("grpc.reflection.v1.ServerReflection", names[1]);
+                test.assert_equal_string("grpc.reflection.v1alpha.ServerReflection", names[2]);
+                test.assert_equal_string("test.v1.Echo", names[3]);
+                // A file descriptor request is a typed UNIMPLEMENTED error_response; the stream goes on.
+                test.assert_ok<unit.Unit>(call.send(file_request()));
+                test.assert_equal<int>(12, error_code(optional.expect<List<uint8>>(
+                    test.assert_ok<List<uint8>?>(call.receive()), "the error")));
+                test.assert_ok<unit.Unit>(call.close_send());
+                test.assert(!optional.is_some<List<uint8>>(test.assert_ok<List<uint8>?>(call.receive())));
+            }
+        });
+    };
+
+    // The descriptor requests are typed errors, not traps: there is no schema compiler to build descriptors.
+    export let test_descriptor_requests_are_typed_errors = func() -> void {
+        last registry = new reflection.ReflectionRegistry();
+        test.assert_equal<int>(12, statuses.number(statuses.of_error(test.assert_err<List<List<uint8>>>(
+            registry.file_by_filename("a.proto"))).code));
+        test.assert_equal<int>(12, statuses.number(statuses.of_error(test.assert_err<List<List<uint8>>>(
+            registry.file_containing_symbol("a.B"))).code));
+    };
+);

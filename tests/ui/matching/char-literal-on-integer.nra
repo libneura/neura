@@ -1,0 +1,6 @@
+// A character literal is a `char`, never an integer: on an `int32` it is
+// E0490, as an integer literal on a `char` is.
+const kind = func(n: int32) -> int => match (n) {
+    'A' => 1,
+    _ => 0,
+};

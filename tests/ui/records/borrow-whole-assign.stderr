@@ -1,0 +1,9 @@
+error[E0402]: a borrowed record is not replaced as a whole
+ --> $DIR/borrow-whole-assign.nra:6:31
+  |
+6 | const f = func(a: &P, b: P) { a = b; };
+  |                               ^ this borrows the caller's record
+  |
+  = help: assign its 'let' components one by one; the caller replaces the record by assigning its place
+
+For more information about this error, try `neura explain E0402`.

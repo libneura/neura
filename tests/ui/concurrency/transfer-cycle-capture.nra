@@ -1,0 +1,45 @@
+// A cycle through a closure's capture
+// class (E holds a function type, and the only closure of that type captures
+// an E, which may hold a list). Reading the constant `ge` first makes the
+// analysis ask about E before the spawns ask about the function value.
+// Before the fix the program built, and each spawn trapped at run time with
+// "transferred handle has an unmarked layout": the image's transferable
+// layouts (TRNS) came from the same wrong answer.
+import Std.Program as program;
+import Std.Io.Console as console;
+
+const E = enum (Nil, X(func() -> int), Y(List<int>));
+
+const ge: E = E.Nil;
+
+const peek = func -> int => match (ge) {
+    E.Nil => 0,
+    _ => 1,
+};
+
+const run = func(f: func() -> int) -> int => f();
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let n = peek();
+        let items: List<int> = new([1, 2]);
+        let e = E.Y(items);
+        let f = new func() -> int {
+            match (e) {
+                E.Y(list) => {
+                    list.append(9);
+                    return list.length;
+                },
+                _ => {
+                    return 0;
+                },
+            }
+        };
+        scope {
+            spawn run(f);
+            spawn run(f);
+        }
+        console.print_line(items.length.to_string());
+        return program.ExitCode.Ok;
+    };
+);

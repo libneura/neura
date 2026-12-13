@@ -1,0 +1,6 @@
+// A for-each head and a template's @for head bind one name: neither
+// destructures a tuple, in parentheses or in brackets.
+let rows: (int32, string)[] = [(1, "a")];
+let f = func() {
+    for (let (number, text) in rows) { }
+};

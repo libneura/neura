@@ -1,0 +1,6 @@
+// A generic interface is not an enum: its type arguments are written where a
+// type is expected, and only a generic enum's instance is named in a value position.
+let Source = interface<T> (
+    let next = func() -> T;
+);
+const IntSource = Source<int>;

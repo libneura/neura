@@ -1,9 +1,9 @@
 // test-options: --deny-net
-let duration = import:Std.Time.Duration;
-let error = import:Std.Core.Error;
-let tcp_listener = import:Std.Net.TcpListener;
-let tcp_stream = import:Std.Net.TcpStream;
-let test = import:Std.Test;
+import Std.Time.Duration as duration;
+import Std.Core.Error as error;
+import Std.Net.TcpListener as tcp_listener;
+import Std.Net.TcpStream as tcp_stream;
+import Std.Test as test;
 
 // With --deny-net, connecting and binding fail with CapabilityDenied.
 let NetDeniedTests = module (

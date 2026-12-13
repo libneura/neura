@@ -1,0 +1,287 @@
+import Std.Net.AcceptedConnection as accepted;
+import Std.Net.Tls.TlsAcceptor as acceptors;
+import * from Std.Time.Duration;
+import Std.Core.Error as errors;
+import Std.Net.Rpc.Grpc as grpc;
+import Std.Net.Http.H2 as h2;
+import Std.Net.TcpListener as listeners;
+import * from Std.Core.Result;
+import Std.Concurrent.Semaphore as semaphores;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Net.TcpStream as tcp_streams;
+import Std.Concurrent.Timer as timers;
+import Std.Net.Tls.TlsConfig as tls_config;
+import Std.Net.Tls.TlsStream as tls_streams;
+import * from Std.Core.Unit;
+
+/// @brief Serving gRPC over HTTP/2: accepting connections and serving each in a task of its own with a server built
+/// by a factory, at most `ServeSettings.max_concurrent` at once.
+///
+/// Each connection's task calls the factory, so servers are not shared between connections: state that several
+/// connections use goes through a monitor or `Std.Concurrent` handles. A factory that captures a `Grpc.GrpcServer`,
+/// or any other value that cannot cross a spawn, is rejected with E0602. Each connection is served by
+/// `Grpc.GrpcServer.serve_connection`. These functions spawn tasks, so a program that imports this module cannot
+/// also use native bindings (E0604); `Std.Net.Rpc.Grpc`, which makes calls and has no scheduler operation, can.
+/// @see [Std.Net.Rpc.GrpcServer](https://github.com/libneura/neura/wiki/Stdlib-Net-Rpc-GrpcServer)
+.Since("0.3.1")
+export let GrpcServer = module (
+    /// @brief Serves gRPC on every interface at `port` over h2c, each connection in a task of its own with a server
+    /// built by `make_server`, until accepting fails. `Protocol.Http3` fails with a typed `Unsupported`. Needs the
+    /// net capability.
+    .NoDiscard
+    export let serve = func(port: int, protocol: grpc.Protocol, make_server: func() -> grpc.GrpcServer) -> Result<Unit> =>
+        serve_using(port, protocol, make_server, new ServeSettings())
+        /// @brief As the other form, with `settings`: each connection's `H2Settings` and the most served at once.
+        or func(port: int, protocol: grpc.Protocol, make_server: func() -> grpc.GrpcServer, settings: ServeSettings)
+        -> Result<Unit> => serve_using(port, protocol, make_server, settings);
+
+    let serve_using = func(port: int, protocol: grpc.Protocol, make_server: func() -> grpc.GrpcServer,
+        settings: ServeSettings) -> Result<Unit> {
+        match (protocol) {
+            grpc.Protocol.Http3 => {
+                return Result<Unit>.Err(unsupported_http3(":" + port.to_string()));
+            },
+            grpc.Protocol.Http2 => {},
+        }
+        last listener = listeners.bind("", port)?;
+        last served = serve_on(listener, make_server, settings, 0);
+        let _ = listener.close();
+        return served;
+    };
+
+    /// @brief The default of `ServeSettings.max_concurrent`.
+    .Since("0.3.1")
+    export const DefaultMaxConcurrent: int = 1024;
+
+    /// @brief How `serve_on` and `serve_tls_on` serve: each connection's HTTP/2 settings, and how many
+    /// connections are served at once.
+    .[Immutable, Since("0.3.1")]
+    export const ServeSettings = class (
+        /// @brief The HTTP/2 settings of each connection.
+        export last connection: h2.H2Settings;
+        /// @brief The most connections served at once, each in a task of its own (1,024 by default). At the limit
+        /// the accept loop waits for a connection's task to end before it accepts again; the kernel's listen
+        /// backlog holds new connections meanwhile, and none is refused by the server.
+        export last max_concurrent: int;
+
+        /// @brief The defaults: `H2Settings`' own and 1,024 connections.
+        export const init = func {
+            connection = new h2.H2Settings();
+            max_concurrent = DefaultMaxConcurrent;
+        }
+        /// @brief Explicit values; a limit below 1 traps with "invalid argument: max_concurrent".
+        or func(settings: h2.H2Settings, concurrent: int) {
+            if (concurrent < 1) {
+                trap_with_message("invalid argument: max_concurrent");
+            }
+            connection = settings;
+            max_concurrent = concurrent;
+        };
+
+        /// @brief The fields by name.
+        export override const to_string = func -> string => "ServeSettings{connection=" + connection.to_string()
+            + ", max_concurrent=" + max_concurrent.to_string() + "}";
+    );
+
+    /// @brief Serves gRPC over h2c on `listener`: accepts `connections` connections (0 for no limit), serves each
+    /// in a task of its own that adopts it and builds its server with `make_server`, and returns once every
+    /// connection's task has ended. At most `settings.max_concurrent` connections are served at once: at the
+    /// limit the loop accepts again only once a connection's task has ended. A connection's own failure ends only
+    /// that connection. Fails with the error of an accept that fails, and with an Io error of kind Cancelled when
+    /// the task's scope is cancelled while the loop waits for a connection to end.
+    .[NoDiscard, Since("0.3.1")]
+    export let serve_on = func(listener: listeners.TcpListener, make_server: func() -> grpc.GrpcServer,
+        settings: ServeSettings, connections: int) -> Result<Unit> {
+        let outcome: Result<Unit> = Result<Unit>.Ok(Unit.Value);
+        let accepted_count = 0;
+        last permits = semaphores.create(settings.max_concurrent);
+        last backoff = new AcceptBackoff();
+        scope {
+            while (connections == 0 || accepted_count < connections) {
+                if (!take_permit(permits)) {
+                    outcome = Result<Unit>.Err(cancelled_wait());
+                    break;
+                }
+                match (listener.accept_handle()) {
+                    Result.Ok(connection) => {
+                        // Counted only against a limit: an unlimited loop may accept more than an int holds.
+                        if (connections > 0) {
+                            accepted_count++;
+                        }
+                        backoff.succeeded();
+                        spawn serve_tcp_connection(connection, make_server, settings.connection, permits);
+                    },
+                    Result.Err(problem) => {
+                        permits.release();
+                        if (!wait_to_retry(backoff.next_pause(problem))) {
+                            outcome = Result<Unit>.Err(problem);
+                            break;
+                        }
+                    },
+                }
+            }
+        }
+        return outcome;
+    };
+
+    /// @brief Serves gRPC over TLS with ALPN h2 on every interface at `port`, as `serve` does. `config` is a server
+    /// configuration that offers h2; each connection's handshake runs in its own task, within the configuration's
+    /// handshake timeout. Needs the net and fs capabilities.
+    .[NoDiscard, Since("0.3.1")]
+    export let serve_tls = func(port: int, config: tls_config.TlsConfig, make_server: func() -> grpc.GrpcServer)
+        -> Result<Unit> {
+        last acceptor = acceptors.bind(socket_addr.parse("0.0.0.0:" + port.to_string())?, config)?;
+        last served = serve_tls_on(acceptor, make_server, new ServeSettings(), 0);
+        let _ = acceptor.close();
+        return served;
+    };
+
+    /// @brief As `serve_on`, over TLS on `acceptor`; a connection's handshake runs in its task and counts
+    /// against `settings.max_concurrent`.
+    .[NoDiscard, Since("0.3.1")]
+    export let serve_tls_on = func(acceptor: acceptors.TlsAcceptor, make_server: func() -> grpc.GrpcServer,
+        settings: ServeSettings, connections: int) -> Result<Unit> {
+        let outcome: Result<Unit> = Result<Unit>.Ok(Unit.Value);
+        let accepted_count = 0;
+        last permits = semaphores.create(settings.max_concurrent);
+        last backoff = new AcceptBackoff();
+        scope {
+            while (connections == 0 || accepted_count < connections) {
+                if (!take_permit(permits)) {
+                    outcome = Result<Unit>.Err(cancelled_wait());
+                    break;
+                }
+                match (acceptor.accept_handle()) {
+                    Result.Ok(connection) => {
+                        // Counted only against a limit: an unlimited loop may accept more than an int holds.
+                        if (connections > 0) {
+                            accepted_count++;
+                        }
+                        backoff.succeeded();
+                        spawn serve_tls_connection(connection, make_server, settings.connection, permits);
+                    },
+                    Result.Err(problem) => {
+                        permits.release();
+                        if (!wait_to_retry(backoff.next_pause(problem))) {
+                            outcome = Result<Unit>.Err(problem);
+                            break;
+                        }
+                    },
+                }
+            }
+        }
+        return outcome;
+    };
+
+    /// @brief The pauses of an accept loop after accepts that failed.
+    ///
+    /// Retried, after a pause that starts at 10 ms for the listener's limit of unadopted connections (a connection's
+    /// task has yet to adopt its connection) and at 100 ms for the transient errors ConnectionReset,
+    /// ConnectionRefused, Interrupted, TimedOut and Other (which covers running out of descriptors), and doubles for
+    /// each failure in a row up to one second. 100 Other errors in a row end serving. So does any other failure: a
+    /// closed listener, a cancelled wait, a denied capability, invalid input, Unsupported. An accept that succeeds
+    /// starts over.
+    .[NotThreadSafe, Since("0.3.1")]
+    export const AcceptBackoff = class (
+        let pause: int64 = 0;
+        let others: int = 0;
+
+        /// @brief A backoff that has seen no failure.
+        export const init = func {};
+
+        /// @brief The pause in milliseconds before accepting again after `problem`, or -1 when serving ends.
+        .NoDiscard
+        export const next_pause = func(problem: errors.Error) -> int64 {
+            let base: int64 = 0;
+            let other = false;
+            match (problem) {
+                errors.Error.Custom(detail) => {
+                    if (detail.code() == accepted.LimitCode) {
+                        base = 10;
+                    }
+                },
+                errors.Error.Io { kind, message: _, path: _ } => {
+                    other = kind == errors.IoErrorKind.Other;
+                    if (kind == errors.IoErrorKind.ConnectionReset || kind == errors.IoErrorKind.ConnectionRefused
+                        || kind == errors.IoErrorKind.Interrupted || kind == errors.IoErrorKind.TimedOut || other) {
+                        base = 100;
+                    }
+                },
+                _ => {},
+            }
+            if (base == 0) {
+                return -1;
+            }
+            others = if (other) others + 1 else 0;
+            if (others >= 100) {
+                return -1;
+            }
+            pause = if (pause == 0) base else if (pause * 2 > 1000) 1000 else pause * 2;
+            return pause;
+        };
+
+        /// @brief Starts over after an accept that succeeded.
+        export const succeeded = func {
+            pause = 0;
+            others = 0;
+        };
+
+        /// @brief The current pause.
+        export override const to_string = func -> string => "AcceptBackoff(" + pause.to_string() + " ms)";
+    );
+
+    /// @brief Waits `pause` milliseconds; false when serving ends: a pause of -1, a cancelled wait, or no clock.
+    let wait_to_retry = func(pause: int64) -> bool {
+        if (pause < 0) {
+            return false;
+        }
+        return match (timers.after(of_millis(pause))) {
+            Result.Ok(timer) => match (timer.wait()) {
+                timers.TimerOutcome.Fired => true,
+                timers.TimerOutcome.Cancelled => false,
+            },
+            Result.Err(_) => false,
+        };
+    };
+
+    /// @brief Takes a connection permit; false when the wait was cancelled.
+    let take_permit = func(permits: semaphores.Semaphore) -> bool => match (permits.acquire()) {
+        semaphores.AcquireOutcome.Acquired => true,
+        semaphores.AcquireOutcome.Cancelled => false,
+    };
+
+    /// @brief The error of an accept loop whose wait for a connection permit was cancelled.
+    let cancelled_wait = func -> errors.Error => errors.Error.Io { kind: errors.IoErrorKind.Cancelled,
+        message: "serving was cancelled while waiting for a connection to end", path: "" };
+
+    /// @brief One h2c connection's task; it returns its permit on every path.
+    let serve_tcp_connection = func(connection: accepted.AcceptedConnection, make_server: func() -> grpc.GrpcServer,
+        settings: h2.H2Settings, permits: semaphores.Semaphore) {
+        match (tcp_streams.adopt(connection)) {
+            Result.Ok(stream) => {
+                let _ = make_server().serve_connection(new h2.TcpTransport(stream), settings);
+                let _ = stream.close();
+            },
+            Result.Err(_) => {},
+        }
+        permits.release();
+    };
+
+    /// @brief One TLS connection's task: the handshake, then the connection; it returns its permit on every path.
+    let serve_tls_connection = func(connection: accepted.AcceptedConnection, make_server: func() -> grpc.GrpcServer,
+        settings: h2.H2Settings, permits: semaphores.Semaphore) {
+        match (tls_streams.adopt(connection)) {
+            Result.Ok(stream) => {
+                let _ = make_server().serve_connection(stream, settings);
+                let _ = stream.close();
+            },
+            Result.Err(_) => {},
+        }
+        permits.release();
+    };
+
+    /// @brief The typed Unsupported of HTTP/3, which waits for `Std.Net.Http.H3`'s server.
+    /// @stub needs the HTTP/3 client and server of Std.Net.Http.H3
+    let unsupported_http3 = func(where: string) -> errors.Error => errors.Error.Io {
+        kind: errors.IoErrorKind.Unsupported, message: "gRPC over HTTP/3 is not available in this release", path: where };
+);

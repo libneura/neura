@@ -1,0 +1,12 @@
+error[E0602]: a value of type Counter is not transferable, so it cannot be given to a spawned task
+  --> $DIR/monitor-receiver-alias.nra:18:20
+   |
+ 9 |         me.count += 1;
+   |         -------- 'Counter' is not shareable: 'add' uses the field 'count' of an instance other than its receiver, without that instance's guard
+...
+18 |         spawn work(counter);
+   |                    ^^^^^^^ not transferable
+   |
+   = note: tasks may share an instance of a monitor: a class whose exported methods are all 'synchronized', whose fields are transferable, and whose state only its own methods reach through their receiver
+
+For more information about this error, try `neura explain E0602`.

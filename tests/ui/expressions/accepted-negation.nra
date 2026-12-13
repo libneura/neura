@@ -11,4 +11,4 @@ let second = func(shape: Shape, a: bool) -> bool => shape is not Circle && a;
 let third = func(shape: Shape) -> bool => shape is
     // a comment between `is` and `not`
     not Circle;
-let fourth = func(a: bool, b: bool) -> bool => a ? not b : b;
+let fourth = func(a: bool, b: bool) -> bool => if (a) not b else b;

@@ -1,0 +1,122 @@
+error[E0292]: a comparison chain is retired; write each comparison
+  --> $DIR/retired-chain.nra:10:18
+   |
+10 |     const both = point.x != 0 and 1;
+   |                  ^^^^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+   |
+help: write each comparison
+   |
+10 |     const both = point.x != 0 && point.x != 1;
+   |                               ~~~~~~~~~~~~~
+
+error[E0292]: a comparison chain is retired; write each comparison
+  --> $DIR/retired-chain.nra:11:11
+   |
+11 |     if (!(b == 44 or 10 or 13)) {
+   |           ^^^^^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+   |
+help: write each comparison
+   |
+11 |     if (!(b == 44 || b == 10 || b == 13)) {
+   |                   ~~~~~~~    ~~~~~~~
+
+error[E0292]: a comparison chain is retired; write each comparison
+  --> $DIR/retired-chain.nra:12:16
+   |
+12 |         return local == 1 or 2;
+   |                ^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+   |
+help: write each comparison
+   |
+12 |         return local == 1 || local == 2;
+   |                           ~~~~~~~~~~~
+
+error[E0292]: a comparison chain is retired; write each comparison
+  --> $DIR/retired-chain.nra:14:25
+   |
+14 |     let pick = flag && (local < 0 or point.y);
+   |                         ^^^^^^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+   |
+help: write each comparison
+   |
+14 |     let pick = flag && (local < 0 || local < point.y);
+   |                                   ~~~~~~~~~~
+
+error[E0292]: a comparison chain is retired; write each comparison
+  --> $DIR/retired-chain.nra:15:25
+   |
+15 |     let other = flag || local == 1 or 2 || both;
+   |                         ^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+   |
+help: write each comparison
+   |
+15 |     let other = flag || local == 1 || local == 2 || both;
+   |                                    ~~~~~~~~~~~
+
+error[E0292]: a comparison chain is retired; write each comparison
+  --> $DIR/retired-chain.nra:16:20
+   |
+16 |     let label = $"{local == 1 or 2}";
+   |                    ^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+   |
+help: write each comparison
+   |
+16 |     let label = $"{(local == 1 || local == 2)}";
+   |                    +           ~~~~~~~~~~~  +
+
+error[E0292]: a comparison chain is retired; write each comparison
+  --> $DIR/retired-chain.nra:17:25
+   |
+17 |     let arm = if (flag) local == 4 or 5 else false;
+   |                         ^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+   |
+help: write each comparison
+   |
+17 |     let arm = if (flag) (local == 4 || local == 5) else false;
+   |                         +           ~~~~~~~~~~~  +
+
+error[E0292]: a comparison chain is retired; write each comparison
+  --> $DIR/retired-chain.nra:18:21
+   |
+18 |     let negated = !(local == 6 or 7);
+   |                     ^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+   |
+help: write each comparison
+   |
+18 |     let negated = !(local == 6 || local == 7);
+   |                                ~~~~~~~~~~~
+
+error[E0292]: a comparison chain is retired; write each comparison
+  --> $DIR/retired-chain.nra:19:18
+   |
+19 |     let beside = local == 8 or 9 && flag;
+   |                  ^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+   |
+help: write each comparison
+   |
+19 |     let beside = (local == 8 || local == 9) && flag;
+   |                  +           ~~~~~~~~~~~  +
+
+error[E0292]: a comparison chain is retired; write each comparison
+  --> $DIR/retired-chain.nra:20:18
+   |
+20 |     let spread = b == 1 or // a comment
+   |                  ^^^^^^^^^^^^^^^^^^^^^^... write each comparison, joined by '||' or '&&'
+   |
+help: write each comparison
+   |
+20 |     let spread = b == 1 || b == // a comment
+   |                         ~~~~~~~
+
+error[E0292]: a comparison chain is retired; write each comparison
+  --> $DIR/retired-chain.nra:25:43
+   |
+25 | const arrow = func(value: int) -> bool => value == 1 or 2;
+   |                                           ^^^^^^^^^^^^^^^ write each comparison, joined by '||' or '&&'
+   |
+help: write each comparison
+   |
+25 | const arrow = func(value: int) -> bool => value == 1 || value == 2;
+   |                                                      ~~~~~~~~~~~
+
+For more information about this error, try `neura explain E0292`.

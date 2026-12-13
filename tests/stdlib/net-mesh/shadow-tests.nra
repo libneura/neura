@@ -1,16 +1,16 @@
 // test-options: --virtual-time
-let atomics = import:Std.Concurrent.AtomicInt64;
-let channels = import:Std.Concurrent.Channel;
-let durations = import:Std.Time.Duration;
-let errors = import:Std.Core.Error;
-let filters = import:Std.Net.Filter;
-let random = import:Std.Random.Random;
-let result = import:Std.Core.Result;
-let services = import:Std.Net.Service;
-let shadows = import:Std.Net.Mesh.ShadowFilter;
-let system_clock = import:Std.Time.SystemClock;
-let test = import:Std.Test;
-let timers = import:Std.Concurrent.Timer;
+import Std.Concurrent.AtomicInt64 as atomics;
+import Std.Concurrent.Channel as channels;
+import Std.Time.Duration as durations;
+import Std.Core.Error as errors;
+import Std.Net.Filter as filters;
+import Std.Random.Random as random;
+import Std.Core.Result as result;
+import Std.Net.Service as services;
+import Std.Net.Mesh.ShadowFilter as shadows;
+import Std.Time.SystemClock as system_clock;
+import Std.Test as test;
+import Std.Concurrent.Timer as timers;
 
 // Traffic mirroring. The tests run under virtual time (each test's clock starts at zero and jumps to the next timer
 // when every task waits), so elapsed times show exactly whether the primary path waited for the shadow. Every

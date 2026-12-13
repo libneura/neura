@@ -1,7 +1,7 @@
 error[E0204]: expected an expression
- --> $DIR/propagate-coalesce-token.nra:8:27
+ --> $DIR/propagate-coalesce-token.nra:9:27
   |
-8 |     let value = nested()??;
+9 |     let value = nested()??;
   |                           ^ expected an expression, found ';'
 
 For more information about this error, try `neura explain E0204`.

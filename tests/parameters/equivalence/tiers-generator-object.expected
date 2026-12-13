@@ -1,0 +1,10 @@
+shared 1 shared
+own 10
+fresh 0 0
+shared 2 shared
+own 20
+fresh 1 0
+shared 3 shared
+own 30
+fresh 2 0
+9 kept, 3 30 same

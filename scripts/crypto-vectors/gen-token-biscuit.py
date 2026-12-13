@@ -155,6 +155,46 @@ def mint_append_seal(sources: pathlib.Path, root_seed: bytes, root_public: bytes
     return [value.hex() for value in (root_seed, next_seed, final_seed, minted, appended, sealed)]
 
 
+def forgeries(sources: pathlib.Path, root: bytes) -> list[list[str]]:
+    """Tokens altered without the keys they need, each with the error code verification must give."""
+    basic = fields((sources / "test001_basic.bc").read_bytes())
+    authority = [v for f, v in basic if f == 2][0]
+    blocks = [v for f, v in basic if f == 3]
+    secret = dict(fields(dict(basic)[4]))[1]
+    other = fields((sources / "test007_scoped_rules.bc").read_bytes())
+    other_block = [v for f, v in other if f == 3][-1]
+    other_proof = dict(other)[4]
+    sealed = fields((sources / "test020_sealed.bc").read_bytes())
+    signature = dict(fields(dict(sealed)[4]))[2]
+
+    def token(chain: list[bytes], proof: bytes | None) -> bytes:
+        out = blob(2, authority) + b"".join(blob(3, b) for b in chain)
+        return out + (blob(4, proof) if proof is not None else b"")
+
+    def resealed(proof: bytes) -> bytes:
+        return b"".join(blob(f, v) for f, v in sealed if f != 4) + blob(4, proof)
+
+    rows = [
+        ("last block dropped, proof kept", token(blocks[:-1], blob(1, secret)), "biscuit.proof"),
+        ("proof secret with one bit changed", token(blocks, blob(1, secret[:-1] + bytes([secret[-1] ^ 1]))), "biscuit.proof"),
+        ("proof secret truncated", token(blocks, blob(1, secret[:-1])), "biscuit.proof"),
+        ("proof secret of another key", token(blocks, blob(1, hashlib.sha256(b"Neura Biscuit forged").digest())), "biscuit.proof"),
+        ("proof secret given as a seal", token(blocks, blob(2, secret)), "biscuit.proof"),
+        ("no proof", token(blocks, None), "biscuit.format"),
+        ("block of another token in place of the last", token([other_block], other_proof), "biscuit.signature"),
+        ("seal with one bit changed", resealed(blob(2, signature[:-1] + bytes([signature[-1] ^ 1]))), "biscuit.proof"),
+        ("seal truncated", resealed(blob(2, signature[:-1])), "biscuit.proof"),
+        ("seal given as a secret", resealed(blob(1, signature[:32])), "biscuit.proof"),
+    ]
+    for name, encoded, _ in rows:
+        try:
+            verify_reference(encoded, root)
+        except Exception:  # noqa: BLE001 - any refusal will do
+            continue
+        raise ValueError("forged fixture verified: " + name)
+    return [[name, encoded.hex(), code] for name, encoded, code in rows]
+
+
 def main() -> None:
     sources = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT
     source = json.loads((sources / "samples.json").read_bytes())
@@ -192,6 +232,7 @@ def main() -> None:
         ("samples", ["official case", "token", "authorizer", "result"], originals),
         ("rejections", ["official case", "token", "reason group"], rejected),
         ("tagged", ["version 1 signed token", "version 1 token with wrong proof"], [[tagged.hex(), bad_proof.hex()]]),
+        ("forged", ["alteration", "token", "error code"], forgeries(sources, root)),
     ])
     write_module("crypto-token", "biscuit-mint-vectors.nra", "BiscuitMintVectors", [
         "python3 scripts/crypto-vectors/gen-token-biscuit.py",

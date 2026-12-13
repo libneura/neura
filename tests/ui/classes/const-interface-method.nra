@@ -1,0 +1,9 @@
+// A method declared 'const' in an interface is not implemented again
+// (E0913).
+let Shape = interface (
+    const area = func() -> int => 1;
+);
+
+let Square = class implements Shape (
+    export let area = func() -> int => 4;
+);

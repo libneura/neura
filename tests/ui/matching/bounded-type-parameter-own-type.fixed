@@ -1,0 +1,11 @@
+// A type parameter with a class bound matches its own type pattern with
+// every value, as an unbounded one does: `x: T` covers `T`, and `_` after
+// it is unreachable (E0491).
+let Box = class ( export let size: int = 1; );
+const size = func<T: Box>(o: T?) -> int => match (o) {
+    nil => 0,
+    x: T => x.size,
+};
+const plain = func<T: Box>(o: T) -> int => match (o) {
+    x: T => x.size,
+};

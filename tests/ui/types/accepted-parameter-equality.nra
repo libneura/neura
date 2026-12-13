@@ -1,0 +1,10 @@
+// '==' on a type parameter without a class bound compares as '==' on the
+// type argument does; '.equals()' as the argument's 'equals' does.
+const same = func<T>(a: T, b: T) -> bool => a == b;
+const differ = func<T>(a: T, b: T) -> bool => a != b;
+const same_pair = func<T>(a: (T, int), b: (T, int)) -> bool => a == b;
+// Against its interface bound, an interface-bounded T calls 'equals'.
+let Shape = interface ();
+const same_shape = func<T: Shape>(a: T, b: Shape) -> bool => a == b;
+// A character compares by value, alone or in a tuple.
+const same_letter = func(a: char, b: char) -> bool => same(a, b) && same_pair((a, 1), (b, 1));

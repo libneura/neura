@@ -1,0 +1,5 @@
+// A match on '()' matches no value (E0204): a tuple has at least one
+// element, so the error names '()' rather than a missing expression.
+let f = func(a: int32) -> int32 => match () {
+    _ => a,
+};

@@ -1,0 +1,8 @@
+// A variant named Some of the program's enum proves its own arm present, but
+// the arm after it still runs for a nil subject (E0403).
+const Choice = enum (None, Some(int));
+const take = func(choice: Choice) -> int => 1;
+const f = func(choice: Choice?) -> int => match (choice) {
+    Choice.Some(n) => n,
+    _ => take(choice),
+};

@@ -1,0 +1,53 @@
+let Item = class (
+    export last ready: bool = true;
+    export let refresh = func {};
+);
+
+let Holder = class (
+    export let next: Item? = nil;
+);
+
+const PropertyHolder = class (
+    export let next: Item? = nil;
+        | get: nil;
+);
+
+const Factory = class (
+    export const make = func -> Item? => nil;
+);
+
+const inferred_binding = func(entry: Item? = nil) -> bool {
+    let state = (entry as Item).ready;  // W0006 entry nil-default
+    return state;
+};
+
+const typed_binding = func(entry: Item? = nil) -> bool {
+    let state: bool = (entry as Item).ready;  // W0006 entry nil-default
+    return state;
+};
+
+const typed_return = func(entry: Item? = nil) -> bool {
+    return (entry as Item).ready;  // W0006 entry nil-default
+};
+
+const use = func(value: bool) -> bool => value;
+
+const typed_argument = func(entry: Item? = nil) -> bool {
+    return use((entry as Item).ready);  // W0006 entry nil-default
+};
+
+const discard_access = func(entry: Item? = nil) {
+    (entry as Item).refresh();  // W0006 entry nil-default
+};
+
+const read_field = func(holder: Holder) -> bool {
+    return (holder.next as Item).ready;  // W0006 holder.next initialized-nil
+};
+
+const read_method_result = func(factory: Factory) -> bool {
+    return (factory.make() as Item).ready;  // W0006 factory.make() inferred-return
+};
+
+const read_property = func(property: PropertyHolder) -> bool {
+    return (property.next as Item).ready;  // W0006 property.next inferred-return
+};

@@ -1,0 +1,13 @@
+/// @brief Conversion of a class value to another type with `as`. `value as T` on a value whose class conforms to
+/// Convertible<T> calls its `convert`; no argument converts implicitly.
+/// @see [Std.Core.Convertible](https://github.com/libneura/neura/wiki/Stdlib-Core-Convertible)
+.Since("0.3.1")
+export let Convertible = module (
+    /// @brief A class that converts to T. A class may conform to several instances; their `convert` members form
+    /// one overload group that differs by result type, and `as T` or the expected type selects one.
+    .Since("0.3.1")
+    export let Convertible = interface<T> (
+        /// @brief Returns the receiver converted to T.
+        let convert = func() -> T;
+    );
+);

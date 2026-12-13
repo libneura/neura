@@ -1,0 +1,45 @@
+// A monitor that needs a primitive reference to its own state borrows a local
+// copy, not the field: a borrowed field is kept in a reference box that tasks
+// cannot share, so a spawn of the class is rejected (E0602). The method copies
+// the field, passes '&' of the copy to a function that takes '&int64', and
+// assigns the copy back, all under the guard. The call is a scheduling point
+// between the read and the write, so only the guard keeps the total exact.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const bump = func(value: &int64) {
+    value += 1;
+};
+
+/// A count that tasks advance through a function that takes a reference.
+synchronized let Counter = class (
+    let count: int64 = 0;
+
+    export let add = func {
+        let value = count;
+        bump(&value);
+        count = value;
+    };
+
+    export let total = func -> int64 => count;
+);
+
+const work = func(counter: Counter) {
+    for (let i = 0; i < 250; i++) {
+        counter.add();
+    }
+};
+
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        let counter = new Counter();
+        scope {
+            spawn work(counter);
+            spawn work(counter);
+            work(counter);
+            work(counter);
+        }
+        console.print_line(counter.total().to_string());
+        return program.ExitCode.Ok;
+    };
+);

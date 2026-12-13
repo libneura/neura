@@ -1,0 +1,7 @@
+error[E0415]: cannot test int32?? for string
+ --> $DIR/type-test-two-layers-never.nra:4:41
+  |
+4 | const label = func(n: int??) -> bool => n is string;
+  |                                         ^^^^^^^^^^^ an optional is tested only for its own payload or a class
+
+For more information about this error, try `neura explain E0415`.

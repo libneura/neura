@@ -1,0 +1,12 @@
+error[E0286]: a place bound as a reference is written with '&'
+ --> $DIR/view.html:1:11
+  |
+1 | <b>{shown(count)}</b>
+  |           ^^^^^ bound as a reference here
+  |
+help: write '&' before it
+  |
+1 | <b>{shown(&count)}</b>
+  |           +
+
+For more information about this error, try `neura explain E0286`.

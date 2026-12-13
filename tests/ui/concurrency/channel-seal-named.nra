@@ -1,0 +1,8 @@
+// The seal that `open` passes to an end's constructor is internal to the
+// channel module, so a program cannot name it to make an end itself.
+import Std.Concurrent.Channel as channels;
+const Colour = enum (Red, Green);
+const run = func() {
+    let (out, incoming, closer) = channels.open<uint32>(4);
+    let colours = new channels.Receiver<Colour>(channels.Seal.Token, incoming.select_handle());
+};

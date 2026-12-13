@@ -1,7 +1,7 @@
-let errors = import:Std.Core.Error;
-let net = import:Std.Net.Core.NetAddress;
-let test = import:Std.Test;
-let unix = import:Std.Net.Core.UnixAddr;
+import Std.Core.Error as errors;
+import Std.Net.Core.NetAddress as net;
+import Std.Test as test;
+import Std.Net.Core.UnixAddr as unix;
 
 // UnixAddr: paths and Linux abstract names, the 108-byte sun_path limit of unix(7) (107 bytes plus the NUL for a
 // path; 107 bytes after the leading NUL for an abstract name). The address is the same value on every host: a
@@ -27,13 +27,13 @@ let UnixAddrTests = module (
 
     // "a", NUL, "b" for the abstract case; "/tmp/a", NUL, "b" for the path case.
     let with_nul = func(prefix: string) -> string {
-        last bytes: uint8[list] = new;
+        last bytes: List<uint8> = new;
         for (let i = 0; i < prefix.byte_length; i++) {
             bytes.append(prefix.byte_at(i));
         }
         bytes.append(0);
         bytes.append(98);
-        let [valid, text] = string.from_utf8(bytes);
+        let (valid, text) = string.from_utf8(bytes);
         test.assert(valid);
         return text;
     };

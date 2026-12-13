@@ -1,0 +1,4 @@
+// 'import' without the retired ':' is no value: an import is a statement
+// (E0704), in a declaration's value and in an argument.
+let console = import Std.Io.Console;
+let total = func -> int => count(import Std.Core.Error);

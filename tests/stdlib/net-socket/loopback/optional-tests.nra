@@ -1,0 +1,357 @@
+import Std.Net.Socket.DatagramSocket as datagrams;
+import Std.Time.Duration as duration;
+import Std.Net.Mesh.Ebpf as ebpf;
+import Std.Core.Error as errors;
+import Std.Net.Core.IpAddr as ip;
+import Std.Net.Core.NetAddress as net_address;
+import Std.Core.Optional as optional;
+import Std.Net.Socket.SocketOptions as options;
+import Std.Program as program;
+import Std.Net.Socket.RawSocket as raw;
+import Std.Net.Core.SocketAddr as socket_addr;
+import Std.Text.Strings as strings;
+import Std.Net.Socket.TcpSocket as tcp;
+import Std.Net.Socket.TcpServer as server;
+import Std.Test as test;
+import Std.Net.Socket.UdpSocket as udp;
+import Std.Core.Unit as unit;
+import Std.Net.Core.UnixAddr as unix_addr;
+import Std.Net.Socket.UnixSeqPacketListener as seq_listener;
+import Std.Net.Socket.UnixSeqPacketSocket as seq_socket;
+
+let OptionalSocketFeatures = module (
+    let loopback = func -> socket_addr.SocketAddr =>
+        test.assert_ok<socket_addr.SocketAddr>(socket_addr.parse("127.0.0.1:0"));
+
+    let kind_of = func(error: errors.Error) -> errors.IoErrorKind => match (error) {
+        errors.Error.Io { kind, message, path } => kind,
+        _ => errors.IoErrorKind.Other,
+    };
+
+    let check_bytes = func(expected: List<uint8>, actual: List<uint8>) {
+        test.assert_equal<int>(expected.length, actual.length);
+        for (let i = 0; i < expected.length; i++) {
+            test.assert_equal<uint8>(expected[i], actual[i]);
+        }
+    };
+
+    let read_exact = func(socket: tcp.TcpSocket, count: int) -> List<uint8> {
+        let bytes: List<uint8> = new;
+        while (bytes.length < count) {
+            last next = test.assert_ok<List<uint8>>(socket.read(count - bytes.length));
+            test.assert(next.length > 0);
+            for (let byte in next) {
+                bytes.append(byte);
+            }
+        }
+        return bytes;
+    };
+
+    export let test_mptcp_loopback = func {
+        last mptcp = options.builder();
+        mptcp.set_multipath(true);
+        mptcp.set_reuse_address(true);
+        last listener_options = test.assert_ok<options.SocketOptions>(mptcp.build(options.SocketKind.TcpListener));
+        last listener = test.assert_ok<server.TcpServer>(server.bind_with(loopback(), listener_options));
+        last client_builder = options.builder();
+        client_builder.set_multipath(true);
+        last client_options =
+            test.assert_ok<options.SocketOptions>(client_builder.build(options.SocketKind.TcpStream));
+        last client = test.assert_ok<tcp.TcpSocket>(tcp.connect_with(listener.address(), duration.of_seconds(2),
+            client_options));
+        last accepted = test.assert_ok<tcp.TcpSocket>(listener.accept());
+        test.assert(client.multipath && accepted.multipath);
+        test.assert_ok<unit.Unit>(client.write(new([127])));
+        accepted.set_read_timeout(duration.of_seconds(2));
+        check_bytes(new([127]), read_exact(accepted, 1));
+        test.assert_ok<unit.Unit>(accepted.close());
+        test.assert_ok<unit.Unit>(client.close());
+        test.assert_ok<unit.Unit>(listener.close());
+    };
+
+    export let test_udp_segmentation_and_coalescing = func {
+        last builder = options.builder();
+        builder.set_reuse_address(true);
+        last settings = test.assert_ok<options.SocketOptions>(builder.build(options.SocketKind.Udp));
+        last receiver = test.assert_ok<udp.UdpSocket>(udp.bind_with(loopback(), settings));
+        last sender = test.assert_ok<udp.UdpSocket>(udp.bind(loopback()));
+        last address = test.assert_ok<socket_addr.SocketAddr>(receiver.local_address());
+        receiver.set_read_timeout(duration.of_millis(200));
+        test.assert_ok<unit.Unit>(receiver.set_receive_coalescing(true));
+        test.assert_equal<int>(5, test.assert_ok<int>(sender.send_segmented(new([2, 3, 4, 5, 6]), 2, address)));
+        let seen = 0;
+        for (let wave = 0; wave < 3 && seen < 3; wave++) {
+            for (let packet in test.assert_ok<List<List<uint8>>>(receiver.receive_coalesced(64))) {
+                if (seen == 0) {
+                    check_bytes(new([2, 3]), packet);
+                } else if (seen == 1) {
+                    check_bytes(new([4, 5]), packet);
+                } else {
+                    check_bytes(new([6]), packet);
+                }
+                seen++;
+            }
+        }
+        test.assert_equal<int>(3, seen);
+        test.assert_equal<int>(0, test.assert_ok<int>(sender.send_to(new, address)));
+        last received = test.assert_ok<List<List<uint8>>>(receiver.receive_coalesced(64));
+        test.assert_equal<int>(1, received.length);
+        test.assert_equal<int>(0, received[0].length);
+        test.assert(kind_of(test.assert_err<List<List<uint8>>>(receiver.receive_coalesced(64)))
+            == errors.IoErrorKind.TimedOut);
+        test.assert_ok<unit.Unit>(receiver.close());
+        test.assert_ok<unit.Unit>(sender.close());
+    };
+
+    // The Internet checksum (RFC 1071) of `data` from byte `start`: 0 over a message with a valid checksum.
+    let checksum = func(data: List<uint8>, start: int) -> int {
+        let sum = 0;
+        for (let i = start; i < data.length; i = i + 2) {
+            last low = if (i + 1 < data.length) data[i + 1] as int else 0;
+            sum = sum + (data[i] as int) * 256 + low;
+        }
+        while (sum > 65535) {
+            sum = (sum & 65535) + (sum >> 16);
+        }
+        return 65535 - sum;
+    };
+
+    // Whether `data` (an IPv4 datagram as raw sockets deliver it, header included) holds an ICMP echo reply
+    // to `request`: type 0, code 0, a valid checksum, and the request's identifier, sequence and payload.
+    let is_echo_reply = func(data: List<uint8>, request: List<uint8>) -> bool {
+        if (data.length < 20 || ((data[0] >> 4) as int) != 4) {
+            return false;
+        }
+        last start = ((data[0] & 15) as int) * 4;
+        if (data.length - start != request.length || data[start] != 0 || data[start + 1] != 0
+            || checksum(data, start) != 0) {
+            return false;
+        }
+        for (let i = 4; i < request.length; i++) {
+            if (data[start + i] != request[i]) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    export let test_raw_loopback = func {
+        last socket = test.assert_ok<raw.RawSocket>(raw.open(net_address.AddressFamily.Ipv4, 1));
+        last loop_ = test.assert_ok<ip.IpAddr>(ip.parse("127.0.0.1"));
+        // Echo request: type 8, code 0, identifier 0x4E52, sequence 7, payload "neura".
+        last echo: List<uint8> = new([8, 0, 0, 0, 78, 82, 0, 7, 110, 101, 117, 114, 97]);
+        last sum = checksum(echo, 0);
+        echo[2] = (sum >> 8) as uint8;
+        echo[3] = (sum & 255) as uint8;
+        test.assert_equal<int>(0, checksum(echo, 0));
+        socket.set_read_timeout(duration.of_seconds(2));
+        test.assert_equal<int>(echo.length, test.assert_ok<int>(socket.send_to(echo, loop_)));
+        // The socket also sees its own request on loopback, and possibly other ICMP traffic.
+        let replied = false;
+        for (let attempt = 0; attempt < 16 && !replied; attempt++) {
+            last received = test.assert_ok<datagrams.Datagram<ip.IpAddr>>(socket.receive_from(512));
+            if (is_echo_reply(received.data, echo)) {
+                test.assert_equal<ip.IpAddr>(loop_, test.assert_some<ip.IpAddr>(received.sender));
+                replied = true;
+            }
+        }
+        test.assert(replied);
+        test.assert_ok<ip.IpAddr>(socket.local_address());
+        test.assert_ok<unit.Unit>(socket.close());
+        test.assert(kind_of(test.assert_err<datagrams.Datagram<ip.IpAddr>>(socket.receive_from(64)))
+            == errors.IoErrorKind.Closed);
+    };
+
+    // The refusal paths below run instead of the strict tests above when optional.py finds the platform
+    // precondition missing. Each checks the error the library documents for that case.
+
+    // Run with --allow-net --allow-raw where the OS denies raw sockets to this process.
+    export let test_raw_open_refused_without_privilege = func {
+        for (let attempt = 0; attempt < 2; attempt++) {
+            last refused = test.assert_err<raw.RawSocket>(raw.open(net_address.AddressFamily.Ipv4, 1));
+            test.assert(kind_of(refused) == errors.IoErrorKind.PermissionDenied);
+        }
+    };
+
+    // Run with --allow-net and without --allow-raw: the capability check refuses before the OS is asked.
+    export let test_raw_open_refused_without_capability = func {
+        last refused = test.assert_err<raw.RawSocket>(raw.open(net_address.AddressFamily.Ipv4, 1));
+        test.assert(kind_of(refused) == errors.IoErrorKind.CapabilityDenied);
+    };
+
+    // Run where the host has no Multipath TCP: both ends report Unsupported rather than falling back to TCP.
+    export let test_mptcp_refused_as_unsupported = func {
+        last listener_builder = options.builder();
+        listener_builder.set_multipath(true);
+        last listener_options =
+            test.assert_ok<options.SocketOptions>(listener_builder.build(options.SocketKind.TcpListener));
+        test.assert(kind_of(test.assert_err<server.TcpServer>(server.bind_with(loopback(), listener_options)))
+            == errors.IoErrorKind.Unsupported);
+        last plain = test.assert_ok<server.TcpServer>(server.bind(loopback()));
+        last client_builder = options.builder();
+        client_builder.set_multipath(true);
+        last client_options =
+            test.assert_ok<options.SocketOptions>(client_builder.build(options.SocketKind.TcpStream));
+        test.assert(kind_of(test.assert_err<tcp.TcpSocket>(tcp.connect_with(plain.address(), duration.of_seconds(2),
+            client_options))) == errors.IoErrorKind.Unsupported);
+        test.assert_ok<unit.Unit>(plain.close());
+    };
+
+    // Run where the host has no UDP receive coalescing: enabling it reports Unsupported and the socket keeps
+    // working for ordinary datagrams.
+    export let test_udp_coalescing_refused_as_unsupported = func {
+        last receiver = test.assert_ok<udp.UdpSocket>(udp.bind(loopback()));
+        last sender = test.assert_ok<udp.UdpSocket>(udp.bind(loopback()));
+        last address = test.assert_ok<socket_addr.SocketAddr>(receiver.local_address());
+        receiver.set_read_timeout(duration.of_seconds(2));
+        test.assert(kind_of(test.assert_err<unit.Unit>(receiver.set_receive_coalescing(true)))
+            == errors.IoErrorKind.Unsupported);
+        test.assert_equal<int>(3, test.assert_ok<int>(sender.send_to(new([7, 8, 9]), address)));
+        last received = test.assert_ok<datagrams.Datagram<socket_addr.SocketAddr>>(receiver.receive_from(64));
+        check_bytes(new([7, 8, 9]), received.data);
+        test.assert_ok<unit.Unit>(receiver.close());
+        test.assert_ok<unit.Unit>(sender.close());
+    };
+
+    // A Unix name no other run holds, from the port of a UDP socket bound for the purpose; abstract, because
+    // sequenced-packet sockets are Linux only and Linux has the abstract namespace.
+    let seqpacket_name = func -> unix_addr.UnixAddr {
+        last holder = test.assert_ok<udp.UdpSocket>(udp.bind(loopback()));
+        last port = test.assert_ok<socket_addr.SocketAddr>(holder.local_address()).port;
+        test.assert_ok<unit.Unit>(holder.close());
+        return unix_addr.abstract_name("neura-seqpacket-test-" + port.to_string());
+    };
+
+    let receive_one = func(socket: seq_socket.UnixSeqPacketSocket) -> List<uint8> =>
+        test.assert_some<List<uint8>>(test.assert_ok<List<uint8>?>(socket.receive()));
+
+    // Run where AF_UNIX has SOCK_SEQPACKET (Linux): records keep their boundaries both ways, a record longer than
+    // the receive limit is cut and flagged, an empty record is refused before the host, and the peer's close
+    // ends the stream of records.
+    export let test_seqpacket_loopback = func {
+        last name = seqpacket_name();
+        last listener = test.assert_ok<seq_listener.UnixSeqPacketListener>(seq_listener.bind(name));
+        test.assert(listener.address().equals(name));
+        last client = test.assert_ok<seq_socket.UnixSeqPacketSocket>(seq_socket.connect(name));
+        last served = test.assert_ok<seq_socket.UnixSeqPacketSocket>(listener.accept());
+        client.set_read_timeout(duration.of_seconds(5));
+        served.set_read_timeout(duration.of_seconds(5));
+        test.assert(test.assert_some<unix_addr.UnixAddr>(client.peer_address()).equals(name));
+        test.assert(test.assert_ok<unix_addr.UnixAddr>(served.local_address()).equals(name));
+
+        test.assert_ok<unit.Unit>(client.send(new([1, 2, 3])));
+        test.assert_ok<unit.Unit>(client.send(new([4])));
+        test.assert_ok<unit.Unit>(client.send(new([5, 6, 7, 8, 9])));
+        check_bytes(new([1, 2, 3]), receive_one(served));
+        test.assert(!served.truncated);
+        check_bytes(new([4]), receive_one(served));
+        last cut = test.assert_some<List<uint8>>(
+            test.assert_ok<List<uint8>?>(served.receive_record(2)));
+        check_bytes(new([5, 6]), cut);
+        test.assert(served.truncated);
+
+        test.assert_ok<unit.Unit>(served.send(new([10, 11])));
+        check_bytes(new([10, 11]), receive_one(client));
+
+        // An empty record is refused: a peer could not tell it from the end of the connection.
+        last empty: List<uint8> = new;
+        test.assert(kind_of(test.assert_err<unit.Unit>(client.send(empty))) == errors.IoErrorKind.InvalidInput);
+
+        test.assert_ok<unit.Unit>(client.close());
+        test.assert_none<List<uint8>>(test.assert_ok<List<uint8>?>(served.receive()));
+        test.assert(kind_of(test.assert_err<unit.Unit>(client.send(new([1])))) == errors.IoErrorKind.Closed);
+        test.assert_ok<unit.Unit>(served.close());
+        test.assert_ok<unit.Unit>(listener.close());
+    };
+
+    // Run where AF_UNIX has no SOCK_SEQPACKET (macOS, Windows): binding and connecting report Unsupported.
+    export let test_seqpacket_refused_as_unsupported = func {
+        last name = unix_addr.of_path("neura-seqpacket-refused.sock");
+        test.assert(kind_of(test.assert_err<seq_listener.UnixSeqPacketListener>(seq_listener.bind(name)))
+            == errors.IoErrorKind.Unsupported);
+        test.assert(kind_of(test.assert_err<seq_socket.UnixSeqPacketSocket>(seq_socket.connect(name)))
+            == errors.IoErrorKind.Unsupported);
+    };
+
+    // eBPF (feature ebpf). The two-instruction programs `mov r0, 1; exit` pass every socket and message, so
+    // attaching them changes no traffic.
+    let pass_code = func -> List<uint8> => new([183, 0, 0, 0, 1, 0, 0, 0, 149, 0, 0, 0, 0, 0, 0, 0]);
+
+    let io_kind = func(error: errors.Error) -> errors.IoErrorKind => match (error) {
+        errors.Error.Io { kind, message, path } => kind,
+        _ => errors.IoErrorKind.Other,
+    };
+
+    let io_message = func(error: errors.Error) -> string => match (error) {
+        errors.Error.Io { kind, message, path } => message,
+        _ => "",
+    };
+
+    // Run on Linux with CAP_BPF and cgroup v2; the driver makes a child cgroup and names it in
+    // NEURA_EBPF_CGROUP. Loads the three program types, sees a verifier rejection with its log, creates both map
+    // kinds, attaches each program, puts a connected loopback socket in the sockmap, checks the socket still
+    // carries data, and closes everything.
+    export let test_ebpf_loopback = func {
+        last cgroup = match (program.Environment.get("NEURA_EBPF_CGROUP")) {
+            program.Environment.Lookup.Found(value) => value,
+            _ => "",
+        };
+        test.assert(cgroup.byte_length > 0);
+        last ops = test.assert_ok<ebpf.LoadedProgram>(
+            ebpf.load(new ebpf.EbpfProgram("neura_ops", ebpf.AttachPoint.SockOps, "GPL", pass_code())));
+        last msg = test.assert_ok<ebpf.LoadedProgram>(
+            ebpf.load(new ebpf.EbpfProgram("neura_msg", ebpf.AttachPoint.SkMsg, "GPL", pass_code())));
+        last lookup = test.assert_ok<ebpf.LoadedProgram>(
+            ebpf.load(new ebpf.EbpfProgram("neura_lookup", ebpf.AttachPoint.SkLookup, "GPL", pass_code())));
+        // `exit` alone reads r0 before it is written: the verifier rejects it and says why.
+        last rejected = test.assert_err<ebpf.LoadedProgram>(ebpf.load(new ebpf.EbpfProgram("neura_bad",
+            ebpf.AttachPoint.SkMsg, "GPL", new([149, 0, 0, 0, 0, 0, 0, 0]))));
+        test.assert(io_kind(rejected) == errors.IoErrorKind.InvalidInput);
+        test.assert_with(strings.contains(io_message(rejected), "R0"), io_message(rejected));
+        last sockmap = test.assert_ok<ebpf.LoadedMap>(
+            ebpf.create_map(new ebpf.RedirectMap("neura_map", ebpf.MapKind.SockMap, 4, 8)));
+        last sockhash = test.assert_ok<ebpf.LoadedMap>(
+            ebpf.create_map(new ebpf.RedirectMap("neura_hash", ebpf.MapKind.SockHash, 12, 8)));
+        test.assert_ok<unit.Unit>(ebpf.attach_cgroup(ops, cgroup));
+        test.assert_ok<unit.Unit>(ebpf.attach_map(msg, sockmap));
+        test.assert_ok<unit.Unit>(ebpf.attach_netns(lookup, "/proc/self/ns/net"));
+        last plain = test.assert_ok<server.TcpServer>(server.bind(loopback()));
+        last client = test.assert_ok<tcp.TcpSocket>(tcp.connect(plain.address(), duration.of_seconds(2)));
+        last peer = test.assert_ok<tcp.TcpSocket>(plain.accept());
+        test.assert_ok<unit.Unit>(ebpf.map_update_socket(sockmap, new([0, 0, 0, 0]), client));
+        test.assert_ok<unit.Unit>(client.write(new([5, 6])));
+        peer.set_read_timeout(duration.of_seconds(2));
+        check_bytes(new([5, 6]), read_exact(peer, 2));
+        test.assert_ok<unit.Unit>(ebpf.detach(msg));
+        test.assert_ok<unit.Unit>(ebpf.detach(ops));
+        test.assert_ok<unit.Unit>(ebpf.detach(lookup));
+        test.assert_ok<unit.Unit>(ebpf.close_map(sockmap));
+        test.assert_ok<unit.Unit>(ebpf.close_map(sockhash));
+        // A closed handle is gone.
+        test.assert(io_kind(test.assert_err<unit.Unit>(ebpf.detach(msg))) == errors.IoErrorKind.InvalidInput);
+        test.assert_ok<unit.Unit>(client.close());
+        test.assert_ok<unit.Unit>(peer.close());
+        test.assert_ok<unit.Unit>(plain.close());
+    };
+
+    // Run on Linux without CAP_BPF: loading reports PermissionDenied.
+    export let test_ebpf_refused_without_privilege = func {
+        last refused = test.assert_err<ebpf.LoadedProgram>(
+            ebpf.load(new ebpf.EbpfProgram("neura_msg", ebpf.AttachPoint.SkMsg, "GPL", pass_code())));
+        test.assert_with(io_kind(refused) == errors.IoErrorKind.PermissionDenied, io_message(refused));
+    };
+
+    // Run off Linux: every host operation reports Unsupported.
+    export let test_ebpf_refused_as_unsupported = func {
+        test.assert(io_kind(test.assert_err<ebpf.LoadedProgram>(ebpf.load(new ebpf.EbpfProgram("neura_msg",
+            ebpf.AttachPoint.SkMsg, "GPL", pass_code())))) == errors.IoErrorKind.Unsupported);
+        test.assert(io_kind(test.assert_err<ebpf.LoadedMap>(ebpf.create_map(new ebpf.RedirectMap("neura_map",
+            ebpf.MapKind.SockMap, 4, 8)))) == errors.IoErrorKind.Unsupported);
+    };
+
+    // Run everywhere with --allow-ebpf and --deny-net: the ebpf group also needs the network group.
+    export let test_ebpf_needs_the_network_group = func {
+        test.assert(io_kind(test.assert_err<ebpf.LoadedProgram>(ebpf.load(new ebpf.EbpfProgram("neura_msg",
+            ebpf.AttachPoint.SkMsg, "GPL", pass_code())))) == errors.IoErrorKind.CapabilityDenied);
+    };
+);

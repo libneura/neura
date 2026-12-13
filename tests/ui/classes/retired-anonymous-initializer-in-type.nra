@@ -1,0 +1,6 @@
+// A fields-only anonymous class whose field has an initializer, written where
+// nothing constructs it, is retired (E0298) without a fix: the anonymous
+// record type has no default values, and the initializer would be lost.
+const describe = func(point: class (export let x: int = 0;)) -> int {
+    return point.x;
+};

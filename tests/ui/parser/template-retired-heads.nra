@@ -1,0 +1,20 @@
+// A retired form inside an '@if' or '@for' head keeps its own code and its
+// fix (E0277, E0278, E0291, E0283).
+import Std.Ui as ui;
+let Shape = class (
+    export let sides: int = 0;
+);
+let User = record (id: int64, name: string);
+let view = html(on: bool, s: Shape, users: User[], others: User[]) {
+    <section>
+        @if (not on) {
+            <p>off</p>
+        } @else if (s is not
+            Shape) {
+            <p>other</p>
+        }
+        @for (let user in on ? users : others; key: new with(user) { name: "b" }.id) {
+            <p>{user.name}</p>
+        }
+    </section>
+};

@@ -1,12 +1,17 @@
-let optional = import:Std.Core.Optional;
-let ordering = import:Std.Core.Ordering;
-let path = import:Std.Fs.Path;
-let test = import:Std.Test;
+import Std.Core.Optional as optional;
+import Std.Core.Ordering as ordering;
+import Std.Fs.Path as path;
+import Std.Test as test;
 
 let PathTests = module (
-    let text = func(p: path.Path) -> string {
-        return p.to_string();
+    let present = func(p: path.Path? = nil) -> path.Path {
+        if (p == nil) {
+            trap_with_message("expected a path");
+        }
+        return p;
     };
+
+    let text = func(p: path.Path? = nil) -> string => present(p).to_string();
 
     let normalized = func(raw: string) -> string {
         return path.of(raw).to_string();
@@ -219,7 +224,7 @@ let PathTests = module (
         last joined = base.join(text(path.of("C:/a/b/c").relative_to(base)));
         test.assert_equal_string("C:/a/b/c", text(joined.resolve_lexically()));
         // A relative result whose first component is a drive designator stays relative and joins back.
-        last designator = path.of("/C:/x").relative_to(path.of("/"));
+        last designator = present(path.of("/C:/x").relative_to(path.of("/")));
         test.assert_equal_string("./C:/x", text(designator));
         test.assert(!designator.is_absolute);
         test.assert_equal_string("/C:/x", text(path.of("/").join(text(designator))));
@@ -229,11 +234,10 @@ let PathTests = module (
         let a = path.of("a//b");
         let b = path.of("a/b/");
         test.assert(a.equals(b));
-        test.assert(a != b);
+        test.assert(a !== b);
         test.assert_equal_uint64("a/b".hash_code() as uint64, a.hash_code() as uint64);
         test.assert_equal_uint64(a.hash_code() as uint64, b.hash_code() as uint64);
         test.assert(!a.equals(path.of("a/c")));
-        test.assert(!a.equals(nil));
         test.assert(a.compare_to(b) == ordering.Ordering.Equal);
         test.assert(path.of("a").compare_to(path.of("a/b")) == ordering.Ordering.Less);
         test.assert(path.of("b").compare_to(path.of("a/b")) == ordering.Ordering.Greater);

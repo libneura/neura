@@ -1,0 +1,116 @@
+// The borrow forms that exclusivity accepts (Types.md, Exclusivity), run at
+// every tier with the values a borrow in place gives. Where two borrows reach
+// one storage through two bindings, a returned borrow or an '&' binding, a
+// write through either is seen through the other at once.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let g: int = 10;
+let g2: int = 20;
+const P = record (let x: int, let y: int) (
+    export mut const take = func(o: &P) {
+        x += o.x;
+        o.y += 1;
+    };
+);
+const Q = record (let inner: P, let other: P, let n: int);
+let C = class (
+    export let a: int = 1;
+    export let b: int = 2;
+    export let p: P = P(1, 2);
+    export let q: P = P(3, 4);
+    export const bump = func(by: &int) {
+        a += by;
+        by += 100;
+    };
+);
+let Base = class (
+    export const init = func(x: &int, y: &int) { x += y; };
+);
+let Derived = class : Base (
+    export const init = func(x: &int, y: &int) {
+        super.init(&x, &y);
+    };
+);
+const add = func(total: &int, amount: &int) {
+    total += amount;
+    amount += 1;
+};
+const add_one = func(total: &int, amount: int) -> int {
+    total += amount;
+    return total;
+};
+const pick = func() -> &int => &g;
+const pair = func(a: &P, b: &P) {
+    a.x += b.x;
+    b.y += a.x;
+};
+const read = func(o: C, by: &int) -> int {
+    by += 1;
+    return o.a;
+};
+const grow = func(p: &P, all: P[]) -> int {
+    p.x += all.length;
+    all[1] = P(50, 4);
+    return p.x;
+};
+const swap = func<T>(a: &T, b: &T) {
+    const t = a;
+    a = b;
+    b = t;
+};
+const many = func(total: &int, rest: ...&int) {
+    for (let r in rest) {
+        total += r;
+    }
+    rest[0] = 7;
+};
+const pass_on = func(x: &int, y: &int) {
+    add(&x, &y);
+};
+
+export let Main = module : program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        const c = new C();
+        add(&c.a, &c.b);
+        console.print_line("fields " + c.a.to_string() + " " + c.b.to_string());
+        pair(&c.p, &c.q);
+        console.print_line("components " + c.p.to_string() + " " + c.q.to_string());
+        let q = Q(P(1, 2), P(3, 4), 5);
+        q.inner.take(&q.other);
+        console.print_line("receiver " + q.to_string());
+        const c2 = c;
+        add(&c.a, &c2.a);
+        console.print_line("two bindings " + c.a.to_string());
+        const seen = read(c, &c.a);
+        console.print_line("reference " + seen.to_string() + " " + c.a.to_string());
+        c.bump(&c.a);
+        console.print_line("class receiver " + c.a.to_string());
+        let n = 1;
+        const outer = add_one(&n, add_one(&n, 1));
+        console.print_line("nested " + outer.to_string() + " " + n.to_string());
+        add(&g, pick());
+        console.print_line("returned " + g.to_string());
+        let r: &int = &n;
+        add(&r, &n);
+        console.print_line("binding " + n.to_string());
+        let m = 2;
+        pass_on(&n, &m);
+        console.print_line("passed on " + n.to_string() + " " + m.to_string());
+        pass_on(&r, &n);
+        console.print_line("passed on alias " + n.to_string());
+        let xs = [P(1, 2), P(3, 4)];
+        const grown = grow(&xs[0], xs);
+        console.print_line("element " + grown.to_string() + " " + xs[0].to_string() + " " + xs[1].to_string());
+        const h = add;
+        h(&g, &g2);
+        console.print_line("function value " + g.to_string() + " " + g2.to_string());
+        many(&n, &m, &g2);
+        console.print_line("variadic " + n.to_string() + " " + m.to_string() + " " + g2.to_string());
+        swap(&n, &m);
+        console.print_line("generic " + n.to_string() + " " + m.to_string());
+        const d = new Derived(&g, &g2);
+        console.print_line("base constructor " + g.to_string() + " " + g2.to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -4,6 +4,6 @@ error[E0206]: expected an interface after 'implements'
 4 | let P = record implements
   |                          ^ the file ends before the interfaces of the record
   |
-  = help: name an interface, as in 'record implements Named (name: string)'
+  = help: name an interface, as in 'record (name: string) implements Named'
 
 For more information about this error, try `neura explain E0206`.

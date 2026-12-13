@@ -82,7 +82,7 @@ class Live:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
-    parser.add_argument("--repository", default="Kayyo321/neura")
+    parser.add_argument("--repository", default="libneura/neura")
     parser.add_argument("--live", type=Path, help="directory of saved API responses")
     arguments = parser.parse_args()
 

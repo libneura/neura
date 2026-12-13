@@ -1,0 +1,6 @@
+// A tuple type in square brackets in a standalone template file is E0276,
+// and a bracket literal lowering makes a tuple there is E0288; each is
+// reported in the template's coordinates with its fix. E0276 stops the
+// parse, so lowering's E0288 comes after its fix (retired-tuple-template-literal).
+let id = func<T>(value: T) -> T => value;
+let view = html(count: int32) from "./view.html";

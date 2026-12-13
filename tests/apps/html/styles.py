@@ -41,9 +41,9 @@ def check(condition, message):
 
 
 MAIN = """\
-let console = import:Std.Io.Console;
-let program = import:Std.Program;
-let theme = import:Theme;
+import Std.Io.Console as console;
+import Std.Program as program;
+import Theme as theme;
 
 const First = css {
     @import "imports/base.css";
@@ -65,7 +65,7 @@ const Again = css {
     .icon { mask: url(data:image/gif;base64,R0lGOD==); filter: url(#glow); }
 };
 
-let early = func() -> string => Later.class_name("late");
+const early = func() -> string => Later.class_name("late");
 
 let card = html(title: string) {
     <div class={ Local.class_name("row") }>
@@ -75,7 +75,7 @@ let card = html(title: string) {
 };
 
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode {
+    export override let main = func(args: string[]) -> program.ExitCode {
         console.print_line(Local.class_name("row"));
         console.print_line(Local.keyframes_name("fade"));
         console.print_line(File.class_name("part"));
@@ -183,9 +183,9 @@ with TemporaryDirectory() as temporary:
         check((second / path).read_bytes() == (out / path).read_bytes(), f"{path} differs between builds")
 
     # A program without stylesheets writes no extra file.
-    (root / "plain.nra").write_text("let console = import:Std.Io.Console;\nlet program = import:Std.Program;\n"
+    (root / "plain.nra").write_text("import Std.Io.Console as console;\nimport Std.Program as program;\n"
                                     "let App = module:program.Entry (\n"
-                                    "    export let.override main = func(args: string[]) -> program.ExitCode {\n"
+                                    "    export override let main = func(args: string[]) -> program.ExitCode {\n"
                                     "        console.print_line(\"plain\");\n        return program.ExitCode.Ok;\n    };\n);\n")
     plain = root / "plain"
     plain.mkdir()
@@ -223,9 +223,9 @@ let gallery = html() {
     <a href="img/logo.png">Logo</a>
 };
 
-let program = import:Std.Program;
+import Std.Program as program;
 let App = module:program.Entry (
-    export let.override main = func(args: string[]) -> program.ExitCode => program.ExitCode.Ok;
+    export override let main = func(args: string[]) -> program.ExitCode => program.ExitCode.Ok;
 );
 """)
     media = root / "media"

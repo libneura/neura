@@ -1,0 +1,9 @@
+error[E0404]: a local binding requires an initializer
+ --> $DIR/multiple-declaration-without-values.nra:3:5
+  |
+3 |     let a, b: int;
+  |     ^^^^^^^^^^^^^^ 2 names declared without a value
+  |
+  = help: give the names their values, as in 'let a, b = x, y;', or declare them with 'last' to assign each exactly once later
+
+For more information about this error, try `neura explain E0404`.

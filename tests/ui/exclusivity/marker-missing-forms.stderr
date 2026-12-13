@@ -1,0 +1,155 @@
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-forms.nra:15:20
+   |
+15 |         super.init(a);
+   |                    ^ bound as a reference here
+   |
+help: write '&' before it
+   |
+15 |         super.init(&a);
+   |                    +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-forms.nra:27:9
+   |
+27 |     one(g);
+   |         ^ bound as a reference here
+   |
+help: write '&' before it
+   |
+27 |     one(&g);
+   |         +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-forms.nra:28:9
+   |
+28 |     one(C.s);
+   |         ^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+28 |     one(&C.s);
+   |         +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-forms.nra:29:9
+   |
+29 |     one(c.k);
+   |         ^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+29 |     one(&c.k);
+   |         +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-forms.nra:30:9
+   |
+30 |     rec(p);
+   |         ^ bound as a reference here
+   |
+help: write '&' before it
+   |
+30 |     rec(&p);
+   |         +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-forms.nra:31:9
+   |
+31 |     rec(xs[0]);
+   |         ^^^^^ bound as a reference here
+   |
+help: write '&' before it
+   |
+31 |     rec(&xs[0]);
+   |         +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-forms.nra:32:9
+   |
+32 |     gen(n);
+   |         ^ bound as a reference here
+   |
+help: write '&' before it
+   |
+32 |     gen(&n);
+   |         +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-forms.nra:33:9
+   |
+33 |     gen(p);
+   |         ^ bound as a reference here
+   |
+help: write '&' before it
+   |
+33 |     gen(&p);
+   |         +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-forms.nra:34:21
+   |
+34 |     const d = new C(n);
+   |                     ^ bound as a reference here
+   |
+help: write '&' before it
+   |
+34 |     const d = new C(&n);
+   |                     +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-forms.nra:35:11
+   |
+35 |     c.add(n);
+   |           ^ bound as a reference here
+   |
+help: write '&' before it
+   |
+35 |     c.add(&n);
+   |           +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-forms.nra:37:7
+   |
+37 |     h(g);
+   |       ^ bound as a reference here
+   |
+help: write '&' before it
+   |
+37 |     h(&g);
+   |       +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-forms.nra:39:10
+   |
+39 |     many(n, m);
+   |          ^ bound as a reference here
+   |
+help: write '&' before it
+   |
+39 |     many(&n, m);
+   |          +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-forms.nra:39:13
+   |
+39 |     many(n, m);
+   |             ^ bound as a reference here
+   |
+help: write '&' before it
+   |
+39 |     many(n, &m);
+   |             +
+
+error[E0286]: a place bound as a reference is written with '&'
+  --> $DIR/marker-missing-forms.nra:40:12
+   |
+40 |     p.take(q);
+   |            ^ bound as a reference here
+   |
+help: write '&' before it
+   |
+40 |     p.take(&q);
+   |            +
+
+For more information about this error, try `neura explain E0286`.

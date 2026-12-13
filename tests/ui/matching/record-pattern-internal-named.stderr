@@ -1,0 +1,13 @@
+error[E0911]: field 'secret' is internal to its library
+ --> $DIR/record-pattern-internal-named.nra:6:21
+  |
+6 |     pub.Vault { id, secret: _ } => id,
+  |                     ^^^^^^ used outside the library that declares it
+ ::: $DIR/lib/pub.nra:3:43
+  |
+3 |     export const Vault = record (id: int, .Internal secret: int);
+  |                                           --------- 'secret' is marked internal here
+  |
+  = note: an .Internal declaration is usable only from files in '$DIR/lib' and its subdirectories
+
+For more information about this error, try `neura explain E0911`.

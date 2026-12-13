@@ -1,13 +1,13 @@
-let endpoint = import:Std.Net.Endpoint;
-let filters = import:Std.Net.Filter;
-let framed = import:Std.Net.FramedTransport;
-let int32s = import:Std.Core.Int32;
-let listeners = import:Std.Net.Listener;
-let optional = import:Std.Core.Optional;
-let result = import:Std.Core.Result;
-let services = import:Std.Net.Service;
-let test = import:Std.Test;
-let unit = import:Std.Core.Unit;
+import Std.Net.Endpoint as endpoint;
+import Std.Net.Filter as filters;
+import Std.Net.FramedTransport as framed;
+import Std.Core.Int32 as int32s;
+import Std.Net.Listener as listeners;
+import Std.Core.Optional as optional;
+import Std.Core.Result as result;
+import Std.Net.Service as services;
+import Std.Test as test;
+import Std.Core.Unit as unit;
 
 // The Std.Net contract tree: services and filters, and in-memory
 // implementations of the endpoint and transport contracts.
@@ -27,7 +27,7 @@ let ContractsTests = module (
             };
         };
 
-        export let.override to_string = func -> string => "Tagging";
+        export override let to_string = func -> string => "Tagging";
     );
 
     // Changes types: parses the text request to a number for the next service and prints its answer.
@@ -43,7 +43,7 @@ let ContractsTests = module (
             };
         };
 
-        export let.override to_string = func -> string => "Parsing";
+        export override let to_string = func -> string => "Parsing";
     );
 
     let echo = func(request: string) -> result.Result<string> => result.Result<string>.Ok("<" + request + ">");
@@ -76,17 +76,17 @@ let ContractsTests = module (
 
     // A framed transport over an in-memory queue of frames.
     let Loopback = class implements framed.FramedTransport<string> (
-        last frames: string[list] = new;
+        last frames: List<string> = new;
         let next_index: int = 0;
         let closed: bool = false;
 
-        export let receive = func -> result.Result<optional.Optional<string>> {
+        export let receive = func -> result.Result<string?> {
             if (next_index >= frames.length) {
-                return result.Result<optional.Optional<string>>.Ok(optional.Optional<string>.None);
+                return result.Result<string?>.Ok(optional.Optional<string>.None);
             }
             last frame = frames[next_index];
             next_index++;
-            return result.Result<optional.Optional<string>>.Ok(optional.Optional<string>.Some(frame));
+            return result.Result<string?>.Ok(optional.Optional<string>.Some(frame));
         };
 
         export let send = func(data: string) -> result.Result<unit.Unit> {
@@ -99,16 +99,16 @@ let ContractsTests = module (
             return result.Result<unit.Unit>.Ok(unit.Unit.Value);
         };
 
-        export let.override to_string = func -> string => "Loopback";
+        export override let to_string = func -> string => "Loopback";
     );
 
     export let test_framed_transport = func {
         last transport: framed.FramedTransport<string> = new Loopback();
         test.assert_ok<unit.Unit>(transport.send("one"));
         test.assert_ok<unit.Unit>(transport.send(""));
-        test.assert_equal_string("one", test.assert_some<string>(test.assert_ok<optional.Optional<string>>(transport.receive())));
-        test.assert_equal_string("", test.assert_some<string>(test.assert_ok<optional.Optional<string>>(transport.receive())));
-        test.assert_none<string>(test.assert_ok<optional.Optional<string>>(transport.receive()));
+        test.assert_equal_string("one", test.assert_some<string>(test.assert_ok<string?>(transport.receive())));
+        test.assert_equal_string("", test.assert_some<string>(test.assert_ok<string?>(transport.receive())));
+        test.assert_none<string>(test.assert_ok<string?>(transport.receive()));
         test.assert_ok<unit.Unit>(transport.close());
     };
 
@@ -125,7 +125,7 @@ let ContractsTests = module (
 
         export let close = func -> result.Result<unit.Unit> => result.Result<unit.Unit>.Ok(unit.Unit.Value);
 
-        export let.override to_string = func -> string => "Counting";
+        export override let to_string = func -> string => "Counting";
     );
 
     export let test_listener_is_an_endpoint = func {

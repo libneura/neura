@@ -1,0 +1,9 @@
+// 'as' reaches a class's bases and interfaces without calling user code,
+// so no conformance converts to one of them.
+import { Convertible } from Std.Core.Convertible;
+
+let Shape = class ();
+
+let Square = class:Shape implements Convertible<Shape> (
+    export let convert = func() -> Shape => new Shape();
+);

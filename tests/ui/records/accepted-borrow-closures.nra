@@ -1,0 +1,13 @@
+// A lambda takes a record borrow as its own parameter, or captures a copy; a bound method holds a copy.
+const P = record (let x: int, let y: int) (
+    export const sum = func() -> int => x + y;
+);
+const bump = func(p: &P) -> int {
+    const step = func(q: &P) { q.x += 1; };
+    step(&p);
+    const copy = p;
+    const read = func() -> int => copy.x;
+    const sum = p.sum;
+    return read() + sum();
+};
+const keep = func(p: &P) -> func() -> int { return new bound(p.sum); };

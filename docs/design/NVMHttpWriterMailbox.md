@@ -278,3 +278,54 @@ responder detach nor duplicated by the v1 S-1/S-3 machinery. Unsupported
 features fail preflight before bind. The default v1 listener still follows
 its existing policy. See [Server Host](../runtime/ServerHost.md) for the
 preview's explicit bounds and exclusions.
+
+## Prepared App internal counters
+
+The internal Linux prepared supervisor exposes a **read-only** numeric
+snapshot to its owner. The v1 path, installed metrics endpoints and
+export configuration do not change. Other mailbox instances do not
+collect these counters unless their internal constructor opts in.
+There are no request IDs, bodies, headers, routes, connection labels
+or per-client entries in the snapshot, and no exporter or user callback
+runs in a responder or under the mailbox lock.
+
+For mailbox admissions, an accepted attempt is a reservation committed
+to a prepared slot, not an HTTP 200 or a queued wire assignment.
+Refusals are classified once at the layer and reason that refused
+admission: deadline elapsed, request size, budget, drain, or no reusable
+slot. A rejection before the request reaches the mailbox is not a
+mailbox refusal. Capacity can refuse via budget before the slot scan;
+a coincident drain does not retroactively change the reason.
+
+The mailbox gauges are mutually exclusive: prepared; queued; physically
+owned by the reactor (active); complete but still held by the responder
+(awaiting writer). At every unsaturated mailbox snapshot, accepted
+equals released plus the sum of those four live gauges. Detached but
+not yet acknowledged or reaped work remains active and consumes
+capacity. Drain closes new admission, moves queued work to terminal
+delivery, and does not count an active credit as released.
+
+Both latency histograms are fixed-size non-cumulative buckets up to
+1, 5, 25, 100, 500 and 1,000 ms, plus overflow, measured in truncated
+whole microseconds. The writer-decision histogram measures time from
+admission to an actual writer commitment (including rejection,
+timeout or disconnect outcomes that make it through that boundary),
+not peer response receipt. The credit-lifetime histogram measures
+admission through physical cleanup and writer detachment, including
+slots released without any writer decision. It records one sample per
+released credit. The time source is the mailbox monotonic clock. Counters
+saturate and mark the snapshot if exact count conservation is no
+longer available; they never wrap.
+
+Process generation and confirmed reap totals are separately sampled
+supervisor events. They can lag a live mailbox snapshot; compare
+cross-layer conservation only after quiescing and joining. The existing
+PID-bearing status remains a test diagnostic and is deliberately not
+part of the new numeric snapshot. No internal count should be called
+total HTTP goodput, readiness, or production telemetry.
+
+Tests check queue, active, drain and reaping against synthetic bounded
+reservations and real loopback child workers. They check exact count
+and histogram conservation after finite overload and shutdown. A
+snapshot consumer, production task diagnostics, OpenTelemetry export
+and production telemetry qualification are not implemented here.

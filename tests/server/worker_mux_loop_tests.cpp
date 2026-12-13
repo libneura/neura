@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <numeric>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <sys/mman.h>
@@ -952,6 +953,67 @@ void prepared_worker_checks(const char* launcher, const char* host_binary, const
           "approved prepared worker did not drain and reap");
 }
 
+std::uint64_t samples(const server::PreparedAppCounters::Histogram& histogram) {
+    return std::accumulate(histogram.begin(), histogram.end(), std::uint64_t{});
+}
+
+void mailbox_telemetry_conservation() {
+    using Counter = server::PreparedAppCounters;
+    using Result = HttpWriterMailbox::Result;
+    nvm::ResourceAmounts limits{};
+    limits[static_cast<std::size_t>(nvm::RetainedResource::QueuedWork)] = 2;
+    limits[static_cast<std::size_t>(nvm::RetainedResource::ManagedBytes)] = 4096;
+    HttpWriterMailbox mailbox(2, 1024, 1024, nvm::ResourceBudget(limits), true);
+    nvm::ServerRequest request;
+    request.method = "GET";
+    request.target = "/fixture";
+    const auto deadline = Clock::now() + 2s;
+    const auto active = mailbox.prepare(request, deadline).key;
+    const auto queued = mailbox.prepare(request, deadline).key;
+    check(active && queued && mailbox.publish(*active) && mailbox.publish(*queued),
+          "telemetry fixture did not publish two accepted reservations");
+    auto t = mailbox.telemetry();
+    check(t.enabled && t.accepted == 2 && t.queued == 2 && !t.active && !t.released,
+          "queued telemetry does not conserve accepted credits");
+    check(!mailbox.prepare(request, deadline).key, "synthetic overload exceeded two retained credits");
+    check(mailbox.take().value().key == *active, "fixture did not take the first credit");
+    check(mailbox.cancel(*active) && mailbox.detach(*active), "fixture did not detach the cancelled writer");
+    t = mailbox.telemetry();
+    check(t.active == 1 && t.queued == 1 && !t.released,
+          "cancelled active credit was counted as physically released");
+    mailbox.begin_drain();
+    t = mailbox.telemetry();
+    check(t.draining && t.queued == 0 && t.awaiting_writer == 1 && t.active == 1,
+          "drain telemetry lost an active or still-attached credit");
+    check(mailbox.wait(*queued).value().result == Result::Unavailable &&
+          mailbox.commit_writer(*queued, Result::Unavailable) == Result::Unavailable && mailbox.detach(*queued),
+          "queued drain outcome was not observed and detached");
+    check(mailbox.complete(*active, std::nullopt), "physical ACK did not release the cancelled credit");
+    check(!mailbox.prepare(request, deadline).key, "drain admitted a new virtual task");
+    check(mailbox.prepare(request, Clock::now() - 1ms).refusal == Result::Timeout,
+          "elapsed deadline was not recorded as a timeout");
+    request.target = std::string(2048, 'a');
+    check(!mailbox.prepare(request, deadline).key, "oversized request was not refused");
+    t = mailbox.telemetry();
+    check(t.accepted == 2 && t.released == 2 && !t.prepared && !t.queued && !t.active && !t.awaiting_writer
+          && samples(t.credit_lifetime_us) == 2 && samples(t.writer_decision_us) == 1 && !t.saturated,
+          "terminal mailbox telemetry or histogram count mismatch");
+    const auto refused = [&](Counter::Refusal why) { return t.refused[static_cast<std::size_t>(why)]; };
+    check(refused(Counter::Refusal::Expired) == 1 && refused(Counter::Refusal::RequestSize) == 1 &&
+          refused(Counter::Refusal::Budget) == 1 && refused(Counter::Refusal::Draining) == 1 &&
+          refused(Counter::Refusal::NoSlot) == 0, "refusal causes did not conserve the four failed admissions");
+    check(mailbox.active() == 0, "diagnostics retained a completed request");
+    Counter bucket;
+    bucket.latency(bucket.writer_decision_us, 1000us);
+    bucket.latency(bucket.writer_decision_us, 1001us);
+    bucket.latency(bucket.writer_decision_us, 1000001us);
+    check(bucket.writer_decision_us.front() == 1 && bucket.writer_decision_us[1] == 1 &&
+          bucket.writer_decision_us.back() == 1, "latency bucket boundary changed");
+    bucket.accepted = UINT64_MAX;
+    bucket.increase(bucket.accepted);
+    check(bucket.saturated && bucket.accepted == UINT64_MAX, "telemetry counter wrapped");
+}
+
 void prepared_supervisor_checks(const char* host_binary, const char* image) {
     const auto previous = std::filesystem::path(std::string(image) + ".supervisor-pin.nvr");
     std::filesystem::copy_file(image, previous, std::filesystem::copy_options::overwrite_existing);
@@ -1035,6 +1097,14 @@ void prepared_supervisor_checks(const char* host_binary, const char* image) {
           "host drain did not reap every owned child and retire every responder");
     check(::waitpid(before_drain.process, nullptr, WNOHANG) == -1 && errno == ECHILD,
           "final prepared child was not reaped");
+    const auto telemetry = supervisor.telemetry();
+    const auto& request = telemetry.requests;
+    check(telemetry.generations == telemetry.reaped && telemetry.reaped == 3 && !telemetry.accepting &&
+          request.enabled && request.draining && request.accepted == 6 && request.released == 6 &&
+          !request.prepared && !request.queued && !request.active && !request.awaiting_writer &&
+          std::accumulate(request.refused.begin(), request.refused.end(), std::uint64_t{}) == 2 &&
+          samples(request.writer_decision_us) == 4 && samples(request.credit_lifetime_us) == 6,
+          "prepared worker wire, retirement and host aggregate counts did not conserve after drain");
 }
 
 void prepared_supervisor_stalled_child(const char* host_binary, const char* image) {
@@ -1113,6 +1183,7 @@ int main(int argc, char** argv) {
         if (argc == 3 && std::string_view(argv[1]) == "--http-mailbox-worker") return app_worker(argv[2], true, true);
         if (argc == 3 && std::string_view(argv[1]) == "--verify-http-mailbox") {
             mailbox_races();
+            mailbox_telemetry_conservation();
             owner_writer_checks();
             live_http_mailbox(argv[0], argv[2]);
             live_worker_loss(argv[0], argv[2]);
@@ -1148,6 +1219,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         mailbox_races();
+        mailbox_telemetry_conservation();
         owner_writer_checks();
         validate_timebase();
         drained_process(argv[0]);

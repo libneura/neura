@@ -86,7 +86,7 @@ struct PreparedMuxSupervisor::State {
     State(std::filesystem::path program, const std::filesystem::path& source, const ImageDigest& pin, Options conf)
         : executable(std::move(program)), options(checked(conf)), image(PreparedMuxImage::pin(source, pin)),
           box(std::make_shared<HttpWriterMailbox>(options.mailbox_slots, request_credit, response_credit,
-                                                  credits(options.mailbox_slots))), wake(box->watch()) {
+                                                  credits(options.mailbox_slots), true)), wake(box->watch()) {
         launch(); // Synchronous authentication; no exposed mailbox yet.
         accepting.store(true, std::memory_order_release);
         reactor = std::jthread([this] { run(); });
@@ -311,6 +311,11 @@ const std::shared_ptr<HttpWriterMailbox>& PreparedMuxSupervisor::mailbox() const
 PreparedMuxSupervisor::Status PreparedMuxSupervisor::status() const noexcept {
     return {state_->generations.load(), state_->reaped.load(), state_->assigned.load(),
             state_->retired.load(), state_->lost.load(), state_->accepting.load(), state_->pid.load()};
+}
+
+PreparedMuxSupervisor::Telemetry PreparedMuxSupervisor::telemetry() const {
+    return {state_->box->telemetry(), state_->generations.load(), state_->reaped.load(),
+            state_->accepting.load(std::memory_order_acquire)};
 }
 
 void PreparedMuxSupervisor::begin_drain(Clock::time_point deadline) { state_->drain(deadline); }

@@ -6,6 +6,7 @@
 #include "nvm/resource_budget.hpp"
 #include "server/bodyless_app_exchange.hpp"
 #include "server/http_connection.hpp"
+#include "server/prepared_app_counters.hpp"
 
 #include <condition_variable>
 
@@ -38,8 +39,9 @@ public:
     };
 
     HttpWriterMailbox(std::uint32_t slots, std::size_t request_bytes, std::size_t response_bytes,
-                      nvm::ResourceBudget budget)
+                      nvm::ResourceBudget budget, bool observe = false)
         : slots_(slots), request_bytes_(request_bytes), response_bytes_(response_bytes), budget_(std::move(budget)),
+          observe_(observe), counters_{.enabled = observe},
           wake_(1), pulse_(wake_.subscribe().value()) {
         if (!slots || !request_bytes || !response_bytes || request_bytes > SIZE_MAX - response_bytes)
             throw std::invalid_argument("invalid HTTP mailbox limits");
@@ -55,16 +57,17 @@ public:
     // callback. An already-reset HTTP/2 stream can cancel synchronously
     // during installation, in which case publication cannot start work.
     [[nodiscard]] Admission prepare(nvm::ServerRequest request, Clock::time_point deadline) {
-        if (Clock::now() >= deadline) return {std::nullopt, Result::Timeout};
-        if (!fits(request, request_bytes_)) return {};
+        if (Clock::now() >= deadline) return refuse(PreparedAppCounters::Refusal::Expired, Result::Timeout);
+        if (!fits(request, request_bytes_)) return refuse(PreparedAppCounters::Refusal::RequestSize);
         nvm::ResourceAmounts charge{};
         charge[static_cast<std::size_t>(nvm::RetainedResource::QueuedWork)] = 1;
         charge[static_cast<std::size_t>(nvm::RetainedResource::ManagedBytes)] = request_bytes_ + response_bytes_;
         auto credit = budget_.try_reserve(charge);
-        if (!credit) return {};
+        if (!credit) return refuse(PreparedAppCounters::Refusal::Budget);
         const std::lock_guard lock(mutex_);
-        if (Clock::now() >= deadline) return {std::nullopt, Result::Timeout};
-        if (draining_) return {};
+        const auto now = Clock::now();
+        if (now >= deadline) return refuse_locked(PreparedAppCounters::Refusal::Expired, Result::Timeout);
+        if (draining_) return refuse_locked(PreparedAppCounters::Refusal::Draining);
         for (std::uint32_t i = 0; i < slots_.size(); ++i) {
             auto& slot = slots_[i];
             if (slot.state != State::Free || slot.generation == UINT64_MAX) continue;
@@ -75,9 +78,13 @@ public:
             slot.deadline = deadline;
             slot.attached = true;
             slot.credit = std::move(credit);
+            if (observe_) {
+                slot.admitted = now;
+                counters_.increase(counters_.accepted);
+            }
             return {Key{i, slot.generation}};
         }
-        return {};
+        return refuse_locked(PreparedAppCounters::Refusal::NoSlot);
     }
 
     bool publish(Key key) {
@@ -156,8 +163,12 @@ public:
         auto* slot = find(key);
         if (!slot || !slot->attached || !slot->delivered || slot->writer_committed) return std::nullopt;
         slot->writer_committed = true;
+        if (observe_ || (!slot->revoked && selected == Result::Response)) {
+            const auto now = Clock::now();
+            if (observe_) counters_.latency(counters_.writer_decision_us, now - slot->admitted);
+            if (!slot->revoked && selected == Result::Response && now >= slot->deadline) return Result::Timeout;
+        }
         if (slot->revoked) return slot->revoked;
-        if (selected == Result::Response && Clock::now() >= slot->deadline) return Result::Timeout;
         return selected;
     }
 
@@ -242,6 +253,23 @@ public:
         return std::ranges::any_of(slots_, [](const Slot& slot) { return slot.state == State::Queued; });
     }
 
+    PreparedAppCounters telemetry() const {
+        const std::lock_guard lock(mutex_);
+        auto snapshot = counters_;
+        if (!observe_) return snapshot;
+        snapshot.draining = draining_;
+        for (const auto& slot : slots_) {
+            switch (slot.state) {
+            case State::Free: break;
+            case State::Prepared: ++snapshot.prepared; break;
+            case State::Queued: ++snapshot.queued; break;
+            case State::Physical: ++snapshot.active; break;
+            case State::Clean: ++snapshot.awaiting_writer; break;
+            }
+        }
+        return snapshot;
+    }
+
     std::size_t active() const {
         const std::lock_guard lock(mutex_);
         return std::ranges::count_if(slots_, [](const Slot& slot) { return slot.state != State::Free; });
@@ -253,7 +281,7 @@ private:
         std::uint64_t generation = 0;
         State state = State::Free;
         nvm::ServerRequest request;
-        Clock::time_point deadline{};
+        Clock::time_point deadline{}, admitted{};
         std::optional<nvm::ResourceBudget::Lease> credit;
         std::optional<Delivery> terminal;
         std::optional<Result> revoked;
@@ -295,11 +323,26 @@ private:
         changed_.notify_all();
     }
 
-    static void retire_if_ready(Slot& slot) {
+    void retire_if_ready(Slot& slot) {
         if (slot.state != State::Clean || slot.attached) return;
+        if (observe_) {
+            counters_.increase(counters_.released);
+            counters_.latency(counters_.credit_lifetime_us, Clock::now() - slot.admitted);
+        }
         Slot empty;
         empty.generation = slot.generation;
         slot = std::move(empty);
+    }
+
+    Admission refuse_locked(PreparedAppCounters::Refusal reason, Result result = Result::Unavailable) {
+        if (observe_) counters_.increase(counters_.refused[static_cast<std::size_t>(reason)]);
+        return {std::nullopt, result};
+    }
+
+    Admission refuse(PreparedAppCounters::Refusal reason, Result result = Result::Unavailable) {
+        if (!observe_) return {std::nullopt, result};
+        const std::lock_guard lock(mutex_);
+        return refuse_locked(reason, result);
     }
 
     void signal_reactor() { (void)pulse_.notify(); }
@@ -307,6 +350,8 @@ private:
     std::vector<Slot> slots_;
     const std::size_t request_bytes_, response_bytes_;
     nvm::ResourceBudget budget_;
+    const bool observe_;
+    PreparedAppCounters counters_;
     nvm::ReactorWakeup wake_;
     const nvm::ReactorWakeup::Publisher pulse_;
     mutable std::mutex mutex_;

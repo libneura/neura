@@ -30,7 +30,7 @@ public:
         while (Clock::now() < end) {
             box_->consume_wake();
             const auto read = stream_.read_once();
-            if (read == MuxIo::Closed && drain_acked && !physical()) return;
+            if (read == MuxIo::Closed && transmit_closed_ && drain_acked && !physical()) return;
             if (bad(read)) throw std::runtime_error("scoped child closed before clean drain");
             if (auto key = stream_.received()) input(*key);
 
@@ -58,6 +58,16 @@ public:
             const auto write = stream_.write_once();
             if (bad(write)) throw std::runtime_error("scoped child send failed");
             progress |= write == MuxIo::Progress || write == MuxIo::Retry;
+            if (drain_acked && !physical() && !stream_.writing() && !transmit_closed_) {
+                // Both directions have delivered their terminal stream
+                // control. The child is allowed to exit only after we
+                // retire any trailing advisory cancel and close our write
+                // direction; otherwise that write could race its exit.
+                if (::shutdown(stream_.descriptor(), SHUT_WR) != 0)
+                    throw std::runtime_error("could not conclude scoped graceful close");
+                transmit_closed_ = true;
+                progress = true;
+            }
             if (progress) continue;
 
             pollfd watch[2]{
@@ -280,5 +290,6 @@ private:
     ControlSlot control_{};
     std::size_t next_anchor_ = 0, output_cursor_ = 0;
     std::atomic<bool> draining_{false};
+    bool transmit_closed_ = false;
 };
 } // namespace neura::testing

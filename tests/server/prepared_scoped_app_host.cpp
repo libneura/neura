@@ -230,6 +230,48 @@ void closes_idle(const PreparedMuxImage& image) {
           "scoped fixture did not drain and reap on idle supervisor close");
 }
 
+void supervisor_owns_graceful_eof(const PreparedMuxImage& image) {
+    auto child = PreparedMuxProcess::start_scoped_fixture("/proc/self/exe", image, MuxClock::anchor_count, Clock::now() + 3s);
+    (void)child.receive_anchors(Clock::now() + 2s);
+    WorkerMuxSocket wire(child.release_socket(), PeerRole::Host, testing::scoped_wire::limits, 1024, 128);
+    const MuxKey route{testing::scoped_wire::control_slot, 1};
+    const auto request = testing::scoped_wire::encode(testing::scoped_wire::Control::Drain);
+    const auto until = Clock::now() + 1s;
+    const auto flush = [&] {
+        while (wire.writing() && Clock::now() < until) {
+            const auto result = wire.write_once();
+            check(result != MuxIo::Closed && result != MuxIo::Protocol && result != MuxIo::Error,
+                  "could not send authenticated drain handshake");
+            if (result != MuxIo::Progress) std::this_thread::sleep_for(1ms);
+        }
+        check(!wire.writing(), "drain handshake write stalled");
+    };
+    check(wire.queue({route, Direction::HostToWorker, 0, FrameKind::Assign, request}) == MuxResult::Accepted,
+          "could not queue drain command");
+    flush();
+    check(wire.queue({route, Direction::HostToWorker, 1, FrameKind::BodyEnd, {}}) == MuxResult::Accepted,
+          "could not queue drain boundary");
+    flush();
+    bool done = false;
+    while (!done && Clock::now() < until) {
+        const auto event = wire.read_once();
+        check(event != MuxIo::Closed && event != MuxIo::Error && event != MuxIo::Protocol,
+              "child exited before supervisor retired the acknowledged drain");
+        if (auto key = wire.received()) {
+            const auto frame = wire.pop(*key);
+            check(*key == route && frame.has_value(), "drain acknowledgement escaped its control generation");
+            done = frame->kind == FrameKind::Done;
+        } else if (event != MuxIo::Progress) std::this_thread::sleep_for(1ms);
+    }
+    check(done && wire.retire(route), "drain acknowledgment did not retire");
+    // The empty App is already allowed to shut down its guest lanes. The
+    // socket nevertheless must stay open until the supervisor's half-close.
+    pollfd fd{wire.descriptor(), POLLIN, 0};
+    check(::poll(&fd, 1, 80) == 0, "child independently closed acknowledged graceful transport");
+    check(::shutdown(wire.descriptor(), SHUT_WR) == 0 && child.reap_until(Clock::now() + 2s),
+          "acknowledged drain did not exit after explicit supervisor EOF");
+}
+
 void crashes(const PreparedMuxImage& image) {
     Child child(image);
     sockaddr_in at{};
@@ -284,6 +326,7 @@ int main(int argc, char** argv) {
         }
         succeeds(good);
         closes_idle(good);
+        supervisor_owns_graceful_eof(good);
         rejects_old_bank(good);
         crashes(good);
         return 0;

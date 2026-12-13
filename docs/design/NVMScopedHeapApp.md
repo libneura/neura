@@ -152,9 +152,12 @@ supervisor close can end the waiting service lanes cleanly. To close an
 active instance, the supervisor first stops mailbox admission, then sends
 a typed drain on the reserved control stream. That acknowledgment is not a
 request completion. Already-admitted scopes retain their original deadline
-and ownership; only after they retire do the idle lanes close. A supervisor
-watchdog still reaps a non-cooperating child rather than releasing live
-physical assignments prematurely.
+and ownership; only after they retire do the idle lanes close. The child
+then waits for the supervisor's transmit half-close, which follows the
+drain acknowledgment and retirement of all App frames and pending writes.
+An advisory cancel cannot run into a premature clean worker exit. A
+supervisor watchdog still reaps a non-cooperating child rather than
+releasing live physical assignments prematurely.
 
 The fixture supports rolling banks in the **same** authenticated process.
 One bounded NWM2 stream slot is reserved solely for typed renew and drain

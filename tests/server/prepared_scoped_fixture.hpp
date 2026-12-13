@@ -144,10 +144,19 @@ public:
                 } else ++it;
             }
 
-            if (auto event = vm_.advance_slice(64)) {
+            if (app_finished_) {
+                if (eof_) return true;
+            } else if (auto event = vm_.advance_slice(64)) {
                 switch (event->kind) {
                 case nvm::Event::Kind::Completed:
-                    return draining && !event->status;
+                    if (!draining || event->status) return false;
+                    app_finished_ = true;
+                    if (eof_) return true;
+                    // The guest is done, but a trailing advisory Cancel
+                    // may still be in the parent's outbound buffer. Wait
+                    // for its explicit EOF after it retires every frame.
+                    progress = true;
+                    break;
                 case nvm::Event::Kind::Trapped:
                     return false;
                 case nvm::Event::Kind::HostRequest:
@@ -425,6 +434,6 @@ private:
     w::MuxClock::Anchors tokens_{};
     std::uint64_t anchor_ = 0, next_token_ = 0;
     std::size_t output_cursor_ = 0;
-    bool eof_ = false, draining_ = false;
+    bool eof_ = false, draining_ = false, app_finished_ = false;
 };
 } // namespace neura::testing

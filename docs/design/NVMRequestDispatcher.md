@@ -399,6 +399,41 @@ reauthentication, successful in-flight work across graceful drain, and
 bounded lease release. This does not qualify a general service runtime
 or change the trusted-pinned installed preview.
 
+### Real bounded asynchronous request-body ingress
+
+A distinct authenticated internal process profile exercises the real
+Std.App BodyReader binding on two independent request VMs. It accepts
+only already decoded plain local POST ingress with one canonical known
+Content-Length between 1 and 256 bytes. No client socket, descriptor,
+outbound network provider, file handle, image extension, or application
+credential crosses into the child. Installed entry points and the prior
+bodyless fixture cannot select the profile.
+
+The parent test relay carries bounded decoded bytes over existing NWM2
+BodyChunk frames. The worker binds the documented body-read signature
+and invokes the existing App provider conversion only when data or an
+exact EOF becomes available. Empty pending input parks the affected
+dispatcher turn, not the worker thread. The separate one-shot control
+acknowledges a parked read without supplying data; a body chunk is the
+only data source. There is a fixed request-local input buffer and at
+most one waiting read. Exact live route generations, not the VM's
+image-local host sequence alone, determine which input can act.
+
+A transport route can send its BodyEnd after explicit cancellation
+without manufacturing missing bytes. The child invalidates its
+BodyReader and drops staged output before that cleanup. Ordinary
+unrevoked EOF must match the validated content length or the private
+worker fails closed. The SDK fixture uses real loopback uploads, partial
+bytes, both parked readers, an unaffected peer finishing while the
+other remains partial, TCP reset with unread bytes, and old-generation
+bytes arriving after slot reuse. It checks exact responses, including
+a binary byte, acceptance at exactly 256 bytes, 257-byte rejection at
+both HTTP and worker boundaries, and exact child reaping. The relay is a fixture, not a
+complete installed streaming ingress: wider buffering, request-body
+transport credit and integration with the installed HTTP supervisor need
+separate qualification. Legacy/default routes and the kernel sandbox stay
+unchanged.
+
 ### Fair queued ingress and independent deadline recovery
 
 The host HTTP mailbox now chooses the oldest still-eligible published

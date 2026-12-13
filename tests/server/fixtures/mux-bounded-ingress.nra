@@ -1,0 +1,27 @@
+// Genuine SDK BodyReader use. Each independently isolated App owns these
+// globals, its continuation, and space for its bounded input.
+import Std.App as app;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let heard: bool = false;
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode =>
+        app.run(new func(context: app.Context) -> Result<Unit> =>
+            context.serve_streamed(app.streaming_handler_of(new func(request: app.Request, input: app.BodyReader) -> Result<app.Response> {
+                if (heard) {
+                    return Result<app.Response>.Ok(app.text(409, "shared request global"));
+                }
+                heard = true;
+                last first = input.read(2)?;
+                last rest = input.read_all()?;
+                last echo: List<uint8> = new;
+                for (let byte in first) { echo.append(byte); }
+                for (let byte in rest) { echo.append(byte); }
+                last headers: List<(string, string)> = new;
+                headers.append(("Content-Type", "text/plain; charset=utf-8"));
+                return Result<app.Response>.Ok(new app.Response(200, headers, echo));
+            })));
+);

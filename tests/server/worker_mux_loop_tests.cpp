@@ -97,7 +97,7 @@ class Host {
 public:
     WorkerMuxSocket socket;
 
-    explicit Host(int descriptor) : socket(descriptor, PeerRole::Host, limits, 1024, 7) {}
+    explicit Host(int descriptor, MuxLimits bounds = limits) : socket(descriptor, PeerRole::Host, bounds, 1024, 7) {}
 
     void send(MuxKey key, std::uint64_t sequence, K kind, std::span<const std::uint8_t> body = {},
               std::optional<MuxDeadline> deadline = {}) {
@@ -112,9 +112,12 @@ public:
     // Observe the discarded old completion at the receiving controller,
     // not just the sender's generation guard.
     void send_retired_completion(MuxKey key, std::uint64_t sequence, std::span<const std::uint8_t> body) {
-        check(socket.queue({key, host, sequence, K::Return, body}) == R::Stale,
-              "sender accepted a retired completion");
-        const auto wire = encode_mux({key, host, sequence, K::Return, body});
+        send_retired(key, sequence, K::Return, body);
+    }
+    void send_retired(MuxKey key, std::uint64_t sequence, K kind, std::span<const std::uint8_t> body) {
+        check(socket.queue({key, host, sequence, kind, body}) == R::Stale,
+              "sender accepted a retired operation");
+        const auto wire = encode_mux({key, host, sequence, kind, body});
         check(!wire.empty() && !socket.writing(), "could not stage delayed completion fixture");
         std::size_t offset = 0;
         while (offset < wire.size()) {
@@ -901,6 +904,8 @@ void confined_isolate_dispatch(const char* image) {
           "mismatched permission published traffic before the worker exited");
 }
 
+#include "bounded_ingress_fixture.hpp"
+
 void direct_child_discards_descriptors(const char* host_binary, const char* image, const ImageDigest& pin) {
     Pair worker, stray;
     const auto bytes = [&] {
@@ -1538,6 +1543,20 @@ int main(int argc, char** argv) {
             catch (const std::invalid_argument&) { installed_refused = true; }
             check(installed_refused, "installed entry accepted the private dispatcher role");
             return run_prepared_isolated_dispatch_fixture(argc, argv);
+        }
+        if (argc == 6 && std::string_view(argv[1]) == PreparedMuxProcess::command &&
+            std::string_view(argv[5]) == PreparedMuxProcess::bounded_ingress_fixture_role) {
+            bool installed_refused = false, prior_fixture_refused = false;
+            try { (void)run_prepared_mux_worker(argc, argv); }
+            catch (const std::invalid_argument&) { installed_refused = true; }
+            try { (void)run_prepared_isolated_dispatch_fixture(argc, argv); }
+            catch (const std::invalid_argument&) { prior_fixture_refused = true; }
+            check(installed_refused && prior_fixture_refused, "older worker entries accepted the private live ingress role");
+            return run_prepared_bounded_ingress_fixture(argc, argv);
+        }
+        if (argc == 4 && std::string_view(argv[1]) == "--verify-bounded-ingress") {
+            bounded_app_ingress(argv[2], argv[3]);
+            return 0;
         }
         if (argc == 5 && std::string_view(argv[1]) == PreparedMuxProcess::command) return fake_ready_parent(argv);
         if (argc == 3 && std::string_view(argv[1]) == "--helper-fake-ready") return fake_ready_child(argv[2]);

@@ -117,6 +117,16 @@ def main():
                                 capture_output=True, text=True, timeout=20).stdout.splitlines()
     if native_mux != legacy:
         raise RuntimeError(f"native fixture responses differ: v1={legacy}, native={native_mux}")
+    ingress = (args.work / "bounded-ingress-app.nvr").resolve()
+    subprocess.run([args.compiler_neura or args.neura, "build",
+                    Path(args.source).with_name("mux-bounded-ingress.nra"), "-o", str(ingress)],
+                   check=True, timeout=35)
+    forbidden = (args.work / "bounded-ingress-forbidden-config.nvr").resolve()
+    subprocess.run([args.compiler_neura or args.neura, "build",
+                    Path(args.source).with_name("prepared-config-boundary.nra"), "-o", str(forbidden)],
+                   check=True, timeout=35)
+    subprocess.run([args.worker_fixture, "--verify-bounded-ingress", str(ingress), str(forbidden)],
+                   check=True, timeout=20)
     subprocess.run([args.worker_fixture, "--verify-native-lifecycle", str(image)], check=True, timeout=20)
     subprocess.run([args.worker_fixture, "--verify-http-mailbox", str(image)], check=True, timeout=20)
     if args.server_host:

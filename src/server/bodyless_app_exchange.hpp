@@ -5,12 +5,17 @@
 #include "nvr/format.hpp"
 #include "server/request_execution.hpp"
 
+#include <array>
 #include <atomic>
+#include <bit>
+#include <charconv>
+#include <cstring>
 
 namespace neura::server {
 
-// A bounded in-memory ServerExchange for the trusted local W1 profile.
-// It has no socket, database, session, environment or ambient console.
+// A bounded in-memory ServerExchange for the trusted local bodyless App,
+// plus separately authorized fixture ingress. It never owns a socket,
+// database, session, environment or ambient console.
 class BodylessAppExchange final : public nvm::ServerExchange {
 public:
     struct Response {
@@ -44,15 +49,90 @@ public:
         return true;
     }
 
+    // This separate internal input profile accepts only already framed,
+    // plain local POSTs with a canonical bounded declared length. The wire
+    // uses -1 so a revoked partial upload can end without inventing bytes.
+    // The actual SDK observes the validated positive declared length.
+    static constexpr std::size_t max_bounded_ingress = 256;
+    static std::optional<std::size_t> bounded_ingress_size(const nvm::ServerRequest& request) {
+        if (request.kind != nvm::ServerRequest::request || request.method != "POST" || request.scheme != "http" ||
+            request.target.empty() || request.target.front() != '/' || request.deadline < 0 || request.body_length != -1 ||
+            !nvr::valid_utf8(request.target) || !nvr::valid_utf8(request.request_id) || !nvr::valid_utf8(request.peer))
+            return {};
+        std::optional<std::size_t> length;
+        for (const auto& [name, value] : request.headers) {
+            if (!nvm::valid_header_name(name) || !nvm::valid_header_value(value) || !nvr::valid_utf8(value) ||
+                !one_of(name, {"host", "accept", "accept-encoding", "user-agent", "content-length", "content-type"}))
+                return {};
+            if (one_of(name, {"content-length"})) {
+                if (length || value.empty() || value.front() == '0') return {};
+                std::size_t checked = 0;
+                const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), checked);
+                if (ec != std::errc{} || end != value.data() + value.size() || !checked || checked > max_bounded_ingress)
+                    return {};
+                length = checked;
+            }
+        }
+        return length;
+    }
+
+    static std::shared_ptr<BodylessAppExchange> bounded_ingress(
+            nvm::ServerRequest request, std::size_t reply_bytes, std::size_t frame_payload,
+            std::function<void(std::uint64_t)> on_park) {
+        const auto length = bounded_ingress_size(request);
+        if (!length) throw std::invalid_argument("unsupported bounded App ingress");
+        request.body_length = static_cast<std::int64_t>(*length);
+        return std::shared_ptr<BodylessAppExchange>(
+            new BodylessAppExchange(std::move(request), reply_bytes, frame_payload, *length, std::move(on_park)));
+    }
+
+    bool ingress_bytes(std::span<const std::uint8_t> part) {
+        require_owner();
+        if (!ingress_ || ingress_->revoked || ingress_->end || part.empty() || part.size() > ingress_->expected - ingress_->received)
+            return false;
+        std::memcpy(ingress_->data.data() + ingress_->received, part.data(), part.size());
+        ingress_->received += part.size();
+        wake_body();
+        return true;
+    }
+
+    bool ingress_end() {
+        require_owner();
+        if (!ingress_ || ingress_->revoked || ingress_->end || ingress_->expected != ingress_->received) return false;
+        ingress_->end = true;
+        wake_body();
+        return true;
+    }
+
+    void revoke_ingress() {
+        require_owner();
+        if (!ingress_) return;
+        ingress_->revoked = true;
+        ingress_->readiness.reset();
+        ingress_->data.fill(0);
+        discard_response();
+    }
+
     std::optional<nvm::ServerRequest> next() override {
         require_owner();
         return std::exchange(request_, {});
     }
-    std::uint32_t read_body(std::size_t, std::string& out) override { out.clear(); return 0; }
+    std::uint32_t read_body(std::size_t max, std::string& out) override {
+        require_owner();
+        out.clear();
+        if (!ingress_) return 0;
+        if (ingress_->revoked) return nvm::host_error::cancelled;
+        if (!body_ready()) return nvm::host_error::busy; // defensive, no synchronous fallback
+        const auto count = std::min(max, ingress_->received - ingress_->read);
+        out.assign(ingress_->data.data() + ingress_->read, count);
+        ingress_->read += count;
+        return 0;
+    }
 
     std::uint32_t respond(std::uint32_t status, const nvm::HeaderPairs& headers, std::string_view body, bool complete) override {
         require_owner();
         if (!complete) return nvm::host_error::unsupported;
+        if (ingress_ && ingress_->revoked) return nvm::host_error::cancelled;
         if (status < 200 || status > 599 || response_) return nvm::host_error::invalid_input;
         if (body.size() > reply_bytes_ || body.size() > frame_payload_) return nvm::host_error::too_large;
         // Mirrors encode_head's fixed fields and two 32-bit string lengths
@@ -164,6 +244,31 @@ private:
         return ProviderRole::Ineligible;
     }
 
+    struct Ingress {
+        Ingress(std::size_t size, std::function<void(std::uint64_t)> report_park)
+            : expected(size), report_park(std::move(report_park)) {}
+        std::array<char, max_bounded_ingress> data{};
+        const std::size_t expected;
+        std::function<void(std::uint64_t)> report_park;
+        std::size_t received = 0, read = 0;
+        std::weak_ptr<RequestReadiness> readiness;
+        bool end = false, revoked = false;
+    };
+
+    BodylessAppExchange(nvm::ServerRequest request, std::size_t reply_bytes, std::size_t frame_payload,
+                        std::size_t ingress_bytes, std::function<void(std::uint64_t)> on_park)
+        : request_(std::move(request)), reply_bytes_(reply_bytes), frame_payload_(frame_payload),
+          ingress_(std::make_unique<Ingress>(ingress_bytes, std::move(on_park))) {}
+
+    bool body_ready() const {
+        return ingress_ && (ingress_->revoked || ingress_->end || ingress_->received != ingress_->read);
+    }
+
+    void wake_body() {
+        if (auto pending = ingress_->readiness.lock()) pending->signal();
+    }
+    void discard_response() { response_.reset(); }
+
     struct OwnerToken {};
     static const std::shared_ptr<const OwnerToken>& owner_thread() {
         static thread_local const auto owner = std::make_shared<const OwnerToken>();
@@ -211,10 +316,32 @@ private:
         Local(std::shared_ptr<AppState> state, nvm::HostSignature signature, nvm::HostService* service)
             : state_(std::move(state)), signature_(std::move(signature)), service_(service) {}
         const nvm::HostSignature& signature() const override { return signature_; }
-        Started begin_async(const nvm::HostRequest& request, std::shared_ptr<RequestReadiness>) override {
-            state_->lease.exchange->require_owner();
-            return service_ ? service_->invoke(request)
-                            : nvm::HostCompletion::failed({nvm::host_error::capability_denied, {}, {}});
+        Started begin_async(const nvm::HostRequest& request, std::shared_ptr<RequestReadiness> readiness) override {
+            auto& app = *state_->lease.exchange;
+            app.require_owner();
+            if (!service_) return nvm::HostCompletion::failed({nvm::host_error::capability_denied, {}, {}});
+            if (!app.ingress_ || signature_.name != "neura.http.server.body.read" || signature_.version != 1 ||
+                app.request_ || request.arguments.size() != 1 ||
+                std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(request.arguments.front().bits)) < 1 ||
+                app.body_ready())
+                return service_->invoke(request);
+            if (!app.ingress_->readiness.expired())
+                throw std::logic_error("bounded App waited on two input operations");
+            app.ingress_->readiness = readiness;
+            if (auto report = std::exchange(app.ingress_->report_park, {})) report(request.sequence);
+            nvm::PendingOperation op;
+            op.attempt = [state = state_, service = service_, request](bool cancelled) -> std::optional<nvm::HostCompletion> {
+                auto& app = *state->lease.exchange;
+                app.require_owner();
+                if (cancelled || app.ingress_->revoked) {
+                    app.ingress_->readiness.reset();
+                    return nvm::HostCompletion::failed({nvm::host_error::cancelled, {}, {}});
+                }
+                if (!app.body_ready()) return std::nullopt;
+                app.ingress_->readiness.reset();
+                return service->invoke(request); // exact installed App ABI conversion
+            };
+            return op;
         }
     private:
         const std::shared_ptr<AppState> state_;
@@ -241,6 +368,7 @@ private:
     std::optional<nvm::ServerRequest> request_;
     const std::size_t reply_bytes_, frame_payload_;
     std::optional<Response> response_;
+    std::unique_ptr<Ingress> ingress_;
 };
 
 } // namespace neura::server

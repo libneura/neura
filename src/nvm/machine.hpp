@@ -927,6 +927,15 @@ public:
     // timer and scope deadline at or before it expires, in deadline order.
     // Valid after a Poll or Waiting event. Returns how many expired.
     std::size_t advance_clock(std::int64_t now);
+    // Internal diagnostic: copied deadline identity and the actual queue
+    // registration, readable even after a refused observable transaction.
+    struct ObservableDeadlineDebug {
+        std::uint64_t scope, generation;
+        std::int64_t deadline;
+        bool linked, passed, cancelled;
+        bool operator==(const ObservableDeadlineDebug&) const = default;
+    };
+    std::optional<ObservableDeadlineDebug> observable_deadline_debug() const;
     // The scheduling decisions made so far; zero for an image without tasks.
     std::uint64_t tick() const;
     // The most values buffered in channels at once, and the most

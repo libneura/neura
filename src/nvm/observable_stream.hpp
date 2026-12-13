@@ -1,13 +1,14 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 
 namespace neura::nvm {
 
 // Internal reference-authority transaction interface. It is not a task
 // observer or a public recording mode. The embedding outlives the VM.
 struct ObservableEvent {
-    enum class Kind : std::uint8_t { ReceiveWait = 1, HandoffSend, ScopeCancel };
+    enum class Kind : std::uint8_t { ReceiveWait = 1, HandoffSend, ScopeCancel, ScopeDeadlineArm, ScopeDeadlineExpire };
     Kind kind;
     std::uint64_t actor, tick, channel, waiter, generation, result;
 };
@@ -16,7 +17,11 @@ public:
     virtual ~ObservableStream() = default;
     virtual void attach() = 0;
     // Reserve/validate before the VM mutates the represented commitment.
-    virtual void prepare(const ObservableEvent&) = 0;
+    void prepare(const ObservableEvent& event) { prepare_batch(std::span(&event, 1)); }
+    // A compound commitment must authorize every record before its
+    // first shared mutation. The current protocol bounds batches to two.
+    virtual void prepare_batch(std::span<const ObservableEvent>) = 0;
+    [[nodiscard]] virtual bool allows_scope_deadline() const noexcept = 0;
     // Only the VM authority calls this after publishing the operation.
     virtual void published() = 0;
     virtual void complete(std::uint32_t status) = 0;

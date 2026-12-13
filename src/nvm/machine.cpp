@@ -1327,6 +1327,9 @@ public:
             switch (exit.scheduler) {
             case Op::ScopeEnter:
                 if (exit.arguments.empty()) break;
+                throw std::invalid_argument("observable stream does not represent scope budgets");
+            case Op::ScopeSetDeadline:
+                if (limits_.observable_stream->allows_scope_deadline()) break;
                 [[fallthrough]];
             default:
                 throw std::invalid_argument("scheduler operation outside observable stream profile");
@@ -2717,7 +2720,7 @@ private:
         finished_ = std::move(event);
         stop_tracking_heap();
         if (auto* stream = limits_.observable_stream) {
-            if (finished_->kind == Event::Kind::Completed && observable_waits_->empty())
+            if (finished_->kind == Event::Kind::Completed && observable_waits_->empty() && !observable_deadline_)
                 stream->complete(static_cast<std::uint32_t>(finished_->status));
             else stream->abandon(); // Trap/effect virtualization is outside this first profile.
         }
@@ -4240,6 +4243,8 @@ private:
 
     void close_scope(Task& task) {
         const auto& scope = task.scopes.back();
+        if (observable_deadline_ && observable_deadline_->scope == scope.id)
+            unsupported_observable("closing an armed scope is not represented");
         if (scoped_step_budgets_) {
             const auto found = std::ranges::find(*scoped_step_budgets_, scope.id, &ScopedStepBudget::scope);
             if (found != scoped_step_budgets_->end()) *found = {};
@@ -4688,6 +4693,9 @@ private:
         ObservableTransaction(ObservableStream* stream, const ObservableEvent& event) : stream_(stream) {
             if (stream_) stream_->prepare(event);
         }
+        ObservableTransaction(ObservableStream* stream, std::span<const ObservableEvent> events) : stream_(stream) {
+            if (stream_) stream_->prepare_batch(events);
+        }
         ObservableTransaction(const ObservableTransaction&) = delete;
         ~ObservableTransaction() { if (stream_) stream_->abandon(); }
         void publish() {
@@ -4928,7 +4936,16 @@ private:
     void cancel_scope(std::uint64_t id) {
         auto& scope = scheduler_->scopes.at(id);
         if (scope.cancelled) return;
+        if (observable_deadline_ && within(observable_deadline_->scope, id))
+            unsupported_observable("explicit cancel of an armed scope is outside this profile");
         ObservableTransaction evidence(limits_.observable_stream, observable_cancel(id));
+        commit_scope_cancellation(id, scope);
+        evidence.publish();
+    }
+
+    // Already authorized and not idempotently cancelled. The scope deadline
+    // path uses this same publication after its compound preflight.
+    void commit_scope_cancellation(std::uint64_t id, ScopeRecord& scope) {
         scope.cancelled = true;
         scope.cancelled_tick = scheduler_->ticks;
         emit(TaskEvent::Kind::Cancel, scope.owner, id, [&] {
@@ -4945,7 +4962,6 @@ private:
                           scheduler_->cancellations.end());
             }
         }
-        evidence.publish();
     }
 
     // Reads the arms of a select from its exit: a kind, then its operands.
@@ -5628,6 +5644,21 @@ private:
         case Op::ScopeSetDeadline: {
             auto& scope = owned_scope(arguments[0]);
             const auto deadline = static_cast<std::int64_t>(arguments[1]);
+            if (auto* stream = limits_.observable_stream) {
+                if (!stream->allows_scope_deadline() || observable_deadline_ || !scheduler_->deadlines.empty() ||
+                    deadline < 0 || deadline == nvr::no_deadline || scope.cancelled || scope.deadline_passed ||
+                    scope.deadline != nvr::no_deadline || observable_deadline_generation_ == UINT64_MAX)
+                    unsupported_observable("unrepresented observable scope deadline arm");
+                const auto gen = observable_deadline_generation_ + 1;
+                ObservableTransaction reservation(stream, {ObservableEvent::Kind::ScopeDeadlineArm, self,
+                    scheduler_->ticks, arguments[0], UINT64_MAX, gen, static_cast<std::uint64_t>(deadline)});
+                scheduler_->deadlines.emplace(deadline, Deadline{true, arguments[0]});
+                scope.deadline = deadline;
+                observable_deadline_ = ObservableDeadline{arguments[0], gen, deadline};
+                observable_deadline_generation_ = gen;
+                reservation.publish();
+                break;
+            }
             // A later call replaces the scope's own deadline. What its tasks
             // observe is still the earlier of it and the inherited one.
             if (scope.deadline != nvr::no_deadline && !scope.deadline_passed) disarm(scope.deadline, true, arguments[0]);
@@ -6209,11 +6240,57 @@ private:
         scheduler_->deciding = true;
     }
 
+    std::size_t advance_observable_clock(std::int64_t now) {
+        auto& deadlines = scheduler_->deadlines;
+        if (deadlines.empty() || deadlines.begin()->first > now) return 0;
+        const auto first = deadlines.begin();
+        const auto found = scheduler_->scopes.find(first->second.id);
+        if (!limits_.observable_stream->allows_scope_deadline() || deadlines.size() != 1 || !first->second.scope ||
+            !observable_deadline_ || first->first != observable_deadline_->deadline ||
+            first->second.id != observable_deadline_->scope || found == scheduler_->scopes.end() ||
+            found->second.deadline != first->first || found->second.cancelled || found->second.deadline_passed)
+            unsupported_observable("stale or unsupported observable deadline expiry");
+        const auto target = observable_deadline_->scope;
+        auto cancel = observable_cancel(target);
+        if (cancel.waiter == UINT64_MAX) unsupported_observable("observable expiry requires one live receiver");
+        cancel.actor = found->second.owner;
+        const std::array events{ObservableEvent{ObservableEvent::Kind::ScopeDeadlineExpire, found->second.owner,
+            scheduler_->ticks, target, static_cast<std::uint64_t>(first->first), observable_deadline_->generation,
+            static_cast<std::uint64_t>(now)}, cancel};
+        // Both reservations/matches must complete before touching either
+        // the deadline map or the affected channel/scope. The canonical
+        // cancellation itself is not another independent authorization.
+        ObservableTransaction commitment(limits_.observable_stream, events);
+        deadlines.erase(first);
+        found->second.deadline_passed = true;
+        emit(TaskEvent::Kind::DeadlineExpired, found->second.owner, target, [] { return std::string("scope"); });
+        commit_scope_cancellation(target, found->second);
+        observable_deadline_.reset();
+        commitment.publish();
+        return 1;
+    }
+
+    std::optional<Execution::ObservableDeadlineDebug> observable_deadline_debug() const {
+        if (!observable_deadline_ || !scheduler_) return {};
+        const auto& value = *observable_deadline_;
+        const auto found = scheduler_->scopes.find(value.scope);
+        if (found == scheduler_->scopes.end()) return {};
+        const auto [first, last] = scheduler_->deadlines.equal_range(value.deadline);
+        const bool linked = std::any_of(first, last, [&](const auto& entry) {
+            return entry.second.scope && entry.second.id == value.scope;
+        });
+        return Execution::ObservableDeadlineDebug{value.scope, value.generation, value.deadline,
+            linked, found->second.deadline_passed, found->second.cancelled};
+    }
+
     // Expires every timer and scope deadline at or before `now`.
     std::size_t advance_clock(std::int64_t now) {
+        if (limits_.observable_stream && limits_.observable_stream->failed())
+            throw std::invalid_argument("an abandoned observable run cannot advance its clock");
         if (!scheduler_ || finished_) return 0;
         std::size_t expired = 0;
         try {
+            if (limits_.observable_stream) return advance_observable_clock(now);
             auto& deadlines = scheduler_->deadlines;
             while (!deadlines.empty() && deadlines.begin()->first <= now) {
                 const auto entry = deadlines.begin()->second;
@@ -11739,6 +11816,12 @@ private:
     });
     RunLimits limits_;
     std::uint64_t observable_wait_generation_ = 0;
+    struct ObservableDeadline {
+        std::uint64_t scope, generation;
+        std::int64_t deadline;
+    };
+    std::optional<ObservableDeadline> observable_deadline_;
+    std::uint64_t observable_deadline_generation_ = 0;
     // Charged only to the explicitly enabled stream, never every VM task.
     std::unique_ptr<std::map<std::uint64_t, std::uint64_t>> observable_waits_;
     // The step ceiling without scope budgets (docs/runtime/NVR.md, "Scheduler
@@ -12569,6 +12652,9 @@ std::size_t Execution::advance_clock(std::int64_t now) {
     const auto expired = state_->advance_clock(now);
     if (state_->shadow_) state_->shadow_advance_clock(now, expired);
     return expired;
+}
+std::optional<Execution::ObservableDeadlineDebug> Execution::observable_deadline_debug() const {
+    return state_->observable_deadline_debug();
 }
 std::vector<TaskSiteProfile> Execution::task_profile() const { return state_->task_profile(); }
 std::string Execution::location(std::uint32_t function, std::uint32_t block) const {

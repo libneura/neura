@@ -1,0 +1,6 @@
+// Installed only in the disposable test SDK. Ownership of the scope id
+// is still checked by the real VM scheduler operation.
+export let ObservableDeadlineFixture = module (
+    const set_deadline = func(scope_id: uint64, absolute_nanos: int64) scheduler("scope.set_deadline");
+    export const arm = func(scope_id: uint64, absolute_nanos: int64) { set_deadline(scope_id, absolute_nanos); };
+);

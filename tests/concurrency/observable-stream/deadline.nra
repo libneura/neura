@@ -1,0 +1,32 @@
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.ObservableDeadlineFixture as virtual_timer;
+
+const wait = func(input: channels.Receiver<int>) -> int {
+    return match (input.receive()) {
+        channels.Received.Value(value) => value,
+        channels.Received.Cancelled => -1,
+        _ => -2,
+    };
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let target = channels.open<int>(0);
+        let independent = channels.open<int>(0);
+        scope {
+            let other = spawn wait(independent[1]);
+            scope {
+                // Root owns nested scope #2. The test binding supplies an
+                // absolute virtual deadline without calling a clock provider.
+                virtual_timer.arm(2, 100);
+                let first = spawn wait(target[1]);
+                if (args.length != 0) { spawn wait(target[1]); }
+                if (first.join() != -1) { return program.ExitCode.Failure; }
+            }
+            let _ = independent[0].send(17);
+            if (other.join() != 17) { return program.ExitCode.Failure; }
+        }
+        return program.ExitCode.Ok;
+    };
+);

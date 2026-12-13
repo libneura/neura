@@ -60,6 +60,12 @@ void validate_shape(const Operation& op) {
             if (!op.result) break;
             if (op.input == none ? op.object || op.occurrence : !op.input || !op.object || !op.occurrence) break;
             return;
+        case Step::ScopeDeadlineArm:
+            if (!op.object || !op.occurrence || op.input != none || op.result >= INT64_MAX) break;
+            return;
+        case Step::ScopeDeadlineExpire:
+            if (!op.object || !op.occurrence || op.input >= INT64_MAX || op.result > INT64_MAX || op.result < op.input) break;
+            return;
         }
         throw InvalidCapture("invalid observable channel commitment");
     }
@@ -338,33 +344,53 @@ std::size_t channel_capacity(std::size_t capacity) {
 }
 }
 
-ObservableChannelStream::ObservableChannelStream(Manifest manifest, std::size_t capacity)
-    : journal_(std::in_place, manifest, channel_capacity(capacity)) {}
+ObservableChannelStream::ObservableChannelStream(Manifest manifest, std::size_t capacity, Policy policy)
+    : journal_(std::in_place, manifest, channel_capacity(capacity)), policy_(policy) {}
 
 ObservableChannelStream::ObservableChannelStream(std::span<const std::uint8_t> capture, Manifest manifest,
-                                                 std::size_t capacity)
-    : gate_(std::in_place, capture, manifest, channel_capacity(capacity)) {}
+                                                 std::size_t capacity, Policy policy)
+    : gate_(std::in_place, capture, manifest, channel_capacity(capacity)), policy_(policy) {}
 
 void ObservableChannelStream::attach() {
     if (attached_ || state_ != State::open) fail("observable channel stream must belong to exactly one run");
     attached_ = true;
 }
 
-void ObservableChannelStream::prepare(const ObservableEvent& event) {
-    if (!attached_ || state_ != State::open || pending_) fail("observable channel transaction already active or closed");
-    const Operation operation{event.actor, event.tick, event.generation, event.channel, event.waiter,
-                              event.result, Kind::observable_commit, static_cast<std::uint8_t>(event.kind)};
+void ObservableChannelStream::prepare_batch(std::span<const ObservableEvent> events) {
+    using Step = ObservableEvent::Kind;
+    constexpr auto no_waiter = std::numeric_limits<std::uint64_t>::max();
+    if (!attached_ || state_ != State::open || pending_count_ || events.empty() || events.size() > pending_.size())
+        fail("observable transaction already active, closed, or over its batch bound");
+    const auto& first = events.front();
+    if (events.size() == 2) {
+        const auto& second = events[1];
+        if (!allows_scope_deadline() || first.kind != Step::ScopeDeadlineExpire || second.kind != Step::ScopeCancel ||
+            second.actor != first.actor || second.tick != first.tick || second.result != first.channel ||
+            second.waiter == no_waiter)
+            fail("unsupported compound observable commitment");
+    } else if (first.kind == Step::ScopeDeadlineExpire ||
+               (first.kind == Step::ScopeDeadlineArm && !allows_scope_deadline())) {
+        fail("unsupported observable clock commitment");
+    }
     try {
-        validate_shape(operation);
-        if (gate_) {
-            if (gate_->commit(operation).status != GateStatus::committed)
-                throw InvalidCapture("observable channel diverged before VM commitment");
-        } else {
-            auto next = journal_->reserve();
-            if (!next) throw InvalidCapture("observable channel capacity exhausted before VM commitment");
-            credit_.emplace(std::move(*next));
+        for (std::size_t i = 0; i < events.size(); ++i) {
+            const auto& e = events[i];
+            const Operation op{e.actor, e.tick, e.generation, e.channel, e.waiter, e.result,
+                               Kind::observable_commit, static_cast<std::uint8_t>(e.kind)};
+            validate_shape(op);
+            if (gate_) {
+                if (gate_->commit(op).status != GateStatus::committed)
+                    throw InvalidCapture("observable record diverged before VM commitment");
+            } else {
+                auto next = journal_->reserve();
+                if (!next) throw InvalidCapture("observable capacity exhausted before VM commitment");
+                credits_[i].emplace(std::move(*next));
+            }
+            pending_[i] = op;
         }
-        pending_ = operation;
+        // A late refusal abandons the entire run and all reservations.
+        // No guest mutation is possible until this compound gate returns.
+        pending_count_ = events.size();
     } catch (...) {
         abandon();
         throw;
@@ -372,15 +398,17 @@ void ObservableChannelStream::prepare(const ObservableEvent& event) {
 }
 
 void ObservableChannelStream::published() {
-    if (!pending_ || state_ != State::open) fail("observable channel publication without exact authorization");
-    if (credit_ && !credit_->commit([&]() noexcept { return *pending_; }))
-        fail("observable channel lost its reserved commitment");
-    credit_.reset();
-    pending_.reset();
+    if (!pending_count_ || state_ != State::open) fail("observable publication without exact authorization");
+    for (std::size_t i = 0; i < pending_count_; ++i) {
+        if (credits_[i] && !credits_[i]->commit([&]() noexcept { return pending_[i]; }))
+            fail("observable stream lost its reserved commitment");
+        credits_[i].reset();
+    }
+    pending_count_ = 0;
 }
 
 void ObservableChannelStream::complete(std::uint32_t status) {
-    if (!attached_ || state_ != State::open || pending_) fail("observable channel completion has unfinished effects");
+    if (!attached_ || state_ != State::open || pending_count_) fail("observable channel completion has unfinished effects");
     if (gate_ ? gate_->finish(status).status != GateStatus::complete : !journal_->finish(status))
         fail("observable channel terminal outcome diverged");
     state_ = State::complete;
@@ -388,8 +416,8 @@ void ObservableChannelStream::complete(std::uint32_t status) {
 
 void ObservableChannelStream::abandon() noexcept {
     if (state_ != State::open) return;
-    credit_.reset();
-    pending_.reset();
+    for (auto& credit : credits_) credit.reset();
+    pending_count_ = 0;
     if (journal_) journal_->mark_incomplete();
     state_ = State::incomplete;
 }

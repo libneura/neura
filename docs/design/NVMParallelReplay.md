@@ -980,9 +980,43 @@ combined with this stream; ordinary legacy use is checked separately.
 This is lossless only for the specified channel protocol in the
 reference scheduler, with no platform clock, native workers or host
 providers. It does not represent independent scheduler effects
-generally. Timer expiry still needs a separate eligibility boundary
-before removal from the deadline queue or changing the scope's
-deadline state, and multi-wait cancellation requires atomic journal
-reservation for the whole affected set. Buffered or reverse
+generally. The channel-only policy does not admit timer expiry;
+multi-wait cancellation requires atomic journal reservation for
+the whole affected set. Buffered or reverse
 delivery, select, arbitrary provider outcomes, and a general
 parallel event model remain unqualified. There is no public v5 mode.
+
+
+### Compound scope expiry under a virtual clock
+
+The private `nvm-observable-scope-deadline` mode adds an opt-in
+deadline-enabled stream policy. It represents one armed absolute
+scope deadline, with a monotonically assigned timer generation, and
+one affected live ordinary receiver. The exact timer and affected
+wait are authorized as a two-record batch after inspecting the real
+deadline map and receiver registrations. Both credits or replay
+matches must be available before the VM removes the earliest
+deadline, marks it passed, sets the scope cancellation bit or wakes
+the receiver. Publication uses the same canonical cancellation as
+the explicit-cancel path. One accepted record never authorizes this
+compound action by itself.
+
+The installed-SDK fixture uses only a private standard-library
+binding to arm the real `scope.set_deadline` operation. It contains
+no host imports. The driver supplies virtual time before, at and
+after the deadline. Another task is already parked in an independent
+scope on a different channel; it remains parked across expiry and
+then receives its expected payload. A fixture with two affected
+waiters is refused; it is not encoded as a supported multi-wake.
+Replay checks repeated byte-identical logical order, corrupted timer
+generation or clock sample, a bad or missing second record, and lack
+of sufficient credits even when the first record could be reserved.
+After rejection the diagnostic compares the actual linked deadline,
+its flags and both real receiver states; retrying clock advancement
+on the abandoned VM also fails.
+
+This remains separate from the channel-only policy and legacy
+traces. Simultaneous deadlines, timer-object waits, replacement or
+disarming of a live observed deadline, arbitrary providers and
+parallel linearization are unrepresented. They need distinct
+audited commitments before they can enter any general v5/M6 mode.

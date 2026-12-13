@@ -1574,6 +1574,16 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     neura_target_defaults(neura_rendezvous_root_tests)
     add_test(NAME nvm-rendezvous-roots COMMAND neura_rendezvous_root_tests)
 
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(neura_shared_heap_proof_tests src/nvm/mutator_rendezvous.cpp
+            src/nvm/rendezvous_roots.cpp src/nvm/shared_heap_proof.cpp tests/concurrency/shared-heap-proof.cpp)
+        target_include_directories(neura_shared_heap_proof_tests PRIVATE src)
+        target_link_libraries(neura_shared_heap_proof_tests PRIVATE Threads::Threads)
+        neura_target_defaults(neura_shared_heap_proof_tests)
+        add_test(NAME nvm-internal-shared-heap-proof COMMAND neura_shared_heap_proof_tests)
+        set_tests_properties(nvm-internal-shared-heap-proof PROPERTIES TIMEOUT 30)
+    endif()
+
     add_executable(neura_parallel_channel_tests tests/model/parallel_channel.cpp)
     target_include_directories(neura_parallel_channel_tests PRIVATE src)
     target_link_libraries(neura_parallel_channel_tests PRIVATE Threads::Threads)

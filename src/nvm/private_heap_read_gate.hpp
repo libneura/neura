@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <array>
 #include <mutex>
+#include <shared_mutex>
 #include <utility>
+#include <variant>
 
 namespace neura::nvm {
 
@@ -25,6 +27,7 @@ public:
     using Claim = ParallelWorkers::Claim;
     static constexpr std::size_t root_capacity = 128;
     enum class Status { Read, Bounds, Refused };
+    enum class ReaderMode { Exclusive, Shared };
 
     struct Word {
         Status status = Status::Refused;
@@ -51,7 +54,7 @@ public:
         ~Borrow() {
             if (!gate_) return;
             if (gate_->workers_[worker_].thread != std::this_thread::get_id()) std::terminate();
-            lock_.unlock();
+            std::visit([](auto& lock) { lock.unlock(); }, lock_);
             gate_->workers_[worker_].borrowed = false;
         }
 
@@ -63,18 +66,27 @@ public:
 
     private:
         friend class PrivateHeapReadGate;
+        using Exclusive = std::unique_lock<std::shared_mutex>;
+        using Shared = std::shared_lock<std::shared_mutex>;
+        using Lease = std::variant<Exclusive, Shared>;
+
+        static Lease acquire(PrivateHeapReadGate& gate) {
+            if (gate.mode_ == ReaderMode::Shared) return Lease(std::in_place_type<Shared>, gate.heap_mutex_);
+            return Lease(std::in_place_type<Exclusive>, gate.heap_mutex_);
+        }
+
         Borrow(PrivateHeapReadGate& gate, std::size_t worker)
-            : gate_(&gate), worker_(worker), lock_(gate.heap_mutex_) {}
+            : gate_(&gate), worker_(worker), lock_(acquire(gate)) {}
         PrivateHeapReadGate* gate_;
         std::size_t worker_;
-        std::unique_lock<std::mutex> lock_;
+        Lease lock_;
         bool attempted_ = false;
     };
 
     PrivateHeapReadGate(Heap& heap, ParallelWorkers& scheduler, const nvr::Image& verified,
-                        std::size_t workers, std::size_t tasks)
+                        std::size_t workers, std::size_t tasks, ReaderMode mode = ReaderMode::Exclusive)
         : heap_(heap), scheduler_(scheduler), types_(verified.types), workers_(workers),
-          roots_(workers, root_capacity, tasks) {}
+          roots_(workers, root_capacity, tasks), mode_(mode) {}
 
     // The publisher retains all original roots until begin has succeeded.
     // Packet correctness is the caller's responsibility; insufficient or
@@ -261,7 +273,12 @@ private:
         return std::span(worker.packet).first(worker.count);
     }
 
-    Word load(const Worker& worker, std::uint64_t handle, std::uint32_t type, std::uint64_t index) {
+    Word load(const Worker& worker, std::uint64_t handle, std::uint32_t type, std::uint64_t index) const {
+        // Shared mode admits only these const reads. Heap::find reads the
+        // handle table; shape/length/width read the fixed entry header; the
+        // scalar load memcpy reads initialized backing bytes. None update
+        // stats, allocator/trace metadata, inline caches or slot bits.
+        const Heap& heap = heap_;
         if (type >= types_.size()) return {};
         const auto& array = types_[type];
         if (array.kind != nvr::TypeKind::Array || array.reference >= types_.size()) return {};
@@ -271,11 +288,11 @@ private:
         const auto root = std::ranges::find_if(packet(worker), [&](const ManagedRoot& root) {
             return root.handle == handle && root.heap_type == type && root.kind == EntryKind::Array;
         });
-        if (root == packet(worker).end() || !root->matches_live(heap_)) return {};
-        const auto entry = heap_.find(handle);
-        if (heap_.declared_width(entry) != ElementWidth::W8) return {};
-        if (index >= heap_.length(entry)) return {Status::Bounds, 0};
-        return {Status::Read, heap_.element(entry, static_cast<std::size_t>(index))};
+        if (root == packet(worker).end() || !root->matches_live(heap)) return {};
+        const auto entry = heap.find(handle);
+        if (heap.declared_width(entry) != ElementWidth::W8) return {};
+        if (index >= heap.length(entry)) return {Status::Bounds, 0};
+        return {Status::Read, heap.element(entry, static_cast<std::size_t>(index))};
     }
 
     Heap& heap_;
@@ -284,7 +301,9 @@ private:
     std::vector<Worker> workers_;
     RendezvousRoots roots_;
     std::mutex phase_mutex_;
-    std::mutex heap_mutex_;
+    // The collector always takes exclusive ownership after root rendezvous.
+    std::shared_mutex heap_mutex_;
+    const ReaderMode mode_;
     std::optional<Epoch> pending_;
     bool collecting_ = false;
     bool stopped_ = false;

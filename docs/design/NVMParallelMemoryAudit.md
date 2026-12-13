@@ -237,3 +237,13 @@ tracer suitable only for that fixture; actual interpreter integration must
 supply the production tracer and semantic root sources above. The gate
 does not restore any VM frames, support nonterminal parked cancellation, or
 expose a supported scheduler mode.
+
+The gate also supports explicitly selected shared-reader leases; the
+exclusive mode remains the default. The shared critical section is limited
+to the constant handle-table lookup, entry kind/type and fixed metadata
+reads, and one checked scalar element load from initialized W8 backing.
+It does not run the interpreter's lazy caches, mark bits, allocator,
+worklists, or metrics. A collection still closes admission before waiting
+for both readers to acknowledge, then takes the gate exclusively.
+Nothing in shared mode gives the authority or another service permission
+to mutate an entry while a reader is admitted.

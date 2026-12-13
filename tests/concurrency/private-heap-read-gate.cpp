@@ -16,6 +16,104 @@ void check(bool condition, const char* message) {
     std::cerr << message << '\n';
     std::abort();
 }
+
+void verify_shared_readers() {
+    nvr::Image image;
+    image.types = {{nvr::TypeKind::Signed, 64, 0}, {nvr::TypeKind::Array, 0, 0}};
+    Heap heap;
+    const std::array<std::uint64_t, 2> data{51, 0x8877665544332211ULL};
+    const auto make = [&] { return heap.create_collection(EntryKind::Array, 1, ElementWidth::W8, data); };
+    const std::array handles{make(), make()};
+    const auto garbage = make();
+    ParallelWorkers native(2, 2, ParallelWorkers::Ownership::StrictClaims);
+    PrivateHeapReadGate gate(heap, native, image, 2, 2, PrivateHeapReadGate::ReaderMode::Shared);
+
+    std::latch first_claimed(1), both_borrowed(2), both_loaded(2), release_first(1), release_second(1),
+        first_dropped(1), collection_entered(1);
+    std::atomic<unsigned> dropped = 0;
+    std::atomic<bool> swept = false;
+    std::array<std::optional<PrivateHeapReadGate::Claim>, 2> previous;
+    const auto read = [&](std::size_t worker) {
+        const auto claim = native.take_claim(worker);
+        const std::array<ManagedRoot, 1> packet{{{handles[worker], 1, EntryKind::Array}}};
+        check(claim && claim->task().payload == worker && gate.begin(worker, *claim, packet),
+              "shared live reader failed strict claim");
+        previous[worker] = claim;
+        if (worker == 0) first_claimed.count_down();
+        {
+            auto borrow = gate.borrow(worker, *claim);
+            check(borrow.has_value(), "shared live reader failed borrow admission");
+            both_borrowed.count_down();
+            // Both shared locks must coexist before either reader proceeds.
+            both_borrowed.wait();
+            const auto word = borrow->load(handles[worker], 1, worker);
+            check(word.status == PrivateHeapReadGate::Status::Read && word.bits == data[worker],
+                  "shared live read altered canonical slot bits");
+            both_loaded.count_down();
+            (worker == 0 ? release_first : release_second).wait();
+        }
+        dropped.fetch_or(1U << worker, std::memory_order_release);
+        if (worker == 0) first_dropped.count_down();
+        check(!gate.borrow(worker, *claim), "requested collection admitted a new shared borrow");
+        check(gate.poll(worker, *claim) && gate.finish(worker, *claim) && native.complete_claim(worker, *claim),
+              "shared reader could not acknowledge and release live roots");
+    };
+    check(native.submit(0).has_value(), "could not dispatch first shared reader");
+    std::jthread first(read, 0);
+    first_claimed.wait();
+    check(native.submit(1).has_value(), "could not dispatch second shared reader");
+    std::jthread second(read, 1);
+    both_loaded.wait();
+
+    const auto epoch = gate.request();
+    check(epoch.has_value(), "could not close shared read admission");
+    std::jthread collector([&] {
+        collection_entered.count_down();
+        const auto result = gate.collect(*epoch, [] { return std::span<const ManagedRoot>{}; },
+            [&](Heap& h, std::span<const ManagedRoot> active, auto other) {
+                check(dropped.load(std::memory_order_acquire) == 3, "collector entered before both readers drained");
+                check(active.size() == 2 && other.empty(), "world stop missed one shared reader's exact roots");
+                for (const auto& root : active) h.mark(h.find(root.handle));
+                h.sweep([](auto, auto) {});
+                swept.store(true, std::memory_order_release);
+            });
+        check(result == PrivateHeapReadGate::Collect::Completed, "collection did not run after shared reader drain");
+    });
+    collection_entered.wait();
+    release_first.count_down();
+    first_dropped.wait();
+    check(!swept.load(std::memory_order_acquire), "one released reader did not protect the other borrow");
+    release_second.count_down();
+    first.join();
+    second.join();
+    collector.join();
+    check(swept && heap.find(handles[0]) && heap.find(handles[1]) && !heap.find(garbage),
+          "shared gate changed physical reachability");
+
+    std::latch live_during_stop(1), stopped(1);
+    check(native.submit(0).has_value(), "could not reissue a shared reader");
+    std::jthread terminal([&] {
+        const auto claim = native.take_claim(0);
+        const std::array<ManagedRoot, 1> packet{{{handles[0], 1, EntryKind::Array}}};
+        check(claim && previous[0] && !gate.begin(0, *previous[0], packet) && gate.begin(0, *claim, packet),
+              "stale claim accessed newly issued shared-reader custody");
+        auto borrow = gate.borrow(0, *claim);
+        check(borrow && borrow->load(handles[0], 1, 0).status == PrivateHeapReadGate::Status::Read,
+              "stop fixture never entered a shared borrow");
+        live_during_stop.count_down();
+        stopped.wait();
+        borrow.reset();
+        check(!gate.poll(0, *claim) && !gate.borrow(0, *claim) && native.complete_claim(0, *claim),
+              "stop failed to revoke a drained shared-reader registration");
+    });
+    live_during_stop.wait();
+    gate.stop();
+    stopped.count_down();
+    terminal.join();
+    native.stop();
+    check(!gate.request(), "stopped shared-reader gate accepted another request");
+    std::cout << "overlapping_live_readers=2 ordered_reader_drain=passed shared_stop=passed\n";
+}
 }
 
 int main() {
@@ -163,4 +261,5 @@ int main() {
     invalid_gate.stop();
     invalid_native.stop();
     std::cout << "live_reads=2 parked_migrations=1 stale_task_refusals=2 real_heap_sweep=passed\n";
+    verify_shared_readers();
 }

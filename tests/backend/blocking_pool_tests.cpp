@@ -54,16 +54,16 @@ Outcome outcome(const BlockingPool::Ticket& ticket) {
 
 void bounded_and_cancelled() {
     BlockingPool file(1, 2), dns(1, 1);
-    auto active = *file.submit(paused, {1}).ticket;
+    auto active = *file.submit(paused, {1, {}, {}}).ticket;
     check(entered.try_acquire_for(2s), "first worker never started");
-    auto cancelled = *file.submit(echo, {2}).ticket;
-    auto expired = *file.submit(echo, {3}, BlockingPool::Clock::now() + 10ms).ticket;
+    auto cancelled = *file.submit(echo, {2, {}, {}}).ticket;
+    auto expired = *file.submit(echo, {3, {}, {}}, BlockingPool::Clock::now() + 10ms).ticket;
     check(file.submit(echo, {}).status == Admission::Full, "queue overcommitted");
     cancelled.cancel();
     check(outcome(cancelled) == Outcome::Cancelled && !cancelled.physically_finished(),
           "queue cancellation did not separate outcome from physical completion");
 
-    auto isolated = *dns.submit(echo, {4}).ticket;
+    auto isolated = *dns.submit(echo, {4, {}, {}}).ticket;
     Clock clock;
     PendingRequests pending(clock);
     PendingOperation operation;
@@ -94,7 +94,7 @@ void bounded_and_cancelled() {
 
 void shutdown_and_producers() {
     BlockingPool pool(1, 8);
-    auto running = *pool.submit(paused, {51}).ticket;
+    auto running = *pool.submit(paused, {51, {}, {}}).ticket;
     check(entered.try_acquire_for(2s), "second worker never started");
     std::vector<std::optional<BlockingPool::Ticket>> tickets(24);
     std::vector<std::jthread> submitters;

@@ -1562,6 +1562,14 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_test(NAME nvm-parallel-channel COMMAND neura_parallel_channel_tests)
     set_tests_properties(nvm-mutator-rendezvous nvm-rendezvous-roots nvm-parallel-channel PROPERTIES TIMEOUT 30)
 
+    add_executable(neura_channel_replay_tests src/nvm/parallel_workers.cpp
+        src/nvm/parallel_trace.cpp tests/model/parallel_channel_replay.cpp)
+    target_include_directories(neura_channel_replay_tests PRIVATE src)
+    target_link_libraries(neura_channel_replay_tests PRIVATE Threads::Threads)
+    neura_target_defaults(neura_channel_replay_tests)
+    add_test(NAME nvm-internal-channel-replay COMMAND neura_channel_replay_tests)
+    set_tests_properties(nvm-internal-channel-replay PROPERTIES TIMEOUT 30)
+
     add_executable(neura_blocking_pool_tests
         src/nvm/blocking_pool.cpp
         src/nvm/pending_requests.cpp
@@ -1868,6 +1876,9 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME nvm-w1-benchmark-eligibility COMMAND "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service/test_matrix.py")
     set_tests_properties(nvm-w1-benchmark-accounting nvm-w1-benchmark-eligibility PROPERTIES TIMEOUT 15)
+    add_test(NAME nvm-w2-response-contract COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
+        -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service" -p test_record_contract.py)
+    set_tests_properties(nvm-w2-response-contract PROPERTIES TIMEOUT 15)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # The native v2 compatibility fixture uses Linux library names.
         add_test(NAME concurrency-legacy-traces COMMAND "${Python3_EXECUTABLE}" -B

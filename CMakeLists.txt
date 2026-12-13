@@ -4000,7 +4000,7 @@ if(BUILD_TESTING)
         server-request-dispatcher server-runner-diagnostics server-request-execution
         server-worker-wire server-worker-channel server-worker-mux server-worker-mux-socket
         server-worker-mux-loop server-mux-bodyless-app server-mux-service-replay
-        server-native-app-response-fixture server-versioned-app-root
+        server-native-app-response-fixture server-versioned-app-root server-scoped-heap-app
         nvm-prepared-benchmark-compatibility nvm-linux-release-evidence
         nvm-parallel-task-lifecycle-model nvm-parallel-replay-model
         concurrency-legacy-traces nvm-internal-reference-replay nvm-reference-root-audit

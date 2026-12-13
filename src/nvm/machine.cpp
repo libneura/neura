@@ -1121,7 +1121,7 @@ public:
             limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence || limits_.reference_pair_reservation ||
             limits_.host_scope_tracking || limits_.scoped_app_request_steps || limits_.scoped_app_cleanup_steps ||
             limits_.scoped_app_checkpoint_margin || limits_.scoped_app_receive_import != nvr::absent ||
-            limits_.scoped_app_credit_lanes ||
+            limits_.scoped_app_credit_lanes || limits_.observable_stream ||
             limits_.keep_regions_at_end || tier_shadow_enabled() || tier_check_enabled() ||
             std::getenv("NEURA_VERIFY_VM_ROOTS") || std::getenv("NEURA_EXPERIMENT_GC_JOURNAL"))
             throw std::invalid_argument("concurrent object mark verification requires an isolated tier-0 object image, --jit=off, and no host or native operations");
@@ -1317,7 +1317,7 @@ public:
             limits_.block_observer || limits_.task_dump || limits_.channel_commit_observer ||
             limits_.join_commit_observer || limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence ||
             limits_.reference_pair_reservation || limits_.host_scope_tracking || limits_.scoped_app_request_steps ||
-            limits_.background_heap_release || limits_.verify_background_mark)
+            limits_.background_heap_release || limits_.verify_background_mark || limits_.verify_concurrent_object_mark)
             throw std::invalid_argument("unsupported observable stream execution profile");
         using Op = nvr::SchedulerOp;
         for (const auto& fn : image_.functions) for (const auto& block : fn.blocks) for (const auto& exit : block.exits) {

@@ -181,6 +181,18 @@ void verify(const nvr::Image& image, std::span<const std::uint8_t> raw) {
         try { (void)nvm::replay(image, legacy, std::span(args).first(scenario), limits(&stranded)); }
         catch (const std::invalid_argument&) { rejected = true; }
         check(rejected, "observable stream entered v1-v4 replay");
+
+        auto conflicting_modes = limits(&stranded);
+        conflicting_modes.verify_concurrent_object_mark = true;
+        rejected = false;
+        try { nvm::Execution invalid(image, std::span(args).first(scenario), conflicting_modes); }
+        catch (const std::invalid_argument& error) {
+            rejected = std::string_view(error.what()) == "unsupported observable stream execution profile";
+        }
+        check(rejected && stranded.state() == pt::State::open,
+              "object mark verifier or stream took ownership before rejecting the mixed mode");
+        run(image, scenario, stranded);
+        check(stranded.encode() == bytes, "mixed-mode refusal changed the subsequent canonical archive");
     }
     Stream multiple(identity(raw, 2), capacity);
     run(image, 2, multiple, 2, true);

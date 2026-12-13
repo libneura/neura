@@ -71,7 +71,8 @@ that an arbitrary heap is concurrently collectible.
 
 Use `neura-run --tier=0 --jit=off --gpu=off --gc=verify-concurrent-object-mark IMAGE`.
 Only one direct live run is supported. Recording, replay, daemon dispatch,
-fleet runs, scoped App budgets, scheduler observers, optimizer/AOT code,
+fleet runs, scoped App budgets, observable streams, scheduler event observers,
+compiled execution tiers and AOT code,
 and foreign providers are refused. The
 loader's verified image must use the listed Tier-0 object operations and
 immutable startup arguments. The scheduler allowlist is limited to

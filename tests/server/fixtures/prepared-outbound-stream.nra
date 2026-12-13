@@ -1,0 +1,44 @@
+import Std.App as app;
+import Std.Program as program;
+import Std.Core.Result as result;
+import * from Std.Core.Unit;
+
+const block = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+
+let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode =>
+        app.run(new func(context: app.Context) -> result.Result<Unit> =>
+            context.serve(app.handler_of(new func(request: app.Request) -> result.Result<app.Response> {
+                if (request.query == "buffered") { return result.Result<app.Response>.Ok(app.text(200, "must not stream")); }
+                last headers: List<(string, string)> = new;
+                headers.append(("Content-Type", "text/plain; charset=utf-8"));
+                return result.Result<app.Response>.Ok(app.stream(200, headers,
+                    new func(writer: app.BodyWriter) -> result.Result<Unit> {
+                        match (writer.write_text("alpha")) {
+                            result.Result.Ok(_) => {},
+                            result.Result.Err(error) => { return result.Result<Unit>.Err(error); },
+                        }
+                        if (request.query == "oversize") { return writer.write_text(block + "x"); }
+                        if (request.query == "aggregate") {
+                            match (writer.write_text(block)) {
+                                result.Result.Ok(_) => {},
+                                result.Result.Err(error) => { return result.Result<Unit>.Err(error); },
+                            }
+                            return writer.write_text(block);
+                        }
+                        if (request.query == "too-many") {
+                            for (let i = 0; i < 4; i++) {
+                                match (writer.write_text("x")) {
+                                    result.Result.Ok(_) => {},
+                                    result.Result.Err(error) => { return result.Result<Unit>.Err(error); },
+                                }
+                            }
+                        }
+                        match (writer.write_text("beta")) {
+                            result.Result.Ok(_) => {},
+                            result.Result.Err(error) => { return result.Result<Unit>.Err(error); },
+                        }
+                        return writer.write_text("gamma");
+                    }));
+            })));
+);

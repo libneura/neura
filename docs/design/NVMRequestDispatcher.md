@@ -480,3 +480,35 @@ the dedicated entry authenticates and starts the App. The richer
 diagnostic host still tests bounded overload, cancellation and forced
 cleanup by supplying its separate compile-time policy, unavailable to
 the production reviewed child.
+
+### Outbound stream-credit proof
+
+The reviewed long-lived profile still exposes only Receive, Permit and
+one buffered Respond that remains staged until request scope completion.
+It has no streaming method. The separate serial outbound test role
+uses the real SDK App streaming bindings without granting native I/O,
+configuration, or new host providers. It authenticates its one sealed
+image and dedicated child, uses the unchanged kernel restrictions, and
+the installed serial handler cannot activate it.
+
+The real SDK App emits an unknown-length HTTP response. NWM2 carries
+each live BodyChunk followed by one typed Call naming that exact chunk.
+The HTTP writer stays on the connection owner, and the App's write
+cannot advance until the exact Return acknowledges the writer decision.
+The bounded credit ledger admits at most one outstanding data chunk,
+128 bytes per chunk, 256 bytes in aggregate and four chunks. A request
+reset revokes the pending producer; an incorrect receipt or exceeded
+limit cannot expose another chunk or a successful terminal marker.
+App close must be followed by normal VM completion, NWM2 Done, and
+clean process reap before the final HTTP terminator.
+
+The loopback test holds the responder's acknowledgement after its
+first real chunk is visible, verifies no subsequent output and checks
+that a separate confined peer still finishes. This is a deterministic
+writer-credit backpressure check, not a TCP slow-reader throughput
+measurement. A genuine TCP reset and oversized, excess-count,
+excess-total, stale-receipt, buffered-response and forbidden-provider
+refusals are tested separately. This is a single-response, test-only
+serial transport seam. It is not reviewed long-lived streaming,
+an installed route, request-body streaming, or an asynchronous
+general-purpose provider.

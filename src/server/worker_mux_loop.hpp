@@ -73,8 +73,10 @@ public:
         if (used_) throw std::logic_error("worker loop can only run once");
         used_ = true;
         Stop reason = Stop::Deadline;
-        if (deadlines_ == Deadlines::Conservative && !announce_anchor(deadline))
+        if (deadlines_ == Deadlines::Conservative && !announce_anchor(deadline)) {
+            if (test_native_response_) test_native_response_->close();
             return {Stop::Broken, 0, 0, 0, 0, 0, 0};
+        }
         while (Clock::now() < deadline) {
             std::array<nvm::ReactorWakeup::Key, 1> events;
             const auto wakes = mailbox_.drain(events).count;
@@ -128,7 +130,7 @@ public:
             std::array<pollfd, 3> fds{{
                 {socket_.descriptor(), static_cast<short>(POLLIN | (socket_.writing() ? POLLOUT : 0)), 0},
                 {watch_.descriptor(), POLLIN, 0},
-                {test_native_response_ ? test_native_response_->descriptor() : -1, POLLIN, 0},
+                {test_native_response_ ? test_native_response_->watch_descriptor() : -1, POLLIN, 0},
             }};
             const auto watched = test_native_response_ ? fds.size() : fds.size() - 1;
             // Recheck the absolute process deadline after interrupted waits.
@@ -153,6 +155,14 @@ public:
         while (dispatch_->active() && run_one()) {}
         if (dispatch_->active()) throw std::logic_error("could not retire cancelled worker executions");
         mailbox_.close();
+        if (test_native_response_) {
+            // Keep terminal accounting distinct from object destruction.
+            // The owning executions have released their physical provider
+            // receipts above; release slot-level owners before checking
+            // that the private native socket can actually be closed.
+            for (auto& slot : slots_) slot = Slot{};
+            test_native_response_->close();
+        }
         return {reason, admitted_, rejected_, cleaned_, abandoned, wakeups_, expired_};
     }
 
@@ -321,9 +331,14 @@ private:
     }
 
     bool run_one() {
-        return dispatch_->run_one([&](RequestExecution& context, auto ticket, bool cancelled) {
-            return context.step(ticket, cancelled, dispatch_, [publisher = publisher_] { (void)publisher.notify(); });
+        bool parked = false;
+        const bool ran = dispatch_->run_one([&](RequestExecution& context, auto ticket, bool cancelled) {
+            const auto step = context.step(ticket, cancelled, dispatch_, [publisher = publisher_] { (void)publisher.notify(); });
+            parked = step == RequestExecution::Dispatch::Step::Park;
+            return step;
         });
+        if (test_native_response_ && parked) test_native_response_->acknowledge_park();
+        return ran;
     }
 
     // Scan bounded slot storage round-robin. Any transport backpressure

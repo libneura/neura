@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cerrno>
+#include <functional>
 #include <limits>
 #include <system_error>
 #include <sys/socket.h>
@@ -28,6 +29,7 @@ class NativeAppResponseGate {
         std::array<int, 2> fds{-1, -1};
         const std::size_t limit;
         std::uint64_t generation = 0;
+        std::size_t owners = 0, receipts = 0;
         std::map<std::uint64_t, std::weak_ptr<Receipt>> pending;
     };
 
@@ -36,7 +38,10 @@ class NativeAppResponseGate {
                 std::shared_ptr<RequestReadiness> readiness)
             : owner(std::move(owner)), readiness(std::move(readiness)), generation(generation), sequence(sequence) {}
         ~Receipt() {
-            if (auto channel = owner.lock()) channel->pending.erase(generation);
+            if (auto channel = owner.lock()) {
+                channel->pending.erase(generation);
+                --channel->receipts;
+            }
         }
         std::weak_ptr<Channel> owner;
         const std::shared_ptr<RequestReadiness> readiness;
@@ -50,6 +55,9 @@ public:
     class Owner {
     public:
         Owner() = default;
+        ~Owner() { if (auto channel = channel_.lock()) --channel->owners; }
+        Owner(const Owner&) = delete;
+        Owner& operator=(const Owner&) = delete;
     private:
         friend class NativeAppResponseGate;
         std::weak_ptr<Channel> channel_;
@@ -82,23 +90,47 @@ public:
         return frame;
     }
 
-    explicit NativeAppResponseGate(std::size_t capacity) : channel_(std::make_shared<Channel>(capacity)) {}
+    explicit NativeAppResponseGate(std::size_t capacity) : NativeAppResponseGate(capacity, 0, {}) {}
+    // Fault fixture only: delay dispatch of the first generations until
+    // the actual owner cancels/expires them. The observer is acknowledged
+    // only after the dispatcher commits the App's parked turn.
+    NativeAppResponseGate(std::size_t capacity, std::uint64_t hold_first, std::function<void()> on_park)
+        : channel_(std::make_shared<Channel>(capacity)), hold_first_(hold_first), on_park_(std::move(on_park)) {}
     NativeAppResponseGate(const NativeAppResponseGate&) = delete;
     NativeAppResponseGate& operator=(const NativeAppResponseGate&) = delete;
-    int descriptor() const { return channel_->fds[0]; }
-    std::size_t outstanding() const { return channel_->pending.size(); }
+    int descriptor() const { return channel_ ? channel_->fds[0] : -1; }
+    int watch_descriptor() const { return held() ? -1 : descriptor(); }
+    std::array<int, 2> fixture_descriptors() const { return channel_ ? channel_->fds : std::array<int, 2>{-1, -1}; }
+    std::size_t outstanding() const { return channel_ ? channel_->pending.size() : 0; }
     std::uint64_t forwarded() const { return forwarded_; }
+    std::uint64_t stale_received() const { return stale_received_; }
+    bool closed() const { return !channel_; }
+
+    void acknowledge_park() {
+        if (!unacknowledged_) return;
+        --unacknowledged_;
+        on_park_();
+    }
+
+    void close() {
+        if (!channel_) return;
+        if (channel_->owners || channel_->receipts || unacknowledged_ || !channel_->pending.empty())
+            throw std::logic_error("native response fixture retained an owner or route during close");
+        channel_.reset(); // Both private descriptors and unread packets are retired.
+    }
 
     // One response receipt per isolated App. The NWM owner has to
     // revoke this before cancelling/expiring that request. Readiness may
     // already have been latched: revocation never calls the App provider.
     std::shared_ptr<Owner> owner() const {
         auto token = std::make_shared<Owner>();
+        if (!channel_) throw std::logic_error("native response owner after close");
         token->channel_ = channel_;
+        ++channel_->owners;
         return token;
     }
     void revoke(Owner& owner) {
-        if (owner.channel_.lock() != channel_) throw std::invalid_argument("foreign native response owner");
+        if (!channel_ || owner.channel_.lock() != channel_) throw std::invalid_argument("foreign native response owner");
         owner.revoked_ = true;
         if (auto receipt = owner.receipt_.lock()) {
             receipt->revoked = true;
@@ -111,6 +143,7 @@ public:
     // but never invokes the App's host handler or touches its VM.
     Pump pump(std::size_t budget) {
         Pump out;
+        if (!channel_ || held()) return out;
         for (std::size_t i = 0; i < std::min<std::size_t>(budget, 64); ++i) {
             Bytes bytes;
             const auto got = ::recv(descriptor(), bytes.data(), bytes.size(), MSG_DONTWAIT | MSG_TRUNC);
@@ -119,7 +152,7 @@ public:
             const auto frame = decode(bytes);
             if (!frame) throw std::runtime_error("invalid native gate frame");
             const auto at = channel_->pending.find(frame->generation);
-            if (at == channel_->pending.end()) { ++out.stale; continue; }
+            if (at == channel_->pending.end()) { ++out.stale; ++stale_received_; continue; }
             const auto receipt = at->second.lock();
             if (!receipt || frame->sequence != receipt->sequence || receipt->ready)
                 throw std::logic_error("native gate generation/order mismatch");
@@ -135,7 +168,7 @@ public:
                                                  std::shared_ptr<BodylessAppExchange> exchange,
                                                  std::shared_ptr<NativeAppResponseGate> gate,
                                                  std::shared_ptr<Owner> owner) {
-        if (!gate || !owner || owner->channel_.lock() != gate->channel_)
+        if (!gate || !gate->channel_ || !owner || owner->channel_.lock() != gate->channel_)
             throw std::invalid_argument("missing or foreign native response owner");
         auto services = BodylessAppExchange::providers(image, std::move(exchange));
         bool found = false;
@@ -150,20 +183,28 @@ public:
     }
 
 private:
+    bool held() const {
+        return channel_ && hold_first_ && !channel_->pending.empty() && channel_->pending.begin()->first <= hold_first_;
+    }
+
     static auto failure(std::uint32_t code) { return nvm::HostCompletion::failed(nvm::HostValue{code, {}}); }
 
     std::shared_ptr<Receipt> send(Owner& owner, std::uint64_t sequence, std::shared_ptr<RequestReadiness> readiness) {
-        if (owner.revoked_ || !owner.receipt_.expired()) return {};
+        if (!channel_ || owner.revoked_ || !owner.receipt_.expired()) return {};
         auto& channel = *channel_;
         if (channel.pending.size() >= channel.limit || channel.generation == std::numeric_limits<std::uint64_t>::max())
             return {};
         const auto generation = ++channel.generation;
         auto receipt = std::make_shared<Receipt>(channel_, generation, sequence, std::move(readiness));
+        ++channel.receipts;
         channel.pending.emplace(generation, receipt);
         owner.receipt_ = receipt;
         const auto bytes = encode({generation, sequence});
         const auto written = ::send(channel.fds[1], bytes.data(), bytes.size(), MSG_DONTWAIT | MSG_NOSIGNAL);
-        if (written == static_cast<ssize_t>(bytes.size())) return receipt;
+        if (written == static_cast<ssize_t>(bytes.size())) {
+            if (on_park_) ++unacknowledged_;
+            return receipt;
+        }
         if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) return {};
         throw std::runtime_error("native gate socket write failed");
     }
@@ -208,7 +249,10 @@ private:
     };
 
     std::shared_ptr<Channel> channel_;
-    std::uint64_t forwarded_ = 0;
+    const std::uint64_t hold_first_;
+    const std::function<void()> on_park_;
+    std::size_t unacknowledged_ = 0;
+    std::uint64_t forwarded_ = 0, stale_received_ = 0;
 };
 
 } // namespace neura::server

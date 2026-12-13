@@ -43,3 +43,13 @@ next execution turn. Revocation prevents that hint from committing the App
 response during the usual ready-before-cancel probe. It does not roll back
 a response already committed before expiry. Replay continues to use
 recorded provider effects, not the native gate.
+
+The paired local-worker lifecycle fixture acknowledges that native packets
+were physically queued, holds their observation, expires two requests under
+one supervisor deadline, and closes an independently supervised peer while
+its App is parked. The surviving peer drains expired frames as stale and
+serves a new slot generation. The worker verifies no owner tokens,
+operation receipts, watch routes or native file descriptors remain before
+reporting completion. A separate abrupt worker-loss check exercises the
+existing HTTP writer's single failure reply after reaping. Its extra ack
+socket is test-only and is not inherited by the installed prepared worker.

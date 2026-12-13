@@ -97,6 +97,7 @@ def main():
                                 capture_output=True, text=True, timeout=20).stdout.splitlines()
     if native_mux != legacy:
         raise RuntimeError(f"native fixture responses differ: v1={legacy}, native={native_mux}")
+    subprocess.run([args.worker_fixture, "--verify-native-lifecycle", str(image)], check=True, timeout=20)
     subprocess.run([args.worker_fixture, "--verify-http-mailbox", str(image)], check=True, timeout=20)
     if args.server_host:
         subprocess.run([args.worker_fixture, "--verify-prepared-worker", args.server_host, str(image)], check=True, timeout=25)

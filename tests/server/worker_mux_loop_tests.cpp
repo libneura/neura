@@ -29,15 +29,18 @@ using namespace std::chrono_literals;
 
 constexpr D host = D::HostToWorker, worker = D::WorkerToHost;
 constexpr MuxLimits limits{3, 1024, 3072, 8, 24, 2, 16};
-constexpr int worker_fd = 197;
+constexpr int worker_fd = 197, native_gate_ack_fd = 198;
 
 struct Child {
     pid_t pid = -1;
-    Child(const char* program, int socket, const char* mode, const char* image = nullptr) {
+    Child(const char* program, int socket, const char* mode, const char* image = nullptr, int ack = -1) {
+        if (ack >= 0 && (ack == worker_fd || socket == native_gate_ack_fd || socket == ack))
+            throw std::invalid_argument("native fixture descriptor roles collide");
         posix_spawn_file_actions_t actions;
         auto err = ::posix_spawn_file_actions_init(&actions);
         if (err) throw std::system_error(err, std::generic_category(), "worker spawn setup");
         err = ::posix_spawn_file_actions_adddup2(&actions, socket, worker_fd);
+        if (!err && ack >= 0) err = ::posix_spawn_file_actions_adddup2(&actions, ack, native_gate_ack_fd);
         const char* argv[] = {program, mode, image, nullptr};
         // The child does not inherit ambient environment credentials.
         char disable_lsan[] = "ASAN_OPTIONS=detect_leaks=0";
@@ -462,6 +465,85 @@ void timed_app_process(const char* program, const char* image, bool native = fal
     child.finish();
 }
 
+void await_native_gate(int descriptor, std::size_t count) {
+    while (count--) {
+        pollfd waiting{descriptor, POLLIN, 0};
+        check(::poll(&waiting, 1, 2000) == 1 && (waiting.revents & POLLIN),
+              "native lifecycle fixture never parked its App");
+        char marker = 0;
+        check(::recv(descriptor, &marker, 1, MSG_DONTWAIT) == 1 && marker == 'R',
+              "invalid native gate fixture acknowledgement");
+    }
+}
+
+int native_lifecycle_worker(const char* image, bool peer_loss) {
+    auto gate = std::make_shared<NativeAppResponseGate>(2, peer_loss ? 1 : 2, [] {
+        check(::send(native_gate_ack_fd, "R", 1, MSG_DONTWAIT | MSG_NOSIGNAL) == 1,
+              "could not acknowledge staged native App receipt");
+    });
+    const auto fds = gate->fixture_descriptors();
+    WorkerMuxLoop loop(worker_fd, app_limits, 1024, 5, file_image(image), peer_loss ? 2 : 3,
+                       WorkerMuxLoop::Profile::BodylessApp, WorkerMuxLoop::Deadlines::Conservative, gate);
+    const auto outcome = loop.run(Clock::now() + 8s);
+    check(gate->closed() && gate->outstanding() == 0, "worker left a native receipt or registration alive");
+    for (const auto fd : fds)
+        check(fd >= 0 && ::fcntl(fd, F_GETFD) < 0 && errno == EBADF, "worker retained a native kernel descriptor");
+    if (peer_loss) {
+        check(outcome.reason == WorkerMuxLoop::Stop::Disconnected && outcome.admitted == 1 &&
+              outcome.abandoned == 1 && !outcome.cleaned && !outcome.expired &&
+              gate->forwarded() == 0 && gate->stale_received() == 0,
+              "peer close committed an App response or stranded a native receipt");
+    } else {
+        check(outcome.reason == WorkerMuxLoop::Stop::Drained && outcome.admitted == 3 &&
+              outcome.expired == 2 && outcome.cleaned == 3 && !outcome.abandoned &&
+              gate->forwarded() == 1 && gate->stale_received() == 2,
+              "timed drain delivered a stale native receipt or failed to close");
+    }
+    return 0;
+}
+
+void paired_native_lifecycle(const char* program, const char* image) {
+    Pair loss_socket, drain_socket, loss_ack, drain_ack;
+    Child lost(program, loss_socket.fd[1], "--native-peer-loss", image, loss_ack.fd[1]);
+    Child surviving(program, drain_socket.fd[1], "--native-deadline-drain", image, drain_ack.fd[1]);
+    platform::close_socket(loss_socket.take(1));
+    platform::close_socket(drain_socket.take(1));
+    platform::close_socket(loss_ack.take(1));
+    platform::close_socket(drain_ack.take(1));
+    Host peer_loss(loss_socket.take(0));
+    Host drain(drain_socket.take(0));
+    const auto loss_tokens = read_anchor(peer_loss.socket.descriptor());
+    const auto drain_tokens = read_anchor(drain.socket.descriptor());
+    const MuxKey first{0, 1}, second{1, 1}, fresh{0, 2};
+    peer_loss.send(first, 0, K::Assign, encode_assign(get("close while native", "/?never-respond")),
+                   expiry(loss_tokens[0], stamp() + 3'000'000'000));
+    peer_loss.send(first, 1, K::BodyEnd);
+    const auto common_due = stamp() + 750'000'000;
+    for (auto [key, token] : {std::pair{first, drain_tokens[0]}, std::pair{second, drain_tokens[1]}}) {
+        drain.send(key, 0, K::Assign, encode_assign(get("two native expirations", "/?never-respond")),
+                   expiry(token, common_due));
+        drain.send(key, 1, K::BodyEnd);
+    }
+    await_native_gate(loss_ack.fd[0], 1);
+    await_native_gate(drain_ack.fd[0], 2);
+    check(::shutdown(peer_loss.socket.descriptor(), SHUT_RDWR) == 0, "could not close exact native worker peer");
+    lost.finish(); // Child verifies receipt ownership and both kernel fds are already gone.
+    verify_response(drain, first, 504);
+    verify_response(drain, second, 504);
+    drain.send(fresh, 0, K::Assign, encode_assign(get("fresh generation on surviving peer", "/?survivor")),
+               expiry(drain_tokens[2], stamp() + 3'000'000'000));
+    drain.send(fresh, 1, K::BodyEnd);
+    await_native_gate(drain_ack.fd[0], 1);
+    const auto head = decode_head(drain.take(fresh, K::Head).body);
+    const auto payload = drain.take(fresh, K::BodyChunk);
+    check(head && head->status == 200 && std::string(payload.body.begin(), payload.body.end()) == "/survivor",
+          "unrelated worker lost its live response or received a stale generation");
+    drain.take(fresh, K::BodyEnd);
+    drain.take(fresh, K::Done);
+    check(drain.socket.retire(fresh), "fresh terminal not released exactly once");
+    surviving.finish();
+}
+
 void mailbox_races() {
     using Result = HttpWriterMailbox::Result;
     nvm::ResourceAmounts amounts{};
@@ -611,11 +693,15 @@ void owner_writer_checks() {
     check(success.stages == 3 && !mailbox->active(), "responder did not own exact payload and terminal response");
 }
 
-void live_worker_loss(const char* program, const char* image) {
+void live_worker_loss(const char* program, const char* image, bool native = false) {
     Pair pair;
-    Child child(program, pair.fd[1], "--http-mailbox-worker", image);
+    std::optional<Pair> ack;
+    if (native) ack.emplace();
+    Child child(program, pair.fd[1], native ? "--native-peer-loss" : "--http-mailbox-worker",
+                image, ack ? ack->fd[1] : -1);
     const auto doomed = child.pid; // reactor is the sole reaper after launch
     platform::close_socket(pair.take(1));
+    if (ack) platform::close_socket(ack->take(1));
     const auto anchors = read_anchor(pair.fd[0]);
     auto mailbox = std::make_shared<HttpWriterMailbox>(1, 1024, 1024,
                      nvm::ResourceBudget(nvm::ResourceBudget::unlimited()));
@@ -633,8 +719,10 @@ void live_worker_loss(const char* program, const char* image) {
     sockaddr_in address{};
     auto listener = HttpFixture::listen(address);
     std::vector<std::jthread> responders;
-    auto client = HttpFixture::connect(address, listener.value, "/hold-worker-loss", mailbox, responders);
+    auto client = HttpFixture::connect(address, listener.value, native ? "/native-worker-loss" : "/hold-worker-loss",
+                                       mailbox, responders);
     wait_ready([&] { return relay.assigned == 1; }, "worker-loss fixture never committed its assignment");
+    if (ack) await_native_gate(ack->fd[0], 1); // App is genuinely parked on native readiness.
     check(::kill(doomed, SIGKILL) == 0, "could not stop the exact fixture worker");
     check(HttpFixture::reply(client.value).first == 502 && reaped && !relay.retired,
           "worker loss did not fail exactly once after reaping");
@@ -1015,6 +1103,13 @@ int main(int argc, char** argv) {
         if (argc == 3 && std::string_view(argv[1]) == "--timed-app") return app_worker(argv[2], true);
         if (argc == 3 && std::string_view(argv[1]) == "--native-bodyless-app") return app_worker(argv[2], false, false, true);
         if (argc == 3 && std::string_view(argv[1]) == "--native-timed-app") return app_worker(argv[2], true, false, true);
+        if (argc == 3 && std::string_view(argv[1]) == "--native-peer-loss") return native_lifecycle_worker(argv[2], true);
+        if (argc == 3 && std::string_view(argv[1]) == "--native-deadline-drain") return native_lifecycle_worker(argv[2], false);
+        if (argc == 3 && std::string_view(argv[1]) == "--verify-native-lifecycle") {
+            paired_native_lifecycle(argv[0], argv[2]);
+            live_worker_loss(argv[0], argv[2], /*native=*/true);
+            return 0;
+        }
         if (argc == 3 && std::string_view(argv[1]) == "--verify-app-native") {
             app_process(argv[0], argv[2], true);
             timed_app_process(argv[0], argv[2], true);

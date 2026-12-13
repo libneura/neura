@@ -52,10 +52,18 @@ def main(neura: Path) -> None:
                     raise RuntimeError(f"{name} tier {tier}: actual collection did not consume a typed worker packet")
                 if not re.search(rb"temporary_roots=[1-9]\d*", observed.stderr):
                     raise RuntimeError(f"{name} tier {tier}: no temporary allocation roots were published")
-                if b"VM root audit:" in baseline.stderr:
+                relay = re.search(rb"VM parked root relay: task=[1-9]\d* tick=\d+ "
+                                  rb"frame=([1-9]\d*) region=\d+ payload=([1-9]\d*) "
+                                  rb"target=[1-9]\d* stale_rejected=1", observed.stderr)
+                if not relay:
+                    raise RuntimeError(f"{name} tier {tier}: no verified suspended sender/wait payload relay")
+                if observed.stderr.count(b"VM parked root relay:") != 1:
+                    raise RuntimeError(f"{name} tier {tier}: relay must run only once per explicit audit")
+                if b"VM root audit:" in baseline.stderr or b"VM parked root relay:" in baseline.stderr:
                     raise RuntimeError("root audit was accidentally enabled by default")
                 print(f"{name} tier {tier}: {len(epochs)} audited collections; "
-                      f"peak parked frames {max(int(row[2]) for row in epochs)}")
+                      f"peak parked frames {max(int(row[2]) for row in epochs)}; "
+                      f"relayed {int(relay[1])} frame refs and {int(relay[2])} held payload refs")
         refused = run("run", "--gpu=off", "--tier=0", "--parallel-workers", 2, image, audit=True)
         if refused.returncode == 0 or b"requires a serial interpreter" not in refused.stderr:
             raise RuntimeError("audit was not refused for explicit multi-worker configuration")

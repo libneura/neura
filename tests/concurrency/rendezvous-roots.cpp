@@ -143,6 +143,20 @@ void migrates_only_live_task_owned_publications() {
     std::latch claiming(1), request_started(1);
     std::thread aborting([&] {
         CHECK(roots.claim_task(1, first));
+        std::array copied{Root{0, 0, EntryKind::Array}};
+        CHECK(!roots.snapshot_claim(1, first, std::span(copied).first(0)));
+        CHECK(copied[0].handle == 0 && copied[0].kind == EntryKind::Array);
+        auto stale = first;
+        --stale.version;
+        bool stale_rejected = false;
+        try {
+            (void)roots.snapshot_claim(1, stale, copied);
+        } catch (const std::logic_error&) {
+            stale_rejected = true;
+        }
+        CHECK(stale_rejected && copied[0].handle == 0);
+        CHECK(roots.snapshot_claim(1, first, copied) == 1);
+        CHECK(copied[0].handle == parent && copied[0].heap_type == 1 && copied[0].kind == EntryKind::Object);
         claiming.count_down();
         request_started.wait();
         bool refused = false;

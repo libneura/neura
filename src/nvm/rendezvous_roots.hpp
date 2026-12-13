@@ -65,6 +65,11 @@ public:
     // parked. Scheduler dispatch must not publish a runnable ticket before
     // park_task returns or hold scheduling locks across these APIs.
     bool claim_task(std::size_t worker, ContinuationKey key);
+    // Copy the pinned immutable root IDs without borrowing Heap entries or
+    // task storage. Only a valid claimant can read; a too-small destination
+    // is untouched. Returning the claim with abort_claim retains ownership.
+    std::optional<std::size_t> snapshot_claim(std::size_t worker, ContinuationKey key,
+                                               std::span<Root> destination);
     void confirm_claim(std::size_t worker, ContinuationKey key);
     void abort_claim(std::size_t worker, ContinuationKey key);
 

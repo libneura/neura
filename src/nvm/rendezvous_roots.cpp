@@ -170,6 +170,15 @@ RendezvousRoots::TaskView& RendezvousRoots::owned_claim(std::size_t worker, Cont
     return *task;
 }
 
+std::optional<std::size_t> RendezvousRoots::snapshot_claim(
+        std::size_t worker, ContinuationKey key, std::span<Root> destination) {
+    std::lock_guard lock(mutex_);
+    const auto& task = owned_claim(worker, key);
+    if (destination.size() < task.count) return std::nullopt;
+    std::copy_n(task.roots.begin(), task.count, destination.begin());
+    return task.count;
+}
+
 void RendezvousRoots::confirm_claim(std::size_t worker, ContinuationKey key) {
     std::lock_guard lock(mutex_);
     auto& task = owned_claim(worker, key);

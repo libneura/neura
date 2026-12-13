@@ -17,6 +17,7 @@
 #include "driver.hpp"
 #include "parallel_workers.hpp"
 #include "rendezvous_roots.hpp"
+#include <future>
 #include "jit/tier3_native.hpp"
 #ifdef NEURA_TEST_FRAME_HOOKS
 #include "tier3_frame_liveness.hpp"
@@ -2384,10 +2385,11 @@ private:
     }
 
     enum class WorkerRootSource { Frame, Region, Temporary, Builder };
+    enum class TaskRootSource { Frame, Region, WaitValue, WaitTarget, Outcome, Select, Stash };
 
-    template <class Visit, class WorkerVisit>
+    template <class Visit, class WorkerVisit, class TaskVisit>
     void visit_roots(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
-                     const Visit& visit, const WorkerVisit& visit_worker) {
+                     const Visit& visit, const WorkerVisit& visit_worker, const TaskVisit& visit_task) {
         for (std::size_t i = 0; i < const_values_.size(); ++i) {
             if (nvr::is_reference(type(image_.constants[i].type).kind)) {
                 visit(const_values_[i]);
@@ -2406,37 +2408,38 @@ private:
         }
         for (const auto handle : static_handles_) visit(handle);
         if (scheduler_) {
-            const auto mark_typed = [&](std::uint64_t value, std::uint32_t value_type) {
-                if (value_type != nvr::absent && nvr::is_reference(type(value_type).kind)) visit(value);
-            };
             for (const auto& [id, task] : scheduler_->tasks) {
-                visit_frame_roots(task.continuation.suspended(), visit);
+                const auto mark_typed = [&](std::uint64_t value, std::uint32_t value_type, TaskRootSource source) {
+                    if (value_type != nvr::absent && nvr::is_reference(type(value_type).kind))
+                        visit_task(id, value, source);
+                };
+                visit_frame_roots(task.continuation.suspended(),
+                                  [&](auto handle) { visit_task(id, handle, TaskRootSource::Frame); });
                 for (const auto& region : task.continuation.suspended().regions) {
-                    for (const auto handle : region.handles) visit(handle);
+                    for (const auto handle : region.handles) visit_task(id, handle, TaskRootSource::Region);
                 }
-                if (task.state == TaskState::Finished) mark_typed(task.result, task.result_type);
-                // Values in flight: a parked send's, a select's, and one
-                // received but not yet taken.
-                // A parked operation independently owns its target until it
-                // commits or is cancelled, even after the operand slot changes.
+                if (task.state == TaskState::Finished) mark_typed(task.result, task.result_type, TaskRootSource::Outcome);
+                // A parked operation owns its payload/target until it
+                // commits or is cancelled, independently of operand slots.
                 switch (task.state) {
                 case TaskState::Sending:
-                    mark_typed(task.wait_value, task.wait_value_type);
+                    mark_typed(task.wait_value, task.wait_value_type, TaskRootSource::WaitValue);
                     [[fallthrough]];
                 case TaskState::Receiving:
                 case TaskState::GuardWait:
                 case TaskState::TimerWait:
-                    visit(task.waiting_for);
+                    visit_task(id, task.waiting_for, TaskRootSource::WaitTarget);
                     break;
                 default:
                     break;
                 }
                 for (const auto& arm : task.select) {
                     // A join's task and a request's handle are numbers, not heap handles.
-                    if (arm.kind != nvr::SelectArm::Join && arm.kind != nvr::SelectArm::Request) visit(arm.handle);
-                    if (arm.kind == nvr::SelectArm::Send) mark_typed(arm.value, arm.value_type);
+                    if (arm.kind != nvr::SelectArm::Join && arm.kind != nvr::SelectArm::Request)
+                        visit_task(id, arm.handle, TaskRootSource::Select);
+                    if (arm.kind == nvr::SelectArm::Send) mark_typed(arm.value, arm.value_type, TaskRootSource::Select);
                 }
-                if (task.stashed) mark_typed(task.stash, task.stash_type);
+                if (task.stashed) mark_typed(task.stash, task.stash_type, TaskRootSource::Stash);
             }
             // An armed timer is reachable through the deadline set until it
             // fires: collection then never removes a deadline, so it cannot
@@ -2482,7 +2485,8 @@ private:
             for (const auto& root : published->other) mark_root(root.handle);
         } else {
             visit_roots(temporary_roots, allocation, mark_root,
-                        [&](auto handle, WorkerRootSource) { mark_root(handle); });
+                        [&](auto handle, WorkerRootSource) { mark_root(handle); },
+                        [&](auto, auto handle, TaskRootSource) { mark_root(handle); });
         }
         // Entries are drained so that the first child of an entry is
         // processed first. The marked set is what the roots reach, in any
@@ -2525,6 +2529,13 @@ private:
     // host results remain host data until conversion; any future provider that
     // retains managed handles must publish and retire them independently.
     struct RootAudit {
+        struct Relay {
+            std::uint64_t logical_task;
+            std::uint64_t scheduling_tick;
+            std::vector<ManagedRoot> roots;
+            std::array<std::size_t, 7> sources{};
+        };
+        std::optional<Relay> relay;
         std::vector<ManagedRoot> worker;
         std::vector<ManagedRoot> other;
         std::array<std::size_t, 4> worker_sources{};
@@ -2566,7 +2577,8 @@ private:
         std::size_t root_visits = 0;
         std::size_t edge_visits = 0;
         try {
-            const auto capture_root = [&](std::uint64_t handle, std::optional<WorkerRootSource> source) {
+            const auto capture_root = [&](std::uint64_t handle, std::vector<ManagedRoot>* dest,
+                                          std::size_t* source_count = nullptr) {
                 if (++root_visits > Snapshot::max_roots) throw BudgetExhausted{};
                 if (handle != 0) snapshot->roots.push_back(handle);
                 // Root IDs are immutable, monotonically minted handles.
@@ -2574,9 +2586,8 @@ private:
                 // upgraded to published roots or expected survivors.
                 if (audit && handle != 0) {
                     if (const auto ref = heap_.find(handle)) {
-                        auto& roots = source ? audit->worker : audit->other;
-                        roots.push_back({handle, heap_.type(ref), heap_.kind(ref)});
-                        if (source) ++audit->worker_sources[static_cast<std::size_t>(*source)];
+                        dest->push_back({handle, heap_.type(ref), heap_.kind(ref)});
+                        if (source_count) ++*source_count;
                     } else if (handle <= heap_.last_handle()) {
                         audit->expired.push_back(handle);
                     } else {
@@ -2584,8 +2595,17 @@ private:
                     }
                 }
             };
-            visit_roots(temporary_roots, allocation, [&](auto handle) { capture_root(handle, std::nullopt); },
-                        [&](auto handle, WorkerRootSource source) { capture_root(handle, source); });
+            const auto other = [&](auto handle) { capture_root(handle, audit ? &audit->other : nullptr); };
+            visit_roots(temporary_roots, allocation, other,
+                [&](auto handle, WorkerRootSource source) {
+                    const auto index = static_cast<std::size_t>(source);
+                    capture_root(handle, audit ? &audit->worker : nullptr,
+                                 audit ? &audit->worker_sources[index] : nullptr);
+                }, [&](auto id, auto handle, TaskRootSource source) {
+                    if (audit && audit->relay && audit->relay->logical_task == id)
+                        capture_root(handle, &audit->relay->roots, &audit->relay->sources[static_cast<std::size_t>(source)]);
+                    else other(handle);
+                });
             for (std::uint64_t h = heap_.next_live(0); h; h = heap_.next_live(h)) {
                 if (snapshot->nodes.size() == Snapshot::max_handles) return nullptr;
                 const auto ref = heap_.find(h);
@@ -2615,6 +2635,11 @@ private:
             for (const auto& [id, task] : scheduler_->tasks) {
                 const auto& frames = task.continuation.suspended();
                 verify_frame_root_plan(frames);
+                if (!verify_parked_relay_ && !audit.relay && task.state == TaskState::Sending && frames.size() &&
+                    task.wait_value_type != nvr::absent && nvr::is_reference(type(task.wait_value_type).kind) &&
+                    heap_.find(task.wait_value)) {
+                    audit.relay = RootAudit::Relay{id, scheduler_->ticks, {}, {}};
+                }
                 if (task.state != TaskState::Runnable && task.state != TaskState::Running &&
                     task.state != TaskState::Finished)
                     audit.parked_frames += frames.size();
@@ -2635,7 +2660,8 @@ private:
 
     void check_root_audit(const RootAudit& audit) {
         const auto survived = [&](const auto& root) { return root.matches_live(heap_); };
-        if (!std::ranges::all_of(audit.worker, survived) || !std::ranges::all_of(audit.other, survived))
+        if (!std::ranges::all_of(audit.worker, survived) || !std::ranges::all_of(audit.other, survived) ||
+            (audit.relay && !std::ranges::all_of(audit.relay->roots, survived)))
             throw std::logic_error("VM root audit: published typed root changed or disappeared during collection");
         for (const auto handle : audit.expired) {
             if (heap_.find(handle))
@@ -2651,9 +2677,16 @@ private:
         std::fprintf(stderr,
             "VM root audit: roots=%zu survivors=%zu parked_frames=%zu expired_roots=%zu "
             "packet_mark=1 frame_roots=%zu region_roots=%zu temporary_roots=%zu builder_roots=%zu nonworker_roots=%zu frames_present=%d\n",
-            audit.worker.size() + audit.other.size(), audit.expected_survivors.size(), audit.parked_frames,
+            audit.worker.size() + audit.other.size() + (audit.relay ? audit.relay->roots.size() : 0),
+            audit.expected_survivors.size(), audit.parked_frames,
             audit.expired.size(), audit.worker_sources[0], audit.worker_sources[1], audit.worker_sources[2],
             audit.worker_sources[3], audit.other.size(), frames_.size() != 0 ? 1 : 0);
+        if (audit.relay) {
+            const auto& relay = *audit.relay;
+            std::fprintf(stderr, "VM parked root relay: task=%llu tick=%llu frame=%zu region=%zu payload=%zu target=%zu stale_rejected=1\n",
+                static_cast<unsigned long long>(relay.logical_task), static_cast<unsigned long long>(relay.scheduling_tick),
+                relay.sources[0], relay.sources[1], relay.sources[2], relay.sources[3]);
+        }
     }
 
     void finish_mark_probe(bool wait) {
@@ -2730,52 +2763,112 @@ private:
         next_collection_ = live_cells_ + std::min(headroom, std::max<std::uint64_t>(256, live_cells_ / 2));
     }
 
+#ifndef NEURA_WASM_RUNTIME
+    static bool same_published_root(const ManagedRoot& a, const ManagedRoot& b) {
+        return a.handle == b.handle && a.heap_type == b.heap_type && a.kind == b.kind;
+    }
+
+    static RendezvousRoots::ContinuationKey publish_root_packet(RendezvousRoots& world,
+                                                                 std::span<const ManagedRoot> roots) {
+        if (!world.enter(0)) throw std::logic_error("VM root audit: root worker unavailable");
+        const auto task = world.bind_task(0);
+        if (!task) throw std::logic_error("VM root audit: cannot reserve handoff");
+        const auto packet = world.park_task(0, *task, roots);
+        if (!packet) throw std::logic_error("VM root audit: incomplete worker packet");
+        return *packet;
+    }
+
+    static void release_root_packet(RendezvousRoots& world, RendezvousRoots::ContinuationKey key) {
+        if (!world.claim_task(0, key))
+            throw std::logic_error("VM root audit: expired safepoint handoff");
+        world.confirm_claim(0, key);
+        world.finish(0);
+    }
+
+    static void relay_parked_roots(RendezvousRoots& world, RendezvousRoots::ContinuationKey key,
+                                   std::span<const ManagedRoot> expected) {
+        // Captures only coordinator and scalar key/capacity. The other
+        // worker cannot access State, Heap, frames, provider data or task
+        // records. Its claim owns the copied packet, not the NVM task.
+        auto copied = std::async(std::launch::async, [&world, key, capacity = expected.size()] {
+            std::vector<ManagedRoot> packet(capacity);
+            auto stale = key;
+            --stale.version; // park versions begin at one
+            if (world.claim_task(1, stale))
+                throw std::logic_error("VM root audit: accepted a stale parked handoff");
+            if (!world.claim_task(1, key))
+                throw std::logic_error("VM root audit: parked root worker could not claim packet");
+            const auto written = world.snapshot_claim(1, key, packet);
+            // No NVM frames were restored. Return the packet unchanged
+            // to the parked registry so it remains rooted during sweep.
+            world.abort_claim(1, key);
+            if (!written || *written != packet.size())
+                throw std::logic_error("VM root audit: truncated parked relay");
+            return packet;
+        }).get();
+        if (!std::ranges::equal(copied, expected, same_published_root))
+            throw std::logic_error("VM root audit: parked relay changed its immutable packet");
+    }
+#endif
+
     void collect(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
 #ifndef NEURA_WASM_RUNTIME
         if (verify_vm_roots_) {
-            // Only reached at the real serial allocation safepoint, after the
-            // interpreter has materialized its active frame state. A fresh
-            // task token scopes one handoff of this active-frame lease; the
-            // actual suspended NVM continuations remain in the nonworker
-            // packet on this serial path, with no worker migration.
+            // Only reached at the real serial allocation safepoint. The
+            // optional relay is one real *suspended* sender's root packet.
+            // The sender and its frames never leave the serial scheduler.
             if (fleet_heap_ || shadow_role_ || item_)
                 throw std::logic_error("VM root audit: unsupported collection context");
             auto audit = gather_root_audit(temporary_roots, allocation);
             if (!verify_root_world_)
-                verify_root_world_ = std::make_unique<RendezvousRoots>(1, detail::MarkSnapshot::max_roots, 1);
+                verify_root_world_ = std::make_unique<RendezvousRoots>(2, detail::MarkSnapshot::max_roots, 2);
             auto& world = *verify_root_world_;
             try {
-                if (!world.enter(0)) throw std::logic_error("VM root audit: root worker unavailable");
-                const auto task = world.bind_task(0);
+                std::optional<RendezvousRoots::ContinuationKey> relay;
+                if (audit.relay) {
+                    relay = publish_root_packet(world, audit.relay->roots);
+                    relay_parked_roots(world, *relay, audit.relay->roots);
+                    const auto task = scheduler_->tasks.find(audit.relay->logical_task);
+                    if (task == scheduler_->tasks.end() || task->second.state != TaskState::Sending ||
+                        scheduler_->ticks != audit.relay->scheduling_tick)
+                        throw std::logic_error("VM root audit: parked logical sender changed during relay");
+                }
+                const auto parked = publish_root_packet(world, audit.worker);
                 const auto epoch = world.request();
-                if (!task || !epoch) throw std::logic_error("VM root audit: cannot reserve handoff");
-                const auto parked = world.park_task(0, *task, audit.worker);
-                if (!parked) throw std::logic_error("VM root audit: incomplete worker packet");
+                if (!epoch) throw std::logic_error("VM root audit: cannot reserve collection epoch");
                 const auto status = world.collect(*epoch, heap_, [&] {
                     return std::span<const ManagedRoot>(audit.other);
                 }, [&](Heap&, auto worker, auto other) {
-                    // Require exact packet completeness and metadata even
-                    // for duplicate roots or roots also reachable via edges.
-                    const auto same_root = [](const ManagedRoot& a, const ManagedRoot& b) {
-                        return a.handle == b.handle && a.heap_type == b.heap_type && a.kind == b.kind;
-                    };
-                    if (!std::ranges::equal(worker, audit.worker, same_root) ||
-                        !std::ranges::equal(other, audit.other, same_root))
+                    // The root table packs its immutable continuations in
+                    // slot order, independently of their publication order.
+                    const std::span<const ManagedRoot> suspended = audit.relay
+                        ? std::span<const ManagedRoot>(audit.relay->roots) : std::span<const ManagedRoot>{};
+                    const auto live = std::span<const ManagedRoot>(audit.worker);
+                    const bool relay_first = relay && relay->task.slot < parked.task.slot;
+                    const auto first = relay_first ? suspended : live;
+                    const auto second = relay_first ? live : suspended;
+                    if (worker.size() != first.size() + second.size() ||
+                        !std::ranges::equal(worker.first(first.size()), first, same_published_root) ||
+                        !std::ranges::equal(worker.subspan(first.size()), second, same_published_root) ||
+                        !std::ranges::equal(other, audit.other, same_published_root))
                         throw std::logic_error("VM root audit: changed or incomplete collector packet");
-                    // The production tracer and sweep callbacks remain the
-                    // same. No rescan of roots can mask a dropped packet.
+                    // Both packets feed the production mark/sweep; no root
+                    // rescan can hide a dropped parked root or wait payload.
                     const PublishedRoots packet{worker, other};
                     collect_live({}, nullptr, &packet);
                 });
                 if (status != RendezvousRoots::Collect::Completed)
                     throw std::logic_error("VM root audit: rejected safepoint root publication");
-                if (!world.claim_task(0, *parked))
-                    throw std::logic_error("VM root audit: expired safepoint handoff");
-                world.confirm_claim(0, *parked);
-                world.finish(0);
+                release_root_packet(world, parked);
+                if (relay) {
+                    release_root_packet(world, *relay);
+                    if (world.claim_task(0, *relay))
+                        throw std::logic_error("VM root audit: retired parked handoff was reused");
+                    verify_parked_relay_ = true;
+                }
             } catch (...) {
-                // No other thread enters this diagnostic world. Never try an
-                // unaudited fallback after publication/acquisition failure.
+                // Relay joins before leaving its helper. No concurrent caller
+                // can see this diagnostic registry as it is destroyed.
                 verify_root_world_.reset();
                 throw;
             }
@@ -6756,6 +6849,7 @@ private:
 #ifndef NEURA_WASM_RUNTIME
     std::unique_ptr<detail::MarkProbe> mark_probe_;
     bool verify_vm_roots_ = false;
+    bool verify_parked_relay_ = false;
     std::unique_ptr<RendezvousRoots> verify_root_world_;
     std::optional<detail::GcJournal> gc_journal_;
 #endif

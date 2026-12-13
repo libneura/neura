@@ -1702,7 +1702,8 @@ if(BUILD_TESTING AND NEURA_SDK)
 
             add_executable(neura_worker_mux_loop_tests
                 tests/server/worker_mux_loop_tests.cpp src/nvm/reactor_wakeup.cpp)
-            target_link_libraries(neura_worker_mux_loop_tests PRIVATE neura_server_worker neura_nvm Threads::Threads)
+            target_link_libraries(neura_worker_mux_loop_tests PRIVATE neura_server_worker neura_server_http
+                neura_nvm Threads::Threads)
             neura_target_defaults(neura_worker_mux_loop_tests)
             add_test(NAME server-worker-mux-loop COMMAND neura_worker_mux_loop_tests)
             set_tests_properties(server-worker-mux-loop PROPERTIES TIMEOUT 30)

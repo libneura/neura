@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Compare an actual SDK Std.App image through the installed CLI and local mux worker.
 
-The HTTP listener remains the existing v1 implementation. This test does not
-route HTTP traffic into the experimental worker.
+The CLI listener remains the existing v1 implementation. A separate
+test-only fixture then routes real localhost HTTP into the experimental
+worker without exposing a listener option in the installed CLI.
 """
 
 import argparse
@@ -91,7 +92,8 @@ def main():
                          capture_output=True, text=True, timeout=20).stdout.splitlines()
     if legacy != mux or mux != ["/alpha", "/beta"]:
         raise RuntimeError(f"isolated App replies differ: v1={legacy}, mux={mux}")
-    print("matching Std.App output through the default v1 HTTP host and isolated local NWM2 worker")
+    subprocess.run([args.worker_fixture, "--verify-http-mailbox", str(image)], check=True, timeout=20)
+    print("matching Std.App output through v1 and NWM2; live HTTP mailbox lifetime checks passed")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 #include "server/worker_mux_loop.hpp"
 #include "worker_mux_fixture.hpp"
+#include "http_writer_mailbox_fixture.hpp"
 
 #include <csignal>
 #include <cstdlib>
@@ -15,6 +16,8 @@ namespace {
 using namespace neura;
 using namespace server::worker;
 using server::BodylessAppExchange;
+using server::HttpWriterMailbox;
+namespace HttpFixture = neura::testing::http_writer_fixture;
 using namespace neura::testing::worker_mux_fixture;
 using namespace std::chrono_literals;
 
@@ -40,10 +43,12 @@ struct Child {
     }
     Child(const Child&) = delete;
     Child& operator=(const Child&) = delete;
-    ~Child() {
+    ~Child() { abort(); }
+    void abort() {
         if (pid > 0) {
             (void)::kill(pid, SIGKILL);
             while (::waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {}
+            pid = -1;
         }
     }
     void finish() {
@@ -229,13 +234,19 @@ std::shared_ptr<const nvr::Image> file_image(const char* path) {
 
 constexpr MuxLimits app_limits{3, 2048, 6144, 8, 24, 2, 1024};
 
-int app_worker(const char* image, bool timed) {
-    WorkerMuxLoop loop(worker_fd, app_limits, 1024, 5, file_image(image), timed ? 1 : 2, WorkerMuxLoop::Profile::BodylessApp,
+int app_worker(const char* image, bool timed, bool mailbox = false) {
+    WorkerMuxLoop loop(worker_fd, app_limits, 1024, 5, file_image(image), mailbox ? 3 : timed ? 1 : 2,
+                       WorkerMuxLoop::Profile::BodylessApp,
                        timed ? WorkerMuxLoop::Deadlines::Conservative : WorkerMuxLoop::Deadlines::Untimed);
     const auto outcome = loop.run(Clock::now() + 8s);
-    check(outcome.reason == WorkerMuxLoop::Stop::Drained && outcome.admitted == (timed ? 1u : 2u) &&
-          outcome.expired == (timed ? 1u : 0u) && outcome.cleaned == 2 && !outcome.abandoned,
-          "SDK App worker did not drain");
+    if (mailbox) {
+        check(outcome.reason == WorkerMuxLoop::Stop::Drained && outcome.admitted == 3 && outcome.cleaned == 3 &&
+              outcome.expired >= 1 && !outcome.abandoned, "live mailbox worker did not drain physical requests");
+    } else {
+        check(outcome.reason == WorkerMuxLoop::Stop::Drained && outcome.admitted == (timed ? 1u : 2u) &&
+              outcome.expired == (timed ? 1u : 0u) && outcome.cleaned == 2 && !outcome.abandoned,
+              "SDK App worker did not drain");
+    }
     return 0;
 }
 
@@ -310,16 +321,16 @@ std::uint64_t stamp() {
     return *now;
 }
 
-MuxClock::Anchors read_anchor(const Host& endpoint) {
+MuxClock::Anchors read_anchor(int descriptor) {
     std::array<std::uint8_t, MuxClock::anchor_size> bytes{};
     const auto end = Clock::now() + 3s;
     std::size_t read = 0;
     while (read < bytes.size() && Clock::now() < end) {
-        const auto n = ::recv(endpoint.socket.descriptor(), bytes.data() + read, bytes.size() - read, MSG_DONTWAIT);
+        const auto n = ::recv(descriptor, bytes.data() + read, bytes.size() - read, MSG_DONTWAIT);
         if (n > 0) read += static_cast<std::size_t>(n);
         else {
             check(n < 0 && (errno == EAGAIN || errno == EINTR || errno == EWOULDBLOCK), "anchor stream ended");
-            pollfd fd{endpoint.socket.descriptor(), POLLIN, 0};
+            pollfd fd{descriptor, POLLIN, 0};
             (void)::poll(&fd, 1, 10);
         }
     }
@@ -372,7 +383,7 @@ void timed_process(const char* program) {
     platform::close_socket(pair.take(1));
     Host endpoint(pair.take(0));
     constexpr MuxKey a{0, 1}, b{1, 1};
-    const auto tokens = read_anchor(endpoint);
+    const auto tokens = read_anchor(endpoint.socket.descriptor());
     const auto due = stamp() + 450000000;
     endpoint.send(a, 0, K::Assign, assign("times out"), expiry(tokens[0], due));
     endpoint.send(b, 0, K::Assign, assign("keeps running"), expiry(tokens[1], stamp() + 3000000000));
@@ -397,7 +408,7 @@ void replayed_anchor_process(const char* program) {
     Child child(program, pair.fd[1], "--replayed-anchor");
     platform::close_socket(pair.take(1));
     Host endpoint(pair.take(0));
-    const auto grant = expiry(read_anchor(endpoint)[0], stamp() + 3000000000);
+    const auto grant = expiry(read_anchor(endpoint.socket.descriptor())[0], stamp() + 3000000000);
     constexpr MuxKey first{0, 1};
     endpoint.send(first, 0, K::Assign, assign("valid token"), grant);
     endpoint.send(first, 1, K::BodyEnd);
@@ -417,7 +428,7 @@ void timed_app_process(const char* program, const char* image) {
     auto request = get("already late", "/?expired");
     // SDK wall-clock metadata is not used for elapsed-time enforcement.
     request.deadline = 1;
-    const auto tokens = read_anchor(endpoint);
+    const auto tokens = read_anchor(endpoint.socket.descriptor());
     const auto host_due = stamp() + 100000000;
     const auto delayed = expiry(tokens[0], host_due);
     // The frame is committed in the host send queue with a valid remaining
@@ -442,10 +453,199 @@ void timed_app_process(const char* program, const char* image) {
     child.finish();
 }
 
+void mailbox_races() {
+    using Result = HttpWriterMailbox::Result;
+    nvm::ResourceAmounts amounts{};
+    amounts[static_cast<std::size_t>(nvm::RetainedResource::QueuedWork)] = 1;
+    amounts[static_cast<std::size_t>(nvm::RetainedResource::ManagedBytes)] = 1024;
+    nvm::ResourceBudget budget(amounts);
+    auto mailbox = std::make_shared<HttpWriterMailbox>(1, 512, 512, budget);
+    const auto due = Clock::now() + 2s;
+    auto a = mailbox->prepare(get("old", "/"), due).key;
+    check(a && mailbox->publish(*a) && mailbox->take().has_value(), "mailbox could not publish");
+    check(mailbox->cancel(*a) && mailbox->take_cancellation(*a) && !mailbox->take_cancellation(*a),
+          "disconnect was not an exactly-once reactor edge");
+    const auto dropped = mailbox->wait(*a);
+    check(dropped && dropped->result == Result::Disconnected && !mailbox->wait(*a) &&
+          mailbox->detach(*a) && mailbox->active() == 1, "lost or repeated cancelled result");
+    check(!mailbox->prepare(get("overload", "/"), due).key, "detached writer freed physical capacity");
+    check(mailbox->complete(*a, std::nullopt), "physical cleanup not acknowledged");
+    auto b = mailbox->prepare(get("new", "/"), due).key;
+    check(b && a->generation != b->generation && !mailbox->complete(*a, std::nullopt) &&
+          mailbox->publish(*b) && mailbox->take().has_value(), "stale completion reached reused slot");
+    server::http::BufferedResponse response;
+    response.body = "prepared";
+    check(mailbox->complete(*b, std::move(response)), "live response not queued");
+    const auto ready = mailbox->wait(*b);
+    check(ready && ready->response.body == "prepared" && mailbox->cancel(*b),
+          "writer cancellation between take and commit was lost");
+    check(mailbox->commit_writer(*b, ready->result) == Result::Disconnected &&
+          !mailbox->commit_writer(*b, ready->result), "cancelled responder could publish twice");
+    check(!mailbox->prepare(get("reply stays charged", "/"), due).key &&
+          mailbox->detach(*b) && !mailbox->active() && budget.snapshot().retained == nvm::ResourceAmounts{},
+          "writer retention was unaccounted or credits leaked");
+    auto c = mailbox->prepare(get("queued", "/"), due).key;
+    check(c && mailbox->publish(*c), "could not queue drain fixture");
+    mailbox->begin_drain();
+    auto rejected = mailbox->wait(*c);
+    check(rejected && rejected->result == Result::Unavailable && !mailbox->take() &&
+          mailbox->detach(*c) && !mailbox->active(), "drain admitted queued work");
+}
+
+template <class Predicate>
+void wait_ready(Predicate predicate, const char* message) {
+    const auto until = Clock::now() + 3s;
+    while (!predicate()) {
+        if (Clock::now() >= until) throw std::runtime_error(message);
+        std::this_thread::sleep_for(1ms);
+    }
+}
+
+void live_http_mailbox(const char* program, const char* image) {
+    Pair pair;
+    Child child(program, pair.fd[1], "--http-mailbox-worker", image);
+    platform::close_socket(pair.take(1));
+    const auto anchors = read_anchor(pair.fd[0]);
+    nvm::ResourceAmounts cap{};
+    cap[static_cast<std::size_t>(nvm::RetainedResource::QueuedWork)] = 2;
+    cap[static_cast<std::size_t>(nvm::RetainedResource::ManagedBytes)] = 4096;
+    nvm::ResourceBudget budget(cap);
+    auto mailbox = std::make_shared<HttpWriterMailbox>(2, 1024, 1024, budget);
+    HttpFixture::Relay relay(pair.take(0), mailbox, anchors, app_limits);
+    std::exception_ptr error;
+    std::jthread reactor([&] {
+        try {
+            relay.run(Clock::now() + 7s);
+        } catch (...) {
+            error = std::current_exception();
+            child.abort();
+            relay.fail_physical();
+        }
+    });
+    sockaddr_in address{};
+    auto listener = HttpFixture::listen(address);
+    std::vector<std::jthread> responders;
+    auto disconnected = HttpFixture::connect(address, listener.value, "/hold-disconnected?lost", mailbox, responders);
+    auto timed = HttpFixture::connect(address, listener.value, "/hold-timeout?late", mailbox, responders);
+    wait_ready([&] { return relay.assigned == 2; }, "two HTTP requests did not reach the worker");
+    {
+        auto overloaded = HttpFixture::connect(address, listener.value, "/?overloaded", mailbox, responders);
+        check(HttpFixture::reply(overloaded.value).first == 503, "mailbox overload started a third execution");
+    }
+    const linger reset{1, 0};
+    check(::setsockopt(disconnected.value, SOL_SOCKET, SO_LINGER, &reset, sizeof(reset)) == 0, "could not force real TCP reset");
+    platform::close_socket(disconnected.take());
+    wait_ready([&] { return relay.cancelled_held == 1 && relay.retired == 1; },
+               "disconnect did not reach the isolated worker and retire its physical state");
+    {
+        auto peer = HttpFixture::connect(address, listener.value, "/?healthy", mailbox, responders);
+        check(HttpFixture::reply(peer.value) == std::pair<int, std::string>{200, "/healthy"},
+              "unaffected HTTP peer received wrong or cross-request output");
+    }
+    check(HttpFixture::reply(timed.value).first == 504, "queued request did not respect the original HTTP deadline");
+    platform::close_socket(timed.take());
+    reactor.join();
+    if (error) std::rethrow_exception(error);
+    child.finish();
+    check(relay.assigned == 3 && relay.cancelled_held == 2 && relay.retired == 3 && !mailbox->active() &&
+          budget.snapshot().retained == nvm::ResourceAmounts{}, "mailbox leaked worker state or capacity");
+}
+
+void owner_writer_checks() {
+    namespace http = neura::server::http;
+    struct Writer final : http::ResponseWriter {
+        const std::thread::id owner = std::this_thread::get_id();
+        std::mutex connection;
+        unsigned stages = 0;
+        bool reset = false;
+        http::StreamStatus start(int status, const std::vector<http::Header>&, std::optional<std::uint64_t> size) override {
+            check(std::this_thread::get_id() == owner && !stages && status == 200 && size == 2,
+                  "a non-owner or duplicate response committed");
+            ++stages;
+            return http::StreamStatus::Ready;
+        }
+        http::StreamStatus write(std::string_view reply) override {
+            check(std::this_thread::get_id() == owner && stages == 1 && reply == "ok", "writer payload/ownership mismatch");
+            ++stages;
+            return http::StreamStatus::Ready;
+        }
+        http::StreamStatus finish() override {
+            check(std::this_thread::get_id() == owner && stages == 2, "writer finished on the wrong thread or twice");
+            ++stages;
+            return http::StreamStatus::Ready;
+        }
+        bool started() const override { return stages != 0; }
+        void on_cancel(std::function<void()> cancel) override {
+            std::lock_guard lock(connection);
+            if (reset && cancel) cancel();
+        }
+    };
+    auto mailbox = std::make_shared<HttpWriterMailbox>(1, 1024, 1024,
+                     nvm::ResourceBudget(nvm::ResourceBudget::unlimited()));
+    http::RequestHead head;
+    head.method = "GET";
+    head.target = "/";
+    Writer reset;
+    reset.reset = true;
+    server::serve_bodyless_mailbox(mailbox, get("reset-before-publish", "/"), head, reset, Clock::now() + 2s);
+    check(!reset.stages && !mailbox->take() && !mailbox->active(), "already-reset writer published or emitted a response");
+    std::jthread reactor([&] {
+        std::optional<HttpWriterMailbox::Assignment> submitted;
+        wait_ready([&] { submitted = mailbox->take(); return submitted.has_value(); }, "writer did not hand off request");
+        http::BufferedResponse result;
+        result.body = "ok";
+        check(mailbox->complete(submitted->key, std::move(result)), "could not complete owning writer");
+    });
+    Writer success;
+    server::serve_bodyless_mailbox(mailbox, get("owner", "/"), head, success, Clock::now() + 2s);
+    reactor.join();
+    check(success.stages == 3 && !mailbox->active(), "responder did not own exact payload and terminal response");
+}
+
+void live_worker_loss(const char* program, const char* image) {
+    Pair pair;
+    Child child(program, pair.fd[1], "--http-mailbox-worker", image);
+    const auto doomed = child.pid; // reactor is the sole reaper after launch
+    platform::close_socket(pair.take(1));
+    const auto anchors = read_anchor(pair.fd[0]);
+    auto mailbox = std::make_shared<HttpWriterMailbox>(1, 1024, 1024,
+                     nvm::ResourceBudget(nvm::ResourceBudget::unlimited()));
+    HttpFixture::Relay relay(pair.take(0), mailbox, anchors, app_limits);
+    std::atomic<bool> reaped{false};
+    std::jthread reactor([&] {
+        try {
+            relay.run(Clock::now() + 5s);
+        } catch (...) {
+            child.abort();
+            reaped = true;
+            relay.fail_physical();
+        }
+    });
+    sockaddr_in address{};
+    auto listener = HttpFixture::listen(address);
+    std::vector<std::jthread> responders;
+    auto client = HttpFixture::connect(address, listener.value, "/hold-worker-loss", mailbox, responders);
+    wait_ready([&] { return relay.assigned == 1; }, "worker-loss fixture never committed its assignment");
+    check(::kill(doomed, SIGKILL) == 0, "could not stop the exact fixture worker");
+    check(HttpFixture::reply(client.value).first == 502 && reaped && !relay.retired,
+          "worker loss did not fail exactly once after reaping");
+    platform::close_socket(client.take());
+    reactor.join();
+    wait_ready([&] { return mailbox->active() == 0; }, "failed worker retained its admission lease");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 3 && std::string_view(argv[1]) == "--http-mailbox-worker") return app_worker(argv[2], true, true);
+        if (argc == 3 && std::string_view(argv[1]) == "--verify-http-mailbox") {
+            mailbox_races();
+            owner_writer_checks();
+            live_http_mailbox(argv[0], argv[2]);
+            live_worker_loss(argv[0], argv[2]);
+            return 0;
+        }
         if (argc == 3 && std::string_view(argv[1]) == "--bodyless-app") return app_worker(argv[2], false);
         if (argc == 3 && std::string_view(argv[1]) == "--timed-app") return app_worker(argv[2], true);
         if (argc == 3 && std::string_view(argv[1]) == "--verify-app") {
@@ -461,6 +661,8 @@ int main(int argc, char** argv) {
                 return worker_main(option == "--expect-malformed");
             return 1;
         }
+        mailbox_races();
+        owner_writer_checks();
         validate_timebase();
         drained_process(argv[0]);
         timed_process(argv[0]);

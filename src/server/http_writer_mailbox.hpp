@@ -1,0 +1,315 @@
+#pragma once
+
+#ifdef __linux__
+
+#include "nvm/reactor_wakeup.hpp"
+#include "nvm/resource_budget.hpp"
+#include "server/bodyless_app_exchange.hpp"
+#include "server/http_connection.hpp"
+
+#include <condition_variable>
+
+namespace neura::server {
+
+// Responder-to-reactor handoff. It owns no connection, writer, socket or
+// callback into HTTP. Only the connection responder consumes a Delivery;
+// only one reactor takes assignments and acknowledges physical retirement.
+class HttpWriterMailbox {
+public:
+    using Clock = http::ConnectionClock;
+    struct Key {
+        std::uint32_t slot;
+        std::uint64_t generation;
+        bool operator==(const Key&) const = default;
+    };
+    enum class Result { Response, Timeout, Disconnected, Unavailable, WorkerFailed };
+    struct Delivery {
+        Result result;
+        http::BufferedResponse response{};
+    };
+    struct Assignment {
+        Key key;
+        nvm::ServerRequest request;
+        Clock::time_point deadline;
+    };
+    struct Admission {
+        std::optional<Key> key;
+        Result refusal = Result::Unavailable;
+    };
+
+    HttpWriterMailbox(std::uint32_t slots, std::size_t request_bytes, std::size_t response_bytes,
+                      nvm::ResourceBudget budget)
+        : slots_(slots), request_bytes_(request_bytes), response_bytes_(response_bytes), budget_(std::move(budget)),
+          wake_(1), pulse_(wake_.subscribe().value()) {
+        if (!slots || !request_bytes || !response_bytes || request_bytes > SIZE_MAX - response_bytes)
+            throw std::invalid_argument("invalid HTTP mailbox limits");
+    }
+
+    nvm::ReactorWakeup::Watch watch() const { return wake_.watch(); }
+    void consume_wake() {
+        std::array<nvm::ReactorWakeup::Key, 1> events;
+        (void)wake_.drain(events);
+    }
+
+    // Prepare a generation before installing the writer cancellation
+    // callback. An already-reset HTTP/2 stream can cancel synchronously
+    // during installation, in which case publication cannot start work.
+    [[nodiscard]] Admission prepare(nvm::ServerRequest request, Clock::time_point deadline) {
+        if (Clock::now() >= deadline) return {std::nullopt, Result::Timeout};
+        if (!fits(request, request_bytes_)) return {};
+        nvm::ResourceAmounts charge{};
+        charge[static_cast<std::size_t>(nvm::RetainedResource::QueuedWork)] = 1;
+        charge[static_cast<std::size_t>(nvm::RetainedResource::ManagedBytes)] = request_bytes_ + response_bytes_;
+        auto credit = budget_.try_reserve(charge);
+        if (!credit) return {};
+        const std::lock_guard lock(mutex_);
+        if (Clock::now() >= deadline) return {std::nullopt, Result::Timeout};
+        if (draining_) return {};
+        for (std::uint32_t i = 0; i < slots_.size(); ++i) {
+            auto& slot = slots_[i];
+            if (slot.state != State::Free || slot.generation == UINT64_MAX) continue;
+            (void)credit->commit();
+            ++slot.generation;
+            slot.state = State::Prepared;
+            slot.request = std::move(request);
+            slot.deadline = deadline;
+            slot.attached = true;
+            slot.credit = std::move(credit);
+            return {Key{i, slot.generation}};
+        }
+        return {};
+    }
+
+    bool publish(Key key) {
+        {
+            const std::lock_guard lock(mutex_);
+            auto* slot = find(key);
+            if (!slot || slot->state != State::Prepared) return false;
+            if (draining_ || Clock::now() >= slot->deadline) {
+                stop(*slot, draining_ ? Result::Unavailable : Result::Timeout);
+                return false;
+            }
+            slot->state = State::Queued;
+        }
+        signal_reactor();
+        return true;
+    }
+
+    // A cancellation callback may run with the HTTP/2 connection mutex
+    // held. This takes only the bounded mailbox lock. No mailbox path
+    // calls that connection (or any user's callback) under the lock.
+    bool cancel(Key key, Result cause = Result::Disconnected) {
+        if (cause != Result::Disconnected && cause != Result::Timeout) return false;
+        {
+            const std::lock_guard lock(mutex_);
+            auto* slot = find(key);
+            if (!slot || !slot->attached || slot->writer_committed || slot->revoked == cause ||
+                (cause == Result::Timeout && Clock::now() < slot->deadline)) return false;
+            if (slot->revoked == Result::Disconnected) return false;
+            slot->revoked = cause;
+            stop(*slot, cause);
+        }
+        signal_reactor();
+        return true;
+    }
+
+    // Optional definitive disconnect query runs only on the responder
+    // thread and with the mailbox unlocked. Polling it adds no reactor
+    // callback, and HTTP/2 can use cancellation notification alone.
+    [[nodiscard]] std::optional<Delivery> wait(
+            Key key, const std::function<bool()>& disconnected = {}) {
+        using namespace std::chrono_literals;
+        for (;;) {
+            if (disconnected && disconnected()) cancel(key);
+            bool signal = false;
+            std::optional<Delivery> ready;
+            {
+                std::unique_lock lock(mutex_);
+                auto* slot = find(key);
+                if (!slot || !slot->attached || slot->delivered) return std::nullopt;
+                if (Clock::now() >= slot->deadline && !slot->terminal) {
+                    stop(*slot, Result::Timeout);
+                    signal = true;
+                }
+                if (slot->terminal) {
+                    if (slot->terminal->result == Result::Response && Clock::now() >= slot->deadline) {
+                        slot->terminal = Delivery{Result::Timeout};
+                    }
+                    ready = std::move(slot->terminal);
+                    slot->terminal.reset();
+                    slot->delivered = true;
+                } else {
+                    const auto until = disconnected ? std::min(slot->deadline, Clock::now() + 2ms) : slot->deadline;
+                    changed_.wait_until(lock, until);
+                }
+            }
+            if (signal) signal_reactor();
+            if (ready) return ready;
+        }
+    }
+
+    // Linearize the decision to use the writer on its owner thread. A
+    // disconnect between taking the payload and this commit revokes it.
+    // No mailbox lock crosses into a writer call.
+    std::optional<Result> commit_writer(Key key, Result selected) {
+        const std::lock_guard lock(mutex_);
+        auto* slot = find(key);
+        if (!slot || !slot->attached || !slot->delivered || slot->writer_committed) return std::nullopt;
+        slot->writer_committed = true;
+        if (slot->revoked) return slot->revoked;
+        if (selected == Result::Response && Clock::now() >= slot->deadline) return Result::Timeout;
+        return selected;
+    }
+
+    // Once the responder has finished writing (or gives up), detach it.
+    // Prepared/queued records can end immediately; physical records keep
+    // their slot and credits until worker cleanup or process failure.
+    bool detach(Key key) {
+        {
+            const std::lock_guard lock(mutex_);
+            auto* slot = find(key);
+            if (!slot || !slot->attached) return false;
+            if (!slot->terminal && !slot->delivered) stop(*slot, Result::Disconnected);
+            slot->attached = false;
+            slot->terminal.reset();
+            retire_if_ready(*slot);
+            changed_.notify_all();
+        }
+        signal_reactor();
+        return true;
+    }
+
+    [[nodiscard]] std::optional<Assignment> take() {
+        const std::lock_guard lock(mutex_);
+        for (std::size_t i = 0; i < slots_.size(); ++i) {
+            const auto index = scan_;
+            scan_ = (scan_ + 1) % slots_.size();
+            auto& slot = slots_[index];
+            if (slot.state != State::Queued) continue;
+            if (Clock::now() >= slot.deadline) {
+                stop(slot, Result::Timeout);
+                continue;
+            }
+            slot.state = State::Physical;
+            return Assignment{{static_cast<std::uint32_t>(index), slot.generation},
+                              std::move(slot.request), slot.deadline};
+        }
+        return std::nullopt;
+    }
+
+    // The reactor consumes this edge once and owns retrying the corresponding
+    // network control frame if the worker socket is backpressured.
+    bool take_cancellation(Key key) {
+        const std::lock_guard lock(mutex_);
+        auto* slot = find(key);
+        if (!slot || slot->state != State::Physical || slot->cancel_taken) return false;
+        if (!slot->cancel_requested && Clock::now() >= slot->deadline) stop(*slot, Result::Timeout);
+        if (!slot->cancel_requested) return false;
+        slot->cancel_taken = true;
+        return true;
+    }
+
+    // Only after the worker's terminal acknowledgement (or confirmed
+    // process loss). No "retry another worker" transition exists here.
+    bool complete(Key key, std::optional<http::BufferedResponse> reply) {
+        const std::lock_guard lock(mutex_);
+        auto* slot = find(key);
+        if (!slot || slot->state != State::Physical) return false;
+        slot->state = State::Clean;
+        if (!slot->delivered && !slot->terminal && slot->attached) {
+            if (Clock::now() >= slot->deadline) slot->terminal = Delivery{Result::Timeout};
+            else if (reply && fits(*reply, response_bytes_)) slot->terminal = Delivery{Result::Response, std::move(*reply)};
+            else slot->terminal = Delivery{Result::WorkerFailed};
+        }
+        retire_if_ready(*slot);
+        changed_.notify_all();
+        return true;
+    }
+
+    void begin_drain() {
+        {
+            const std::lock_guard lock(mutex_);
+            draining_ = true;
+            for (auto& slot : slots_) {
+                if (slot.state == State::Prepared || slot.state == State::Queued) stop(slot, Result::Unavailable);
+            }
+        }
+        signal_reactor();
+    }
+
+    std::size_t active() const {
+        const std::lock_guard lock(mutex_);
+        return std::ranges::count_if(slots_, [](const Slot& slot) { return slot.state != State::Free; });
+    }
+
+private:
+    enum class State { Free, Prepared, Queued, Physical, Clean };
+    struct Slot {
+        std::uint64_t generation = 0;
+        State state = State::Free;
+        nvm::ServerRequest request;
+        Clock::time_point deadline{};
+        std::optional<nvm::ResourceBudget::Lease> credit;
+        std::optional<Delivery> terminal;
+        std::optional<Result> revoked;
+        bool attached = false, delivered = false, writer_committed = false, cancel_requested = false, cancel_taken = false;
+    };
+
+    static bool charge(std::size_t& left, std::string_view text) {
+        constexpr auto overhead = sizeof(std::string);
+        if (left < overhead || text.size() > left - overhead) return false;
+        left -= overhead + text.size();
+        return true;
+    }
+
+    static bool fits(const nvm::ServerRequest& request, std::size_t left) {
+        if (!charge(left, request.method) || !charge(left, request.target) || !charge(left, request.peer) ||
+            !charge(left, request.scheme) || !charge(left, request.request_id)) return false;
+        for (const auto& [name, value] : request.headers)
+            if (!charge(left, name) || !charge(left, value)) return false;
+        return true;
+    }
+
+    static bool fits(const http::BufferedResponse& reply, std::size_t left) {
+        if (!charge(left, reply.body)) return false;
+        for (const auto& [name, value] : reply.headers)
+            if (!charge(left, name) || !charge(left, value)) return false;
+        return true;
+    }
+
+    Slot* find(Key key) {
+        if (key.slot >= slots_.size()) return nullptr;
+        auto& slot = slots_[key.slot];
+        return slot.state != State::Free && slot.generation == key.generation ? &slot : nullptr;
+    }
+
+    void stop(Slot& slot, Result cause) {
+        if (slot.state == State::Physical) slot.cancel_requested = true;
+        else slot.state = State::Clean;
+        if (slot.attached && !slot.delivered) slot.terminal = Delivery{cause};
+        changed_.notify_all();
+    }
+
+    static void retire_if_ready(Slot& slot) {
+        if (slot.state != State::Clean || slot.attached) return;
+        Slot empty;
+        empty.generation = slot.generation;
+        slot = std::move(empty);
+    }
+
+    void signal_reactor() { (void)pulse_.notify(); }
+
+    std::vector<Slot> slots_;
+    const std::size_t request_bytes_, response_bytes_;
+    nvm::ResourceBudget budget_;
+    nvm::ReactorWakeup wake_;
+    const nvm::ReactorWakeup::Publisher pulse_;
+    mutable std::mutex mutex_;
+    std::condition_variable changed_;
+    bool draining_ = false;
+    std::size_t scan_ = 0;
+};
+
+} // namespace neura::server
+
+#endif // __linux__

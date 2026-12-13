@@ -131,3 +131,38 @@ mailboxes continue.
   identity verification, policy refusal and resource accounting. A
   compile-only listener switch or a loopback test that bypasses the HTTP
   owner is not qualification.
+
+## Test-only checkpoint
+
+`HttpWriterMailbox` implements the bounded handoff, writer commit and
+generation checks. `serve_bodyless_mailbox` uses an existing
+`http::ResponseWriter` exclusively on its responder thread and maintains
+separate ready-result and writer-commit states. A reset observed between
+taking a result and writer commitment revokes it. Logical response and
+worker cleanup do not free the same credit: the mailbox slot is recycled
+only after both responder detach and physical acknowledgement or
+confirmed process loss.
+
+The SDK fixture uses real `http::serve_tcp_connection` over localhost,
+a dedicated host reactor owning only mailbox/eventfd and NWM2 worker
+transport, and an independently spawned worker process running the
+compiled bodyless App image. The fixture deliberately withholds BodyEnd
+on two assignments already committed to the worker. That makes capacity
+pressure and cancellation reproducible without sleeping inside the App.
+It verifies overload 503, real TCP reset, deadline 504, a concurrently
+unaffected 200 with the exact App body and content type, and worker-loss
+502 only after reaping. It also checks stale mailbox completions after
+slot reuse, no output on an already-reset writer, correct writer thread,
+and a revoked result between take and commit. The ordinary CLI v1
+parity test still runs with the same SDK image.
+
+This is not an installed listener mode. The fixture has no credentials,
+production provider routing, TLS, HTTP/2 transport qualification, worker
+pool or arbitrary streaming. A Linux responder can detect a definite
+TCP socket failure via a bounded readiness check in the fixture;
+normal HTTP/1 does not promise a cancellation callback, and a peer
+half-close alone is not interpreted as cancellation. Production
+integration still needs the established Host route/admission/writer
+policies, authenticated worker/image negotiation and deployment isolation,
+plus complete shutdown and resource validation. Failed or ambiguous
+committed worker work is never replayed.

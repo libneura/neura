@@ -196,3 +196,8 @@ RSS in the same run, but is not an estimate per task or a rerun of
 the historical hardware. This bounded check passed with the staged
 development SDK; historical full-scale timings, independent handoff
 and round-trip metrics, and controlled host load are still unverified.
+
+The Linux prepared-worker [compatibility diagnostic](../../tests/bench-service/prepared/README.md)
+verified the exact W1 response contract on a small shared bodyless
+image. The full W1 historical fixture and W3 feature set remain
+outside the opt-in model. This is not a new W1 reference or score.

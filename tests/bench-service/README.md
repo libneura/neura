@@ -253,3 +253,7 @@ accounting for buffering, both reader classes and bounded cleanup.
 [W10 mixed-service soak](w10/README.md) composes the synthetic routes on
 one listener, with a bounded localhost smoke and a separately authorized
 24-hour evidence plan and auditor, not a sustained traffic generator.
+
+[Prepared worker compatibility](prepared/README.md) checks the
+experimental Linux opt-in against the unchanged v1 wire contract.
+A compatible minimal route is not a W1 or W3 throughput result.

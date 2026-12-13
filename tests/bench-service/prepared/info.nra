@@ -1,0 +1,26 @@
+// Read-only subset of the W1 route and exact W1 fixture response shape.
+import Std.App as app;
+import Std.Core.Int32 as integers;
+import Std.Program as program;
+import Std.Text.Strings as strings;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let PreparedInfo = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode =>
+        app.run(new func(context: app.Context) -> Result<Unit> =>
+            context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> {
+                if (request.method != "GET" || request.path != "/info" || !strings.starts_with(request.query, "n=")) {
+                    return Result<app.Response>.Ok(app.json(400, "{\"error\":\"invalid\"}"));
+                }
+                last id = match (integers.parse(request.query.slice(2, request.query.byte_length))) {
+                    Result.Ok(value) => value,
+                    Result.Err(_) => -1,
+                };
+                if (id < 0 || request.query != "n=" + id.to_string()) {
+                    return Result<app.Response>.Ok(app.json(400, "{\"error\":\"invalid\"}"));
+                }
+                return Result<app.Response>.Ok(app.json(200, "{\"method\":\"GET\",\"query\":\"" + request.query
+                    + "\",\"client\":\"" + request.client + "\",\"id\":\"" + request.request_id + "\"}"));
+            })));
+);

@@ -1,6 +1,10 @@
 #include "server/versioned_app_root.hpp"
 
+#include <barrier>
 #include <fstream>
+#include <cerrno>
+#include <fcntl.h>
+#include <poll.h>
 #include <iostream>
 #include <thread>
 
@@ -156,10 +160,192 @@ void service_checks(const std::shared_ptr<const nvr::Image>& image) {
     } catch (const std::invalid_argument&) {}
 }
 
+using External = server::ScopedAppExternal;
+
+External::Producer parked(Root& root, const Root::Ticket& ticket) {
+    for (unsigned turns = 0; turns < 2000; ++turns) {
+        if (auto producer = root.external_producer(ticket)) {
+            check(root.staged(ticket), "external operation started before the scalar draft");
+            check(!root.external_producer(ticket), "issued two physical producer handles for one scope");
+            return std::move(*producer);
+        }
+        check(root.run_one(), "App did not reach the local external host request");
+    }
+    throw std::runtime_error("no detached external producer observed");
+}
+
+void publish(External::Producer producer, std::int64_t value) {
+    External::Publish first = External::Publish::Closed, repeated = External::Publish::Closed;
+    std::jthread outside([&] {
+        first = producer.complete(value);
+        repeated = producer.complete(value + 1);
+    });
+    outside.join();
+    check(first == External::Publish::Queued && repeated == External::Publish::Duplicate,
+          "physical producer did not publish exactly once");
+}
+
+bool ready(const Root& root) {
+    pollfd wake{root.external_descriptor(), POLLIN, 0};
+    const auto n = ::poll(&wake, 1, 0);
+    check(n >= 0 && !(wake.revents & (POLLERR | POLLNVAL | POLLHUP)), "invalid external mailbox descriptor");
+    return wake.revents & POLLIN;
+}
+
+void external_checks(const std::shared_ptr<const nvr::Image>& image) {
+    try {
+        Root ordinary(image, 0, {});
+        throw std::runtime_error("default staging profile admitted external preview import");
+    } catch (const std::invalid_argument&) {}
+
+    Root root(image, 10, {}, true);
+    const auto first = enqueue(root, "first"), second = enqueue(root, "second");
+    const auto a = parked(root, first), b = parked(root, second);
+    run(root); // Both VM scopes are parked, not merely issued.
+    check(a.input() == 1010 && b.input() == 2010 && root.external_stats()->physical_pending == 2 && !ready(root) &&
+          !root.take(first) && !root.take(second), "independent scalar completions not parked correctly");
+
+    publish(b, 22);
+    check(ready(root), "physical completion did not wake the owner");
+    run(root);
+    reply(root, second, 200, "10:22");
+    check(!root.take(first) && root.snapshot() == Root::Snapshot{1, 11} && root.external_stats()->physical_pending == 1,
+          "completion went to the wrong scope or lost physical credit");
+    publish(a, 11);
+    run(root);
+    reason(root, first, Root::Result::Conflict);
+    check(root.snapshot() == Root::Snapshot{1, 11} && root.external_stats()->completed == 2 &&
+          !root.external_stats()->physical_pending && a.complete(444) == External::Publish::Closed,
+          "conflicting scalar transaction leaked a physical receipt or committed late");
+
+    const auto cancelled = enqueue(root, "cancelled");
+    const auto stale = parked(root, cancelled);
+    run(root);
+    check(root.cancel(cancelled), "could not revoke first request");
+    run(root);
+    reason(root, cancelled, Root::Result::Cancelled);
+    check(root.budget().retained == nvm::ResourceAmounts{} && root.external_stats()->physical_pending == 1,
+          "logical cancellation returned physical credit prematurely");
+
+    const auto replacement = enqueue(root, "replacement");
+    const auto fresh = parked(root, replacement);
+    run(root);
+    publish(stale, 77);
+    run(root);
+    check(!root.take(replacement) && root.snapshot() == Root::Snapshot{1, 11} &&
+          root.external_stats()->physical_pending == 1 && root.external_stats()->late == 1,
+          "late receipt mutated the replacement or leaked its physical charge");
+    publish(fresh, 88);
+    run(root);
+    reply(root, replacement, 200, "11:88");
+    check(root.snapshot() == Root::Snapshot{2, 12}, "replacement scalar committed wrong revision");
+
+    const auto latched = enqueue(root, "latched");
+    const auto latched_result = parked(root, latched);
+    run(root);
+    publish(latched_result, 99);
+    root.service_external(); // Physical result is accepted and app readiness latched, before an eligible turn.
+    check(!root.external_stats()->physical_pending && !ready(root) && root.cancel(latched),
+          "could not revoke an already latched completion");
+    run(root);
+    reason(root, latched, Root::Result::Cancelled);
+    check(root.snapshot() == Root::Snapshot{2, 12}, "latched revoked result committed a draft");
+
+    const auto due = Root::Clock::now() + 150ms;
+    const auto expires = enqueue(root, "expires", due);
+    const auto expired_result = parked(root, expires);
+    run(root);
+    std::this_thread::sleep_until(due);
+    run(root);
+    reason(root, expires, Root::Result::Timeout);
+    check(root.external_stats()->physical_pending == 1, "deadline incorrectly reclaimed external credit");
+    publish(expired_result, 111);
+    run(root);
+    check(root.external_stats()->late == 2 && !root.external_stats()->physical_pending &&
+          root.snapshot() == Root::Snapshot{2, 12}, "late timed-out operation mutated state");
+
+    const auto forced = enqueue(root, "drain");
+    const auto dropped = parked(root, forced);
+    const auto cutoff = Root::Clock::now() + 10ms;
+    root.begin_drain(cutoff);
+    check(!root.admit(request("after-drain"), Root::Clock::now() + 2s) &&
+          root.external_stats()->draining && root.external_stats()->physical_pending == 1,
+          "drain admitted work or prematurely reclaimed a physical receipt");
+    const int descriptor = root.external_descriptor();
+    std::this_thread::sleep_until(cutoff);
+    run(root);
+    reason(root, forced, Root::Result::Cancelled);
+    check(root.budget().retained == nvm::ResourceAmounts{} && root.external_stats()->mailbox_closed &&
+          root.external_stats()->closed == 1 && !root.external_stats()->physical_pending &&
+          root.external_descriptor() == -1 && ::fcntl(descriptor, F_GETFD) < 0 && errno == EBADF &&
+          dropped.complete(1234) == External::Publish::Closed && root.snapshot() == Root::Snapshot{2, 12},
+          "finite drain did not release the real eventfd or invalidate physical work");
+}
+
+void independent_external_credit(const std::shared_ptr<const nvr::Image>& image) {
+    Root root(image, 7, {.concurrent = 1}, true);
+    auto aborted = enqueue(root, "aborted");
+    const auto old = parked(root, aborted);
+    check(root.cancel(aborted), "could not revoke physical-capacity fixture scope");
+    run(root);
+    reason(root, aborted, Root::Result::Cancelled);
+    const auto busy = enqueue(root, "busy");
+    run(root);
+    reply(root, busy, 500, "external refused");
+    check(root.snapshot() == Root::Snapshot{0, 7} && root.external_stats()->physical_pending == 1,
+          "external quota refusal published a draft or lost physical debt");
+    publish(old, 8);
+    run(root);
+    const auto again = enqueue(root, "again");
+    const auto ready_again = parked(root, again);
+    // The physical cutoff is finite even when the embedding owner
+    // supplies an unbounded graceful-drain deadline.
+    const auto before_drain = Root::Clock::now();
+    root.begin_drain(Root::Clock::time_point::max());
+    const auto physical_cutoff = root.external_stats()->cutoff;
+    check(physical_cutoff && *physical_cutoff >= before_drain &&
+          *physical_cutoff <= Root::Clock::now() + External::maximum_drain,
+          "external drain accepted an unbounded physical deadline");
+    publish(ready_again, 9);
+    run(root);
+    reply(root, again, 200, "7:9");
+    check(root.snapshot() == Root::Snapshot{1, 8} && root.external_stats()->late == 1 &&
+          !root.external_stats()->physical_pending, "graceful drain did not complete already admitted work");
+}
+
+void race_cutoff_with_physical_publication(const std::shared_ptr<const nvr::Image>& image) {
+    for (unsigned turn = 0; turn < 12; ++turn) {
+        Root root(image, 5, {.concurrent = 1}, true);
+        const auto scope = enqueue(root, "race");
+        const auto producer = parked(root, scope);
+        run(root);
+        const int descriptor = root.external_descriptor();
+        std::barrier start(2);
+        External::Publish result = External::Publish::Duplicate;
+        std::jthread actor([&] {
+            start.arrive_and_wait();
+            result = producer.complete(41);
+        });
+        start.arrive_and_wait();
+        root.begin_drain(Root::Clock::now());
+        run(root);
+        reason(root, scope, Root::Result::Cancelled);
+        actor.join();
+        check((result == External::Publish::Queued || result == External::Publish::Closed) &&
+              root.snapshot() == Root::Snapshot{0, 5} && root.external_stats()->closed == 1 &&
+              !root.external_stats()->physical_pending && ::fcntl(descriptor, F_GETFD) < 0 && errno == EBADF,
+              "drain/publication race committed an aborted draft or leaked its physical route");
+    }
+}
+
 int main(int argc, char** argv) {
     try {
-        check(argc == 2, "expected SDK App image");
+        check(argc == 3, "expected scoped scalar and external SDK App images");
         service_checks(load(argv[1]));
+        const auto external = load(argv[2]);
+        external_checks(external);
+        independent_external_credit(external);
+        race_cutoff_with_physical_publication(external);
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

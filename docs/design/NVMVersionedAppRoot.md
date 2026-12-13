@@ -47,3 +47,47 @@ Tests cover conflicting scoped drafts, cancellation after staging, deadline
 and drain, budget exhaustion, stale/cross-root identity, retained response
 credits, and exact locally isolated App replies. This does not make the full
 M7 lifecycle production-ready.
+
+## Explicit local external-receipt fixture
+
+A separate Linux fixture can select a third exact preview import,
+`neura.service.preview.await_i64` version 1, by constructing the internal
+root with the local external profile. The normal staging profile rejects
+that import. No installed host, App allowlist, runtime default, or SDK
+binding changes. The compiled fixture's structured child parks on the
+operation after its parent has staged a private scalar draft.
+
+Each approved request can issue one detached and bounded scalar operation.
+Its physical token carries a run and operation generation and a copied
+integer, not a VM reference, App exchange, callback, or selected-state
+pointer. Detached producers can publish their scalar once, through one
+shared Linux eventfd. Only the root owner services the mailbox and latches
+the corresponding request's readiness. Physical credit stays charged
+until its generation settles independently of logical execution or result
+retirement. A late completion can return physical credit but cannot
+change a cancelled request's state or wake a replacement scope.
+
+Cancellation, deadline, or drain revokes the exact owner before the
+reference driver's final readiness probe. This also fences results that
+were already latched when the owner cancelled. The selected scalar and
+its outward response still commit only after the entire structured request
+completes at a compatible revision. Neither physical settlement nor an
+isolated draft authorizes mutation of shared service state.
+
+Drain rejects new scopes and lets admitted work use the grace period.
+The local physical cutoff is capped at five seconds even if an owner
+asks for a longer grace period. At cutoff the reactor closes the mailbox
+and retires every outstanding physical generation. The root cancels
+scopes at their own deadline or the earlier service cutoff. The fixture
+resource is a local eventfd and detached scalar receipt, not an ongoing
+DNS, file, or foreign operation. Closing it does not claim that an
+arbitrary native call has been interrupted or that an external effect was
+rolled back. A service that does execute real outside work would need
+its own physical completion/termination acknowledgement.
+
+The SDK fixture checks two concurrent snapshot drafts with externally
+completed results arriving in reverse request order, late completions
+after a retired transaction, cancellation both before and after readiness,
+deadline expiry, physical-capacity refusal, graceful drain, and a race
+between physical publication and forced local close. It is not persistent
+storage, a shared-heap service, or a production provider registry.

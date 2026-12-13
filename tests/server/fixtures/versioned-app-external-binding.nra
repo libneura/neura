@@ -1,0 +1,5 @@
+// Only the temporary compiled-fixture overlay has these host declarations.
+export let PreviewExternal = module (
+    export const Answer = enum (Ok(int64), Error(uint32));
+    export let wait = func(input: int64) -> Answer host("neura.service.preview.await_i64", 1);
+);

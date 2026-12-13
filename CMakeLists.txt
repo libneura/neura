@@ -1817,7 +1817,7 @@ if(BUILD_TESTING AND NEURA_SDK)
                 "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/server-mux-service-replay"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/service_replay.cmake")
             set_tests_properties(server-mux-service-replay PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
-            add_executable(neura_versioned_app_root_tests tests/server/versioned_app_root_tests.cpp)
+            add_executable(neura_versioned_app_root_tests tests/server/versioned_app_root_tests.cpp src/nvm/reactor_wakeup.cpp)
             target_include_directories(neura_versioned_app_root_tests PRIVATE src)
             target_link_libraries(neura_versioned_app_root_tests PRIVATE neura_nvm Threads::Threads)
             neura_target_defaults(neura_versioned_app_root_tests)
@@ -2302,7 +2302,7 @@ if(BUILD_TESTING AND NEURA_SDK)
                 --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
                 --fixture "$<TARGET_FILE:neura_versioned_app_root_tests>"
                 --work "${CMAKE_CURRENT_BINARY_DIR}/server-versioned-app-root-test")
-            set_tests_properties(server-versioned-app-root PROPERTIES TIMEOUT 45)
+            set_tests_properties(server-versioned-app-root PROPERTIES TIMEOUT 80)
         endif()
         if(TARGET neura_sql)
             # Std.Data.Sql under the server host (docs/runtime/Sql.md): the

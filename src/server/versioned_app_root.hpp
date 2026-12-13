@@ -1,7 +1,9 @@
 #pragma once
 
 #include "server/bodyless_app_exchange.hpp"
+#include "server/scoped_app_external.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <thread>
 
@@ -39,18 +41,26 @@ public:
         RequestExecution::Dispatch::Id identity_;
     };
 
-    explicit VersionedAppRoot(std::shared_ptr<const nvr::Image> image, std::int64_t initial, Config config)
+    explicit VersionedAppRoot(std::shared_ptr<const nvr::Image> image, std::int64_t initial, Config config,
+                              bool local_external_fixture = false)
         : image_(std::move(image)), config_(checked(config)), retained_(charges(config_, config_.concurrent)),
           dispatch_(std::make_shared<RequestExecution::Dispatch>(config_.concurrent,
                                       nvm::ResourceBudget(nvm::ResourceBudget::unlimited()))),
           slots_(config_.concurrent), selected_{0, initial} {
         if (!image_ || !image_->transferable_layouts || image_->native_library || !image_->callbacks.empty())
             throw std::invalid_argument("versioned App root requires a verified scoped image without native bindings");
+        const bool declares_external = std::ranges::any_of(image_->imports, [](const auto& import) {
+            return import.name == ScopedAppExternal::service_name && import.interface_version == 1;
+        });
+        if (local_external_fixture != declares_external)
+            throw std::invalid_argument("local external App profile and typed import must agree");
+        if (local_external_fixture) external_ = std::make_unique<ScopedAppExternal>(config_.concurrent);
         nvm::ServerRequest probe;
         probe.method = "GET";
         probe.target = "/";
         probe.scheme = "http";
         const auto scope = std::make_shared<Scope>();
+        if (external_) scope->external = external_->open(Clock::now());
         const auto exchange = std::make_shared<BodylessAppExchange>(std::move(probe), response_bytes, response_bytes, true);
         // Verify this exact provider/IR profile without running application code.
         RequestExecution admission_check(image_, {}, bindings(scope, exchange), config_.execution, [](auto) {});
@@ -63,6 +73,31 @@ public:
 
     Snapshot snapshot() const { require_owner(); return selected_; }
     auto budget() const { require_owner(); return retained_.snapshot(); }
+
+    // Private fixture producer surface. There is no way for the App to
+    // obtain a ticket, descriptor or capability outside the exact import.
+    std::optional<ScopedAppExternal::Producer> external_producer(const Ticket& ticket) {
+        require_owner();
+        const auto* slot = find(ticket);
+        if (!external_ || !slot || slot->outcome || !slot->scope->external) return {};
+        return external_->take_producer(*slot->scope->external);
+    }
+    std::optional<ScopedAppExternal::Stats> external_stats() const {
+        require_owner();
+        if (!external_) return {};
+        return external_->stats();
+    }
+    int external_descriptor() const {
+        require_owner();
+        return external_ ? external_->descriptor() : -1;
+    }
+
+    // Readiness collection alone never advances an execution. The normal
+    // owner still arbitrates its deadlines before running a resumed slice.
+    void service_external() {
+        require_owner();
+        if (external_) external_->service(Clock::now());
+    }
 
     std::optional<Ticket> admit(nvm::ServerRequest request, Clock::time_point deadline) {
         require_owner();
@@ -77,6 +112,7 @@ public:
             auto scope = std::make_shared<Scope>();
             scope->base = selected_;
             scope->deadline = deadline;
+            if (external_) scope->external = external_->open(deadline);
             auto exchange = std::make_shared<BodylessAppExchange>(std::move(request), response_bytes, response_bytes, true);
             auto run = std::make_unique<RequestExecution>(image_, std::span<const std::string>{},
                 bindings(scope, exchange), config_.execution, [this, index, exchange](auto event) {
@@ -105,6 +141,7 @@ public:
         require_owner();
         if (!drain_ || cutoff < *drain_) drain_ = cutoff;
         dispatch_->drain();
+        if (external_) external_->begin_drain(*drain_);
     }
 
     bool run_one() {
@@ -115,6 +152,7 @@ public:
             if (now >= slot.scope->deadline) stop(slot, Result::Timeout);
             else if (drain_ && now >= *drain_) stop(slot, Result::Cancelled);
         }
+        service_external();
         return dispatch_->run_one([&](RequestExecution& run, const auto& ticket, bool cancelled) {
             try {
                 return run.step(ticket, cancelled, dispatch_);
@@ -123,6 +161,7 @@ public:
                 // exception: fault this scope and close the embedding root.
                 auto found = std::ranges::find_if(slots_, [&](const Slot& slot) { return slot.identity == ticket.id; });
                 if (found == slots_.end()) throw;
+                revoke_external(*found->scope);
                 found->scope->draft.reset();
                 found->outcome = Outcome{Result::Fault};
                 begin_drain(Clock::now());
@@ -156,6 +195,7 @@ private:
         Clock::time_point deadline{};
         std::optional<std::int64_t> draft{};
         std::optional<Result> stop{};
+        std::shared_ptr<ScopedAppExternal::Owner> external;
     };
     struct Slot {
         std::shared_ptr<Scope> scope{};
@@ -233,6 +273,7 @@ private:
         RequestExecution::Services providers;
         providers.push_back(std::make_unique<StateProvider>(scope, false));
         providers.push_back(std::make_unique<StateProvider>(scope, true));
+        if (external_) providers.push_back(external_->provider(scope->external));
         return BodylessAppExchange::bind_local(*image_, std::move(exchange), std::move(providers));
     }
 
@@ -242,8 +283,15 @@ private:
         return slot.identity == ticket.identity_ ? &slot : nullptr;
     }
 
+    void revoke_external(Scope& scope) {
+        if (external_ && scope.external) external_->revoke(*scope.external);
+    }
+
     bool stop(Slot& slot, Result reason) {
         if (slot.outcome || slot.scope->stop) return false;
+        // The driver probes ready external work during cancellation.
+        // Revoke first, including hints that have already been latched.
+        revoke_external(*slot.scope);
         if (!dispatch_->cancel(slot.identity)) return false;
         slot.scope->stop = reason;
         return true;
@@ -268,13 +316,17 @@ private:
             selected_ = {selected_.revision + 1, *scope.draft};
         }
         // Never retain provider payloads or objects in the root state.
+        // A successful commit is decided before retiring its route; for a
+        // previously revoked scope, the guards above forbid that commit.
         scope.draft.reset();
+        revoke_external(scope);
     }
 
     const std::thread::id owner_ = std::this_thread::get_id();
     const std::shared_ptr<const nvr::Image> image_;
     const Config config_;
     nvm::ResourceBudget retained_;
+    std::unique_ptr<ScopedAppExternal> external_;
     const std::shared_ptr<RequestExecution::Dispatch> dispatch_;
     std::vector<Slot> slots_;
     Snapshot selected_;

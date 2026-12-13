@@ -30,10 +30,16 @@ def main():
         if preview.exists():
             raise RuntimeError("test binding must not shadow a shipped SDK module")
         shutil.copy2(args.fixtures / "versioned-app-root-binding.nra", preview)
-        image = root / "app.nvr"
-        subprocess.run([bin_dir / "neura", "build", args.fixtures / "versioned-app-root.nra", "-o", image],
-                       check=True, timeout=30)
-        subprocess.run([args.fixture, image], check=True, timeout=10)
+        external = preview.with_name("preview-external.nra")
+        assert not external.exists(), "test binding must not shadow a shipped SDK module"
+        shutil.copy2(args.fixtures / "versioned-app-external-binding.nra", external)
+        images = []
+        for fixture in ("versioned-app-root", "versioned-app-external"):
+            image = root / f"{fixture}.nvr"
+            subprocess.run([bin_dir / "neura", "build", args.fixtures / f"{fixture}.nra", "-o", image],
+                           check=True, timeout=30)
+            images.append(image)
+        subprocess.run([args.fixture, *images], check=True, timeout=15)
 
 
 if __name__ == "__main__":

@@ -21,6 +21,9 @@ class ReactorWakeup {
 public:
     class Key {
     public:
+        // Indexing hint only; compare the complete generation and run key
+        // before routing an event from a per-mailbox slot table.
+        std::uint32_t slot_hint() const noexcept { return slot_; }
         Key() = default;
         bool operator==(const Key& other) const noexcept;
         bool operator<(const Key& other) const noexcept;

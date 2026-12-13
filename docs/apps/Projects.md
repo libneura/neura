@@ -146,7 +146,7 @@ Set `render = "server"` under `[targets.fullstack]` to render the first HTML on 
 `routing = "history"` on the web target to pass a deep link and its query to the renderer. A URL fragment
 stays in the browser, so the server starts hash-routed pages at `/`.
 
-The host runs the verified **web image** to its first `#app` commit in a fresh, isolated NVM. It answers
+A fresh worker process runs the verified **web image** to its first `#app` commit. Its NVM answers
 only the UI and history calls needed for that frame. The page has no access to the server's configuration,
 authentication state, SQL pools, filesystem or network. Keep secrets out of the web image and the URL.
 All state sent to the browser is visible to the reader.

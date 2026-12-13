@@ -3,7 +3,7 @@
 
 [Wiki home](https://github.com/libneura/neura/wiki) · [Language overview](https://github.com/libneura/neura/wiki/Overview) · [Feature status and open decisions](https://github.com/libneura/neura/wiki/Status)
 
-`neura-server-host` serves a Neura server image over HTTP/1.1, HTTPS and, in builds with it, HTTP/2 ([below](#http2)). It owns the listeners, TLS and the HTTP wire. By default each API request runs in a fresh worker process. An opt-in mode reuses the process with a fresh NVM for every request, giving up per-request process isolation ([below](#reusing-worker-processes)). With `--web-render` the host itself also runs the web image to render first pages ([below](#hosting-a-web-bundle)); otherwise it runs no application code. Nothing a program holds in its NVM survives between requests; data that must outlive a request belongs in a file or a database the program reaches through its host services. The contract is [the backend design note](https://github.com/libneura/neura/blob/main/docs/design/Backend030.md); this page describes what the 0.3.1 host does.
+`neura-server-host` serves a Neura server image over HTTP/1.1, HTTPS and, in builds with it, HTTP/2 ([below](#http2)). It owns the listeners, TLS and the HTTP wire. By default each API request runs in a fresh worker process. An opt-in mode reuses the process with a fresh NVM for every request, giving up per-request process isolation ([below](#reusing-worker-processes)). With `--web-render`, [first pages](#hosting-a-web-bundle) run in separate, one-shot render workers. The host runs no application code. Nothing a program holds in its NVM survives between requests; data that must outlive a request belongs in a file or a database the program reaches through its host services. The contract is [the backend design note](https://github.com/libneura/neura/blob/main/docs/design/Backend030.md); this page describes what the 0.3.1 host does.
 
 The host is built on POSIX systems and Windows. The Linux and macOS [release archives](#release-archives) have HTTPS, HTTP/2 and the PostgreSQL provider. A POSIX source build needs `-DNEURA_ENABLE_SERVER_TLS=ON` and the static OpenSSL 4.1 archives from the [server component lock](https://github.com/libneura/neura/blob/main/packaging/server-components.lock.toml) for HTTPS. HTTP/2 also needs `-DNEURA_ENABLE_SERVER_HTTP2=ON` and `-DNEURA_NGHTTP2_ROOT=<prefix>` for the pinned static nghttp2. The Windows archives link the same OpenSSL and nghttp2 and serve HTTPS, HTTP/2 and `--h2c`; PostgreSQL is a Windows limit of 0.3.1, and a Windows build has no provider for a `postgresql://` pool.
 
@@ -150,22 +150,22 @@ Running a `fullstack` bundle selects its embedded web directory and pins the web
 
 Bodyless `GET` and `HEAD` requests within the web base can read these files. A request with `Neura-Version` always goes to the server image. For history routing, an unmatched browser navigation receives the page if the server answered 404. API, asset and development paths and malformed paths are excluded from history fallback. A dotted route needs an explicit HTML or navigation request. A development bundle requires `--web-dev` and exposes the reload version at `/__neura/dev`.
 
-With `--web-render` the host runs application code: it executes the public web image in its own process, the
-process that holds the TLS key, the SQL pools' passwords, the session store and the configuration. Any
-unauthenticated GET navigation can start a render. Server API handlers continue to run in workers. Only the
-verified image is shared across page renders. Each render starts with a
-fresh heap, task scheduler and globals. It can open the `#app` root, register templates, read the route, format
-links and submit one initial HTML commit. It has no providers: no file system, console, clock, entropy, network,
-SQL, configuration or session service, and no host call but those five; any other service causes a fallback to
-the static page. What it can reach is the host's CPU and memory within its limits, and any defect of the NVM
-itself, in the secret-holding process. Limits include
-the smaller of `--max-steps` and 10 million steps, 256 tasks, 4,194,304 heap cells, 1,048,576 stack cells and
-a one-second deadline checked between execution slices, on a host connection thread. At most two navigations
-render at once, apart from the S-1 worker slots; a navigation beyond that gets the page as built, which the
-browser renders itself, and does not wait. Renders are not cached. Rendering stops when the result would exceed the
-response limit. Only the page's HTML changes, so scripts and styles keep their verified digests. Rendering in a
-confined worker process, as API handlers run, is the intended hardening; until then, enable `--web-render` only
-where running the web image in the host is acceptable.
+With `--web-render`, each eligible navigation starts a fresh `--render-worker` process. The host passes
+the verified public web image, route, routing mode and step limit over a private socket. The worker has no
+inherited environment, request headers, configuration, listener, SQL channel, session store or TLS key.
+It has the [process confinement](#process-confinement) of an API worker, not an OS sandbox: it still runs
+as the host's user. Keep secrets out of the public image and URL.
+
+The worker can open the `#app` root, register templates, read the route, format links and submit one
+initial commit. It has no providers. The host validates the commit operations and escapes the HTML itself;
+it never inserts HTML supplied by the worker. A worker failure, unsupported call, timeout or oversized
+result falls back to the static page. Renders are not cached. Scripts and styles retain their verified digests.
+
+Limits include the smaller of `--max-steps` and 10 million steps, 256 tasks, 4,194,304 heap cells,
+1,048,576 stack cells, a one-second deadline checked between execution slices, and a three-second budget
+for worker communication and exit. The continuation is bounded to 4 MiB before base64 encoding, and the
+response limit still applies. At most two navigations render at once, apart from the S-1 worker slots;
+another gets the page as built without waiting.
 
 ## Worker start
 
@@ -240,7 +240,7 @@ At start the host raises its soft descriptor limit (`RLIMIT_NOFILE`) toward abou
 
 ### Worker environment
 
-A worker (and the zygote) gets an explicit environment. With `--allow-env` it is the host's; without it, only the variables the runtime and its libraries read: `NEURA_*`, `PATH`, `HOME`, `TMPDIR`, `TZ`, `LANG`, `LC_*`, `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, the sanitizers' `*SAN_OPTIONS` and `LLVM_PROFILE_FILE`. Either way the variables named by a pool's `sql.<pool>.password_env` setting are left out, and so is every `PG*` variable when a PostgreSQL pool is configured, so a pool password stays in the host. `--config-env-prefix` does not read those variables. On Windows the host's variables are kept without `--allow-env` too, since a process there needs system variables; the secrets are still left out.
+An API worker (and the zygote) gets an explicit environment. Render workers always get an empty environment. With `--allow-env` it is the host's; without it, only the variables the runtime and its libraries read: `NEURA_*`, `PATH`, `HOME`, `TMPDIR`, `TZ`, `LANG`, `LC_*`, `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, the sanitizers' `*SAN_OPTIONS` and `LLVM_PROFILE_FILE`. Either way the variables named by a pool's `sql.<pool>.password_env` setting are left out, and so is every `PG*` variable when a PostgreSQL pool is configured, so a pool password stays in the host. `--config-env-prefix` does not read those variables. On Windows the host's variables are kept without `--allow-env` too, since a process there needs system variables; the secrets are still left out.
 
 ### Process confinement
 
@@ -255,7 +255,7 @@ Workers are not sandboxed. A worker runs as the host's user, sees the host's fil
 
 A worker can still read every file and reach every address the host's user can, through a runtime bug, even without the capability to; run the host as a user that owns nothing else. [A design note](https://github.com/libneura/neura/blob/main/docs/design/WorkerSandbox031.md) describes a seccomp or separate-user sandbox.
 
-Each worker runs the image with the limits of `neura run`: `--max-steps` (default 100,000,000), 10,000 frames, and the default heap. The step limit is one value for every request: neither design note defines a per-route limit, and the host does not know the routes, which the program's router resolves. Each worker always has the console, clock and entropy services and the application services. Files, network and environment are denied unless the host grants them; native code is always denied. A worker's console output goes to the host's standard error.
+Each API worker runs the image with the limits of `neura run`: `--max-steps` (default 100,000,000), 10,000 frames, and the default heap. The step limit is one value for every request: neither design note defines a per-route limit, and the host does not know the routes, which the program's router resolves. Each worker always has the console, clock and entropy services and the application services. Files, network and environment are denied unless the host grants them; native code is always denied. A worker's console output goes to the host's standard error.
 
 ## HTTP/2
 

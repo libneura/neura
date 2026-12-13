@@ -15,10 +15,12 @@ than W-1, the 64 MiB limit of one bundle file, which a desktop target cannot rai
 usage: new.py <neura> <source directory> <scratch directory>
 """
 
+import base64
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -84,6 +86,20 @@ def free_port():
         return probe.getsockname()[1]
 
 
+def check_resume(body, path):
+    # The host, not the worker, binds the continuation to the verified page.
+    config = json.loads(body.split('id="neura-boot">', 1)[1].split('</script>', 1)[0])
+    block = re.search(r'id="neura-resume" data-digest="([a-f0-9]{64})">([^<]+)</script><div id="app" data-neura-ssr>', body)
+    if not block:
+        check(False, f'missing continuation before the mount for {path}')
+        return
+    data = base64.b64decode(block.group(2), validate=True)
+    expected = ('neura-ui/1', config['image']['digest'], config['wasm']['digest'], path)
+    prefix = b''.join(len(value.encode()).to_bytes(4, 'little') + value.encode() for value in expected)
+    check(hashlib.sha256(data).hexdigest() == block.group(1) and data.startswith(prefix),
+          f'the continuation matches the web image, runtime and route for {path}')
+
+
 def rendered_pages(project, env):
     # No browser runtime is invoked here. The server runs the compiled
     # page to its initial UI commit with the request's typed location.
@@ -130,11 +146,13 @@ def rendered_pages(project, env):
                   'href="/items/a%2Fb?tab=stock"' in body and headers['Cache-Control'] == 'no-store' and
                   headers['Content-Security-Policy'].endswith("; frame-ancestors 'none'") and
                   headers['X-Frame-Options'] == 'DENY' and not headers.get('ETag'), 'the root renders with typed links')
+            check_resume(body, '/')
             for path, text in [('/items/a%2Fb?tab=stock', '<h1>a/b</h1><p>stock</p>'),
                                ('/items/%3Cscript%3E?tab=hi%26bye', '<h1>&lt;script&gt;</h1><p>hi&amp;bye</p>'),
                                ('/items/%CE%BB', '<h1>λ</h1><p>Overview</p>'),
                                ('/items/%41', '<p>No such page</p>'), ('/absent', '<p>No such page</p>')]:
                 body, _ = get(path)
+                check_resume(body, path)
                 check(text in body and body.count('data-neura-ssr') == 1, f'server renders {path} safely')
         finally:
             host.terminate()

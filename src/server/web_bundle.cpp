@@ -91,11 +91,11 @@ int send(http::ResponseWriter& writer, int status, std::vector<http::Header> hea
 } // namespace
 
 WebBundle::WebBundle(const std::filesystem::path& root, const std::optional<project::Sha256Digest>& digest,
-                     bool development, bool render, std::uint64_t max_steps)
-    : bundle_(open_web(root, digest, development)), max_steps_(max_steps) {
+                     bool development, bool render, std::uint64_t max_steps, const std::filesystem::path& executable)
+    : bundle_(open_web(root, digest, development)), executable_(executable), max_steps_(max_steps) {
     if (render) {
-        const auto image = bundle_.read_file(bundle_.manifest().image.path);
-        page_ = std::make_shared<const nvr::Image>(nvr::load(image));
+        page_ = bundle_.read_file(bundle_.manifest().image.path);
+        (void)nvr::load(page_); // Retain startup validation, but never execute in the host.
     }
 }
 
@@ -114,7 +114,7 @@ WebRoute WebBundle::route(const http::RequestHead& request) const {
     auto file = path.substr(base.size());
     if (file.empty()) file = "index.html";
     const auto location = [&] {
-        if (!page_ || manifest.routing != "history" || !request.target.starts_with(base)) return std::string("/");
+        if (page_.empty() || manifest.routing != "history" || !request.target.starts_with(base)) return std::string("/");
         return "/" + std::string(request.target.substr(base.size()));
     };
     // The API's paths are never files: a manifest entry under api/ cannot
@@ -153,7 +153,7 @@ int WebBundle::respond(http::ResponseWriter& writer, const WebRoute& route, std:
         return send(writer, 500, {{"Cache-Control", "no-store"}}, {});
     }
     const bool html = file.media_type == "text/html";
-    const bool rendered = html && page_ && route.file == "index.html";
+    const bool rendered = html && !page_.empty() && route.file == "index.html";
     // A navigation over the render limit gets the page as built; it runs
     // the application in the browser alone.
     struct Slot {
@@ -171,7 +171,7 @@ int WebBundle::respond(http::ResponseWriter& writer, const WebRoute& route, std:
             const auto runtime = std::ranges::find_if(manifest.files, [](const auto& entry) {
                 return entry.second.initial && entry.first.ends_with(".wasm");
             });
-            const auto frame = render_page(*page_, route.location, manifest.routing == "history",
+            const auto frame = render_page(executable_, page_, route.location, manifest.routing == "history",
                                            max_steps_, limit - bytes.size() - start.size(), manifest.image.digest.hex(),
                                            runtime == manifest.files.end() ? std::string_view{} : runtime->second.sha256.hex());
             if (frame) {

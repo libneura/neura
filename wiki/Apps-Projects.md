@@ -149,7 +149,7 @@ Set `render = "server"` under `[targets.fullstack]` to render the first HTML on 
 `routing = "history"` on the web target to pass a deep link and its query to the renderer. A URL fragment
 stays in the browser, so the server starts hash-routed pages at `/`.
 
-The host runs the verified **web image** to its first `#app` commit in a fresh, isolated NVM. It answers
+A fresh worker process runs the verified **web image** to its first `#app` commit. Its NVM answers
 only the UI and history calls needed for that frame. The page has no access to the server's configuration,
 authentication state, SQL pools, filesystem or network. Keep secrets out of the web image and the URL.
 All state sent to the browser is visible to the reader.
@@ -159,6 +159,11 @@ data block. It contains the templates, first commit and suspended execution, inc
 signal values, dependencies and handlers. The browser checks the block's SHA-256 checksum, version, route
 and image and WebAssembly digests. The checksum detects corruption. As with the page itself, the serving
 origin must be trusted.
+
+The renderer and browser derive the allowed object layouts from the verified image, following calls and
+branches from the entry point up to the first UI commit. Dynamic objects must have a matching allocation
+site and storage class (heap or region). This permits mutable UI classes that cannot cross task boundaries.
+The check limits possible layouts, not which branch a specific run took.
 
 The browser validates the first commit and compares the complete tree with the document. It adopts matching
 nodes, preserves edits and autofill, and attaches listeners. An integrity-checked script runs before

@@ -3,6 +3,7 @@
 #include "nvr/format.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -30,7 +31,9 @@ inline bool valid_route_path(std::string_view path) {
     });
 }
 
-std::optional<RenderedPage> render_page(const nvr::Image& image, std::string_view location, bool history,
+int run_render_worker(int argc, char** argv);
+std::optional<RenderedPage> render_page(const std::filesystem::path& executable, std::span<const std::uint8_t> image,
+                                       std::string_view location, bool history,
                                        std::uint64_t steps, std::size_t max_bytes,
                                        std::string_view image_digest, std::string_view runtime_digest);
 

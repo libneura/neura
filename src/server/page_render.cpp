@@ -1,4 +1,7 @@
 #include "page_render.hpp"
+#include "render_channel.hpp"
+
+#include <charconv>
 
 #include "nvm/machine.hpp"
 #include "util/sha256.hpp"
@@ -276,11 +279,8 @@ struct Continuation {
     }
 };
 
-} // namespace
-
-std::optional<RenderedPage> render_page(const nvr::Image& image, std::string_view location, bool history,
-                                       std::uint64_t steps, std::size_t max_bytes,
-                                       std::string_view image_digest, std::string_view runtime_digest) try {
+std::optional<std::string> execute_page(const nvr::Image& image, std::string_view location,
+                                        bool history, std::uint64_t steps) {
     // An isolated execution, with synchronous imports and no native
     // providers. Only the UI calls required to construct a first frame are
     // answered. No filesystem, console, clock, SQL or network is available.
@@ -297,11 +297,7 @@ std::optional<RenderedPage> render_page(const nvr::Image& image, std::string_vie
     nvm::Execution execution(image, std::span<const std::string>{}, limits);
     using Kind = nvm::Event::Kind;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
-    Continuation transfer{std::min<std::size_t>(max_bytes, 4u << 20), {}};
-    transfer.field("neura-ui/1");
-    transfer.field(image_digest);
-    transfer.field(runtime_digest);
-    transfer.field(history ? location : "/");
+    Continuation transfer{render::max_transfer, {}};
     std::uint64_t handle = 0;
     while (std::chrono::steady_clock::now() < deadline) {
         const auto next = execution.advance_slice(16'384);
@@ -323,17 +319,87 @@ std::optional<RenderedPage> render_page(const nvr::Image& image, std::string_vie
         } else if (service.name == "neura.history.link" && args.size() == 1 && valid_route_path(args[0].bytes)) {
             answer.bytes = (history ? "" : "#") + args[0].bytes;
         } else if (service.name == "neura.ui.commit" && handle && args.size() == 2 && args[0].bits == 1) {
-            auto markup = first_commit(args[1].bytes, max_bytes);
             transfer.field({});
             transfer.field(args[1].bytes);
             transfer.field(execution.suspend_ui(transfer.limit - transfer.bytes.size()));
-            auto data = transfer.script();
-            if (data.size() + markup.size() > max_bytes) return std::nullopt;
-            return RenderedPage{std::move(markup), std::move(data)};
+            return std::move(transfer.bytes);
         } else return std::nullopt;
         execution.complete(nvm::HostCompletion::ok(std::move(answer)));
     }
     return std::nullopt;
+}
+
+} // namespace
+
+int run_render_worker(int argc, char** argv) try {
+    if (platform::ensure_sockets()) return 1;
+#ifdef _WIN32
+    if (argc != 3) return 1;
+    platform::native_socket socket;
+    const std::string_view argument(argv[2]);
+    const auto end = argument.data() + argument.size();
+    const auto [ptr, error] = std::from_chars(argument.data(), end, socket);
+    if (error != std::errc{} || ptr != end) return 1;
+#else
+    (void)argv;
+    if (argc != 2) return 1;
+    // The IPC channel is stdin; stdout/stderr are /dev/null. Drop even
+    // descriptors opened without close-on-exec by an embedding launcher.
+#if defined(__FreeBSD__) || (defined(__GLIBC__) && (__GLIBC__ * 100 + __GLIBC_MINOR__ >= 234))
+    ::closefrom(3);
+#else
+    const long limit = ::sysconf(_SC_OPEN_MAX);
+    if (limit < 0) return 1;
+    for (long fd = 3; fd < limit; ++fd) ::close(static_cast<int>(fd));
+#endif
+    constexpr auto socket = STDIN_FILENO;
+#endif
+    render::Channel channel(socket, render::Clock::now() + render::timeout);
+    render::Request request{};
+    channel.receive(request.data(), request.size() * sizeof(request[0]));
+    const auto [version, image_size, route_size, steps, history] = request;
+    if (version != render::protocol || image_size > nvr::LoadLimits{}.max_image_bytes ||
+        route_size > 8192 || history > 1) return 1;
+    std::vector<std::uint8_t> image(static_cast<std::size_t>(image_size));
+    std::string route(static_cast<std::size_t>(route_size), '\0');
+    channel.receive(image.data(), image.size());
+    channel.receive(route.data(), route.size());
+    const auto data = execute_page(nvr::load(image), route, history != 0, steps);
+    if (!data) return 1;
+    const std::uint64_t size = data->size();
+    channel.send(&size, sizeof(size));
+    channel.send(data->data(), data->size());
+    return 0;
+} catch (const ClientOnly&) {
+    return 1;
+} catch (const std::exception&) {
+    return 1;
+}
+
+std::optional<RenderedPage> render_page(const std::filesystem::path& executable, std::span<const std::uint8_t> image,
+                                       std::string_view location, bool history, std::uint64_t steps,
+                                       std::size_t max_bytes, std::string_view image_digest,
+                                       std::string_view runtime_digest) try {
+    // The child supplies operations, never HTML. Validate and escape the
+    // same commit that will be delivered to the browser; bind the envelope
+    // to the host's verified digests and the requested route.
+    const auto data = render::run(executable, image, location, history, steps);
+    Continuation transfer{std::min(max_bytes, render::max_transfer), {}};
+    transfer.field("neura-ui/1");
+    transfer.field(image_digest);
+    transfer.field(runtime_digest);
+    transfer.field(history ? location : "/");
+    if (data.size() > transfer.limit - transfer.bytes.size()) return std::nullopt;
+    Reader in{data};
+    // Match the browser's template budget and require the empty sentinel.
+    for (unsigned templates = 0; !in.take(in.number()).empty(); ++templates)
+        if (templates >= 4096) return std::nullopt;
+    auto markup = first_commit(in.take(in.number()), max_bytes);
+    if (in.take(in.number()).empty() || !in.bytes.empty()) return std::nullopt;
+    transfer.bytes.append(data);
+    auto script = transfer.script();
+    if (script.size() + markup.size() > max_bytes) return std::nullopt;
+    return RenderedPage{std::move(markup), std::move(script)};
 } catch (const ClientOnly&) {
     return std::nullopt;
 } catch (const std::exception&) {

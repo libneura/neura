@@ -1,7 +1,7 @@
 // neura-server-host: the native host of a server image (docs/design/Backend030.md,
 // "The server host and request workers"). It owns the listeners, TLS, the
 // HTTP wire and the request workers. Server handlers run in workers. The
-// optional web renderer runs a separate UI-only NVM for the first frame.
+// optional web renderer runs a fresh UI-only worker process for the first frame.
 
 #include "cli/http_client_options.hpp"
 #include "cli/tool.hpp"
@@ -10,6 +10,7 @@
 #include "runner/runner.hpp"
 #include "nvm/credential_headers.hpp"
 #include "server/http_listener.hpp"
+#include "server/page_render.hpp"
 #include "server/process_confinement.hpp"
 #include "server/json_line.hpp"
 #include "server/request_worker.hpp"
@@ -2284,10 +2285,11 @@ int serve(HostOptions options, const char* argv0) {
         found != options.config.end() && !options.config.contains("origin"))
         options.config["origin"] = found->second;
     // Refuse an invalid page before opening SQL pools or applying migrations.
+    const auto executable = host_executable(argv0);
     std::optional<WebBundle> web;
     if (options.web_bundle)
         web.emplace(*options.web_bundle, options.web_digest, options.web_dev, options.web_render,
-                    options.max_steps.value_or(10'000'000));
+                    options.max_steps.value_or(10'000'000), executable);
     // SQL pools and migrations, before any worker exists.
     SqlHost sql(options.sql_pools, options.config, options.config_base);
     {
@@ -2304,7 +2306,7 @@ int serve(HostOptions options, const char* argv0) {
         return 0;
     }
     if (sql.enabled()) options.capabilities.sql = true;
-    auto host = std::make_unique<Host>(options, host_executable(argv0), sql, std::move(web));
+    auto host = std::make_unique<Host>(options, executable, sql, std::move(web));
 #ifndef _WIN32
     check_descriptor_limit(options, *host);
 #endif
@@ -2557,6 +2559,10 @@ int main(int argc, char** argv) {
             return request_reload(argc == 2 ? std::string_view(argv[1]).substr(9) : "");
         }
 #endif
+        if (argc >= 2 && std::string_view(argv[1]) == "--render-worker") {
+            confinement::confine_worker(true);
+            return run_render_worker(argc, argv);
+        }
         if (argc >= 2 && std::string_view(argv[1]) == "--worker") {
             const auto worker = read_worker_options(argc, argv);
             confinement::confine_worker(worker.no_core);

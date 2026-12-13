@@ -39,11 +39,18 @@ std::uint64_t checksum(std::span<const std::uint8_t> bytes) {
 }
 
 bool valid_kind(std::uint8_t kind) {
-    return kind >= static_cast<std::uint8_t>(Kind::spawn) && kind <= static_cast<std::uint8_t>(Kind::join_commit);
+    return kind >= static_cast<std::uint8_t>(Kind::spawn) && kind <= static_cast<std::uint8_t>(Kind::channel_claim);
 }
 
 void validate_shape(const Operation& op) {
     if (!valid_kind(static_cast<std::uint8_t>(op.kind))) throw InvalidCapture("invalid event kind");
+    if (op.kind == Kind::channel_claim) {
+        const auto receiver = static_cast<std::uint32_t>(op.input);
+        if (!op.object || receiver == UINT32_MAX || receiver == op.task || op.task >= UINT32_MAX ||
+            op.site > (op.input >> 32) || op.result > UINT32_MAX || op.phase != 0)
+            throw InvalidCapture("invalid ordinary scalar channel claim");
+        return;
+    }
     if (op.kind == Kind::join_commit) {
         if (!op.site || !op.object || op.object == op.task || op.result > UINT32_MAX ||
             (op.phase != static_cast<unsigned>(JoinEvent::parked) &&

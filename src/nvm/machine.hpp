@@ -117,10 +117,21 @@ struct ParkedSelectCommit {
     std::uint64_t tick, task, generation, left_channel, right_channel;
     std::uint32_t arm;
 };
+// Copied eligibility for one ordinary scalar rendezvous. No managed
+// values, frame locations, physical executor identity, or leases escape.
+struct PlainHandoffClaim {
+    std::uint64_t tick, sender, receiver, channel, arrival;
+    std::uint32_t value;
+};
 class ChannelCommitObserver {
 public:
     virtual ~ChannelCommitObserver() = default;
     virtual void committed(const ChannelCommit& event) = 0;
+    // Separate test-only profile. A mismatch may throw to abandon the
+    // replay, before this FIFO entry, payload or receiver is changed.
+    virtual bool checks_plain_handoff(std::uint64_t) const { return false; }
+    virtual void before_plain_handoff(const PlainHandoffClaim&) {}
+
     virtual bool allows_immediate_select() const { return false; }
     virtual bool allows_parked_select() const { return false; }
     virtual void parked_select(const ParkedSelectCommit&) {}

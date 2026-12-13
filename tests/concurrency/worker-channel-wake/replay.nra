@@ -1,0 +1,73 @@
+import Std.Concurrent.Channel as channels;
+import Std.Program as program;
+
+const spin = func(seed: int) -> int {
+    let x = seed;
+    for (let i = 0; i < 48; i++) { x = x + i; }
+    return x;
+};
+
+const sender = func(out: channels.Sender<int>, value: int) {
+    let written = value - 5;
+    let _ = out.send(written);
+};
+
+
+const receiver = func(incoming: channels.Receiver<int>, ready: channels.Sender<int>,
+                      retired: channels.Sender<int>, index: int, mode: int) {
+    let _ = ready.send(index);
+    match (incoming.receive()) {
+        channels.Received.Value(value) => {
+            // Mode 1 cancels the entire waiting cohort without a sender.
+            // Mode 2 admits only one payload before cancelling its peers.
+            if (mode == 1 || value < -5 || value > 6) { trap_with_message("unexpected received value"); }
+            let _ = retired.send(value);
+        },
+        channels.Received.Cancelled => {
+            if (mode == 0) { trap_with_message("baseline receiver cancelled"); }
+        },
+        _ => { trap_with_message("unexpected closed channel"); },
+    }
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let mode = args.length;
+        let (primary, incoming, close_primary) = channels.open<int>(0);
+        let (ready, acknowledged, close_ready) = channels.open<int>(12);
+        let (retired, delivered, close_retired) = channels.open<int>(12);
+        scope (cohort) {
+            for (let i = 0; i < 12; i++) { spawn receiver(incoming, ready, retired, i, mode); }
+            for (let i = 0; i < 12; i++) { let _ = acknowledged.receive(); }
+            let _ = spin(0);
+            if (mode == 1) {
+                cohort.cancel();
+            } else if (mode == 2) {
+                spawn sender(primary, 7);
+                match (delivered.receive()) {
+                    channels.Received.Value(value) => {
+                        if (value != 2) { trap_with_message("published handoff changed"); }
+                    },
+                    _ => { trap_with_message("published handoff disappeared"); },
+                }
+                cohort.cancel();
+            } else {
+                // No loop-back poll between spawns. Detached prefixes may
+                // compute simultaneously; the canonical authority publishes.
+                spawn sender(primary, 0);
+                spawn sender(primary, 1);
+                spawn sender(primary, 2);
+                spawn sender(primary, 3);
+                spawn sender(primary, 4);
+                spawn sender(primary, 5);
+                spawn sender(primary, 6);
+                spawn sender(primary, 7);
+                spawn sender(primary, 8);
+                spawn sender(primary, 9);
+                spawn sender(primary, 10);
+                spawn sender(primary, 11);
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

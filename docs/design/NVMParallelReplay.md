@@ -809,3 +809,32 @@ missing values, identities, phases and ordering. It does not qualify
 select arms, managed child results, arbitrary host actions, or general
 parallel replay. The v1–4 trace formats and default execution remain
 unchanged.
+
+### Verify an ordinary FIFO handoff before publishing it
+
+The internal ordinary-channel claim profile validates one exact
+signed-i32 send to a plain parked receiver at the canonical reference
+authority. It matches the channel number, sending and receiving
+logical tasks, receiver registration tick, active scheduler tick,
+archive ordinal and scalar bits while the receiver remains at the
+head of the FIFO. The check runs before removing the waiter,
+stashing the payload, publishing the transfer or making the receiver
+runnable. It does not select a different waiter, manufacture the
+recorded value or call back into the VM. The post-commit observation
+is separate and requires the actual send, receive and wake sequence.
+A divergent or capacity-exhausted run is abandoned, not resumed.
+
+The compiled fixture has no provider imports. It compares recordings
+and replay under real native 1/2/4/8-worker handoff preparation and
+workerless reference execution. Three cases deliver to parked peers,
+cancel all receivers before delivery, and commit one delivery before
+cancelling the other receivers. They verify that cancelled waits
+receive no value and previously published transfer is not undone.
+Incompatible candidate identities, sequence, tick, payload, and
+missing or moved records are rejected before transfer notifications;
+the intended receiver remains parked in the actual VM. The archive is
+private to the fixture's exact same-build image and reference
+configuration. Other channel operations, select eligibility,
+recording arbitrary live providers, and general parallel task
+eligibility remain outside this profile. The old channel archives
+and v1–4 replay continue to use their established semantics.

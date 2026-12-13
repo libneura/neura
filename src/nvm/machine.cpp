@@ -4338,9 +4338,27 @@ private:
     // otherwise it is buffered if there is room.
     Attempt try_send(const ReferenceTurn& turn, std::uint64_t handle, Channel& target, std::uint64_t value) {
         if (target.closed) return Attempt::Closed;
-        discard_stale_selections(target.receivers);
+        auto* const observer = limits_.channel_commit_observer;
+        const bool checked_handoff = observer && observer->checks_plain_handoff(target.number);
+        if (checked_handoff && (target.capacity != 0 || !target.buffer.empty()))
+            require_no_channel_observer("checked channel must be an ordinary unbuffered rendezvous");
+        // This strict profile does not remove stale select registrations
+        // as a side effect while validating ordinary FIFO eligibility.
+        if (!checked_handoff) discard_stale_selections(target.receivers);
         if (!target.receivers.empty()) {
             const auto waiter = target.receivers.front();
+            if (checked_handoff) {
+                const auto& receiver = scheduler_->tasks.at(waiter.task);
+                const auto& element = type(target.type);
+                if (waiter.select_arm() || !target.senders.empty() || receiver.state != TaskState::Receiving ||
+                    receiver.waiting_for != handle || receiver.since_tick > scheduler_->ticks ||
+                    cancelled(receiver.context) || waiter.task == turn.id || element.kind != nvr::TypeKind::Signed ||
+                    element.width != 32 || value > UINT32_MAX) {
+                    require_no_channel_observer("unrepresented checked plain channel handoff");
+                }
+                observer->before_plain_handoff({scheduler_->ticks, turn.id, waiter.task, target.number,
+                                               receiver.since_tick, static_cast<std::uint32_t>(value)});
+            }
             target.receivers.pop_front();
             stash(scheduler_->tasks.at(waiter.task), value, target.type);
             emit(TaskEvent::Kind::Send, turn.id, target.number);
@@ -4370,6 +4388,9 @@ private:
     // Buffered values come first, in order, and the longest-parked sender's
     // value takes the place a receive frees.
     Attempt try_receive(const ReferenceTurn& turn, Channel& source) {
+        if (limits_.channel_commit_observer && limits_.channel_commit_observer->checks_plain_handoff(source.number) &&
+            (source.capacity != 0 || !source.buffer.empty() || !source.senders.empty()))
+            require_no_channel_observer("checked channel does not represent reverse or buffered delivery");
         discard_stale_selections(source.senders);
         if (!source.buffer.empty()) {
             if (!source.senders.empty()) require_no_channel_observer("unrepresented receive/refill transaction");
@@ -7059,8 +7080,8 @@ private:
         if (value.kind == nvr::ValueKind::Slot &&
             (!frame.initialized[value.index] || frame.slots[value.index] != *block.wake_value)) return fail();
         // The same authoritative turn owns both validation and the existing
-        // Send/Receive/Wake/observe transaction. Neither a callback nor an
-        // allocator runs between permit validation and its ready FIFO path.
+        // Send/Receive/Wake/observe transaction. The optional replay check
+        // at that FIFO boundary may reject, but cannot re-enter or mutate the VM.
         argument_scratch_.clear();
         argument_scratch_.push_back(permit.handle);
         argument_scratch_.push_back(*block.wake_value);

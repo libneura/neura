@@ -70,3 +70,88 @@ permits. Native and externally managed state remains a separate boundary.
 
 Until those gates pass, the worker coordinator and rendezvous are tested
 building blocks. They do not switch ordinary `spawn` to parallel execution.
+
+## First live shared-heap interpreter slice
+
+The next useful milestone is two ordinary scoped tasks executing interpreted
+blocks at the same time in **one** NVM run and heap. Start with Linux Tier 0,
+an explicitly selected internal mode, and statically resolved calls. Admit
+one verified operation family: exact fixed-layout objects and homogeneous
+arrays with scalar or ordinary strong-reference fields, typed allocation,
+field/element access, and task-private region lifetime. Keep spawn, join,
+cancellation and limits authoritative at their existing logical boundaries.
+Admit immutable shared values only when the verifier can prove publication
+of the entire permitted graph; otherwise keep admitted graphs task-private.
+The profile is intentionally smaller than the eventual language support.
+Reject incompatible images at admission. Do not quietly use a different
+scheduler if a reachable operation is unsupported.
+
+1. **Separate the real state.** Move the live frame stack, initialization
+   bits, regions, block cursor, scratch arguments, and any in-flight allocation
+   to an explicit continuation or worker context. The current
+   `State::frames_`, `scheduler_->current`, scratch vectors and current block
+   are not thread-local. Keep the immutable verified image and trace plans,
+   heap, global/scheduler structures, resource counters and logical operation
+   commits in the shared run. Precompute admitted trace plans before dispatch
+   or give their caches explicit synchronized ownership. No helper may
+   resolve the current task through ambient run-global state.
+2. **Use a small heap gate, not a lock around the interpreter.** Reference
+   lookup, checked entry access, metadata mutation and budget reservation run
+   under one mutex. Pure graph computation and private frame operations run
+   simultaneously outside it. After leaving the gate, retain typed logical
+   handles, never `Heap::Ref`, `ElementView`, entry pointers, allocator
+   views or borrowed kernel memory. The first profile acquires no scheduler
+   object lock under the heap gate, and no thread waits for a safepoint,
+   provider, scheduler lock or trace buffer while holding the gate. Workers
+   on a ready round may contend briefly for it; a pending collection does
+   not admit new managed borrows before acknowledgement.
+3. **Split allocation at `ensure_heap_cells`.** This path can currently
+   collect synchronously with borrowed state and can clear soft cells under
+   pressure. Replace its admitted-tier call with a restartable reservation:
+   return a bounded, task-owned allocation intent when collection is needed,
+   retain initialized Builder edges and temporary roots, release all locks
+   and borrows, and rendezvous at the pre-effect boundary. The continuation
+   retains the already-charged logical step. After the epoch, revalidate the
+   same task/operation and reserve capacity under the gate; atomically
+   allocate, write the initialized result, and retire the intent. A successful
+   reserve commits exactly once. An unavailable reservation, exhausted root
+   capacity or shutdown must follow a documented failure path, not silently
+   omit a root or publish a half-created handle. Soft/weak cells and
+   background heap release remain outside this first profile.
+4. **Give the collector one complete stop contract.** Reuse the frame
+   `TracePlan` and Builder edge walk from `visit_roots`; move active frames
+   out of its former single-worker assumption, not out of its root set.
+   Publish initialized frame and region roots, call result/failure scratch,
+   temporary and Builder roots with the exact task and collection epoch before
+   acknowledgement. Parked/queued continuations keep a task-keyed packet until
+   the new active owner has restored roots. Separately freeze scheduler roots:
+   ready results, in-flight typed transfers, initialized globals/constants,
+   static regions and any admitted wait payloads. No raw handles cross the
+   provider boundary. A collector acquires the world lease, snapshots other
+   roots without holding worker/queue locks, then takes the heap gate and
+   uses the original edge tracer and sweep. Missing/stale views fail closed
+   before any marks change. A physically valid typed root is not proof that
+   every required root was supplied.
+5. **Measure the actual boundary.** Compile and run a program where two
+   ordinary workers own real frames, contend on heap operations, and both
+   finish useful work. Force pressure after an allocation operand leaves an
+   initialized slot but before its reference-containing Builder gets a heap
+   handle. Force a separate collection while an owned continuation is parked
+   and moved to a new worker. Verify survivors and reclaimed garbage with
+   the production collector, same logical charges and result/trap outcomes,
+   and resource checks before each effect. Add cancellation and epoch
+   exhaustion, allocator failure, and opposite wake orders; run TSan and
+   ASan on the exercised Linux VM targets. Compare outcomes with the
+   reference and verify actual effect sequence before advertising replay.
+   Generated code, pointer/storage aliases, weak/soft eviction, monitor
+   interiors, host callbacks, foreign/kernel borrows and concurrent GC each
+   require their own gates. Do not remove any current C15 restrictions.
+
+The bounded model in `tests/model/test_parallel_heap_gate.py` isolates step 3:
+two workers, two collection epochs, a contested heap gate, and a Builder
+whose reference has no other root. It explores each reachable operation and
+collection ordering and demonstrates failures for an omitted Builder root,
+acknowledgement while borrowing the heap, or a stale epoch. It is an
+executable specification of the handoff, not VM, memory-ordering or
+production-GC evidence. Detached scalar proposals and worker-local array
+parcels likewise do not establish general shared-heap execution.

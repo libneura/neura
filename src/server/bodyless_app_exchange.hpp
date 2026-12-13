@@ -17,9 +17,15 @@ public:
         std::string body;
     };
 
-    BodylessAppExchange(nvm::ServerRequest request, std::size_t reply_bytes, std::size_t frame_payload, bool timed = false)
+    BodylessAppExchange(nvm::ServerRequest request, std::size_t reply_bytes, std::size_t frame_payload, bool timed = false,
+                        bool startup = false)
         : request_(std::move(request)), reply_bytes_(reply_bytes), frame_payload_(frame_payload) {
-        if (!supported(*request_, timed)) throw std::invalid_argument("unsupported bodyless App request");
+        if (startup && request_->kind == nvm::ServerRequest::startup_check) {
+            auto check = *request_;
+            check.kind = nvm::ServerRequest::request;
+            if (supported(check, /*timed=*/false)) return;
+        }
+        if (startup || !supported(*request_, timed)) throw std::invalid_argument("unsupported bodyless App request");
     }
 
     static bool supported(const nvm::ServerRequest& request, bool timed = false) {

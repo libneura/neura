@@ -80,6 +80,7 @@ def main():
     parser.add_argument("--neura", required=True)
     parser.add_argument("--compiler-neura", help="SDK dispatcher; uses --neura by default")
     parser.add_argument("--worker-fixture", required=True)
+    parser.add_argument("--server-host", help="real server host executable for prepared worker launch")
     parser.add_argument("--source", required=True)
     parser.add_argument("--work", type=Path, required=True)
     args = parser.parse_args()
@@ -93,6 +94,8 @@ def main():
     if legacy != mux or mux != ["/alpha", "/beta"]:
         raise RuntimeError(f"isolated App replies differ: v1={legacy}, mux={mux}")
     subprocess.run([args.worker_fixture, "--verify-http-mailbox", str(image)], check=True, timeout=20)
+    if args.server_host:
+        subprocess.run([args.worker_fixture, "--verify-prepared-worker", args.server_host, str(image)], check=True, timeout=25)
     print("matching Std.App output through v1 and NWM2; live HTTP mailbox lifetime checks passed")
 
 

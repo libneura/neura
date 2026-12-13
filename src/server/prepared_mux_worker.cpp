@@ -1,0 +1,326 @@
+#include "server/prepared_mux_worker.hpp"
+
+#ifdef __linux__
+
+#include "project/lock.hpp"
+#include "server/process_confinement.hpp"
+#include "server/worker_mux_loop.hpp"
+#include "util/sha256.hpp"
+
+#include <charconv>
+#include <cstring>
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <thread>
+
+#if defined(__GLIBC__) && defined(__GLIBC_PREREQ)
+#if __GLIBC_PREREQ(2, 34)
+#define NEURA_PREPARED_MUX_SPAWN
+#endif
+#endif
+
+namespace neura::server::worker {
+namespace {
+
+using namespace std::chrono_literals;
+constexpr std::size_t max_image_bytes = 32 * 1024 * 1024;
+constexpr auto ready_magic = std::array<std::uint8_t, 4>{'N', 'M', '2', 'R'};
+constexpr std::uint64_t max_requests = MuxClock::anchor_count;
+constexpr MuxLimits limits{3, 2048, 6144, 8, 24, 2, 1024};
+constexpr int seals = F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL;
+
+struct Fd {
+    int value;
+    ~Fd() { if (value >= 0) (void)::close(value); }
+    int take() { return std::exchange(value, -1); }
+};
+
+[[noreturn]] void fail_errno(const char* reason) {
+    throw std::system_error(errno, std::generic_category(), reason);
+}
+
+std::vector<std::uint8_t> read_image(int fd) {
+    struct stat st{};
+    if (::fstat(fd, &st) != 0) fail_errno("stat prepared image");
+    if (!S_ISREG(st.st_mode) || st.st_size <= 0 || static_cast<std::uint64_t>(st.st_size) > max_image_bytes)
+        throw std::invalid_argument("prepared worker needs a bounded regular image");
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(st.st_size));
+    for (std::size_t done = 0; done < bytes.size();) {
+        const auto count = ::pread(fd, bytes.data() + done, bytes.size() - done, static_cast<off_t>(done));
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) throw std::runtime_error("could not read a complete prepared image");
+        done += static_cast<std::size_t>(count);
+    }
+    return bytes;
+}
+
+ImageDigest hash(std::span<const std::uint8_t> image) {
+    util::Sha256 sha;
+    sha.update(image);
+    return sha.finish();
+}
+
+void copy_image(int fd, std::span<const std::uint8_t> bytes) {
+    while (!bytes.empty()) {
+        const auto count = ::write(fd, bytes.data(), bytes.size());
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) fail_errno("copy prepared image");
+        bytes = bytes.subspan(static_cast<std::size_t>(count));
+    }
+    if (::fcntl(fd, F_ADD_SEALS, seals) != 0) fail_errno("seal prepared image");
+}
+
+bool wait_io(int fd, short events, Clock::time_point deadline) {
+    const auto ms = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now()).count();
+    if (ms <= 0) return false;
+    pollfd poll{fd, events, 0};
+    const auto result = ::poll(&poll, 1, static_cast<int>(std::min<std::int64_t>(ms, INT32_MAX)));
+    return result != 0 && (result > 0 || errno == EINTR);
+}
+
+void send_ready(int fd, const ImageDigest& digest, Clock::time_point deadline) {
+    std::array<std::uint8_t, ready_magic.size() + ImageDigest{}.size()> ready{};
+    std::copy(ready_magic.begin(), ready_magic.end(), ready.begin());
+    std::copy(digest.begin(), digest.end(), ready.begin() + ready_magic.size());
+    std::size_t done = 0;
+    while (done < ready.size() && Clock::now() < deadline) {
+        auto count = ::send(fd, ready.data() + done, ready.size() - done, MSG_DONTWAIT | MSG_NOSIGNAL);
+        if (count > 0) done += static_cast<std::size_t>(count);
+        else if (count < 0 && errno == EINTR) continue;
+        else if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (!wait_io(fd, POLLOUT, deadline)) break;
+        } else break;
+    }
+    if (done != ready.size()) throw std::runtime_error("could not announce prepared worker readiness");
+}
+
+bool actual_worker(msghdr& message, pid_t pid) {
+    bool matched = false, unexpected = false;
+    for (auto* item = CMSG_FIRSTHDR(&message); item; item = CMSG_NXTHDR(&message, item)) {
+        if (item->cmsg_level == SOL_SOCKET && item->cmsg_type == SCM_CREDENTIALS &&
+            item->cmsg_len == CMSG_LEN(sizeof(ucred)) && !matched) {
+            ucred id{};
+            std::memcpy(&id, CMSG_DATA(item), sizeof id);
+            matched = id.pid == pid && id.uid == ::getuid() && id.gid == ::getgid();
+            unexpected |= !matched;
+        } else {
+            unexpected = true;
+            if (item->cmsg_level == SOL_SOCKET && item->cmsg_type == SCM_RIGHTS && item->cmsg_len >= CMSG_LEN(0)) {
+                const auto bytes = item->cmsg_len - CMSG_LEN(0);
+                for (std::size_t offset = 0; offset + sizeof(int) <= bytes; offset += sizeof(int)) {
+                    int fd;
+                    std::memcpy(&fd, CMSG_DATA(item) + offset, sizeof fd);
+                    (void)::close(fd);
+                }
+            }
+        }
+    }
+    return matched && !unexpected && !(message.msg_flags & (MSG_CTRUNC | MSG_TRUNC));
+}
+
+void receive_ready(int fd, pid_t pid, const ImageDigest& approved, Clock::time_point deadline) {
+    std::array<std::uint8_t, ready_magic.size() + ImageDigest{}.size()> bytes{};
+    std::size_t have = 0;
+    while (have < bytes.size() && wait_io(fd, POLLIN, deadline)) {
+        iovec chunk{bytes.data() + have, bytes.size() - have};
+        alignas(cmsghdr) std::array<char, CMSG_SPACE(sizeof(ucred))> control{};
+        msghdr message{};
+        message.msg_iov = &chunk;
+        message.msg_iovlen = 1;
+        message.msg_control = control.data();
+        message.msg_controllen = control.size();
+        const auto count = ::recvmsg(fd, &message, MSG_DONTWAIT | MSG_CMSG_CLOEXEC);
+        if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+        if (count <= 0 || !actual_worker(message, pid)) break;
+        have += static_cast<std::size_t>(count);
+    }
+    if (have != bytes.size() || Clock::now() >= deadline ||
+        !std::equal(ready_magic.begin(), ready_magic.end(), bytes.begin()) ||
+        !std::equal(approved.begin(), approved.end(), bytes.begin() + ready_magic.size()))
+        throw std::runtime_error("prepared worker startup did not authenticate the expected process and image");
+    const int off = 0;
+    if (::setsockopt(fd, SOL_SOCKET, SO_PASSCRED, &off, sizeof(off)) != 0) fail_errno("disable startup credentials");
+}
+
+void startup_check(std::shared_ptr<const nvr::Image> image, Clock::time_point end) {
+    nvm::ServerRequest check;
+    check.kind = nvm::ServerRequest::startup_check;
+    check.method = "GET";
+    check.target = "/";
+    check.scheme = "http";
+    auto app = std::make_shared<BodylessAppExchange>(std::move(check), 1024, 512, false, /*startup=*/true);
+    RequestExecution::Dispatch queue(1, nvm::ResourceBudget(nvm::ResourceBudget::unlimited()));
+    std::optional<nvm::Event> last;
+    auto services = BodylessAppExchange::providers(*image, app);
+    auto run = std::make_unique<RequestExecution>(std::move(image), std::span<const std::string>{}, std::move(services),
+                 RequestExecution::Limits{128, 200000, 65536}, [&](auto event) { last = std::move(event); });
+    if (!queue.admit(run)) throw std::logic_error("could not admit prepared App startup check");
+    while (queue.active() && Clock::now() < end &&
+           queue.run_one([](RequestExecution& context, auto key, bool cancelled) { return context.step(key, cancelled, {}); })) {}
+    const auto response = app->take_response();
+    if (queue.active() || !last || last->kind != nvm::Event::Kind::Completed || last->status != 0 ||
+        !response || response->status != 204 || !response->body.empty())
+        throw std::runtime_error("prepared App did not pass the bounded startup check");
+}
+
+std::uint64_t number(std::string_view text) {
+    std::uint64_t value = 0;
+    const auto [last, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || last != text.data() + text.size() || !value)
+        throw std::invalid_argument("invalid prepared worker startup value");
+    return value;
+}
+
+} // namespace
+
+bool PreparedMuxProcess::spawn_supported() noexcept {
+#ifdef NEURA_PREPARED_MUX_SPAWN
+    return true;
+#else
+    return false;
+#endif
+}
+
+PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& executable,
+                                              const std::filesystem::path& image, const ImageDigest& approved,
+                                              std::size_t requests, Clock::time_point deadline) {
+#ifdef NEURA_PREPARED_MUX_SPAWN
+    if (!executable.is_absolute() || !requests || requests > max_requests || Clock::now() >= deadline ||
+        ::getuid() != ::geteuid() || ::getgid() != ::getegid())
+        throw std::invalid_argument("unsupported prepared worker launch policy");
+
+    Fd source{::open(image.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)};
+    if (source.value < 0) fail_errno("open approved App image");
+    Fd sealed{::memfd_create("neura-prepared-image", MFD_CLOEXEC | MFD_ALLOW_SEALING)};
+    if (sealed.value < 0) fail_errno("make prepared image");
+    {
+        const auto bytes = read_image(source.value);
+        if (hash(bytes) != approved) throw std::invalid_argument("approved App image digest differs");
+        copy_image(sealed.value, bytes);
+    }
+    (void)::close(source.take());
+    std::error_code error;
+    const auto pair = platform::socket_pair(error);
+    if (error) throw std::system_error(error, "create prepared worker channel");
+    Fd host{pair[0]}, child{pair[1]};
+    const int on = 1;
+    if (::setsockopt(host.value, SOL_SOCKET, SO_PASSCRED, &on, sizeof(on)) != 0) fail_errno("enable startup credentials");
+
+    Fd null{::open("/dev/null", O_RDWR | O_CLOEXEC)};
+    if (null.value < 0) fail_errno("open null streams");
+    // Move source fds outside the destination range before configuring the
+    // child. Otherwise a low-numbered dup2 can overwrite a later source.
+    Fd socket_source{::fcntl(child.value, F_DUPFD_CLOEXEC, 16)};
+    Fd image_source{::fcntl(sealed.value, F_DUPFD_CLOEXEC, 16)};
+    Fd null_source{::fcntl(null.value, F_DUPFD_CLOEXEC, 16)};
+    if (socket_source.value < 0 || image_source.value < 0 || null_source.value < 0) fail_errno("pin worker descriptors");
+
+    struct Actions {
+        posix_spawn_file_actions_t list;
+        Actions() {
+            const auto error = ::posix_spawn_file_actions_init(&list);
+            if (error) throw std::system_error(error, std::generic_category(), "prepare worker spawn actions");
+        }
+        ~Actions() { (void)::posix_spawn_file_actions_destroy(&list); }
+    } actions;
+    int code = 0;
+    for (int i = 0; i < 5 && !code; ++i) {
+        const int source_fd = i == socket_fd ? socket_source.value : i == image_fd ? image_source.value : null_source.value;
+        code = ::posix_spawn_file_actions_adddup2(&actions.list, source_fd, i);
+    }
+    if (!code) code = ::posix_spawn_file_actions_addclosefrom_np(&actions.list, 5);
+    if (code) throw std::system_error(code, std::generic_category(), "restrict worker spawn descriptors");
+    auto digest = std::string(project::Sha256Digest::from_bytes(approved).hex());
+    auto request_count = std::to_string(requests);
+    auto owner = std::to_string(::getpid());
+    std::string option(command);
+    auto program = executable.string();
+    char* argv[] = {program.data(), option.data(), digest.data(), request_count.data(), owner.data(), nullptr};
+    char* env[] = {nullptr};
+    pid_t pid = -1;
+    if (Clock::now() >= deadline) throw std::runtime_error("prepared worker startup deadline before spawn");
+    code = ::posix_spawn(&pid, executable.c_str(), &actions.list, nullptr, argv, env);
+    if (code) throw std::system_error(code, std::generic_category(), "spawn prepared worker");
+    (void)::close(child.take());
+    PreparedMuxProcess worker(host.take(), pid);
+    receive_ready(worker.channel_, pid, approved, deadline);
+    return worker;
+#endif
+    (void)executable; (void)image; (void)approved; (void)requests; (void)deadline;
+    throw std::runtime_error("prepared worker requires controlled posix_spawn closefrom support");
+}
+
+PreparedMuxProcess::PreparedMuxProcess(PreparedMuxProcess&& other) noexcept
+    : channel_(std::exchange(other.channel_, -1)), pid_(std::exchange(other.pid_, -1)) {}
+
+PreparedMuxProcess::~PreparedMuxProcess() {
+    if (channel_ >= 0) (void)::close(channel_);
+    terminate();
+}
+
+int PreparedMuxProcess::release_socket() noexcept { return std::exchange(channel_, -1); }
+
+bool PreparedMuxProcess::reap_until(Clock::time_point deadline) {
+    while (pid_ > 0 && Clock::now() < deadline) {
+        int status = 0;
+        const auto reaped = ::waitpid(pid_, &status, WNOHANG);
+        if (reaped == pid_) { pid_ = -1; return WIFEXITED(status) && WEXITSTATUS(status) == 0; }
+        if (reaped < 0 && errno != EINTR) { pid_ = -1; return false; }
+        std::this_thread::sleep_for(1ms);
+    }
+    return false;
+}
+
+void PreparedMuxProcess::terminate() noexcept {
+    if (pid_ <= 0) return;
+    pid_t probe;
+    do { probe = ::waitpid(pid_, nullptr, WNOHANG); } while (probe < 0 && errno == EINTR);
+    if (probe == 0) {
+        (void)::kill(pid_, SIGKILL);
+        while (::waitpid(pid_, nullptr, 0) < 0 && errno == EINTR) {}
+    }
+    pid_ = -1;
+}
+
+int run_prepared_mux_worker(int argc, char** argv) {
+    if (!PreparedMuxProcess::spawn_supported() || argc != 5)
+        throw std::invalid_argument("prepared worker needs supported spawn and dedicated inherited descriptors");
+    const auto requests = number(argv[3]), expected_parent = number(argv[4]);
+    if (requests > max_requests || expected_parent != static_cast<std::uint64_t>(::getppid()) ||
+        ::getuid() != ::geteuid() || ::getgid() != ::getegid() || !MuxClock::local_stream(PreparedMuxProcess::socket_fd))
+        throw std::invalid_argument("invalid prepared worker supervisor or profile");
+    std::error_code error;
+    auto parent = platform::peer_pid(PreparedMuxProcess::socket_fd, error);
+    if (!parent || *parent != ::getppid()) throw std::invalid_argument("prepared worker lacks its supervisor socket");
+    if (::environ && ::environ[0]) throw std::invalid_argument("prepared worker environment must be empty");
+    confinement::confine_worker(true);
+    rlimit core{};
+    if (::prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1 || ::prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) != 0 ||
+        ::getrlimit(RLIMIT_CORE, &core) != 0 || core.rlim_cur != 0 || core.rlim_max != 0)
+        throw std::runtime_error("prepared worker confinement did not activate");
+    Fd channel{PreparedMuxProcess::socket_fd}, image_fd{PreparedMuxProcess::image_fd};
+    const auto flags = ::fcntl(image_fd.value, F_GET_SEALS);
+    if (flags < 0 || (flags & seals) != seals) throw std::invalid_argument("prepared worker requires a sealed image");
+    auto bytes = read_image(image_fd.value);
+    const auto actual = hash(bytes);
+    if (project::Sha256Digest::from_bytes(actual).hex() != argv[2])
+        throw std::invalid_argument("prepared worker did not receive the approved image");
+    auto image = std::make_shared<const nvr::Image>(nvr::load(bytes));
+    std::vector<std::uint8_t>{}.swap(bytes);
+    (void)::close(image_fd.take());
+    const auto boot_deadline = Clock::now() + 5s;
+    startup_check(image, boot_deadline);
+    const auto ready_fd = channel.value;
+    WorkerMuxLoop loop(channel.take(), limits, 1024, 256, std::move(image), requests,
+                       WorkerMuxLoop::Profile::BodylessApp, WorkerMuxLoop::Deadlines::Conservative);
+    send_ready(ready_fd, actual, boot_deadline);
+    const auto outcome = loop.run(Clock::now() + 15s);
+    return outcome.reason == WorkerMuxLoop::Stop::Drained ? 0 : 70;
+}
+
+} // namespace neura::server::worker
+
+#endif // __linux__

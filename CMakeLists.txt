@@ -1483,6 +1483,9 @@ if(UNIX AND NOT EMSCRIPTEN)
         src/server/worker_zygote.cpp src/server/sql_channel.cpp src/server/sql_host.cpp src/server/worker_calls.cpp)
     target_include_directories(neura_server_worker PUBLIC src PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_link_libraries(neura_server_worker PUBLIC neura_server_worker_wire)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(neura_server_worker PRIVATE src/server/prepared_mux_worker.cpp src/nvm/reactor_wakeup.cpp)
+    endif()
     if(TARGET neura_sql)
         target_compile_definitions(neura_server_worker PUBLIC NEURA_HAS_SQL)
     endif()
@@ -1727,8 +1730,7 @@ if(BUILD_TESTING AND NEURA_SDK)
             add_test(NAME server-worker-mux-socket COMMAND neura_worker_mux_socket_tests)
             set_tests_properties(server-worker-mux-socket PROPERTIES TIMEOUT 30)
 
-            add_executable(neura_worker_mux_loop_tests
-                tests/server/worker_mux_loop_tests.cpp src/nvm/reactor_wakeup.cpp)
+            add_executable(neura_worker_mux_loop_tests tests/server/worker_mux_loop_tests.cpp)
             target_link_libraries(neura_worker_mux_loop_tests PRIVATE neura_server_worker neura_server_http
                 neura_nvm Threads::Threads)
             neura_target_defaults(neura_worker_mux_loop_tests)
@@ -2206,6 +2208,7 @@ if(BUILD_TESTING AND NEURA_SDK)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/mux_bodyless_app.py"
                 --neura "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
                 --worker-fixture "$<TARGET_FILE:neura_worker_mux_loop_tests>"
+                --server-host "$<TARGET_FILE:neura-server-host>"
                 --source "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures/mux-bodyless-app.nra"
                 --work "${CMAKE_CURRENT_BINARY_DIR}/server-mux-bodyless-app-test")
             set_tests_properties(server-mux-bodyless-app PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)

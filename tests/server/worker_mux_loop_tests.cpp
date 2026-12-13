@@ -1,4 +1,7 @@
 #include "server/worker_mux_loop.hpp"
+#include "server/prepared_mux_worker.hpp"
+#include "project/lock.hpp"
+#include "util/sha256.hpp"
 #include "worker_mux_fixture.hpp"
 #include "http_writer_mailbox_fixture.hpp"
 
@@ -634,10 +637,159 @@ void live_worker_loss(const char* program, const char* image) {
     wait_ready([&] { return mailbox->active() == 0; }, "failed worker retained its admission lease");
 }
 
+ImageDigest image_pin(const char* image) {
+    std::ifstream stream(image, std::ios::binary);
+    check(bool(stream), "could not hash prepared test image");
+    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(stream), {}};
+    util::Sha256 sha;
+    sha.update(bytes);
+    return sha.finish();
+}
+
+void prepared_worker_checks(const char* launcher, const char* host_binary, const char* image) {
+    if (!PreparedMuxProcess::spawn_supported()) {
+        std::cout << "prepared worker activation unavailable on this libc; no launcher fallback\n";
+        return;
+    }
+    const auto pin = image_pin(image);
+    auto wrong = pin;
+    wrong.front() ^= 1;
+    try {
+        (void)PreparedMuxProcess::start(host_binary, image, wrong, 1, Clock::now() + 2s);
+        throw std::logic_error("wrong digest launched a worker");
+    } catch (const std::invalid_argument&) {}
+
+    // The helper intentionally forwards the inherited socket to a
+    // grandchild, so SO_PEERCRED alone would match the socket creator.
+    // Kernel SCM_CREDENTIALS must rule out that different ready signer.
+    try {
+        (void)PreparedMuxProcess::start(launcher, image, pin, 1, Clock::now() + 2s);
+        throw std::logic_error("ready from a helper's child authenticated");
+    } catch (const std::runtime_error& error) {
+        check(std::string_view(error.what()).find("authenticate") != std::string_view::npos,
+              "unexpected helper startup failure");
+    }
+
+    const auto unsupported = std::filesystem::path(std::string(image) + ".unsupported.nvr");
+    {
+        const auto bytes = nvr::encode(scoped_image());
+        std::ofstream output(unsupported, std::ios::binary | std::ios::trunc);
+        output.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        check(bool(output), "could not write unsupported profile fixture");
+    }
+    try {
+        (void)PreparedMuxProcess::start(host_binary, unsupported, image_pin(unsupported.c_str()), 1, Clock::now() + 2s);
+        throw std::logic_error("unsupported approved image passed startup activation");
+    } catch (const std::runtime_error& error) {
+        check(std::string_view(error.what()).find("authenticate") != std::string_view::npos,
+              "unexpected rejection of unsupported image");
+    }
+
+    // A syntactically verified serial image with no imports can return
+    // success without ever answering the mandatory App startup request.
+    auto silent_image = request_image();
+    silent_image.imports.clear();
+    silent_image.constants = {{1, {0, 0, 0, 0}}};
+    nvr::Exit returned;
+    returned.kind = nvr::ExitKind::Return;
+    returned.arguments = {{nvr::ValueKind::Constant, 1, 0}};
+    nvr::Block block;
+    block.exits = {returned};
+    silent_image.functions.front().blocks = {std::move(block)};
+    const auto silent = std::filesystem::path(std::string(image) + ".silent.nvr");
+    {
+        const auto bytes = nvr::encode(silent_image);
+        (void)nvr::load(bytes);
+        std::ofstream output(silent, std::ios::binary | std::ios::trunc);
+        output.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        check(bool(output), "could not write missing-startup fixture");
+    }
+    try {
+        (void)PreparedMuxProcess::start(host_binary, silent, image_pin(silent.c_str()), 1, Clock::now() + 2s);
+        throw std::logic_error("worker sent Ready without a response to its startup check");
+    } catch (const std::runtime_error& error) {
+        check(std::string_view(error.what()).find("authenticate") != std::string_view::npos,
+              "unexpected rejection of missing startup response");
+    }
+
+    // Pin a normal App source image, then replace the source bytes after
+    // readiness. The worker runs only the independent sealed snapshot.
+    const auto snapshot_path = std::filesystem::path(std::string(image) + ".source-copy.nvr");
+    std::filesystem::copy_file(image, snapshot_path, std::filesystem::copy_options::overwrite_existing);
+    Pair extra;
+    const int inherited = ::fcntl(extra.fd[1], F_GETFD);
+    check(inherited >= 0 && ::fcntl(extra.fd[1], F_SETFD, inherited & ~FD_CLOEXEC) == 0,
+          "could not create accidental inheritable descriptor fixture");
+    auto process = PreparedMuxProcess::start(host_binary, snapshot_path, pin, 1, Clock::now() + 5s);
+    platform::close_socket(extra.take(1));
+    unsigned char stray = 0;
+    check(::recv(extra.fd[0], &stray, sizeof(stray), MSG_DONTWAIT) == 0,
+          "an unrelated inheritable descriptor escaped into the prepared worker");
+    {
+        std::ofstream changed(snapshot_path, std::ios::binary | std::ios::trunc);
+        changed << "not an image";
+    }
+    HttpFixture::Fd channel(process.release_socket());
+    const auto tokens = read_anchor(channel.value);
+    auto mailbox = std::make_shared<HttpWriterMailbox>(1, 1024, 1024,
+                      nvm::ResourceBudget(nvm::ResourceBudget::unlimited()));
+    HttpFixture::Relay relay(channel.take(), mailbox, tokens, app_limits);
+    std::exception_ptr error;
+    std::jthread reactor([&] {
+        try {
+            relay.run(Clock::now() + 5s);
+        } catch (...) {
+            error = std::current_exception();
+            process.terminate();
+            relay.fail_physical();
+        }
+    });
+    sockaddr_in address{};
+    auto listener = HttpFixture::listen(address);
+    std::vector<std::jthread> responders;
+    auto client = HttpFixture::connect(address, listener.value, "/?pinned", mailbox, responders);
+    check(HttpFixture::reply(client.value) == std::pair<int, std::string>{200, "/pinned"},
+          "prepared worker reread the source pathname or changed live HTTP output");
+    platform::close_socket(client.take());
+    reactor.join();
+    if (error) std::rethrow_exception(error);
+    check(relay.assigned == 1 && relay.retired == 1 && process.reap_until(Clock::now() + 4s),
+          "approved prepared worker did not drain and reap");
+}
+
+int fake_ready_child(std::string_view digest) {
+    if (digest.size() != 64) return 1;
+    std::vector<std::uint8_t> bytes{'N', 'M', '2', 'R'};
+    for (std::size_t i = 0; i < digest.size(); i += 2) {
+        unsigned byte = 0;
+        if (std::from_chars(digest.data() + i, digest.data() + i + 2, byte, 16).ec != std::errc{}) return 1;
+        bytes.push_back(static_cast<std::uint8_t>(byte));
+    }
+    return ::send(PreparedMuxProcess::socket_fd, bytes.data(), bytes.size(), MSG_NOSIGNAL) ==
+           static_cast<ssize_t>(bytes.size()) ? 0 : 1;
+}
+
+int fake_ready_parent(char** argv) {
+    char option[] = "--helper-fake-ready";
+    char* child_argv[] = {argv[0], option, argv[2], nullptr};
+    char* env[] = {nullptr};
+    pid_t child = -1;
+    if (::posix_spawn(&child, argv[0], nullptr, nullptr, child_argv, env) != 0) return 1;
+    int status = 0;
+    while (::waitpid(child, &status, 0) < 0) if (errno != EINTR) return 1;
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 5 && std::string_view(argv[1]) == PreparedMuxProcess::command) return fake_ready_parent(argv);
+        if (argc == 3 && std::string_view(argv[1]) == "--helper-fake-ready") return fake_ready_child(argv[2]);
+        if (argc == 4 && std::string_view(argv[1]) == "--verify-prepared-worker") {
+            prepared_worker_checks(argv[0], argv[2], argv[3]);
+            return 0;
+        }
         if (argc == 3 && std::string_view(argv[1]) == "--http-mailbox-worker") return app_worker(argv[2], true, true);
         if (argc == 3 && std::string_view(argv[1]) == "--verify-http-mailbox") {
             mailbox_races();

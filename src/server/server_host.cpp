@@ -12,6 +12,7 @@
 #include "server/http_listener.hpp"
 #include "server/page_render.hpp"
 #include "server/process_confinement.hpp"
+#include "server/prepared_mux_worker.hpp"
 #include "server/json_line.hpp"
 #include "server/request_worker.hpp"
 #include "server/sessions.hpp"
@@ -2566,6 +2567,10 @@ int main(int argc, char** argv) {
         if (argc >= 2 && std::string_view(argv[1]).starts_with("--reload=")) {
             return request_reload(argc == 2 ? std::string_view(argv[1]).substr(9) : "");
         }
+#endif
+#ifdef __linux__
+        if (argc >= 2 && std::string_view(argv[1]) == worker::PreparedMuxProcess::command)
+            return worker::run_prepared_mux_worker(argc, argv);
 #endif
         if (argc >= 2 && std::string_view(argv[1]) == "--render-worker") {
             confinement::confine_worker(true);

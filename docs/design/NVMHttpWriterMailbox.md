@@ -166,3 +166,43 @@ integration still needs the established Host route/admission/writer
 policies, authenticated worker/image negotiation and deployment isolation,
 plus complete shutdown and resource validation. Failed or ambiguous
 committed worker work is never replayed.
+
+### Prepared worker activation
+
+The Linux test can start the actual `neura-server-host` executable through
+its private prepared-worker entry instead of the fixture executable. This
+entry is not a listener or a supported user-facing mode. The supervisor
+supplies its own trusted executable and a reviewed SHA-256 pin. A pin
+identifies approved bytes; it does not attest runtime safety or take the
+place of signing and deployment policy.
+
+The supervisor takes a size-bounded snapshot of a regular file, verifies
+the pin, seals the snapshot against writing and resizing, and passes only
+that descriptor and a dedicated AF_UNIX stream. On supported Linux/glibc,
+`posix_spawn` file actions give the child null standard streams and use
+`closefrom` after the two intended descriptor mappings. No ambient
+environment is inherited. The child checks its supervisor socket and
+parent, requires the image seals and matching digest, applies the
+existing worker confinement protections (and checks they took effect),
+verifies the App ABI, and runs a bounded, isolated App startup check
+requiring a complete empty 204 and a successful VM exit.
+
+The startup Ready includes a fixed protocol/profile marker and the exact
+image digest. The supervisor accepts it only with Linux kernel
+`SCM_CREDENTIALS` matching the actual directly spawned PID and the
+expected UID/GID. The socketpair's creator identity alone is not
+sufficient to authenticate the child's reply. Readiness has a bounded
+deadline, the child aborts on unsupported input, and the supervisor owns
+its reaping. Real requests still require bounded NWM2 transport and its
+subsequent valid deadline anchor on the same channel.
+
+Tests verify wrong pins and unsupported-but-pinned images are rejected,
+an otherwise-valid Ready sent by a grandchild is not authenticated,
+an unrelated inheritable descriptor is closed, and a live loopback
+HTTP mailbox produces the expected App response after changing the
+original pathname. The worker can use only the verified sealed snapshot.
+This proves a local lifecycle mechanism, not tenant sandboxing, TLS
+termination, production provider policy, or an enabled HTTP route.
+The process is deliberately finite and this activation path fails closed
+when the required spawn, sealing, credentials or confinement facilities
+are unavailable.

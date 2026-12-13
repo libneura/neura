@@ -1512,6 +1512,19 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     neura_target_defaults(neura_parallel_trace_tests)
     add_test(NAME nvm-internal-parallel-trace COMMAND neura_parallel_trace_tests)
     set_tests_properties(nvm-internal-parallel-trace PROPERTIES TIMEOUT 30)
+
+    add_executable(neura_blocking_pool_tests
+        src/nvm/blocking_pool.cpp
+        src/nvm/pending_requests.cpp
+        tests/backend/blocking_pool_tests.cpp)
+    target_include_directories(neura_blocking_pool_tests PRIVATE src)
+    target_link_libraries(neura_blocking_pool_tests PRIVATE Threads::Threads)
+    if(WIN32)
+        target_link_libraries(neura_blocking_pool_tests PRIVATE ws2_32)
+    endif()
+    neura_target_defaults(neura_blocking_pool_tests)
+    add_test(NAME nvm-blocking-pool COMMAND neura_blocking_pool_tests)
+    set_tests_properties(nvm-blocking-pool PROPERTIES TIMEOUT 15)
 endif()
 
 if(BUILD_TESTING AND NEURA_SDK)

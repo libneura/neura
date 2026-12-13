@@ -104,6 +104,11 @@ struct PosixWait {
     Interest interest;
     // A provider that switches descriptors or events reports them together.
     std::function<Interest()> current_interest{};
+    // Optional proof of a stable binding for a persistent readiness watch.
+    // While current() returns this descriptor with this live owner it must
+    // designate the same open file. Never reuse the owner on replacement.
+    // An empty lease requires the driver to revalidate on every check.
+    std::weak_ptr<const void> descriptor_lease{};
     Interest current() const { return current_interest ? current_interest() : interest; }
 };
 

@@ -90,7 +90,7 @@ VOID CALLBACK wake_fan_in(PVOID event, BOOLEAN) { ::SetEvent(static_cast<HANDLE>
 class NativeWaits {
 public:
     // A PosixWait names a SOCKET on Windows.
-    std::size_t add(PosixWait::Interest source) {
+    std::size_t add(PosixWait::Interest source, const PosixWait* = nullptr) {
         const auto socket = static_cast<SOCKET>(source.descriptor);
         const short wanted = source.events == PosixWait::Events::Read    ? POLLRDNORM
                              : source.events == PosixWait::Events::Write ? POLLWRNORM
@@ -304,82 +304,99 @@ short poll_events(PosixWait::Events events) {
     throw std::logic_error("invalid POSIX wait events");
 }
 
+struct DescriptorSlot {
+    std::size_t index;
+    const PosixWait* provider;
+};
+
 #ifdef __linux__
-// The epoll(7) backend: one epoll instance per driver thread, kept between
-// checks. Each check registers the descriptors it waits for with the events
-// it wants and removes the rest. Readiness is level-triggered, exactly as
-// poll(2) reports it; only how the kernel is asked differs. The driver
-// applies the ready operations in request order whichever backend reported
-// them (docs/runtime/NVM.md, "Waiting for host requests").
+// NativeWaits coalesces interests and applies results in request order. Keep
+// one level-triggered set per driver thread, not per suspended operation.
 class EpollSet {
 public:
-    EpollSet() : descriptor_(::epoll_create1(EPOLL_CLOEXEC)) {}
+    EpollSet() = default;
     ~EpollSet() {
         if (descriptor_ >= 0) ::close(descriptor_);
     }
     EpollSet(const EpollSet&) = delete;
     EpollSet& operator=(const EpollSet&) = delete;
-    bool usable() const { return descriptor_ >= 0; }
 
-    // Fills `revents` of each entry; false when epoll cannot serve this set
-    // (a descriptor it refuses, such as a regular file), and poll(2) must.
-    bool wait(std::vector<pollfd>& entries, int timeout_ms) {
-        std::map<int, std::uint32_t> wanted;
-        for (const auto& entry : entries) {
-            if (entry.fd < 0) continue;
-            wanted[entry.fd] |= (entry.events & POLLIN ? EPOLLIN : 0u) | (entry.events & POLLOUT ? EPOLLOUT : 0u);
-        }
+    bool wait(std::vector<pollfd>& entries, const std::map<int, DescriptorSlot>& wanted, int timeout_ms) {
+        // Bound retained per-thread storage. Larger checks use poll over the
+        // full set, never a prefix which could change delivery order.
+        if (entries.size() > 4096) return discard();
+        if (descriptor_ < 0) descriptor_ = ::epoll_create1(EPOLL_CLOEXEC);
+        if (descriptor_ < 0) return false;
         for (auto at = registered_.begin(); at != registered_.end();) {
             if (wanted.contains(at->first)) {
                 ++at;
                 continue;
             }
-            ::epoll_ctl(descriptor_, EPOLL_CTL_DEL, at->first, nullptr); // It may have been closed: no check.
+            // A dup may keep the old file registered after close. If we can
+            // no longer address it, retire the set rather than spin on it.
+            if (::epoll_ctl(descriptor_, EPOLL_CTL_DEL, at->first, nullptr) < 0) return discard();
             at = registered_.erase(at);
         }
-        for (const auto& [fd, events] : wanted) {
+        for (const auto& [fd, slot] : wanted) {
+            auto& entry = entries[slot.index];
+            entry.revents = 0;
+            const auto [at, inserted] = registered_.try_emplace(fd);
+            auto& registration = at->second;
+            registration.index = slot.index;
+            const auto* lease = slot.provider ? &slot.provider->descriptor_lease : nullptr;
+            if (!inserted && registration.events == entry.events && lease && !lease->expired() &&
+                !lease->owner_before(registration.lease) && !registration.lease.owner_before(*lease)) continue;
+
+            // An unleased source may replace the file without changing the
+            // descriptor. MOD validates the kernel binding. ENOENT, EPERM
+            // (regular file) and partial updates all take the safe fallback.
+            if (generation_ == UINT32_MAX) return discard();
             epoll_event event{};
-            event.events = events;
-            event.data.fd = fd;
-            const auto found = registered_.find(fd);
-            int result = 0;
-            if (found == registered_.end()) {
-                result = ::epoll_ctl(descriptor_, EPOLL_CTL_ADD, fd, &event);
-                if (result < 0 && errno == EEXIST) result = ::epoll_ctl(descriptor_, EPOLL_CTL_MOD, fd, &event);
-            } else {
-                // A descriptor closed and reopened under the same number is
-                // no longer in the set: add it again.
-                result = ::epoll_ctl(descriptor_, EPOLL_CTL_MOD, fd, &event);
-                if (result < 0 && errno == ENOENT) result = ::epoll_ctl(descriptor_, EPOLL_CTL_ADD, fd, &event);
-            }
-            if (result < 0) {
-                registered_.erase(fd);
-                return false;
-            }
-            registered_[fd] = events;
+            event.events = (entry.events & POLLIN ? EPOLLIN : 0u) | (entry.events & POLLOUT ? EPOLLOUT : 0u);
+            event.data.u64 = (++generation_ << 32) | static_cast<std::uint32_t>(fd);
+            if (::epoll_ctl(descriptor_, inserted ? EPOLL_CTL_ADD : EPOLL_CTL_MOD, fd, &event) < 0) return discard();
+            registration.token = event.data.u64;
+            registration.events = entry.events;
+            registration.lease = lease ? *lease : std::weak_ptr<const void>{};
         }
-        std::vector<epoll_event> events(std::max<std::size_t>(wanted.size(), 1));
-        const int count = ::epoll_wait(descriptor_, events.data(), static_cast<int>(events.size()), timeout_ms);
-        for (auto& entry : entries) entry.revents = 0;
+
+        events_.resize(entries.size());
+        const int count = ::epoll_wait(descriptor_, events_.data(), static_cast<int>(events_.size()), timeout_ms);
         if (count < 0) {
             if (errno != EINTR) throw std::runtime_error("epoll_wait failed while waiting for host requests");
             return true;
         }
-        std::map<int, std::uint32_t> ready;
-        for (int i = 0; i < count; ++i) ready[events[i].data.fd] |= events[i].events;
-        for (auto& entry : entries) {
-            const auto found = ready.find(entry.fd);
-            if (found == ready.end()) continue;
-            const auto got = found->second;
-            entry.revents = static_cast<short>((got & EPOLLIN ? POLLIN : 0) | (got & EPOLLOUT ? POLLOUT : 0) |
-                                               (got & EPOLLERR ? POLLERR : 0) | (got & EPOLLHUP ? POLLHUP : 0));
+        for (int i = 0; i < count; ++i) {
+            const auto token = events_[i].data.u64;
+            const auto at = registered_.find(static_cast<int>(static_cast<std::uint32_t>(token)));
+            if (at == registered_.end() || at->second.token != token) continue;
+            const auto got = events_[i].events;
+            auto& entry = entries[at->second.index];
+            entry.revents |= static_cast<short>((got & EPOLLIN ? POLLIN : 0) | (got & EPOLLOUT ? POLLOUT : 0) |
+                                                (got & EPOLLERR ? POLLERR : 0) | (got & EPOLLHUP ? POLLHUP : 0));
         }
         return true;
     }
 
 private:
-    int descriptor_;
-    std::map<int, std::uint32_t> registered_;
+    bool discard() {
+        if (descriptor_ >= 0) ::close(descriptor_);
+        descriptor_ = -1;
+        registered_.clear();
+        generation_ = 0; // No token survives closing its epoll instance.
+        return false;
+    }
+
+    struct Registration {
+        std::uint64_t token = 0;
+        std::size_t index = 0;
+        short events = 0;
+        std::weak_ptr<const void> lease;
+    };
+    int descriptor_ = -1;
+    std::uint64_t generation_ = 0;
+    std::map<int, Registration> registered_;
+    std::vector<epoll_event> events_;
 };
 #endif
 
@@ -653,17 +670,20 @@ bool wait_kqueue(std::vector<pollfd>& descriptors, int timeout_ms) {
 // same descriptor, so duplicates would leave the others never ready.
 class NativeWaits {
 public:
-    std::size_t add(PosixWait::Interest source) {
+    std::size_t add(PosixWait::Interest source, const PosixWait* provider = nullptr) {
         const int fd = static_cast<int>(source.descriptor);
         const short events = poll_events(source.events);
         auto found = entry_of_.find(fd);
         if (found == entry_of_.end()) {
-            found = entry_of_.emplace(fd, descriptors_.size()).first;
+            found = entry_of_.emplace(fd, DescriptorSlot{descriptors_.size(), provider}).first;
             descriptors_.push_back({fd, 0, 0});
+        } else {
+            // Mixed ownership: validate the binding at each check.
+            found->second.provider = nullptr;
         }
-        descriptors_[found->second].events |= events;
+        descriptors_[found->second.index].events |= events;
         const auto slot = slots_.size();
-        slots_.push_back({found->second, events});
+        slots_.push_back({found->second.index, events});
         return slot;
     }
 
@@ -676,7 +696,7 @@ public:
 #ifdef __linux__
         if (backend == IoBackend::Epoll) {
             thread_local EpollSet set;
-            if (set.usable() && set.wait(descriptors_, timeout_ms)) return;
+            if (set.wait(descriptors_, entry_of_, timeout_ms)) return;
         } else if (backend == IoBackend::IoUring) {
             thread_local UringSet ring;
             if (ring.usable() && ring.wait(descriptors_, timeout_ms)) return;
@@ -705,7 +725,7 @@ private:
         short events;
     };
     std::vector<pollfd> descriptors_;
-    std::map<int, std::size_t> entry_of_;
+    std::map<int, DescriptorSlot> entry_of_;
     std::vector<Slot> slots_;
 };
 
@@ -834,7 +854,7 @@ void PendingRequests::check(int timeout_ms, std::optional<std::uint64_t> only) {
         const auto& source = entry.operation.wait_source;
         if (const auto* posix = std::get_if<PosixWait>(&source)) {
             const auto current = posix->current();
-            if (current.descriptor >= 0) check.native_index = native.add(current);
+            if (current.descriptor >= 0) check.native_index = native.add(current, posix);
         } else if (const auto* windows = std::get_if<WindowsWait>(&source)) {
             check.native_index = native.add(*windows);
         } else if (const auto* external = std::get_if<ExternalWait>(&source)) {

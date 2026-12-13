@@ -1361,7 +1361,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
     const auto held_interest = [](const OwnedDescriptor& held, PosixWait::Events events) {
         return PosixWait{{}, [held, events] {
             return held->fd >= 0 ? PosixWait::Interest{held->fd, events} : PosixWait::Interest{};
-        }};
+        }, held};
     };
     const auto lookup = [sockets](const HostValue& id, bool listener) -> StandardServices::Tables::Socket* {
         const auto found = sockets->sockets.find(as_int64(id));

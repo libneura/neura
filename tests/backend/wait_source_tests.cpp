@@ -589,6 +589,64 @@ private:
     int fds_[2];
 };
 
+// A dup keeps the old open file description (and its epoll interest) alive
+// even after the provider replaces the descriptor under the same number.
+void replaced_descriptor() {
+    LiveClock clock;
+    PendingRequests pending(clock);
+    Pipe original, replacement;
+    const int fd = original.reader();
+    auto op = with_source(PosixWait{{}, [fd] { return PosixWait::Interest{fd, PosixWait::Events::Read}; }});
+    op.attempt = [](bool) { return value(15); };
+    pending.add(15, std::move(op), false);
+    check(pending.poll().empty(), "idle operation ran");
+    const int alias = ::dup(fd);
+    check(alias >= 0, "dup failed");
+    check(::dup2(replacement.reader(), fd) == fd, "dup2 failed");
+    original.send('a');
+    const auto stale = pending.poll();
+    ::close(alias);
+    check(stale.empty(), "stale readiness reached a replacement descriptor");
+    replacement.send('b');
+    completed(pending.poll(), 15, 15);
+}
+
+// A stable descriptor can change position in the ready array when another
+// operation completes. Keep readiness level-triggered over short reads, and
+// don't hold a provider alive after cancellation.
+void leased_descriptors() {
+    LiveClock clock;
+    PendingRequests pending(clock);
+    const auto add = [&](int sequence, const std::shared_ptr<Pipe>& pipe, int bytes) {
+        auto op = with_source(PosixWait{{pipe->reader(), PosixWait::Events::Read}, {}, pipe});
+        op.attempt = [pipe, bytes, sequence](bool cancel) mutable -> std::optional<HostCompletion> {
+            if (cancel) return value(0);
+            pipe->receive('x');
+            if (--bytes > 0) return std::nullopt;
+            return value(sequence);
+        };
+        pending.add(sequence, std::move(op), true);
+    };
+    auto first = std::make_shared<Pipe>();
+    auto second = std::make_shared<Pipe>();
+    add(1, first, 1);
+    add(2, second, 2);
+    check(pending.poll().empty(), "idle leased descriptors fired");
+    first->send('x');
+    completed(pending.poll(), 1, 1);
+    second->send('x');
+    second->send('x');
+    check(pending.poll().empty(), "partial read finished early");
+    completed(pending.poll(), 2, 2);
+    std::weak_ptr<Pipe> lease = second;
+    add(3, second, 1);
+    second.reset();
+    check(pending.poll().empty(), "readiness survived draining");
+    pending.cancel(3);
+    completed(pending.poll(), 3, 0, true);
+    check(lease.expired(), "cancelled operation retained its descriptor");
+}
+
 void native_events() {
     LiveClock clock;
     PendingRequests pending(clock);
@@ -776,6 +834,8 @@ int main() {
 #endif
         polled_and_external();
         external_cancel_and_deadline();
+        replaced_descriptor();
+        leased_descriptors();
         native_events();
         provider_wake_ups();
         background_work();

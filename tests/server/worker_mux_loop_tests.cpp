@@ -20,6 +20,7 @@ namespace {
 using namespace neura;
 using namespace server::worker;
 using server::BodylessAppExchange;
+using server::NativeAppResponseGate;
 using server::HttpWriterMailbox;
 namespace HttpFixture = neura::testing::http_writer_fixture;
 using namespace neura::testing::worker_mux_fixture;
@@ -238,11 +239,14 @@ std::shared_ptr<const nvr::Image> file_image(const char* path) {
 
 constexpr MuxLimits app_limits{3, 2048, 6144, 8, 24, 2, 1024};
 
-int app_worker(const char* image, bool timed, bool mailbox = false) {
+int app_worker(const char* image, bool timed, bool mailbox = false, bool native = false) {
+    auto gate = native ? std::make_shared<NativeAppResponseGate>(2) : nullptr;
     WorkerMuxLoop loop(worker_fd, app_limits, 1024, 5, file_image(image), mailbox ? 3 : timed ? 1 : 2,
                        WorkerMuxLoop::Profile::BodylessApp,
-                       timed ? WorkerMuxLoop::Deadlines::Conservative : WorkerMuxLoop::Deadlines::Untimed);
+                       timed ? WorkerMuxLoop::Deadlines::Conservative : WorkerMuxLoop::Deadlines::Untimed, gate);
     const auto outcome = loop.run(Clock::now() + 8s);
+    if (gate) check(gate->forwarded() == (timed ? 1u : 2u) && !gate->outstanding(),
+                    "native response socket was not drained exactly once per admitted App");
     if (mailbox) {
         check(outcome.reason == WorkerMuxLoop::Stop::Drained && outcome.admitted == 3 && outcome.cleaned == 3 &&
               outcome.expired >= 1 && !outcome.abandoned, "live mailbox worker did not drain physical requests");
@@ -294,10 +298,10 @@ void app_profile_boundaries(const char* path) {
     check(refused, "network capability was bound");
 }
 
-void app_process(const char* program, const char* image) {
+void app_process(const char* program, const char* image, bool native = false) {
     app_profile_boundaries(image);
     Pair pair;
-    Child child(program, pair.fd[1], "--bodyless-app", image);
+    Child child(program, pair.fd[1], native ? "--native-bodyless-app" : "--bodyless-app", image);
     platform::close_socket(pair.take(1));
     Host endpoint(pair.take(0));
     constexpr MuxKey a{0, 1}, b{1, 1};
@@ -423,9 +427,9 @@ void replayed_anchor_process(const char* program) {
     child.finish();
 }
 
-void timed_app_process(const char* program, const char* image) {
+void timed_app_process(const char* program, const char* image, bool native = false) {
     Pair pair;
-    Child child(program, pair.fd[1], "--timed-app", image);
+    Child child(program, pair.fd[1], native ? "--native-timed-app" : "--timed-app", image);
     platform::close_socket(pair.take(1));
     Host endpoint(pair.take(0));
     constexpr MuxKey late{0, 1}, live{1, 1};
@@ -887,6 +891,13 @@ int main(int argc, char** argv) {
         }
         if (argc == 3 && std::string_view(argv[1]) == "--bodyless-app") return app_worker(argv[2], false);
         if (argc == 3 && std::string_view(argv[1]) == "--timed-app") return app_worker(argv[2], true);
+        if (argc == 3 && std::string_view(argv[1]) == "--native-bodyless-app") return app_worker(argv[2], false, false, true);
+        if (argc == 3 && std::string_view(argv[1]) == "--native-timed-app") return app_worker(argv[2], true, false, true);
+        if (argc == 3 && std::string_view(argv[1]) == "--verify-app-native") {
+            app_process(argv[0], argv[2], true);
+            timed_app_process(argv[0], argv[2], true);
+            return 0;
+        }
         if (argc == 3 && std::string_view(argv[1]) == "--verify-app") {
             app_process(argv[0], argv[2]);
             timed_app_process(argv[0], argv[2]);

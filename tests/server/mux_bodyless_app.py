@@ -93,6 +93,10 @@ def main():
                          capture_output=True, text=True, timeout=20).stdout.splitlines()
     if legacy != mux or mux != ["/alpha", "/beta"]:
         raise RuntimeError(f"isolated App replies differ: v1={legacy}, mux={mux}")
+    native_mux = subprocess.run([args.worker_fixture, "--verify-app-native", str(image)], check=True,
+                                capture_output=True, text=True, timeout=20).stdout.splitlines()
+    if native_mux != legacy:
+        raise RuntimeError(f"native fixture responses differ: v1={legacy}, native={native_mux}")
     subprocess.run([args.worker_fixture, "--verify-http-mailbox", str(image)], check=True, timeout=20)
     if args.server_host:
         subprocess.run([args.worker_fixture, "--verify-prepared-worker", args.server_host, str(image)], check=True, timeout=25)

@@ -5,6 +5,7 @@
 #include "nvm/reactor_wakeup.hpp"
 #include "nvm/providers.hpp"
 #include "server/bodyless_app_exchange.hpp"
+#include "server/native_app_response_fixture.hpp"
 #include "server/request_execution.hpp"
 #include "server/worker_mux_socket.hpp"
 #include "server/worker_mux_clock.hpp"
@@ -36,15 +37,18 @@ public:
     // As with WorkerMuxSocket, descriptor ownership transfers on entry.
     WorkerMuxLoop(int descriptor, MuxLimits limits, std::size_t packet_bytes, std::size_t bytes_per_pump,
                   std::shared_ptr<const nvr::Image> image, std::size_t drain_after,
-                  Profile profile = Profile::Numeric, Deadlines deadlines = Deadlines::Untimed)
+                  Profile profile = Profile::Numeric, Deadlines deadlines = Deadlines::Untimed,
+                  std::shared_ptr<NativeAppResponseGate> test_native_response = {})
         : socket_(descriptor, PeerRole::Worker, limits, packet_bytes, bytes_per_pump),
           image_(std::move(image)), slots_(limits.slots), call_limit_(limits.stream_calls),
           reply_bytes_(std::min<std::uint64_t>(limits.body_bytes, max_body_chunk_bytes)),
           frame_payload_(packet_bytes - mux_prefix - frame_header_bytes),
-          drain_after_(drain_after), profile_(profile), deadlines_(deadlines), dispatch_(std::make_shared<RequestExecution::Dispatch>(
+          drain_after_(drain_after), profile_(profile), deadlines_(deadlines),
+          test_native_response_(std::move(test_native_response)), dispatch_(std::make_shared<RequestExecution::Dispatch>(
               slots_.size(), nvm::ResourceBudget(worker_budget(slots_.size())))),
           mailbox_(1), publisher_(mailbox_.subscribe().value()), watch_(mailbox_.watch()) {
-        if (!image_ || !drain_after_ || limits.body_bytes < 4)
+        if (!image_ || !drain_after_ || limits.body_bytes < 4 ||
+            (test_native_response_ && profile_ != Profile::BodylessApp))
             throw std::invalid_argument("invalid local multiplexed worker configuration");
         if (deadlines_ == Deadlines::SharedMonotonic) {
             const auto local = MuxClock::self();
@@ -86,6 +90,16 @@ public:
             }
             progress |= read == MuxIo::Progress || read == MuxIo::Retry;
 
+            // Only the explicit fixture can supply a native App gate.
+            // Observe control cancellation and recheck the validated
+            // deadline before waking providers. The run loop rechecks
+            // deadlines again before any resumed App can commit.
+            if (test_native_response_) {
+                if (!expire_requests()) { reason = Stop::Broken; break; }
+                const auto native = test_native_response_->pump(4);
+                progress |= native.ready != 0 || native.stale != 0;
+            }
+
             bool clock_ok = true;
             for (unsigned turn = 0; turn < 8; ++turn) {
                 if (!expire_requests()) { clock_ok = false; break; }
@@ -111,10 +125,12 @@ public:
             if (draining() && !has_slots() && !socket_.writing()) { reason = Stop::Drained; break; }
             if (progress) continue;
 
-            std::array<pollfd, 2> fds{{
+            std::array<pollfd, 3> fds{{
                 {socket_.descriptor(), static_cast<short>(POLLIN | (socket_.writing() ? POLLOUT : 0)), 0},
                 {watch_.descriptor(), POLLIN, 0},
+                {test_native_response_ ? test_native_response_->descriptor() : -1, POLLIN, 0},
             }};
+            const auto watched = test_native_response_ ? fds.size() : fds.size() - 1;
             // Recheck the absolute process deadline after interrupted waits.
             const auto ms = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now()).count();
             auto timeout = static_cast<int>(std::clamp<std::int64_t>(ms, 0, INT32_MAX));
@@ -127,13 +143,13 @@ public:
                     timeout = std::min(timeout, static_cast<int>((nanos + 999999) / 1000000));
                 }
             }
-            if (::poll(fds.data(), fds.size(), timeout) < 0 && errno != EINTR) { reason = Stop::Broken; break; }
+            if (::poll(fds.data(), watched, timeout) < 0 && errno != EINTR) { reason = Stop::Broken; break; }
         }
         // Disconnect/timeout is a worker-level failure. Cancel every live
         // local execution before destroying queues. Outstanding peer
         // operations must be invalidated by the supervising endpoint.
         std::size_t abandoned = 0;
-        for (auto& slot : slots_) if (slot.id && dispatch_->cancel(slot.id)) ++abandoned;
+        for (auto& slot : slots_) if (cancel_execution(slot)) ++abandoned;
         while (dispatch_->active() && run_one()) {}
         if (dispatch_->active()) throw std::logic_error("could not retire cancelled worker executions");
         mailbox_.close();
@@ -156,6 +172,7 @@ private:
         std::deque<Frame> out;
         std::optional<BodylessAppExchange::Response> response;
         std::shared_ptr<BodylessAppExchange> app;
+        std::shared_ptr<NativeAppResponseGate::Owner> native_response_owner;
         bool started = false, cancelled = false, finished = false, terminal = false, done_queued = false;
         bool expired = false, head_committed = false;
     };
@@ -233,7 +250,7 @@ private:
             return true;
         case FrameKind::Cancel:
             slot.cancelled = true;
-            if (slot.id && !slot.finished) dispatch_->cancel(slot.id);
+            if (slot.id && !slot.finished) cancel_execution(slot);
             return true;
         case FrameKind::Return: {
             const auto bytes = std::span(frame.body);
@@ -264,8 +281,17 @@ private:
             return;
         }
         RequestExecution::Services providers;
-        if (slot.app) providers = BodylessAppExchange::providers(*image_, slot.app);
-        else providers.push_back(std::make_unique<Input>(slot, call_limit_));
+        if (slot.app) {
+            if (test_native_response_) {
+                slot.native_response_owner = test_native_response_->owner();
+                providers = NativeAppResponseGate::providers(*image_, slot.app, test_native_response_,
+                                                              slot.native_response_owner);
+            } else {
+                providers = BodylessAppExchange::providers(*image_, slot.app);
+            }
+        } else {
+            providers.push_back(std::make_unique<Input>(slot, call_limit_));
+        }
         auto context = std::make_unique<RequestExecution>(image_, std::span<const std::string>{}, std::move(providers),
             RequestExecution::Limits{128, 200000, 65536, call_limit_}, [&slot](std::optional<nvm::Event> event) {
                 slot.finished = true;
@@ -382,6 +408,11 @@ private:
                !(slot.finished && slot.status == 503);
     }
 
+    bool cancel_execution(Slot& slot) {
+        if (slot.native_response_owner) test_native_response_->revoke(*slot.native_response_owner);
+        return slot.id && dispatch_->cancel(slot.id);
+    }
+
     void expire(Slot& slot) {
         slot.status = 504;
         slot.expired = true;
@@ -396,7 +427,7 @@ private:
                 slot.calls.erase(static_cast<std::uint32_t>(mux::read_le(std::span(frame.body).first(4))));
         }
         slot.out.clear();
-        if (slot.id) dispatch_->cancel(slot.id);
+        cancel_execution(slot);
     }
 
     bool expire_requests() {
@@ -430,6 +461,7 @@ private:
     const std::size_t call_limit_, reply_bytes_, frame_payload_, drain_after_;
     const Profile profile_;
     const Deadlines deadlines_;
+    const std::shared_ptr<NativeAppResponseGate> test_native_response_;
     const std::shared_ptr<RequestExecution::Dispatch> dispatch_;
     nvm::ReactorWakeup mailbox_;
     const nvm::ReactorWakeup::Publisher publisher_;

@@ -14,7 +14,7 @@
 namespace neura::server {
 
 // Test-only bridge for the existing exact BodylessApp profile. The
-// approved worker executable does not include this class. The app cannot
+// approved prepared-worker route never supplies this dependency. The app cannot
 // select the endpoint, access a socket handle, or add an import.
 class NativeAppResponseGate {
     struct Receipt;
@@ -87,6 +87,7 @@ public:
     NativeAppResponseGate& operator=(const NativeAppResponseGate&) = delete;
     int descriptor() const { return channel_->fds[0]; }
     std::size_t outstanding() const { return channel_->pending.size(); }
+    std::uint64_t forwarded() const { return forwarded_; }
 
     // One response receipt per isolated App. The NWM owner has to
     // revoke this before cancelling/expiring that request. Readiness may
@@ -125,6 +126,7 @@ public:
             receipt->ready = true;
             receipt->readiness->signal();
             ++out.ready;
+            ++forwarded_;
         }
         return out;
     }
@@ -206,6 +208,7 @@ private:
     };
 
     std::shared_ptr<Channel> channel_;
+    std::uint64_t forwarded_ = 0;
 };
 
 } // namespace neura::server

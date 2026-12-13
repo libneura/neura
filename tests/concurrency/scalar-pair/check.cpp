@@ -63,7 +63,7 @@ struct Observation {
 Observation execute(const nvr::Image& image, std::uint64_t quantum, std::uint64_t steps,
                     bool experimental, bool deadline, bool overflow = false, unsigned fail_after = ~0U,
                     unsigned queued_workers = 0, unsigned probe = 0, bool many = false, bool call_budget = false,
-                    bool alternate = false) {
+                    bool alternate = false, unsigned overlap_workers = 2) {
     Observation out;
     out.evidence.simulate_startup_failure_after = fail_after;
     out.evidence.queued_workers = queued_workers;
@@ -75,6 +75,7 @@ Observation execute(const nvr::Image& image, std::uint64_t quantum, std::uint64_
     out.evidence.dual_scalar_escrow = probe == 5;
     out.evidence.overlapping_scalar_escrows = probe >= 6;
     out.evidence.verify_escrow_overlap = probe == 6;
+    out.evidence.overlap_worker_count = overlap_workers;
     nvm::StringSink sink, error;
     nvm::StringSource input("");
     nvm::ConsoleWriteLine console(sink);
@@ -160,14 +161,15 @@ void same(const Observation& reference, const Observation& candidate) {
     const auto& evidence = candidate.evidence;
     check(evidence.worker_transitions + evidence.rejected_transitions <= evidence.blocks_committed &&
           evidence.worker_writes <= 128 * evidence.worker_transitions, "invalid worker delta accounting");
-    const auto wanted = evidence.exclusive_scalar_lease && !evidence.dual_scalar_escrow &&
-        !evidence.overlapping_scalar_escrows ? 1 :
+    const auto wanted = evidence.overlapping_scalar_escrows ? evidence.overlap_worker_count :
+        evidence.exclusive_scalar_lease && !evidence.dual_scalar_escrow ? 1 :
         evidence.queued_workers ? evidence.queued_workers : 2;
     check(evidence.workers_started <= wanted && evidence.workers_started == evidence.workers_stopped &&
           (!evidence.pairs || evidence.workers_started == wanted),
           "run used an unbounded pool or did not join it");
     if (evidence.exclusive_scalar_lease) {
         check(evidence.pairs == 0 && evidence.queued_jobs == 0 &&
+              evidence.peak_overlapping_escrows <= wanted && evidence.peak_overlap_graphs <= wanted &&
               evidence.escrow_packets_registered == evidence.escrow_packets_unpinned &&
               evidence.leases_issued == evidence.leases_settled && evidence.leases_issued <= 16 &&
               evidence.steps_reserved <= 4 * evidence.leases_issued &&
@@ -443,6 +445,59 @@ void verify_overlapping_escrows(const nvr::Image& image) {
               << refunded << " returned credits, " << revoked << " hard-budget revocations\n";
 }
 
+
+void verify_refilled_escrow_widths(const nvr::Image& image) {
+    for (unsigned workers : {2U, 4U, 8U}) {
+        unsigned peak = 0, graphs = 0, refilled = 0, settled = 0, revoked = 0, retired = 0;
+        for (auto quantum : {1, 2, 3, 7, 64, 1024}) {
+            for (bool alternate : {false, true}) {
+                for (bool deadline : {false, true}) {
+                    for (auto bound : {100, 140, 180, 1'000'000}) {
+                        const auto base = execute(image, quantum, bound, false, deadline, false, ~0U, 0, 0,
+                                                  true, false, alternate);
+                        const auto test = execute(image, quantum, bound, true, deadline, false, ~0U, 0, 6,
+                                                  true, false, alternate, workers);
+                        same(base, test);
+                        peak = std::max(peak, test.evidence.peak_overlapping_escrows);
+                        graphs = std::max(graphs, test.evidence.peak_overlap_graphs);
+                        refilled += test.evidence.refilled_escrow_slots;
+                        settled += test.evidence.overlap_frames_dispatched;
+                        revoked += test.evidence.overlap_budget_revocations;
+                        retired += test.evidence.steps_retired;
+                    }
+                }
+            }
+        }
+        const auto base = execute(image, 1, 1'000'000, false, false, false, ~0U, 0, 0, true);
+        const auto failed = execute(image, 1, 1'000'000, true, false, false, workers - 1, 0, 6,
+                                    true, false, false, workers);
+        same(base, failed);
+        check(failed.evidence.workers_started == workers - 1 && !failed.evidence.leases_issued,
+              "partial worker startup admitted a logical escrow");
+        check(peak == workers && graphs == workers && refilled && settled && retired,
+              "broader frame ownership or independent refill was not exercised");
+
+        const std::array<std::string, 3> args{"a", "b", "c"};
+        nvm::RunLimits normal, probe;
+        normal.tier = probe.tier = 0;
+        normal.task_quantum = probe.task_quantum = 1;
+        nvm::ScalarPairEvidence evidence;
+        evidence.exclusive_scalar_lease = evidence.overlapping_scalar_escrows = evidence.verify_escrow_overlap = true;
+        evidence.overlap_worker_count = workers;
+        probe.scalar_pair_evidence = &evidence;
+        const auto original = recorded(image, normal, args);
+        const auto leased = recorded(image, probe, args);
+        const auto initially_covered = evidence.overlap_verified;
+        check(evidence.peak_overlap_graphs == workers && evidence.refilled_escrow_slots &&
+              nvm::write_trace(original) == nvm::write_trace(leased) && initially_covered &&
+              nvm::replay(image, original, args, probe).matches && nvm::replay(image, leased, args, normal).matches &&
+              evidence.overlap_verified > initially_covered, "refilled escrow width changed byte trace or cross replay");
+        std::cout << "escrow width " << workers << ": " << peak << " real frames, " << graphs << " graph checkpoints, "
+                  << refilled << " independently refilled slots, " << settled << " later legal dispatches, "
+                  << retired << " retired steps, " << revoked << " hard-budget revocations\n";
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -457,6 +512,7 @@ int main(int argc, char** argv) {
         verify_exclusive_lease(image);
         verify_dual_escrow(image);
         verify_overlapping_escrows(image);
+        verify_refilled_escrow_widths(image);
         unsigned pairs = 0, committed = 0, both = 0, rejected = 0, deadlines = 0;
         unsigned evaluated_blocks = 0, committed_blocks = 0, multiblock = 0;
         for (auto quantum : {1, 2, 3, 7, 64, 1024}) {

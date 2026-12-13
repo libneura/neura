@@ -201,8 +201,8 @@ struct ScalarPairEvidence {
     unsigned escrow_packet_collections = 0;
     unsigned escrow_pairs_with_live_roots = 0;
     unsigned escrow_packet_roots = 0;
-    // Separate native Tier 0 proof: two *other* runnable tasks can remain
-    // leased while the reference authority executes the current task.
+    // Separate native Tier 0 proof: other runnable tasks can remain leased
+    // while the reference authority executes the current task.
     bool overlapping_scalar_escrows = false;
     bool verify_escrow_overlap = false;
     unsigned independent_turns = 0;
@@ -215,6 +215,10 @@ struct ScalarPairEvidence {
     unsigned escrow_ordinary_both_rooted = 0;
     unsigned escrow_ordinary_surviving_roots = 0;
     unsigned escrow_ordinary_max_rooted_packets = 0;
+    unsigned overlap_worker_count = 2;
+    unsigned peak_overlapping_escrows = 0;
+    unsigned peak_overlap_graphs = 0;
+    unsigned refilled_escrow_slots = 0;
 };
 
 struct RunLimits {

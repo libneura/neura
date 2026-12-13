@@ -462,24 +462,29 @@ production qualification gate.
 ### Independent authority turns during detached continuations
 
 The internal Tier 0 overlap profile leaves the current task in the reference
-interpreter. At most two *other* runnable tasks enter bounded, generation-tagged
-escrow, with their actual suspended frame chains removed from the scheduler's
-mutable continuation slots. The scalar evaluator owns only verified copies of
+interpreter. An internal width of two, four, or eight permits that many
+*other* runnable tasks to enter generation-tagged escrow, with their actual
+suspended frame chains removed from the scheduler's mutable continuation slots. The scalar evaluator owns only verified copies of
 non-poll NVR blocks and scalar inputs. The authority registers and pins both
 frame root packets before moving either frame and restores each actual frame
 before retiring its packet. A worker never shares frames, mutable heap access,
 provider operations, timers, or observable effect commitment with the authority.
 
-The original runnable queue and chooser do not change. On the chosen task's
+Each slot is vacant, fenced by the authority with its roots pinned before
+submission, or bound to a specific native worker ticket. Native completion is
+not a VM wake-up and does not change application scheduling. The fixed authority
+slot and native packet can both be reused after exact settlement even while
+older continuations still have outstanding tickets. The original runnable
+queue and chooser do not change. On the chosen task's
 actual dispatch, the authority acquires that task's exact result ticket,
 restores the original frame before recording Start or entering application work,
 and validates its current cancellation, source cursor, inputs, remaining call
 budget and legal step allowance before retirement. Other retained tasks cannot
 commit out of order. Normal third-task work can proceed before this handback,
 including ordinary serial collection over the published roots. The verifier
-checkpoint can hold both workers inside detached jobs *after* each has evaluated
-a real graph and lets the authority commit an unrelated step while those
-leases remain live. It is correctness evidence, not a speed benchmark.
+checkpoint can hold the configured workers inside detached jobs *after*
+each has evaluated a real graph and lets the authority commit an unrelated
+step while those leases remain live. It is correctness evidence, not a speed benchmark.
 
 The probe caps each prefix at four steps and issues at most sixteen leases per
 run. Reservations leave credit for the current interpreter step. If its hard

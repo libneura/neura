@@ -152,19 +152,7 @@
                 if (at_contextual("proof")) {
                     advance();
                     expect(":");
-                    // Invariant proof branches are a Phase 3 form. Preserve
-                    // their span so lowering can report the deferred feature.
-                    if (law.invariant && at("{")) {
-                        const auto open = cursor_;
-                        skip_deferred_proof("an invariant proof block");
-                        ProofSyntax body{};
-                        body.kind = ProofSyntax::Kind::Block;
-                        body.keyword = tokens_[open].span;
-                        body.span = span_from(open);
-                        law.proof = std::move(body);
-                    } else {
-                        law.proof = proof_expression();
-                    }
+                    law.proof = proof_expression();
                 } else if (at_contextual("axiom")) {
                     law.axiom = advance().span;
                 } else if (at_contextual("todo")) {
@@ -487,11 +475,7 @@
             expect("}");
             break;
         case Kind::LoopInduct:
-            if (match("(")) {
-                result.bindings.push_back(declared_name());
-                expect(")");
-            }
-            skip_deferred_proof("a loop induction block");
+            loop_induction(result);
             break;
         default:
             expected("a proof statement");
@@ -501,13 +485,39 @@
         return result;
     }
 
-    void skip_deferred_proof(std::string_view description) {
-        if (!at("{")) expected(std::string(description));
-        const auto end = skip_group_ahead(0);
-        const auto& closing = tokens_[cursor_ + end - 1];
-        if (closing.kind != TokenKind::Symbol || closing.text != "}")
-            expected("'}' to close the proof block");
-        cursor_ += end;
+    void loop_induction(ProofSyntax& result) {
+        if (match("(")) {
+            result.loop_target = declared_name();
+            expect(")");
+        }
+        expect("{");
+        const auto clause = [&](std::string_view name, bool state) {
+            if (!at_contextual(name)) expected("'" + std::string(name) + "' in loop induction");
+            advance();
+            if (state && match("(")) {
+                if (!at(")")) {
+                    do {
+                        const auto& variable = declared_name();
+                        if (std::ranges::find(result.bindings, variable.text, &Token::text) == result.bindings.end())
+                            result.bindings.push_back(variable);
+                    } while (match(","));
+                }
+                expect(")");
+            }
+            expect(":");
+        };
+        clause("invariant", true);
+        result.proposition = proposition();
+        expect(";");
+        clause("variant", true);
+        result.expression = expression();
+        expect(";");
+        for (const auto name : {"entry", "step", "exit"}) {
+            clause(name, false);
+            result.children.push_back(proof_expression());
+            expect(";");
+        }
+        expect("}");
     }
 
     void law_calc(ProofSyntax& result) {

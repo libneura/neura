@@ -25,7 +25,7 @@ const go = func<T>(v: T, w: T) -> string {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(replace(1, 2).to_string() + " " + replace("a", "b"));
         console.print_line(go<int>(3, 4));
         console.print_line(go<string>("x", "y"));

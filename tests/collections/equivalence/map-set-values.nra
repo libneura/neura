@@ -16,7 +16,7 @@ const keys = func<K, V>(items: map.Map<K, V>) -> string {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         // Insertion order: an update keeps the place, a removal and a
         // re-insertion moves the key to the end.
         let ages = map.create<string, int>();

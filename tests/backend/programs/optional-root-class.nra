@@ -14,7 +14,7 @@ const keep = func<T: class>(o: T?) -> T => o as T;
 const say = func(test: bool, text: string) { console.print_line(if (test) text else "WRONG " + text); };
 
 let OptionalRootClass = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let root: class? = new Box();
         let none: class? = nil;
         let shape: Shape? = new Square();

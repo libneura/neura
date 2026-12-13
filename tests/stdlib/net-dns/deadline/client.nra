@@ -21,7 +21,7 @@ import Std.Core.Int32 as int32s;
 import Std.Time.Duration as durations;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last port = match (int32s.parse(args[1])) {
             Result.Ok(value) => value as int,
             Result.Err(_) => 0,

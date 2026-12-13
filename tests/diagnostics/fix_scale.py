@@ -356,7 +356,7 @@ def no_reachable_arm_removed(neura: str, directory: Path, problems: list[str]) -
         calls = "".join(f'        console.println("{what} {{}}", {text});\n' for what, _x, text in main_calls(cases))
         return (REACH_HEADER + "".join("\n" + text for text in functions) +
                 "\nexport let Main = module : program.Entry (\n"
-                "    export override let main = func(args: string[]) -> program.ExitCode {\n"
+                "    export let main = func(args: string[]) -> program.ExitCode {\n"
                 "        let none: Shape? = nil;\n" + calls + "        return program.ExitCode.Ok;\n    };\n);\n")
 
     expected_all = [line for _w, line in lines(removable + kept)]
@@ -413,7 +413,7 @@ def reach_fixzero(neura: str, directory: Path, problems: list[str]) -> None:
     # Without the repeated arm the file is valid, the '_' arm stays, and 11 reaches it.
     clean = source.replace("    010 => 1000,\n", "")
     program = (REACH_HEADER + "\n" + clean + "\nexport let Main = module : program.Entry (\n"
-               "    export override let main = func(args: string[]) -> program.ExitCode {\n"
+               "    export let main = func(args: string[]) -> program.ExitCode {\n"
                '        console.println("{} {}", pick((args.length + 11) as int8), pick((args.length + 12) as int8));\n'
                "        return program.ExitCode.Ok;\n    };\n);\n")
     (directory / "fixzero-clean.nra").write_text(program, encoding="utf-8")

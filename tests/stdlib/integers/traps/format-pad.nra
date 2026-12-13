@@ -5,7 +5,7 @@ import Std.Core.Int16 as int16s;
 import Std.Program as program;
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(int16s.format(-5, 10, 4, "é"));
         console.print_line(int16s.format(-5, 10, 4, "ab"));
         console.print_line("unreachable");

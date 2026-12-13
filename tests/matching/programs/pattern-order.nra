@@ -30,7 +30,7 @@ const pick = func(counter: Counter, value: int) -> string => match (subject(coun
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let counter = new Counter();
         console.println(pick(counter, 1));
         console.println(pick(counter, 2));

@@ -349,7 +349,7 @@ export let of = func<T>(items: List<T>) -> ImmutableSet<T>
 ```text
 .Since("0.1.0") export let IntMap = module (
 .NotThreadSafe export let IntMap = class<V> implements MutableMap<int, V> (
-  export let init = func(seal: Seal, table: hash_core.HashCore)
+  export let init = func(seal: Seal, hash_table: hash_core.HashCore)
   export let size = func -> int
   export let is_empty = func -> bool
   export let clear = func
@@ -378,7 +378,7 @@ export let of = func<T>(items: List<T>) -> ImmutableSet<T>
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 let IntMapIterator = class<V> implements Iterator<(int, V)> (
-  export let init = func(table: hash_core.HashCore, keys: List<int>, values: List<V>)
+  export let init = func(hash_table: hash_core.HashCore, keys: List<int>, values: List<V>)
   export let has_next = func -> bool
   export let next = func -> (int, V)
   export override let to_string = func -> string
@@ -503,7 +503,7 @@ export let same_elements = func<T>(a: list.ListView<T>, b: list.ListView<T>) -> 
 ```text
 .Since("0.1.0") export let Map = module (
 .NotThreadSafe export let Map = class<K, V> implements MutableMap<K, V> (
-  export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(K) -> uint32, equal: func(K, K) -> bool)
+  export let init = func(seal: Seal, hash_table: hash_core.HashCore, hash: func(K) -> uint32, equal: func(K, K) -> bool)
   export let size = func -> int
   export let is_empty = func -> bool
   export let clear = func
@@ -532,7 +532,7 @@ export let same_elements = func<T>(a: list.ListView<T>, b: list.ListView<T>) -> 
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 let MapIterator = class<K, V> implements Iterator<(K, V)> (
-  export let init = func(table: hash_core.HashCore, keys: List<K>, values: List<V>)
+  export let init = func(hash_table: hash_core.HashCore, keys: List<K>, values: List<V>)
   export let has_next = func -> bool
   export let next = func -> (K, V)
   export override let to_string = func -> string
@@ -764,7 +764,7 @@ export let sum_float64 = func(s: Sequence<float64>) -> float64
 ```text
 .Since("0.1.0") export let Set = module (
 .NotThreadSafe export let Set = class<T> implements MutableSet<T> (
-  export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(T) -> uint32, equal: func(T, T) -> bool)
+  export let init = func(seal: Seal, hash_table: hash_core.HashCore, hash: func(T) -> uint32, equal: func(T, T) -> bool)
   export let size = func -> int
   export let is_empty = func -> bool
   export let clear = func
@@ -788,7 +788,7 @@ export let sum_float64 = func(s: Sequence<float64>) -> float64
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 let SetIterator = class<T> implements Iterator<T> (
-  export let init = func(table: hash_core.HashCore, values: List<T>)
+  export let init = func(hash_table: hash_core.HashCore, values: List<T>)
   export let has_next = func -> bool
   export let next = func -> T
   export override let to_string = func -> string
@@ -861,7 +861,7 @@ export let binary_search = func<T>(items: List<T>, value: T, c: func(T, T) -> or
 ```text
 .Since("0.1.0") export let StringMap = module (
 .NotThreadSafe export let StringMap = class<V> implements MutableMap<string, V> (
-  export let init = func(seal: Seal, table: hash_core.HashCore)
+  export let init = func(seal: Seal, hash_table: hash_core.HashCore)
   export let size = func -> int
   export let is_empty = func -> bool
   export let clear = func
@@ -890,7 +890,7 @@ export let binary_search = func<T>(items: List<T>, value: T, c: func(T, T) -> or
   export override let hash_code = func -> uint32
   export override let to_string = func -> string
 let StringMapIterator = class<V> implements Iterator<(string, V)> (
-  export let init = func(table: hash_core.HashCore, keys: List<string>, values: List<V>)
+  export let init = func(hash_table: hash_core.HashCore, keys: List<string>, values: List<V>)
   export let has_next = func -> bool
   export let next = func -> (string, V)
   export override let to_string = func -> string
@@ -6465,6 +6465,24 @@ export const Sqrt2: float64 = float64.from_bits(4609047870845172685)
 .[Pure, ThreadSafe] export let to_degrees = func(radians: float64) -> float64 kernel("neura.math.to_degrees", 1)
 ```
 
+## `Std.Modules`
+
+```text
+.Since("0.3.1") export let Modules = module (
+export const Injection = enum<T> (Ok(T), Error(uint32))
+export let inject = func<T>(archive: List<uint8>, max_steps: int64) -> Injection<T>
+export const OpenOutcome = enum (Ok(Session), Error(uint32))
+export const CallOutcome = enum (Ok(string), Error(uint32))
+export const CloseOutcome = enum (Ok, Error(uint32))
+.NotThreadSafe export const Session = class (
+  export const init = func(opened: int64)
+  export const call = func(operation: string, arguments: List<string>) -> CallOutcome
+  export const close = func() -> CloseOutcome
+export let open = func(archive: List<uint8>, contract: string, grants: List<string>, max_steps: int64, max_cells: int64) -> OpenOutcome
+export let call = func(session: Session, operation: string, arguments: List<string>) -> CallOutcome
+export let close = func(session: Session) -> CloseOutcome
+```
+
 ## `Std.Net.AcceptedConnection`
 
 ```text
@@ -7327,7 +7345,7 @@ export const Answer = class (
   export last config: resolv_confs.ResolvConf
   export last hosts: hosts_files.HostsFile
   export last cache: caches.DnsCache
-  export const init = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache, upstreams: List<Upstream>, random: RandomSource)
+  export const init = func(settings: resolv_confs.ResolvConf, host_file: hosts_files.HostsFile, store: caches.DnsCache, upstreams: List<Upstream>, random: RandomSource)
   export const add_route = func(suffix: string, upstreams: List<Upstream>) -> Result<int>
   .NoDiscard export const servers_for = func(name: names.DnsName) -> List<Upstream>
   .NoDiscard export const candidates = func(name: string) -> Result<List<names.DnsName>>
@@ -7336,7 +7354,7 @@ export const Answer = class (
   .NoDiscard export const lookup_name = func(name: names.DnsName, qtype: int) -> Result<Answer>
   export override const to_string = func -> string
 .NoDiscard export let upstreams_for = func(settings: resolv_confs.ResolvConf) -> List<Upstream>
-.NoDiscard export let from_config = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache, random: RandomSource) -> StubResolver
+.NoDiscard export let from_config = func(settings: resolv_confs.ResolvConf, host_file: hosts_files.HostsFile, store: caches.DnsCache, random: RandomSource) -> StubResolver
 .NoDiscard export let check_match = func(query: messages.Message, response: messages.Message) -> Result<int>
 ```
 
@@ -7919,7 +7937,7 @@ export const MaxEpochSeconds: int64 = 253402300799
   export const fail = func(kind: ParseErrorKind, offset: int, message: string)
   export const expect = func(b: uint8, what: string)
   export const digits = func(count: int) -> int
-  export const name = func(table: int, what: string) -> int
+  export const name = func(name_set: int, what: string) -> int
   export const word = func(literal: string)
   export const finish = func
   export override const to_string = func -> string
@@ -11529,7 +11547,7 @@ export let Process = module (
 .Since("0.3.0") export let json_schema = func(type: model.TypeDescriptor) -> JsonValue
 .Since("0.3.0") export let json_schema_text = func(type: model.TypeDescriptor) -> string
 .Since("0.3.0") export let protobuf_schema = func(type: model.TypeDescriptor) -> string
-.Since("0.3.0") export let sql_table = func(type: model.TypeDescriptor, table: string) -> string
+.Since("0.3.0") export let sql_table = func(type: model.TypeDescriptor, table_name: string) -> string
 ```
 
 ## `Std.Reflect.Codec.Walk`

@@ -813,7 +813,7 @@ export let Model = module (
     .Since("0.3.0")
     export let count = func -> int {
         load();
-        return table.length;
+        return type_table.length;
     };
 
     /// @brief The descriptor of the type at `ordinal`; an ordinal outside the universe traps.
@@ -835,7 +835,7 @@ export let Model = module (
         return nil;
     };
 
-    let table: List<string> = new;
+    let type_table: List<string> = new;
     let cache: List<TypeDescriptor?> = new;
     let loaded = false;
 
@@ -843,8 +843,8 @@ export let Model = module (
         if (loaded) {
             return;
         }
-        table = intrinsics.table();
-        for (let i in 0 .. table.length) {
+        type_table = intrinsics.table();
+        for (let i in 0 .. type_table.length) {
             cache.append(nil);
         }
         loaded = true;
@@ -852,14 +852,14 @@ export let Model = module (
 
     let descriptor = func(ordinal: int) -> TypeDescriptor {
         load();
-        if (ordinal < 0 || ordinal >= table.length) {
+        if (ordinal < 0 || ordinal >= type_table.length) {
             trap_with_message("reflection: no type has ordinal " + ordinal.to_string());
         }
         let found = cache[ordinal];
         if (found != nil) {
             return found;
         }
-        last made = new TypeDescriptor(ordinal, table[ordinal]);
+        last made = new TypeDescriptor(ordinal, type_table[ordinal]);
         cache[ordinal] = made;
         return made;
     };

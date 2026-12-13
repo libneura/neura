@@ -50,7 +50,7 @@ const both = func(text: string) {
 };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         both("{\"size\":1,\"inner\":{}}");
         both("{\"size\":2,\"label\":\"l\",\"count\":7,\"inner\":{\"n\":9}}");
         both("{\"size\":3,\"count\":null,\"inner\":{\"tag\":\"u\"}}");

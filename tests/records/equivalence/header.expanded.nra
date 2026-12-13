@@ -49,7 +49,7 @@ let Tagged = class (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let p = new Point(3, 4);
         let t = new Tally("apples");
         t.add(5);

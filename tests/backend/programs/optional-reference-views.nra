@@ -80,7 +80,7 @@ let Probes = module:program.Entry (
         Result.Err(problem) => "error " + problem.to_string(),
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let absent: Shape? = nil;
         let present: Shape? = new Circle();
         let plain: Shape = new Circle();

@@ -20,7 +20,7 @@ const join = func(values: byte[], separator: byte = b' ') -> string {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let escapes: byte[] = [b'A', b'\n', b'\'', b'\\', b'\"', b'"', b'\0', b'\x41', b'\xFF', b'\xff', b' ', b'~', b'\r', b'\t'];
         console.print_line(join(escapes));
 

@@ -76,7 +76,7 @@ const retired = func(v: any) -> string => match (v) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.println("{} {} {}", level(new Reading(0)), level(new Reading(7)), level(new Reading(-2)));
         console.println("{} {}", label(nil), label(new Reading(3)));
         console.println("{} {} {} {} {} {}", kind('a'), kind('b'), kind('c'), kind('\n'), kind('\u{1F600}'), kind('z'));

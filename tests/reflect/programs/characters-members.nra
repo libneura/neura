@@ -28,7 +28,7 @@ const outcome = func(text: string) -> string => match (bridge.decode(text, types
 };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let unit = new Celsius();
         unit.degrees = 21;
         console.print_line(bridge.encode(variants.of(new Glyph(code: 'c', note: nil, unit: unit))));

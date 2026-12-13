@@ -10,7 +10,7 @@ let H = class ( export let p: P = P(0, 0); );
 const bump = func(v: &int, by: int) { v += by; };
 const shift = func(r: &P, by: int) { r.x += by; };
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         const c = new C();
         const h = new H();
         let sum = 0;

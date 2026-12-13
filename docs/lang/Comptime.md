@@ -32,15 +32,15 @@ import Std.Collections.Frozen as frozen;
 /// The CRC-32 lookup table of the reflected polynomial 3'988'292'384.
 .Pure
 const crc32_table = func() -> frozen.FrozenList<uint32> {
-    let table: List<uint32> = new;
+    let entries: List<uint32> = new;
     for (let i: uint32 = 0; i < 256; i++) {
         let c = i;
         for (let bit = 0; bit < 8; bit++) {
             c = if ((c & 1) != 0) 3'988'292'384 ^ (c >> 1) else c >> 1;
         }
-        table.append(c);
+        entries.append(c);
     }
-    return frozen.copy_of_list<uint32>(table);
+    return frozen.copy_of_list<uint32>(entries);
 };
 
 const Crc32Table = crc32_table();

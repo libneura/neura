@@ -56,7 +56,7 @@ const connected = func(listener: tcp_listener.TcpListener) -> (tcp_stream.TcpStr
 };
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let listener = result.expect<tcp_listener.TcpListener>(tcp_listener.bind("127.0.0.1", 0), "bind");
         const (small, small_peer) = connected(listener);
         console.print_line("four bytes with a 1 ns write timeout: " + text_of(small.write(strings.to_bytes("ping"))));

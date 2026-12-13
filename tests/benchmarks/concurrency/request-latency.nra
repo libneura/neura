@@ -13,16 +13,16 @@ const requests: int = 2000;
 const Lookup = enum (Get { key: int, reply: channels.Sender<int> });
 
 const table_owner = func(incoming: channels.Receiver<Lookup>) {
-    let table = maps.create<int, int>();
+    let cache = maps.create<int, int>();
     for (let key: int = 0; key < 256; key++) {
-        table.set(key, key * key);
+        cache.set(key, key * key);
     }
     loop {
         match (incoming.receive()) {
             channels.Received.Value(lookup) => {
                 match (lookup) {
                     Lookup.Get { key, reply } => {
-                        reply.send(table.get_or(key, -1));
+                        reply.send(cache.get_or(key, -1));
                     },
                 }
             },
@@ -68,7 +68,7 @@ const serve_all = func(owner: channels.Sender<Lookup>) -> int64 {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let (owner, incoming, owner_closer) = channels.open<Lookup>(64);
         scope {
             spawn table_owner(incoming);

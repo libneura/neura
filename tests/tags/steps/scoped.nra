@@ -1,0 +1,30 @@
+// A parked caller keeps its own remaining steps. A spawned task gets
+// a fresh stack and enforces its own function's budget.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const count = func(n: int) -> int {
+    let i = 0;
+    while (i < n) {
+        i += 1;
+    }
+    return i;
+};
+
+.MaxSteps(steps: 8)
+const bounded = func(n: int) -> int => count(n);
+
+let Main = module:program.Entry (
+    .MaxSteps(steps: 200)
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            last worker = spawn count(1000);
+            console.print_line(worker.join().to_string());
+        }
+        scope {
+            last worker = spawn bounded(1000);
+            console.print_line(worker.join().to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

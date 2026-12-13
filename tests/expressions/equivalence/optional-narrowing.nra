@@ -38,7 +38,7 @@ const pair = iterator(x: int?) -> int {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let tail = new Node();
         tail.value = 2;
         let head = new Node();

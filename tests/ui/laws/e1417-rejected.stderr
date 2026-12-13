@@ -1,0 +1,12 @@
+error[E1417]: invariant field 'enabled' is publicly writable
+ --> $DIR/e1417-rejected.nra:2:5
+  |
+2 |     export let enabled: bool = false;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+5 |         holds: !enabled;
+  |                 ------- guarded by this invariant
+  |
+  = help: keep the field private or expose it through a getter or checked setter
+
+For more information about this error, try `neura explain E1417`.

@@ -54,7 +54,7 @@ const User = class (export id: int64, export name: string, export score: float64
 );
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let node = new Node(1, new Node(2, nil));
         let user = new User(7, "Ada", 1.5, (3, true), node);
         let same = new User(7, "Ada", 1.5, (3, true), new Node(1, new Node(2, nil)));

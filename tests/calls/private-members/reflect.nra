@@ -29,7 +29,7 @@ const list_methods = func(descriptor: types.TypeDescriptor) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let derived = new Derived();
         console.print_line("Derived:");
         list_methods(types.of_value(derived));

@@ -122,19 +122,19 @@ export let HostsFile = module (
     /// @brief A parsed host table: its entries in file order and the lines it skipped.
     export const HostsFile = class (
         /// @brief The accepted lines in file order.
-        last table: List<HostsEntry>;
+        last host_entries: List<HostsEntry>;
         /// @brief The skipped lines in file order.
         last skipped: List<HostsProblem>;
 
         /// @brief A table of `accepted` entries and `rejected` lines.
         export const init = func(accepted: List<HostsEntry>, rejected: List<HostsProblem>) {
-            table = accepted;
+            host_entries = accepted;
             skipped = rejected;
         };
 
         /// @brief The accepted entries in file order.
         .NoDiscard
-        export const entries = func -> List<HostsEntry> => table;
+        export const entries = func -> List<HostsEntry> => host_entries;
 
         /// @brief The skipped lines in file order.
         .NoDiscard
@@ -142,13 +142,13 @@ export let HostsFile = module (
 
         /// @brief The number of accepted entries.
         .NoDiscard
-        export const size = func -> int => table.length;
+        export const size = func -> int => host_entries.length;
 
         /// @brief Every address listed for `name`, in file order, both families; empty when none.
         .NoDiscard
         export const lookup = func(name: string) -> List<ips.IpAddr> {
             last found: List<ips.IpAddr> = new;
-            for (let entry in table) {
+            for (let entry in host_entries) {
                 if (entry.has_name(name)) {
                     found.append(entry.address);
                 }
@@ -181,7 +181,7 @@ export let HostsFile = module (
         .NoDiscard
         export const reverse = func(ip: ips.IpAddr) -> List<string> {
             last found: List<string> = new;
-            for (let entry in table) {
+            for (let entry in host_entries) {
                 if (ips.equals(entry.address, ip)) {
                     for (let n in entry.names) {
                         found.append(n);
@@ -196,11 +196,11 @@ export let HostsFile = module (
             if (other !is that: HostsFile) {
                 return false;
             }
-            if (table.length != that.table.length || skipped.length != that.skipped.length) {
+            if (host_entries.length != that.host_entries.length || skipped.length != that.skipped.length) {
                 return false;
             }
-            for (let i = 0; i < table.length; i++) {
-                return unless (table[i].equals(that.table[i])) false;
+            for (let i = 0; i < host_entries.length; i++) {
+                return unless (host_entries[i].equals(that.host_entries[i])) false;
             }
             for (let i = 0; i < skipped.length; i++) {
                 return unless (skipped[i].equals(that.skipped[i])) false;
@@ -211,7 +211,7 @@ export let HostsFile = module (
         /// @brief Combines the hashes of the entries and the problems, consistent with equals.
         export override const hash_code = func -> uint32 {
             let hash: uint32 = 17;
-            for (let entry in table) {
+            for (let entry in host_entries) {
                 hash = hashing.combine(hash, entry.hash_code());
             }
             for (let problem in skipped) {
@@ -222,7 +222,7 @@ export let HostsFile = module (
 
         /// @brief Text such as "HostsFile(3 entries, 1 problems)".
         export override const to_string = func -> string =>
-            "HostsFile(" + table.length.to_string() + " entries, " + skipped.length.to_string() + " problems)";
+            "HostsFile(" + host_entries.length.to_string() + " entries, " + skipped.length.to_string() + " problems)";
     );
 
     /// @brief A table with no entries.

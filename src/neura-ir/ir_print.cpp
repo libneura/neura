@@ -41,9 +41,11 @@ std::string_view spelling(TypeKind kind) {
     case TypeKind::Object: return "object";
     case TypeKind::TypeParameter: return "type_parameter";
     case TypeKind::Module: return "module";
+    case TypeKind::ModuleHandle: return "module_handle";
     case TypeKind::Enum: return "enum";
     case TypeKind::Callable: return "callable";
     case TypeKind::Tuple: return "tuple";
+    case TypeKind::Table: return "table";
     case TypeKind::Any: return "any";
     case TypeKind::Record: return "record";
     case TypeKind::Char: return "char";

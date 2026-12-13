@@ -1,0 +1,37 @@
+import Counter;
+import Std.Core.Result as result;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Io.Console as console;
+import Std.Modules as modules;
+import Std.Program as program;
+
+let Host = module:program.Entry (
+    let report = func(answer: modules.CallOutcome) {
+        match (answer) {
+            modules.CallOutcome.Ok(value) => {
+                console.print_line(value);
+            },
+            modules.CallOutcome.Error(code) => {
+                console.println("Call failed with {}", code);
+            },
+        }
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        last bytes = result.expect<List<uint8>>(fs.read_bytes(path.of(args[0])), "Cannot read archive");
+        last session = modules.open(bytes, Counter.ContractDigest, new, 1000, 10000);
+        match (session) {
+            modules.OpenOutcome.Ok(handle) => {
+                report(modules.call(handle, "add", new(["4"])));
+                report(modules.call(handle, "add", new(["-1"])));
+                report(modules.call(handle, "invert", new(["true"])));
+                let _ = modules.close(handle);
+            },
+            modules.OpenOutcome.Error(code) => {
+                console.println("Open failed with {}", code);
+            },
+        }
+        return program.ExitCode.Ok;
+    };
+);

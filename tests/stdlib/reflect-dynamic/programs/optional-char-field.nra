@@ -10,7 +10,7 @@ let Glyph = class (
 );
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         const glyph = new Glyph();
         variants.of(glyph).set_field_named("mark", variants.of('b'));
         console.print_line(if (glyph.mark == nil) "absent" else (glyph.mark as char).to_string());

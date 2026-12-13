@@ -8,7 +8,7 @@ const Tag = record (name: string);
 const Item = record (tag: Tag, label: string?, count: int?, previous: Tag?, layered: int??);
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let inner: int? = nil;
         let five: int? = 5;
         let a = Item(Tag("t"), "x", 1, nil, inner);

@@ -14,7 +14,7 @@ let Key = class (export id: int) (
 const Pair = record (key: Key?, name: string);
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let present: Key? = new Key(1);
         let absent: Key? = nil;
         for (let k in [present, absent]) {

@@ -589,9 +589,12 @@ public:
     // requests it makes with `host`. Returns its result, or nothing when the
     // run ended during the callback (a trap, a process exit, or an
     // unknown callback); the next advance() then reports how it ended.
+    // A host can pass its caller's remaining steps. The callback and its
+    // callees spend that allowance as well as the run's existing budget.
     using HostHandler = std::function<HostCompletion(const HostRequest&)>;
     std::optional<HostValue> invoke_callback(std::string_view name, std::uint32_t version,
-                                             const std::vector<HostValue>& arguments, const HostHandler& host);
+                                             const std::vector<HostValue>& arguments, const HostHandler& host,
+                                             std::optional<std::uint64_t> step_budget = std::nullopt);
 
     std::uint64_t steps() const;
     std::uint64_t live_heap_cells() const;

@@ -4,6 +4,6 @@ error[E1411]: a total law cannot use a checked memory, conversion, or explicit t
 5 |             trap_with_message("invalid flag");
   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   |
-  = help: use an expression that cannot trap; outcome proofs are deferred to Phase 2
+  = help: use a total expression or a checked arithmetic outcome claim
 
 For more information about this error, try `neura explain E1411`.

@@ -38,8 +38,8 @@ export let UnicodeCharacter = module (
 
     /// @brief Membership in a boundary table; false above 0x10FFFF.
     .[Pure, ThreadSafe]
-    export let has = func(table: string, code_point: uint32) -> bool =>
-        code_point <= MaxCodePoint && lookup.contains(table, code_point);
+    export let has = func(rows: string, code_point: uint32) -> bool =>
+        code_point <= MaxCodePoint && lookup.contains(rows, code_point);
 
     /// @brief General category Lu, Ll, Lt, Lm, or Lo.
     .[Pure, ThreadSafe]

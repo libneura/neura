@@ -1,0 +1,24 @@
+// The item's own limit can be tighter than the limit its parent
+// placed on the parallel map.
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Concurrent.Parallel as parallel;
+
+.MaxSteps(steps: 12)
+const count = func(n: int) -> int {
+    let i = 0;
+    while (i < n) {
+        i += 1;
+    }
+    return i;
+};
+
+let Main = module:program.Entry (
+    .MaxSteps(steps: 500)
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.print_line("start");
+        last items = parallel.map<int, int>([0, 1000, 1000], count, parallel.limits(10000, 1000));
+        console.print_line(items[0].to_string());
+        return program.ExitCode.Ok;
+    };
+);

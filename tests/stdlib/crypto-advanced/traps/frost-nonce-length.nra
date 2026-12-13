@@ -9,7 +9,7 @@ import Std.Test as test;
 import FrostVectors as vectors;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last share = cases.signer(cases.trusted_group(), 0);
         let _ = share.commit_with_randomness(new);
         return program.ExitCode.Ok;

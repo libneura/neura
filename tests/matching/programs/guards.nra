@@ -39,7 +39,7 @@ const pair = func(a: Light, b: Light) -> int => match ((a, b)) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.println("{}", area(Shape.Dot));
         console.println("{}", area(Shape.Line(-4)));
         console.println("{}", area(Shape.Line(7)));

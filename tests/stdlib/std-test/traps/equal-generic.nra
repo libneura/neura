@@ -7,7 +7,7 @@ import Std.Core.Result as result;
 import Std.Test as test;
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         test.assert_equal<List<string>>(new(["a"]), new(["b"]));
 
         return program.ExitCode.Ok;

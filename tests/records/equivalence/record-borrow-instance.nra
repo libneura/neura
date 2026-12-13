@@ -40,7 +40,7 @@ const refill = func<T>(c: &Cell<T>, v: T) { c.put(v); };
 const H = class (export let p: P, export let items: List<P>);
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let p = P(0, Q(0));
         p.reset(5);
         console.print_line(p.to_string());

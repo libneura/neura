@@ -78,6 +78,6 @@ let MultipartFuzzTests = module (
 
 // Each input of the campaigns as a run of its own (support/mutator.nra, `member`).
 let MultipartFuzzInputs = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode =>
+    export let main = func(args: string[]) -> program.ExitCode =>
         mutator.member(MultipartFuzzTests.campaigns(), args);
 );

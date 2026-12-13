@@ -53,7 +53,7 @@ const measure = func(s: Shape) -> int => match (s) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let some: P? = P(1, "a");
         let none: P? = nil;
         console.print_line((some == nil).to_string() + " " + (none == nil).to_string() + " " + (some == P(1, "a")).to_string() + " " + (none != some).to_string());

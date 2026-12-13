@@ -50,7 +50,7 @@ const add = func(total: &int, amount: &int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let a = 3;
         let bb = 40;
         const once = add(&a, &bb);

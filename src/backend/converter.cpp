@@ -13,6 +13,7 @@
 #include "neura-ir/aggregate.hpp"
 #include "neura-ir/any.hpp"
 #include "neura-ir/attributes.hpp"
+#include "neura-ir/tags.hpp"
 #include "neura-ir/conversion.hpp"
 #include "neura-ir/dispatch.hpp"
 #include "neura-ir/float.hpp"
@@ -490,6 +491,12 @@ public:
     SymbolId implementation(SymbolId cls, SymbolId method) const;
     bool derives(SymbolId cls, SymbolId base) const;
     std::optional<ExitVariants> standard_exit_variants(SymbolId enumeration) const;
+    std::uint32_t session_import() {
+        const auto index = static_cast<std::uint32_t>(image_.imports.size());
+        image_.imports.push_back({"neura.modules.ready", 1, {}, scalar(nvr::TypeKind::Void),
+                                  scalar(nvr::TypeKind::Unsigned, 32)});
+        return index;
+    }
     const nvr::Import& import_at(std::uint32_t index) const { return image_.imports.at(index); }
     const std::vector<IrNode>& body(SymbolId owner) const;
     const std::vector<const IrNode*>& field_initializers(SymbolId cls) const;
@@ -771,8 +778,10 @@ std::uint32_t Converter::type_of(const IrType& type, const Span& where) {
             .with_code("E0801");
     case TypeKind::Any:
     case TypeKind::Tuple:
+    case TypeKind::Table:
     case TypeKind::Record:
     case TypeKind::Module:
+    case TypeKind::ModuleHandle:
     case TypeKind::Callable:
         break;
     }
@@ -1639,15 +1648,15 @@ FunctionOrigin Converter::entry_point() const {
         }
     }
     if (candidates.empty()) {
-        throw Diagnostic(where, "the program has no entry point: no module overrides Std.Program.Entry.main")
+        throw Diagnostic(where, "the program has no entry point: no module implements Std.Program.Entry.main")
             .with_code("E0803");
     }
     if (candidates.size() > 1) {
         throw Diagnostic(symbol(candidates[1]).span, "the program has more than one entry point").with_code("E0804");
     }
     const auto main = candidates.front();
-    // The entry module inherits Std.Program.Entry and overrides main, or
-    // inherits that override from a module of its own, such as a library's
+    // The entry module inherits Std.Program.Entry and implements main, or
+    // inherits that implementation from another module, such as a library's
     // application module that calls a requirement the program implements
     // (Modules.md, Interfaces and inheritance). The image runs main for the
     // one module of that line that no other module inherits.
@@ -1691,7 +1700,14 @@ Conversion Converter::run() {
     if (!retained_arrays_.empty()) image_.minor_version = nvr::pointer_minor_version;
     index_program();
     order_initialization();
-    if (!options_.entries.empty()) {
+    if (options_.session_receiver != no_symbol) {
+        const auto module = options_.session_receiver;
+        function({Role::Start, module, module});
+        for (const auto id : options_.session_operations) {
+            const auto index = function(boundary_origin({Role::Function, id, module}));
+            callbacks_.push_back({"neura.module." + symbol(id).name, 1, index});
+        }
+    } else if (!options_.entries.empty()) {
         for (const auto entry : options_.entries) {
             const auto owner = symbol(entry).owner;
             function({Role::Start, entry, symbol(owner).kind == SymbolKind::Module ? owner : no_symbol});
@@ -4940,6 +4956,7 @@ void FunctionCompiler::field_initializers(SymbolId cls) {
 
 void FunctionCompiler::compile_function() {
     const auto& function = c_.symbol(origin_.symbol);
+    function_.max_steps = call_step_limit(c_.program(), origin_.symbol);
     if (!function.generics.empty()) {
         throw Diagnostic(function.span, "generic function '" + function.name +
                                             "' is not supported: IRtoNeuronConversion does not specialize generics")
@@ -5725,7 +5742,21 @@ void FunctionCompiler::compile_start() {
         receiver_module_ = item.module;
         statement(*item.node);
     }
-    if (open()) {
+    if (open() && main.kind == SymbolKind::Module) {
+        // Keep the initialized globals live for NVM callbacks. A host
+        // completion releases the session just like a normal program exit.
+        ExitSpec ready;
+        ready.kind = nvr::ExitKind::Host;
+        ready.target = c_.session_import();
+        ready.error_slot = new_slot(c_.scalar(nvr::TypeKind::Unsigned, 32));
+        ready.resume = ready.error_resume = new_block();
+        close({ready});
+        begin(ready.resume, main.span);
+        ExitSpec done;
+        done.kind = nvr::ExitKind::Return;
+        done.arguments = {immediate(function_.result_type, 0)};
+        close({done});
+    } else if (open()) {
         receiver_module_ = no_symbol;
         std::vector<Operand> passed;
         if (!test) {
@@ -5815,7 +5846,7 @@ Conversion convert(const IrProgram& program, const ConversionOptions& options) {
     return Converter(program, options).run();
 }
 
-Conversion build(IrProgram program, const BuildOptions& options) {
+void prepare_for_conversion(IrProgram& program, const BuildOptions& options) {
     // Specialization needs verified IR, and the result is verified again:
     // by the optimizer, or directly when optimization is off.
     require_valid_lowered_ir(program, "before specialization");
@@ -5835,6 +5866,10 @@ Conversion build(IrProgram program, const BuildOptions& options) {
     } else {
         require_valid_ir(program, "before conversion");
     }
+}
+
+Conversion build(IrProgram program, const BuildOptions& options) {
+    prepare_for_conversion(program, options);
     ConversionOptions conversion;
     conversion.source_map = options.source_map;
     conversion.lift_hints = options.lift_hints;

@@ -143,6 +143,12 @@ private:
             if (type.kind == TypeKind::Array) return {Kind::Array, element.name + "[]", element.qualified + "[]"};
             return {Kind::List, "List<" + element.name + ">", "List<" + element.qualified + ">"};
         }
+        case TypeKind::Table: {
+            const auto key = describe(type.arguments.front());
+            const auto value = describe(type.arguments.back());
+            return {Kind::Other, "table<" + key.name + ", " + value.name + ">",
+                    "table<" + key.qualified + ", " + value.qualified + ">"};
+        }
         case TypeKind::Tuple: {
             // As the source spells it: `(A, B)`, and `(A,)` for one element.
             Parts parts{Kind::Tuple, "(", "("};

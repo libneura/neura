@@ -12,7 +12,7 @@ const P = record (x: int, text: string);
 const H = record (v: P??);
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let inner: P? = nil;
         let present_absent: P?? = inner;
         let one: P? = P(1, "a");

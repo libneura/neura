@@ -12,7 +12,7 @@ Source files are UTF-8; `//` introduces a comment through the end of the line. I
 | Introducer | Assigned | Where |
 | --- | --- | --- |
 | `let` | at its declaration, then any number of times | everywhere |
-| `const` | once, at its declaration | everywhere; the form for module, file, and static constants |
+| `const` | once, at its declaration or in a provider that fulfils a [module requirement](#module-requirements) | everywhere, including module, file and static constants |
 | `last` | exactly once: at its declaration, or later on every path before it is read | everywhere with a value; without one, only a local or an instance field |
 
 None of them prevents mutation through a reference: a `const` or `last` binding to an object can still change the object's fields. A binding must be assigned before it is read.
@@ -56,7 +56,7 @@ Bindings are visible from their declaration to the end of their enclosing block;
 
 ### Reserved words
 
-Besides the keywords, these words are reserved: `record`, `last`, `virtual`, `extension`, `defer`, `using`, `scope`, `spawn`, `select`, `iterator`, `loop`, `unless`, `with`, `mut`, `sealed` and `synchronized`. Each begins its own forms where this specification gives them, and some have no form yet. A reserved word may name a member that is a value (a field, a method or function, a property, or a constant or global of a module or class), and nothing else:
+Besides the keywords, these words are reserved: `record`, `last`, `virtual`, `extension`, `defer`, `using`, `scope`, `spawn`, `select`, `iterator`, `loop`, `unless`, `with`, `mut`, `sealed`, `synchronized` and [`table`](Module-Interfaces#tables). Each begins its own forms where this specification gives them, and some have no form yet. A reserved word may name a member that is a value (a field, a method or function, a property, or a constant or global of a module or class), and nothing else:
 
 - directly after `.` or `?.`, as in `items.last()` and `source.iterator()`;
 - as the declared name of such a member of a class, record, interface or module;
@@ -79,8 +79,8 @@ A modifier is a word written before what it modifies. A declaration's modifiers 
 | --- | --- | --- |
 | `export` | a member of a module, class, record or interface | The member is part of the public interface. |
 | `static` | a member of a class | The member belongs to the class, not to an instance. |
-| `override` | a member of a class or module | The member replaces an inherited member of a base class or module ([Polymorphism](Polymorphism#subtypes-and-dynamic-dispatch)). A member that only implements an interface's requirement takes no `override` ([E0591](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0591.md)). |
-| `sealed` | a class or interface | Extended or implemented only inside the module that declares it, or inside its file at top level ([Tags](Tags#final-and-sealed)). |
+| `override` | a member of a class or module | The member replaces an inherited implementation ([Polymorphism](Polymorphism#subtypes-and-dynamic-dispatch)). A member that fulfils a requirement of an interface or module takes no `override` ([E0591](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0591.md)). |
+| `sealed` | a class, interface or module | Extended or implemented only inside the module that declares it, or inside its file at top level ([Tags](Tags#final-and-sealed)). |
 | `synchronized` | a class or an instance method | The method, or every exported method of the class, runs under its instance's guard ([Tags](Tags#synchronized)). |
 | `extension` | a function in a file or module | An extension function, callable as a member of its first parameter's type ([Modules](Modules#extension-sets)). |
 | `mut` | nothing yet | Reserved; it modifies no declaration in this release. |
@@ -125,6 +125,7 @@ On a definition, the introducer also says whether it can be replaced. `const` is
 | Declaration | `const` | `let` |
 | --- | --- | --- |
 | class | cannot be extended | can be extended |
+| module | complete and cannot be extended | may leave requirements open and can be extended |
 | method of a class or module | cannot be overridden | can be overridden |
 | `override` method | overrides and closes (`override const`) | overrides and stays open (`override let`) |
 
@@ -144,6 +145,29 @@ const Square = class:Shape (
 ```
 
 `Square` cannot be extended, `Shape.name` cannot be overridden, and `Square.area` overrides `Shape.area` and closes it. A `const` class still dispatches through an interface it implements: `const` closes subclassing, not interface dispatch. A member whose type is written as a function type, `let f: func(int) -> int`, is a field that holds a function value, not a method: `let` makes it assignable. The tag `.Final`, which closed a class or method before, is retired ([E0234](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0234.md)).
+
+### Module requirements
+
+An [open module](Module-Interfaces#open-and-closed-modules) can require a function, a value (`export const Limit: int;`), a compile-time value (`export comptime Size: int;`) or an associated type (`export const Item: type;`). A provider supplies each one with a plain export. An associated type binds an alias. The [`.Opaque` tag](Module-Interfaces#member-roles) gives the alias a distinct type outside its module.
+
+<!-- example: check -->
+```neura
+let Switch = module (
+    export const Names: table<bool, string>;
+    export const name = func(on: bool) -> string => Names[on];
+);
+
+const English = module:Switch (
+    export const Names = table (false => "off", true => "on");
+);
+
+const active = func<S: Switch>() -> string => S.name(true);
+last label = active<English>();
+```
+
+Here the [table](Collections#finite-tables) stores a name for each key. The inherited function reads the provider's table, so `label` is `"on"`. A [module parameter](Module-Interfaces#module-parameters) selects the provider at compilation. A [module handle](Module-Interfaces#module-handles) of type `module<Switch>` can select a provider at run time.
+
+An exported [law](Module-Interfaces#laws-as-the-modules-contract) is part of the contract every provider must meet. A [`.MaxSteps` budget](Tags#resource-management) on a function bounds the steps each call may take, including calls made by its implementation.
 
 ### Deferred assignment
 
@@ -221,7 +245,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let a, b = 1, 2;
         a, b = b, a;
         let xs: List<int> = new([1, 2, 3]);
@@ -377,7 +401,7 @@ const schedule = func(job: string, retries: int = 3, urgent: bool = false) -> st
 };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(schedule("backup"));
         console.print_line(schedule("backup", urgent: true));
         console.print_line(schedule(urgent: true, job: "restore", retries: 0));
@@ -758,7 +782,7 @@ const drain = func(inbox: channels.Receiver<int>, spare: channels.Receiver<int>)
 };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let (inbox_sender, inbox, inbox_closer) = channels.open<int>(1);
         let (spare_sender, spare, spare_closer) = channels.open<int>(1);
         inbox_sender.send(1);
@@ -892,7 +916,7 @@ const greet = func(name: string, count: int) -> string =>
     "Hello, " + name + "! You have " + count.to_string() + " messages.";
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(greet("Ada", 3));
         console.print_line(("[" + "x") + "]");
         return program.ExitCode.Ok;
@@ -940,7 +964,7 @@ const count = func(text: string, wanted: byte) -> int {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let letter = b'A';
         let code: int32 = b'\n' as int32;
         console.print_line((letter + 1).to_string() + " " + code.to_string() + " " +
@@ -974,7 +998,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let same = "caf\u{E9}" == "café" && "\xC3\xA9" == "\u{e9}" && "\u{1F600}" == "😀";
         console.print_line(same.to_string() + " " + "it\'s".byte_length.to_string() + " " + "a\0b".byte_length.to_string());
         let latin: byte = b'\xE9';
@@ -1023,7 +1047,7 @@ const report = func(name: string, paid: float64, items: int) -> string {
 };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let width = 8;
         console.print_line(report("order", 12.5, 3));
         console.print_line($"[{"right":>{width}}] {$"nested {width}"}");
@@ -1101,7 +1125,7 @@ let Shape = class ( );
 let Circle = class : Shape ( );
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let shape: Shape = new Circle();
         let none: Shape? = nil;
         let held: any = 7 as int64;
@@ -1149,7 +1173,7 @@ const label = func(name: string) -> string {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(sign(4) + " " + sign(0) + " " + sign(-1) + " " + label("") + " " + label("Ada"));
         return program.ExitCode.Ok;
     };

@@ -16,7 +16,7 @@ let Probe = class (
 );
 const Values = enum (Missing, Pair(Probe, Probe));
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let named = Shape.Named { y: 4, x: 3 };
         let pair = Shape.Pair(3, 4);
         console.print_line(named.to_string());

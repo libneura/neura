@@ -20,7 +20,7 @@ const twice = func(b: Both) -> string?? => b as string??;
 const bounded = func<T: Convertible<string?>>(item: T) -> string? => item as string?;
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         const both = new Both();
         console.print_line(exact(both) ?? "absent");
         console.print_line(lifted(new Plain()) ?? "absent");

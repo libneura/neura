@@ -100,6 +100,7 @@ public:
     bool holds_array(const IrType& type) const {
         switch (type.kind) {
         case TypeKind::Array: return true;
+        case TypeKind::Table: return holds_array(type.arguments.back());
         case TypeKind::Tuple:
             return std::ranges::any_of(type.arguments, [&](const IrType& item) { return holds_array(item); });
         case TypeKind::Enum: {
@@ -134,6 +135,7 @@ public:
     bool holds_reference(const IrType& type) const {
         if (is_primitive_reference(type)) return true;
         switch (type.kind) {
+        case TypeKind::Table: return holds_reference(type.arguments.back());
         case TypeKind::Array:
         case TypeKind::Tuple:
             return std::ranges::any_of(type.arguments, [&](const IrType& item) { return holds_reference(item); });
@@ -184,6 +186,9 @@ private:
             // An array is one; its elements may hold a primitive reference.
             node.array = true;
             for (const auto& item : type.arguments) scan(item, node);
+            break;
+        case TypeKind::Table:
+            scan(type.arguments.back(), node);
             break;
         case TypeKind::Tuple:
             for (const auto& item : type.arguments) scan(item, node);

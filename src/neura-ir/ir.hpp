@@ -40,7 +40,11 @@ enum class TypeKind {
     // its components' types.
     // Its kind follows Char so that a file without records keeps its bytes;
     // the reader checks each kind against its own minor (type_minor).
-    Record
+    Record,
+    // NeuraIR 1.25. An immutable finite mapping. Its two arguments are
+    // the key and value types. Tuple and Project use the key's ordinals.
+    Table,
+    ModuleHandle
 };
 
 struct IrType {

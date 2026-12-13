@@ -137,7 +137,7 @@ import Std.Concurrent.Guarded as guards;
 import Std.Collections.Map as maps;
 ]=])
 function(check_rejection name declarations body location message_pattern)
-    file(WRITE "${TEST_DIR}/${name}.nra" "${prelude}${declarations}export let Main = module : program.Entry (\n    export override let main = func(args: string[]) -> program.ExitCode {\n${body}        return program.ExitCode.Ok;\n    };\n);\n")
+    file(WRITE "${TEST_DIR}/${name}.nra" "${prelude}${declarations}export let Main = module : program.Entry (\n    export let main = func(args: string[]) -> program.ExitCode {\n${body}        return program.ExitCode.Ok;\n    };\n);\n")
     neura(check check --error-format=short "${name}.nra")
     if(check_status STREQUAL "0" OR NOT check_stderr MATCHES "${name}[.]nra:${location}: error(\\[[EW][0-9]+\\])?: " OR NOT check_stderr MATCHES "${message_pattern}")
         message(FATAL_ERROR "${name}: expected a diagnostic at ${location} matching '${message_pattern}'\n${check_stderr}")
@@ -156,10 +156,10 @@ check_rejection(result_not_transferable "const build = func(x: int) -> maps.Map<
     "        let out = parallel.map<int, maps.Map<string, int>>([1, 2], build, parallel.limits(1000, 1000));\n"
     "9:19" "Map<string, int32> is not transferable, so it cannot be the result of a parallel item")
 check_rejection(guard_body_captures_object "let Box = class ( export let value: int; export let init = func(v: int) { value = v; }; );\n"
-    "        let box = new Box(1);\n        let table = guards.create<maps.Map<string, int>>(func -> maps.Map<string, int> => maps.create<string, int>());\n        let leaked = table.with<int>(func(entries: maps.Map<string, int>) -> int { box.value = entries.size(); return 1; });\n"
+    "        let box = new Box(1);\n        let guard = guards.create<maps.Map<string, int>>(func -> maps.Map<string, int> => maps.create<string, int>());\n        let leaked = guard.with<int>(func(entries: maps.Map<string, int>) -> int { box.value = entries.size(); return 1; });\n"
     "11:22" "is not transferable")
 check_rejection(guard_result_escapes ""
-    "        let table = guards.create<maps.Map<string, int>>(func -> maps.Map<string, int> => maps.create<string, int>());\n        let leaked = table.with<maps.Map<string, int>>(func(entries: maps.Map<string, int>) -> maps.Map<string, int> => entries);\n"
+    "        let guard = guards.create<maps.Map<string, int>>(func -> maps.Map<string, int> => maps.create<string, int>());\n        let leaked = guard.with<maps.Map<string, int>>(func(entries: maps.Map<string, int>) -> maps.Map<string, int> => entries);\n"
     "9:22" "Map<string, int32> is not transferable")
 
 message(STATUS "concurrency parallel: values, traps, limits, and shared state agree under ${workers} workers")

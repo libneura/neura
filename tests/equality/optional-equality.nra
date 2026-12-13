@@ -21,7 +21,7 @@ let Key = class (export id: int) (
 );
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let none: Key? = nil;
         let other: Key? = nil;
         let one: Key? = new Key(1);

@@ -61,7 +61,7 @@ const reply = func(r: Reply) -> string => match (r) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.println("{} {} {} {} {} {} {}", number(0), number(1), number(-1), number(2147483647),
                         number(-2147483648), number(500), number(7));
         console.println("{} {} {}", small(0), small(255), small(9));

@@ -9,7 +9,7 @@ import Std.Core.Result as result;
 import Std.Collections.TreeMap as tree_map;
 
 export let TreeMapBenchmark = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let map = tree_map.create<int32, int32>(int32s.compare);
         let seed: uint64 = 7;

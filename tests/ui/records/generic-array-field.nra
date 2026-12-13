@@ -14,7 +14,7 @@ const smash = func(n: int) -> int {
     return x[0] + x[1] + x[2] + x[3];
 };
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let h = new Holder();
         h.keep();
         console.print_line(smash(5).to_string());

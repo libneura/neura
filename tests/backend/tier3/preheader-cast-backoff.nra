@@ -26,7 +26,7 @@ const walk = func(values: List<int>, c: Cell, n: int) -> int {
 };
 
 let P = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let values: List<int> = new;
         for (let i = 0; i < 200; i = i + 1) {
             values.append(i);

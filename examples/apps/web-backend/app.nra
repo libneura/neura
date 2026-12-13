@@ -112,7 +112,7 @@ const describe = func(state: commands.CommandState<string>) -> string => match (
 };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last name = new ui.State<string>("Ada");
         last message = new ui.State<string>("");
         last call = new commands.Command<Call, string>(send_call);

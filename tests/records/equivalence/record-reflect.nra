@@ -33,7 +33,7 @@ const describe = func(d: types.TypeDescriptor) -> string {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let p = Point(1, "a");
         let v = variants.of(p);
         console.print_line(describe(v.descriptor()));

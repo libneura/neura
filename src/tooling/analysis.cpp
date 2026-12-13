@@ -45,6 +45,11 @@ template<class Words> bool after_override_modifier(const Words &words) {
     return false;
 }
 
+template<class Words> bool after_module_export(const Words &words) {
+    return words.size() >= 2 && words[words.size() - 2] == "export" &&
+           (words.back() == "let" || words.back() == "const" || words.back() == "comptime");
+}
+
 bool contains(const Span &span, std::size_t offset) {
     return offset >= span.offset && offset <= span.offset + span.length;
 }
@@ -1139,7 +1144,7 @@ void AnalysisSession::index_syntax(EditorDocument &doc) {
                         (d.last && !d.initializer ? modifier("deferred") : 0);
         if (d.kind == Declaration::Kind::Law) {
             mods |= modifier("readonly");
-            if (d.law && !d.law->proof && !d.law->axiom && !d.law->todo) mods |= modifier("abstract");
+            if (d.law && !d.law->invariant && !d.law->proof && !d.law->axiom && !d.law->todo) mods |= modifier("abstract");
         }
         for (const auto &tag : d.tags) {
             if (tag.name == "Deprecated")
@@ -2549,10 +2554,8 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
     }
     if (in_scope) add("spawn");
     if (previous == "return") add("unless");
-    // A codec is derived by a member of a file or module (E0579), and a law
-    // is a member of a module (E1421), declared with any of the three words.
-    // An invariant law is not accepted anywhere yet (E1421), so `invariant`
-    // is not offered.
+    // A codec is derived by a member of a file or module (E0579).
+    // Only instance members can declare an invariant law.
     if (member && introducer != "last" && !annotated) {
         const bool open = introducer == "let";
         if (module_level) add("derive");
@@ -2566,6 +2569,7 @@ static std::vector<std::string_view> completion_words(const std::vector<const To
         if (!open && (module_level || is_static)) add("singleton");
     }
     if (member && !annotated && in_module) add("law");
+    if (member && !annotated && !is_static && in_class) add("invariant");
     return words;
 }
 
@@ -2578,7 +2582,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
         for (const auto &token : doc.tokens)
             if (token.kind != TokenKind::End && token.span.offset + token.span.length <= offset)
                 words.push_back(token.text);
-        if (!after_override_modifier(words))
+        if (!after_override_modifier(words) && !after_module_export(words))
             return Json{{"isIncomplete", false}, {"items", items}};
     }
     const auto identifier = [](char c) {
@@ -3044,6 +3048,9 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
     std::vector<std::string_view> head;
     for (const auto *token : preceding) head.push_back(token->text);
     const bool overriding = after_override_modifier(head);
+    const bool fulfilling = !overriding && after_module_export(head) && enclosing.declaration &&
+        enclosing.declaration->kind == Declaration::Kind::Module && enclosing.declaration->base;
+    if (override_only && !overriding && !fulfilling) return Json{{"isIncomplete", false}, {"items", items}};
     // `label` is the name the declaration has here, when an import gives it
     // another.
     const auto add_declaration = [&](Target target, std::string label = {}) {
@@ -3098,7 +3105,7 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
             return Json{{"isIncomplete", false}, {"items", items}};
         }
     }
-    if (overriding) {
+    if (overriding || fulfilling) {
         if (enclosing.declaration) {
             const auto &container = *enclosing.declaration;
             auto inherited = members(enclosing, 0);
@@ -3112,7 +3119,18 @@ Json AnalysisSession::completion(const EditorDocument &doc, std::size_t offset, 
                     !candidate.overloads.empty() || candidate.name == "init" || candidate.name == "deinit" ||
                     std::any_of(container.members.begin(), container.members.end(), [&](const Declaration &own) {
                         return own.name == candidate.name;
-                    }) || (candidate.kind == Declaration::Kind::Function && candidate.constant && !candidate.last)) continue;
+                    })) continue;
+                const bool function = candidate.kind == Declaration::Kind::Function;
+                if (container.kind == Declaration::Kind::Module) {
+                    // A requirement is fulfilled by a plain export. Only an
+                    // inherited implementation declared with let is replaceable.
+                    const bool required = function ? !candidate.has_body && !candidate.host_binding &&
+                        !candidate.kernel_binding && !candidate.scheduler_binding :
+                        candidate.constant && !candidate.last && !candidate.initializer;
+                    if (fulfilling != required || (overriding && candidate.constant)) continue;
+                    if (fulfilling && (candidate.comptime != (head.back() == "comptime") ||
+                                       (!function && head.back() == "let"))) continue;
+                } else if (function && candidate.constant && !candidate.last) continue;
                 // An interface's requirement is implemented without
                 // `override`, in a class, a module or an extending interface
                 // alike: the word on it is E0591 (docs/lang/Polymorphism.md,

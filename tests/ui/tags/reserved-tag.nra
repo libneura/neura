@@ -1,6 +1,5 @@
-// A reserved tag (E0908): no analysis proves that a function never traps,
-// so the promise is rejected rather than trusted.
-.NoTrap
+// Memoization remains a reserved tag (E0908).
+.Memoize
 const twice = func(value: int32) -> int32 {
     return value + value;
 };

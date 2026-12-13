@@ -109,10 +109,14 @@ class EditorRegressionTests(unittest.TestCase):
                   'export let Thing = class (); export let View = interface (); '
                   'export const Mode = enum (One); export let Nested = module (); export let Alias = Shared; '
                   'export last last_value: int = 1; export const Limit = 2; '
+                  'export const Size: int; export comptime Width: int; '
                   'let private = 2;);\n'
                   'let App = module:Base (\n export override let inherited = func -> int => 2;\n'
                   ' export override let <cursor>\n);')
-        self.assertEqual(self.labels(source), {'needed', 'setting', 'Alias', 'last_value', 'Limit'})
+        self.assertEqual(self.labels(source), {'setting', 'Alias'})
+        self.assertEqual(self.labels(source.replace('override let <cursor>', 'let <cursor>')), {'needed'})
+        self.assertEqual(self.labels(source.replace('override let <cursor>', 'const <cursor>')), {'needed', 'Size'})
+        self.assertEqual(self.labels(source.replace('override let <cursor>', 'comptime <cursor>')), {'Width'})
         # Check the actual language boundary as well as the suggestion list:
         # fresh nominal definitions fail, while an alias preserves identity.
         path = self.root / 'override-check.nra'
@@ -124,11 +128,11 @@ class EditorRegressionTests(unittest.TestCase):
                 result = subprocess.run([str(BINARY), 'check', str(path), '--error-format=short'],
                                         capture_output=True, text=True)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn('E0502', result.stderr)
+                self.assertIn('E0913' if introducer == 'const' else 'E0502', result.stderr)
         path.write_text('let Shared = class (); let Base = module (export let Alias = Shared; '
-                        'export last last_value: int = 1; export const Limit = 2;); '
+                        'export let setting = 1;); '
                         'let Child = module:Base (export override let Alias = Shared; '
-                        'export override let last_value = 2; export override const Limit = 3;);')
+                        'export override const setting = 2;);')
         result = subprocess.run([str(BINARY), 'check', str(path)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -147,11 +151,11 @@ class EditorRegressionTests(unittest.TestCase):
         self.assertNotIn('required', self.labels('let View = interface (let required = func -> int;);\n'
                                                  'let Wider = interface:View (\n override let <cursor>\n);'))
 
-    def test_imported_entry_override_and_nested_member_completion(self):
+    def test_imported_entry_requirement_and_nested_member_completion(self):
         self.assertEqual(self.labels('import Std.Program as program;\n'
-                                     'let App = module:program.Entry (export override let <cursor>);'), {'main'})
+                                     'let App = module:program.Entry (export override let <cursor>);'), set())
         self.assertEqual(self.labels('import Std.Program as program;\n'
-                                     'let App = module:program.Entry (export override let <cursor>);'), {'main'})
+                                     'let App = module:program.Entry (export let <cursor>);'), {'main'})
         self.assertIn('Ok', self.labels('import Std.Program as program;\nlet code = program.ExitCode.<cursor>;'))
         self.assertIn('print_line', self.labels('import Std.Io.Console as console;\nconsole.<cursor>'))
 
@@ -338,7 +342,7 @@ class EditorRegressionTests(unittest.TestCase):
         self.assertEqual(kinds.get((0, text.index('List'))), kinds[(0, text.index('string'))])
         self.assertEqual(kinds.get((0, text.index('List', text.index('grid')))), kinds[(0, text.index('string'))])
 
-    def test_space_trigger_is_limited_to_override_member_names(self):
+    def test_space_trigger_is_limited_to_inherited_member_names(self):
         def triggered(source):
             self.sequence += 1
             path = self.root / f'trigger-{self.sequence}.nra'
@@ -349,10 +353,10 @@ class EditorRegressionTests(unittest.TestCase):
             return self.client.request('textDocument/completion', position)['items']
         self.assertEqual(triggered('let <cursor>'), [])
         self.assertEqual(triggered('let value = 1; <cursor>'), [])
-        self.assertEqual({item['label'] for item in triggered('let Base = module (export let needed = func -> int;);\n'
+        self.assertEqual({item['label'] for item in triggered('let Base = module (export let needed = func -> int => 1;);\n'
                          'let App = module:Base (export override let <cursor>);')}, {'needed'})
         self.assertEqual({item['label'] for item in triggered('let Base = module (export let needed = func -> int;);\n'
-                         'let App = module:Base (export override let <cursor>);')}, {'needed'})
+                         'let App = module:Base (export let <cursor>);')}, {'needed'})
         self.assertEqual(triggered('let Base = module (export let needed = func -> int;);\n'
                                    'let App = module:Base (export static let <cursor>);'), [])
 

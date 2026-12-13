@@ -52,7 +52,7 @@ let Main = module:program.Entry (
     let counter: Counter = new;
     let square: Square = new;
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         // The fields are evaluated in the order they are written.
         let my_instance = record {
             x: note("x", 7),

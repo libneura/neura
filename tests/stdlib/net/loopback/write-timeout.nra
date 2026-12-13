@@ -52,7 +52,7 @@ const timed_out_after = func(outcome: result.Result<Unit>) -> int {
 };
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last linker = linkers.native_linker();
         last int_layout = optional.expect<layouts.MemoryLayout>(linker.canonical_layout("int"), "int");
         last abs = linker.downcall_handle(linker.default_lookup().find_or_trap("abs"),

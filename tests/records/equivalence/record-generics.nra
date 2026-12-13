@@ -10,7 +10,7 @@ const F1 = record (f: int);
 const measure = func<T: Shape>(x: T) -> int => x.area();
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let a: P? = P(0.0, 1);
         let b: P? = P(-0.0, 1);
         let n: P? = nil;

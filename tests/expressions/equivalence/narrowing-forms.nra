@@ -70,7 +70,7 @@ const snapshot = func(shape: Shape) -> string {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(several(new Circle(), new Circle(), true));
         console.print_line(several(new Circle(), new Shape(), true));
         console.print_line(several(new Circle(), new Circle(), false));

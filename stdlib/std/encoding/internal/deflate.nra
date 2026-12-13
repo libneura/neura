@@ -427,7 +427,7 @@ export let Deflate = module (
         };
 
         /// @brief The next symbol of the code, or -1 after a problem.
-        const decode = func(table: DecodeTable) -> int {
+        const decode = func(decode_table: DecodeTable) -> int {
             let code = 0;
             let first = 0;
             let index = 0;
@@ -436,9 +436,9 @@ export let Deflate = module (
                 if (problem != "") {
                     return -1;
                 }
-                last count = table.counts[len];
+                last count = decode_table.counts[len];
                 if (code - count < first) {
-                    return table.symbols[index + (code - first)];
+                    return decode_table.symbols[index + (code - first)];
                 }
                 index += count;
                 first += count;

@@ -42,7 +42,7 @@ export let CopiedLocals = module:program.Entry (
         return new func() -> int => copy;
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         // The reported case: a while loop whose body copies, then advances.
         let actions: List<(func() -> int)> = new;
         let current = 0;

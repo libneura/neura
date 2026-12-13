@@ -637,7 +637,7 @@ import "user.nir" as user;
 import Std.Io.Console as console;
 import Std.Program as program;
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line((registry.count + user.count()).to_string());
         return program.ExitCode.Ok;
     };
@@ -646,7 +646,7 @@ let App = module:program.Entry (
 build_image("${TEST_DIR}/startup-nir/app.nvr" "${TEST_DIR}/startup-nir/app.nra")
 expect_run("startup blocks of a .nir module linked twice" "${TEST_DIR}/startup-nir/app.nvr"
     "registry: block, count 2\n4\n" 0 "")
-expect_build_failure("startup library" "error(\\[E0803\\])?: the program has no entry point"
+expect_build_failure("startup library" "error(\\[E0803\\])?: the program has no entry point: no module implements Std[.]Program[.]Entry[.]main"
     "${TEST_DIR}/startup-library.nvr" "${tests}/startup/registry.nra")
 file(READ "${tests}/testing/startup-suite.out" expected)
 expect_tests("startup blocks run again for each test" "${expected}" 0 "${tests}/testing/startup-suite.nra")

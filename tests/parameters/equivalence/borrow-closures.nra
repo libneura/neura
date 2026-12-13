@@ -38,7 +38,7 @@ const param_use = func(x: &int) {
     l();
 };
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         const c = new C();
         const next = counter(c);
         next();

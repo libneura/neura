@@ -42,7 +42,7 @@ const pair = func(n: int) -> int[] {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         for (let i = -1; i < 2; i++) {
             console.print_line(label(i));
         }

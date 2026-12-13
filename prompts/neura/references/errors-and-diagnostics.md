@@ -251,7 +251,7 @@ Every message and code below was produced by `neura check --error-format=short` 
 | `E0704` `an import statement cannot stand in a class body` | Move the import to the top of the file or into a module body. |
 | `E0431` `expected a local value binding` | `export` inside a function; move it to file or module level. |
 | `E0431` `loop control is only allowed inside a loop` | `break`/`continue` outside a loop. |
-| `E0803` `the program has no entry point: no module overrides Std.Program.Entry.main` | `neura build` needs an entry module; use `check` or `test` for libraries. |
+| `E0803` `the program has no entry point: no module implements Std.Program.Entry.main` | `neura build` needs an entry module; use `check` or `test` for libraries. |
 | `E0603` `spawn requires an enclosing scope block in the same function body` | Wrap the spawns in `scope { ... }` in that function. |
 | `E0605` `a value of type Task<int32> cannot leave its scope: ...` | Keep task handles in locals inside the scope; do not return, store, or capture them. |
 | `E0602` `a value of type int32[] is not transferable, so it cannot be given to a spawned task` | Pass transferable values (scalars, strings, tuples, channel ends, `#Immutable` objects, monitors). |

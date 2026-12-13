@@ -5,6 +5,8 @@
 
 `neura test` builds and runs tests. A test is an exported, zero-argument function returning `void` whose name starts with `test_`, declared in a module of one of the files listed on the command line. Imported files contribute no tests. Functions that are not exported, take arguments, or return a value are not tests.
 
+A [law marked `.Tested`](Laws#sampling-a-law) also contributes a test for each complete provider in a listed file. The law runs on typed NeuraIR before the test circuit is built. The same test selection and result reporting apply to a law and an ordinary test function. A law uses a fixed seed independent of the scheduler.
+
 ```text
 neura test -I examples/guide examples/testing/math-tests.nra
 ```
@@ -56,4 +58,4 @@ There is no assertion that expects a trap: a trap cannot be caught. Code that mu
 
 The built-in `Test` module and its host services `neura.test.assert` and `neura.test.assert_equal_int32` are retired; importing `Test` is an error that names `Std.Test`.
 
-`neura test` has no wall-clock test timeouts, fixtures, mocking, parameterized or property tests, coverage, or parallel test execution. The step limit bounds what a test computes. It does not bound a test parked on a real timer or socket; `--virtual-time` removes the wait for timers. See [the example tests](https://github.com/libneura/neura/blob/main/examples/testing/math-tests.nra), which import [Core](https://github.com/libneura/neura/blob/main/examples/guide/core.nra).
+`neura test` has no wall-clock test timeouts, fixtures, mocking, parameterized function tests, or parallel test execution. The step limit bounds what a test computes. It does not bound a test parked on a real timer or socket; `--virtual-time` removes the wait for timers. See [the example tests](https://github.com/libneura/neura/blob/main/examples/testing/math-tests.nra), which import [Core](https://github.com/libneura/neura/blob/main/examples/guide/core.nra).

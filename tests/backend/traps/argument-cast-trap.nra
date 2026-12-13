@@ -19,7 +19,7 @@ const later_argument = func -> int {
 const consume = func(first: int64, second: int) {};
 
 let CastTrap = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         consume(new Token() as int64, later_argument());
         return program.ExitCode.Ok;
     };

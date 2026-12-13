@@ -9,7 +9,7 @@ import RsaWipeKey as fixture;
 import Std.Test as test;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last key = fixture.key();
         last cipher = new oaep.RsaOaep();
         last seed = test.assert_ok(hex.decode("0000000000000000000000000000000000000000000000000000000000000000"));

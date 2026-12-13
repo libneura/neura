@@ -13,7 +13,7 @@ let Holder = class (export let note: string?, export other: Node?) (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let given = new Holder("noted", new Node("given"));
         let empty = new Holder(nil, nil);
         console.print_line(given.shown + " " + given.label + " " + given.length.to_string());

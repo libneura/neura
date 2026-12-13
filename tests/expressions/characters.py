@@ -65,7 +65,7 @@ const kind = func(value: any) -> string => match (value) {
 };
 
 export let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
 """
 FOOTER = """        return program.ExitCode.Ok;
     };
@@ -296,7 +296,7 @@ class CharacterTests(unittest.TestCase):
                               'const kind = func(value: any) -> string => match (value) {\n'
                               '    u: uint32 => "uint32 " + u.to_string(),\n    _ => "other",\n};\n'
                               'let App = module:program.Entry (\n'
-                              '    export override let main = func(args: string[]) -> program.ExitCode {\n'
+                              '    export let main = func(args: string[]) -> program.ExitCode {\n'
                               f'        let held: any = {value};\n'
                               '        console.print_line(kind(held));\n' + FOOTER, encoding='utf-8')
             self.neura('build', '--no-optimize', source, '-o', f'{name}.nvr')

@@ -20,7 +20,7 @@ import Std.Net.Tls.TlsConnector as tls_connector;
 // tls12-client allows TLS 1.2 and 1.3, every other mode TLS 1.3 only. A client writes "hi" and reads one answer.
 // The outcome is "OK <bytes the peer sent>" or "ERROR <IoErrorKind or Custom code>".
 export let RevocationPeer = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         match (exercise(args)) {
             result.Result.Ok(text) => {
                 console.print_line("OK " + text);

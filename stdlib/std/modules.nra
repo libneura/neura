@@ -1,0 +1,77 @@
+/// @brief Certified module handles and isolated sessions. The host supplies archive bytes and limits.
+/// @see [Std.Modules](https://github.com/libneura/neura/wiki/Stdlib-Modules)
+.Since("0.3.1")
+export let Modules = module (
+    let contract_profiles = func() -> string;
+    const Lookup = enum (Ok(uint32), Error(uint32));
+
+    let lookup = func(token: uint64, operation: string, arguments: List<uint32>) -> Lookup
+        host("neura.modules.lookup", 1);
+
+    let checked_lookup = func(token: uint64, operation: string, arguments: List<uint32>) -> uint32 {
+        match (lookup(token, operation, arguments)) {
+            Lookup.Ok(value) => {
+                return value;
+            },
+            Lookup.Error(_) => {
+                trap_with_message("invalid certified module call");
+            },
+        }
+    };
+
+    /// @brief A certified module handle or the unsigned host error code.
+    export const Injection = enum<T> (Ok(T), Error(uint32));
+
+    /// @brief Verify a finite provider against an injectable contract and a positive step limit.
+    /// Supply the handle type as the argument T, as in inject<module<Switch>>(archive, 1000).
+    export let inject = func<T>(archive: List<uint8>, max_steps: int64) -> Injection<T>;
+
+    const TokenOutcome = enum (Ok(int64), Error(uint32));
+    let start = func(archive: List<uint8>, contract: string, grants: List<string>, max_steps: int64,
+        max_cells: int64, profiles: string) -> TokenOutcome host("neura.modules.open", 2);
+
+    let invoke = func(session: int64, operation: string, arguments: List<string>) -> CallOutcome
+        host("neura.modules.call", 1);
+
+    let release = func(session: int64) -> CloseOutcome host("neura.modules.close", 1);
+
+    /// @brief A running provider or an unsigned host error code.
+    export const OpenOutcome = enum (Ok(Session), Error(uint32));
+    /// @brief The operation's text result or the unsigned host error code.
+    export const CallOutcome = enum (Ok(string), Error(uint32));
+    /// @brief Successful release or the unsigned host error code.
+    export const CloseOutcome = enum (Ok, Error(uint32));
+
+    /// @brief State of one isolated provider. Obtain it with open and release it with close.
+    .NotThreadSafe
+    export const Session = class (
+        last handle: int64;
+
+        .Internal
+        export const init = func(opened: int64) {
+            handle = opened;
+        };
+
+        /// @brief Invoke an operation. A trap or exhausted budget ends the session.
+        export const call = func(operation: string, arguments: List<string>) -> CallOutcome =>
+            invoke(handle, operation, arguments);
+
+        /// @brief End this session. Subsequent calls return error 1.
+        export const close = func() -> CloseOutcome => release(handle);
+    );
+
+    /// @brief Validate a provider against the contract's ContractDigest, then initialize it in a fresh NVM.
+    /// The grants must include every capability the contract declares and the outer host must permit them.
+    export let open = func(archive: List<uint8>, contract: string, grants: List<string>, max_steps: int64,
+        max_cells: int64) -> OpenOutcome => match (start(archive, contract, grants, max_steps, max_cells, contract_profiles())) {
+        TokenOutcome.Ok(opened) => OpenOutcome.Ok(new Session(opened)),
+        TokenOutcome.Error(code) => OpenOutcome.Error(code),
+    };
+
+    /// @brief Invoke a named operation with text or scalar arguments.
+    export let call = func(session: Session, operation: string, arguments: List<string>) -> CallOutcome =>
+        session.call(operation, arguments);
+
+    /// @brief Release the session and its resources.
+    export let close = func(session: Session) -> CloseOutcome => session.close();
+);

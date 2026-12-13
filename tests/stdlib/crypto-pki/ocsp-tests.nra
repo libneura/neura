@@ -28,9 +28,9 @@ let OcspTests = module (
         return cert("root");
     };
 
-    let row = func(table: string[], width: int, name: string) -> int {
-        for (let i = 0; i < table.length; i += width) {
-            if (table[i] == name) {
+    let row = func(data_rows: string[], width: int, name: string) -> int {
+        for (let i = 0; i < data_rows.length; i += width) {
+            if (data_rows[i] == name) {
                 return i;
             }
         }

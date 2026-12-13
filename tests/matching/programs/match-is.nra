@@ -63,7 +63,7 @@ const text = func(value: string) -> string => match (value) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let none: Shape? = nil;
         console.print_line(describe(new Circle()));
         console.print_line(describe(new Square()));

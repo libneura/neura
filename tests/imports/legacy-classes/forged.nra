@@ -114,7 +114,7 @@ const matched = func(give: bool) -> void {
 };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         const give = args[1] == "yes";
         if (args[0] == "using") {
             acquire(give);

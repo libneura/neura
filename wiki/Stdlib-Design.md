@@ -104,7 +104,7 @@ A kernel call is charged, before it runs, one step plus its work in units of no 
 
 ### P3. Entry point from the library
 
-An override of `Std.Program.Entry.main` can be the image entry point; when modules inherit the module that declares it, the entry point is `main` of the one module of that line that no other module inherits ([Modules](Modules#interfaces-and-inheritance)). Its `ExitCode` maps `Ok` to 0, `Failure` to 1, `Status(int)` to the validated process status, and each named variant to its fixed status. The compiler rejects an image with two entry points.
+An implementation of `Std.Program.Entry.main` can be the image entry point; when modules inherit the module that declares it, the entry point is `main` of the one module of that line that no other module inherits ([Modules](Modules#interfaces-and-inheritance)). Its `ExitCode` maps `Ok` to 0, `Failure` to 1, `Status(int)` to the validated process status, and each named variant to its fixed status. The compiler rejects an image with two entry points.
 
 ### What the language does not provide
 
@@ -122,6 +122,7 @@ The language has no hexadecimal integer literals, no inference of type arguments
 | `Std.Math` | `Math`, `BigInteger`, `BigDecimal` | [10](#10-stdmath) |
 | `Std.Io` | `Console`, byte and text streams, buffers | [11.1](#111-stdio) |
 | `Std.Fs` | `Path`, `File`, `Fs` | [11.2](#112-stdfs) |
+| `Std.Modules` | Certified module handles with `inject` and isolated provider sessions with `open`, `call` and `close` | [Injection](Module-Interfaces#injection) |
 | `Std.Program` | `Entry`, `ExitCode`, `Environment`, `Process` | [11.3](#113-stdprogram) |
 | `Std.Net` | TCP streams and listeners; the contracts and the `Core`, `Socket`, `Dns`, `Tls`, `Quic`, `Http`, `Rpc`, `Realtime`, `Resilience` and `Mesh` packages; HTTP requests through the host (`Std.Net.Http.Fetch`) | [11.4](#114-stdnet) |
 | `Std.App` | `run`, `Context`, `Request`, `Response`, `Handler`, `handler_of`, `Context.sql_pool`: the entry of a server image | [Server host](Server-Host) |
@@ -1197,7 +1198,7 @@ Needs P2 for every host operation and T1 for `Path`.
 
 This module replaces `SysIo.Entry` ([section 4.6](#46-retired-built-ins)). It needs P3.
 
-- **`Entry`** is a module with one requirement, `main(args: string[]) → ExitCode`. A program's entry module inherits it and overrides `main`, as every program does. Program arguments arrive only through this parameter.
+- **`Entry`** is a module with one requirement, `main(args: string[]) → ExitCode`. A program's entry module inherits it and implements `main`, as every program does. Program arguments arrive only through this parameter.
 - **`ExitCode`** is a payload enum: `Ok`, `Failure`, `Status(int)`, and the named statuses `SeriousFailure` (2), `CommandNotFound` (127), `IllegalInstruction` (132), `Breakpoint` (133), `Abort` (134), `ArithmeticError` (136), `OutOfMemory` (137), `BusError` (138), `SegmentationFault` (139), `CpuTimeExceeded` (152), and `FileSizeExceeded` (153). `Ok`, `Failure`, and `Status` map to 0, 1, and the given value. A `Status` outside 0 through 255 traps with `invalid argument: exit status`. A payload enum lets a program return any status without a host call. Neura enums cannot carry explicit integer values, so the compiler and `status_of(code) → int` hold the table; the named variants follow declaration order after `Status`, so the original three keep their ordinals.
 - **`status_of(code: ExitCode) → int`** returns the status a variant stands for, trapping for an invalid `Status`.
 - **`Environment.get(name: string) → Lookup`**, where `Lookup` is a payload enum: `Found(string)`, `Missing`, and `Failed(Error)`. A purpose-built enum reads better here than a `Result` of an `Optional`. Needs P2.

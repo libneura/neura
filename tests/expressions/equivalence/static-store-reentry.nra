@@ -18,7 +18,7 @@ let K = class (
 );
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line($"{K.first} {K.second} {K.maybe == nil}");
         K.maybe = new Box();
         console.print_line($"{K.maybe?.n ?? 0}");

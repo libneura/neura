@@ -7,7 +7,7 @@ import Std.Crypto.Token.Jws as jws;
 import Std.Program as program;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let key = cases.rsa_key(0);
         let _ = jws.sign_rsa_with_salt(new, key, jwk.RsaAlgorithm.Ps256, new, cases.factor(key, 2));
         return program.ExitCode.Ok;

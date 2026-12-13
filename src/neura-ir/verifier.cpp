@@ -15,7 +15,9 @@
 #include "float.hpp"
 #include "host_binding.hpp"
 #include "scheduler_ops.hpp"
+#include "tags.hpp"
 #include "nominal.hpp"
+#include "module_intrinsics.hpp"
 #include "integer.hpp"
 #include "ir-optimization/integer_folding.hpp"
 #include "reference_storage.hpp"
@@ -45,9 +47,11 @@ std::string_view kind_name(TypeKind kind) {
     case TypeKind::Object: return "object";
     case TypeKind::TypeParameter: return "type parameter";
     case TypeKind::Module: return "module";
+    case TypeKind::ModuleHandle: return "module_handle";
     case TypeKind::Enum: return "enum";
     case TypeKind::Callable: return "callable";
     case TypeKind::Tuple: return "tuple";
+    case TypeKind::Table: return "table";
     case TypeKind::Any: return "any";
     case TypeKind::Char: return "char";
     case TypeKind::Record: return "record";
@@ -174,7 +178,9 @@ public:
     }
 
     std::vector<VerificationIssue> run() {
+        if (!acyclic_links()) return std::move(issues_);
         check_symbols();
+        if (issues_.empty() && !program_.records_erased) check_modules();
         check_bodies();
         check_static_constants();
         return std::move(issues_);
@@ -432,7 +438,10 @@ private:
         return std::ranges::all_of(number, [](char c) { return c >= '0' && c <= '9'; });
     }
 
-    void check_type_references(const IrType& type, const Span& span) {
+#include "verify_modules.inc"
+
+    void check_type_references(const IrType& type, const Span& span, bool source_type = false,
+                               bool closure_argument = false) {
         if (type.symbol != no_symbol && !valid(type.symbol)) {
             report(span, "type " + describe(type) + " refers to missing symbol %" +
                          std::to_string(type.symbol));
@@ -445,6 +454,40 @@ private:
              !valid(symbol(type.symbol).owner) || symbol(symbol(type.symbol).owner).kind != SymbolKind::File ||
              !reference_file(symbol(symbol(type.symbol).owner).name, type))) {
             report(span, "a primitive reference must name its compiler-provided layout");
+        }
+        if (!program_.records_erased && type.kind == TypeKind::TypeParameter)
+            check_projection(type, span, source_type, closure_argument);
+        if (type.kind == TypeKind::ModuleHandle &&
+            (!module_scope(type.symbol) || !symbol(type.symbol).generics.empty() || !type.arguments.empty() ||
+             type.name != "module<" + symbol(type.symbol).name + ">"))
+            report(span, "a module handle must name a module contract");
+        if (type.kind == TypeKind::Module && !valid(type.symbol))
+            report(span, "a module type must name a module");
+        if (type.kind == TypeKind::Module && valid(type.symbol)) {
+            const auto& contract = symbol(type.symbol);
+            if (contract.kind != SymbolKind::Module || type.arguments.size() != contract.generics.size())
+                report(span, "a module type requires its module arguments");
+            else for (std::size_t i = 0; i < type.arguments.size(); ++i) {
+                const auto parameter = contract.generics[i];
+                if (!module_parameter(program_, parameter) || incomplete_modules_.contains(type.arguments[i].symbol) ||
+                    !satisfies_bound(program_, type.arguments[i], *symbol(parameter).bound))
+                    report(span, "a module argument does not satisfy the parameter's contract");
+            }
+        }
+        if (type.kind == TypeKind::Table) {
+            if (type.symbol != no_symbol || type.name != "table" || type.arguments.size() != 2) {
+                report(span, "a table must have a key type, a value type and no symbol");
+            } else {
+                const auto& key = type.arguments.front();
+                const auto& value = type.arguments.back();
+                const IrType boolean{TypeKind::Bool, "bool", no_symbol, {}};
+                if (key != boolean && (key.kind != TypeKind::Enum || !key.arguments.empty() ||
+                                        !valid(key.symbol) || !symbol(key.symbol).generics.empty()))
+                    report(span, "a table key must be bool or a non-generic enum");
+                if (value.kind == TypeKind::Void || value.kind == TypeKind::Module || is_primitive_reference(value) ||
+                    (value.kind == TypeKind::Callable && !is_function_value(value)))
+                    report(span, "a table must hold a value type");
+            }
         }
         if (type.kind == TypeKind::Tuple &&
             (type.symbol != no_symbol || !type.name.empty() || type.arguments.empty() ||
@@ -478,7 +521,7 @@ private:
             return;
         }
         for (const auto& argument : type.arguments) {
-            check_type_references(argument, span);
+            check_type_references(argument, span, source_type);
         }
     }
 
@@ -733,7 +776,10 @@ private:
             }
         });
         for (const auto& attribute : entry.attributes) {
-            if (attribute.value.kind == AttributeValueKind::Type) check_type_references(attribute.value.type, entry.span);
+            if (attribute.value.kind == AttributeValueKind::Type)
+                check_type_references(attribute.value.type, entry.span, attribute.id == AttributeId::PublicType);
+            if (attribute.id == AttributeId::PublicPayload)
+                for (const auto& part : attribute.value.items) check_type_references(part.type, entry.span, true);
         }
         if (!references) return;
         // A field and its hidden accessor function name each other.
@@ -1263,7 +1309,7 @@ private:
         }
         check_type_references(node.type, node.span);
         for (const auto& argument : node.type_arguments) {
-            check_type_references(argument, node.span);
+            check_type_references(argument, node.span, false, node.op == IrOp::MakeClosure);
         }
         if (node.poll && node.op != IrOp::Loop && node.op != IrOp::Call && node.op != IrOp::VirtualCall &&
             node.op != IrOp::CallClosure) {
@@ -1550,6 +1596,8 @@ private:
             return;
         }
         const auto& target = symbol(node.symbol);
+        if (has_attribute(target, AttributeId::ModuleRequirement))
+            report(node.span, "a module requirement cannot have an initializer");
         // A record borrow temporary holds its function's own `&R` parameter.
         if (!program_.records_erased && target.kind == SymbolKind::Local &&
             record_borrow(target.type) && borrow_temporary(node.symbol)) {
@@ -2155,7 +2203,7 @@ private:
                 const auto views = nominal_views(program_, place->operands.front().type);
                 const auto view = std::ranges::find(views, target.owner, &IrType::symbol);
                 if (view != views.end())
-                    referent = substitute_type(std::move(referent), symbol(target.owner).generics, view->arguments);
+                    referent = module_substitute(program_, std::move(referent), symbol(target.owner).generics, view->arguments);
             }
             // A record's box names the record as written; its `$value`
             // holds the record (records are nominal, so two may share a name).
@@ -2294,9 +2342,19 @@ private:
             break;
         case IrOp::Reference:
             expect_operands(node, 0, "reference");
-            check_symbol_kind(node, {SymbolKind::Variant, SymbolKind::Module, SymbolKind::Import,
-                                     SymbolKind::Class, SymbolKind::Interface, SymbolKind::Alias, SymbolKind::Enum},
-                              "reference");
+            if (module_parameter(program_, node.symbol)) {
+                if (node.type != symbol(node.symbol).type &&
+                    (node.type.kind != TypeKind::ModuleHandle || node.type.symbol != symbol(node.symbol).bound->symbol))
+                    report(node.span, "module parameter reference has the wrong type");
+            } else {
+                check_symbol_kind(node, {SymbolKind::Variant, SymbolKind::Module, SymbolKind::Import,
+                                         SymbolKind::Class, SymbolKind::Interface, SymbolKind::Alias, SymbolKind::Enum},
+                                  "reference");
+            }
+            if (node.type.kind == TypeKind::ModuleHandle && !module_parameter(program_, node.symbol) &&
+                (!module_scope(node.symbol) || incomplete_modules_.contains(node.symbol) ||
+                 !symbol(node.symbol).generics.empty() || !module_derives(program_, node.symbol, node.type.symbol)))
+                report(node.span, "a module handle must refer to a provider of its contract");
             if (valid(node.symbol) && symbol(node.symbol).kind == SymbolKind::Variant &&
                 (node.type.kind != TypeKind::Enum || node.type.symbol != symbol(node.symbol).owner ||
                  has_enum_payload(program_, symbol(node.symbol).owner)))
@@ -2329,6 +2387,13 @@ private:
             }
             break;
         case IrOp::Tuple: {
+            if (node.type.kind == TypeKind::Table) {
+                if (node.type.arguments.size() == 2 &&
+                    expect_operands(node, table_size(program_, node.type.arguments.front()), "table construction"))
+                    for (const auto& entry : node.operands)
+                        require_assignable(entry.type, node.type.arguments.back(), entry.span, "table entry");
+                break;
+            }
             // After erase_value_records a record is built as a tuple of
             // its components (value_record.hpp).
             const bool record = node.type.kind == TypeKind::Record && program_.records_erased;
@@ -2634,6 +2699,14 @@ private:
         const auto owner = symbol(node.symbol).owner;
         if (!valid(owner)) return;
         const auto kind = symbol(owner).kind;
+        if (kind == SymbolKind::Module && !is_static_scope(symbol(owner))) {
+            const auto contract = receiver.type.kind == TypeKind::ModuleHandle || receiver.type.kind == TypeKind::Module
+                ? receiver.type.symbol : module_parameter(program_, receiver.type.symbol)
+                ? symbol(receiver.type.symbol).bound->symbol : no_symbol;
+            if (!module_derives(program_, contract, owner))
+                report(node.span, std::string(what) + " has a receiver outside its module contract");
+            return;
+        }
         if (kind != SymbolKind::Class && kind != SymbolKind::Interface) return;
         if (!view_arguments(owner, receiver.type))
             report(node.span, std::string(what) + " of " + name(node.symbol) + " has a receiver of type " +
@@ -2692,9 +2765,33 @@ private:
     void check_stated_type(const IrNode& node) {
         const IrType void_type{TypeKind::Void, "void", no_symbol, {}};
         const auto through_owner = [&](IrType type, SymbolId owner, const IrNode* receiver) {
-            if (!valid(owner) || symbol(owner).generics.empty() || !receiver) return type;
+            if (!valid(owner) || !receiver) return type;
+            if (symbol(owner).kind == SymbolKind::Module) {
+                const auto& qualifier = receiver->type;
+                if (qualifier.kind == TypeKind::Module) {
+                    if (qualifier.symbol == owner && !symbol(owner).generics.empty())
+                        return module_substitute(program_, std::move(type), symbol(owner).generics, qualifier.arguments);
+                    return provider_type(program_, std::move(type), qualifier.symbol);
+                }
+                if (qualifier.kind == TypeKind::ModuleHandle || module_parameter(program_, qualifier.symbol)) {
+                    const auto base = qualifier.kind == TypeKind::ModuleHandle ? qualifier.symbol
+                                                                           : symbol(qualifier.symbol).bound->symbol;
+                    const auto project = [&](const auto& self, IrType& part) -> void {
+                        if (module_alias(program_, part) && valid(receiver->symbol)) {
+                            auto actual = provider_type(program_, part, base);
+                            part = module_alias(program_, actual) ? project_family(program_, receiver->symbol, actual)
+                                                                 : std::move(actual);
+                            return;
+                        }
+                        for (auto& nested : part.arguments) self(self, nested);
+                    };
+                    project(project, type);
+                }
+                return type;
+            }
+            if (symbol(owner).generics.empty()) return type;
             if (const auto arguments = view_arguments(owner, receiver->type))
-                return substitute_type(std::move(type), symbol(owner).generics, *arguments);
+                return module_substitute(program_, std::move(type), symbol(owner).generics, *arguments);
             return type;
         };
         const IrNode* receiver = node.operands.empty() ? nullptr : &node.operands.front();
@@ -2712,7 +2809,7 @@ private:
         case IrOp::ExternalCall: {
             if (!valid(node.symbol) || symbol(node.symbol).kind != SymbolKind::Function) return;
             const auto& function = symbol(node.symbol);
-            given = substitute_type(function.type, function.generics, node.type_arguments);
+            given = module_substitute(program_, function.type, function.generics, node.type_arguments);
             // A starting binding's call yields the request's uint64 handle,
             // which an allocation of the Started<T> its declaration gives
             // wraps (lowering, NeuraIR 1.20); the converter makes the call
@@ -2742,9 +2839,11 @@ private:
         }
         case IrOp::Load:
             if (!valid(node.symbol) || symbol(node.symbol).kind != SymbolKind::Global) return;
-            given = through_owner(symbol(node.symbol).type,
-                                  valid(symbol(node.symbol).owner) ? symbol(symbol(node.symbol).owner).owner : no_symbol,
-                                  receiver);
+            {
+                auto owner = symbol(node.symbol).owner;
+                if (valid(owner) && is_static_scope(symbol(owner))) owner = symbol(owner).owner;
+                given = through_owner(symbol(node.symbol).type, owner, receiver);
+            }
             role = "global";
             break;
         case IrOp::Receiver:
@@ -2870,7 +2969,7 @@ private:
             return;
         }
         const auto instantiate = [&](IrType type) {
-            return substitute_type(std::move(type), layout.generics, node.type_arguments);
+            return module_substitute(program_, std::move(type), layout.generics, node.type_arguments);
         };
         check_arity(node, 0);
         for (std::size_t i = 0; i < std::min(node.operands.size(), constructor.parameters.size()); ++i) {
@@ -2918,6 +3017,8 @@ private:
         if (!valid(node.symbol)) {
             return;
         }
+        if (module_intrinsic(program_, node.symbol, "inject") && !injection_target(program_, node.type_arguments))
+            report(node.span, "Std.Modules.inject requires module<Base> for an .Injectable contract");
         const auto& generics = symbol(node.symbol).generics;
         if (node.type_arguments.size() != generics.size()) {
             report(node.span, "call passes " + std::to_string(node.type_arguments.size()) + " type argument(s) to " +
@@ -2929,8 +3030,9 @@ private:
             const auto& parameter = symbol(generics[i]);
             const auto check = [&](const IrType& declared) {
                 const auto bound = substitute_type(declared, generics, node.type_arguments);
-                if (!satisfies_bound(program_, node.type_arguments[i], bound) &&
-                    !primitive_conforms(program_, node.type_arguments[i], bound)) {
+                if ((bound.kind == TypeKind::Module && incomplete_modules_.contains(node.type_arguments[i].symbol)) ||
+                    (!satisfies_bound(program_, node.type_arguments[i], bound) &&
+                     !primitive_conforms(program_, node.type_arguments[i], bound))) {
                     report(node.span, "type argument " + describe(node.type_arguments[i]) + " does not satisfy the bound " +
                                       describe(bound) + " of " + name(generics[i]));
                 }
@@ -2961,8 +3063,12 @@ private:
         if (node.operands.size() > 1) {
             report(node.span, "load has more than one receiver");
         }
+        if (target.kind == SymbolKind::Global && !node.operands.empty())
+            check_member_receiver(node, node.operands.front(), "global");
         if (target.kind == SymbolKind::Global && !node.operands.empty() &&
             node.operands.front().type.kind != TypeKind::Module &&
+            node.operands.front().type.kind != TypeKind::ModuleHandle &&
+            !module_parameter(program_, node.operands.front().type.symbol) &&
             (!valid(target.owner) || !is_static_scope(symbol(target.owner)) ||
              !class_reference(node.operands.front().type))) {
             report(node.span, "only a static field can have a class reference qualifier");
@@ -3133,6 +3239,13 @@ private:
     void check_projection(const IrNode& node) {
         if (!expect_operands(node, 1, "projection")) return;
         const auto& source = node.operands.front().type;
+        if (node.op == IrOp::Project && source.kind == TypeKind::Table) {
+            const auto index = aggregate_index(node.text);
+            if (!index || source.arguments.size() != 2 || *index >= table_size(program_, source.arguments.front()) ||
+                node.type != source.arguments.back())
+                report(node.span, "projection index or result type does not match the table");
+            return;
+        }
         const auto parts = aggregate_parts(program_, source);
         const auto* fields = &parts;
         if (node.op == IrOp::Project) {

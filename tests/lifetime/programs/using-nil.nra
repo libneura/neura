@@ -31,7 +31,7 @@ let UsingNil = module:program.Entry (
         }
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let first = work(true);
         console.print_line("first done");
         let second = work(false);

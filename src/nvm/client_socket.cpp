@@ -262,6 +262,12 @@ NativeSocket connect(const std::string& host, std::int32_t port, Clock::time_poi
         return invalid_native_socket;
     }
     NumericAddress ip, local_v6;
+    // Darwin's inet_pton accepts padded octets as decimal. Reject them
+    // before the numeric fast path can bypass the resolver's checks.
+    if (padded_ipv4(host)) {
+        error = host_error::not_found;
+        return invalid_native_socket;
+    }
     const addrinfo* found = nullptr;
 #ifndef NEURA_NUMERIC_ADDRESSES_ONLY
     std::shared_ptr<Resolution> resolution;

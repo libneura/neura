@@ -63,6 +63,7 @@ c-import-windows-coff
 calls-format-corpus
 calls-private-members
 class-headers
+collections-tables
 imports-legacy-classes
 concurrency-frontend
 concurrency-io
@@ -99,6 +100,9 @@ diagnostics-unit-sink
 diagnostics-unit-source-map
 diagnostics-unit-width
 doc-examples
+module-contracts
+module-parameters
+tags-step-limits
 tooling-format-tree
 prompts-stdlib-api
 expressions-characters

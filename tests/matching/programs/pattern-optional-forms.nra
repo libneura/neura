@@ -104,7 +104,7 @@ const twice_type = func(d: Box??) -> string => match (d) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         const none: Box? = nil;
         const box: Box? = new Box();
         const crate: Box? = new Crate();

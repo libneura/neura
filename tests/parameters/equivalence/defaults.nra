@@ -41,7 +41,7 @@ const kinds = func(flag: bool = true, small: int8 = -128, large: uint64 = 184467
 const later = func(a: int = 1, b: int) -> int => a * 10 + b;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(show(1));
         console.print_line(show(1, 2));
         console.print_line(show(1, c: 3));

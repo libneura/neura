@@ -62,7 +62,7 @@ pages = [
   { source = "docs/lang/GpuExecution.md", label = "GPU execution" },
   { source = "docs/lang/ProjectStructure.md", label = "Project structure" },
   { source = "docs/lang/Comptime.md", label = "Proposal: compile-time evaluation" },
-  { source = "docs/lang/ModuleInterfaces.md", label = "Proposal: module interfaces" },
+  { source = "docs/lang/ModuleInterfaces.md", label = "Module interfaces" },
   { source = "docs/lang/FullStack.md", label = "Proposal: full-stack applications" },
   { source = "docs/style/CodingStyle.md", label = "Coding style" },
 ]

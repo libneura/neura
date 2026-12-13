@@ -1,0 +1,41 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Rulebook = module (
+    export const Position: type;
+    export const Move: type;
+    .Pure
+    export let initial = func() -> Position;
+    .Pure
+    export let moves = func(position: Position) -> Move[];
+    .Pure
+    export let apply = func(position: Position, move: Move) -> Position;
+);
+
+const Classic = module:Rulebook (
+    export const Position = int;
+    .Opaque
+    export const Move = int;
+    .Pure
+    export const initial = func() -> Position => 2;
+    .Pure
+    export const moves = func(position: Position) -> Move[] => [position + 1, position + 2];
+    .Pure
+    export const apply = func(position: Position, move: Move) -> Position => position + move;
+);
+
+const Opening = module<R: Rulebook> (
+    .Pure
+    export const twice = func(move: R.Move) -> R.Position =>
+        R.apply(R.apply(R.initial(), move), move);
+);
+
+const first_moves = func<R: Rulebook>() -> R.Move[] => R.moves(R.initial());
+
+let App = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last moves = first_moves<Classic>();
+        console.println("{}", Opening<Classic>.twice(moves[0]));
+        return program.ExitCode.Ok;
+    };
+);

@@ -1,0 +1,12 @@
+error[E1418]: mutable reference to invariant field 'count'
+ --> $DIR/e1418-rejected.nra:8:44
+  |
+5 |         holds: count >= 0;
+  |         ------------------ guarded by this invariant
+...
+8 |     export let read = func() -> &int32 => &count;
+  |                                            ^^^^^
+  |
+  = help: return or pass a copy of the field
+
+For more information about this error, try `neura explain E1418`.

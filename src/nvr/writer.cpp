@@ -286,6 +286,17 @@ std::vector<Section> sections(const Image& image, std::uint16_t minor) {
             });
         });
     }
+    const auto budgets = std::ranges::count_if(image.functions, [](const Function& f) { return f.max_steps != 0; });
+    if (budgets) {
+        add("STEP", true, [&](Output& out) {
+            out.count(static_cast<std::size_t>(budgets));
+            for (std::size_t i = 0; i < image.functions.size(); ++i) {
+                if (!image.functions[i].max_steps) continue;
+                out.count(i);
+                out.u64(image.functions[i].max_steps);
+            }
+        });
+    }
     if (image.transferable_layouts) {
         add("TRNS", true, [&](Output& out) {
             indices(out, *image.transferable_layouts);
@@ -407,6 +418,8 @@ bool uses_class_hooks(const Image& image) {
 }
 
 std::uint16_t required_minor_version(const Image& image) {
+    if (std::ranges::any_of(image.functions, [](const Function& f) { return f.max_steps != 0; }))
+        return step_limits_minor_version;
     for (const auto& function : image.functions)
         for (const auto& block : function.blocks)
             for (const auto& exit : block.exits)
@@ -535,7 +548,7 @@ std::uint16_t written_minor_version(const Image& image) {
     // version for it.
     if (std::ranges::any_of(image.other_sections, [](const RawSection& raw) { return raw.tag == record_descriptors_tag; }))
         minor = std::max(minor, record_descriptors_minor_version);
-    return minor <= released_minor_version ? minor : minor_version;
+    return minor <= released_minor_version ? minor : std::max(minor, first_post_030_minor);
 }
 
 std::vector<std::uint8_t> encode(const Image& image) {

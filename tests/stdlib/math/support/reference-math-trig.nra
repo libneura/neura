@@ -249,7 +249,7 @@ export let ReferenceMathTrig = module (
 
     /// @brief npio2_hw[i]: the high word of (i + 1)*pi/2.
     let quadrant_high_word = func(i: int) -> int {
-        let table: int[] = [
+        let items: int[] = [
             1073291771, 1074340347, 1074977148, 1075388923, 1075800698, 1076025724, // 0x3FF921FB 0x400921FB 0x4012D97C 0x401921FB 0x401F6A7A 0x4022D97C
             1076231611, 1076437499, 1076643386, 1076849274, 1076971356, 1077074300, // 0x4025FDBB 0x402921FB 0x402C463A 0x402F6A7A 0x4031475C 0x4032D97C
             1077177244, 1077280187, 1077383131, 1077486075, 1077589019, 1077691962, // 0x40346B9C 0x4035FDBB 0x40378FDB 0x403921FB 0x403AB41B 0x403C463A
@@ -257,12 +257,12 @@ export let ReferenceMathTrig = module (
             1078174348, 1078225820, 1078277292, 1078328763, 1078380235, 1078431707, // 0x4043A28C 0x40446B9C 0x404534AC 0x4045FDBB 0x4046C6CB 0x40478FDB
             1078483179, 1078534651 // 0x404858EB 0x404921FB
         ];
-        return table[i];
+        return items[i];
     };
 
     /// @brief two_over_pi: 2/pi in 24-bit chunks, most significant first.
     let two_over_pi = func -> List<int> {
-        let table: List<int> = new([
+        let items: List<int> = new([
             10680707, 7228996, 1387004, 2578385, 16069853, 12639074, // 0xA2F983 0x6E4E44 0x1529FC 0x2757D1 0xF534DD 0xC0DB62
             9804092, 4427841, 16666979, 11263675, 12935607, 2387514, // 0x95993C 0x439041 0xFE5163 0xABDEBB 0xC561B7 0x246E3A
             4345298, 14681673, 3074569, 13734428, 16653803, 1880361, // 0x424DD2 0xE00649 0x2EEA09 0xD1921C 0xFE1DEB 0x1CB129
@@ -275,12 +275,12 @@ export let ReferenceMathTrig = module (
             9527646, 15080200, 6658437, 6231200, 6832269, 16767104, // 0x91615E 0xE61B08 0x659985 0x5F14A0 0x68408D 0xFFD880
             5075751, 3212806, 1398474, 7579849, 6349435, 12618859 // 0x4D7327 0x310606 0x1556CA 0x73A8C9 0x60E27B 0xC08C6B
         ]);
-        return table;
+        return items;
     };
 
     /// @brief PIo2: pi/2 in 24-bit chunks, as float64 values.
     let pio2_chunks = func -> List<float64> {
-        let table: List<float64> = new([
+        let items: List<float64> = new([
             float64.from_bits(4609753056584663040), // 0x3FF921FB40000000 1.57079625129699707031e+00
             float64.from_bits(4500296887714185216), // 0x3E74442D00000000 7.54978941586159635335e-08
             float64.from_bits(4393339057296375808), // 0x3CF8469880000000 5.39030252995776476554e-15
@@ -290,7 +290,7 @@ export let ReferenceMathTrig = module (
             float64.from_bits(3955147982449410048), // 0x36E3822280000000 2.73370053816464559624e-44
             float64.from_bits(3848874662444400640) // 0x3569F31D00000000 2.16741683877804819444e-51
         ]);
-        return table;
+        return items;
     };
 
     /// @brief floor of a non-negative value below 2^63; exact.

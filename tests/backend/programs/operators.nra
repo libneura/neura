@@ -29,7 +29,7 @@ let Operators = module:program.Entry (
         return value << count;
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         const chain_subject = subject();
         if ((chain_subject == change_subject() || chain_subject == 2 || chain_subject == 3 || chain_subject == fail()) && reads == 1 && current == 2) {
             console.print_line("or captures the subject and short-circuits");

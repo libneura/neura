@@ -31,7 +31,7 @@ let PathTests = module (
         return cert("root");
     };
 
-    let table = func -> verifiers.Table {
+    let make_verifier = func -> verifiers.Table {
         let keys: List<string> = new;
         let values: List<string> = new;
         last rows = vectors.signatures;
@@ -42,7 +42,7 @@ let PathTests = module (
         return new verifiers.Table(keys, values);
     };
 
-    let options = func -> paths.ValidationOptions => new paths.ValidationOptions(instant.of_epoch_seconds(Now, 0), table());
+    let options = func -> paths.ValidationOptions => new paths.ValidationOptions(instant.of_epoch_seconds(Now, 0), make_verifier());
 
     let code_of = func(e: Error) -> string {
         match (e) {
@@ -85,7 +85,7 @@ let PathTests = module (
         mail.email_address = "admin@EXAMPLE.com";
         let _ = test.assert_ok(main_chain("leaf", mail));
         // AcceptAll gives the same path: the table is consulted for each edge.
-        let t = table();
+        let t = make_verifier();
         let counted = new paths.ValidationOptions(instant.of_epoch_seconds(Now, 0), t);
         let _ = test.assert_ok(main_chain("leaf", counted));
         test.assert_equal_int32(2, t.lookups);
@@ -124,7 +124,7 @@ let PathTests = module (
         test.assert_equal_string("pki.no_path", code_of(test.assert_err(paths.validate(cert("leaf"), new, new([cert("root")]), options()))));
         test.assert_equal_string("pki.no_path", code_of(test.assert_err(paths.validate(cert("leaf"), new([cert("inter")]), new, options()))));
         // At a time before the leaf's notBefore.
-        let early = new paths.ValidationOptions(instant.of_epoch_seconds(1700000000, 0), table());
+        let early = new paths.ValidationOptions(instant.of_epoch_seconds(1700000000, 0), make_verifier());
         test.assert_equal_string("pki.validity", code_of(test.assert_err(main_chain("leaf", early))));
     };
 

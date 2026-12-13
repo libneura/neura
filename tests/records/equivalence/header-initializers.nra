@@ -20,7 +20,7 @@ let Labeled = class:Span (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let span = new Span(10, 6);
         console.print_line(span.end.to_string() + " " + span.middle.to_string());
         let labeled = new Labeled(-2, 5);

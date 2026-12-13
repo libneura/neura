@@ -13,7 +13,7 @@ let Holder = class (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last root = variants.of(new Holder());
         last owner = root.descriptor().field("owner");
         if (owner != nil) {

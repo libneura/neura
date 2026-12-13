@@ -197,6 +197,8 @@ std::optional<MutablePart> mutable_part(const IrProgram& program, const IrType& 
         case TypeKind::String:
         case TypeKind::TypeParameter:
             return std::nullopt;
+        case TypeKind::Table:
+            return find(item.arguments.back());
         case TypeKind::Tuple:
             for (const auto& part : item.arguments) {
                 if (auto found = find(part)) return found;

@@ -80,7 +80,7 @@ let Interfaces = module:program.Entry (
         return "wrong bound dispatch";
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let values: Listing<int> = new Series(5);
         let read = values.iterator().reader();
         let total: int = 0;

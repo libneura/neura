@@ -24,7 +24,7 @@ import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
 let PartsSql = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     /// @brief The composition root: the pool, the repository, and the handler.
     let serve = func(context: app.Context) -> Result<Unit> {

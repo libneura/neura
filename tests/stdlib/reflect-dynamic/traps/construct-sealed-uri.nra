@@ -12,7 +12,7 @@ import Std.Net.Core.Uri as uri;
 import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(if (registry.find_name("Uri.Seal") == nil) "no Uri.Seal" else "Uri.Seal");
         last real = result.expect<uri.Uri>(uri.parse("http://example.com/a"), "parse");
         last none = optional.Optional<string>.None;

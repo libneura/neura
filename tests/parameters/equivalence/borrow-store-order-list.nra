@@ -13,7 +13,7 @@ const inc = func(a: &int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let xs: List<P> = new([P(1, 1, Q(1, "e")), P(2, 2, Q(2, "f"))]);
         let acc = 0;
         for (let i = 0; i < 3000; i++) {

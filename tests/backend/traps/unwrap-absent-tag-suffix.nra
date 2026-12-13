@@ -11,7 +11,7 @@ const pick = func(n: int) -> Box? => if (n > 0) new Box() else nil;
 const keep = func(b: Box) -> Box => b;
 
 let UnwrapAbsentTag = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let x: Box? = pick(args.length);
         let t = if (x == nil) 0 else 0s32;
         if (t == 0s32) {

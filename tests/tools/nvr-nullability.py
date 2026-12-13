@@ -53,7 +53,7 @@ const measure = func(box: Box, spare: Box?) -> Box? {
 };
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let holder = new Holder();
         let found = measure(holder.box, holder.spare);
         console.print_line(if (found != nil) found.size.to_string() else "nil");

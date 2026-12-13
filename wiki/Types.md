@@ -363,7 +363,7 @@ let Range = class (export low: int, export high: int) (
 );
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(new Range(3, 10).width.to_string());
         return program.ExitCode.Ok;
     };
@@ -575,7 +575,7 @@ const describe = func(value: uint8) -> string => "uint8 " + value.to_string()
     or func(value: int?) -> string => "int? " + (value ?? 0).to_string();
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let count: int = 200;
         console.print_line(describe(200));
         console.print_line(describe(count));
@@ -1125,7 +1125,7 @@ const sum = func(tree: Tree) -> int => match (tree) {
 };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let tree = Tree.Branch { right: Tree.Leaf(2), left: Tree.Branch { left: Tree.Leaf(1), right: Tree.Empty } };
         console.print_line(sum(tree).to_string());
         console.print_line(tree.to_string());

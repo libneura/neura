@@ -18,18 +18,20 @@ inline constexpr std::uint32_t absent = 0xffffffffU;
 inline constexpr std::uint16_t major_version = 1;
 // The highest minor version of major version 1 that this code reads and
 // writes.
-inline constexpr std::uint16_t minor_version = 18;
+inline constexpr std::uint16_t minor_version = 19;
 // The last minor version Neura 0.3.0 released. Neura 0.3.1 added 1.10 to
 // 1.18 one feature at a time and released only 1.18: the definitions of
 // 1.10 to 1.17 changed while 0.3.1 was developed, and only its development
 // builds wrote them (docs/runtime/NVR.md, Released versions).
 inline constexpr std::uint16_t released_minor_version = 9;
+inline constexpr std::uint16_t first_post_030_minor = 18;
+inline constexpr std::uint16_t step_limits_minor_version = 19;
 
 // Whether the loader accepts an image of `minor`: a minor that 0.3.0
-// released, or the newest one. An image of 1.10 to 1.17 is refused at its
+// released, or one since 1.18. An image of 1.10 to 1.17 is refused at its
 // header.
 constexpr bool readable_minor_version(std::uint16_t minor) {
-    return minor <= released_minor_version || minor == minor_version;
+    return minor <= released_minor_version || (minor >= first_post_030_minor && minor <= minor_version);
 }
 
 // The minor version that adds the class hook operations HookEnter and
@@ -381,6 +383,8 @@ struct Function {
     std::vector<std::uint32_t> more_results;
     std::vector<std::uint32_t> frame_types;
     std::vector<Block> blocks;
+    // STEP (1.19). Zero means that this frame adds no limit of its own.
+    std::uint64_t max_steps = 0;
 
     bool operator==(const Function&) const = default;
 };
@@ -493,8 +497,7 @@ struct Image {
 // The lowest minor version that can represent `image`.
 std::uint16_t required_minor_version(const Image& image);
 // The minor version `encode` writes for `image`: the version it declares,
-// raised to the lowest one that can represent it, kept when 0.3.0 released
-// it and otherwise the newest one (minor_version).
+// raised to the lowest readable version that can represent it.
 std::uint16_t written_minor_version(const Image& image);
 // Whether the image holds a class hook operation or an extended reference
 // state form, which only images before no_hooks_minor_version may.

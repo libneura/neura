@@ -39,7 +39,7 @@ const spin = func(start: int) -> int {
 };
 
 let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let results = parallel.map([1], spin, parallel.limits(768799245984, 1000));
         return program.ExitCode.Ok;
     };

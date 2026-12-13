@@ -37,7 +37,7 @@ const show = func(name: string?) -> string => match (name) {
 const owner_name = func(pet: Pet? = nil) -> string => pet?.owner?.name ?? "nobody";
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let none: Pet? = nil;
         let pet = new Pet();
         let owned = new Pet();

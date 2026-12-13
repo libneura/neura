@@ -1,4 +1,6 @@
 #include "commands.hpp"
+#include "runner/module_archive.hpp"
+#include "runner/module_bounds.hpp"
 
 #include "decompiler/assembly.hpp"
 #include "decompiler/decompile.hpp"
@@ -37,7 +39,31 @@ int disassemble(const Options& options) {
 int decompile(const Options& options) {
     neura::decompiler::DecompileOptions decompile_options;
     decompile_options.provenance = options.provenance;
-    write_text(options, neura::decompiler::decompile(load_image(options.files.front()), decompile_options).text);
+    const auto& path = options.files.front();
+    std::string evidence;
+    const auto image = [&] {
+        if (path.extension() != ".nmod") return load_image(path);
+        const auto archive = modules::decode(read_file(path));
+        auto loaded = nvr::load(archive.image);
+        modules::check_image(loaded, archive.capabilities);
+        if (options.provenance) {
+            evidence = "// Checked archive digest, image structure and declared imports.\n"
+                       "// Recorded " + std::to_string(archive.certified) +
+                       (archive.certified == 1 ? " certificate and " : " certificates and ") +
+                       std::to_string(archive.tested) + (archive.tested == 1 ? " tested law. " : " tested laws. ") +
+                       "Use neura prove to replay proofs.\n";
+            if (!archive.certificate.empty()) {
+                evidence += "// Finite certificate present (unchecked). Use neura prove --verdict.\n";
+                try {
+                    evidence += "// Static step bound " + std::to_string(modules::static_bounds(loaded).maximum) + ".\n";
+                } catch (const std::runtime_error&) {
+                    evidence += "// No static step bound.\n";
+                }
+            }
+        }
+        return loaded;
+    }();
+    write_text(options, evidence + neura::decompiler::decompile(image, decompile_options).text);
     return 0;
 }
 

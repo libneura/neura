@@ -40,7 +40,7 @@ const same_sum = func<T: Additive<T>>(a: T, b: T) -> bool => a == b;
 const equal_sum = func<T: Additive<T>>(a: T, b: T) -> bool => a.equals(b);
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line($"{same(1, 1)} {same("a", "b")} {same(0.0, -0.0)} {same(0.0 / 0.0, 0.0 / 0.0)}");
         console.print_line($"{same(new Key(1), new Key(1))} {Calls.count}");
         let none: Key? = nil;

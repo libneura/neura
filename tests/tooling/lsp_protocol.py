@@ -1068,7 +1068,7 @@ class LanguageServerTests(unittest.TestCase):
                   'import Std.Program as program;\n'
                   'import * from Std.Core.Result;\n'
                   'let App = module:program.Entry (\n'
-                  '    export override let main = func(args: string[]) -> program.ExitCode {\n'
+                  '    export let main = func(args: string[]) -> program.ExitCode {\n'
                   '        last user = User("Ada");\n'
                   '        match (A.encode(user)) { Result.Ok(text) => { console.print_line(text); }, '
                   'Result.Err(_) => { return program.ExitCode.Failure; }, }\n'
@@ -1137,7 +1137,7 @@ class LanguageServerTests(unittest.TestCase):
                   '    };\n'
                   '};\n'
                   'let App = module:program.Entry (\n'
-                  '    export override let main = func(args: string[]) -> program.ExitCode {\n'
+                  '    export let main = func(args: string[]) -> program.ExitCode {\n'
                   '        let slow = Mode.Slow { speed: 3, limit: 4 };\n'
                   '        console.print_line((describe(slow) + describe(Mode.Odd { speed: 9 })).to_string());\n'
                   '        match (ModeJson.encode(slow)) { Result.Ok(text) => { console.print_line(text); }, '
@@ -1813,7 +1813,7 @@ class LanguageServerTests(unittest.TestCase):
         path = self.root / 'app.nra'
         source = ('import Std.Program as program;\n'
                   'let App = module:program.Entry (\n'
-                  ' export override let main = func(args: string[]) -> program.ExitCode {\n'
+                  ' export let main = func(args: string[]) -> program.ExitCode {\n'
                   '  return program.ExitCode.Ok;\n'
                   ' };\n'
                   ');\n'
@@ -1835,7 +1835,7 @@ class LanguageServerTests(unittest.TestCase):
         path = alias / 'app.nra'
         source = ('import Std.Program as program;\n'
                   'let App = module:program.Entry (\n'
-                  ' export override let main = func(args: string[]) -> program.ExitCode {\n'
+                  ' export let main = func(args: string[]) -> program.ExitCode {\n'
                   '  return program.ExitCode.Ok;\n'
                   ' };\n'
                   ');\n')
@@ -2233,6 +2233,7 @@ class LanguageServerTests(unittest.TestCase):
         'spawn': 'spawn make()', 'class': 'class ( )', 'interface': 'interface ( )', 'module': 'module ( )',
         'enum': 'enum (A)', 'record': 'record (x: int)', 'singleton': 'singleton ( )',
         'derive': 'derive json.Codec<P>', 'law': 'law (\n    claim: { true == true : bool };\n)',
+        'invariant': 'invariant law (\n    holds: true;\n)',
         'unless': 'unless (false) 1', 'else': 'else 2',
     }
     # Typed places: what the word is written as there.
@@ -2255,12 +2256,12 @@ class LanguageServerTests(unittest.TestCase):
         ('open initializer', 'let a = §;\n', False, {'derive', 'class', 'interface', 'if', 'with'}, {}),
         ('last initializer', 'last a = §;\n', False, {'if', 'with', 'new'}, {}),
         ('module member', 'let M = module:Base (\n    §\n);\n', True, {'let', 'export', 'extension', 'proof', 'override'},
-         {}),
+         {'override': '.Pure\n    export override let value = func() -> bool => true;'}),
         ('module initializer', 'let M = module (\n    export const a = §;\n);\n', False, {'law', 'derive'}, {}),
         ('class member', 'let C = class: Shape (\n    §\n);\n', True, {'let', 'export', 'override', 'static'}, {}),
         ('generic class member', 'let C = class<T> (\n    let a = 1;\n    §\n);\n', True, {'let', 'export'},
          {'override': 'export override let to_string = func() -> string => "c";'}),
-        ('class initializer', 'let C = class (\n    export const a = §;\n);\n', False, {'if', 'class'}, {}),
+        ('class initializer', 'let C = class (\n    export const a = §;\n);\n', False, {'if', 'class', 'invariant'}, {}),
         ('class header', 'const H = class (§x: int) (\n);\n', True, {'export', 'let'},
          {'export': 'export z: int, ', 'let': 'let z: int?, '}),
         ('class header after export', 'const H = class (export §x: int) (\n);\n', True, {'let'},
@@ -2384,7 +2385,8 @@ class LanguageServerTests(unittest.TestCase):
                     'textDocument/completion', params(path, line, at - source.rfind('\n', 0, at) - 1))['items']
                     if item['kind'] == 14}
                 self.assertLessEqual(expected, offered)
-                self.assertFalse(offered & {'not', 'promote', 'mut', 'virtual', 'and', 'or', 'invariant'}, offered)
+                self.assertFalse(offered & {'not', 'promote', 'mut', 'virtual', 'and', 'or'}, offered)
+                self.assertEqual('invariant' in offered, 'invariant' in expected)
                 table = self.WORD_STATEMENTS if statements else self.WORD_VALUES
                 # `derive json.Codec<P>` needs the codec library, which takes
                 # most of a check's time in a Debug build: it is imported only

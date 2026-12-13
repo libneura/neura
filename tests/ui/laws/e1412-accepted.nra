@@ -1,6 +1,6 @@
-let Example = module (
-    export let Reflexive = law (
-        claim: { true == true : bool };
+let Safety = module (
+    let Total = law (
+        no_trap: true;
     );
         | proof: {==};
 );

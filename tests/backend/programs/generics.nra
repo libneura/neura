@@ -77,7 +77,7 @@ let Generics = module:program.Entry (
         return result;
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         report(identity<int32>(7) == 7, "identity<int32>");
         console.print_line(identity<string>("identity<string>"));
         report(identity<bool>(true), "identity<bool>");

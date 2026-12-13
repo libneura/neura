@@ -459,10 +459,12 @@ public:
         }
         tier_ = limits_.tier_cache;
         tier_check_ = tier_check_enabled();
-        // Regions and programs skip prepare_step, so a block observer (which
-        // sees every step) runs below tier 2.
+        // A region stays in one frame and honors the remaining call budget
+        // through its allowance. A function program can push/pop frames
+        // natively, so keep calls and returns on the dispatcher for STEP.
         tier2_ = std::min(limits_.tier, tier_ceiling()) >= 2 && !limits_.block_observer;
-        programs_ = tier_->programs();
+        programs_ = tier_->programs() &&
+                    std::ranges::none_of(image_.functions, [](const auto& f) { return f.max_steps != 0; });
 #ifdef NEURA_WASM_RUNTIME
         if (tier2_ && limits_.jit == jit::Mode::On) throw std::invalid_argument("the browser runtime has no native code");
 #else
@@ -471,7 +473,7 @@ public:
 #endif
         // Tier 3 runs function programs: it is on when the cache turns
         // them native (docs/runtime/NVM.md, "Execution tiers").
-        tier3_ = tier2_ && tier_->native_enabled();
+        tier3_ = tier2_ && programs_ && tier_->native_enabled();
         // Native code exists only at tier 2 (docs/runtime/NVM.md, "Native
         // compilation"). --jit=on fails here, before the run starts, when
         // the platform cannot run it.
@@ -685,11 +687,21 @@ public:
 
     std::optional<HostValue> invoke_callback(std::string_view name, std::uint32_t version,
                                              const std::vector<HostValue>& arguments,
-                                             const Execution::HostHandler& host) {
+                                             const Execution::HostHandler& host,
+                                             std::optional<std::uint64_t> step_budget) {
         if (finished_) return std::nullopt;
         if (!pending_) {
             throw std::logic_error("invoke_callback() called without a pending host request");
         }
+        // Limit execution before the first step so a callback cannot perform
+        // an over-budget effect. Nested callbacks may only tighten the limit.
+        struct RestoreLimit {
+            std::uint64_t& limit;
+            std::uint64_t saved;
+            ~RestoreLimit() { limit = saved; }
+        } restore_limit{limits_.max_steps, limits_.max_steps};
+        if (step_budget && steps_ < limits_.max_steps)
+            limits_.max_steps = steps_ + std::min(*step_budget, limits_.max_steps - steps_);
         const auto saved = pending_;
         const auto restore = [&] { pending_ = saved; };
         // The callback's steps are timed as steps; the host's time resumes
@@ -881,6 +893,8 @@ private:
             initialized_ = std::move(other.initialized_);
             record_ = std::exchange(other.record_, tier3::FrameRecord{});
             regions = std::exchange(other.regions, {});
+            budgets = std::exchange(other.budgets, {});
+            charged = std::exchange(other.charged, 0);
             return *this;
         }
         FrameStack(const FrameStack&) = delete;
@@ -921,6 +935,7 @@ private:
         }
 
         void pop_back() {
+            if (!budgets.empty() && budgets.back().depth == record_.size) budgets.pop_back();
             --record_.size;
             record_.slot_size = headers_[record_.size].base;
         }
@@ -929,6 +944,27 @@ private:
             record_.size = 0;
             record_.slot_size = 0;
             hooks.clear();
+            budgets.clear();
+            charged = 0;
+        }
+
+        // Only a tighter deadline needs an entry. The task's own clock moves
+        // with its stack across a suspension, so a sibling never spends it.
+        struct Budget {
+            std::size_t depth;
+            std::uint64_t limit;
+            std::uint64_t deadline;
+        };
+        std::vector<Budget> budgets;
+        std::uint64_t charged = 0;
+        void begin_budget(std::uint64_t steps) {
+            if (!steps) return;
+            if (budgets.empty()) charged = 0;
+            else if (steps >= budgets.back().deadline - charged) return;
+            budgets.push_back({size(), steps, charged + steps});
+        }
+        std::uint64_t remaining_steps() const {
+            return budgets.empty() ? std::numeric_limits<std::uint64_t>::max() : budgets.back().deadline - charged;
         }
 
         // What native code reads and writes (tier3::FrameRecord).
@@ -1212,6 +1248,7 @@ private:
         bool started = false;
         bool done = false;
         bool trapped = false;
+        bool call_limit_trap = false;
         Trap trap;
         PortableGraph result;
         std::uint64_t steps = 0;
@@ -2293,6 +2330,18 @@ private:
         frames.push(function, image_.functions[function].frame_types.size(), arguments, return_slot, return_block,
                     addressable_frames);
 #endif
+        frames.begin_budget(image_.functions[function].max_steps);
+    }
+
+    [[noreturn]] void call_limit_exceeded() {
+        call_limit_trap_ = true;
+        fault(TrapKind::StepLimit, std::to_string(frames_.budgets.back().limit) + " steps per call");
+    }
+
+    void charge_call_steps(std::uint64_t cost) {
+        if (frames_.budgets.empty()) return;
+        if (cost > frames_.remaining_steps()) call_limit_exceeded();
+        frames_.charged += cost;
     }
 
     std::uint64_t frame_cells(std::uint32_t function) const {
@@ -3095,6 +3144,7 @@ private:
                 item.result = child.export_value(event.result, image.functions[item.function].result_type);
             } else if (event.kind == Event::Kind::Trapped) {
                 item.trapped = true;
+                item.call_limit_trap = child.call_limit_trap_;
                 item.trap = event.trap;
             } else {
                 refuse("a parallel item issued a host request");
@@ -3175,8 +3225,10 @@ private:
         // item's state has no scheduler, so an item can start neither an item
         // nor a task (a scheduler operation in one traps "a parallel item
         // cannot use tasks", and the compiler refuses a map in a worker).
-        const auto remaining = limits_.max_steps - std::min(steps_, limits_.max_steps);
-        if (remaining == 0) fault(TrapKind::StepLimit, std::to_string(limits_.max_steps) + " steps");
+        const auto run_left = limits_.max_steps - std::min(steps_, limits_.max_steps);
+        if (!run_left) fault(TrapKind::StepLimit, std::to_string(limits_.max_steps) + " steps");
+        const auto remaining = std::min(frames_.remaining_steps(), run_left);
+        if (!remaining) call_limit_exceeded();
         item->clamped = static_cast<std::uint64_t>(max_steps) > remaining;
         item->max_steps = std::min(static_cast<std::uint64_t>(max_steps), remaining);
         item->charged_cells = parallel_item_cells + item->argument.cells();
@@ -3291,7 +3343,10 @@ private:
         // An item that used up the budget the run's limit clamped it to ended
         // the run, not the item: the run's own trap, as --max-steps gives
         // anywhere else.
-        if (finished->trapped && finished->clamped && finished->trap.kind == TrapKind::StepLimit) {
+        if (finished->trapped && finished->clamped && !finished->call_limit_trap &&
+            finished->trap.kind == TrapKind::StepLimit) {
+            if (frames_.remaining_steps() < limits_.max_steps - std::min(steps_, limits_.max_steps))
+                call_limit_exceeded();
             fault(TrapKind::StepLimit, std::to_string(limits_.max_steps) + " steps");
         }
         if (finished->trapped && finished->clamped_cells && finished->trap.kind == TrapKind::HeapLimit) {
@@ -3307,6 +3362,7 @@ private:
         if (finished->steps > limits_.max_steps - std::min(steps_, limits_.max_steps)) {
             fault(TrapKind::StepLimit, std::to_string(limits_.max_steps) + " steps");
         }
+        charge_call_steps(finished->steps);
         steps_ += finished->steps;
         if (!types_.assignable(image_.functions[finished->function].result_type, slot_type)) {
             fault(TrapKind::InvalidTaskOperation, "a parallel item's result does not match its slot");
@@ -4293,6 +4349,7 @@ private:
         if (steps_ >= limits_.max_steps) {
             fault(TrapKind::StepLimit, std::to_string(limits_.max_steps) + " steps");
         }
+        charge_call_steps(1);
         ++steps_;
         const auto frame = frames_.back();
         if (limits_.block_observer) limits_.block_observer(frame.function, frame.block);
@@ -4856,7 +4913,8 @@ private:
         const std::uint64_t group = kind == nvr::AppendRunKind::TextQuadRange ? 4 : 1;
         const auto start = static_cast<std::uint64_t>(index) + group - 1;
         if (start >= static_cast<std::uint64_t>(end)) return single();
-        const auto remaining_steps = limits_.max_steps - std::min(steps_, limits_.max_steps);
+        const auto remaining_steps = std::min(frames_.remaining_steps(),
+                                              limits_.max_steps - std::min(steps_, limits_.max_steps));
         const auto threshold = std::min(next_collection_, limits_.max_heap_cells);
         const auto heap_room = threshold - std::min(live_cells_, threshold);
         const auto storage_limit = Heap::max_elements();
@@ -5372,6 +5430,7 @@ private:
     }
 
     void charge_auxiliary_steps(std::uint64_t cost) {
+        charge_call_steps(cost);
         steps_ += cost;
         if (scheduler_ && limits_.profile) current_task().steps += cost;
         if (limits_.profile) {
@@ -5765,6 +5824,9 @@ private:
     bool pending_started_ = false;
     std::uint64_t sequence_ = 0;
     std::uint64_t steps_ = 0;
+    // A parallel item that trips its own function's budget keeps its trap
+    // location even when the parent also limited the item's total steps.
+    bool call_limit_trap_ = false;
     // NEURA_TIER_CHECK=2 (tier_shadow.inc): the shadow and the oracle's
     // records, and whether this state is itself a shadow. The shadow is
     // destroyed before the tier cache it shares.
@@ -6297,9 +6359,9 @@ void Execution::complete(const HostCompletion& completion) {
 
 std::optional<HostValue> Execution::invoke_callback(std::string_view name, std::uint32_t version,
                                                     const std::vector<HostValue>& arguments,
-                                                    const HostHandler& host) {
-    if (state_->shadow_) return state_->shadow_invoke_callback(name, version, arguments, host);
-    return state_->invoke_callback(name, version, arguments, host);
+                                                    const HostHandler& host, std::optional<std::uint64_t> step_budget) {
+    if (state_->shadow_) return state_->shadow_invoke_callback(name, version, arguments, host, step_budget);
+    return state_->invoke_callback(name, version, arguments, host, step_budget);
 }
 
 std::uint64_t Execution::steps() const { return state_->steps(); }

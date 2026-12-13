@@ -1,0 +1,13 @@
+import Counter;
+
+const RunningTotal = module:Counter (
+    let total = 0;
+
+    export const add = func(delta: int32) -> int32 {
+        total += delta;
+        return total;
+    };
+
+    .Pure
+    export const invert = func(value: bool) -> bool => !value;
+);

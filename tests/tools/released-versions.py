@@ -32,8 +32,8 @@ NATIVE = '--native' in OPTIONAL
 HOSTS = [argument for argument in OPTIONAL if argument != '--native']
 SERVER_HOST = Path(HOSTS[0]).resolve() if HOSTS else None
 
-NIR_RELEASED = set(range(0, 16)) | {24}
-NVR_RELEASED = set(range(0, 10)) | {18}
+NIR_RELEASED = set(range(0, 16)) | {24, 25}
+NVR_RELEASED = set(range(0, 10)) | {18, 19}
 NIR_UNRELEASED = range(16, 24)
 NVR_UNRELEASED = range(10, 18)
 NIR_REFUSAL = 'NeuraIR format 1.{} was written by a development build of Neura 0.3.1 and is not supported; ' \
@@ -52,7 +52,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(shapes.total(shapes.Point(2, 3)).to_string());
         return program.ExitCode.Ok;
     };
@@ -63,7 +63,7 @@ HELLO = """import Std.Io.Console as console;
 import Std.Program as program;
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line("hello");
         return program.ExitCode.Ok;
     };
@@ -116,7 +116,10 @@ with tempfile.TemporaryDirectory() as scratch:
     (scratch / 'shapes.nra').write_text(SHAPES, encoding='utf-8')
     (scratch / 'app.nra').write_text(APP, encoding='utf-8')
     (scratch / 'hello.nra').write_text(HELLO, encoding='utf-8')
+    (scratch / 'bounded.nra').write_text(HELLO.replace('    export let main', '    .MaxSteps(steps: 100)\n    export let main'),
+                                        encoding='utf-8')
     for command in (['emit-ir', 'shapes.nra', '-o', 'shapes.nir'], ['build', 'app.nra', '-o', 'app.nvr'],
+                    ['emit-ir', 'bounded.nra', '-o', 'bounded.nir'], ['build', 'bounded.nir', '-o', 'bounded.nvr'],
                     ['build', 'hello.nra', '-o', 'hello.nvr']):
         result = run([str(NEURA), *command], scratch)
         if result.returncode != 0:
@@ -125,8 +128,13 @@ with tempfile.TemporaryDirectory() as scratch:
     written = shapes.read_bytes()
     app = scratch / 'app.nvr'
     hello = scratch / 'hello.nvr'
+    bounded = scratch / 'bounded.nvr'
+    if minor(scratch / 'bounded.nir') != 25:
+        failures.append('bounded.nir: a function with a step limit needs NeuraIR 1.25')
+    if minor(bounded) != 19:
+        failures.append(f'bounded.nvr: written as NVR 1.{minor(bounded)}, expected 1.19')
     # A record needs NeuraIR 1.23 and the image of a program that links one
-    # NVR 1.17: both are written as the newest version.
+    # NVR 1.17: both are written at the first supported version that holds them.
     if minor(shapes) != 24:
         failures.append(f'shapes.nir: written as NeuraIR 1.{minor(shapes)}, expected 1.24')
     if minor(app) != 18:
@@ -159,7 +167,7 @@ with tempfile.TemporaryDirectory() as scratch:
         if SERVER_HOST is not None:
             result = run([str(SERVER_HOST), '--listen', '127.0.0.1:0', str(image)], scratch, timeout=60)
             refused(f'NVR 1.{version}: neura-server-host', result, message)
-    for image, output in ((app, '5'), (hello, 'hello')):
+    for image, output in ((app, '5'), (hello, 'hello'), (bounded, 'hello')):
         for name, command in image_entries(image):
             accepted(f'NVR 1.{minor(image)}: {name}', run(command, scratch), output if name.startswith('run') else None)
 

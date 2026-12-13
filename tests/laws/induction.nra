@@ -1,0 +1,48 @@
+let Traverse = module (
+    export const Nat = enum (Zero, Succ(Nat));
+
+    .Pure
+    export let visit = func(flag: bool, remaining: Nat) -> bool => match (remaining) {
+        Nat.Zero => true,
+        Nat.Succ(tail) => visit(!flag, tail),
+    };
+
+    export let Completes = law (
+        for (flag: bool, remaining: Nat);
+        holds: visit(flag, remaining);
+    );
+        | proof: {
+            match (remaining) {
+                Nat.Zero => {==},
+                Nat.Succ(tail) => Completes(!flag, tail),
+            }
+        };
+
+    .Pure
+    export let reset = func(outer: uint64, inner: uint64) -> bool {
+        if (inner > 0) {
+            return reset(outer, inner - 1);
+        }
+        if (outer > 0) {
+            return reset(outer - 1, 4);
+        }
+        return true;
+    };
+
+    export let Finishes = law (
+        for (outer: uint64, inner: uint64);
+        measure: outer, inner;
+        holds: reset(outer, inner);
+    );
+        | proof: {
+            if (inner > 0) {
+                Finishes(outer, inner - 1)
+            } else {
+                if (outer > 0) {
+                    Finishes(outer - 1, 4)
+                } else {
+                    {==}
+                }
+            }
+        };
+);

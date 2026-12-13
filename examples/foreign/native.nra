@@ -19,7 +19,7 @@ export let Native = module:program.Entry (
         return values.ForeignValue.Int32(if (left < right) -1 else if (left > right) 1 else 0);
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last linker = linkers.native_linker();
 
         // Std.DynamicForeign: look up strlen at run time and describe it.

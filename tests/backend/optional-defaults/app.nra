@@ -3,7 +3,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(library.call());
         console.print_line(library.call(flag: nil, count: 9));
         console.print_line(library.call(nil, light: nil));

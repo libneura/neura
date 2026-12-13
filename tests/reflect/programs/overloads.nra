@@ -82,7 +82,7 @@ const call = func(target: variants.Variant, label: string, arguments: List<varia
 };
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let money = new Money();
         let target = variants.of(money);
         console.print_line("Money:");

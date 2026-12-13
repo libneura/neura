@@ -26,7 +26,7 @@ let Box = class:Base (
 );
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let box = new Box(10);
         console.print_line(box.unless.to_string() + " " + box.twice.to_string() + " " + box.shifted.to_string());
         console.print_line(box.total.to_string() + " " + box.doubled.to_string() + " " + box.sum.to_string());

@@ -91,6 +91,10 @@ private:
     }
 
     void walk(const IrType& type, ContainmentStep& step, std::size_t from) {
+        if (type.kind == TypeKind::Table && type.arguments.size() == 2) {
+            walk(type.arguments.back(), step, from);
+            return;
+        }
         if (type.kind == TypeKind::Tuple) {
             for (std::size_t element = 0; element < type.arguments.size(); ++element) {
                 step.tuple.push_back(element);

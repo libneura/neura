@@ -9,7 +9,7 @@ let Fragile = class (export divisor: int) (
 );
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let good = new Fragile(1);
         console.print_line($"{good == good}");
         let bad = new Fragile(0);

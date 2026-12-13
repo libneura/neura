@@ -19,7 +19,7 @@ The following public declarations are taken from the module source; each links t
 
 - **Map** · [`export let Map = class<K, V> implements MutableMap<K, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L22)
   A mutable hash table that visits entries in insertion order. Tagged `.NotThreadSafe`.
-- **Map.Map** · [`export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(K) -> uint32, equal: func(K, K) -> bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L37)
+- **Map.Map** · [`export let init = func(seal: Seal, hash_table: hash_core.HashCore, hash: func(K) -> uint32, equal: func(K, K) -> bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L37)
   Initializes a map over the empty table supplied by the module factory.
 - **Map.Map** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/map.nra#L44)
   Returns the number of entries.

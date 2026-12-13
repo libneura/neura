@@ -38,7 +38,7 @@ let Parts = module:program.Entry (
         return context.run(dispatcher);
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode =>
+    export let main = func(args: string[]) -> program.ExitCode =>
         desktop.run_application(new desktop.Registry(new(["parts.rename"])), start);
 );
 ```

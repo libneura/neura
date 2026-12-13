@@ -15,7 +15,7 @@ const text_of = func(value: Result<string>) -> string => match (value) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let shape = Shape("box", Point(1, 2.5), nil, (3, 4), Pair<string, int>("t", 5));
         let text = text_of(ShapeJson.encode(shape));
         console.print_line(text);

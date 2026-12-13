@@ -20,7 +20,7 @@ import Std.Time.FixedClock as fixed_clock;
 import Std.Time.Instant as instant;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let source: RandomSource = randoms.seeded(0);
         if (args[0] == "secure") {
             match (secure_randoms.create()) {

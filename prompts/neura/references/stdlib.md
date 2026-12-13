@@ -57,7 +57,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line("plain text, no formatting");       // stdout + newline
         console.write("no newline; ");                         // stdout, as is
         console.println("{}, {}!", "hello", "Neura");          // formatted + newline
@@ -98,7 +98,7 @@ import Std.Text.Strings as strings;
 import Std.Core.StringBuilder as builders;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let csv = " alpha,beta,gamma ";
         let parts = csv.trim().split(",");                 // List<string>
         console.print_line(strings.join(parts, " | "));
@@ -169,7 +169,7 @@ const find_user = func(id: int) -> string? {
 };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         for (let text in ["8080", "99999", "http"]) {
             let outcome = parse_port(text);
             let shown = match (outcome) {
@@ -221,7 +221,7 @@ import Std.Core.Ordering as ordering;
 import Std.Text.Strings as strings;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         // Built-in list plus helpers
         let numbers: List<int> = new([5, 3, 9, 1]);
         sorting.sort_ascending(numbers);                          // in place, on a kernel
@@ -361,7 +361,7 @@ import Std.Core.Optional as optional;
 import Std.Core.Result as result;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         match (json.parse("{\"name\": \"Ada\", \"tags\": [1, 2]}")) {
             result.Result.Ok(document) => {
                 match (document) {
@@ -434,7 +434,7 @@ import Std.Program as program;
 import Std.Random.Random as randoms;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let rng = randoms.seeded(42);                  // deterministic xoshiro256**
         let first = rng.next_int_below(100);
         let again = randoms.seeded(42).next_int_below(100);

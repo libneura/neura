@@ -11,6 +11,9 @@
 #include "neura-ir/inline_limit.hpp"
 #include "neura-ir/lifetime.hpp"
 #include "neura-ir/ir.hpp"
+#include "neura-ir/law_core.hpp"
+#include "neura-ir/law_program.hpp"
+#include "neura-ir/linker.hpp"
 #include "neura-ir/reference_storage.hpp"
 #include "neura-ir/specialize.hpp"
 #include "neura-ir/storage.hpp"
@@ -98,7 +101,9 @@ struct TestSource {
     std::vector<tooling::TestInfo> catalog;
 };
 
-TestSource discover_test_source(const Options& options) {
+using LawTests = std::map<std::string, std::size_t>;
+
+TestSource discover_test_source(const Options& options, LawTests* law_tests = nullptr) {
     // Discovery does semantic analysis but never links native code, converts
     // circuits, initializes modules, or executes any user function.
     auto analysis_options = options;
@@ -116,6 +121,23 @@ TestSource discover_test_source(const Options& options) {
     neura::require_valid_lowered_ir(program, "before specialization");
     auto catalog = neura::tooling::discover_tests(program, options.files,
                                                    options.test_workspace.value_or(fs::current_path()));
+    if (law_tests && !options.schedule) {
+        for (const auto index : tested_laws(program)) {
+            const auto& record = program.laws[index];
+            const auto& span = program.symbols[record.owner].span;
+            const auto listed = std::ranges::any_of(options.files, [&](const auto& file) {
+                std::error_code error;
+                return fs::equivalent(file, span.file, error) && !error;
+            });
+            if (!listed) continue;
+            const auto file = fs::weakly_canonical(span.file);
+            const auto path = fs::relative(file, options.test_workspace.value_or(fs::current_path())).generic_string();
+            const auto name = provider_law_name(program, record);
+            const auto id = path + "::" + name;
+            law_tests->emplace(id, index);
+            catalog.push_back({record.law_symbol, id, name, name, file.generic_string(), path, span});
+        }
+    }
     if (!options.test_filters.empty()) {
         const std::set<std::string> selected(options.test_filters.begin(), options.test_filters.end());
         for (const auto& id : selected) {
@@ -136,6 +158,9 @@ nvr::Image convert_test_source(const Options& options, TestSource& source) {
         throw std::runtime_error("no tests found: a test is an exported, zero-argument void function named "
                                  "test_* in a module of the listed files");
     }
+    // The function catalog predates law erasure. Its symbols can move
+    // when a preceding declaration was a law or one of its parameters.
+    neura::erase_laws(program, tests);
     neura::specialize(program);
     neura::check_using_results(program);
     neura::check_storage(program, neura::StorageStage::Specialized);
@@ -209,7 +234,8 @@ std::string test_failure(const nvm::RunResult& result, const nvr::Image& image,
 // with test_ in a module of the listed files is a test. Each test runs in a
 // fresh execution of one image, so no state carries over between tests.
 int run_tests(const Options& options) {
-    auto source = discover_test_source(options);
+    LawTests law_tests;
+    auto source = discover_test_source(options, &law_tests);
     auto& [program, catalog] = source;
     if (options.list_tests) {
         if (options.test_format_json) {
@@ -220,6 +246,56 @@ int run_tests(const Options& options) {
             for (const auto& test : catalog) std::cout << test.id << '\n';
         }
         return 0;
+    }
+    std::unique_ptr<neura::tooling::TestReporter> reporter;
+    std::size_t failed = 0;
+    std::size_t ran = catalog.size();
+    if (options.test_reporter_json) {
+        reporter = std::make_unique<neura::tooling::TestReporter>();
+        reporter->event("runStart", {{"count", options.schedule ? std::size_t{1} : catalog.size()}});
+    }
+    const auto report_summary = [&] {
+        if (reporter) reporter->event("summary", {{"total", ran}, {"passed", ran - failed}, {"failed", failed}});
+        else std::cout << ran << " test(s), " << ran - failed << " passed, " << failed << " failed\n";
+    };
+    // Laws are erased at specialization. Run the selected samples against
+    // the same typed program the checker used, before building the remaining
+    // tests' circuit. Discovery and --list never evaluate a sample.
+    if (!law_tests.empty()) {
+        LawCheckSession checker(program, options.proof_fuel.value_or(default_proof_fuel));
+        for (const auto& test : catalog) {
+            const auto found = law_tests.find(test.id);
+            if (found == law_tests.end()) continue;
+            const auto& law = program.laws[found->second];
+            const auto cases = tested_cases(program.symbols[law.law_symbol]);
+            const auto note = " [TESTED, " + std::to_string(cases) + " cases]";
+            if (reporter) reporter->event("testStart", neura::tooling::test_info_json(test));
+            const auto start = std::chrono::steady_clock::now();
+            std::string message;
+            try {
+                checker.test(law, cases);
+            } catch (const Diagnostic& error) {
+                ++failed;
+                message = std::string(error.code()) + " " + error.what();
+                if (error.data()) for (const auto& text : error.data()->notes) message += "\n  " + text;
+            }
+            if (reporter) {
+                const auto duration = std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - start).count();
+                reporter->event("testResult", {{"id", test.id}, {"name", test.name},
+                    {"state", message.empty() ? "passed" : "failed"}, {"duration", duration},
+                    {"steps", 0}, {"peakHeapCells", 0}, {"message", message}, {"note", note}});
+            } else {
+                std::cout << (message.empty() ? "PASS " : "FAIL ") << test.label << note;
+                if (!message.empty()) std::cout << ": " << message;
+                std::cout << '\n';
+            }
+        }
+        std::erase_if(catalog, [&](const auto& test) { return law_tests.contains(test.id); });
+        if (catalog.empty()) {
+            report_summary();
+            return failed == 0 ? 0 : 1;
+        }
     }
     const auto test_image = convert_test_source(options, source);
     std::vector<std::string> names;
@@ -257,11 +333,6 @@ int run_tests(const Options& options) {
     for (const auto& file : options.files) {
         test_labels.insert(neura::backend::source_label(program, file.generic_string()));
     }
-    std::unique_ptr<neura::tooling::TestReporter> reporter;
-    if (options.test_reporter_json) {
-        reporter = std::make_unique<neura::tooling::TestReporter>();
-        reporter->event("runStart", {{"count", options.schedule ? std::size_t{1} : catalog.size()}});
-    }
     std::unique_ptr<neura::tooling::TestOutputCapture> captured;
     std::vector<std::chrono::steady_clock::time_point> started(catalog.size());
     const auto begin = [&](std::size_t i) {
@@ -284,7 +355,6 @@ int run_tests(const Options& options) {
 #endif
     provide_native_library(image, host.services);
     const auto bindings = neura::nvm::bind(image, host.registry);
-    std::size_t failed = 0;
     std::optional<std::size_t> saved_schedule_test;
     // `note` follows the test's name: which schedule failed, or how many ran.
     const auto finished = [&](std::size_t i, const neura::nvm::RunResult& result, const std::string& note = {},
@@ -377,7 +447,6 @@ int run_tests(const Options& options) {
         return runner::run_bound(image, host, bindings, {}, test_limits, virtual_time);
     };
     const auto passed = [](const neura::nvm::RunResult& result) { return result.completed && result.status == 0; };
-    std::size_t ran = catalog.size();
     if (options.schedule) {
         // Reproduction: the one test of the saved schedule, under exactly
         // its choices, quantum, and clock.
@@ -467,8 +536,7 @@ int run_tests(const Options& options) {
         if (reporter) reporter->event("coverage", {{"path", path}, {"granularity", "mapped-block-line"}});
         else std::cerr << "neura: source-map line coverage was written to " << path << '\n';
     }
-    if (reporter) reporter->event("summary", {{"total", ran}, {"passed", ran - failed}, {"failed", failed}});
-    else std::cout << ran << " test(s), " << ran - failed << " passed, " << failed << " failed\n";
+    report_summary();
     std::cout.flush();
     report_tiers(options, tiers, times);
     return gpu.finish(failed == 0 ? 0 : 1, options.stats);

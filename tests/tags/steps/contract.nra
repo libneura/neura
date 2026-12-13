@@ -1,0 +1,30 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+.MaxSteps(steps: 1)
+const identity = func(x: int) -> int => x;
+
+let Contract = module (
+    .MaxSteps(steps: 6)
+    export let run = func(count: int) -> int;
+);
+
+const Test = module:Contract (
+    .MaxSteps(steps: 500)
+    export const run = func(count: int) -> int {
+        let v = 0;
+        while (v < count) {
+            v += 1;
+        }
+        return v;
+    };
+);
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(identity(41).to_string());
+        console.print_line(identity(42).to_string());
+        console.print_line(Test.run(300).to_string());
+        return program.ExitCode.Ok;
+    };
+);

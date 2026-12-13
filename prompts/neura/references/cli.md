@@ -88,7 +88,7 @@ neura run --replay trace.txt app.nvr          # replay them without touching the
 
 - A build is deterministic: the same program and options give the same bytes.
 - The image needs no sources. Traps print their source location when the image has a source map.
-- `build` fails with `the program has no entry point` when no module overrides `Std.Program.Entry.main`. Library files are checked with `check` and exercised with `test`.
+- `build` fails with `the program has no entry point` when no module implements `Std.Program.Entry.main`. Library files are checked with `check` and exercised with `test`.
 
 ## Capabilities
 

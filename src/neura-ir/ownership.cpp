@@ -426,6 +426,7 @@ private:
     }
 
     bool contains_owner(const IrType& type) const {
+        if (type.kind == TypeKind::Table) return holds_owner(type.arguments.back());
         if (type.kind != TypeKind::Array && type.kind != TypeKind::List && type.kind != TypeKind::Tuple) return false;
         return std::ranges::any_of(type.arguments, [&](const IrType& part) { return holds_owner(part); });
     }

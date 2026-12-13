@@ -4,7 +4,7 @@ import Std.Crypto.Kdf.Argon2 as argon2;
 import Std.Program as program;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let _ = argon2.argon2id(new([1]), new([1, 2, 3]), new argon2.Argon2Params(8, 1, 1, 32));
         return program.ExitCode.Ok;
     };

@@ -32,7 +32,7 @@ enum class TagGroup : std::uint8_t {
 
 // The kinds of declaration a tag may precede.
 enum class TagTarget : std::uint8_t {
-    Module, Class, Interface, Enum, Variant, Function, Method, Field, Global, Local, Parameter,
+    Module, Class, Interface, Enum, Variant, Function, Method, Field, Global, Local, Parameter, Law,
 };
 
 // Masks of TagTarget bits, as tags.def writes them.
@@ -48,11 +48,12 @@ inline constexpr std::uint32_t Field = 1u << 7;
 inline constexpr std::uint32_t Global = 1u << 8;
 inline constexpr std::uint32_t Local = 1u << 9;
 inline constexpr std::uint32_t Parameter = 1u << 10;
+inline constexpr std::uint32_t Law = 1u << 11;
 inline constexpr std::uint32_t Types = Class | Interface | Enum;
 inline constexpr std::uint32_t Callables = Function | Method;
 inline constexpr std::uint32_t Values = Field | Global;
 // Everything a file, module, class, interface, or enum declares.
-inline constexpr std::uint32_t Declarations = Module | Types | Variant | Callables | Values;
+inline constexpr std::uint32_t Declarations = Module | Types | Variant | Callables | Values | Law;
 } // namespace tag_targets
 
 enum class TagId : std::uint16_t {
@@ -104,6 +105,9 @@ void print_tag(std::ostream& out, const TagInfo& tag);
 
 // The tags persisted on a symbol.
 bool has_tag(const IrSymbol& symbol, TagId tag);
+// The tightest .MaxSteps on the function and its overridden declarations.
+// Zero denotes an invocation without a local budget.
+std::uint64_t call_step_limit(const IrProgram& program, SymbolId id);
 // The value of a named text argument of the symbol's first `tag`, or the
 // tag's default when the argument was not written.
 std::optional<std::string> tag_text(const IrSymbol& symbol, TagId tag, std::string_view argument);

@@ -1,5 +1,4 @@
-// An interpolated string in a law's claim is text, and proofs over strings
-// wait for a later phase (E1421), whether it is formatted or joined.
+// String interpolation invokes formatting, which is outside the law core.
 let Texts = module (
     let Same = law (
         for (flag: bool);

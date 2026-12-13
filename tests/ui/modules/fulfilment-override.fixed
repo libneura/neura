@@ -1,0 +1,7 @@
+let Source = module (
+    export let read = func() -> int;
+);
+
+const Fixed = module:Source (
+    export const read = func() -> int => 42;
+);

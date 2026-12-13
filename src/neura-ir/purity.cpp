@@ -85,6 +85,8 @@ bool immutable_type(const IrProgram& program, const IrType& type) {
         case TypeKind::String:
         case TypeKind::TypeParameter:
             return true;
+        case TypeKind::Table:
+            return check(item.arguments.back());
         case TypeKind::Tuple:
             return std::ranges::all_of(item.arguments, check);
         case TypeKind::Enum: {
@@ -205,6 +207,9 @@ public:
             }
         }
         out_.ownership_cause = result_cause_;
+        // A resource limit can end execution even for a pure expression.
+        // Keep its frame and do not delete calls whose result is unused.
+        if (!bodies.empty() && call_step_limit(a_.program_, bodies.front()->owner)) out_.optimizer.traps = true;
         return std::move(out_);
     }
 
@@ -906,6 +911,21 @@ public:
             if (Roots borrowed; targets.size() == 1 && unique_borrow(node, targets.front(), slots, borrowed)) {
                 may(out_.traps, "calls a method, which may reach the frame-depth limit", node.span);
                 return typed(node.type, borrowed);
+            }
+            // A separately compiled default can run before any provider is
+            // linked. Fulfilment enforces the requirement's purity. It says
+            // nothing about allocation, traps or which arguments escape.
+            if (targets.empty() && a_.valid(node.symbol) && !node.operands.empty() &&
+                node.operands.front().type.kind == TypeKind::Module) {
+                const auto& required = a_.symbol(node.symbol);
+                if (required.exported && !required.external && !required.has_body &&
+                    has_tag(required, TagId::Pure)) {
+                    precise_unknown("calls an abstract pure operation", node.span);
+                    leak_arguments(slots, "passes it to a pure requirement", node.span, no_symbol, 1);
+                    Roots result = fresh();
+                    for (std::size_t i = 1; i < slots.size(); ++i) result.join(graph(slots[i]));
+                    return typed(node.type, result);
+                }
             }
             if (targets.empty()) {
                 precise_unknown("calls a method with no known target", node.span);
@@ -1713,7 +1733,10 @@ void check_pure_tags(const IrProgram& program, const std::function<bool(SymbolId
         if (item.kind != SymbolKind::Function || !has_tag(item, TagId::Pure)) continue;
         // A law may state an obligation for a bodyless requirement. The
         // proof kernel checks the concrete implementation on fulfillment.
-        if (requirements.contains(id)) continue;
+        // An exported module requirement is an obligation on its
+        // implementation, even when no law calls it.
+        if (requirements.contains(id) || (item.exported && !item.has_body && !item.external &&
+            valid(item.owner) && program.symbols[item.owner].kind == SymbolKind::Module)) continue;
         // A prebuilt module's tag was checked when the module was compiled.
         if (!specialized && opaque && opaque(id)) continue;
         if (specialized && in_template(id)) continue;

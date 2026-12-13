@@ -1,0 +1,6 @@
+import Toggle;
+
+const Inverter = module:Toggle (
+    .Pure
+    export const invert = func(input: bool) -> bool => !input;
+);

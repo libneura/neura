@@ -18,7 +18,7 @@ let Derived = class : Base (
 );
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last d = new Derived();
         console.print_line("base sees " + d.base_view() + ", derived sees " + d.derived_view());
         return program.ExitCode.Ok;

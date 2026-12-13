@@ -14,7 +14,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 export let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let names = array_list.create<string>();
         names.add("Ada");
         for (let name in names) {
@@ -34,6 +34,7 @@ Ada
 | Area | Modules |
 | --- | --- |
 | `Std.Core` | `Failure`, `Unit`, `Cell`, `Pointer`, `Ordering`, `Comparable`, `Comparators`, `Arithmetic`, `Hash`, `Error`, `Optional`, `Result`, `IntRange`, `Version`, `String`, `StringBuilder`, `Character`, `UnicodeScript`, `UnicodeBlock`, `Variadic`, `Int8` … `Int64`, `UInt8` … `UInt64`, `Float16`, `BFloat16`, `Float32`, `Float64`, `Bool` |
+| `Std.Modules` | [Certified handles and isolated provider sessions](Module-Interfaces#injection) |
 | `Std.Text` | `Strings`, `Scalars`, `Regex`, `Charsets` |
 | `Std.Collections` | The interfaces `Iterator`, `Iterable`, `Collection`, `MutableCollection`, `List`, `MutableList`, `Set`, `MutableSet`, `SortedSet`, `Queue`, `Deque`, `Map`, `MutableMap`, `SortedMap`; `ArrayList`, `ArrayDeque`, `LinkedList`, `PriorityQueue`, `BitSet`, `OrdinalMap`, `Map`, `Set`, `IntMap`, `StringMap`, `TreeMap`, `TreeSet`, `ImmutableList`, `ImmutableSet`, `ImmutableMap`, `Sequence`, `Sorting`, `Lists`, `Sets`, `Maps` |
 | `Std.Math` | `Math` (an fdlibm 5.3 port), `BigInteger`, `BigDecimal` |

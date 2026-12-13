@@ -12,7 +12,7 @@ const E2 = enum (None, Some(W));
 const B = record<T> (v: T);
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let z = F(0.0);
         let nz = F(-0.0);
         let nan = F(0.0 / 0.0);

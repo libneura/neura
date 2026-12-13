@@ -11,7 +11,7 @@ import Std.Reflect.Core.TypeRegistry as registry;
 import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(if (registry.find_name("Random.Seal") == nil) "no Random.Seal" else "Random.Seal");
         last real = variants.of(random.seeded(1));
         last zero: uint64 = 0;

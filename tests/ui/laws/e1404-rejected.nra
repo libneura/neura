@@ -1,13 +1,14 @@
 let Base = module (
     .Pure
-    export let value = func() -> bool;
+    export let value = func(pair: (bool, bool)) -> (bool, bool);
 
-    export let AlwaysTrue = law (
-        claim: { value() == true : bool };
+    export let Identity = law (
+        for pair: (bool, bool);
+        claim: { value(pair) == pair : (bool, bool) };
     );
 );
 
 let Derived = module:Base (
     .Pure
-    export override let value = func() -> bool => true;
+    export let value = func(pair: (bool, bool)) -> (bool, bool) => pair;
 );

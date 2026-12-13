@@ -46,7 +46,7 @@ let Key = class (export id: int) (
 );
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let a = new Key(1);
         let b = new Key(1);
         let none: Key? = nil;
@@ -69,7 +69,7 @@ let Key = class (export id: int) (
 );
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let a = new Key(1);
         let b = new Key(1);
         let none: Key? = nil;
@@ -128,7 +128,7 @@ import Std.Program as program;
 import Keys as keys;
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let a = new keys.Key(1);
         let b = new keys.Key(1);
         console.print_line($"{keys.same(a, b)} {keys.equal(a, b)} {a == b} {a === b}");
@@ -194,7 +194,7 @@ const by_interface = func<T: I>(a: T, b: T) -> bool {
 };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let a = new Key(1);
         let b = new Key(2);
         console.print_line($"{by_class(a, b)} {by_class(a, a)} {by_interface(a, b)} {by_interface(a, a)}");

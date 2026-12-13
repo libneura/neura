@@ -29,7 +29,7 @@ extension const shout = func(text: string) -> string => text + "!";
 const Color = enum (Red, Green);
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let counter = new Counter();
         console.print_line(new Shape().name() + " " + Tools.help() + " " + counter.step(1).to_string() + " " +
                            local().to_string() + " " + "hey".shout());

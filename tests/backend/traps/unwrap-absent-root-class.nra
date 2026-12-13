@@ -8,7 +8,7 @@ import Std.Program as program;
 let Box = class ( export let size: int = 1; );
 
 let UnwrapAbsentRootClass = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let present: class? = new Box();
         let absent: class? = nil;
         console.print_line(((present as class) is Box).to_string());

@@ -46,7 +46,7 @@ import "./pages.nir".Pages as pages;
 let App = module:program.Entry (
     let receive = func(event: ui.ClickEvent) { };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let parts: int32[] = [0, -1, 2];
         pages.show(false, parts, "title", receive);
         return program.ExitCode.Ok;
@@ -59,7 +59,7 @@ let view = html(value: int32) { <p>{value}</p> }
     or html(value: string) { <p>{value}</p> };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         view(42);
         view("text");
         return program.ExitCode.Ok;
@@ -272,7 +272,7 @@ import Std.Ui as ui;
 import Std.Program as program;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         {body}
         return program.ExitCode.Ok;
     }};

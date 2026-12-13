@@ -81,16 +81,16 @@ export let Date = module (
 
     /// @brief The number of names in `table`.
     .[Pure, ThreadSafe]
-    let table_size = func(table: int) -> int => if (table == MonthNames) 12 else 7;
+    let table_size = func(name_set: int) -> int => if (name_set == MonthNames) 12 else 7;
 
     /// @brief Name `index` of `table`.
     .[Pure, ThreadSafe]
-    let name_of = func(table: int, index: int) -> string {
-        if (table == MonthNames) {
+    let name_of = func(name_set: int, index: int) -> string {
+        if (name_set == MonthNames) {
             return "JanFebMarAprMayJunJulAugSepOctNovDec".slice(index * 3, index * 3 + 3);
         }
         last short = "MonTueWedThuFriSatSun".slice(index * 3, index * 3 + 3);
-        if (table == DayNames) {
+        if (name_set == DayNames) {
             return short;
         }
         if (index == 1) {
@@ -186,12 +186,12 @@ export let Date = module (
 
         /// @brief Consumes the first name of `table` found at the cursor and returns its index, or records a failure
         /// naming `what` and returns -1.
-        export const name = func(table: int, what: string) -> int {
+        export const name = func(name_set: int, what: string) -> int {
             if (failed) {
                 return -1;
             }
-            for (let i = 0; i < table_size(table); i++) {
-                last candidate = name_of(table, i);
+            for (let i = 0; i < table_size(name_set); i++) {
+                last candidate = name_of(name_set, i);
                 if (matches_at(candidate)) {
                     pos += candidate.byte_length;
                     return i;

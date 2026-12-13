@@ -13,7 +13,7 @@ const relay = func(by: int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         scope {
             let task = spawn relay(0);
             console.print_line("before");

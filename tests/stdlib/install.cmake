@@ -35,7 +35,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 export let Hello = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line("installed library");
         return program.ExitCode.Ok;
     };

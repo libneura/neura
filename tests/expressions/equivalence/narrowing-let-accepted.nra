@@ -37,7 +37,7 @@ const rebound = func(b: Box?, c: Box?) -> int {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let one = new Box();
         console.print_line(across(one, [one, nil], one).to_string());
         console.print_line(across(nil, [], nil).to_string());

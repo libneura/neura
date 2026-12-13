@@ -19,7 +19,7 @@ const pick = func(x: int) -> int {
 };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line($"{pick(3)}");
         console.print_line($"{pick(1)}");
         return program.ExitCode.Ok;

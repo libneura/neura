@@ -36,7 +36,7 @@ let DeferredGenericMethods = module:program.Entry (
         return item.name();
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let box = new Box<int>(7);
         let paired = box.pair();
         console.print_line(paired.value.to_string());

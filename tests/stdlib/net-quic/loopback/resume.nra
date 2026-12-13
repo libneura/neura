@@ -205,7 +205,7 @@ const close = func(held: connections.QuicConnection?) {
 };
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last certificate = args[0];
         last any = new socket_addr.SocketAddr(ip.IpAddr.V4(ipv4.localhost()), 0);
         last endpoint = result.expect<endpoints.QuicEndpoint>(endpoints.bind(any,

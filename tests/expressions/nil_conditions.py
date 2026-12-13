@@ -104,7 +104,7 @@ let State = module (
 );
 
 let Entry = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
 BODY
         return program.ExitCode.Ok;
     };

@@ -52,7 +52,7 @@ const f = func() -> string {
 };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line($"{width} {height} {low} {high} {label} {scale} {first.x} {second.x} {left} {right}");
         console.print_line(f());
         return program.ExitCode.Ok;

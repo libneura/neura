@@ -81,6 +81,6 @@ let Http1FuzzTests = module (
 
 // Each input of the campaigns as a run of its own (support/mutator.nra, `member`).
 let Http1FuzzInputs = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode =>
+    export let main = func(args: string[]) -> program.ExitCode =>
         mutator.member(Http1FuzzTests.campaigns(), args);
 );

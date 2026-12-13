@@ -351,7 +351,7 @@ endif()
 
 # Diagnostics.
 set(prefix "import Std.Program as program;\nimport c(\"mathops.h\", \"libmathops.a\") as m;\n")
-set(body "export let Main = module:program.Entry (\n    export override let main = func(args: string[]) -> program.ExitCode {\n")
+set(body "export let Main = module:program.Entry (\n    export let main = func(args: string[]) -> program.ExitCode {\n")
 set(tail "        return program.ExitCode.Ok;\n    };\n);\n")
 expect_error("${prefix}${body}        m.MATHOPS_TWICE(2);\n${tail}"
              "the C declaration 'MATHOPS_TWICE' was not imported: it is a function-like macro")
@@ -403,7 +403,7 @@ if(NOT CMAKE_HOST_WIN32)
     string(CONCAT results_head "import Std.Io.Console as console;\nimport Std.Program as program;\n"
                      "import c(\"results.h\", \"libresults.a\") as r;\n"
                      "export let Main = module : program.Entry (\n"
-                     "    export override let main = func(args: string[]) -> program.ExitCode {\n")
+                     "    export let main = func(args: string[]) -> program.ExitCode {\n")
     set(results_tail "        return program.ExitCode.Ok;\n    };\n);\n")
     file(WRITE "${TEST_DIR}/results.nra" "${results_head}"
          "        console.print_line((r.maybe(1) != nil).to_string() + \" \" + (r.maybe(0) != nil).to_string() + \" \"\n"
@@ -430,7 +430,7 @@ file(WRITE "${TEST_DIR}/null-argument.nra"
      "import Std.Io.Console as console;\nimport Std.Program as program;\n"
      "import Std.DynamicForeign.MemorySegment as segments;\nimport c(\"nullability.h\") as nullable;\n"
      "export let Main = module : program.Entry (\n"
-     "    export override let main = func(args: string[]) -> program.ExitCode {\n"
+     "    export let main = func(args: string[]) -> program.ExitCode {\n"
      "        let below = segments.of_address(-8) as segments.MemorySegment;\n"
      "        console.print_line(\"before\");\n"
      "        console.print_line(nullable.strlen(below.reinterpret(8).as_slice_from(8)).to_string());\n"

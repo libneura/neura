@@ -320,7 +320,19 @@ private:
         }
         if (value.type) type(*value.type);
         types(value.type_arguments);
-        if (!value.type_arguments.empty() && !value.operands.empty()) {
+        if (value.kind == Expr::Kind::Table && value.open) {
+            const auto offset = value.open->offset;
+            angle_span({{}, 1, 1, value.span.offset, offset - value.span.offset});
+            hints_.container_opens.insert(offset);
+            hints_.comma_lists.insert(offset);
+            const auto [open, close] = delimited(offset, "(", ")");
+            if (open && close && open->span.line != close->span.line) {
+                hints_.bodies.insert(offset);
+                const auto end = index_at(close->span.offset);
+                if (end > 0 && tokens_[end - 1].text != ",")
+                    hints_.trailing_commas.insert(close->span.offset);
+            }
+        } else if (!value.type_arguments.empty() && !value.operands.empty()) {
             const auto start = value.operands.front().span.offset + value.operands.front().span.length;
             const auto end = value.open ? value.open->offset : value.span.offset + value.span.length;
             if (end > start) angle_span({{}, 1, 1, start, end - start});

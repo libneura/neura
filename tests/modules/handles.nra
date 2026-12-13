@@ -1,0 +1,27 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Score = module (
+    export let value = func(input: int) -> int;
+);
+
+let Bonus = module:Score (
+    export let value = func(input: int) -> int => input + 1;
+);
+
+const Double = module:Bonus (
+    export override const value = func(input: int) -> int => input * 2;
+);
+
+const choose = func(twice: bool) -> module<Bonus> => if (twice) Double else Bonus;
+
+const score = func(rule: module<Score>) -> int => rule.value(8);
+
+let App = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last maybe: module<Score>? = choose(false);
+        last rule: module<Score> = maybe ?? Double;
+        console.println("{} {}", score(rule), score(choose(true)));
+        return program.ExitCode.Ok;
+    };
+);

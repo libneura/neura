@@ -108,7 +108,7 @@ const serve_https = func(certificate: string, key: string) -> result.Result<int>
 };
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last outcome = if (args[0] == "tls") serve_https(args[1], args[2]) else serve_h2c();
         match (outcome) {
             result.Result.Ok(_) => {

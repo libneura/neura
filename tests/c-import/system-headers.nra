@@ -11,7 +11,7 @@ import c("math.h") as math_h;
 // bits/mathcalls.h, which is not an underscore header, so none of them is
 // imported (ForeignInterop.md, C imports).
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(stdio.remove("/nonexistent-neura-test-file").to_string());
         console.print_line(stdlib.abs(-5).to_string() + " " + stdlib.atoi("42").to_string());
         console.print_line(string_h.strlen("hello").to_string());

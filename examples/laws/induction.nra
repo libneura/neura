@@ -1,0 +1,44 @@
+let Countdown = module (
+    .Pure
+    export let drain = func(n: uint32) -> uint32 =>
+        if (n == 0) 0 else drain(n - 1);
+
+    export let ReachesZero = law (
+        for n: uint32;
+        measure: n;
+        claim: { drain(n) == 0 : uint32 };
+    );
+        | proof: {
+            if (n == 0) {
+                {==}
+            } else {
+                ReachesZero(n - 1)
+            }
+        };
+
+    .Pure
+    export let flip_twice = func(n: uint32, flag: bool) -> bool {
+        let left = n;
+        let current = flag;
+        while (left != 0) {
+            current = !current;
+            current = !current;
+            left -= 1;
+        }
+        return current;
+    };
+
+    export let PreservesFlag = law (
+        for (n: uint32, flag: bool);
+        claim: { flip_twice(n, flag) == flag : bool };
+    );
+        | proof: {
+            loop_induct(flip_twice) {
+                invariant(current): { current == flag : bool };
+                variant(left): left;
+                entry: {==};
+                step: invariant;
+                exit: invariant;
+            };
+        };
+);

@@ -67,8 +67,9 @@ inline constexpr std::uint16_t nir_value_records_minor = 23;
 // This minor adds the primitive type kind `char`, a Unicode scalar value
 // (docs/lang/Types.md, Characters). No new node operation.
 inline constexpr std::uint16_t nir_char_minor = 24;
+inline constexpr std::uint16_t nir_modules_minor = 25;
 // The highest minor version this code reads and writes.
-inline constexpr std::uint16_t nir_minor_version = nir_char_minor;
+inline constexpr std::uint16_t nir_minor_version = nir_modules_minor;
 // The last minor version Neura 0.3.0 released. Neura 0.3.1 added 1.16 to
 // 1.24 one feature at a time and released only 1.24: the definitions of
 // 1.16 to 1.23 changed while 0.3.1 was developed, and only its development
@@ -76,17 +77,17 @@ inline constexpr std::uint16_t nir_minor_version = nir_char_minor;
 inline constexpr std::uint16_t nir_released_minor = nir_expressions_minor;
 
 // Whether a reader accepts a file of `minor`: a minor that 0.3.0 released,
-// or the newest one. A file of 1.16 to 1.23 is refused before anything else
+// or 1.24 or 1.25. A file of 1.16 to 1.23 is refused before anything else
 // in it is read.
 constexpr bool nir_minor_readable(std::uint16_t minor) {
-    return minor <= nir_released_minor || minor == nir_minor_version;
+    return minor <= nir_released_minor || minor == nir_char_minor || minor == nir_modules_minor;
 }
 
 // The minor version the writer emits for a program whose features need
 // `minor`: the same minor when 0.3.0 released it, so a program that uses no
-// newer feature is written as 1.0, and otherwise the newest one.
+// newer feature is written as 1.0. Later features use 1.24 or 1.25.
 constexpr std::uint16_t nir_written_minor(std::uint16_t minor) {
-    return minor <= nir_released_minor ? minor : nir_minor_version;
+    return minor <= nir_released_minor || minor >= nir_char_minor ? minor : nir_char_minor;
 }
 // The minor version that added the class hook attributes hook.get, hook.set
 // and hook.of; a file before it cannot carry them.

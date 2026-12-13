@@ -206,12 +206,13 @@ Host::Host(const nvm::Capabilities& capabilities, nvm::ServerExchange* exchange,
     : services(output, error, input, capabilities),
       application(exchange, capabilities.http_server, capabilities.app, response_bytes),
       sql(sql_exchange, capabilities.sql),
-      secrets(capabilities.entropy) {
+      secrets(capabilities.entropy), modules(output, error, input, capabilities) {
     registry.add(console);
     services.register_all(registry);
     application.register_all(registry);
     sql.register_all(registry);
     secrets.register_all(registry);
+    modules.register_all(registry);
 }
 
 std::vector<std::uint8_t> read_file(const fs::path& path) {
@@ -421,6 +422,7 @@ nvm::RunResult run_bound(const nvr::Image& image, Host& host, const nvm::Binding
 void end_run(Host& host) {
     host.services.end_run();
     host.secrets.release_all();
+    host.modules.end_run();
 }
 
 int run(const nvr::Image& image, Host& host, std::span<const std::string> arguments,
@@ -485,8 +487,7 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
         const auto bindings = nvm::bind(image, host.registry);
         begin();
         const auto trace = nvm::record(image, bindings, arguments, limits, clock);
-        host.services.end_run();
-        host.secrets.release_all();
+        end_run(host);
         const auto text = nvm::write_trace(trace);
         write_file(*options.record, std::vector<std::uint8_t>(text.begin(), text.end()));
         result = result_of(trace);
@@ -494,8 +495,7 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
         const auto bindings = nvm::bind(image, host.registry);
         begin();
         result = nvm::run(image, bindings, arguments, limits, clock);
-        host.services.end_run();
-        host.secrets.release_all();
+        end_run(host);
     }
     if (options.stats) {
         std::cerr << "stats: steps " << result.steps << ", peak heap cells " << result.peak_heap_cells

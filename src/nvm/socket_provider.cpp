@@ -125,11 +125,27 @@ HostType option_values() { return HostType(Kind::List, std::vector<HostType>{int
 
 } // namespace
 
+bool padded_ipv4(std::string_view host) {
+    if (const auto colon = host.rfind(':'); colon != std::string_view::npos) {
+        host.remove_prefix(colon + 1);
+        host = host.substr(0, host.find('%'));
+    }
+    bool padded = false;
+    for (int part = 0; part < 4; ++part) {
+        const auto dot = host.find('.');
+        const auto digits = host.substr(0, dot);
+        if (digits.empty() || digits.find_first_not_of("0123456789") != std::string_view::npos) return false;
+        padded |= digits.size() > 1 && digits.front() == '0';
+        if (dot == std::string_view::npos) return part == 3 && padded;
+        host.remove_prefix(dot + 1);
+    }
+    return false;
+}
+
 bool numeric_shorthand(const std::string& host) {
+    if (padded_ipv4(host)) return true;
 #ifdef NEURA_NUMERIC_ADDRESSES_ONLY
-    // This build never asks the system's resolver, and takes only inet_pton's
-    // forms already.
-    (void)host;
+    // This build never passes other forms to a system resolver.
     return false;
 #else
     if (host.empty() || host.find('\0') != std::string::npos) return false;
@@ -219,7 +235,7 @@ NativeSocket new_socket(int family, int type, int protocol = 0) {
 // address, for binding). Names other than localhost go through
 // neura.net.resolve first, so the datagram services never block on DNS.
 bool numeric_address(const std::string& host, std::int32_t port, sockaddr_storage& out, int& length) {
-    if (host.find('\0') != std::string::npos) return false;
+    if (host.find('\0') != std::string::npos || padded_ipv4(host)) return false;
     std::memset(&out, 0, sizeof out);
     const std::string text = host.empty() ? "0.0.0.0" : host == "localhost" ? "127.0.0.1" : host;
     auto* v4 = reinterpret_cast<sockaddr_in*>(&out);
@@ -780,7 +796,7 @@ int new_socket(int family, int type, int protocol = 0) {
 // address, for binding). Names other than localhost go through
 // neura.net.resolve first, so the datagram services never block on DNS.
 bool numeric_address(const std::string& host, std::int32_t port, sockaddr_storage& out, socklen_t& length) {
-    if (host.find('\0') != std::string::npos) return false;
+    if (host.find('\0') != std::string::npos || padded_ipv4(host)) return false;
     std::memset(&out, 0, sizeof out);
     const std::string text = host.empty() ? "0.0.0.0" : host == "localhost" ? "127.0.0.1" : host;
     auto* v4 = reinterpret_cast<sockaddr_in*>(&out);
@@ -1212,6 +1228,7 @@ void add_socket_transport_services(const Adder& add, StandardServices::Tables& t
         const auto family = as_int32(request.arguments.at(1));
         if (!usable_text(host) || (family != 0 && family != 4 && family != 6)) return fail(host_error::invalid_input);
         HostValue list;
+        if (numeric_shorthand(host)) return fail(host_error::not_found);
 #ifdef NEURA_NUMERIC_ADDRESSES_ONLY
         sockaddr_storage address{};
         socklen_t length = 0;
@@ -1224,7 +1241,6 @@ void add_socket_transport_services(const Adder& add, StandardServices::Tables& t
         addrinfo hints{};
         hints.ai_family = family == 4 ? AF_INET : family == 6 ? AF_INET6 : AF_UNSPEC;
         hints.ai_socktype = SOCK_STREAM;
-        if (numeric_shorthand(host)) return fail(host_error::not_found);
         addrinfo* found = nullptr;
         if (const int code = ::getaddrinfo(host.c_str(), nullptr, &hints, &found); code != 0) {
             return fail(code == EAI_NONAME ? host_error::not_found : host_error::other);

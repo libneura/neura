@@ -8,7 +8,7 @@ import Std.Program as program;
 let Box = class ( export let size: int = 1; );
 
 let UnwrapAbsentReference = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let present: Box? = new Box();
         let absent: Box? = nil;
         console.print_line((present as Box).size.to_string());

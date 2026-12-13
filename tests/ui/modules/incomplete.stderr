@@ -1,0 +1,14 @@
+error[E0434]: incomplete const module 'Empty' is missing 'Item', 'Capacity', 'count'
+ --> $DIR/incomplete.nra:7:15
+  |
+2 |     export const Item: type;
+  |                  ---- required here
+3 |     export const Capacity: int;
+  |                  -------- required here
+4 |     export let count = func() -> int;
+  |                ----- required here
+...
+7 | const Empty = module:Store ();
+  |               ^^^^^^^^^^^^
+
+For more information about this error, try `neura explain E0434`.

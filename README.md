@@ -50,7 +50,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let HelloWorld = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line("Hello, World!");
         return program.ExitCode.Ok;
     };
@@ -115,7 +115,7 @@ const Account = class (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let account: Account = new("Ada");
         account.deposit(250);
         last paid = account.withdraw(100);

@@ -24,7 +24,7 @@ const h = func() -> int64 {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let user = make();
         // The children are shared.
         let renamed = with(user) { name: "Grace" };

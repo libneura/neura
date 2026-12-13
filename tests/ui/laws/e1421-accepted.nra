@@ -1,7 +1,7 @@
 let Example = module (
-    export let Reflexive = law (
-        for flag: bool;
-        claim: { flag == flag : bool };
+    let Generic = law<T> (
+        for value: T;
+        claim: { value == value : T };
     );
         | proof: {==};
 );

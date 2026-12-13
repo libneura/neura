@@ -25,7 +25,7 @@ const lift = func(c: Celsius) -> Kelvin? => c as Kelvin?;
 const letter = func(present: bool) -> char? => if (present) 65 as char? else nil;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let warm = new Celsius();
         warm.degrees = 21;
         let lifted = lift(warm);

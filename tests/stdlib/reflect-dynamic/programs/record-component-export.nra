@@ -6,7 +6,7 @@ import Std.Reflect.Dynamic.Variant as variants;
 const R = record (x: int, let y: int, export let z: int);
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last value = variants.of(R(1, 2, 3));
         console.print_line(value.field_named("x").get<int>().to_string() + " " +
             value.field_named("y").get<int>().to_string() + " " + value.field_named("z").get<int>().to_string());

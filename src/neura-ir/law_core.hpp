@@ -25,6 +25,14 @@ public:
     // An inherited record is checked with the supplied module receiver.
     std::vector<SymbolId> check(const IrLawRecord& law, SymbolId module = no_symbol);
 
+    // Testing has no verdict cache or certificate. A sample cannot enter
+    // the dependency graph of a proof.
+    void test(const IrLawRecord& law, std::size_t cases);
+
+    // Symbolically validate a pure operation for arbitrary arguments in
+    // each possible module receiver. Unknown operations fail the check.
+    bool total_operation(SymbolId function);
+
 private:
     struct Checker;
     std::unique_ptr<Checker> checker_;

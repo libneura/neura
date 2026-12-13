@@ -1208,7 +1208,7 @@ let Lib = module (
 );
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let plain = Lib.text<int32>(3);
         let boxed = Lib.text<Box>(new Box());
         return program.ExitCode.Ok;
@@ -1237,7 +1237,7 @@ let Lib = module (
 );
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let plain = Lib.text<int32>(3);
         let pair = Lib.text<(int32, string)>((1, "a"));
         return program.ExitCode.Ok;
@@ -1293,7 +1293,7 @@ const work = func(n: int64) -> int64 {
 };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let mine = new Bag();
         mine.add(1);
         scope {
@@ -1311,8 +1311,6 @@ if(NOT own_output STREQUAL "6\n2\n")
     message(FATAL_ERROR "Unexpected output of tag-not-thread-safe-own.nvr: ${own_output}")
 endif()
 check_rejection(tag-final-sealed "sealed const C = class ();" "2:1" "error\\[E0907\\]: 'sealed' conflicts with 'const'")
-# The retired 'law.invariant' (E0273); its fix gives 'invariant law', which
-# is deferred (E1421), so it has no UI test with a fixed source.
 # A 'const' interface method, which has a body (a 'const' requirement without
 # one is E0583), implemented with 'override': E0913 at the name and E0591 at
 # the word, both reported (the fixed source still has E0913).
@@ -1496,7 +1494,7 @@ const sheet = css {
 };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         // A comment on a line of its own.
         let total = 1 +
             2;

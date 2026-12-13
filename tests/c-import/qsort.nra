@@ -17,7 +17,7 @@ export let Main = module:program.Entry (
         return values.ForeignValue.Int32(if (left < right) -1 else if (left > right) 1 else 0);
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let arena = arenas.of_confined();
         let numbers = arena.allocate_array(layouts.Int32, 4);
         let input = [40, -1, 7, 0];

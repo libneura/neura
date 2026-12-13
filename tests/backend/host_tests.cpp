@@ -821,17 +821,19 @@ NEURA_TEST(host, socket_services_report_error_codes) {
     expect_error(host.call("neura.net.connect", {text("127.0.0.1"), i32(70000), i64(0)}), host_error::invalid_input,
                  "port out of range");
     expect_error(host.call("neura.net.connect", {text(""), i32(80), i64(0)}), host_error::invalid_input, "no host");
-    // Only inet_pton's forms are numeric addresses; an inet_aton shorthand is
-    // a host name, which no name service answers, so it never reaches the
-    // listener on 127.0.0.1.
+    // The strict dotted-decimal rule applies even on platforms where
+    // inet_pton accepts leading zeroes, including in an IPv6 suffix.
     const auto listening_port = host.call("neura.net.local_port", {i64(listener)});
-    for (const char* shorthand : {"127.1", "2130706433", "0x7f.0.0.1", "0177.0.0.1", "127.0.1"}) {
+    for (const char* shorthand : {"127.1", "2130706433", "0x7f.0.0.1", "0177.0.0.1", "127.0.1",
+                                  "127.00.0.1", "127.0.08.1", "127.0.0.01", "::ffff:127.0.0.01"}) {
         expect_error(host.call("neura.net.connect", {text(shorthand), listening_port.value, i64(2'000'000'000)}),
                      host_error::not_found, shorthand);
         expect_error(host.call("neura.net.resolve", {text(shorthand), i32(0)}), host_error::not_found, shorthand);
         expect_error(host.call("neura.net.listen", {text(shorthand), i32(0)}), host_error::not_found, shorthand);
     }
     check(neura::nvm::provider::numeric_shorthand("127.1"), "shorthand");
+    check(neura::nvm::provider::numeric_shorthand("::ffff:127.00.0.1%2"), "padded IPv4 suffix with a zone");
+    check(!neura::nvm::provider::numeric_shorthand("01.example.com"), "numeric label in a host name");
     check(!neura::nvm::provider::numeric_shorthand("127.0.0.1"), "dotted quad");
     check(!neura::nvm::provider::numeric_shorthand("::ffff:127.0.0.1"), "mapped");
     check(!neura::nvm::provider::numeric_shorthand("fe80::1%lo"), "zoned");
@@ -1080,7 +1082,7 @@ import Std.Core.Result as result;
 import Std.Core.Unit as unit;
 
 export let Files = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let dir = path.of(args[0]);
         result.expect<unit.Unit>(fs.write_text(dir.join("data.txt"), "recorded text"), "write");
         console.print_line(result.expect<string>(fs.read_text(dir.join("data.txt")), "read"));
@@ -1155,7 +1157,7 @@ import Std.Program as program;
 import Std.Core.Result as result;
 
 export let Forged = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let opened = result.expect<file.File>(file.open(path.of(args[0]), file.OpenMode.Read), "open");
         let chunk = result.expect<List<uint8>>(opened.read(10), "read");
         if (chunk.length > 10) { return program.ExitCode.Status(7); }
@@ -1234,7 +1236,7 @@ import Std.Program as program;
 import Std.Core.Result as result;
 
 export let Short = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let opened = result.expect<file.File>(file.open(path.of(args[0]), file.OpenMode.Read), "open");
         let chunk = result.expect<List<uint8>>(opened.read(10), "read");
         if (chunk[0] == 1) { return program.ExitCode.Status(7); }
@@ -1332,7 +1334,7 @@ import Std.Program as program;
     }
     write_text_file(source, imports + R"(
 export let All = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {)" +
+    export let main = func(args: string[]) -> program.ExitCode {)" +
                                 uses + R"(        return program.ExitCode.Ok;
     };
 );
@@ -1523,6 +1525,8 @@ NEURA_TEST(host, datagram_and_unix_socket_services) {
     const auto b = host.call("neura.net.udp.bind", {text("127.0.0.1"), i32(0)});
     expect_ok(a, "udp bind");
     expect_ok(b, "second udp bind");
+    expect_error(host.call("neura.net.udp.bind", {text("127.0.0.01"), i32(0)}), host_error::invalid_input,
+                 "padded IPv4 address");
     const auto port = host.call("neura.net.local_port", {b.value});
     expect_ok(port, "udp port");
     check_equal(as_i32(host.call("neura.net.udp.send_to", {a.value, text("127.0.0.1"), port.value, bytes("datagram")})
@@ -3689,7 +3693,7 @@ export let BindingCheck = module (
 import Std.Program as program;
 
 export let Check = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         check.run();
         return program.ExitCode.Ok;
     };
@@ -5125,7 +5129,7 @@ const spin = func(start: int) -> int {
 };
 
 let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let results = parallel.map([1], spin, parallel.limits(5000000, 1000000));
         return program.ExitCode.Ok;
     };
@@ -5171,7 +5175,7 @@ const build = func(count: int) -> int {
 };
 
 let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let results = parallel.map([100000], build, parallel.limits(100000000, 100000000000));
         return program.ExitCode.Ok;
     };

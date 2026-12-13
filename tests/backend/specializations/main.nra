@@ -9,7 +9,7 @@ import Shelf as shelf;
 let Row = class (export key: string, export count: int32);
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let mine: List<Row> = new;
         mine.append(new Row("a", 1));
         let theirs: List<shelf.Row> = new;

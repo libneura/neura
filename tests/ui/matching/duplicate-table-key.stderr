@@ -1,0 +1,9 @@
+error[E0412]: duplicate table key 'Page.Part'
+ --> $DIR/duplicate-table-key.nra:4:5
+  |
+3 |     Page.Part => "/parts/{id}",
+  |     --------- first supplied here
+4 |     Page.Part => "/parts",
+  |     ^^^^^^^^^ repeated key
+
+For more information about this error, try `neura explain E0412`.

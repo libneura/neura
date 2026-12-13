@@ -7,7 +7,7 @@ import Std.DynamicForeign.Arena as arenas;
 
 // A segment cannot be used after its arena closes.
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let arena = arenas.of_confined();
         let segment = arena.allocate(4, 4);
         segment.set_int32(0, 1);

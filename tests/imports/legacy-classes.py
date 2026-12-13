@@ -83,7 +83,7 @@ class LegacyClassTests(unittest.TestCase):
             'import "hooks030.nir".Sessions as sessions;\n'
             'import Std.Program as program;\n\n'
             'export let Main = module:program.Entry (\n'
-            '    export override let main = func(args: string[]) -> program.ExitCode {\n'
+            '    export let main = func(args: string[]) -> program.ExitCode {\n'
             '        let session = new sessions.Session();\n'
             '        return if (session.id() == 1) program.ExitCode.Ok else program.ExitCode.Failure;\n'
             '    };\n'

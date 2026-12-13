@@ -342,7 +342,7 @@ NEURA_TEST(structure, escape_of_an_array_into_a_field_a_global_or_a_list) {
     expect_escapes(environment, "escapes.nra", "Escapes.Holder.init",
                    {{E::ArrayInField, at.of("instance.items = source"), at.of("export let init = func(source")}});
     expect_escapes(environment, "escapes.nra", "Escapes.to_global",
-                   {{E::ArrayInGlobal, at.of("table = source"), at.of("export let to_global")}});
+                   {{E::ArrayInGlobal, at.of("lookup_data = source"), at.of("export let to_global")}});
     expect_escapes(environment, "escapes.nra", "Escapes.to_static",
                    {{E::ArrayInGlobal, at.of("Cache.latest = source"), at.of("export let to_static")}});
     expect_escapes(environment, "escapes.nra", "Escapes.stored_in_list",
@@ -503,7 +503,7 @@ NEURA_TEST(structure, escape_of_a_returned_array_that_was_not_created) {
     expect_escapes(environment, "escapes.nra", "Escapes.returns_parameter",
                    {{E::ArrayReturnedBorrowed, at.of("return source;"), at.of("export let returns_parameter")}});
     expect_escapes(environment, "escapes.nra", "Escapes.returns_global",
-                   {{E::ArrayReturnedBorrowed, at.of("return table;"), at.of("let table")}});
+                   {{E::ArrayReturnedBorrowed, at.of("return lookup_data;"), at.of("let lookup_data")}});
     expect_escapes(environment, "escapes.nra", "Escapes.returns_field",
                    {{E::ArrayReturnedBorrowed, at.of("return holder.items;"), at.of("export let items")}});
 }

@@ -6,7 +6,7 @@ import Std.Program as program;
 const P = record (x: int, y: string);
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let source: P[] = [P(1, "a"), P(2, "b")];
         let parts = frozen.copy_of<P>(source);
         console.print_line(parts.to_string());

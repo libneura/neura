@@ -75,7 +75,7 @@ let LargeDispatchCallee = module:program.Entry (
         return sum;
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let count = 200;
         if (args.length > 0) {
             count = result.value_or<int32>(int32s.parse(args[0]), 200);

@@ -19,7 +19,7 @@ The following public declarations are taken from the module source; each links t
 
 - **Set** · [`export let Set = class<T> implements MutableSet<T>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L17)
   A mutable set that tests membership by hash and equality and iterates in insertion order. Tagged `.NotThreadSafe`.
-- **Set.Set** · [`export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(T) -> uint32, equal: func(T, T) -> bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L30)
+- **Set.Set** · [`export let init = func(seal: Seal, hash_table: hash_core.HashCore, hash: func(T) -> uint32, equal: func(T, T) -> bool)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L30)
   Adopts the empty table and the key operations supplied by the module factory.
 - **Set.Set** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/set.nra#L37)
   Returns the number of distinct elements.

@@ -16,7 +16,7 @@ let Button = class (export label: string, export press: func() -> int32) (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let button = variants.of(new Button("Go", func -> int32 => 1));
         console.print_line(button.descriptor().name + " " + button.field_named("label").to_string());
         let described = types.of<Button>();

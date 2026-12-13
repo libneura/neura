@@ -46,7 +46,7 @@ let Measured = class : Small implements Sized (
 );
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last derived = new Derived();
         console.print_line("derived: run " + derived.run().to_string() + ", own " + derived.own().to_string());
         last base_typed: Base = new Derived();

@@ -38,7 +38,7 @@ const quic_config = func(built: result.Result<tls.TlsConfig>) -> config.QuicConf
         config.CongestionAlgorithm.NewReno, false), "QUIC configuration");
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let builder = tls.builder();
         builder.set_versions(tls.TlsVersion.Tls13, tls.TlsVersion.Tls13);
         builder.set_alpn(new(["probe"]));

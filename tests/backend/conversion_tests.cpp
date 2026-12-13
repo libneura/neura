@@ -784,7 +784,7 @@ NEURA_TEST(conversion, starting_host_bindings_are_checked_in_lowering) {
     std::ofstream(main, std::ios::binary) << R"(import Std.Probe.Starting as probe;
 import Std.Program as program;
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last value = probe.number(4);
         return program.ExitCode.Ok;
     };
@@ -855,7 +855,7 @@ export let Main = module:program.Entry (
         std::ofstream(main, std::ios::binary) << R"(import Std.Probe.Starting as probe;
 import Std.Program as program;
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last value = probe.give_away();
         return program.ExitCode.Ok;
     };
@@ -898,7 +898,7 @@ NEURA_TEST(conversion, a_record_optional_does_not_cross_the_host_boundary) {
     std::ofstream(main, std::ios::binary) << R"(import Std.Probe.Answers as probe;
 import Std.Program as program;
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last value = probe.used();
         return program.ExitCode.Ok;
     };

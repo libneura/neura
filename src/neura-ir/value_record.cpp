@@ -356,6 +356,7 @@ private:
     }
 
     bool holds(const IrType& type) {
+        if (type.kind == TypeKind::Table && type.arguments.size() == 2) return holds(type.arguments.back());
         if (type.kind == TypeKind::Tuple) {
             for (const auto& element : type.arguments)
                 if (holds(element)) return true;

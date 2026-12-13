@@ -56,16 +56,28 @@ inline std::size_t record_component_index(const IrProgram& program, SymbolId fie
     return static_cast<std::size_t>(std::ranges::find(fields, field) - fields.begin());
 }
 
+// The key type fixes the number of entries. A table stores only values,
+// including when a key is a variant with payloads.
+inline std::size_t table_size(const IrProgram& program, const IrType& key) {
+    if (key.kind == TypeKind::Bool) return 2;
+    if (key.kind != TypeKind::Enum || key.symbol >= program.symbols.size()) return 0;
+    return static_cast<std::size_t>(std::ranges::count_if(program.symbols, [&](const IrSymbol& item) {
+        return item.owner == key.symbol && item.kind == SymbolKind::Variant;
+    }));
+}
+
 // The parts of an inline aggregate: a tuple's elements, a record's
-// components; nothing for any other type.
+// components or a table's entries; nothing for any other type.
 inline std::vector<IrType> aggregate_parts(const IrProgram& program, const IrType& type) {
     if (type.kind == TypeKind::Tuple) return type.arguments;
     if (type.kind == TypeKind::Record) return record_component_types(program, type);
+    if (type.kind == TypeKind::Table && type.arguments.size() == 2)
+        return std::vector<IrType>(table_size(program, type.arguments[0]), type.arguments[1]);
     return {};
 }
 
 inline bool is_aggregate(const IrType& type) {
-    return type.kind == TypeKind::Tuple || type.kind == TypeKind::Record;
+    return type.kind == TypeKind::Tuple || type.kind == TypeKind::Record || type.kind == TypeKind::Table;
 }
 
 // Anonymous records (Types.md, Anonymous records). `record (x: A, y: B)` is

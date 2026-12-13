@@ -7,10 +7,10 @@ An NVR image is a binary executable for the [Neura Virtual Machine](NVM). The fi
 
 ## Released versions
 
-Neura 0.3.0 released NVR 1.0 through 1.9. Neura 0.3.1 added the versions 1.10 through 1.18 one feature at a time and releases only 1.18. The definitions of 1.10 through 1.17 changed while 0.3.1 was developed, and only its development builds wrote images of them, so two images of the same intermediate version need not mean the same thing.
+Neura 0.3.0 released NVR 1.0 through 1.9. Neura 0.3.1 added the versions 1.10 through 1.18 one feature at a time and released only 1.18. The definitions of 1.10 through 1.17 changed while 0.3.1 was developed, and only its development builds wrote images of them, so two images of the same intermediate version need not mean the same thing.
 
-- A writer emits the lowest minor version that can represent the image when that version is 1.9 or earlier, and 1.18 otherwise. It never writes 1.10 through 1.17. An image that needs nothing after 1.9 keeps the version and the bytes it had. The assembler's `nvr 1.N` line declares the lowest version the image is written as, so a listing that declares 1.10 through 1.17 is written as 1.18, and one with class hooks is refused.
-- The loader accepts 1.0 through 1.9 and 1.18. It refuses an image of 1.10 through 1.17 at its header, before it reads anything else: `header: format version 1.12 was written by a development build of Neura 0.3.1 and is not supported; rebuild the image from source`. An image newer than 1.18 is refused with `header: format version 1.19 is not supported; this loader accepts 1.0 through 1.9 and 1.18`. Every tool that reads an image loads it this way: `neura run`, `verify`, `inspect`, `disassemble`, `decompile`, the debugger, `neura build --native`, the server host and its workers, and the browser runtime.
+- A writer emits the lowest minor version that can represent the image when that version is 1.9 or earlier. It writes 1.18 for features of 1.10 through 1.18 and 1.19 for function step limits. It never writes 1.10 through 1.17. An image that needs nothing after 1.9 keeps the version and the bytes it had. The assembler's `nvr 1.N` line declares the lowest version the image is written as, so a listing that declares 1.10 through 1.17 is written as 1.18, and one with class hooks is refused.
+- The loader accepts 1.0 through 1.9, 1.18 and 1.19. It refuses an image of 1.10 through 1.17 at its header, before it reads anything else: `header: format version 1.12 was written by a development build of Neura 0.3.1 and is not supported; rebuild the image from source`. An image newer than 1.19 is refused with `header: format version 1.20 is not supported; this loader accepts 1.0 through 1.9, 1.18 and 1.19`. Every tool that reads an image loads it this way: `neura run`, `verify`, `inspect`, `disassemble`, `decompile`, the debugger, `neura build --native`, the server host and its workers, and the browser runtime.
 - An image of 1.0 through 1.9 runs as 0.3.0 ran it, class hooks of 1.8 and 1.9 included. The sections [Version 1.10](#version-110) through [Version 1.17](#version-117) define parts of 1.18; none of them was released as a version of its own. Where a rule says that an image needs one of those versions, the image is written as 1.18, and a check such as "requires NVR 1.14" refuses the feature in an image of a released version before it.
 
 ## Encoding and compatibility
@@ -25,7 +25,7 @@ A reference into a table is its zero-based `u32` index. `0xffffffff` marks absen
 | --- | --- | --- |
 | Magic | 4 bytes | ASCII `NEUR` |
 | Major | u16 | 1 |
-| Minor | u16 | 0 through 9, or 18 ([Released versions](#released-versions)) |
+| Minor | u16 | 0 through 9, 18 or 19 ([Released versions](#released-versions)) |
 | Graph profile | u32 | 1 for checked integer identity and ReLU graphs |
 | Section count | u32 | Number of directory records |
 | File size | u64 | Total size in bytes, including the header and directory |
@@ -72,8 +72,12 @@ Part of 1.18; 1.17 was never released on its own ([Released versions](#released-
 
 Minor version 18 marks the words that hold a `char` in the optional `NAME` section: their names end in `.$char` ([Names](#names)). Nothing that execution reads changes, and the loader accepts an image of an earlier version with such names, which a tool reads as plain `uint32` words. An image that needs only 0.3.0's features and has no marker keeps its version of 1.9 or earlier.
 
-- A writer emits the lowest minor version whose features the image uses, or 1.18 when that version is after 1.9 ([Released versions](#released-versions)). A writer that re-encodes a loaded image keeps at least the minor version the image declared.
-- The loader accepts major version 1 with minor versions 0 through 9 and 18. A feature newer than the version declared by the image makes the image malformed.
+### Version 1.19
+
+The `STEP` section carries [per-call step limits](NVM#per-call-step-limits) for functions. It holds a nonempty vector of `function:u32, steps:u64` pairs in strictly increasing function-index order. Each index names an existing function and each limit is positive. A function with no entry adds no limit. A writer omits the section if the image has no limits. In assembly the optional `max-steps N` clause comes just before `frame` on a function's header. The decompiler shows the budget even for a stripped image.
+
+- A writer emits the lowest supported minor version whose features the image uses ([Released versions](#released-versions)). A writer that re-encodes a loaded image keeps at least the minor version the image declared.
+- The loader accepts major version 1 with minor versions 0 through 9, 18 and 19. A feature newer than the version declared by the image makes the image malformed.
 - An unknown required section or graph profile produces an unsupported-image error. A recognized version can carry unknown optional sections. The loader keeps their bytes so that re-encoding the image reproduces them; execution ignores them. A known section must carry the required flag given in the table below. Executable sections never reference optional sections.
 
 | Tag | Contents | Required |
@@ -95,6 +99,7 @@ Minor version 18 marks the words that hold a `char` in the optional `NAME` secti
 | `NILP` | Non-nil receiver hints for field accesses and dispatch tag reads | Optional |
 | `OPTN` | Whether each class, interface or `any` declaration may be nil, for tools (not interpreted by the loader; never read by execution) | Optional |
 | `SMAP` | Source locations for function blocks | Optional |
+| `STEP` | Function step limits (1.19) | Yes, when present |
 | `TRNS` | Transferable layout indices (1.5) | Yes, when present: required for a scheduler exit or poll, and present exactly when the image has one |
 | `TYPE` | Type records | Yes |
 

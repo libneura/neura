@@ -4,6 +4,7 @@
 #include "conformance.hpp"
 #include "host_binding.hpp"
 #include "law_program.hpp"
+#include "independent.hpp"
 #include "library_modules.hpp"
 #include "tags.hpp"
 #include "verifier.hpp"
@@ -804,7 +805,8 @@ std::vector<SymbolId> link_ir(IrProgram& destination, IrProgram incoming, const 
     return mapping;
 }
 
-void erase_laws(IrProgram& program) {
+void erase_laws(IrProgram& program, std::span<SymbolId> entries) {
+    prepare_module_contracts(program);
     if (program.laws.empty()) return;
     std::vector<SymbolId> mapping(program.symbols.size(), no_symbol);
     SymbolId count = 0;
@@ -815,18 +817,14 @@ void erase_laws(IrProgram& program) {
             mapping[id] = count++;
     }
     const Remapping remapping(IrProgram{}, program, mapping);
-    const auto purity_requirements = law_purity_requirements(program);
+    for (auto& entry : entries) entry = remapping.reference(entry);
     std::vector<IrSymbol> symbols;
     symbols.reserve(count);
     for (SymbolId id = 0; id < program.symbols.size(); ++id) {
         if (mapping[id] == no_symbol) continue;
         auto& entry = program.symbols[id];
-        if (purity_requirements.contains(id)) {
-            std::erase_if(entry.attributes, [](const IrAttribute& attribute) {
-                return attribute.id == AttributeId::Tag && !attribute.value.items.empty() &&
-                       attribute.value.items.front().integer == static_cast<std::uint16_t>(TagId::Pure);
-            });
-        }
+        // A pure requirement remains a contract for inherited defaults
+        // after its proof-only callers are erased.
         remapping.symbol(entry, id);
         symbols.push_back(std::move(entry));
     }

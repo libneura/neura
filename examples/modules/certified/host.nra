@@ -1,0 +1,23 @@
+import Toggle;
+import Std.Core.Result as result;
+import Std.Fs.Fs as fs;
+import Std.Fs.Path as path;
+import Std.Io.Console as console;
+import Std.Modules as modules;
+import Std.Program as program;
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last bytes = result.expect<List<uint8>>(fs.read_bytes(path.of(args[0])), "Cannot read archive");
+        last answer = modules.inject<module<Toggle>>(bytes, 100);
+        match (answer) {
+            modules.Injection.Ok(handle) => {
+                console.println("{} {}", handle.invert(true), handle.invert(false));
+            },
+            modules.Injection.Error(code) => {
+                console.println("Rejected {}", code);
+            },
+        }
+        return program.ExitCode.Ok;
+    };
+);

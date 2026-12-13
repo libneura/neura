@@ -49,7 +49,7 @@ let Defaults = module:program.Entry (
             -> string => show(text, nil, nil, flag, light);
     );
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(call());
         console.print_line(call("y", 4));
         console.print_line(call(flag: nil, count: 9));

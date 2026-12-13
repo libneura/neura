@@ -47,7 +47,7 @@ const sum = func<T: Additive<T>>(items: T[]) -> T {{
 }};
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         let items: {type}[] = {items};
         console.print_line(sum(items).to_string());
         return program.ExitCode.Ok;

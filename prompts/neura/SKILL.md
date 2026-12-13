@@ -40,7 +40,7 @@ Read the reference that matches the task before writing code. They are in `refer
 
 ## A modern program
 
-A runnable program is a module that inherits `Std.Program.Entry` and overrides `main`. A file with only top-level statements and no entry module does not build.
+A runnable program is a module that inherits `Std.Program.Entry` and implements `main`. A file with only top-level statements and no entry module does not build.
 
 <!-- example: run -->
 ```neura
@@ -100,7 +100,7 @@ const Board = class (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let board: Board = new;
         board.limit = 2;
 
@@ -167,7 +167,7 @@ neura explain E0441                    # what an error code means, with a fixed 
 3. Types follow names: `let count: int32 = 0;`, `func(value: int) -> int`. A `void` function may omit `-> void`; a function with no parameters may omit `()`: `let reset = func { ... };`, `let answer = func -> int => 42;`.
 4. Local `let` and `const` bindings require an initializer (`E0404`); a deferred `last x: T;` is the only form without one.
 5. Members are private unless marked `export`. A class that implements an interface method must `export` the implementing member, or the compiler reports `member '...' does not match the interface requirement`. An accessor cannot implement an interface member.
-6. Overriding uses `override let` (or `override const`), including when you give a body to an inherited bodyless signature such as `main`.
+6. Fulfil a bodyless signature such as `main` with a plain declaration. Use `override let` or `override const` only to replace an implementation.
 7. Constructors are `init` methods; `new Class(args)` or a target-typed `new(args)` calls them. In a derived class, `super.init(...)` must be the first statement. `instance` names the receiver (like `this`). Name `init`'s parameters differently from the fields they set.
 
 **Types and expressions**

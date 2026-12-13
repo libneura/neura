@@ -25,7 +25,7 @@ let Enums = module:program.Entry (
 
     let Holder = class<T> (export let item: T);
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let signal = new Signal();
         signal.advance();
         if (signal.state == Light.Green) {

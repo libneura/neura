@@ -49,7 +49,7 @@ import Std.Core.Optional as optional;
 import Std.Program as program;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let count = COUNT;
         let total = 0;
 BODY

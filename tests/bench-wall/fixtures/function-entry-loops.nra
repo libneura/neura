@@ -18,7 +18,7 @@ const sum_roots = func(values: float64[], left: int, right: int, rounds: int, re
 };
 
 let FunctionEntryLoops = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let nan = float64.from_bits(9'223'092'407'043'655'969u64);
         let values = [4.0, 9.0, -0.0, nan];
         let choice = "";

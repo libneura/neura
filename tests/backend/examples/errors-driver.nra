@@ -5,7 +5,7 @@ import Errors as errors;
 import Std.Program as program;
 
 export let ErrorsDriver = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(errors.describe(errors.read_count("does-not-exist.cfg")));
         for (let argument in args) {
             console.print_line(errors.describe(errors.read_count(argument)));

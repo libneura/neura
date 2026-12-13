@@ -71,7 +71,7 @@ const pick = func(v: int8) -> int => match (v) {{
 {ARMS}}};
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         let value = (args.length + 99 + 1) as int8;
         console.print_line(pick(value).to_string());
         return program.ExitCode.Ok;
@@ -98,7 +98,7 @@ const show = func(e: E) -> string => match (e) {
     E.S(s) => shape(s),
 };
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(show(E.A((args.length + 7) as uint32)));
         return program.ExitCode.Ok;
     };
@@ -120,7 +120,7 @@ const pick = func(e: E) -> string => match (e) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         const e = if (args.length == 0) E.B("hello") else E.A(3);
         console.println("{}", pick(e));
         return program.ExitCode.Ok;
@@ -140,7 +140,7 @@ const pick = func(e: E) -> string => match (e) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         const e = if (args.length == 0) E.C(5) else E.A(3);
         console.println("{}", pick(e));
         return program.ExitCode.Ok;
@@ -159,7 +159,7 @@ const pick = func(b: Box?, n: int) -> string => match (b) {
     Optional.Some(x) => "box " + x.size.to_string(),
 };
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         const none: Box? = nil;
         const box: Box? = new Box();
         console.println("{} {} {}", pick(none, 1), pick(box, 1), pick(box, args.length + 5));
@@ -209,7 +209,7 @@ const show = func(s: Shape) -> string => match (s) {
     t: Shape => "shape " + t.sides.to_string(),
 };
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         const s: Shape = if (args.length == 0) new Square() else new Circle();
         console.println("{}", show(s));
         return program.ExitCode.Ok;

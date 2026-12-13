@@ -62,6 +62,9 @@ struct EscapePolicy {
     // callback returns: another callee may keep it, which no summary
     // records (a function value's result is unknown to its caller).
     bool closure_results_escape = false;
+    // The environment of a closure specialized for this handle binding
+    // can hold a value that must stay in its scope.
+    SymbolId family_binding = no_symbol;
 };
 
 // The escape walk of a value that may be used only inside one region of

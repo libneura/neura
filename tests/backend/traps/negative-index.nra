@@ -4,7 +4,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Bounds = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let names: string[] = ["Ada", "Lin"];
         let position: int32 = -1;
         console.print_line(names[position + 1]);

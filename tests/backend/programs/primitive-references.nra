@@ -113,7 +113,7 @@ let App = module:program.Entry (
         console.print_line(private_alias.to_string());
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         exercise();
         return program.ExitCode.Ok;
     };

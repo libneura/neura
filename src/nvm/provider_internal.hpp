@@ -13,14 +13,13 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #ifdef _WIN32
 #include "platform/file.hpp"
 #include "platform/socket.hpp"
-
-#include <string_view>
 #else
 #include <fcntl.h>
 #include <unistd.h>
@@ -223,13 +222,16 @@ struct GrantedPath {
 GrantedPath granted_path(const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes,
                          const std::string& path, bool follow_last);
 
+// Some systems accept leading zeroes in a dotted quad, including the
+// dotted suffix of IPv6 addresses. Std.Net.Core.Ipv4Addr rejects them.
+bool padded_ipv4(std::string_view host);
+
 // Whether the system's resolver would read `host` as a numeric address that
 // the library's parsers (Std.Net.Core.IpAddr) do not accept: the inet_aton
 // shorthands such as "127.1", "2130706433", "0x7f.0.0.1" or "0177.0.0.1".
 // The address services treat such text as a host name, which no name
 // service answers (NotFound), so a program that checked a host with the
-// library reaches only what it checked. The forms inet_pton takes, an IPv6
-// address with a "%zone" included, are numeric addresses as before.
+// library reaches only what it checked. An IPv6 zone is allowed.
 bool numeric_shorthand(const std::string& host);
 
 using Adder = std::function<void(HostSignature, FunctionService::Handler)>;

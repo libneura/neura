@@ -1,0 +1,7 @@
+error[E1412]: the computed arithmetic outcome contradicts the trap claim
+ --> $DIR/e1412-rejected.nra:5:18
+  |
+5 |         | proof: {==};
+  |                  ^^^^
+
+For more information about this error, try `neura explain E1412`.

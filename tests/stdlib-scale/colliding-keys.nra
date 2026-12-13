@@ -41,7 +41,7 @@ let CollidingKeys = module:program.Entry (
     let dns_name = func(text: string) -> names.DnsName =>
         result.expect<names.DnsName>(names.parse(text + ".example"), "a DNS name");
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last kind = args[0];
         last collide = args[1] == "collide";
         last bits = args[2].byte_length;

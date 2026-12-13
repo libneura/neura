@@ -163,6 +163,7 @@
     // the current block has no region, or a region deoptimized there, or
     // the allowance is spent: the next block runs at tier 1.
     std::uint64_t run_regions(std::uint64_t allowance) {
+        allowance = std::min(allowance, frames_.remaining_steps());
         std::uint64_t total = 0;
 #ifdef NEURA_WASM_RUNTIME
         const auto initial_steps = steps_;
@@ -486,6 +487,7 @@
             frame.initialized[region.slots[r]] = init[r];
         }
         frame.block = next_block;
+        charge_call_steps(done);
         steps_ += done;
         if (limits_.profile) {
             if (scheduler_) current_task().steps += done;
@@ -869,6 +871,7 @@
         const std::vector<std::uint8_t> init_before(before.initialized, before.initialized + slot_count);
         const auto block_before = before.block;
         const auto steps_before = steps_;
+        const auto charged_before = frames_.charged;
         const auto function_steps_before = function_steps_;
         const auto task_steps_before = scheduler_ && limits_.profile ? current_task().steps : 0;
         const auto polls_before = scheduler_ ? scheduler_->polls : 0;
@@ -893,6 +896,7 @@
         std::copy(init_before.begin(), init_before.end(), frame.initialized);
         frame.block = block_before;
         steps_ = steps_before;
+        frames_.charged = charged_before;
         function_steps_ = function_steps_before;
         if (scheduler_ && limits_.profile) current_task().steps = task_steps_before;
         if (scheduler_) scheduler_->polls = polls_before;

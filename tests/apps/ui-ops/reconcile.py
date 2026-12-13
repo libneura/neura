@@ -254,7 +254,7 @@ const show = func(r: testing.Reconciler, label: string, view: ui.View) {
 };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         scenario("reconciler: mount, keyed update, equal commit and replacement");
         take_events();
         last r = new testing.Reconciler();

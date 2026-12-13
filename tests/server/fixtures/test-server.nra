@@ -12,7 +12,7 @@ import * from Std.Core.Unit;
 import * from Std.Time.Duration;
 
 let TestServer = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     /// @brief Serves the test routes. The startup check fails when the configuration says so.
     let serve = func(context: app.Context) -> Result<Unit> {

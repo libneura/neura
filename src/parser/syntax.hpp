@@ -176,6 +176,9 @@ struct Expr {
         // operands are the values in written order, and `field_names` and
         // `field_spans` name their fields. The span starts at `record`.
         RecordValue,
+        // Keys and their spans in field_names and field_spans, values in
+        // operands, all in written order. A payload key names only the tag.
+        Table,
     };
 
     Kind kind;
@@ -222,7 +225,7 @@ struct Expr {
     // `import:c("header.h", "lib.a", ...)`: the header and then the libraries,
     // as written. The loader generates the module (ForeignInterop.md).
     std::vector<std::string> c_import{};
-    // The opening parenthesis of a Call's argument list.
+    // The opening parenthesis of a Call's argument list or a Table's arms.
     std::optional<Span> open{};
     // The labels of named arguments (docs/design/Calls030.md), parallel to
     // `operands` of a Call or a New: empty when no argument is named, and
@@ -474,6 +477,7 @@ struct ProofSyntax {
     std::optional<TypeSyntax> type;
     std::vector<Token> bindings;
     bool reverse{};
+    std::optional<Token> loop_target{};
 };
 
 struct LawSyntax {
@@ -588,6 +592,8 @@ struct Declaration {
     // (CoreLanguage.md, Closed and open declarations).
     Span introducer{};
     bool constant{};
+    bool comptime{};
+    std::optional<Span> module_header{};
     // `last`: an assign-once binding. It is also `constant`; without an
     // initializer it is deferred and assigned exactly once later.
     bool last{};

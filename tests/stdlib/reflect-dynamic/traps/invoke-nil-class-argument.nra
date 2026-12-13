@@ -11,7 +11,7 @@ let Holder = class (
 );
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let target = variants.of(new Holder());
         last live: List<variants.Variant> = new;
         live.append(variants.of(new Box()));

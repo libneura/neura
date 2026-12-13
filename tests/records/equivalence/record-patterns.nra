@@ -46,7 +46,7 @@ const generic = func(b: Box<string>) -> string => match (b) {
 };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(by_position(P(0, "a")) + " " + by_position(P(-2, "a")) + " " + by_position(P(3, "c")));
         console.print_line(by_name(P(1, "z")) + " " + by_name(P(2, "b")) + " " + by_name(P(2, "c")));
         console.print_line(optional_subject(nil) + " " + optional_subject(P(5, "q")));

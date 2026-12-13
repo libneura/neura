@@ -40,7 +40,7 @@ let Derived = module : Base (
 const describe = func(item: Named) -> string => item.name();
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let fixed: Named = new Fixed();
         let shapes: Shape[] = [new Shape(), new Square(), new Tile()];
         console.print_line(describe(fixed));

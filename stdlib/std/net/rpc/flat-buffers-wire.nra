@@ -267,23 +267,23 @@ export let FlatBuffersWire = module (
             }
             prep(4, 0);
             place(0, 4);
-            last table = data.length;
+            last table_offset = data.length;
             let used = fields.length;
             while (used > 0 && fields[used - 1] == 0) {
                 used--;
             }
             for (let i = used - 1; i >= 0; i--) {
-                place(if (fields[i] == 0) 0 else (table - fields[i]) as uint64, 2);
+                place(if (fields[i] == 0) 0 else (table_offset - fields[i]) as uint64, 2);
             }
-            place((table - table_start) as uint64, 2);
+            place((table_offset - table_start) as uint64, 2);
             place(((used + 2) * 2) as uint64, 2);
             // The table's first word is the soffset from the table back to its vtable.
-            last distance = (data.length - table) as uint64;
+            last distance = (data.length - table_offset) as uint64;
             for (let k = 0; k < 4; k++) {
-                data[table - 1 - k] = ((distance >> ((k * 8) as uint64)) & 255) as uint8;
+                data[table_offset - 1 - k] = ((distance >> ((k * 8) as uint64)) & 255) as uint8;
             }
             in_table = false;
-            return table;
+            return table_offset;
         };
 
         /// @brief The finished buffer whose root is the table at `root`.

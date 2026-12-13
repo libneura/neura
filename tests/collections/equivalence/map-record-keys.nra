@@ -9,7 +9,7 @@ import Std.Program as program;
 const Cell = record (row: int, column: int);
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let marks = map.create<Cell, string>();
         marks.set(Cell(1, 2), "x");
         marks.set(Cell(2, 1), "o");

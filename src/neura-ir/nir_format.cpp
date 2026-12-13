@@ -1,8 +1,10 @@
 #include "nir_format.hpp"
+#include "module_contract.hpp"
 
 #include "reference_storage.hpp"
 #include "lexer/lexer.hpp"
 #include "attributes.hpp"
+#include "tags.hpp"
 #include "host_binding.hpp"
 #include "integer.hpp"
 #include "law_program.hpp"
@@ -64,7 +66,7 @@ constexpr std::uint8_t poll_bit = 0x80;
 constexpr std::uint16_t task_minor = 9;
 // NeuraIR 1.10 adds symbol attributes and deferred initialization.
 constexpr std::uint16_t attribute_minor = 10;
-constexpr std::uint16_t newest_node_minor = nir_char_minor;
+constexpr std::uint16_t newest_node_minor = nir_modules_minor;
 // NeuraIR 1.20: a starting host binding sets this bit of its version word.
 constexpr std::uint32_t started_binding_bit = 0x80000000U;
 
@@ -133,7 +135,26 @@ bool never_absent_type(const IrType& type) {
     return type.kind == TypeKind::Any || (type.kind == TypeKind::Object && !type.name.starts_with('&'));
 }
 
+bool module_metadata(const IrSymbol& item) {
+    return (item.kind == SymbolKind::Module && (!item.generics.empty() || has_tag(item, TagId::Sealed))) ||
+           (item.bound && item.bound->kind == TypeKind::Module) ||
+           std::ranges::any_of(item.attributes, [](const IrAttribute& attr) {
+               if (attr.id != AttributeId::Tag || attr.value.items.empty())
+                   return attr.id >= AttributeId::ModuleRequirement;
+               switch (static_cast<TagId>(attr.value.items.front().integer)) {
+               case TagId::Total: case TagId::NoTrap: case TagId::NoAlloc:
+               case TagId::Associative: case TagId::Commutative: case TagId::Idempotent:
+               case TagId::Requires: case TagId::Ensures: case TagId::Tested: case TagId::MaxSteps:
+                   return true;
+               default:
+                   return false;
+               }
+           }) || has_tag(item, TagId::Opaque) || has_tag(item, TagId::Injectable) || has_tag(item, TagId::RequiresCapability);
+}
+
 std::uint16_t type_minor(const IrType& type) {
+    if (type.kind == TypeKind::Table || type.kind == TypeKind::ModuleHandle ||
+        (type.kind == TypeKind::Module && !type.arguments.empty())) return nir_modules_minor;
     if (type.kind == TypeKind::Char) return nir_char_minor;
     if (type.kind == TypeKind::Record) return nir_value_records_minor;
     if (never_absent_type(type)) return nir_non_null_minor;
@@ -381,6 +402,9 @@ public:
         }
         for (const auto& constant : program.static_constants) paths(constant.value);
         for (const auto& law : program.laws) {
+            if (law.status == LawStatus::Tested ||
+                (law.owner < program.symbols.size() && program.symbols[law.owner].kind == SymbolKind::Class))
+                extended_laws_ = true;
             law_paths(law.statement);
             if (law.certificate) law_paths(*law.certificate);
             for (const auto& abbreviation : law.abbreviations) law_paths(abbreviation.value);
@@ -406,6 +430,8 @@ public:
             if (host_callback(item)) version = std::max<std::uint16_t>(version, 8);
             if (item.host_binding && item.host_binding->started) version = std::max(version, nir_started_minor);
             if (!item.attributes.empty()) version = std::max(version, attribute_minor);
+            if (module_metadata(item) || (item.kind == SymbolKind::Law && !item.generics.empty()))
+                version = std::max(version, nir_modules_minor);
             if (hook_attribute(item))
                 throw NirError("symbol '" + item.name + "': class hooks were removed in 0.3.1 and are not written");
             if (item.host_binding || !item.library_path.empty() || item.kind == SymbolKind::Interface ||
@@ -437,6 +463,7 @@ public:
             }))
             version = std::max(version, nir_lifetime_minor);
         if (!program.laws.empty()) version = std::max(version, nir_laws_minor);
+        if (extended_laws_) version = std::max(version, nir_modules_minor);
         // Payload names are written whenever the version can carry them. Below
         // 1.13 they raise the version when a reader could observe them, and
         // when a standard library file declares them, so that linking compares
@@ -540,12 +567,24 @@ private:
         }
     }
 
+    bool extended_laws_ = false;
+
     template<class Tree>
     void law_paths(const Tree& tree) {
         path(tree.span.file);
+        if constexpr (requires { tree.text; }) {
+            const auto machine = [&](const auto& self, const IrType& type) -> bool {
+                if (type.kind == TypeKind::Integer || type.kind == TypeKind::Float ||
+                    type.kind == TypeKind::String || type.kind == TypeKind::Table) return true;
+                return std::ranges::any_of(type.arguments, [&](const auto& part) { return self(self, part); });
+            };
+            if (tree.kind > LawTermKind::Construct || machine(machine, tree.type)) extended_laws_ = true;
+        }
         for (const auto& child : tree.terms) law_paths(child);
-        if constexpr (requires { tree.proofs; })
+        if constexpr (requires { tree.proofs; }) {
+            if (tree.kind > LawProofKind::Local) extended_laws_ = true;
             for (const auto& child : tree.proofs) law_paths(child);
+        }
     }
 
     // The span of the symbol that owns a body or a static constant, or an
@@ -579,6 +618,7 @@ private:
         reference(value.symbol);
         reference(value.receiver);
         u32(value.index);
+        if (value.kind >= LawTermKind::Integer) text(value.text);
         terms(value.terms, depth + 1);
         near_ = outer;
     }
@@ -786,7 +826,7 @@ public:
         if (major != nir_major_version || minor_ > nir_minor_version) {
             fail("NeuraIR format " + std::to_string(major) + "." + std::to_string(minor_) +
                  " is not supported; this reader accepts 1.0 through 1." + std::to_string(nir_released_minor) +
-                 " and 1." + std::to_string(nir_minor_version));
+                 ", 1.24 and 1." + std::to_string(nir_minor_version));
         }
         if (!nir_minor_readable(minor_)) {
             fail("NeuraIR format 1." + std::to_string(minor_) +
@@ -799,7 +839,7 @@ public:
             max_op_1_0, max_op_1_1, max_op_1_2, max_op_1_3, max_op_1_4, max_op_1_4, max_op_1_4, max_op_1_7,
             max_op_1_7, max_op_1_9, max_op_1_9, max_op_1_9, max_op_1_12, max_op_records, max_op_1_14,
             max_op_expressions, max_op_expressions, max_op_pointer, max_op_object_storage, max_op_soft, max_op_soft,
-            max_op_soft, max_op_soft, max_op_soft, max_op_soft};
+            max_op_soft, max_op_soft, max_op_soft, max_op_soft, max_op_soft};
         static_assert(std::size(operation_limits) == nir_minor_version + 1);
         max_op_ = operation_limits[minor_];
         latches_ = minor_ > 0;
@@ -867,6 +907,10 @@ public:
             if (minor_ < nir_laws_minor) fail("law records require NeuraIR format 1.16");
             position_ += laws_tag.size();
             program.laws = laws();
+            if (minor_ < nir_modules_minor)
+                for (const auto& law : program.laws)
+                    if (program.symbols[law.owner].kind == SymbolKind::Class)
+                        fail("class invariants require NeuraIR format 1.25");
         } else if (remaining() >= obsolete_laws_tag.size() &&
                    std::equal(obsolete_laws_tag.begin(), obsolete_laws_tag.end(), bytes_.begin() + position_)) {
             fail("obsolete NeuraIR law table; rebuild the artifact from source");
@@ -936,7 +980,8 @@ private:
             IrLawRecord law;
             law.law_symbol = required_reference();
             law.owner = required_reference();
-            law.status = static_cast<LawStatus>(tag(static_cast<std::uint8_t>(LawStatus::TrustedAxiom), "law status"));
+            const auto max_status = minor_ >= nir_modules_minor ? LawStatus::Tested : LawStatus::TrustedAxiom;
+            law.status = static_cast<LawStatus>(tag(static_cast<std::uint8_t>(max_status), "law status"));
             law.introductions = u32();
             law.statement = term(0);
             const auto unfolded = count(4);
@@ -959,12 +1004,14 @@ private:
     LawTerm term(std::size_t depth) {
         enter(depth);
         LawTerm value;
-        value.kind = static_cast<LawTermKind>(tag(static_cast<std::uint8_t>(LawTermKind::Construct), "law term"));
+        const auto max_kind = minor_ >= nir_modules_minor ? LawTermKind::TypeArgument : LawTermKind::Construct;
+        value.kind = static_cast<LawTermKind>(tag(static_cast<std::uint8_t>(max_kind), "law term"));
         value.span = span();
         value.type = type(depth + 1);
         value.symbol = reference();
         value.receiver = reference();
         value.index = u32();
+        if (value.kind >= LawTermKind::Integer) value.text = text();
         value.terms = terms(depth + 1);
         return value;
     }
@@ -980,7 +1027,8 @@ private:
     LawProof proof(std::size_t depth) {
         enter(depth);
         LawProof value;
-        value.kind = static_cast<LawProofKind>(tag(static_cast<std::uint8_t>(LawProofKind::Local), "law proof"));
+        const auto max_kind = minor_ >= nir_modules_minor ? LawProofKind::LoopInduct : LawProofKind::Local;
+        value.kind = static_cast<LawProofKind>(tag(static_cast<std::uint8_t>(max_kind), "law proof"));
         value.span = span();
         value.symbol = reference();
         value.receiver = reference();
@@ -1102,13 +1150,16 @@ private:
         // Char (1.24) precedes Record (1.23) in kind order. From the any
         // minor on, either kind is read and type_minor refuses it, with the
         // format it requires, in a file older than its own minor.
-        const auto max_kind = minor_ >= nir_any_minor ? TypeKind::Record
+        const auto max_kind = minor_ >= nir_modules_minor ? TypeKind::ModuleHandle
+                              : minor_ >= nir_any_minor ? TypeKind::Record
                               : aggregates_           ? TypeKind::Tuple
                                                       : TypeKind::Callable;
         value.kind = static_cast<TypeKind>(tag(static_cast<std::uint8_t>(max_kind), "type kind"));
         value.name = text();
         value.symbol = reference();
         value.arguments = types(depth + 1);
+        if (value.kind == TypeKind::Table && value.arguments.size() != 2)
+            fail("a table needs a key type and a value type");
         // Before 1.21 a class, interface or any type could hold nil. The file
         // is read as it was written; whoever links it reads each of those
         // types as its optional (legacy_optional.hpp).
@@ -1158,6 +1209,8 @@ private:
         value.type = type(0);
         value.parameters = references();
         value.generics = references();
+        if (minor_ < nir_modules_minor && value.kind == SymbolKind::Law && !value.generics.empty())
+            fail("generic laws require NeuraIR format 1.25");
         const auto has_bound = u8();
         if (has_bound > 1) {
             fail("invalid bound flag");
@@ -1239,6 +1292,8 @@ private:
                 }
                 if (const auto problem = attribute_problem(value.kind, value.attributes))
                     fail("symbol '" + value.name + "': " + *problem);
+                if (minor_ < nir_modules_minor && module_metadata(value))
+                    fail("module interface metadata requires NeuraIR format 1.25");
                 if (has_attribute(value, AttributeId::HostEffects) &&
                     (value.has_body || !value.external || !value.host_binding))
                     fail("symbol '" + value.name + "': a host-effects contract belongs to a host binding without a body");
@@ -1372,10 +1427,34 @@ std::vector<std::uint8_t> write_nir(const IrProgram& program) {
 IrProgram read_nir(std::span<const std::uint8_t> bytes, const std::string& origin,
                    std::uint16_t* minor_version, std::size_t proof_fuel) {
     auto program = Reader(bytes, origin).read(minor_version);
-    if (!program.laws.empty()) {
+    const bool contracts = std::ranges::any_of(program.symbols, [](const IrSymbol& item) {
+        return has_attribute(item, AttributeId::ContractDigest);
+    });
+    const bool laws = has_law_contracts(program);
+    if (laws || contracts) {
         if (const auto issues = verify_ir(program); !issues.empty())
             throw NirError(origin + ": invalid NeuraIR for law checking: " + issues.front().message);
-        check_program_laws(program, proof_fuel, LawCheckOrigin::Artifact);
+        if (laws) check_program_laws(program, proof_fuel, LawCheckOrigin::Artifact);
+    }
+    if (contracts) {
+        for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+            const auto* digest = find_attribute(program.symbols[id], AttributeId::ContractDigest);
+            if (!digest) continue;
+            if (digest->value.text != module_contract_digest(program, id))
+                throw NirError(origin + ": contract digest does not match module declarations");
+            bool initialized = false;
+            for (const auto& body : program.bodies) {
+                if (body.owner != id) continue;
+                for (const auto& node : body.instructions) {
+                    if (node.op != IrOp::Initialize || program.symbols.at(node.symbol).name != "ContractDigest") continue;
+                    if (initialized || node.operands.size() != 1 || node.operands.front().op != IrOp::String ||
+                        node.operands.front().text != digest->value.text)
+                        throw NirError(origin + ": inconsistent contract digest initializer");
+                    initialized = true;
+                }
+            }
+            if (!initialized) throw NirError(origin + ": missing contract digest initializer");
+        }
     }
     return program;
 }

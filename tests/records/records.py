@@ -34,7 +34,7 @@ import Std.Program as program;
 import {source} as shapes;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         let a = shapes.Point(1, 2);
         let segment = shapes.Segment(a, shapes.Point(3, 4), "s");
         let same = shapes.Segment(shapes.Point(1, 2), shapes.Point(3, 4), "s");
@@ -126,7 +126,7 @@ const show = func<T: Named>(item: T) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         show(User(1 as int64, "ada"));
         show(new Badge());
         console.print_line((User(2 as int64, "bo") == User(2 as int64, "bo")).to_string());
@@ -191,7 +191,7 @@ export let Main = module : program.Entry (
 import Std.Io.Console as console;
 import Std.Program as program;
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         let color = palette.Color.Rgb {{ blue: 4, red: 3 }};
         let red = match (color) {{ palette.Color.None => 0, palette.Color.Rgb {{ blue: _, red: value }} => value, }};
         console.print_line(color.to_string());
@@ -250,7 +250,7 @@ export let Envelope = module (
 import Std.Io.Console as console;
 import Std.Program as program;
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(wrap.sample().to_string());
         return program.ExitCode.Ok;
     };
@@ -300,7 +300,7 @@ let Local = class implements library.Named (
 );
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         let items: library.Named[] = [new library.Plain(), new Local()];
         for (let item in items) {{
             console.print_line(item.name);
@@ -369,7 +369,7 @@ let Ring = class : shapes.Circle (
 );
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         let all: shapes.Shape[] = [new shapes.Shape(), new shapes.Circle(), new Ring()];
         for (let shape in all) {{
             console.print_line(shape.label);
@@ -439,7 +439,7 @@ let Money = class (export cents: int64) implements numbers.Additive<Money> (
 );
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         let items: Money[] = [new Money(1), new Money(2), new Money(39)];
         console.print_line(numbers.sum<Money>(items).cents.to_string());
         return program.ExitCode.Ok;
@@ -503,7 +503,7 @@ import Std.Program as program;
 import {source} as totals;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         let items: int32[] = [1, 2, 39];
         console.print_line(totals.sum<int32>(items).to_string());
         return program.ExitCode.Ok;
@@ -677,7 +677,7 @@ const R = record (c: Box, n: int);
 const Z = record (c: Box, s: string, l: List<int>);
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         let box = new Box();
         let rs: List<{element}> = new;
         for (let i = 0; i < 200; i++) {{
@@ -752,7 +752,7 @@ const JW = record (o: J?, k: int);
 let JWJson = derive json.Codec<JW>;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         let box = new Box();
         let rs: List<{element}?> = new;
         for (let i = 0; i < 200; i++) {{
@@ -1084,7 +1084,7 @@ const layout = func(l: layouts.MemoryLayout) -> int => match (l) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line($"{positional(pub.account(0, 4))} {positional(pub.account(7, 1))} {positional(pub.account(3, 1))}");
         console.print_line($"{braced(pub.account(2, 9))} {braced(pub.account(2, 8))} {aliased(pub.account(1, 2))}");
         console.print_line($"{nested(pub.outer(2))} {payload(pub.box(5))} {payload(pub.named(1, 4))} {payload(pub.Shape.Dot)}");
@@ -1134,7 +1134,7 @@ const values = func(a: pub.Account, b: pub.Account) -> string =>
     $"{a == b} {a != b} {a.equals(b)} {a.hash_code()} {with(pub.outer(3)) { label: "z" }}";
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(places());
         console.print_line(values(pub.account(1, 2), pub.account(1, 2)));
         console.print_line(values(pub.account(1, 2), pub.account(1, 3)));
@@ -1197,7 +1197,7 @@ const collections = func(items: List<pub.Account>) -> string {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line($"{shape(pub.box(5))} {shape(pub.named(1, 4))} {shape(pub.Shape.Dot)}");
         console.print_line(letter(pub.glyph('q', 1.0)));
         console.print_line(optional(pub.account(4, 5), pub.holder(1, "n")));
@@ -1248,7 +1248,7 @@ const deep = func(c: inner.Core.Cell) -> int => match (c) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line($"{promoted(account(5, 6))} {listed(outer(7))} {reexported(account(9, 4))}");
         console.print_line($"{deep(inner.Core.cell(4, 0))} {deep(inner.Core.cell(4, 1))}");
         return program.ExitCode.Ok;

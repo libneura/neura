@@ -502,7 +502,7 @@ fs::path write_walk(const fs::path& directory, const std::vector<std::string>& m
     out << "import Std.Program as program;\n";
     for (std::size_t i = 0; i < modules.size(); ++i) out << "import " << modules[i] << " as m" << i << ";\n";
     out << "\nexport let Main = module : program.Entry (\n"
-           "    export override let main = func(args: string[]) -> program.ExitCode {\n"
+           "    export let main = func(args: string[]) -> program.ExitCode {\n"
            "        return program.ExitCode.Ok;\n"
            "    };\n"
            ");\n";

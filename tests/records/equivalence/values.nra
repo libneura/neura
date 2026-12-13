@@ -23,7 +23,7 @@ const say = func(label: string, value: bool) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         // Construction, by position, by target type and by name.
         let p = P(1, 2);
         let typed: P = P(1, 2);

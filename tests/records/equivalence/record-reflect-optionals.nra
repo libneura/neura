@@ -24,7 +24,7 @@ const layers = func(d: types.TypeDescriptor) -> string {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(layers(types.of<Point?>()));
         console.print_line(layers(types.of<Point??>()));
         let h = types.of<Holder>();

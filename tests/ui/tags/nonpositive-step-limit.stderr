@@ -1,0 +1,7 @@
+error[E0905]: .MaxSteps requires a positive step limit
+ --> $DIR/nonpositive-step-limit.nra:1:18
+  |
+1 | .MaxSteps(steps: 0)
+  |                  ^
+
+For more information about this error, try `neura explain E0905`.

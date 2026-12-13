@@ -19,7 +19,7 @@ The following public declarations are taken from the module source; each links t
 
 - **StringMap** · [`export let StringMap = class<V> implements MutableMap<string, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L23)
   A mutable hash table that visits entries in insertion order. Tagged `.NotThreadSafe`.
-- **StringMap.StringMap** · [`export let init = func(seal: Seal, table: hash_core.HashCore)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L34)
+- **StringMap.StringMap** · [`export let init = func(seal: Seal, hash_table: hash_core.HashCore)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L34)
   Initializes a map over the empty table supplied by the module factory.
 - **StringMap.StringMap** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/string-map.nra#L39)
   Returns the number of entries.

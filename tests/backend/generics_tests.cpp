@@ -118,7 +118,7 @@ export let Presence = module:program.Entry (
 
     export let missing = func(value: Node?) -> bool => value == nil;
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         return if (walk(new Node()) == 1 && missing(nil)) program.ExitCode.Ok else program.ExitCode.Failure;
     };
 );

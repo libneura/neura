@@ -1,0 +1,15 @@
+let Scale = module (
+    .Pure
+    export let halve = func(value: uint32) -> uint32;
+
+    .Tested(cases: 1000)
+    export let Shrinks = law (
+        for value: uint32;
+        holds: halve(value) <= value;
+    );
+);
+
+const Half = module:Scale (
+    .Pure
+    export const halve = func(value: uint32) -> uint32 => value / 2;
+);

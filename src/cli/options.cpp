@@ -385,8 +385,8 @@ Options read_options(int argc, char** argv) {
             options.proof_fuel = fuel;
         } else if (proving && arg == "--allow-incomplete") {
             throw std::runtime_error("proof checking with --allow-incomplete is planned for a later release");
-        } else if (proving && arg == "--verdict") {
-            throw std::runtime_error("the independent --verdict proof checker is planned for a later release");
+        } else if ((proving || builds) && arg == "--verdict") {
+            options.verdict = true;
         } else if ((proving || builds || options.command == Command::Check) &&
                    (arg == "--laws" || arg.starts_with("--laws="))) {
             throw std::runtime_error("the project-wide --laws option is planned for a later release");

@@ -19,7 +19,7 @@ import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
 let Hello = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     let serve = func(context: app.Context) -> Result<Unit> =>
         context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> =>
@@ -67,7 +67,7 @@ import * from Std.Core.Result;
 import * from Std.Core.Unit;
 
 let Events = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode => app.run(serve);
+    export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
 
     let serve = func(context: app.Context) -> Result<Unit> =>
         context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> => events()));

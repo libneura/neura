@@ -442,6 +442,9 @@ private:
         for (std::uint32_t id = 0; id < f_.insts.size(); ++id) {
             const auto& in = f_.insts[id];
             if (block_of_[id] == none || !reachable(block_of_[id])) continue;
+            if (heap_write(in.op) && !(fast_path(in.op) ? inline_insertions(f_.variant) : standard_variant(f_.variant))) {
+                fail("V2", at(id) + " bypasses the variant's required state helper");
+            }
             if (!well_formed(in.type)) fail("V2", at(id) + " has a malformed type " + type_name(in.type));
             if (has_value(in.op) && in.type.type == Type::None) fail("V2", at(id) + " has no result type");
             const auto operand_bits = [&](std::uint32_t v, const char* role) {

@@ -37,9 +37,10 @@
     // the checkable one, which the region check runs.
     tier3::Variant tier3_variant() const {
         if (limits_.profile) return tier3::Variant::Profile;
+        if (tier_check_) return tier3::Variant::Checkable;
         // This is a per-run variant, not a per-epoch switch: already compiled
         // frames can remain active as collections start or end a log.
-        if (tier_check_ || gc_journal_.has_value()) return tier3::Variant::Checkable;
+        if (gc_journal_.has_value()) return tier3::Variant::Journal;
         return tier3_full_frames_ ? tier3::Variant::Standard : tier3::Variant::SparseFrames;
     }
 

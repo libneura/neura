@@ -299,6 +299,7 @@ public:
         BuildResult result;
         auto program = std::make_unique<Program>();
         f_ = &program->ir;
+        f_->variant = variant_;
         f_->inline_kernels = carry_kernel_steps;
         if (!region_.program) return refuse("not a function program");
         prepare();
@@ -1065,8 +1066,8 @@ private:
             exit.operation != StateOp::ReadComponent && exit.operation != StateOp::WriteComponent) {
             return false;
         }
-        // The profile and checkable variants write through the reference.
-        const bool checkable = !standard_variant(variant_);
+        // Journal needs the typed old value before any overwrite. Like
+        // Profile and Checkable, it leaves these stores to state().
         switch (exit.operation) {
         case StateOp::ReadTag:
         case StateOp::ReadField:
@@ -1081,7 +1082,7 @@ private:
         case StateOp::WriteGlobal:
         case StateOp::WriteElement:
         case StateOp::WriteComponent:
-            if (checkable) return false;
+            if (!standard_variant(variant_)) return false;
             break;
         case StateOp::ScalarText:
             if (exit.arguments.size() < 2) return false;
@@ -1222,7 +1223,7 @@ private:
     // does: a failure deoptimizes to the block's entry, and tier 1 traps
     // there. False for any other helper.
     bool fast_path(const tier2::Op& op, const nvr::Exit& exit, const std::vector<std::uint32_t>& arguments) {
-        if (!standard_variant(variant_)) return false;
+        if (!inline_insertions(variant_)) return false;
         const bool allocates = exit.operation == nvr::StateOp::AllocateObject && arguments.empty() &&
                                exit.immediate < image_.layouts.size();
         const bool appends = arguments.size() == 2 && scalar_append(image_, exit);
@@ -2251,9 +2252,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     std::uint64_t bytes = 0;
     try {
         built = tier3::build(image_, program, tier3::verify_enabled(), variant);
-        if (built.program) built.program->ir.variant = variant;
-        // The standard variants inline. The profile and checkable
-        // variants keep every call and return the reference's.
+        // Only standard variants may inline callees built with inline stores.
         if (built.program && tier3::standard_variant(variant) && options_.native_inlining) {
             const tier3::InlineSource source{
                 [this, previous, replacement, &pending, &program, variant](std::uint32_t function)

@@ -41,12 +41,13 @@ def main(compiler, runner):
     with tempfile.TemporaryDirectory() as temp:
         image = Path(temp) / "overwrite.nvr"
         subprocess.run([compiler, "build", str(src), "-o", str(image)], env=env, timeout=60, check=True)
-        for tier in (0, 2):
-            baseline = run_image(runner, image, None, tier, 2500, env)
+        for tier, mode in ((0, None), (2, None), (2, "interp")):
+            run_env = dict(env, NEURA_TIER3=mode) if mode else env
+            baseline = run_image(runner, image, None, tier, 2500, run_env)
             check(baseline.returncode == 0 and baseline.stdout.strip() == b"journal 389376 2", baseline.stderr)
             check(pattern.search(baseline.stderr) is None, "default path opted into a journal")
             for capacity in (0, 2, 1024):
-                result = run_image(runner, image, capacity, tier, 2500, env)
+                result = run_image(runner, image, capacity, tier, 2500, run_env)
                 check(serial_result(result) == serial_result(baseline), (tier, capacity, result.stderr))
                 counts = pattern.search(result.stderr)
                 check(counts, result.stderr)
@@ -57,15 +58,20 @@ def main(compiler, runner):
                     check(overflows > 0 and rejected >= overflows and completed > 0, counts.group(0))
                 else:
                     check(writes == 12000 and recorded == 9000 and overflows == 0 and completed > 0, counts.group(0))
-                allocations = re.search(rb"allocations fast (\d+), slow (\d+)", result.stderr)
-                if allocations:
-                    check(int(allocations.group(1)) == 0, allocations.group(0))
-            tight = run_image(runner, image, None, tier, 1200, env)
+                # A platform with no native heap pool can legitimately report
+                # zero in both runs. Otherwise the journal must use both paths.
+                for kind in (b"allocations", b"appends"):
+                    fast = re.compile(kind + rb" fast (\d+), slow (\d+)")
+                    normal = fast.search(baseline.stderr)
+                    if normal and int(normal.group(1)):
+                        logged = fast.search(result.stderr)
+                        check(logged and int(logged.group(1)), (kind, result.stderr))
+            tight = run_image(runner, image, None, tier, 1200, run_env)
             check(tight.returncode != 0 and b"heap limit exceeded" in tight.stderr, tight.stderr)
             for capacity in (2, 1024):
-                result = run_image(runner, image, capacity, tier, 1200, env)
+                result = run_image(runner, image, capacity, tier, 1200, run_env)
                 check(serial_result(result) == serial_result(tight), (tier, capacity, result.stderr))
-            print(f"tier {tier}: exact output, typed-write counts, overflow and tight-heap trap parity")
+            print(f"tier {tier} ({mode or 'default'}): output, insertions, typed writes, overflow and heap traps agree")
 
 
 if __name__ == "__main__":

@@ -845,6 +845,45 @@ NEURA_TEST(tier3, the_checkable_variant_writes_through_state_calls) {
     check(built > 0, "programs were built in both variants");
 }
 
+// The journal is a deletion log: inserting an object or a list element
+// needs no barrier, but an ordinary native store could erase a live edge.
+NEURA_TEST(tier3, the_journal_variant_inlines_insertions_but_not_overwrites) {
+    const auto image = heap_image(environment);
+    nvm::TierCache cache(image, heap_options());
+    same_as_tier_0(image, cache, "objects", {"objects", "6"});
+    const auto overwrites = [](const t3::Function& f) {
+        return count_ops(f, t3::Op::StoreField) + count_ops(f, t3::Op::StoreElement) +
+               count_ops(f, t3::Op::StoreGlobal) + count_ops(f, t3::Op::Widen);
+    };
+    std::size_t allocations = 0, appends = 0, stores = 0;
+    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+        const auto* program = function_program(cache, function);
+        if (!program) continue;
+        const auto standard = t3::build(image, *program, true, t3::Variant::Standard);
+        if (!standard.program) continue;
+        const auto journal = t3::build(image, *program, true, t3::Variant::Journal);
+        check(journal.program && journal.program->ir.variant == t3::Variant::Journal, "built a distinct journal variant");
+        const auto& ordinary = standard.program->ir;
+        const auto& logged = journal.program->ir;
+        check_equal(overwrites(logged), std::size_t{0}, "no inline overwrites in journal mode");
+        check_equal(count_ops(logged, t3::Op::StateCall), count_ops(ordinary, t3::Op::StateCall) + overwrites(ordinary),
+                    "each overwrite becomes a typed state call");
+        for (const auto op : {t3::Op::AllocObject, t3::Op::Append}) {
+            check_equal(count_ops(logged, op), count_ops(ordinary, op), "insertion-only fast paths stay inline");
+        }
+        allocations += count_ops(logged, t3::Op::AllocObject);
+        appends += count_ops(logged, t3::Op::Append);
+        stores += overwrites(ordinary);
+        if (overwrites(ordinary) == 0) continue;
+        auto mislabeled = ordinary;
+        mislabeled.variant = t3::Variant::Journal;
+        const auto violations = t3::verify(image, mislabeled);
+        check(std::ranges::any_of(violations, [](const auto& v) { return v.starts_with("V2:"); }),
+              "the verifier rejects unchecked stores in a journal program");
+    }
+    check(allocations && appends && stores, "the image exercised all three paths");
+}
+
 // --- Fleets ---------------------------------------------------------------------------------
 
 // Members of a fleet share the cell count (no inline allocation then); each

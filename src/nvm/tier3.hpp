@@ -338,12 +338,19 @@ struct Entry {
 // The variants of a native program; a cache holds at most one native program
 // per program version and variant. Standard inlines; Profile (--profile)
 // and Checkable (NEURA_TIER_CHECK=1) do not, so that every frame is the
-// reference's at every call and return.
-enum class Variant : std::uint8_t { Standard, Profile, Checkable, SparseFrames };
-inline constexpr unsigned variant_count = 4;
+// reference's at every call and return. Journal keeps its own cache entry:
+// a standard program could overwrite a reference without logging it.
+enum class Variant : std::uint8_t { Standard, Profile, Checkable, SparseFrames, Journal };
+inline constexpr unsigned variant_count = 5;
 
 constexpr bool standard_variant(Variant variant) {
     return variant == Variant::Standard || variant == Variant::SparseFrames;
+}
+
+// A fresh object and the new last element of a list have no old edge to log.
+// This does not authorize inline stores into existing fields or elements.
+constexpr bool inline_insertions(Variant variant) {
+    return standard_variant(variant) || variant == Variant::Journal;
 }
 
 #ifdef NEURA_TEST_FRAME_HOOKS

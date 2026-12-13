@@ -64,23 +64,37 @@ inline std::vector<std::uint8_t> encode_mux(const MuxPacket& packet, FrameLimits
     return bytes;
 }
 
-// The transport provides one bounded complete packet by inspecting the
-// legacy length at offset mux_prefix. Never guess identity from frame body.
-inline std::optional<MuxPacket> decode_mux(std::span<const std::uint8_t> input, Direction physical,
-                                           FrameLimits limits = {}) {
+struct MuxHeader {
+    MuxKey key;
+    std::uint64_t sequence;
+    FrameHeader inner;
+};
+
+// Inspect only the fixed prefix and inner header, before allocating or
+// collecting an untrusted body. Sender/receiver never infer direction.
+inline std::optional<MuxHeader> inspect_mux_header(std::span<const std::uint8_t> input, Direction physical,
+                                                  FrameLimits limits = {}) {
     if (input.size() < mux_prefix + frame_header_bytes ||
         !std::equal(mux_magic.begin(), mux_magic.end(), input.begin())) return std::nullopt;
     if (physical != Direction::HostToWorker && physical != Direction::WorkerToHost) return std::nullopt;
     if (input[4] != (physical == Direction::HostToWorker ? 1 : 2)) return std::nullopt;
     const auto generation = mux::read_le(input.subspan(9, 8));
     if (!generation) return std::nullopt;
-    const auto frame = input.subspan(mux_prefix);
     FrameDecoder decoder(physical, limits);
-    if (decoder.consume(frame.first(frame_header_bytes)).event != FrameEvent::HeaderReady) return std::nullopt;
+    if (decoder.consume(input.subspan(mux_prefix, frame_header_bytes)).event != FrameEvent::HeaderReady)
+        return std::nullopt;
     const auto header = decoder.header();
-    if (header.kind == FrameKind::Hello || header.body_bytes != frame.size() - frame_header_bytes) return std::nullopt;
-    return MuxPacket{{static_cast<std::uint32_t>(mux::read_le(input.subspan(5, 4))), generation},
-                     physical, mux::read_le(input.subspan(17, 8)), header.kind, frame.subspan(frame_header_bytes)};
+    if (header.kind == FrameKind::Hello) return std::nullopt;
+    return MuxHeader{{static_cast<std::uint32_t>(mux::read_le(input.subspan(5, 4))), generation},
+                     mux::read_le(input.subspan(17, 8)), header};
+}
+
+inline std::optional<MuxPacket> decode_mux(std::span<const std::uint8_t> input, Direction physical,
+                                          FrameLimits limits = {}) {
+    const auto header = inspect_mux_header(input, physical, limits);
+    if (!header || header->inner.body_bytes != input.size() - mux_prefix - frame_header_bytes) return std::nullopt;
+    return MuxPacket{header->key, physical, header->sequence, header->inner.kind,
+                     input.subspan(mux_prefix + frame_header_bytes)};
 }
 
 enum class MuxResult { Accepted, Backpressure, Stale, Protocol };

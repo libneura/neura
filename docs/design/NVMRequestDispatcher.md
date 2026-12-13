@@ -151,3 +151,30 @@ streams, request-tagged provider admission and physical cancellation, bounded
 transport and consumed-frame storage, aborted partial-body and connection
 handling, and integrated verification under the existing OS worker policy.
 The queue controller does not solve head-of-line blocking on its own.
+
+### Linux stream adapter
+
+`WorkerMuxSocket` adds an opt-in adapter for an already connected Linux
+stream descriptor. It owns the descriptor, marks it close-on-exec, and uses
+nonblocking send and receive without process-wide SIGPIPE effects. Each pump
+performs at most one syscall and transfers at most the configured bytes per
+turn. A partial send keeps its cursor; a partial receive keeps its header or
+payload. Coalesced packets remain in the socket until the current packet is
+assembled and accepted. Identity and direction are checked before dispatch.
+
+An endpoint admits an outgoing packet once, before writing any bytes. It
+retains at most one encoded outgoing packet and one incoming packet within
+the configured packet-byte cap, in addition to the protocol's admitted queue
+bounds and OS buffering. A complete incoming packet held for Backpressure
+must be retried after the consumer releases credits, not sent again. EINTR
+is a retry, not loss of descriptor readiness. A malformed or truncated
+stream closes the descriptor and invalidates the endpoint's staged queues.
+The caller owns execution cancellation and provider cleanup after that
+failure. No socket callback may access a context directly.
+
+A local socketpair fixture checks actual short writes and EAGAIN, coalesced
+input, ingress credit retry without replaying a frame, and connection-local
+malformed input. It repeats the two-VM provider interleaving through both
+socket endpoints rather than only a memory queue. There is no worker process
+startup, handshake/negotiation, shared-service reactor policy, production
+provider or HTTP connection routing behind this test.

@@ -1641,6 +1641,14 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME server-worker-mux COMMAND neura_worker_mux_tests)
         set_tests_properties(server-worker-mux PROPERTIES TIMEOUT 30)
 
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            add_executable(neura_worker_mux_socket_tests tests/server/worker_mux_socket_tests.cpp)
+            target_link_libraries(neura_worker_mux_socket_tests PRIVATE neura_server_worker neura_nvm Threads::Threads)
+            neura_target_defaults(neura_worker_mux_socket_tests)
+            add_test(NAME server-worker-mux-socket COMMAND neura_worker_mux_socket_tests)
+            set_tests_properties(server-worker-mux-socket PROPERTIES TIMEOUT 30)
+        endif()
+
         # Seeded mutation fuzzing of the server's decoders of untrusted bytes
         # (tests/fuzz/README.md): worker frames, worker message bodies and the
         # HTTP/1 request decoder, a fixed seed and iteration count each.

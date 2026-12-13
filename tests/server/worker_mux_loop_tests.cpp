@@ -762,12 +762,13 @@ void prepared_worker_checks(const char* launcher, const char* host_binary, const
         output.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
         check(bool(output), "could not write unsupported profile fixture");
     }
+    const auto unsupported_until = Clock::now() + 5s;
     try {
-        (void)PreparedMuxProcess::start(host_binary, unsupported, image_pin(unsupported.c_str()), 1, Clock::now() + 2s);
+        (void)PreparedMuxProcess::start(host_binary, unsupported, image_pin(unsupported.c_str()), 1, unsupported_until);
         throw std::logic_error("unsupported approved image passed startup activation");
     } catch (const std::runtime_error& error) {
-        check(std::string_view(error.what()).find("authenticate") != std::string_view::npos,
-              "unexpected rejection of unsupported image");
+        check(std::string_view(error.what()).find("authenticate") != std::string_view::npos &&
+              Clock::now() < unsupported_until, "unsupported image did not promptly close the worker peer");
     }
 
     // A syntactically verified serial image with no imports can return
@@ -789,12 +790,13 @@ void prepared_worker_checks(const char* launcher, const char* host_binary, const
         output.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
         check(bool(output), "could not write missing-startup fixture");
     }
+    const auto silent_until = Clock::now() + 5s;
     try {
-        (void)PreparedMuxProcess::start(host_binary, silent, image_pin(silent.c_str()), 1, Clock::now() + 2s);
+        (void)PreparedMuxProcess::start(host_binary, silent, image_pin(silent.c_str()), 1, silent_until);
         throw std::logic_error("worker sent Ready without a response to its startup check");
     } catch (const std::runtime_error& error) {
-        check(std::string_view(error.what()).find("authenticate") != std::string_view::npos,
-              "unexpected rejection of missing startup response");
+        check(std::string_view(error.what()).find("authenticate") != std::string_view::npos &&
+              Clock::now() < silent_until, "missing startup response hid the child exit until the deadline");
     }
 
     // Pin a normal App source image, then replace the source bytes after

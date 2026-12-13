@@ -1,4 +1,5 @@
 #include "aggregate.hpp"
+#include "util/build_progress.hpp"
 #include "util/language_limits.hpp"
 #include "any.hpp"
 #include "attributes.hpp"
@@ -2738,6 +2739,8 @@ void Lowering::resolve_generics(SymbolId id, const Declaration& decl, Context& c
 }
 
 void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
+    progress::report(progress::Stage::NeuraIR, symbol(id).kind == SymbolKind::Field ? "Check field" : "Check binding",
+                     decl.name, &decl.span);
     auto ctx = context(symbol(id).owner);
     ctx.initializer = id;
     if (decl.initializer && decl.initializer->kind == ExprKind::Stylesheet)
@@ -3019,6 +3022,9 @@ void Lowering::resolve(SymbolId id) {
         resolve_mut_method(id, decl);
         for (const auto& parameter : decl.parameters) {
             auto argument_type = parameter_type(parameter, ctx);
+            if (progress::listener)
+                progress::report(progress::Stage::NeuraIR, "Check parameter",
+                                 parameter.name + ": " + describe(argument_type), &parameter.span);
             if (argument_type.kind == TypeKind::Void)
                 throw Diagnostic(parameter.span, "a parameter cannot have type void").with_code("E0416");
             auto arg = add(SymbolKind::Parameter, parameter.name, parameter.span, id);
@@ -4375,6 +4381,8 @@ std::optional<IrNode> Lowering::primitive_call(const Expr& expr, Context& contex
 }
 
 IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected) {
+    if (!expr.operands.empty())
+        progress::report(progress::Stage::NeuraIR, "Resolve call", expr.operands.front().text, &expr.span);
     // The type the call is expected to have, which selects among the
     // alternatives of a `convert` (select_overload); every call sets its own.
     struct ExpectedResult {
@@ -5216,6 +5224,20 @@ SymbolId Lowering::select_overload(SymbolId group, const Expr& expr, std::size_t
     if (!selected) {
         if (matches.empty() && missing_new) throw *missing_new;
         throw no_match();
+    }
+    if (progress::listener) {
+        const auto& function = symbol(selected->branch);
+        std::string signature;
+        if (function.owner != no_symbol && symbol(function.owner).kind != SymbolKind::File)
+            signature = symbol(function.owner).name + ".";
+        signature += symbol(group).name + "(";
+        for (const auto parameter : function.parameters) {
+            if (signature.back() != '(') signature += ", ";
+            signature += describe(symbol(parameter).type);
+        }
+        signature += ")";
+        if (conversion) signature += " → " + describe(function.type);
+        progress::report(progress::Stage::NeuraIR, "Select", signature, &expr.span);
     }
     if (!expr.labels.empty() && symbol(selected->branch).variadic != VariadicKind::None)
         reject_labels(expr, first, "a call of a function with a variadic parameter");
@@ -6660,6 +6682,9 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
                 .with_code("E0265");
         const auto retired_sites = retired_character_sites_.size();
         auto target = type(*expr.type, context);
+        if (progress::listener)
+            progress::report(progress::Stage::NeuraIR, expr.kind == ExprKind::Cast ? "Convert to" : "Test type",
+                             describe(target), &expr.span);
         const auto retired_site = retired_character_since(retired_sites);
         if (is_primitive_reference(target))
             throw Diagnostic(expr.type->span, "a primitive reference must be bound to storage").with_code("E0428");
@@ -7771,6 +7796,12 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
     switch (stmt.kind) {
     case StmtKind::Binding: {
         const auto& declaration = *stmt.declaration;
+        if (progress::listener) {
+            const auto annotation = declaration.type ? ": " + with_suffixes(*declaration.type, declaration.type->name)
+                                                     : std::string{};
+            progress::report(progress::Stage::NeuraIR, "Check variable", declaration.name + annotation,
+                             &declaration.span, progress::Kind::Variable);
+        }
         if (declaration.import_form != Declaration::ImportForm::None)
             throw misplaced_import(declaration, "a block");
         if (declaration.kind != DeclKind::Binding || declaration.exported ||
@@ -7846,6 +7877,9 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
         symbol(id).constant = declaration.constant;
         if (declaration.last) set_attribute(symbol(id), AttributeId::BindingLast, attribute_bool(false));
         symbol(id).type = declared.value_or(initializer.type);
+        if (progress::listener && !declared)
+            progress::report(progress::Stage::NeuraIR, "Infer variable",
+                             declaration.name + ": " + describe(symbol(id).type), &declaration.span);
         context.scopes.back().emplace(declaration.name, id);
         attach_tags(program_, id, TagTarget::Local, declaration.tags, declaration.name_span.value_or(declaration.span));
 
@@ -7893,6 +7927,7 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
         return result;
     }
     case StmtKind::Assignment: {
+        progress::report(progress::Stage::NeuraIR, "Check assignment", stmt.expressions.front().text, &stmt.span);
         if (reference_field_bindings_.contains(&stmt)) {
             auto destination = expression_node(stmt.expressions[0], context, nullptr, false, ValueUse::Ordinary);
             auto result = node(IrOp::Store, stmt.span);
@@ -7973,6 +8008,7 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
         if (context.function == no_symbol) {
             throw Diagnostic(stmt.span, "return is only allowed inside a function").with_code("E0431");
         }
+        progress::report(progress::Stage::NeuraIR, "Check return from", symbol(context.function).name, &stmt.span);
         if (generator_bodies_.contains(context.function)) return generator_return(stmt);
         const auto expected = symbol(context.function).type;
         const auto result_span = result_spans_.find(context.function);
@@ -8795,6 +8831,13 @@ void Lowering::check_base_constructor(SymbolId constructor, const Span& span, Sy
 }
 
 void Lowering::lower_declaration(SymbolId id) {
+    if (progress::listener) {
+        const auto& item = symbol(id);
+        const auto& name = entries_[id].declaration->name;
+        const bool member = item.owner != no_symbol && symbol(item.owner).kind != SymbolKind::File;
+        progress::report(progress::Stage::NeuraIR, "Lower", member ? symbol(item.owner).name + "." + name : name,
+                         &item.span);
+    }
     const Nest nest(*this, symbol(id).span);
     const LoweringScope scope;
     const TagScope tag_scope(id);
@@ -9058,6 +9101,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     for (const auto& file : files) {
         Span span;
         span.file = file.file;
+        progress::report(progress::Stage::NeuraIR, "Declare symbols in", file.file, nullptr, progress::Kind::File);
         auto file_id = add(SymbolKind::File, file.file, span);
         symbol(file_id).library_path = file.library_path;
         if (!file.library_path.empty()) library_files_.emplace(file.library_path, file_id);
@@ -9182,11 +9226,13 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
         if (entry.singleton_instance != no_symbol) singletons.insert(entry.singleton_instance);
         if (entry.starts_absent && symbol(id).kind == SymbolKind::Global) absent_statics.insert(id);
     }
+    progress::report(progress::Stage::NeuraIR, "Lower static initializers");
     lower_static_initializers(program_, singletons, absent_statics, linked_symbols, linked_bodies);
     // The checked tags (Tags.md): #Synchronized, #Immutable, and monitors on
     // what this compilation declared, then #Pure over the whole program. A
     // function of a prebuilt module is pure only when it is marked #Pure,
     // because its tag is part of its interface.
+    progress::report(progress::Stage::NeuraIR, "Check tags and frozen storage");
     declare_checked_tags(program_, linked_symbols, [&](SymbolId id) { return name_span(id); });
     // Deeply immutable application data (Components030.md): #Frozen storage
     // and the type arguments of #Frozen classes.
@@ -9200,15 +9246,18 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
         }
     }
     const auto prebuilt = [&](SymbolId id) { return artifact_files.contains(source_file(program_, id)); };
+    progress::report(progress::Stage::NeuraIR, "Check laws and purity");
     lower_laws(proof_fuel);
     check_pure_tags(program_, prebuilt);
     // A `using` resource does not escape its block (Lifetime030.md), judged
     // with the retention summaries of the linked program.
+    progress::report(progress::Stage::NeuraIR, "Check scoped resources");
     check_scoped_resources(program_, prebuilt);
     // R3 (ObjectLifecycle.md, Definite initialization): the constructor of a
     // class that can be subclassed lets no overridable code run on
     // `instance`. A `const` class, an anonymous class and a singleton have no
     // subclasses.
+    progress::report(progress::Stage::NeuraIR, "Check constructor safety");
     check_init_safety(program_, linked_bodies, [&](SymbolId cls) {
         const auto& item = symbol(cls);
         return !has_tag(item, TagId::Final) && !has_attribute(item, AttributeId::ClassAnonymous) &&
@@ -9218,6 +9267,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
         return found == header_constructor_lengths_.end() ? std::numeric_limits<std::size_t>::max() : found->second;
     });
     // No event is emitted under a monitor guard (Lifetime030.md, Events).
+    progress::report(progress::Stage::NeuraIR, "Check event guards and render factories");
     check_event_guards(program_);
     check_render_factories(program_, prebuilt);
     check_reserved_names(linked_symbols);

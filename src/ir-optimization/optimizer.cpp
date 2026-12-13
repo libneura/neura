@@ -1,4 +1,5 @@
 #include "optimizer.hpp"
+#include "util/build_progress.hpp"
 
 #include "analysis_cache.hpp"
 
@@ -173,6 +174,7 @@ OptimizationReport optimize(IrProgram& program, const OptimizationOptions& optio
             ++report.rounds;
             for (std::size_t i = 0; i < enabled.size(); ++i) {
                 if (enabled[i]->between_rounds) continue;
+                progress::report(progress::Stage::Optimize, "Run", enabled[i]->info.name, nullptr, progress::Kind::Pass);
                 const auto rewrites = enabled[i]->run(program);
                 if (rewrites == 0) {
                     continue;
@@ -193,6 +195,7 @@ OptimizationReport optimize(IrProgram& program, const OptimizationOptions& optio
         inlined = false;
         for (std::size_t i = 0; i < enabled.size(); ++i) {
             if (!enabled[i]->between_rounds) continue;
+            progress::report(progress::Stage::Optimize, "Run", enabled[i]->info.name, nullptr, progress::Kind::Pass);
             const auto rewrites = enabled[i]->run(program);
             if (rewrites == 0) {
                 continue;

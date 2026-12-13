@@ -47,6 +47,8 @@ struct BuildOptions {
     bool no_optimize = false;
     bool no_nil_check_elision = false;
     bool no_lift_hints = false;
+    bool verbose = false;
+    std::optional<std::string> progress;
     bool dev = false;
     // The `neura` executable that compiles images.
     fs::path neura;

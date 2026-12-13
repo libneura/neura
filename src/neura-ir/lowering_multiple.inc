@@ -6,6 +6,7 @@
 SymbolId Lowering::declared_name(const Statement& stmt, std::size_t index, Context& context,
                                  const std::vector<SymbolId>* globals) {
     const auto& binding = stmt.bindings[index];
+    progress::report(progress::Stage::NeuraIR, "Check variable", binding.text, &binding.span, progress::Kind::Variable);
     SymbolId id;
     if (globals) {
         id = (*globals)[index];

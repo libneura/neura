@@ -159,8 +159,11 @@ def main():
 
     # E1022: no lock yet (case 23).
     refused(run('build', '--target', 'server', cwd=first, env=env), 'E1022', 'neura.lock', 'missing lock')
-    result = run('build', '--project', first / 'neura.toml', '--target', 'server', '--update-lock', env=env)
+    result = run('build', '--project', first / 'neura.toml', '--target', 'server', '--update-lock',
+                 '--verbose', '--progress=plain', env=env)
     check(result.returncode == 0 and (first / 'neura.lock').exists(), '--update-lock writes neura.lock')
+    check('Run fold-constants' in result.stderr and '\r' not in result.stderr,
+          'project builds forward verbose progress to the compiler')
     shutil.copy(first / 'neura.lock', second / 'neura.lock')
 
     # Cases 5, 6, 7, 9: every target, the desktop one building its web target; run from a subdirectory with

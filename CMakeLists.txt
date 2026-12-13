@@ -919,6 +919,7 @@ if(NEURA_SDK)
 # reference pages, the debug adapter, and the driver that renders source
 # diagnostics.
 add_library(neura_cli_sdk STATIC
+    src/cli/build_progress.cpp
     src/cli/commands_compile.cpp
     src/cli/fix.cpp
     src/cli/commands_test.cpp

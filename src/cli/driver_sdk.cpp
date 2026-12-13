@@ -1,7 +1,10 @@
 #include "driver.hpp"
 
+#include "build_progress.hpp"
 #include "diagnostic_render.hpp"
 #include "lifecycle.hpp"
+#include "platform/console.hpp"
+#include "platform/text.hpp"
 #include "tool.hpp"
 #include "util/diagnostic.hpp"
 #include "util/source_map.hpp"
@@ -12,9 +15,7 @@
 #include <iostream>
 #include <string_view>
 
-#ifdef _WIN32
-#include "platform/console.hpp"
-#else
+#ifndef _WIN32
 #include <sys/ioctl.h>
 #include <unistd.h>
 #endif
@@ -87,11 +88,22 @@ int options_main(std::vector<std::string> arguments, OptionsCommand command) {
     try {
         const auto options = read_options(argc, argv.data());
         diagnostics = options.diagnostics;
+        std::optional<BuildProgress> progress;
+        if (options.command == Command::Build && diagnostics.format == ErrorFormat::Human &&
+            options.progress != BuildProgressMode::Never) {
+            const char* term = std::getenv("TERM");
+            const bool animate = options.progress == BuildProgressMode::Auto && platform::is_terminal(2) &&
+                                 (!term || std::string_view(term) != "dumb");
+            if (animate || options.verbose || options.progress == BuildProgressMode::Plain)
+                progress.emplace(animate, options.verbose);
+        }
         int status = command(options);
+        if (progress) progress->stop(status == 0);
         if (!sink.entries().empty()) {
             auto print = printer();
             if (print.warnings(std::cerr, sink.entries()) > 0 && diagnostics.warnings_are_errors) status = 1;
         }
+        if (status == 0 && progress) progress->summary(platform::utf8_path(*options.output));
         if (status == 0 && shows_update_notice(options.command)) neura::lifecycle::update_notice(options.executable);
         return status;
     } catch (const neura::Diagnostic& error) {

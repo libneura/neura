@@ -1,4 +1,5 @@
 #include "syntax.hpp"
+#include "util/build_progress.hpp"
 #include "util/language_limits.hpp"
 #include "util/source_map.hpp"
 #include "lexer/modifier_words.hpp"
@@ -1086,6 +1087,7 @@ private:
     }
 
     bool named_function(Declaration& result, std::string_view branch_keyword) {
+        progress::report(progress::Stage::Parse, "Function", result.name, &tokens_[cursor_ - 1].span);
         result.kind = Declaration::Kind::Function;
         result.generics = generic_parameters();
         const bool expression_body = function_body(result, branch_keyword);
@@ -2761,6 +2763,8 @@ private:
             } else if (match("enum")) {
                 definition_has_no_annotation(result);
                 result.kind = Declaration::Kind::Enum;
+                progress::report(progress::Stage::Parse, "Enum", result.name, &tokens_[start].span,
+                                 progress::Kind::Declaration);
                 result.generics = generic_parameters();
                 expect("(");
                 removed_hook_clauses("an enum");
@@ -2815,6 +2819,8 @@ private:
                 definition_has_no_annotation(result);
                 const auto class_token = cursor_;
                 const auto kind = advance().text;
+                progress::report(progress::Stage::Parse, kind, result.name, &tokens_[start].span,
+                                 progress::Kind::Declaration);
                 result.singleton = kind == "singleton";
                 result.kind = kind == "class" || result.singleton ? Declaration::Kind::Class
                             : kind == "interface" ? Declaration::Kind::Interface : Declaration::Kind::Module;
@@ -2932,6 +2938,9 @@ private:
             expect(";");
         }
         if (result.overloads.empty()) result.span = span_from(start);
+        if (result.kind == Declaration::Kind::Binding)
+            progress::report(progress::Stage::Parse, owner == Declaration::Kind::Class ? "Field" : "Binding",
+                             result.name, &result.span);
         if (result.kind == Declaration::Kind::Law) {
             law_attachment(result);
             result.span = span_from(start);
@@ -6118,6 +6127,8 @@ TemplateSyntax parse_template_file(std::string_view body, Span origin, std::vect
 }
 
 ParsedFile parse(const std::vector<Token>& tokens, std::vector<std::size_t>* tag_sigils) {
+    if (!tokens.empty())
+        progress::report(progress::Stage::Parse, "File", tokens.front().span.file, nullptr, progress::Kind::File);
     if (tokens.empty() || tokens.back().kind != TokenKind::End) {
         throw std::invalid_argument("parser requires an end-of-file token");
     }

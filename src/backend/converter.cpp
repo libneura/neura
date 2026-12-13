@@ -1,4 +1,5 @@
 #include "converter.hpp"
+#include "util/build_progress.hpp"
 #include "cleanup_stack.hpp"
 
 #include "circuit/block_synth.hpp"
@@ -405,6 +406,7 @@ public:
     }
     const IrSymbol& symbol(SymbolId id) const { return program_.symbols.at(id); }
     std::string qualified(SymbolId id) const;
+    std::string function_name(const FunctionOrigin& origin) const;
 
     std::uint32_t type_index(const nvr::Type& type);
     std::uint32_t type_of(const IrType& type, const Span& where);
@@ -1688,6 +1690,7 @@ FunctionOrigin Converter::target(const Dispatch& dispatch, SymbolId cls) const {
 }
 
 Conversion Converter::run() {
+    progress::report(progress::Stage::Circuit, "Index program and order initialization");
     if (!retained_arrays_.empty()) image_.minor_version = nvr::pointer_minor_version;
     index_program();
     order_initialization();
@@ -1711,6 +1714,18 @@ Conversion Converter::run() {
     for (;;) {
         while (next_function_ < origins_.size()) {
             const auto index = static_cast<std::uint32_t>(next_function_++);
+            if (progress::listener) {
+                const auto& origin = origins_[index];
+                const bool named = origin.role == Role::Function || origin.role == Role::Constructor ||
+                                   origin.role == Role::Destructor || origin.role == Role::Start || origin.role == Role::Boundary;
+                const auto* site = named ? &symbol(origin.symbol).span : nullptr;
+                if (origin.role == Role::Start)
+                    progress::report(progress::Stage::Circuit, "Entry point", qualified(origin.symbol), site,
+                                     progress::Kind::Entry);
+                else
+                    progress::report(progress::Stage::Circuit, "Build", function_name(origin), site,
+                                     site ? progress::Kind::Action : progress::Kind::Internal);
+            }
             FunctionCompiler(*this, origins_[index], index).compile();
         }
         for (const auto& dispatch : dispatches_) {
@@ -2119,36 +2134,38 @@ std::string Converter::qualified(SymbolId id) const {
     return name;
 }
 
+std::string Converter::function_name(const FunctionOrigin& origin) const {
+    switch (origin.role) {
+    case Role::Function: return qualified(origin.symbol);
+    case Role::Constructor: {
+        auto name = qualified(origin.symbol) + ".init";
+        if (const auto group = constructors_.find(origin.symbol); group != constructors_.end() &&
+            group->second.size() > 1 && origin.receiver != no_symbol) {
+            const auto& candidates = group->second;
+            const auto position = std::ranges::find(candidates, origin.receiver) - candidates.begin();
+            name += "#" + std::to_string(position + 1);
+        }
+        return name;
+    }
+    case Role::Destructor: return qualified(origin.symbol) + ".deinit";
+    case Role::Concatenate: return "string +";
+    case Role::HashText: return "string hash_code";
+    case Role::CharText: return "char to_string";
+    case Role::ValueEquals: return "aggregate equals";
+    case Role::ValueCompare: return "record ==";
+    case Role::ValueHash: return "aggregate hash_code";
+    case Role::ValueText: return "aggregate to_string";
+    case Role::Start: return "start " + qualified(origin.symbol);
+    case Role::Boundary: return "boundary " + qualified(origin.symbol);
+    case Role::UnboxCollection: return "collection unbox";
+    }
+    throw std::logic_error("unknown function origin");
+}
+
 void Converter::names() {
     // Provenance for tools: the NAME section, emitted with the source map.
     nvr::Names names;
-    for (const auto& origin : origins_) {
-        switch (origin.role) {
-        case Role::Function: names.functions.push_back(qualified(origin.symbol)); break;
-        case Role::Constructor: {
-            auto name = qualified(origin.symbol) + ".init";
-            if (const auto group = constructors_.find(origin.symbol); group != constructors_.end() &&
-                group->second.size() > 1 && origin.receiver != no_symbol) {
-                const auto& candidates = group->second;
-                const auto position = std::ranges::find(candidates, origin.receiver) - candidates.begin();
-                name += "#" + std::to_string(position + 1);
-            }
-            names.functions.push_back(std::move(name));
-            break;
-        }
-        case Role::Destructor: names.functions.push_back(qualified(origin.symbol) + ".deinit"); break;
-        case Role::Concatenate: names.functions.push_back("string +"); break;
-        case Role::HashText: names.functions.push_back("string hash_code"); break;
-        case Role::CharText: names.functions.push_back("char to_string"); break;
-        case Role::ValueEquals: names.functions.push_back("aggregate equals"); break;
-        case Role::ValueCompare: names.functions.push_back("record =="); break;
-        case Role::ValueHash: names.functions.push_back("aggregate hash_code"); break;
-        case Role::ValueText: names.functions.push_back("aggregate to_string"); break;
-        case Role::Start: names.functions.push_back("start " + qualified(origin.symbol)); break;
-        case Role::Boundary: names.functions.push_back("boundary " + qualified(origin.symbol)); break;
-        case Role::UnboxCollection: names.functions.push_back("collection unbox"); break;
-        }
-    }
+    for (const auto& origin : origins_) names.functions.push_back(function_name(origin));
     names.layouts.resize(image_.layouts.size());
     names.fields.resize(image_.layouts.size());
     // The fields read through a getter, own or inherited, for the debugger,
@@ -5818,21 +5835,27 @@ Conversion convert(const IrProgram& program, const ConversionOptions& options) {
 Conversion build(IrProgram program, const BuildOptions& options) {
     // Specialization needs verified IR, and the result is verified again:
     // by the optimizer, or directly when optimization is off.
+    progress::report(progress::Stage::NeuraIR, "Verify lowered program");
     require_valid_lowered_ir(program, "before specialization");
+    progress::report(progress::Stage::NeuraIR, "Specialize generic types and functions");
     specialize(program);
     // A generic `using` whose Result carries an array once specialized
     // (docs/design/Lifetime030.md): E0473 at the `using`, before the storage
     // check would report the array inside the library.
+    progress::report(progress::Stage::NeuraIR, "Check resource lifetimes and storage");
     check_using_results(program);
     check_storage(program, StorageStage::Specialized);
+    progress::report(progress::Stage::NeuraIR, "Materialize reference storage");
     materialize_reference_storage(program);
     // Tuples and payload enums are stored inline, a recursive payload boxed,
     // and an inline shape has a limit (E0449), reported in generic code at
     // the program's site that instantiated it.
     check_inline_limit(program, program.instantiation_sites);
     if (options.optimize) {
+        progress::report(progress::Stage::Optimize, "Verify input and analyze program");
         optimize(program);
     } else {
+        progress::report(progress::Stage::NeuraIR, "Verify unoptimized program");
         require_valid_ir(program, "before conversion");
     }
     ConversionOptions conversion;

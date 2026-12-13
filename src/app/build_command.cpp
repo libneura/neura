@@ -41,6 +41,7 @@ namespace {
 constexpr std::string_view usage =
     "usage: neura build --project <manifest> --target <name> [--out <directory>] [--update-lock]\n"
     "                   [--no-optimize] [--no-nil-check-elision] [--no-lift-hints] [--web-runtime <directory>]\n"
+    "                   [--verbose] [--progress=auto|plain|never]\n"
     "\n"
     "Builds the target's bundle into dist/<name> of the project (or --out). Without --project the manifest is\n"
     "neura.toml of the current directory. A desktop target builds its web target first and embeds it.\n";
@@ -85,6 +86,14 @@ int project_build_main(const std::vector<std::string>& arguments) {
             options.web_runtime = platform::path_from_utf8(*v);
         } else if (arg == "--update-lock") {
             options.update_lock = true;
+        } else if (arg == "--verbose" || arg == "-v") {
+            options.verbose = true;
+        } else if (arg.starts_with("--progress=")) {
+            if (arg != "--progress=auto" && arg != "--progress=plain" && arg != "--progress=never") {
+                std::cerr << "neura build: --progress expects auto, plain, or never\n";
+                return 1;
+            }
+            options.progress = arg;
         } else if (arg == "--source-map") {
             options.source_map = true;
         } else if (arg == "--no-optimize") {

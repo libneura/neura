@@ -336,6 +336,15 @@ Options read_options(int argc, char** argv) {
             else if (format == "short") options.diagnostics.format = neura::cli::ErrorFormat::Short;
             else if (format == "json") options.diagnostics.format = neura::cli::ErrorFormat::Json;
             else throw std::runtime_error("--error-format expects human, short, or json");
+        } else if (arg == "--verbose" || arg == "-v") {
+            if (!builds) throw std::runtime_error("--verbose applies only to build");
+            options.verbose = true;
+        } else if (arg.starts_with("--progress=")) {
+            if (!builds) throw std::runtime_error("--progress applies only to build");
+            if (arg == "--progress=auto") options.progress = BuildProgressMode::Auto;
+            else if (arg == "--progress=plain") options.progress = BuildProgressMode::Plain;
+            else if (arg == "--progress=never") options.progress = BuildProgressMode::Never;
+            else throw std::runtime_error("--progress expects auto, plain, or never");
         } else if (arg.starts_with("--color=")) {
             const auto choice = arg.substr(8);
             if (choice == "auto") options.diagnostics.color = neura::cli::ColorChoice::Auto;

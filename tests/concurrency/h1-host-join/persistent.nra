@@ -1,0 +1,40 @@
+import Std.Program as program;
+import Std.Service.RootWitness as witness;
+
+let Box = class (export let number: int = 0;);
+
+const provider_child = func(seed: int) -> int {
+    last owned: Box = new;
+    owned.number = seed;
+    return match (witness.receive()) {
+        witness.Reply.Ok(parts) => owned.number + parts[0].byte_length + parts[1].length +
+            parts[2].byte_length + parts[1][17].byte_length,
+        witness.Reply.Error(_) => owned.number,
+    };
+};
+
+const allocator = func() -> int {
+    let i = 0;
+    let sum = 0;
+    while (i < 300) {
+        last box: Box = new;
+        box.number = i;
+        sum += box.number;
+        i += 1;
+    }
+    return sum;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last parent: Box = new;
+        parent.number = 19;
+        let total = 0;
+        scope {
+            last waiter = spawn provider_child(23);
+            last busy = spawn allocator();
+            total = waiter.join() + busy.join() + parent.number;
+        }
+        return if (total == 45249) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

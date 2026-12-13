@@ -47,3 +47,37 @@ live soft-cell eviction are outside this profile; started replies
 ordinarily remain unmanaged until Take. Build-time refusal tests cover
 started requests and incompatible runtime profiles. There is no
 cross-worker managed heap or concurrent sweep in this change.
+
+## Persistent custody before the completion
+
+The private native Tier-0 fixture can also select
+`NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT=1` with both audits. On an ordinary
+overlapping host wait with no cancellation mode, a per-run owner
+publishes the typed root packet alongside the real wait registration,
+then takes custody of the parked frames **before emitting the host
+request to the provider**. The task record's frame storage is empty
+until the authoritative owner accepts the matching host completion.
+Provider code still has only host data and a request identity.
+
+The owner holds at most four packets of up to 256 typed roots each.
+If publication cannot represent the complete frame, the original
+serial continuation stays in the task table. An actual collection
+uses the published packets plus disjoint ordinary roots for serial
+marking. A separate audit reads the held frame under the reference
+owner and checks both the packet contents and surviving handles. It
+is not an alternate source of roots for that collection.
+
+On exact completion claim, the authority restores the frame before
+retiring its packet, without a safepoint between the two. Recursive
+host-value conversion can then allocate normally. Whole-run trap
+or destruction restores and retires outstanding packets before
+ordinary cleanup. Neither an old request nor an old packet
+generation can reattach a frame.
+
+This profile deliberately excludes cancellable/started requests,
+timers, scheduler objects, native execution, explicit regions,
+aliased storage, soft references, scoped App credits and tracing
+hooks. It does not add a worker, move heap objects or sweep from a
+concurrent mark. It exercises a real shared-heap root handoff on
+the reference scheduler; parallel mutators still require their
+own safepoint, publication and revocation proofs.

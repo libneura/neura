@@ -15,6 +15,11 @@ CUT = re.compile(rb"VM H1 host/join roots: parent=(\d+) child=(\d+) sequence=(\d
 RELEASE = re.compile(rb"VM H1 host conversion released: task=(\d+) sequence=(\d+) unwind=(\d+)")
 
 
+PUBLISHED = re.compile(rb"VM H1 persistent HostWait publish: task=(\d+) sequence=(\d+) roots=(\d+)")
+PARKED = re.compile(rb"VM H1 persistent HostWait collect: packets=(\d+) exclusive=(\d+) survivors=(\d+)")
+RETIRED = re.compile(rb"VM H1 persistent HostWait retire: task=(\d+) sequence=(\d+) terminal=(\d+) stale_rejected=1")
+
+
 def need(ok, detail):
     if not ok:
         raise RuntimeError(detail)
@@ -62,6 +67,28 @@ def main(neura, neurac, stdlib, fixture):
                 need(tuple(map(int, releases[0])) == (child, seq, broken), releases[0])
                 print(name, case, cuts[0], releases[0], proof.stdout.strip())
 
+            persistent_image = build(HERE / "persistent.nra", name + "-persistent", flags)
+            detached = audit | {"NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT": "1"}
+            for terminal, case in ((0, "persistent-good"), (0, "persistent-bad"),
+                                   (1, "persistent-terminal"), (1, "persistent-destroying")):
+                base_run = run(persistent_image, case, clean)
+                proof = run(persistent_image, case, detached)
+                published, retired = PUBLISHED.search(proof.stderr), RETIRED.search(proof.stderr)
+                cuts = list(PARKED.finditer(proof.stderr))
+                need(base_run.returncode == proof.returncode == 0 and base_run.stdout == proof.stdout,
+                     (name, case, proof.stderr, base_run.stderr, proof.stdout, base_run.stdout))
+                need(not PUBLISHED.search(base_run.stderr) and not PARKED.search(base_run.stderr) and
+                     not RETIRED.search(base_run.stderr), base_run.stderr)
+                need(len(PUBLISHED.findall(proof.stderr)) == len(RETIRED.findall(proof.stderr)) == 1 and
+                     cuts and published.start() < cuts[0].start() <= cuts[-1].start() < retired.start() and
+                     published.groups()[:2] == retired.groups()[:2] and
+                     int(published[3]) > 0 and int(retired[3]) == terminal and
+                     all(int(cut[1]) == 1 and min(int(cut[2]), int(cut[3])) > 0 for cut in cuts), proof.stderr)
+                print(name, case, "parked cuts", len(cuts), retired.groups(), proof.stdout.strip())
+
+        persistent_only = run(persistent_image, "persistent-good", clean | {"NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT": "1"})
+        need(persistent_only.returncode and b"persistent HostWait custody requires the H1 root audit" in
+             persistent_only.stderr and not PUBLISHED.search(persistent_only.stderr), persistent_only.stderr)
         import_only = run(image, "good-response", clean | {"NEURA_VERIFY_H1_HOST_ROOTS": "1"})
         wrong_tier = run(image, "wrong-tier", audit)
         for outcome in (import_only, wrong_tier):

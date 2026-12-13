@@ -63,7 +63,10 @@ int main(int argc, char** argv) {
     try {
         need(argc == 3, "expected SDK image and test case");
         const std::string_view kind = argv[2];
-        const bool broken = kind == "bad-response";
+        const bool persistent = kind.starts_with("persistent-");
+        const bool broken = kind == "bad-response" || kind == "persistent-bad";
+        const bool terminal = kind == "persistent-terminal";
+        const bool destroying = kind == "persistent-destroying";
         std::ifstream input(argv[1], std::ios::binary);
         need(static_cast<bool>(input), "could not read SDK image");
         const auto image = nvr::load(std::vector<std::uint8_t>((std::istreambuf_iterator<char>(input)), {}));
@@ -84,6 +87,7 @@ int main(int argc, char** argv) {
         limits.tier = kind == "wrong-tier" ? 2 : 0;
         limits.jit = jit::Mode::Off;
         limits.max_heap_cells = 5000;
+        if (terminal) limits.max_steps = 700;
         limits.host_modes = &modes;
         limits.host_scope_tracking = true;
         nvm::Execution vm(image, std::span<const std::string>{}, limits);
@@ -98,14 +102,41 @@ int main(int argc, char** argv) {
         nvm::SteadyTaskClock clock;
         nvm::PendingRequests pending(clock, nvm::IoBackend::Poll);
         pending.add(seq, bound.services.front()->begin(request.request), false);
-        need(pending.poll().empty() && vm.advance().kind == nvm::Event::Kind::Waiting,
-             "provider or scheduler crossed its pending boundary without readiness");
+        const auto before_wait = vm.collections();
+        auto parked = vm.advance();
+        for (std::size_t polls = 0; parked.kind == nvm::Event::Kind::Poll && polls != 128; ++polls) {
+            need(pending.poll().empty(), "withheld provider completed during the sibling turn");
+            parked = vm.advance();
+        }
+        if (!pending.poll().empty() ||
+            (terminal ? parked.kind != nvm::Event::Kind::Trapped || parked.trap.kind != nvm::TrapKind::StepLimit
+                      : parked.kind != nvm::Event::Kind::Waiting)) {
+            std::cerr << "unexpected parked event " << static_cast<int>(parked.kind)
+                      << " trap " << static_cast<int>(parked.trap.kind) << ' ' << parked.trap.detail
+                      << " steps " << vm.steps() << " collections " << vm.collections() << '\n';
+            throw std::runtime_error("provider or scheduler crossed its pending boundary without readiness");
+        }
+        const auto while_parked = vm.collections() - before_wait;
+        if (persistent) need(while_parked > 0, "no actual collection with HostWait still owning its parked frames");
+        if (destroying) {
+            need(vm.scoped_host_request_scope(request.task, seq) == scope, "destroy test lost the pending request");
+            std::cout << "destroying with outstanding ordinary response: " << while_parked << '\n';
+            return 0;
+        }
         need(rejects_delivery(vm, seq ^ 1, nvm::HostCompletion::ok()), "wrong sequence reached VM");
         provider.ready();
         auto done = pending.poll();
         need(done.size() == 1 && done.front().sequence == seq && done.front().completion.success &&
              pending.empty(), "provider completed zero or multiple times");
         const auto before = vm.collections();
+        if (terminal) {
+            need(!vm.scoped_host_request_scope(request.task, seq), "terminated frame remains actionable");
+            vm.deliver(seq, done.front().completion);
+            need(vm.collections() == before && rejects_delivery(vm, seq, done.front().completion),
+                 "late response affected terminal execution or was consumed twice");
+            std::cout << "step limit with outstanding ordinary response: " << while_parked << '\n';
+            return 0;
+        }
         vm.deliver(seq, done.front().completion);
         const auto after = vm.collections();
         need(after > before, "no actual collection reentered host-value allocation");
@@ -118,7 +149,7 @@ int main(int argc, char** argv) {
                     : (result.kind == nvm::Event::Kind::Completed && result.status == 0),
              "heap or join semantics changed during provider materialization");
         std::cout << "exact host-root case=" << kind << " steps=" << vm.steps() << " collections=" << vm.collections()
-                  << " during=" << after - before << " peak=" << vm.peak_heap_cells() << '\n';
+                  << " parked=" << while_parked << " during=" << after - before << " peak=" << vm.peak_heap_cells() << '\n';
         return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

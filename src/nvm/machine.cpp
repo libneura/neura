@@ -1034,6 +1034,7 @@ public:
         stop_parallel_workers();
         if (mark_probe_) finish_mark_probe(true);
         concurrent_object_probe_.reset();
+        restore_all_persistent_hosts();
         if (gc_journal_) {
             gc_journal_->finish_epoch();
             if (times_) {
@@ -1206,6 +1207,33 @@ public:
                     if (exit.kind == nvr::ExitKind::Scheduler && nvr::is_request_operation(exit.scheduler))
                         throw std::invalid_argument("NEURA_VERIFY_H1_HOST_ROOTS does not support started requests");
             verify_h1_host_roots_ = true;
+        }
+        if (const auto* mode = std::getenv("NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT"); mode && std::string_view(mode) == "1") {
+            if (!verify_h1_host_roots_ || limits_.observer || limits_.chooser || limits_.schedule ||
+                limits_.task_dump || limits_.block_observer || limits_.join_commit_observer ||
+                limits_.channel_commit_observer || limits_.reference_pair_reservation ||
+                limits_.scoped_app_request_steps || !limits_.host_scope_tracking ||
+                (limits_.host_modes && std::ranges::any_of(*limits_.host_modes, [](auto mode) { return mode > 1; })))
+                throw std::invalid_argument("persistent HostWait custody requires the H1 root audit and private tracked FIFO scopes without callbacks");
+            for (const auto& function : image_.functions) for (const auto& block : function.blocks)
+                for (const auto& exit : block.exits) {
+                    if (exit.kind == nvr::ExitKind::Scheduler) {
+                        using Op = nvr::SchedulerOp;
+                        if (exit.scheduler != Op::ScopeEnter && exit.scheduler != Op::ScopeExit &&
+                            exit.scheduler != Op::Spawn && exit.scheduler != Op::Join && exit.scheduler != Op::IsFinished)
+                            throw std::invalid_argument("persistent HostWait custody does not support other scheduler operations");
+                    } else if (exit.kind == nvr::ExitKind::State) {
+                        using Op = nvr::StateOp;
+                        switch (exit.operation) {
+                        case Op::RetainCellStorage: case Op::RetainObjectStorage: case Op::RegisterSoftCell:
+                        case Op::EnterRegion: case Op::ReleaseRegion: case Op::RegionObject: case Op::RegionCollection:
+                        case Op::RegionRepeat: case Op::MoveToRegion: case Op::FreeObject: case Op::Kernel:
+                            throw std::invalid_argument("persistent HostWait custody excludes alias, weak, region and native operations");
+                        default: break;
+                        }
+                    }
+                }
+            persistent_host_frames_ = std::make_unique<PersistentHostFrames>();
         }
         if (const auto* mode = std::getenv("NEURA_EXPERIMENT_PREFETCH_PAGES"); mode && std::string_view(mode) == "1")
             heap_.prefetch_handle_pages(limits_.max_handles);
@@ -2544,6 +2572,9 @@ private:
             return;
         }
         auto& task = scheduler_->tasks.at(id);
+#ifndef NEURA_WASM_RUNTIME
+        if (persistent_host_frames_) [[unlikely]] restore_persistent_host(id, sequence, task, false);
+#endif
         // A fault while the response is copied in belongs to the waiting
         // task. The task that is running, if one is, stays the current one.
         const auto running = scheduler_->current;
@@ -2736,6 +2767,7 @@ private:
     void set_finished(Event event) {
 #ifndef NEURA_WASM_RUNTIME
         discard_future_heap_read();
+        restore_all_persistent_hosts();
 #endif
 #ifndef NEURA_WASM_RUNTIME
         pending_worker_join_.reset();
@@ -3350,6 +3382,105 @@ private:
         std::uint32_t import;
         bool operator==(const ConversionRootOrigin&) const = default;
     };
+    struct PersistentHostFrames {
+        static constexpr std::size_t max_packets = 4, max_roots = 256;
+        struct Held {
+            ConversionRootOrigin origin;
+            RendezvousRoots::ContinuationKey ticket;
+            FrameStack frames;
+        };
+        RendezvousRoots world{1, max_roots, max_packets};
+        std::array<std::optional<Held>, max_packets> held;
+        std::size_t active = 0;
+    };
+    struct PersistentHostPacket {
+        std::array<ManagedRoot, PersistentHostFrames::max_roots> roots;
+        std::size_t count = 0;
+        std::span<const ManagedRoot> view() const { return {roots.data(), count}; }
+    };
+
+    // The roots belong to fixed typed frame storage. The collection oracle
+    // can scan the parked frame separately; the actual collector may only
+    // use its published numeric root packet while parked custody is active.
+    std::optional<PersistentHostPacket> persistent_frame_roots(const FrameStack& frames) {
+        if (!frames.regions.empty()) return std::nullopt;
+        PersistentHostPacket packet{};
+        bool complete = true;
+        visit_frame_roots(frames, [&](std::uint64_t handle) {
+            if (!handle || !complete) return;
+            const auto ref = heap_.find(handle);
+            if (!ref || packet.count == packet.roots.size()) { complete = false; return; }
+            packet.roots[packet.count++] = {handle, heap_.type(ref), heap_.kind(ref)};
+        });
+        if (!complete) return std::nullopt;
+        return packet;
+    }
+
+    void park_persistent_host(std::uint64_t id, std::uint64_t sequence, Task& task) {
+        auto& owner = *persistent_host_frames_;
+        auto slot = std::ranges::find_if(owner.held, [](const auto& entry) { return !entry; });
+        if (slot == owner.held.end()) return; // The canonical parked continuation keeps custody.
+        const auto request = scheduler_->requests.find(sequence);
+        if (request == scheduler_->requests.end() || request->second != id ||
+            task.state != TaskState::HostWait || task.waiting_for != sequence ||
+            task.started_wait || task.continuation.suspended().empty())
+            throw std::logic_error("persistent HostWait: publication did not match the real parked request");
+        auto roots = persistent_frame_roots(task.continuation.suspended());
+        if (!roots) return;
+        if (!owner.world.enter(0)) throw std::logic_error("persistent HostWait: collector blocks serial publication");
+        const auto task_key = owner.world.bind_task(0);
+        const auto ticket = task_key ? owner.world.park_task(0, *task_key, roots->view()) : std::nullopt;
+        if (!ticket) { owner.world.finish(0); return; }
+
+        // No VM safepoint or scheduler callback between paired ownership
+        // operations. The provider sees its event only after the raw task
+        // continuation is empty and its complete typed packet is published.
+        auto& held = slot->emplace(PersistentHostFrames::Held{{id, task.context, sequence, task.pending.import}, *ticket, {}});
+        task.continuation.restore_to(held.frames);
+        task.continuation.suspended().clear();
+        ++owner.active;
+        std::fprintf(stderr, "VM H1 persistent HostWait publish: task=%llu sequence=%llu roots=%zu\n",
+            static_cast<unsigned long long>(id), static_cast<unsigned long long>(sequence), roots->count);
+    }
+
+    void restore_persistent_host(std::uint64_t id, std::uint64_t sequence, Task& task, bool terminal) {
+        auto& owner = *persistent_host_frames_;
+        auto slot = std::ranges::find_if(owner.held, [&](const auto& entry) { return entry && entry->origin.task == id; });
+        if (slot == owner.held.end()) return;
+        auto& held = **slot;
+        if (held.origin != ConversionRootOrigin{id, task.context, sequence, task.pending.import} ||
+            task.state != TaskState::HostWait || task.waiting_for != sequence ||
+            task.started_wait || !task.continuation.suspended().empty())
+            throw std::logic_error("persistent HostWait: claim attempted with the wrong origin");
+        auto stale = held.ticket;
+        --stale.version;
+        if (owner.world.claim_task(0, stale) || !owner.world.claim_task(0, held.ticket))
+            throw std::logic_error("persistent HostWait: invalid generation claim");
+
+        // Restore first. The authority can now root the true frame at
+        // recursive conversion allocations; only then retire the parked
+        // numeric packet. Neither step can run application code.
+        task.continuation.publish_from(held.frames);
+        const auto ticket = held.ticket;
+        owner.world.confirm_claim(0, ticket);
+        owner.world.finish(0);
+        slot->reset();
+        --owner.active;
+        if (owner.world.claim_task(0, ticket))
+            throw std::logic_error("persistent HostWait: retired ownership was reclaimed");
+        std::fprintf(stderr, "VM H1 persistent HostWait retire: task=%llu sequence=%llu terminal=%d stale_rejected=1\n",
+            static_cast<unsigned long long>(id), static_cast<unsigned long long>(sequence), terminal ? 1 : 0);
+    }
+
+    void restore_all_persistent_hosts() {
+        if (!persistent_host_frames_ || !persistent_host_frames_->active) return;
+        for (auto& entry : persistent_host_frames_->held) {
+            if (!entry) continue;
+            const auto origin = entry->origin;
+            restore_persistent_host(origin.task, origin.sequence, scheduler_->tasks.at(origin.task), true);
+        }
+    }
+
     // This authority exists only while deliver() converts copied HostValue
     // data into the actual waiting frame. It never owns provider memory and
     // never outlives frame publication or trap unwinding.
@@ -3443,7 +3574,7 @@ private:
     // tables of scalar slots that the typed visitor skips.
     std::shared_ptr<const detail::MarkSnapshot> capture_mark_snapshot(
         std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
-        RootAudit* audit = nullptr) {
+        RootAudit* audit = nullptr, std::span<const ManagedRoot> detached_oracle = {}) {
         using Snapshot = detail::MarkSnapshot;
         struct BudgetExhausted {};
         auto snapshot = std::make_shared<Snapshot>();
@@ -3457,7 +3588,7 @@ private:
                 // Root IDs are immutable, monotonically minted handles.
                 // Legal expired aliases are recorded as absent, never
                 // upgraded to published roots or expected survivors.
-                if (audit && handle != 0) {
+                if (audit && dest && handle != 0) {
                     if (const auto ref = heap_.find(handle)) {
                         dest->push_back({handle, heap_.type(ref), heap_.kind(ref)});
                         if (source_count) ++*source_count;
@@ -3481,6 +3612,7 @@ private:
                         capture_root(handle, &audit->relay->roots, &audit->relay->sources[static_cast<std::size_t>(source)]);
                     else other(handle);
                 });
+            for (const auto& root : detached_oracle) capture_root(root.handle, nullptr);
             for (std::uint64_t h = heap_.next_live(0); h; h = heap_.next_live(h)) {
                 if (snapshot->nodes.size() == Snapshot::max_handles) return nullptr;
                 const auto ref = heap_.find(h);
@@ -3504,7 +3636,8 @@ private:
     }
 
     RootAudit gather_root_audit(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
-                                std::optional<std::uint64_t> joining_parent = {}) {
+                                std::optional<std::uint64_t> joining_parent = {},
+                                std::span<const ManagedRoot> detached_oracle = {}, bool allow_relay = true) {
         RootAudit audit;
         if (joining_parent) {
             audit.conversion = conversion_root_origin_;
@@ -3515,7 +3648,7 @@ private:
             for (const auto& [id, task] : scheduler_->tasks) {
                 const auto& frames = task.continuation.suspended();
                 verify_frame_root_plan(frames);
-                if (verify_vm_roots_ && !verify_parked_relay_ && !audit.relay && task.state == TaskState::Sending && frames.size() &&
+                if (allow_relay && verify_vm_roots_ && !verify_parked_relay_ && !audit.relay && task.state == TaskState::Sending && frames.size() &&
                     task.wait_value_type != nvr::absent && nvr::is_reference(type(task.wait_value_type).kind) &&
                     heap_.find(task.wait_value)) {
                     audit.relay = RootAudit::Relay{id, scheduler_->ticks, {}, {}};
@@ -3532,7 +3665,7 @@ private:
         // too. Only the frame-slot scan and reachability algorithm are
         // independent: this cannot detect a missing non-frame source or edge
         // in both collectors. Pending host results remain unmanaged data.
-        const auto snapshot = capture_mark_snapshot(temporary_roots, allocation, &audit);
+        const auto snapshot = capture_mark_snapshot(temporary_roots, allocation, &audit, detached_oracle);
         if (!snapshot) throw std::runtime_error("VM root audit: root/graph verification capacity exceeded");
         audit.expected_survivors = snapshot->reachable();
         audit.live_before = snapshot->nodes.size();
@@ -3772,6 +3905,52 @@ private:
             throw std::logic_error("VM root audit: parked relay changed its immutable packet");
     }
 
+    void collect_persistent_host_roots(std::span<const std::uint64_t> temporaries, const Heap::Builder* allocation) {
+        auto& owner = *persistent_host_frames_;
+        // Shadow oracle only: independently read the actual frame under
+        // reference ownership. The real trace does not use these copies.
+        std::array<const PersistentHostFrames::Held*, PersistentHostFrames::max_packets> ordered{};
+        for (const auto& held : owner.held)
+            if (held) ordered[held->ticket.task.slot] = &*held;
+        std::vector<ManagedRoot> oracle;
+        for (const auto* held : ordered) {
+            if (!held) continue;
+            const auto& key = held->origin;
+            const auto request = scheduler_->requests.find(key.sequence);
+            const auto& task = scheduler_->tasks.at(key.task);
+            if (request == scheduler_->requests.end() || request->second != key.task ||
+                task.state != TaskState::HostWait || !task.continuation.suspended().empty() ||
+                task.waiting_for != key.sequence || task.context != key.context || task.pending.import != key.import)
+                throw std::logic_error("persistent HostWait: collection met the wrong or doubly rooted owner");
+            verify_frame_root_plan(held->frames);
+            auto exact = persistent_frame_roots(held->frames);
+            if (!exact) throw std::logic_error("persistent HostWait: canonical oracle lost its parked roots");
+            const auto view = exact->view();
+            oracle.insert(oracle.end(), view.begin(), view.end());
+        }
+        auto audit = gather_root_audit(temporaries, allocation, {}, oracle, false);
+        auto ordinary = audit.worker;
+        ordinary.insert(ordinary.end(), audit.other.begin(), audit.other.end());
+        const auto epoch = owner.world.request();
+        if (!epoch) throw std::logic_error("persistent HostWait: no serial collection lease");
+        const auto result = owner.world.collect(*epoch, heap_, [&] { return std::span<const ManagedRoot>(ordinary); },
+            [&](Heap&, auto published, auto rest) {
+                if (!std::ranges::equal(published, oracle, same_published_root))
+                    throw std::logic_error("persistent HostWait: published roots disagreed with frame oracle");
+                const PublishedRoots packet{published, rest};
+                collect_live({}, nullptr, &packet); // Never re-scan the parked frame.
+            });
+        if (result != RendezvousRoots::Collect::Completed)
+            throw std::logic_error("persistent HostWait: serial trace refused root ownership");
+        const auto exclusive = std::ranges::count_if(oracle, [&](const auto& root) {
+            if (!root.matches_live(heap_)) throw std::logic_error("persistent HostWait: lost managed root");
+            return std::ranges::none_of(ordinary, [&](const auto& rest) { return root.handle == rest.handle; });
+        });
+        check_root_audit(audit, false);
+        std::fprintf(stderr, "VM H1 persistent HostWait collect: packets=%zu exclusive=%zu survivors=%zu\n",
+            owner.active, static_cast<std::size_t>(exclusive), audit.expected_survivors.size());
+    }
+
     bool collect_h1_host_join_roots(std::span<const std::uint64_t> temporaries) {
         const auto origin = *conversion_root_origin_;
         if (!live_conversion_origin(origin) || heap_.has_storage_aliases() || !soft_cells_.empty())
@@ -3870,6 +4049,10 @@ private:
 
     void collect(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
 #ifndef NEURA_WASM_RUNTIME
+        if (persistent_host_frames_ && persistent_host_frames_->active) {
+            collect_persistent_host_roots(temporary_roots, allocation);
+            return;
+        }
         if (!verified_h1_host_roots_ && conversion_root_origin_ && !temporary_roots.empty() && !allocation &&
             collect_h1_host_join_roots(temporary_roots)) return;
         if (verify_vm_roots_) {
@@ -10989,6 +11172,9 @@ private:
                 scheduler_->peak_requests = std::max(scheduler_->peak_requests, pending_request_count());
                 if (task.cancel_sent) scheduler_->cancellations.push_back(event.request.sequence);
                 park(TaskState::HostWait);
+#ifndef NEURA_WASM_RUNTIME
+                if (persistent_host_frames_) [[unlikely]] park_persistent_host(event.task, event.request.sequence, task);
+#endif
                 event.overlapping = true;
                 return event;
             }
@@ -12195,6 +12381,7 @@ private:
     bool verify_parked_relay_ = false;
     bool verify_h1_host_roots_ = false, verified_h1_host_roots_ = false, h1_conversion_witnessed_ = false;
     std::optional<ConversionRootOrigin> conversion_root_origin_;
+    std::unique_ptr<PersistentHostFrames> persistent_host_frames_;
     std::unique_ptr<RendezvousRoots> verify_root_world_;
     std::optional<detail::GcJournal> gc_journal_;
 #endif

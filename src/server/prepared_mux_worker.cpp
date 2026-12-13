@@ -39,6 +39,7 @@ constexpr auto reviewed_magic = std::array<std::uint8_t, 4>{'N', 'S', 'A', '1'};
 constexpr auto isolated_fixture_magic = std::array<std::uint8_t, 4>{'N', 'I', 'D', '1'};
 constexpr auto outbound_stream_magic = std::array<std::uint8_t, 4>{'N', 'O', 'S', '1'};
 constexpr auto reviewed_stream_magic = std::array<std::uint8_t, 4>{'N', 'O', 'S', '2'};
+constexpr auto scoped_stream_magic = std::array<std::uint8_t, 4>{'N', 'S', 'S', '2'};
 constexpr std::string_view scoped_fixture = "scoped-reference-fixture-v2";
 constexpr std::uint64_t max_requests = MuxClock::anchor_count;
 constexpr MuxLimits limits{3, 2048, 6144, 8, 24, 2, 1024};
@@ -286,6 +287,10 @@ PreparedMuxProcess PreparedMuxProcess::start_reviewed_stream(const PreparedMuxIm
     return start_profile("/proc/self/exe", image, 1, deadline, {}, Profile::ReviewedOutboundStream);
 }
 
+PreparedMuxProcess PreparedMuxProcess::start_reviewed_scoped_stream(const PreparedMuxImage& image, Clock::time_point deadline) {
+    return start_profile("/proc/self/exe", image, MuxClock::anchor_count, deadline, {}, Profile::ReviewedScopedStream);
+}
+
 PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path& executable, const PreparedMuxImage& image,
                                                       std::size_t requests, Clock::time_point deadline,
                                                       std::stop_token cancel, Profile profile) {
@@ -333,7 +338,8 @@ PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path
     std::string role(profile == Profile::ReviewedScopedApp ? std::string_view(reviewed_scoped_role)
         : profile == Profile::IsolatedDispatchFixture ? std::string_view(isolated_dispatch_fixture_role)
         : profile == Profile::OutboundStreamFixture ? std::string_view(outbound_stream_fixture_role)
-        : profile == Profile::ReviewedOutboundStream ? std::string_view(reviewed_stream_role) : scoped_fixture);
+        : profile == Profile::ReviewedOutboundStream ? std::string_view(reviewed_stream_role)
+        : profile == Profile::ReviewedScopedStream ? std::string_view(reviewed_scoped_stream_role) : scoped_fixture);
     char* argv[] = {program.data(), option.data(), digest.data(), request_count.data(), owner.data(),
                     profile != Profile::BodylessApp ? role.data() : nullptr, nullptr};
     char* env[] = {nullptr};
@@ -355,7 +361,8 @@ PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path
                     : profile == Profile::ScopedFixture ? scoped_magic
                     : profile == Profile::IsolatedDispatchFixture ? isolated_fixture_magic
                     : profile == Profile::OutboundStreamFixture ? outbound_stream_magic
-                    : profile == Profile::ReviewedOutboundStream ? reviewed_stream_magic : ready_magic);
+                    : profile == Profile::ReviewedOutboundStream ? reviewed_stream_magic
+                    : profile == Profile::ReviewedScopedStream ? scoped_stream_magic : ready_magic);
     return worker;
 #endif
     (void)executable; (void)image; (void)requests; (void)deadline; (void)cancel; (void)profile;
@@ -409,24 +416,26 @@ void PreparedMuxProcess::terminate() noexcept {
 }
 
 namespace {
-enum class PreparedRole { Existing, IsolatedFixture, OutboundFixture, ReviewedStream };
+enum class PreparedRole { Existing, IsolatedFixture, OutboundFixture, ReviewedStream, ReviewedScopedStream };
 
 int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, PreparedReviewedAppFactory make_reviewed,
                  PreparedRole explicit_role = PreparedRole::Existing) {
     const bool isolated_dispatch_fixture = explicit_role == PreparedRole::IsolatedFixture;
     const bool outbound_stream_fixture = explicit_role == PreparedRole::OutboundFixture;
     const bool reviewed_stream = explicit_role == PreparedRole::ReviewedStream;
+    const bool scoped_stream = explicit_role == PreparedRole::ReviewedScopedStream;
     const bool scoped = make_scoped || make_reviewed;
     const bool private_role = scoped || isolated_dispatch_fixture;
     const auto role = make_reviewed ? std::string_view(PreparedMuxProcess::reviewed_scoped_role)
         : isolated_dispatch_fixture ? std::string_view(PreparedMuxProcess::isolated_dispatch_fixture_role)
         : outbound_stream_fixture ? std::string_view(PreparedMuxProcess::outbound_stream_fixture_role)
-        : reviewed_stream ? std::string_view(PreparedMuxProcess::reviewed_stream_role) : scoped_fixture;
+        : reviewed_stream ? std::string_view(PreparedMuxProcess::reviewed_stream_role)
+        : scoped_stream ? std::string_view(PreparedMuxProcess::reviewed_scoped_stream_role) : scoped_fixture;
     if (!PreparedMuxProcess::spawn_supported() || argc != (private_role ? 6 : 5) ||
         (private_role && std::string_view(argv[5]) != role))
         throw std::invalid_argument("prepared worker needs supported spawn and dedicated inherited descriptors");
     const auto requests = number(argv[3]), expected_parent = number(argv[4]);
-    if (requests > max_requests || (make_reviewed && requests != MuxClock::anchor_count) ||
+    if (requests > max_requests || ((make_reviewed || scoped_stream) && requests != MuxClock::anchor_count) ||
         ((outbound_stream_fixture || reviewed_stream) && requests != 1) ||
         expected_parent != static_cast<std::uint64_t>(::getppid()) ||
         ::getuid() != ::geteuid() || ::getgid() != ::getegid() || !MuxClock::local_stream(PreparedMuxProcess::socket_fd))
@@ -463,7 +472,8 @@ int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, Prepa
             throw std::runtime_error("prepared scoped fixture kernel policy did not activate");
         child->check_ready(boot_deadline);
         send_ready(ready_fd, actual, boot_deadline, make_reviewed ? reviewed_magic
-                   : outbound_stream_fixture ? outbound_stream_magic : reviewed_stream ? reviewed_stream_magic : scoped_magic);
+                   : outbound_stream_fixture ? outbound_stream_magic : reviewed_stream ? reviewed_stream_magic
+                   : scoped_stream ? scoped_stream_magic : scoped_magic);
         // The fixture supervisor owns its overall watchdog and drives
         // graceful shutdown. Do not roll the prepared App at a fixed age.
         return child->run(Clock::time_point::max()) ? 0 : 70;
@@ -495,6 +505,11 @@ int run_prepared_outbound_stream_fixture(int argc, char** argv, PreparedScopedFa
 int run_prepared_reviewed_stream(int argc, char** argv, PreparedScopedFactory factory) {
     if (!factory) throw std::invalid_argument("missing prepared reviewed stream adapter");
     return run_prepared(argc, argv, factory, nullptr, PreparedRole::ReviewedStream);
+}
+
+int run_prepared_reviewed_scoped_stream(int argc, char** argv, PreparedScopedFactory factory) {
+    if (!factory) throw std::invalid_argument("missing reviewed scoped streaming adapter");
+    return run_prepared(argc, argv, factory, nullptr, PreparedRole::ReviewedScopedStream);
 }
 
 int run_prepared_reviewed_scoped_app(int argc, char** argv, PreparedReviewedAppFactory factory) {

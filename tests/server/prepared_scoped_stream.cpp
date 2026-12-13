@@ -1,0 +1,285 @@
+#include "server/prepared_scoped_stream.hpp"
+#include "server/prepared_stream_supervisor.hpp"
+#include "server/scoped_app_profile.hpp"
+#include "server/prepared_stream_supervisor.hpp"
+#include "http_writer_mailbox_fixture.hpp"
+#include "util/sha256.hpp"
+
+#include <array>
+#include <fstream>
+#include <iostream>
+#include <sys/wait.h>
+
+namespace {
+using namespace neura;
+using namespace server;
+using namespace server::worker;
+using namespace std::chrono_literals;
+namespace tcp = neura::testing::http_writer_fixture;
+using Supervisor = PreparedScopedStreamSupervisor;
+
+void check(bool known, std::string_view detail) {
+    if (!known) throw std::runtime_error(std::string(detail));
+}
+
+struct Gate {
+    std::atomic<bool> owned{false}, release{false}, reset{false};
+};
+
+class Writer final : public http::ResponseWriter {
+public:
+    Writer(http::ResponseWriter& output, Gate* gate, Clock::time_point deadline, const std::function<bool()>& disconnected)
+        : output_(output), gate_(gate), deadline_(deadline), disconnected_(disconnected) {}
+
+    http::StreamStatus start(int code, const std::vector<http::Header>& headers,
+                             std::optional<std::uint64_t> bytes) override {
+        return output_.start(code, headers, bytes);
+    }
+    http::StreamStatus write(std::string_view bytes) override {
+        const auto status = output_.write(bytes);
+        if (!gate_ || status != http::StreamStatus::Ready || gate_->owned.exchange(true)) return status;
+        while (!gate_->release && Clock::now() < deadline_) {
+            if (disconnected_() && !gate_->reset.exchange(true) && cancel_) cancel_();
+            std::this_thread::sleep_for(1ms);
+        }
+        return disconnected_() ? http::StreamStatus::Failed : status;
+    }
+    http::StreamStatus finish() override { return output_.finish(); }
+    bool started() const override { return output_.started(); }
+    void on_cancel(std::function<void()> callback) override {
+        cancel_ = std::move(callback);
+        output_.on_cancel(cancel_);
+    }
+
+private:
+    http::ResponseWriter& output_;
+    Gate* gate_;
+    Clock::time_point deadline_;
+    const std::function<bool()>& disconnected_;
+    std::function<void()> cancel_{};
+};
+
+class Client {
+public:
+    Client(Supervisor& parent, std::string_view path, Gate* gate = nullptr)
+        : connection(open(parent, path, gate)) {}
+    void close() {
+        if (connection.value >= 0) platform::close_socket(connection.take());
+    }
+    void join() {
+        close();
+        for (auto& t : threads) if (t.joinable()) t.join();
+        if (failure) std::rethrow_exception(failure);
+    }
+    void reset() {
+        const linger immediate{1, 0};
+        check(::setsockopt(connection.value, SOL_SOCKET, SO_LINGER, &immediate, sizeof(immediate)) == 0, "TCP reset setup");
+        close();
+    }
+
+    std::string read_to(std::string_view marker, bool eof = false) {
+        std::string result;
+        const auto end = Clock::now() + 2300ms;
+        while (Clock::now() < end && result.size() < 2048) {
+            char block[256];
+            const auto n = ::recv(connection.value, block, sizeof(block), MSG_DONTWAIT);
+            if (n > 0) {
+                result.append(block, n);
+                if (!marker.empty() && result.find(marker) != std::string::npos) return result;
+            } else if (!n && eof) return result;
+            else if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) std::this_thread::sleep_for(1ms);
+            else break;
+        }
+        throw std::runtime_error("confined scoped stream missed expected HTTP boundary: " + result);
+    }
+
+    Supervisor::Result result = Supervisor::Result::Unavailable;
+
+private:
+    tcp::Fd open(Supervisor& parent, std::string_view path, Gate* gate) {
+        sockaddr_in at{};
+        const auto listener = tcp::listen(at);
+        return tcp::connect_using(at, listener.value, path, [this, &parent, gate](const auto& head, auto& owner, auto deadline,
+                  const std::function<bool()>& disconnected) {
+            try {
+                Writer writer(owner, gate, deadline, disconnected);
+                result = parent.serve_loopback(head, writer, "127.0.0.1", deadline, disconnected);
+            } catch (...) { failure = std::current_exception(); }
+        }, threads, 3s);
+    }
+
+    std::exception_ptr failure;
+    std::vector<std::jthread> threads;
+    tcp::Fd connection;
+};
+
+bool contains(std::string_view text, std::string_view fragment) { return text.find(fragment) != std::string_view::npos; }
+
+void reaped(pid_t pid) {
+    siginfo_t exact{};
+    check(::waitid(P_PID, static_cast<id_t>(pid), &exact, WEXITED | WNOHANG | WNOWAIT) < 0 && errno == ECHILD,
+          "confined scoped streaming did not reap exact child");
+}
+
+void confinement(pid_t child) {
+    const auto counters = [](pid_t pid) {
+        std::ifstream status("/proc/" + std::to_string(pid) + "/status");
+        unsigned protections = 0, seccomp = 0, workers = 0, filters = 0;
+        std::string row;
+        while (std::getline(status, row)) {
+            if (row.starts_with("NoNewPrivs:")) protections = std::stoul(row.substr(11));
+            if (row.starts_with("Threads:")) workers = std::stoul(row.substr(8));
+            if (row.starts_with("Seccomp:")) seccomp = std::stoul(row.substr(8));
+            if (row.starts_with("Seccomp_filters:")) filters = std::stoul(row.substr(16));
+        }
+        return std::array{protections, seccomp, workers, filters};
+    };
+    const auto child_status = counters(child), parent_status = counters(::getpid());
+    check(child_status[0] == 1 && child_status[1] == 2 && child_status[2] == 1 &&
+          (!child_status[3] || child_status[3] > parent_status[3]),
+          "persistent stream App did not share a single independently confined child owner");
+}
+
+void verify(const PreparedScopedStreamImage& image) {
+    auto parent = Supervisor::prepare(image);
+    const auto pid = parent->process_identity();
+    check(pid > 0 && parent->phase() == Supervisor::Phase::Ready, "no authenticated two-lane child readiness");
+    confinement(pid);
+    Gate held;
+    Client a(*parent, "/?alpha", &held);
+    check(contains(a.read_to("/?alpha:11"), "Transfer-Encoding: chunked") && !held.release, "no live alpha prefix");
+
+    Client b(*parent, "/?beta");
+    check(contains(b.read_to("0\r\n\r\n"), "/?beta:12") && held.owned && !held.release &&
+          parent->process_identity() == pid && ::kill(pid, 0) == 0,
+          "peer did not complete in the same confined App heap while alpha's writer was holding credit");
+    b.join();
+    check(b.result == Supervisor::Result::Complete, "peer transport did not retire correctly");
+    held.release = true;
+    check(contains(a.read_to("0\r\n\r\n"), "|done"), "held producer did not resume its own stream");
+    a.join();
+    check(a.result == Supervisor::Result::Complete, "finished App stream was not retired");
+
+    Gate abort, peer_hold;
+    Client c(*parent, "/?reset", &abort);
+    (void)c.read_to("/?reset:13");
+    c.reset();
+    const auto observed = Clock::now() + 700ms;
+    while (!abort.reset && Clock::now() < observed) std::this_thread::sleep_for(1ms);
+    check(abort.reset && !abort.release, "tested reset lacked an in-flight physical writer debt");
+    Client d(*parent, "/?peer", &peer_hold);
+    (void)d.read_to("/?peer:14");
+    Client excess(*parent, "/?too-many-owned");
+    check(contains(excess.read_to("503 Service Unavailable"), "503 Service Unavailable"),
+          "reset reused the route before its physical ACK");
+    excess.join();
+    peer_hold.release = true;
+    check(contains(d.read_to("0\r\n\r\n"), "|done"), "independent peer could not finish after other client reset");
+    d.join();
+    abort.release = true;
+    c.join();
+    check(c.result == Supervisor::Result::Truncated, "reset App stream was reported successful");
+
+    // Allow the reactor to observe the final physical ACK / Done before
+    // trying the next connection with a freshly generated route ID.
+    const auto released = Clock::now() + 650ms;
+    while (parent->retained_requests() && Clock::now() < released) std::this_thread::sleep_for(1ms);
+    check(parent->retained_requests() == 0, "reset writer left physical credit after returning its exact ACK");
+    Client fresh(*parent, "/?reused");
+    check(contains(fresh.read_to("0\r\n\r\n"), "/?reused:15"), "retired generation affected the re-used App slot");
+    fresh.join();
+
+    Gate tail;
+    Client e(*parent, "/?drain-live", &tail);
+    (void)e.read_to("/?drain-live:16");
+    parent->begin_drain(Clock::now() + 1s);
+    Client denied(*parent, "/?after-drain");
+    check(contains(denied.read_to("503 Service Unavailable"), "503 Service Unavailable"),
+          "closed scoped streaming ingress admitted another request");
+    denied.join();
+    tail.release = true;
+    check(contains(e.read_to("0\r\n\r\n"), "|done"), "drain cut already-admitted stream short");
+    e.join();
+    check(parent->join() == Supervisor::Phase::Graceful, "did not observe confined App root clean drain");
+    reaped(pid);
+}
+
+void forced(const PreparedScopedStreamImage& image) {
+    auto parent = Supervisor::prepare(image);
+    Gate gate;
+    Client client(*parent, "/?force", &gate);
+    (void)client.read_to("/?force:11");
+    const auto child = parent->process_identity();
+    const auto cutoff = Clock::now() + 120ms;
+    parent->begin_drain(cutoff);
+    parent->begin_drain(cutoff + 1s); // Cannot extend the hard owner deadline.
+    check(parent->join() == Supervisor::Phase::Forced && !gate.release &&
+          Clock::now() >= cutoff && Clock::now() - cutoff < 750ms,
+          "hard scoped stream drain waited for stalled TCP writer or extended its cutoff");
+    reaped(child);
+    gate.release = true;
+    const auto residue = client.read_to("", true);
+    client.join();
+    check(client.result == Supervisor::Result::Truncated && !contains(residue, "0\r\n\r\n"),
+          "forced process reap emitted a successful wire terminator");
+}
+
+void fault_after_close(const PreparedScopedStreamImage& image) {
+    auto parent = Supervisor::prepare(image);
+    const auto child = parent->process_identity();
+    Client client(*parent, "/?post-close-fault");
+    const auto prefix = client.read_to("", true);
+    client.join();
+    check(client.result == Supervisor::Result::Truncated && contains(prefix, "/?post-close-fault:11") &&
+          contains(prefix, "|done") && !contains(prefix, "0\r\n\r\n") &&
+          parent->join() == Supervisor::Phase::Lost,
+          "failed confined App sent a complete stream or lost its legitimate committed prefix");
+    reaped(child);
+}
+
+ImageDigest digest(const char* file) {
+    std::ifstream input(file, std::ios::binary);
+    check(bool(input), "missing SDK image");
+    const std::vector<std::uint8_t> input_bytes{std::istreambuf_iterator<char>(input), {}};
+    util::Sha256 sha;
+    sha.update(input_bytes);
+    return sha.finish();
+}
+
+template<class Test>
+bool refuses(Test&& test) {
+    try { test(); } catch (const std::invalid_argument&) { return true; }
+    return false;
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        if (argc == 6 && std::string_view(argv[1]) == PreparedMuxProcess::command &&
+            std::string_view(argv[5]) == PreparedMuxProcess::reviewed_scoped_stream_role) {
+            check(refuses([&] { (void)run_prepared_mux_worker(argc, argv); }) &&
+                  refuses([&] { (void)run_prepared_stream_supervisor_child(argc, argv); }) &&
+                  refuses([&] { (void)run_prepared_reviewed_scoped_app(argc, argv,
+                      [](int, ScopedAppProfileV1, std::size_t) -> std::unique_ptr<PreparedScopedFixture> { return nullptr; }); }),
+                  "existing role accepted exact new v2 stream child arguments");
+            return run_prepared_scoped_stream_child(argc, argv);
+        }
+        check(argc == 4, "expected actual v2 stream, v1 buffered, and unsupported-provider SDK images");
+        if (!PreparedMuxProcess::spawn_supported()) return 77;
+        for (int i = 2; i != argc; ++i) {
+            bool refused = false;
+            try { (void)Supervisor::prepare(PreparedScopedStreamImage::pin(argv[i], digest(argv[i]))); }
+            catch (const std::runtime_error& e) { refused = contains(e.what(), "authenticate"); }
+            check(refused, "confined v2 became Ready with a buffered or forbidden-provider SDK App");
+        }
+        const auto image = PreparedScopedStreamImage::pin(argv[1], digest(argv[1]));
+        verify(image);
+        forced(image);
+        fault_after_close(image);
+        std::cout << "confined persistent two-lane scoped v2 streaming passed\n";
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

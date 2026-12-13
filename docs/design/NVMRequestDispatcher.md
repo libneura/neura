@@ -591,3 +591,37 @@ bounded output and cancellation. This is the same-process VM/writer
 lease prerequisite; it does not add a v2 authenticated worker wire
 role, alter the reviewed buffered role, or qualify a deployed
 multi-tenant service.
+
+### Confined two-lane streaming v2 preview
+
+The internal scoped streaming supervisor now has a separate authenticated
+self-exec entry and Ready proof for an explicitly stream-v2 pinned image.
+It starts one confined child, verifies the exact five-import ABI and
+both parked lanes, and bridges two separate bodyless loopback HTTP
+writers to requests in the same App heap. The installed server, buffered
+reviewed v1 entry, and serial reviewed streaming entry cannot activate
+this role.
+
+The child checks exact task/scope/sequence and request-generation
+authority before projecting Open, Chunk or Finish. NWM2 carries the
+data and one typed Call, with independent route, guest identity,
+operation and sequence checks at the parent. A parent mirror admits one
+physical writer and copies only bounded stream data. The exact writer
+Return must arrive before the VM scope advances. A revoked writer may
+still own physical debt; neither side reuses the route until its
+acknowledgment and worker retirement (or the supervisor's exact reap).
+Wire BodyEnd is transport cleanup, not permission to write a final HTTP
+chunk: only the typed Finish from a successfully quiesced scope grants
+that permission. A failed or revoked App truncates an already-visible
+stream and is never retried.
+
+This preview intentionally uses one finite initial bank of eight
+deadline grants per child and two simultaneous request slots. It keeps
+application state for those admitted requests, consumes rather than
+extends host deadlines, and never rolls over automatically. The parent
+closes ingress on Drain, lets eligible streams finish, and enforces a
+hard process cutoff independent of any slow writer. HTTP writers remain
+on connection-owned threads, and only the parent supervisor reaps.
+The embedder still owns actual loopback/Host/parser policy. No installed
+route, external capability, replay protocol, or production multicore
+claim is added.

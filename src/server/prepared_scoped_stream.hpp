@@ -1,0 +1,53 @@
+#pragma once
+
+#ifdef __linux__
+#include "server/http_connection.hpp"
+#include "server/prepared_mux_worker.hpp"
+
+namespace neura::server {
+
+class PreparedScopedStreamImage {
+public:
+    static PreparedScopedStreamImage pin(const std::filesystem::path&, const worker::ImageDigest&);
+    PreparedScopedStreamImage(PreparedScopedStreamImage&&) noexcept = default;
+
+private:
+    friend class PreparedScopedStreamSupervisor;
+    explicit PreparedScopedStreamImage(worker::PreparedMuxImage image) : image_(std::move(image)) {}
+    worker::PreparedMuxImage image_;
+};
+
+// Finite, private two-lane reviewed stream-v2 process. At most one initial
+// anchor bank, no auto-rollover, installed route, or retry. The caller
+// keeps this instance alive through every HTTP responder and the join.
+class PreparedScopedStreamSupervisor {
+public:
+    using Clock = worker::Clock;
+    enum class Phase { Ready, Draining, Graceful, Forced, Lost };
+    enum class Result { Complete, Truncated, Unavailable };
+
+    static std::unique_ptr<PreparedScopedStreamSupervisor> prepare(const PreparedScopedStreamImage&);
+    ~PreparedScopedStreamSupervisor();
+    PreparedScopedStreamSupervisor(const PreparedScopedStreamSupervisor&) = delete;
+    PreparedScopedStreamSupervisor& operator=(const PreparedScopedStreamSupervisor&) = delete;
+
+    // Only on the corresponding HTTP/1 writer owner. The embedding owns
+    // actual peer, Host, parser limits and plain loopback listener policy.
+    Result serve_loopback(const http::RequestHead&, http::ResponseWriter&, std::string_view peer,
+                          Clock::time_point deadline, const std::function<bool()>& disconnected = {});
+    void begin_drain(Clock::time_point);
+    Phase phase() const;
+    std::size_t retained_requests() const;
+    Phase join();
+    pid_t process_identity() const noexcept; // diagnostics, not a signaling handle
+
+private:
+    PreparedScopedStreamSupervisor(worker::PreparedMuxProcess, Clock::time_point started, Clock::time_point ready_by);
+    struct State;
+    std::unique_ptr<State> state_;
+};
+
+int run_prepared_scoped_stream_child(int argc, char** argv);
+
+} // namespace neura::server
+#endif

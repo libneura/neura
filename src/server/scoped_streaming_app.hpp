@@ -33,6 +33,7 @@ public:
     }
 
     std::optional<ScopedStreamLease::Terminal> take(Key key) { return streams_.take(key); }
+    bool cancel(Key key) { return streams_.cancel(key); }
 
     void begin_drain(Clock::time_point cutoff) {
         draining_ = true;

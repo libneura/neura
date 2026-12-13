@@ -712,32 +712,53 @@ void phase_change() {
 }
 
 void phase_fairness() {
-    LiveClock clock;
-    PendingRequests pending(clock);
-    Pipe still_idle;
     const auto signal = std::make_shared<ExternalSignal>();
+    // Publish on the clock read that computes the native wait timeout.
+    // Neither operation has a deadline or provider timer, so the driver's
+    // initial nonblocking readiness check does not read this clock.
+    class PublishAtWait final : public TaskClock {
+    public:
+        explicit PublishAtWait(ExternalSignal& signal) : signal_(signal) {}
+        std::int64_t now() override {
+            check(!published, "mixed wait read the clock twice");
+            published = true;
+            signal_.signal();
+            return 0;
+        }
+        void wait_until(std::int64_t) override {
+            throw std::logic_error("mixed native wait did not use the native backend");
+        }
+        bool published = false;
+    private:
+        ExternalSignal& signal_;
+    } clock(*signal);
+    PendingRequests pending(clock);
+    Pipe still_idle, transitioned;
     unsigned entered_native = 0;
     auto phase = with_source(ExternalWait{signal});
     phase.attempt_phase = [&](WaitSource& source, bool, bool) -> std::optional<HostCompletion> {
-        ++entered_native;
-        source = PosixWait{{still_idle.reader(), PosixWait::Events::Read}};
-        return std::nullopt;
+        if (std::holds_alternative<ExternalWait>(source)) {
+            check(clock.published, "initial probe ran an unsignaled operation");
+            ++entered_native;
+            source = PosixWait{{transitioned.reader(), PosixWait::Events::Read}};
+            return std::nullopt;
+        }
+        transitioned.receive('q');
+        return value(42);
     };
     pending.add(1, std::move(phase), false);
     auto idle = with_source(PosixWait{{still_idle.reader(), PosixWait::Events::Read}});
     idle.attempt = [](bool) -> std::optional<HostCompletion> { throw std::logic_error("idle native wait ran"); };
     pending.add(2, std::move(idle), false);
-    // There is no native wakeup. A mixed wait must still retry signaled
-    // external work within the existing driver retry bound.
-    std::jthread producer([signal] {
-        std::this_thread::sleep_for(3ms);
-        signal->signal();
-    });
-    const auto deadline = clock.now() + 500'000'000;
-    while (entered_native == 0 && clock.now() < deadline) {
-        check(pending.wait(deadline).empty(), "phase wait finished unexpectedly");
-    }
-    check(entered_native == 1 && clock.now() < deadline, "native wait starved external completion");
+    // The quiet native descriptor cannot wake this call. Without the
+    // external retry bound the backend would instead wait for the far
+    // caller deadline, beyond the CTest watchdog. Do not compare a real
+    // clock to an arbitrary threshold on a contended machine.
+    constexpr std::int64_t far_deadline = 60'000'000'000;
+    check(pending.wait(far_deadline).empty() && clock.published && entered_native == 1 &&
+          pending.size() == 2, "native wait starved the signaled external phase");
+    transitioned.send('q');
+    completed(pending.poll(), 1, 42);
 }
 
 void native_events() {

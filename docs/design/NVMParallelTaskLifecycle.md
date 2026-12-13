@@ -667,3 +667,26 @@ still requires a complete, stable view of non-worker root sources and
 verified legal safepoints. The paired demonstration does not authorize
 arbitrary compiled blocks, shared writes, scheduler effects or provider calls
 on workers, and changes no CLI or default.
+
+### Stopped-world collection of the paired reader frames
+
+The additional collection proof preflights the canonical non-worker root
+set with both authority frame locations empty and their exact typed packets
+registered. After the two live loads, both claimants release their raw Heap
+borrows and wait for the same announced stop epoch. Both publish their
+complete packets and acknowledge in the shared gate. The authority waits
+for the world lease and runs the production mark/sweep with the two packets
+and canonical other roots. The collector does not dereference or rescan
+either transferred frame. This keeps ordinary parked frame and wait roots,
+buffered channel edges, guarded values and all other canonical sources.
+
+This diagnostic stop does not force early reclamation, weak/soft expiry, or
+change the regular allocation-triggered threshold. It declines when a
+preflight predicts reclamation, or when a soft cell or a GC journal could
+make an extra collection observable. The sweep must leave the expected
+survivors and both typed packets intact, increment the collection epoch
+exactly once, and release the world before the authority restores the two
+stacks. A post-stop secondary receipt uses the new epoch and otherwise
+follows the same exact ordered chooser and normal precharge. This is a
+bounded stopped-world proof with two readers, not a collector running
+concurrently with mutators or a general authorization to collect mid-block.

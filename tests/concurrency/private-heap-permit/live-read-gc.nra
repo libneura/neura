@@ -1,0 +1,59 @@
+import Std.Program as program;
+import Std.Io.Console as console;
+import Std.Concurrent.Channel as channels;
+import Std.Concurrent.Guarded as guarded;
+
+const workload = func(seed: uint64, index: uint64) -> uint64 {
+    let cells: uint64[] = [seed, seed + 7, seed + 19];
+    let total: uint64 = 0;
+    for (let i = 0; i < 32; i++) {
+        total += cells[index] + (i as uint64);
+    }
+    return total;
+};
+
+const send_text = func(out: channels.Sender<string>, value: uint64) -> void {
+    out.send(value.to_string());
+};
+
+const receive_text = func(incoming: channels.Receiver<string>) -> string => match (incoming.receive()) {
+    channels.Received.Value(value) => value,
+    channels.Received.Closed => "closed",
+    channels.Received.Cancelled => "cancelled",
+};
+
+const build_guard_state = func -> string {
+    return (910 as uint64).to_string();
+};
+
+const guard_text = func(value: string) -> string => value;
+
+// The string stays unreachable once this function returns; its scalar
+// length is all the caller retains.
+const leave_dead_text = func(value: uint64) -> uint64 {
+    return value.to_string().byte_length as uint64;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let (out, incoming, closer) = channels.open<string>(1);
+        let guarded_values = guarded.create<string>(build_guard_state);
+        // Only the channel has to keep the first dynamic string once this
+        // helper returns. The second sender can park with another payload.
+        send_text(out, 12345);
+        let bias = if (args.length == 0) 0 else leave_dead_text(54321);
+        scope {
+            spawn send_text(out, 67890);
+            let a = spawn workload(20 + bias, 1);
+            let b = spawn workload(100, 1);
+            let c = spawn workload(1000, 1);
+            let total = a.join() + b.join() + c.join();
+            let queued = receive_text(incoming);
+            let parked = receive_text(incoming);
+            console.print_line(queued + " " + parked + " " + guarded_values.with<string>(guard_text)
+                               + " " + total.to_string());
+            closer.close();
+        }
+        return program.ExitCode.Ok;
+    };
+);

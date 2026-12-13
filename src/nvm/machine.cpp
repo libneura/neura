@@ -1227,6 +1227,8 @@ public:
                 limits_.tier != 0 || limits_.graph_device || limits_.jit == jit::Mode::On ||
                 limits_.tier_shadow || tier_shadow_enabled() || limits_.parallel_workers != 1 ||
                 limits_.background_heap_release || limits_.verify_background_mark || limits_.scalar_pair_evidence ||
+                (limits_.worker_heap_read_evidence->verify_paired_read_collection &&
+                    !limits_.worker_heap_read_evidence->verify_paired_reads) ||
                 (limits_.worker_heap_read_evidence->verify_paired_reads &&
                     (limits_.host_scope_tracking || limits_.scoped_app_request_steps)))
                 throw std::invalid_argument("worker heap read proof requires an isolated native tier-0 task run");
@@ -7534,6 +7536,8 @@ private:
         std::mutex mutex;
         std::condition_variable ready;
         unsigned entered = 0;
+        unsigned released = 0;
+        bool stop_epoch_announced = false;
         bool stopped = false;
 
         bool rendezvous() {
@@ -7542,6 +7546,26 @@ private:
             if (++entered == 2) ready.notify_all();
             else ready.wait(lock, [&] { return entered == 2 || stopped; });
             return !stopped;
+        }
+
+        bool await_collection_epoch() {
+            std::unique_lock lock(mutex);
+            if (stopped) return false;
+            if (++released == 2) ready.notify_all();
+            ready.wait(lock, [&] { return stop_epoch_announced || stopped; });
+            return !stopped;
+        }
+
+        bool await_released_borrows() {
+            std::unique_lock lock(mutex);
+            ready.wait(lock, [&] { return released == 2 || stopped; });
+            return !stopped;
+        }
+
+        void announce_stop_epoch() {
+            std::lock_guard lock(mutex);
+            stop_epoch_announced = true;
+            ready.notify_all();
         }
 
         void abort() {
@@ -7593,6 +7617,76 @@ private:
             return root.cell.handle == handle && root.cell.heap_type == plan.type &&
                    root.cell.kind == EntryKind::Array;
         });
+    }
+
+    // At this proof-only boundary there is no unfinished allocation, host
+    // transaction or non-worker mutator. Derive the complete ordinary root
+    // set from the serial collector's canonical sources, with the two real
+    // frame stacks absent from their authority locations.
+    std::optional<RootAudit> preflight_dual_read_collection(const EscrowRootPacket& a,
+                                                             const EscrowRootPacket& b) {
+        if (gc_journal_ || !soft_cells_.empty()) return std::nullopt;
+        auto audit = gather_root_audit({}, nullptr);
+        const auto& lo = a.key.slot < b.key.slot ? a : b;
+        const auto& hi = a.key.slot < b.key.slot ? b : a;
+        const auto roots = std::span(audit.worker);
+        if (!frames_.empty() || a.key.task != scheduler_->current ||
+            !scheduler_->tasks.at(b.key.task).continuation.suspended().empty() || audit.relay ||
+            roots.size() != lo.count + hi.count ||
+            !std::ranges::equal(roots.first(lo.count), std::span(lo.roots).first(lo.count), same_published_root) ||
+            !std::ranges::equal(roots.subspan(lo.count), std::span(hi.roots).first(hi.count), same_published_root))
+            throw std::logic_error("paired read collection: canonical worker roots disagree with escrow");
+        // A diagnostic stop may exercise the real mark/sweep but must not
+        // obtain an early reclamation benefit or change weak-reference
+        // behavior. Ordinary allocation-triggered policy remains separate.
+        if (audit.expected_survivors.size() != audit.live_before) return std::nullopt;
+        return audit;
+    }
+
+    void collect_dual_read(PrivateHeapReadGate& gate, PrivateHeapReadGate::Epoch epoch,
+                           const RootAudit& audit, const EscrowRootPacket& a, const EscrowRootPacket& b) {
+        const auto threshold = next_collection_;
+        const auto before = collections_;
+        const auto outcome = gate.collect(epoch, [&] { return std::span<const ManagedRoot>(audit.other); },
+            [&](Heap&, auto worker, auto other) {
+                const auto exact = [&](const auto& left, const auto& right) {
+                    return worker.size() == left.count + right.count &&
+                        std::ranges::equal(worker.first(left.count), std::span(left.roots).first(left.count),
+                                           same_published_root) &&
+                        std::ranges::equal(worker.subspan(left.count), std::span(right.roots).first(right.count),
+                                           same_published_root);
+                };
+                // Independent strict worker registrations can take either
+                // task; neither whole packet may be omitted or duplicated.
+                if ((!exact(a, b) && !exact(b, a)) ||
+                    !std::ranges::equal(other, audit.other, same_published_root))
+                    throw std::logic_error("paired read collection: wrong acknowledged root packet");
+                const PublishedRoots published{worker, other};
+                collect_live({}, nullptr, &published);
+                next_collection_ = threshold;
+                check_root_audit(audit, false);
+            });
+        if (outcome != PrivateHeapReadGate::Collect::Completed || collections_ != before + 1)
+            throw std::logic_error("paired read collection: stop or sweep did not complete");
+        auto& evidence = *limits_.worker_heap_read_evidence;
+        ++evidence.paired_collections;
+        evidence.paired_collector_roots += static_cast<unsigned>(audit.worker.size());
+        evidence.paired_collector_other_roots += static_cast<unsigned>(audit.other.size());
+        // Report a non-vacuous mixed root fixture only if the canonical
+        // sweep ran while all three scheduler-managed sources were live.
+        const auto buffered = std::ranges::any_of(scheduler_->channels, [&](const auto& item) {
+            const auto& channel = item.second;
+            return !channel.buffer.empty() && nvr::is_reference(type(channel.type).kind);
+        });
+        const auto waiting = std::ranges::any_of(scheduler_->tasks, [&](const auto& item) {
+            const auto& task = item.second;
+            return task.state == TaskState::Sending && task.wait_value_type != nvr::absent &&
+                   nvr::is_reference(type(task.wait_value_type).kind);
+        });
+        const auto guarded = std::ranges::any_of(scheduler_->guards, [&](const auto& item) {
+            return item.second.value && nvr::is_reference(type(item.second.type).kind);
+        });
+        if (buffered && waiting && guarded) ++evidence.paired_collection_scheduler_resources;
     }
 
     std::optional<std::uint64_t> try_dual_live_read(const ReferenceTurn& primary, ReadOperandPlan plan,
@@ -7653,6 +7747,7 @@ private:
             }};
             std::array<std::exception_ptr, 2> errors;
             std::exception_ptr launch_failure;
+            std::optional<RootAudit> audit;
             bool started = false;
             const auto original_charge = primary.frames.charged;
             const auto sibling_charge = frames.charged;
@@ -7660,6 +7755,13 @@ private:
                 ScalarFrameEscrow hold_first(primary.frames);
                 ScalarFrameEscrow hold_second(frames);
                 const std::array<const FrameStack*, 2> real_frames{&hold_first.held, &hold_second.held};
+                if (evidence.verify_paired_read_collection) {
+                    audit = preflight_dual_read_collection(*first, *second);
+                    if (!audit) {
+                        ++evidence.paired_collection_admission_refusals;
+                        return std::nullopt;
+                    }
+                }
                 std::array<std::jthread, 2> workers;
                 const auto work = [&](std::size_t worker) {
                     try {
@@ -7683,13 +7785,19 @@ private:
                                     }
                                 } else barrier.abort();
                             }
-                            if (!gate.finish(worker, *claim))
+                            // Own no raw borrow while acknowledging. If a
+                            // collector was admitted, it owns the world
+                            // until the two complete packets are checked.
+                            const bool active = !audit || !barrier.await_collection_epoch() ||
+                                                gate.poll(worker, *claim);
+                            if (active && !gate.finish(worker, *claim))
                                 throw std::logic_error("dual live read lost root custody");
                         } else barrier.abort();
                         job->settled = native.complete_claim(worker, *claim);
                     } catch (...) {
                         errors[worker] = std::current_exception();
                         barrier.abort();
+                        if (audit) gate.stop();
                     }
                 };
                 try {
@@ -7704,6 +7812,19 @@ private:
                 if (!started) {
                     native.stop();
                     barrier.abort();
+                } else if (audit) {
+                    try {
+                        if (!barrier.await_released_borrows())
+                            throw std::logic_error("paired read collection: failed to release both borrows");
+                        const auto epoch = gate.request();
+                        if (!epoch) throw std::logic_error("paired read collection: world stop refused");
+                        barrier.announce_stop_epoch();
+                        collect_dual_read(gate, *epoch, *audit, *first, *second);
+                    } catch (...) {
+                        launch_failure = std::current_exception();
+                        barrier.abort();
+                        gate.stop();
+                    }
                 }
             }
             if (launch_failure) std::rethrow_exception(launch_failure);
@@ -7712,8 +7833,9 @@ private:
             for (const auto& error : errors) if (error) std::rethrow_exception(error);
             if (!lane[0].settled || !lane[1].settled || !lane[0].actual || !lane[1].actual ||
                 lane[0].worker == lane[1].worker || barrier.entered != 2) return std::nullopt;
+            const auto expected_epoch = permit.collection + static_cast<unsigned>(audit.has_value());
             if (*lane[0].actual != args || *lane[1].actual != *other_args ||
-                collections_ != permit.collection || collections_ != other_permit->collection ||
+                collections_ != expected_epoch || permit.collection != other_permit->collection ||
                 primary.frames.charged != original_charge || frames.charged != sibling_charge ||
                 scheduler_->current != primary.id)
                 throw std::logic_error("dual live read changed the authoritative continuations");
@@ -7735,6 +7857,7 @@ private:
             // and no sibling trap/effect until that precise step is charged.
             if (lane[1].word.status == PrivateHeapReadGate::Status::Read) {
                 future_heap_read_ = secondary;
+                future_heap_read_->collection = collections_;
                 future_heap_read_->value = lane[1].word.bits;
             }
             if (lane[0].word.status == PrivateHeapReadGate::Status::Read) return lane[0].word.bits;

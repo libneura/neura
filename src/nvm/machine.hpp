@@ -297,6 +297,12 @@ struct WorkerHeapReadEvidence {
     unsigned simultaneous_borrows = 0;
     unsigned paired_secondary_commits = 0;
     unsigned paired_secondary_discarded = 0;
+    bool verify_paired_read_collection = false;
+    unsigned paired_collections = 0;
+    unsigned paired_collector_roots = 0;
+    unsigned paired_collector_other_roots = 0;
+    unsigned paired_collection_scheduler_resources = 0;
+    unsigned paired_collection_admission_refusals = 0;
 };
 
 struct RunLimits {

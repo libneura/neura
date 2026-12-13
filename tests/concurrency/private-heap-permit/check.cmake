@@ -12,7 +12,16 @@ foreach(mode IN ITEMS optimized unoptimized)
     if(NOT built STREQUAL "0")
         message(FATAL_ERROR "${mode} private-root fixture failed to build: ${built}\n${output}\n${error}")
     endif()
-    execute_process(COMMAND "${CHECK}" "${target}"
+    set(extra "")
+    if(DEFINED GC_SOURCE)
+        set(extra "${IMAGE}.gc.${mode}.nvr")
+        execute_process(COMMAND "${NEURA}" build ${build_options} "${GC_SOURCE}" -o "${extra}"
+            RESULT_VARIABLE built OUTPUT_VARIABLE output ERROR_VARIABLE error)
+        if(NOT built STREQUAL "0")
+            message(FATAL_ERROR "${mode} paired GC fixture failed to build: ${built}\n${output}\n${error}")
+        endif()
+    endif()
+    execute_process(COMMAND "${CHECK}" "${target}" ${extra}
         RESULT_VARIABLE tested OUTPUT_VARIABLE output ERROR_VARIABLE error)
     if(NOT tested STREQUAL "0")
         message(FATAL_ERROR "${mode} private-root fixture failed: ${tested}\n${output}\n${error}")

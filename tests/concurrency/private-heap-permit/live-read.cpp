@@ -53,7 +53,8 @@ nvm::RunLimits settings(unsigned quantum, std::uint64_t cap) {
 }
 
 Output run(const nvr::Image& image, unsigned quantum, std::uint64_t cap,
-           bool worker, unsigned scenario, bool alternate = false, bool paired = false) {
+           bool worker, unsigned scenario, bool alternate = false, bool paired = false,
+           bool collect = false) {
     Output output;
     Observer observer;
     Alternate chooser;
@@ -70,6 +71,7 @@ Output run(const nvr::Image& image, unsigned quantum, std::uint64_t cap,
     if (alternate) limits.chooser = &chooser;
     if (worker) limits.worker_heap_read_evidence = &output.evidence;
     output.evidence.verify_paired_reads = paired;
+    output.evidence.verify_paired_read_collection = collect;
     const std::array<std::string, 2> args{"outside the array", "unsupported narrow element"};
     output.result = nvm::run(image, nvm::bind(image, providers), std::span(args).first(scenario), limits);
     output.events = std::move(observer.events);
@@ -335,6 +337,75 @@ void verify_paired(const nvr::Image& compiled) {
               << " held_near_step_limit=" << bounded << '\n';
 }
 
+void verify_paired_collections(const nvr::Image& compiled) {
+    const auto image = pre_read_poll_image(compiled);
+    unsigned stops = 0, workers = 0, others = 0, retired = 0, refusals = 0;
+    for (auto quantum : {1U, 2U, 7U}) {
+        for (auto scenario : {0U, 1U}) {
+            for (bool alternate : {false, true}) {
+                for (auto cap : {1U, 240U, 100'000U}) {
+                    const auto baseline = run(image, quantum, cap, false, scenario, alternate);
+                    const auto stopped = run(image, quantum, cap, true, scenario, alternate, true, true);
+                    same(baseline, stopped);
+                    const auto& e = stopped.evidence;
+                    check(e.paired_collections == e.simultaneous_borrows && 2 * e.paired_collections <= e.paired_collector_roots,
+                          "collection interrupted unacknowledged or incomplete reader roots");
+                    stops += e.paired_collections;
+                    workers += e.paired_collector_roots;
+                    others += e.paired_collector_other_roots;
+                    retired += e.paired_secondary_commits;
+                    refusals += e.paired_collection_admission_refusals;
+                }
+            }
+        }
+    }
+    auto serial = settings(1, 100'000);
+    auto stopped = serial;
+    nvm::WorkerHeapReadEvidence evidence;
+    evidence.verify_paired_reads = evidence.verify_paired_read_collection = true;
+    stopped.worker_heap_read_evidence = &evidence;
+    const std::array<std::string, 1> bad_index{"bounded failure"};
+    for (auto args : {std::span<const std::string>{}, std::span<const std::string>{bad_index}}) {
+        const auto vanilla = record(image, serial, args);
+        const auto at_start = evidence.paired_collections;
+        const auto swept = record(image, stopped, args);
+        const auto at_record = evidence.paired_collections;
+        check(at_record > at_start && nvm::write_trace(vanilla) == nvm::write_trace(swept) &&
+              nvm::replay(image, vanilla, args, stopped).matches &&
+              nvm::replay(image, swept, args, serial).matches && evidence.paired_collections > at_record,
+              "canonical safepoint changed reference trace or failed to interrupt replay");
+    }
+    check(stops && workers && others && retired, "missing actual sweep or post-sweep ordered receipt");
+    std::cout << "stopped_reader_collections=" << stops << " worker_roots=" << workers
+              << " nonworker_roots=" << others << " commits_after_stop=" << retired
+              << " early_reclaim_refusals=" << refusals << '\n';
+}
+
+void verify_paired_gc_scheduler_sources(const nvr::Image& compiled) {
+    const auto image = pre_read_poll_image(compiled);
+    unsigned actual = 0, refused = 0;
+    for (bool alternate : {false, true}) {
+        for (auto quantum : {1U, 2U, 7U}) {
+            const auto baseline = run(image, quantum, 100'000, false, 0, alternate);
+            const auto stopped = run(image, quantum, 100'000, true, 0, alternate, true, true);
+            same(baseline, stopped);
+            check(stopped.result.completed && stopped.text == "12345 67890 910 38000\n",
+                  "buffered, parked or guarded payload did not survive world stop");
+            actual += stopped.evidence.paired_collection_scheduler_resources;
+            refused += stopped.evidence.paired_collection_admission_refusals;
+        }
+    }
+    check(actual != 0, "collector did not stop with buffered, parked and guarded roots simultaneously");
+    const auto baseline = run(image, 1, 100'000, false, 1);
+    const auto with_dead_text = run(image, 1, 100'000, true, 1, false, true, true);
+    same(baseline, with_dead_text);
+    check(with_dead_text.result.completed && with_dead_text.text == "12345 67890 910 38160\n" &&
+          with_dead_text.evidence.paired_collection_admission_refusals != 0,
+          "diagnostic collector did not decline early reclamation");
+    refused += with_dead_text.evidence.paired_collection_admission_refusals;
+    std::cout << "stops_with_scheduler_roots=" << actual << " scheduler_root_refusals=" << refused << '\n';
+}
+
 void reject_configuration(const nvr::Image& image) {
     nvm::WorkerHeapReadEvidence evidence;
     nvm::ScalarPairEvidence other;
@@ -354,7 +425,7 @@ void reject_configuration(const nvr::Image& image) {
 
 int main(int argc, char** argv) {
     try {
-        check(argc == 2, "expected compiled live read fixture");
+        check(argc == 2 || argc == 3, "expected compiled live read and optional GC fixtures");
         std::ifstream file(argv[1], std::ios::binary);
         check(static_cast<bool>(file), "cannot open compiled live read fixture");
         const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), {});
@@ -363,6 +434,13 @@ int main(int argc, char** argv) {
         verify(image);
         verify_nested_hooks(image);
         verify_paired(image);
+        verify_paired_collections(image);
+        if (argc == 3) {
+            std::ifstream mixed(argv[2], std::ios::binary);
+            check(static_cast<bool>(mixed), "cannot open compiled scheduler-root GC fixture");
+            const std::vector<std::uint8_t> varied((std::istreambuf_iterator<char>(mixed)), {});
+            verify_paired_gc_scheduler_sources(nvr::load(varied));
+        }
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

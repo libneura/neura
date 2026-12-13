@@ -1262,11 +1262,14 @@ private:
         std::uint64_t host_ticks = 0;
     };
 
-    // A parked operation in an object's queue: the task, and the arm when
-    // the task is parked in a select.
+    // A parked select arm's generation is the owner's commit count at
+    // registration. Other wait kinds leave the arm absent.
     struct Waiter {
         std::uint64_t task = 0;
         std::uint32_t arm = nvr::absent;
+        std::uint64_t generation = 0;
+
+        bool select_arm() const { return arm != nvr::absent; }
     };
 
     // Scheduler state of an object the image opened as a channel, keyed by
@@ -1397,6 +1400,7 @@ private:
         // otherwise in that select arm.
         bool waited = false;
         std::uint32_t arm = nvr::absent;
+        std::uint64_t selection_generation = 0;
         HostCompletion completion;
         // The cells the answer counts toward --max-held-answer-cells, or, for
         // an answer that would have passed it, `over_limit` (its host data is
@@ -1589,6 +1593,8 @@ private:
         if (!record.waited) return;
         record.waited = false;
         const auto owner = record.task;
+        const Waiter wait{owner, record.arm, record.selection_generation};
+        if (wait.select_arm() && !registered_selection(wait)) return;
         auto& task = scheduler_->tasks.at(owner);
         const bool observable = record.problem.empty() && !record.over_limit;
         if (!observable) {
@@ -1608,7 +1614,7 @@ private:
             }
             make_runnable(owner, task);
         } else {
-            commit_select(owner, task, record.arm, nvr::SchedulerOutcome::Done);
+            complete_waiter(wait, nvr::SchedulerOutcome::Done);
         }
     }
 
@@ -3189,6 +3195,26 @@ private:
         std::erase_if(queue, [task](const Waiter& waiter) { return waiter.task == task; });
     }
 
+    static void unregister_selection(std::deque<Waiter>& queue, std::uint64_t task,
+                                     std::uint64_t generation) {
+        std::erase_if(queue, [&](const Waiter& wait) {
+            return wait.select_arm() && wait.task == task && wait.generation == generation;
+        });
+    }
+
+    bool registered_selection(const Waiter& wait) const {
+        const auto found = scheduler_->tasks.find(wait.task);
+        if (found == scheduler_->tasks.end()) return false;
+        const auto& task = found->second;
+        return task.state == TaskState::Selecting && task.selects == wait.generation &&
+               wait.arm < task.select.size();
+    }
+
+    void discard_stale_selections(std::deque<Waiter>& queue) const {
+        while (!queue.empty() && queue.front().select_arm() && !registered_selection(queue.front()))
+            queue.pop_front();
+    }
+
     void stash(Task& task, std::uint64_t value, std::uint32_t value_type) {
         task.stashed = true;
         task.stash = value;
@@ -3204,19 +3230,20 @@ private:
             for (const auto& entry : task.select) {
                 if (entry.kind == nvr::SelectArm::Receive) {
                     if (const auto found = scheduler_->channels.find(entry.handle); found != scheduler_->channels.end()) {
-                        unregister(found->second.receivers, id);
+                        unregister_selection(found->second.receivers, id, task.selects);
                     }
                 } else if (entry.kind == nvr::SelectArm::Send) {
                     if (const auto found = scheduler_->channels.find(entry.handle); found != scheduler_->channels.end()) {
-                        unregister(found->second.senders, id);
+                        unregister_selection(found->second.senders, id, task.selects);
                     }
                 } else if (entry.kind == nvr::SelectArm::Timer) {
                     if (const auto found = scheduler_->timers.find(entry.handle); found != scheduler_->timers.end()) {
-                        unregister(found->second.waiters, id);
+                        unregister_selection(found->second.waiters, id, task.selects);
                     }
                 } else if (entry.kind == nvr::SelectArm::Request && entry.handle != 0) {
                     if (const auto found = scheduler_->started.find(entry.handle - 1);
-                        found != scheduler_->started.end() && found->second.task == id) {
+                        found != scheduler_->started.end() && found->second.task == id &&
+                        found->second.selection_generation == task.selects) {
                         found->second.waited = false;
                     }
                 }
@@ -3237,9 +3264,12 @@ private:
     }
 
     void complete_waiter(const Waiter& waiter, nvr::SchedulerOutcome outcome) {
+        // Revalidate before writing a continuation or consuming another
+        // arm. Channel transfer paths also check before moving a value.
+        if (waiter.select_arm() && !registered_selection(waiter)) return;
         auto& task = scheduler_->tasks.at(waiter.task);
-        if (waiter.arm == nvr::absent) complete_parked(waiter.task, task, outcome);
-        else commit_select(waiter.task, task, waiter.arm, outcome);
+        if (waiter.select_arm()) commit_select(waiter.task, task, waiter.arm, outcome);
+        else complete_parked(waiter.task, task, outcome);
     }
 
     std::uint64_t offered_value(const Waiter& waiter) const {
@@ -3253,6 +3283,7 @@ private:
     // otherwise it is buffered if there is room.
     Attempt try_send(std::uint64_t handle, Channel& target, std::uint64_t value) {
         if (target.closed) return Attempt::Closed;
+        discard_stale_selections(target.receivers);
         if (!target.receivers.empty()) {
             const auto waiter = target.receivers.front();
             target.receivers.pop_front();
@@ -3282,6 +3313,7 @@ private:
     // Buffered values come first, in order, and the longest-parked sender's
     // value takes the place a receive frees.
     Attempt try_receive(Channel& source, Task& receiver) {
+        discard_stale_selections(source.senders);
         if (!source.buffer.empty()) {
             const auto value = source.buffer.front();
             source.buffer.pop_front();
@@ -3363,7 +3395,8 @@ private:
                 const auto arm = (task.selects + offset) % count;
                 const auto kind = task.select[arm].kind;
                 if (kind != nvr::SelectArm::Join && kind != nvr::SelectArm::Request) {
-                    commit_select(id, task, static_cast<std::uint32_t>(arm), nvr::SchedulerOutcome::Cancelled);
+                    complete_waiter({id, static_cast<std::uint32_t>(arm), task.selects},
+                                    nvr::SchedulerOutcome::Cancelled);
                     break;
                 }
             }
@@ -4197,6 +4230,8 @@ private:
             break;
         }
         case Op::Select: {
+            if (task.selects == std::numeric_limits<std::uint64_t>::max())
+                fault(TrapKind::StepLimit, "select registration generations exhausted");
             auto arms = select_arms(exit, arguments);
             const auto count = arms.size();
             task.join_slot = exit.result_slot;
@@ -4309,7 +4344,7 @@ private:
             // runtime completes for this task is the one that commits.
             for (std::size_t index = 0; index < count; ++index) {
                 const auto& arm = arms[index];
-                const Waiter waiter{self, static_cast<std::uint32_t>(index)};
+                const Waiter waiter{self, static_cast<std::uint32_t>(index), task.selects};
                 switch (arm.kind) {
                 case nvr::SelectArm::Receive: channel(arm.handle).receivers.push_back(waiter); break;
                 case nvr::SelectArm::Send: channel(arm.handle).senders.push_back(waiter); break;
@@ -4328,6 +4363,7 @@ private:
                     if (!record.waited) {
                         record.waited = true;
                         record.arm = static_cast<std::uint32_t>(index);
+                        record.selection_generation = task.selects;
                     }
                     break;
                 }
@@ -4395,6 +4431,7 @@ private:
             task.cancel_sent = false;
             record.waited = true;
             record.arm = nvr::absent;
+            record.selection_generation = 0;
             task.fault_block = frame.block;
             frame.block = exit.resume;
             park(TaskState::HostWait);
@@ -4533,7 +4570,8 @@ private:
             for (std::size_t arm = 0; arm < parent.select.size(); ++arm) {
                 if (parent.select[arm].kind == nvr::SelectArm::Join && parent.select[arm].handle == id) {
                     if (type(result_type).kind != nvr::TypeKind::Void) stash(parent, result, result_type);
-                    commit_select(parent_id, parent, static_cast<std::uint32_t>(arm), nvr::SchedulerOutcome::Done);
+                    complete_waiter({parent_id, static_cast<std::uint32_t>(arm), parent.selects},
+                                    nvr::SchedulerOutcome::Done);
                     break;
                 }
             }

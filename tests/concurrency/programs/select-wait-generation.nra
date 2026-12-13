@@ -1,0 +1,81 @@
+// One task repeatedly selects on overlapping arm sets. Close, rendezvous
+// and cancellation each commit one arm; duplicate registrations from an
+// earlier selection cannot affect whichever continuation parks next.
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const listen = func(a: channels.Receiver<int>, b: channels.Receiver<int>,
+        phase: channels.Sender<int>) -> void {
+    select {
+        let first = a.receive() => {
+            match (first) {
+                channels.Received.Closed => { console.print_line("close first"); },
+                _ => { console.print_line("unexpected first result"); },
+            }
+        },
+        let duplicate = a.receive() => { console.print_line("unexpected duplicate close"); },
+        let other = b.receive() => { console.print_line("unexpected early receive"); },
+    }
+    let _ = phase.send(1);
+    select {
+        let first = b.receive() => {
+            match (first) {
+                channels.Received.Value(value) => { console.print_line("receive " + value.to_string()); },
+                _ => { console.print_line("unexpected receive result"); },
+            }
+        },
+        let duplicate = b.receive() => { console.print_line("unexpected duplicate receive"); },
+    }
+    let _ = phase.send(2);
+    select {
+        let first = b.receive() => {
+            match (first) {
+                channels.Received.Cancelled => { console.print_line("cancel first"); },
+                _ => { console.print_line("unexpected cancellation result"); },
+            }
+        },
+        let duplicate = b.receive() => { console.print_line("unexpected duplicate cancel"); },
+    }
+};
+
+const pause = func -> int {
+    let n = 0;
+    for (let i = 0; i < 4000; i++) { n += i; }
+    return n;
+};
+
+const exceed = func -> void {
+    let (a, _, _) = channels.open<int>(1);
+    let (b, _, _) = channels.open<int>(1);
+    let _ = a.send(1);
+    select {
+        let selected = b.send(2) => { console.print_line("unexpected committed arm"); },
+        _ => { console.print_line("unexpected default"); },
+    }
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        if (args.length > 0) {
+            exceed();
+            return program.ExitCode.Ok;
+        }
+        let (_, a, close_a) = channels.open<int>(0);
+        let (send_b, b, _) = channels.open<int>(0);
+        let (step, phase, _) = channels.open<int>(0);
+        scope (run) {
+            let worker = spawn listen(a, b, step);
+            let _ = pause();
+            close_a.close();
+            let _ = phase.receive();
+            let _ = pause();
+            let _ = send_b.send(73);
+            let _ = phase.receive();
+            let _ = pause();
+            run.cancel();
+            worker.join();
+        }
+        return program.ExitCode.Ok;
+    };
+);

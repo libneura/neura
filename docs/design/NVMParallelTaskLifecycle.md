@@ -216,6 +216,24 @@ with real threads. These checks are bounded and do not verify actual task
 routing, replay, system shutdown, memory ordering outside the channel
 mutex, or managed object lifetime.
 
+### Reference select registration
+
+The reference scheduler now tags parked channel, timer and started-request
+select registrations with the task's pre-commit select count. A commit
+retires all arms for that owner and generation, without disturbing other
+waiters. A queue entry must still name a selecting task, the current
+generation and a valid arm before a receive/send moves a value or a wake is
+applied. An old provider answer can still become available in its request
+record, but it does not write into an unrelated continuation. Immediate
+selects keep their existing readiness scans and outcome order.
+
+The reference VM remains serial; it has no concurrent timer, provider or
+channel notifier. This refactor adds no task fields, does not change the
+logical resource limits, and does not make the existing wait containers
+thread-safe. A parallel implementation still needs admission/reservation
+before publishing registrations, race-safe task and root publication, and
+one transaction spanning all affected objects.
+
 ### Detached multi-object select
 
 [ParallelSelect](../../src/nvm/parallel_select.hpp) uses a single transition

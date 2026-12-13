@@ -801,7 +801,9 @@
         if (d.differs(a.size(), b.size(), [&] { return item() + " count"; })) return true;
         for (std::size_t i = 0; i < a.size(); ++i) {
             if (d.differs(a[i].task, b[i].task, [&] { return item() + " " + std::to_string(i) + " task"; }) ||
-                d.differs(a[i].arm, b[i].arm, [&] { return item() + " " + std::to_string(i) + " arm"; })) {
+                d.differs(a[i].arm, b[i].arm, [&] { return item() + " " + std::to_string(i) + " arm"; }) ||
+                d.differs(a[i].generation, b[i].generation,
+                          [&] { return item() + " " + std::to_string(i) + " generation"; })) {
                 return true;
             }
         }
@@ -1037,6 +1039,8 @@
                 d.differs(p.orphaned, q.orphaned, [&] { return item() + " orphaned"; }) ||
                 d.differs(p.waited, q.waited, [&] { return item() + " waited for"; }) ||
                 d.differs(p.arm, q.arm, [&] { return item() + " arm"; }) ||
+                d.differs(p.selection_generation, q.selection_generation,
+                          [&] { return item() + " selection generation"; }) ||
                 d.differs(p.completion.success, q.completion.success, [&] { return item() + " success"; }) ||
                 d.differs(p.completion.exit_status.has_value(), q.completion.exit_status.has_value(),
                           [&] { return item() + " exit"; }) ||

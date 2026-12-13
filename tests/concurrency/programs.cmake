@@ -47,7 +47,8 @@ endfunction()
 set(fixtures fan-out values join-wait continuation-handoff detached child-trap child-exit task-limit
     channel-order backpressure select-rotation cancellation tasks-helpers worker-group
     collect-parked queued-limit deadlock deadline spawn-sites select-timer-default select-request-timer
-    started-requests)
+    started-requests select-wait-generation)
+set(status_select-wait-generation 0)
 set(status_fan-out 0)
 set(status_values 0)
 set(status_join-wait 0)
@@ -290,6 +291,34 @@ neura(join_replay run --deny-all --replay join-wait.trace join-wait.nvr)
 file(READ "${programs}/join-wait.expected" join_expected)
 if(NOT join_replay_status STREQUAL "0" OR NOT join_replay_stdout STREQUAL join_expected)
     message(FATAL_ERROR "plain join replay differs: ${join_replay_status}\n${join_replay_stdout}\n${join_replay_stderr}")
+endif()
+
+# Exercise duplicate losing arms, a new select of the same object, and
+# cancellation after two earlier committed selections. There must be exactly
+# one wake of the worker for each parked select.
+must("record select generations" run --trace-events select-generations.events --record select-generations.trace
+     select-wait-generation.nvr)
+file(STRINGS "${TEST_DIR}/select-generations.events" select_parks REGEX "\"event\":\"park\".*\"task\":1,\"reason\":\"select")
+file(STRINGS "${TEST_DIR}/select-generations.events" select_wakes REGEX "\"event\":\"wake\".*\"task\":1")
+list(LENGTH select_parks select_park_count)
+list(LENGTH select_wakes select_wake_count)
+if(NOT select_park_count EQUAL 3 OR NOT select_wake_count EQUAL 3)
+    message(FATAL_ERROR "reference select generations: ${select_park_count} parks, ${select_wake_count} wakes")
+endif()
+must("replay select generations" run --deny-all --replay select-generations.trace select-wait-generation.nvr)
+file(READ "${programs}/select-wait-generation.expected" select_generation_expected)
+if(NOT must_stdout STREQUAL select_generation_expected)
+    message(FATAL_ERROR "reference select generation replay differs: ${must_stdout}")
+endif()
+neura(select_limit run --max-queued-messages 1 --trace-events select-limit.events select-wait-generation.nvr -- limit)
+if(NOT select_limit_status STREQUAL "137" OR NOT select_limit_stdout STREQUAL "" OR
+   NOT select_limit_stderr MATCHES "queued message limit exceeded: buffering another message")
+    message(FATAL_ERROR "reference select send limit: ${select_limit_status}\n${select_limit_stdout}\n${select_limit_stderr}")
+endif()
+file(STRINGS "${TEST_DIR}/select-limit.events" select_limit_sends REGEX "\"event\":\"send\"")
+list(LENGTH select_limit_sends select_limit_sent)
+if(NOT select_limit_sent EQUAL 1)
+    message(FATAL_ERROR "reference select committed a send before resource reservation")
 endif()
 
 # Trace events (14.2): one JSON line per scheduler event. The counts follow from the program: spawn-sites spawns

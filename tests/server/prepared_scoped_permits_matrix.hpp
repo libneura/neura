@@ -31,6 +31,13 @@ void prepared_detached_receipt_matrix(const server::worker::PreparedMuxImage& im
     const auto start = [&](Child& child, std::string_view target, std::chrono::milliseconds timeout = 1200ms) {
         return tcp::connect(address, listener.value, target, child.mailbox, responders, timeout);
     };
+    const auto close_responders = [&](auto&... peers) {
+        (platform::close_socket(peers.take()), ...);
+        // A readable HTTP reply does not imply the responder's writer has
+        // detached yet. Wait for that ownership edge separately from reaping.
+        for (auto& responder : responders) responder.join();
+        responders.clear();
+    };
     const auto retired_by = [&](const Child& child, unsigned count) {
         const auto deadline = server::worker::Clock::now() + 2s;
         while (child.relay.retired < count && server::worker::Clock::now() < deadline)
@@ -67,6 +74,7 @@ void prepared_detached_receipt_matrix(const server::worker::PreparedMuxImage& im
         demand(tcp::reply(tail.value) == Outcome{200, "external-reuse-after-reset:14"},
                "disconnect let a stale queued child completion reach reused scope");
         child.exited(true);
+        close_responders(held, witness, tail);
         counts(child, 6, 6);
         demand(::waitpid(child.original_pid, nullptr, WNOHANG) == -1 && errno == ECHILD,
                "finite drain did not reap its authenticated child");
@@ -84,6 +92,7 @@ void prepared_detached_receipt_matrix(const server::worker::PreparedMuxImage& im
                "supervisor accepted another route after stopping admission");
         demand(tcp::reply(held.value).first == 504, "drain extended or committed the held scope's deadline");
         child.exited(true);
+        close_responders(held, witness, rejected);
         counts(child, 2, 2);
     }
     {
@@ -94,12 +103,17 @@ void prepared_detached_receipt_matrix(const server::worker::PreparedMuxImage& im
         demand(tcp::reply(witness.value) == Outcome{200, "external-witness:11"},
                "child-loss control did not prove a real queued receipt before fault");
         auto trigger = start(doomed, "/?trap");
-        demand(tcp::reply(trigger.value).first == 502 && tcp::reply(held.value).first == 502,
-               "queued receipt escaped during loss of the authenticated child");
+        demand(tcp::reply(trigger.value).first == 502, "trapped request escaped the failed authenticated child");
+        // Observe the reaping edge without stealing waitpid from the owner
+        // reactor, and before joining that reactor or consuming the second 502.
+        siginfo_t child_status{};
+        demand(::waitid(P_PID, static_cast<id_t>(doomed.original_pid), &child_status,
+                        WEXITED | WNOWAIT | WNOHANG) == -1 && errno == ECHILD,
+               "an HTTP 502 escaped before the failed child was reaped");
+        demand(tcp::reply(held.value).first == 502, "queued receipt escaped during loss of the authenticated child");
         doomed.exited(false);
-        demand(doomed.mailbox->active() == 0 &&
-               ::waitpid(doomed.original_pid, nullptr, WNOHANG) == -1 && errno == ECHILD,
-               "failed child released host capacity without complete physical reaping");
+        close_responders(held, witness, trigger);
+        demand(doomed.mailbox->active() == 0, "failed child retained host capacity after response detach");
 
         Child replacement(image);
         StopAdmission close_replacement{replacement};
@@ -107,9 +121,9 @@ void prepared_detached_receipt_matrix(const server::worker::PreparedMuxImage& im
         demand(tcp::reply(next.value) == Outcome{200, "external-fresh:11"},
                "new authenticated process inherited stale physical work or App state");
         replacement.exited(true);
+        close_responders(next);
         counts(replacement, 1, 1);
     }
-    for (auto& responder : responders) responder.join();
 }
 
 } // namespace neura::testing

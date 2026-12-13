@@ -4082,7 +4082,7 @@ if(BUILD_TESTING)
         server-worker-wire server-worker-channel server-worker-mux server-worker-mux-socket
         server-worker-mux-loop server-mux-bodyless-app server-mux-service-replay
         server-native-app-response-fixture server-versioned-app-root server-scoped-heap-app
-        server-scoped-app-replay server-dynamic-scoped-app
+        server-scoped-app-replay server-dynamic-scoped-app server-prepared-scoped-app
         nvm-prepared-benchmark-compatibility nvm-linux-release-evidence nvm-prepared-lifecycle-evidence
         nvm-parallel-task-lifecycle-model nvm-parallel-replay-model
         concurrency-legacy-traces nvm-internal-reference-replay nvm-reference-root-audit

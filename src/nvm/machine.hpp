@@ -348,6 +348,9 @@ struct RunLimits {
     ScalarPairEvidence* scalar_pair_evidence = nullptr;
     // Null for ordinary execution, v1–v4 and host-only archived profiles.
     ChannelCommitObserver* channel_commit_observer = nullptr;
+    // Private reference embedding: permit queries of real pending host
+    // requests' structured scope. Not part of the image or trace wire.
+    bool host_scope_tracking = false;
 };
 
 // Chooses among the runnable tasks at a scheduling decision
@@ -655,6 +658,16 @@ public:
     // next call goes on exactly where this one stopped. A run with a shadow
     // (NEURA_TIER_CHECK=2) behaves as advance().
     std::optional<Event> advance_slice(std::uint64_t budget);
+
+    // Private reference embedding on the owner thread between VM steps.
+    // Act only on the exact live task and the scope that spawned it.
+    // Cancellation is still cooperative and targets that whole scope.
+    bool scoped_host_task_live(std::uint64_t task, std::uint64_t scope) const;
+    // The authoritative spawn scope of a normal parked host call.
+    // Returns zero if untracked, mismatched, ended, cancelled or a started call.
+    std::uint64_t scoped_host_request_scope(std::uint64_t task, std::uint64_t sequence) const;
+    bool cancel_scoped_host_task(std::uint64_t task, std::uint64_t scope);
+    bool scoped_host_run_failed() const;
 
     // The portable checkpoint of an isolated browser image at its first
     // synchronous UI commit. Only the WebAssembly host can consume one.

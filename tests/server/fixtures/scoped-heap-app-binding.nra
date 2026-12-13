@@ -1,0 +1,9 @@
+// Copied only into the private SDK fixture overlay.
+export let ScopedApp = module (
+    export const Assigned = enum (Ok((uint64, string)), Error(uint32));
+    export const Done = enum (Ok, Error(uint32));
+    export let receive = func() -> Assigned host("neura.service.scoped.receive", 1);
+    export let permit = func(ticket: uint64) -> Done host("neura.service.scoped.permit", 1);
+    export let respond = func(ticket: uint64, status: uint32, body: string) -> Done
+        host("neura.service.scoped.respond", 1);
+);

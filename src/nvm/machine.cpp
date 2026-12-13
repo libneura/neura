@@ -1234,6 +1234,36 @@ public:
     }
 #endif
 
+    bool scoped_host_task_live(std::uint64_t task, std::uint64_t scope) const {
+        if (!limits_.host_scope_tracking || limits_.tier != 0 || shadow_ || !scheduler_ || finished_ || !task || !scope ||
+            !scheduler_->scopes.contains(scope)) return false;
+        const auto found = scheduler_->tasks.find(task);
+        return found != scheduler_->tasks.end() && found->second.context == scope &&
+               found->second.state != TaskState::Finished;
+    }
+
+    std::uint64_t scoped_host_request_scope(std::uint64_t task, std::uint64_t sequence) const {
+        if (!limits_.host_scope_tracking || limits_.tier != 0 || shadow_ || !scheduler_ || finished_ || !task) return 0;
+        const auto pending = scheduler_->requests.find(sequence);
+        if (pending == scheduler_->requests.end() || pending->second != task) return 0;
+        const auto found = scheduler_->tasks.find(task);
+        if (found == scheduler_->tasks.end()) return 0;
+        const auto& owner = found->second;
+        return owner.state == TaskState::HostWait && !owner.started_wait && owner.waiting_for == sequence &&
+               scheduler_->scopes.contains(owner.context) && !cancelled(owner.context) ? owner.context : 0;
+    }
+
+    bool scoped_host_run_failed() const {
+        return limits_.host_scope_tracking && finished_ &&
+               (finished_->kind == Event::Kind::Trapped || finished_->status != 0);
+    }
+
+    bool cancel_scoped_host_task(std::uint64_t task, std::uint64_t scope) {
+        if (shadow_ || !scoped_host_task_live(task, scope) || scheduler_->scopes.at(scope).cancelled) return false;
+        cancel_scope(scope);
+        return true;
+    }
+
     // advance() that also stops at a block boundary once `budget` steps have
     // run, with nothing returned: the browser runtime's slices and, while a
     // provider has live background work, the native driver's
@@ -4774,6 +4804,8 @@ private:
         std::vector<std::uint64_t> roots;
         switch (exit.scheduler) {
         case Op::ScopeEnter:
+            if (limits_.host_scope_tracking && scheduler_->next_scope == UINT64_MAX)
+                fault(TrapKind::TaskLimit, "exhausted host-tracked scope identities");
             cells = 1;
             break;
         case Op::Spawn:
@@ -9655,6 +9687,16 @@ Execution::ReferenceRounds Execution::advance_reference_rounds(std::vector<std::
 
 Event Execution::advance() { return state_->advance(); }
 std::optional<Event> Execution::advance_slice(std::uint64_t budget) { return state_->advance_slice(budget); }
+bool Execution::scoped_host_task_live(std::uint64_t task, std::uint64_t scope) const {
+    return state_->scoped_host_task_live(task, scope);
+}
+std::uint64_t Execution::scoped_host_request_scope(std::uint64_t task, std::uint64_t sequence) const {
+    return state_->scoped_host_request_scope(task, sequence);
+}
+bool Execution::cancel_scoped_host_task(std::uint64_t task, std::uint64_t scope) {
+    return state_->cancel_scoped_host_task(task, scope);
+}
+bool Execution::scoped_host_run_failed() const { return state_->scoped_host_run_failed(); }
 std::string Execution::dump_tasks(TaskDumpFormat format) const { return state_->dump_tasks(format); }
 DebugPosition Execution::debug_position() const { return state_->debug_position(); }
 DebugSnapshot Execution::debug_snapshot() const { return state_->debug_snapshot(); }

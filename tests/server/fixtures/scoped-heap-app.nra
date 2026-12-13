@@ -1,0 +1,62 @@
+import Std.App as app;
+import Std.Program as program;
+import Std.Concurrent.Guarded as guarded;
+import Std.Service.ScopedApp as wire;
+
+const Count = class (
+    let value: int;
+    export const init = func() { value = 10; };
+    export const bump = func() -> int { value += 1; return value; };
+);
+const make_count = func -> Count => new Count();
+const bump = func(state: Count) -> int => state.bump();
+
+const handle = func(shared: guarded.Guarded<Count>, input: (uint64, string)) -> bool {
+    last fields: List<(string, string)> = new;
+    last body: List<uint8> = new;
+    last request = new app.Request("GET", input[1], fields, body, "127.0.0.1", "http", input[0].to_string());
+    // The host can hold this one scope before it reaches shared
+    // state. No provider is called while the guard is held.
+    match (wire.permit(input[0])) {
+        wire.Done.Error(_) => { return false; },
+        wire.Done.Ok => {},
+    }
+    let local = "";
+    local += request.query;
+    last total = shared.with<int>(bump);
+    last answered = match (wire.respond(input[0], 200 as uint32, local + ":" + total.to_string())) {
+        wire.Done.Ok => true,
+        wire.Done.Error(_) => false,
+    };
+    if (request.query == "trap") {
+        last divisor = request.query.byte_length - 4;
+        return (total / divisor) == 0;
+    }
+    return answered;
+};
+
+const request_scope = func(shared: guarded.Guarded<Count>) -> bool {
+    return match (wire.receive()) {
+        wire.Assigned.Error(_) => false,
+        wire.Assigned.Ok(input) => handle(shared, input),
+    };
+};
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last shared = guarded.create<Count>(make_count);
+        scope {
+            last first = spawn request_scope(shared);
+            scope {
+                last second = spawn request_scope(shared);
+                let _ = second.join();
+            }
+            let _ = first.join();
+        }
+        scope {
+            last later = spawn request_scope(shared);
+            let _ = later.join();
+        }
+        return program.ExitCode.Ok;
+    };
+);

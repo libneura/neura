@@ -217,3 +217,40 @@ authentication, verified deployment image transfer, real service reactor
 admission, operation deadlines, channel-loss policy for physical host work,
 and sandbox supervision remain integration requirements. Legacy worker v1
 and default deployment isolation are unchanged.
+
+### Buffered Std.App compatibility checkpoint
+
+The local worker also has a narrow App profile built on the same
+`ApplicationServices` signatures, ordering checks, text/header validation
+and response-size checks as the deployed worker. `BodylessAppExchange`
+implements only in-memory assignment, empty-body reads and a bounded
+complete response. It does not wrap arbitrary synchronous providers. The
+profile binds a verified serial image against an explicit ABI allowlist
+before it admits work. The recognized App log and console diagnostic
+fallbacks are denied rather than forwarded into inherited streams.
+No file, network, session, environment, SQL or native capability is bound.
+
+This profile accepts only plain HTTP GET metadata, a small header
+allowlist, body length zero and no wire deadline. It rejects
+authorization/cookie and arbitrary additional headers rather than
+forwarding them. The output profile accepts Content-Type and Cache-Control,
+but not worker-specified HTTP framing or authentication fields. Streaming
+response operations are explicitly unsupported. The request's reply is
+committed to the experimental socket only after the VM both captures a
+complete supported response and returns success. This does not promise
+error or side-effect parity with the production worker.
+
+The SDK parity test compiles one real `Std.App` image and runs it under the
+normal `neura serve` v1 HTTP listener, then under the separate local NWM1
+worker. Both concurrent request assignments return the same status,
+Content-Type and exact body, proving request-local mutable globals for
+this fixture. HTTP is not routed to NWM1 by the parity test.
+
+Do not enable the App profile from the installed server until the host
+owns reactor submissions and HTTP request completion safely. In particular,
+the current host's connection handlers each own their request's worker
+socket and deadline, while the NWM1 worker has one reactor and no validated
+per-request wire deadline or HTTP writer/cancellation ownership. A peer
+must not be allowed to disable a normal HTTP deadline to make this preview
+bind. Authentication/capability policy, streaming and shutdown still need
+end-to-end tests before exposing any real listener option.

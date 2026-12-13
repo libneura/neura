@@ -3,7 +3,9 @@
 
 #include <csignal>
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <thread>
@@ -12,6 +14,7 @@
 namespace {
 using namespace neura;
 using namespace server::worker;
+using server::BodylessAppExchange;
 using namespace neura::testing::worker_mux_fixture;
 using namespace std::chrono_literals;
 
@@ -21,12 +24,12 @@ constexpr int worker_fd = 197;
 
 struct Child {
     pid_t pid = -1;
-    explicit Child(const char* program, int socket, bool malformed) {
+    Child(const char* program, int socket, const char* mode, const char* image = nullptr) {
         posix_spawn_file_actions_t actions;
         auto err = ::posix_spawn_file_actions_init(&actions);
         if (err) throw std::system_error(err, std::generic_category(), "worker spawn setup");
         err = ::posix_spawn_file_actions_adddup2(&actions, socket, worker_fd);
-        const char* argv[] = {program, malformed ? "--expect-malformed" : "--drain-worker", nullptr};
+        const char* argv[] = {program, mode, image, nullptr};
         // The child does not inherit ambient environment credentials.
         char disable_lsan[] = "ASAN_OPTIONS=detect_leaks=0";
         const auto* asan = std::getenv("ASAN_OPTIONS");
@@ -163,7 +166,7 @@ void verify_response(Host& endpoint, MuxKey key, unsigned status, std::optional<
 
 void drained_process(const char* program) {
     Pair pair;
-    Child child(program, pair.fd[1], false);
+    Child child(program, pair.fd[1], "--drain-worker");
     platform::close_socket(pair.take(1));
     Host endpoint(pair.take(0));
     constexpr MuxKey a{0, 1}, b{1, 1}, refused{2, 1};
@@ -188,7 +191,7 @@ void drained_process(const char* program) {
 
 void rejected_process(const char* program, bool unsupported_deadline) {
     Pair pair;
-    Child child(program, pair.fd[1], true);
+    Child child(program, pair.fd[1], "--expect-malformed");
     platform::close_socket(pair.take(1));
     Host endpoint(pair.take(0));
     constexpr MuxKey key{0, 1};
@@ -210,10 +213,97 @@ void rejected_process(const char* program, bool unsupported_deadline) {
     child.finish();
 }
 
+std::shared_ptr<const nvr::Image> file_image(const char* path) {
+    std::ifstream stream(path, std::ios::binary);
+    if (!stream) throw std::runtime_error("could not read compiled App image");
+    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(stream), {}};
+    return std::make_shared<const nvr::Image>(nvr::load(bytes));
+}
+
+constexpr MuxLimits app_limits{3, 2048, 6144, 8, 24, 2, 1024};
+
+int app_worker(const char* image) {
+    WorkerMuxLoop loop(worker_fd, app_limits, 1024, 5, file_image(image), 2, WorkerMuxLoop::Profile::BodylessApp);
+    const auto outcome = loop.run(Clock::now() + 8s);
+    check(outcome.reason == WorkerMuxLoop::Stop::Drained && outcome.admitted == 2 &&
+          outcome.cleaned == 2 && !outcome.abandoned, "SDK App worker did not drain");
+    return 0;
+}
+
+nvm::ServerRequest get(std::string id, std::string target) {
+    nvm::ServerRequest request;
+    request.request_id = std::move(id);
+    request.method = "GET";
+    request.target = std::move(target);
+    request.peer = "127.0.0.1";
+    request.scheme = "http";
+    request.headers = {{"host", "127.0.0.1"}};
+    return request;
+}
+
+void app_profile_boundaries(const char* path) {
+    auto request = get("gated", "/?bounds");
+    check(BodylessAppExchange::supported(request), "valid bodyless descriptor refused");
+    request.headers.emplace_back("Authorization", "explicit fixture credential");
+    check(!BodylessAppExchange::supported(request), "credentialed assignment was admitted");
+    request.headers.pop_back();
+    request.deadline = 1;
+    check(!BodylessAppExchange::supported(request), "unsupported ordinary HTTP deadline was admitted");
+    request.deadline = 0;
+    request.body_length = 1;
+    check(!BodylessAppExchange::supported(request), "request body was admitted");
+    request.body_length = 0;
+    auto exchange = std::make_shared<BodylessAppExchange>(request, 8, 64);
+    check(exchange->respond(200, {}, "x", false) == nvm::host_error::unsupported,
+          "streaming response appeared supported");
+    check(exchange->respond(200, {{"Content-Length", "8"}}, "x", true) == nvm::host_error::invalid_input &&
+          exchange->respond(200, {}, "ninebytes", true) == nvm::host_error::too_large &&
+          !exchange->take_response(), "unsupported framing or overflow was staged");
+    auto image = *file_image(path);
+    image.imports[0].name = "neura.net.fixture";
+    bool refused = false;
+    try {
+        (void)BodylessAppExchange::providers(image, exchange);
+    } catch (const nvm::BindError&) {
+        refused = true;
+    }
+    check(refused, "network capability was bound");
+}
+
+void app_process(const char* program, const char* image) {
+    app_profile_boundaries(image);
+    Pair pair;
+    Child child(program, pair.fd[1], "--bodyless-app", image);
+    platform::close_socket(pair.take(1));
+    Host endpoint(pair.take(0));
+    constexpr MuxKey a{0, 1}, b{1, 1};
+    endpoint.send(a, 0, K::Assign, encode_assign(get("app-alpha", "/?alpha")));
+    endpoint.send(b, 0, K::Assign, encode_assign(get("app-beta", "/?beta")));
+    endpoint.send(a, 1, K::BodyEnd);
+    endpoint.send(b, 1, K::BodyEnd);
+    for (const auto& [key, expected] : std::array{std::pair{a, "/alpha"}, std::pair{b, "/beta"}}) {
+        const auto head = decode_head(endpoint.take(key, K::Head).body);
+        const auto body = endpoint.take(key, K::BodyChunk).body;
+        check(head && head->status == 200 && head->body_length == static_cast<std::int64_t>(body.size()) &&
+              head->headers == nvm::HeaderPairs{{"Content-Type", "text/plain; charset=utf-8"}} &&
+              std::string(body.begin(), body.end()) == expected, "SDK App body or headers crossed request state");
+        endpoint.take(key, K::BodyEnd);
+        endpoint.take(key, K::Done);
+        check(endpoint.socket.retire(key), "SDK App stream did not retire");
+        std::cout << expected << "\n";
+    }
+    child.finish();
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 3 && std::string_view(argv[1]) == "--bodyless-app") return app_worker(argv[2]);
+        if (argc == 3 && std::string_view(argv[1]) == "--verify-app") {
+            app_process(argv[0], argv[2]);
+            return 0;
+        }
         if (argc == 2) {
             const std::string_view option(argv[1]);
             if (option == "--expect-malformed" || option == "--drain-worker")

@@ -4,6 +4,7 @@
 
 #include "nvm/reactor_wakeup.hpp"
 #include "nvm/providers.hpp"
+#include "server/bodyless_app_exchange.hpp"
 #include "server/request_execution.hpp"
 #include "server/worker_mux_socket.hpp"
 
@@ -15,11 +16,12 @@ namespace neura::server::worker {
 
 // Deliberately narrow local worker. An embedding supervisor must supply an
 // authenticated channel in a dedicated process and a reviewed frozen image.
-// No production HTTP, synchronous provider, user filesystem or credentials
-// are bound. The only provider returns numeric inputs through NWM1.
+// No production HTTP, user filesystem or credentials are bound. The
+// worker profiles admit only typed numeric input, or buffered bodyless App.
 class WorkerMuxLoop {
 public:
     enum class Stop { Drained, Disconnected, Broken, Deadline };
+    enum class Profile { Numeric, BodylessApp };
     struct Outcome {
         Stop reason;
         std::size_t admitted, rejected, cleaned, abandoned, wakeups;
@@ -30,14 +32,23 @@ public:
 
     // As with WorkerMuxSocket, descriptor ownership transfers on entry.
     WorkerMuxLoop(int descriptor, MuxLimits limits, std::size_t packet_bytes, std::size_t bytes_per_pump,
-                  std::shared_ptr<const nvr::Image> image, std::size_t drain_after)
+                  std::shared_ptr<const nvr::Image> image, std::size_t drain_after, Profile profile = Profile::Numeric)
         : socket_(descriptor, PeerRole::Worker, limits, packet_bytes, bytes_per_pump),
           image_(std::move(image)), slots_(limits.slots), call_limit_(limits.stream_calls),
-          drain_after_(drain_after), dispatch_(std::make_shared<RequestExecution::Dispatch>(
+          reply_bytes_(std::min<std::uint64_t>(limits.body_bytes, max_body_chunk_bytes)),
+          frame_payload_(packet_bytes - mux_prefix - frame_header_bytes),
+          drain_after_(drain_after), profile_(profile), dispatch_(std::make_shared<RequestExecution::Dispatch>(
               slots_.size(), nvm::ResourceBudget(worker_budget(slots_.size())))),
           mailbox_(1), publisher_(mailbox_.subscribe().value()), watch_(mailbox_.watch()) {
         if (!image_ || !drain_after_ || limits.body_bytes < 4)
             throw std::invalid_argument("invalid local multiplexed worker configuration");
+        if (profile_ == Profile::BodylessApp) {
+            nvm::ServerRequest probe;
+            probe.method = "GET";
+            probe.scheme = "http";
+            probe.target = "/";
+            (void)BodylessAppExchange::providers(*image_, make_app(std::move(probe)));
+        }
     }
 
     Outcome run(Clock::time_point deadline) {
@@ -111,7 +122,8 @@ private:
         std::uint32_t last_call = 0, status = 500;
         std::map<std::uint32_t, std::shared_ptr<Call>> calls;
         std::deque<Frame> out;
-        std::optional<std::int32_t> result;
+        std::optional<BodylessAppExchange::Response> response;
+        std::shared_ptr<BodylessAppExchange> app;
         bool started = false, cancelled = false, finished = false, terminal = false, done_queued = false;
     };
 
@@ -151,10 +163,14 @@ private:
         auto& slot = slots_[key.slot];
         if (frame.kind == FrameKind::Assign) {
             auto assign = decode_assign(frame.body);
-            if (slot.key || !assign || assign->body_length != 0 || assign->deadline != 0) return false;
+            if (slot.key || !assign || assign->body_length != 0 || assign->deadline != 0 ||
+                (profile_ == Profile::BodylessApp && !BodylessAppExchange::supported(*assign))) return false;
             slot.key = key;
             if (draining()) { slot.status = 503; slot.finished = true; ++rejected_; }
-            else ++admitted_;
+            else {
+                ++admitted_;
+                if (profile_ == Profile::BodylessApp) slot.app = make_app(std::move(*assign));
+            }
             return true;
         }
         if (slot.key != key) return false;
@@ -196,18 +212,32 @@ private:
             return;
         }
         RequestExecution::Services providers;
-        providers.push_back(std::make_unique<Input>(slot, call_limit_));
+        if (slot.app) providers = BodylessAppExchange::providers(*image_, slot.app);
+        else providers.push_back(std::make_unique<Input>(slot, call_limit_));
         auto context = std::make_unique<RequestExecution>(image_, std::span<const std::string>{}, std::move(providers),
             RequestExecution::Limits{128, 200000, 65536, call_limit_}, [&slot](std::optional<nvm::Event> event) {
                 slot.finished = true;
                 if (!event) slot.status = 499;
                 else if (event->kind == nvm::Event::Kind::Completed) {
-                    slot.status = 200;
-                    slot.result = event->status;
-                } else slot.status = 500;
+                    if (slot.app) {
+                        // Nothing reaches the peer until a complete response
+                        // and successful VM termination are both known.
+                        if (event->status == 0) slot.response = slot.app->take_response();
+                        if (slot.response) slot.status = slot.response->status;
+                    } else {
+                        slot.status = 200;
+                        std::vector<std::uint8_t> packed;
+                        mux::append_le(packed, static_cast<std::uint32_t>(event->status), 4);
+                        slot.response = BodylessAppExchange::Response{200, {}, {packed.begin(), packed.end()}};
+                    }
+                }
             });
         slot.id = dispatch_->admit(context);
         if (!slot.id) throw std::logic_error("worker slot did not reserve execution capacity");
+    }
+
+    std::shared_ptr<BodylessAppExchange> make_app(nvm::ServerRequest request) const {
+        return std::make_shared<BodylessAppExchange>(std::move(request), reply_bytes_, frame_payload_);
     }
 
     bool run_one() {
@@ -226,11 +256,15 @@ private:
             if (!slot.key) continue;
             if (slot.finished && slot.started && !slot.terminal && slot.calls.empty()) {
                 slot.terminal = true;
-                slot.out.push_back({FrameKind::Head, encode_head({slot.status, {}, slot.result ? 4 : 0})});
-                if (slot.result) {
-                    Frame body{FrameKind::BodyChunk, {}};
-                    mux::append_le(body.body, static_cast<std::uint32_t>(*slot.result), 4);
-                    slot.out.push_back(std::move(body));
+                if (slot.response) {
+                    auto& response = *slot.response;
+                    slot.out.push_back({FrameKind::Head, encode_head({response.status, std::move(response.headers),
+                         static_cast<std::int64_t>(response.body.size())})});
+                    if (!response.body.empty())
+                        slot.out.push_back({FrameKind::BodyChunk, {response.body.begin(), response.body.end()}});
+                    slot.response.reset();
+                } else {
+                    slot.out.push_back({FrameKind::Head, encode_head({slot.status, {}, 0})});
                 }
                 slot.out.push_back({FrameKind::BodyEnd, {}});
                 slot.out.push_back({FrameKind::Done, {}});
@@ -267,7 +301,8 @@ private:
     WorkerMuxSocket socket_;
     const std::shared_ptr<const nvr::Image> image_;
     std::vector<Slot> slots_;
-    const std::size_t call_limit_, drain_after_;
+    const std::size_t call_limit_, reply_bytes_, frame_payload_, drain_after_;
+    const Profile profile_;
     const std::shared_ptr<RequestExecution::Dispatch> dispatch_;
     nvm::ReactorWakeup mailbox_;
     const nvm::ReactorWakeup::Publisher publisher_;

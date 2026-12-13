@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Compare an actual SDK Std.App image through the installed CLI and local mux worker.
+
+The HTTP listener remains the existing v1 implementation. This test does not
+route HTTP traffic into the experimental worker.
+"""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import http.client
+from pathlib import Path
+import queue
+import signal
+import subprocess
+import threading
+
+
+def http_outputs(neura, image):
+    with subprocess.Popen(
+        [neura, "serve", str(image), "--listen", "127.0.0.1:0"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    ) as process:
+        events = queue.Queue()
+
+        def watch():
+            for line in process.stdout:
+                events.put(line.strip())
+            events.put(None)
+
+        reader = threading.Thread(target=watch, daemon=True)
+        reader.start()
+        try:
+            port = None
+            while True:
+                line = events.get(timeout=15)
+                if line is None:
+                    raise RuntimeError("neura serve closed before becoming ready")
+                if "listening on http://127.0.0.1:" in line:
+                    port = int(line.rsplit(":", 1)[1])
+                if port is not None and line.endswith("ready"):
+                    break
+
+            def request(query):
+                connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                try:
+                    connection.request("GET", f"/?{query}")
+                    response = connection.getresponse()
+                    assert response.status == 200
+                    assert response.getheader("Content-Type") == "text/plain; charset=utf-8"
+                    return response.read().decode("utf-8")
+                finally:
+                    connection.close()
+
+            with ThreadPoolExecutor(max_workers=2) as clients:
+                outputs = list(clients.map(request, ("alpha", "beta")))
+        finally:
+            if process.poll() is None:
+                process.send_signal(signal.SIGTERM)
+                try:
+                    process.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+        assert process.returncode == 0, f"neura serve failed to drain: {process.returncode}"
+        return outputs
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--neura", required=True)
+    parser.add_argument("--compiler-neura", help="SDK dispatcher; uses --neura by default")
+    parser.add_argument("--worker-fixture", required=True)
+    parser.add_argument("--source", required=True)
+    parser.add_argument("--work", type=Path, required=True)
+    args = parser.parse_args()
+    args.work.mkdir(parents=True, exist_ok=True)
+    image = (args.work / "bodyless-app.nvr").resolve()
+    subprocess.run([args.compiler_neura or args.neura, "build", args.source, "-o", str(image)],
+                   check=True, timeout=35)
+    legacy = http_outputs(args.neura, image)
+    mux = subprocess.run([args.worker_fixture, "--verify-app", str(image)], check=True,
+                         capture_output=True, text=True, timeout=20).stdout.splitlines()
+    assert legacy == mux == ["/alpha", "/beta"], f"isolated App replies differ: v1={legacy}, mux={mux}"
+    print("matching Std.App output through the default v1 HTTP host and isolated local NWM1 worker")
+
+
+if __name__ == "__main__":
+    main()

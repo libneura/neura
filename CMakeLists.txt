@@ -2114,6 +2114,15 @@ if(BUILD_TESTING AND NEURA_SDK)
             --source "${CMAKE_CURRENT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/server-host-test"
             ${NEURA_SERVER_HOST_TEST_OPTIONS})
         set_tests_properties(server-host PROPERTIES TIMEOUT 300)
+
+        if(TARGET neura_worker_mux_loop_tests)
+            add_test(NAME server-mux-bodyless-app COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/mux_bodyless_app.py"
+                --neura "$<TARGET_FILE:neura>" --worker-fixture "$<TARGET_FILE:neura_worker_mux_loop_tests>"
+                --source "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures/mux-bodyless-app.nra"
+                --work "${CMAKE_CURRENT_BINARY_DIR}/server-mux-bodyless-app-test")
+            set_tests_properties(server-mux-bodyless-app PROPERTIES TIMEOUT 90)
+        endif()
         if(TARGET neura_sql)
             # Std.Data.Sql under the server host (docs/runtime/Sql.md): the
             # CRUD example with curl, leases, deadlines, migrations and

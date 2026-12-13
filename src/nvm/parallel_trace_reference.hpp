@@ -107,7 +107,7 @@ QueuedReplay replay_overlap_queued(std::span<const std::uint8_t> image, Profile 
 
 // Dual escrow has a fixed topology. Single is a distinct, exclusive
 // one-worker lease comparator, not a dual-escrow run with fewer workers.
-enum class EscrowMode { Single, Dual };
+enum class EscrowMode { Single, Dual, OverlappedPair };
 struct EscrowEvidence {
     unsigned workers;
     unsigned leases;
@@ -116,6 +116,9 @@ struct EscrowEvidence {
     unsigned secondary_steps;
     unsigned returned_steps;
     unsigned applied_writes;
+    unsigned authority_steps_while_leased;
+    unsigned verified_two_graph_overlaps;
+    unsigned overlapping_frames_dispatched;
 };
 struct EscrowCapture {
     Recorded capture;

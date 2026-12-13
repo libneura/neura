@@ -612,3 +612,26 @@ compatible execution oracle with real lease activity, not dual escrow
 with one worker. All these comparison modes require equal authoritative
 events and virtual host outcomes. No live service is bound and this
 does not qualify general parallel replay.
+
+### Overlapped escrow with independent authority work
+
+The separate fixed-pair overlapped mode keeps two *other* runnable
+scalar continuations escrowed while the authority continues its original
+reference work. Its explicit diagnostic gate waits until each worker
+has evaluated a real graph, then requires an unrelated charged
+authority step before releasing the workers' test gates. Those witness
+counts are not a throughput or wall-clock overlap measurement. Later
+ordinary task dispatches must restore and retire the correct packets,
+install verified scalar updates, and settle all reserved step credits.
+None of those uncommitted worker evaluations are archive events.
+
+The same two quanta and two parked-select outcomes are used for 16
+independent captures. Each must match the workerless archive exactly,
+then replay with its original overlapped-pair topology, with a separate
+single native exclusive lease, and workerless. Every capture and
+overlapped replay must show actual authority work during outstanding
+leases, two real evaluated-graph witnesses, legal subsequent escrowed
+frame dispatch and retired secondary work. The archive still encodes only
+authoritative typed events and virtual clock/cancellation effects. There
+is no claim that this fixed-pair mode runs one-worker or that these
+diagnostics implement arbitrary parallel replay.

@@ -514,6 +514,49 @@ void check_escrow_archive(const char* path) {
               << " separate single-lease replays; no live effects\n";
 }
 
+void check_overlapped_escrow_archive(const char* path) {
+    const auto image = read_image(path);
+    unsigned captures = 0, authority_steps = 0, verified = 0, dispatched = 0, secondary_steps = 0;
+    unsigned one_replays = 0, pair_replays = 0, workerless_replays = 0;
+    for (const auto quantum : {1U, 3U}) {
+        for (const auto variant : {2U, 7U}) {
+            const ref::Profile profile{100'000, 4096, quantum, variant, true, true, true, true, true};
+            const auto oracle = ref::record_overlap(image, profile);
+            for (unsigned repetition = 0; repetition < 4; ++repetition) {
+                const auto overlap = ref::record_overlap_escrow(image, profile, ref::EscrowMode::OverlappedPair);
+                check(overlap.capture.bytes == oracle.bytes && overlap.capture.report == oracle.report &&
+                      overlap.evidence.workers == 2 && overlap.evidence.verified_two_graph_overlaps > 0 &&
+                      overlap.evidence.authority_steps_while_leased > 0 && overlap.evidence.overlapping_frames_dispatched > 0,
+                      "overlapped escrow capture changed host/authority semantics or its evidence was vacuous");
+                const auto workerless = ref::replay_overlap(image, profile, overlap.capture.bytes);
+                ++workerless_replays;
+                const auto one = ref::replay_overlap_escrow(image, profile, overlap.capture.bytes, ref::EscrowMode::Single);
+                ++one_replays;
+                const auto same = ref::replay_overlap_escrow(image, profile, overlap.capture.bytes,
+                                                              ref::EscrowMode::OverlappedPair);
+                ++pair_replays;
+                check(workerless == oracle.report && one.report == oracle.report && same.report == oracle.report &&
+                      one.evidence.workers == 1 && same.evidence.workers == 2 &&
+                      same.evidence.verified_two_graph_overlaps > 0 && same.evidence.secondary_steps > 0,
+                      "overlap archive differed across the three execution comparators");
+                ++captures;
+                authority_steps += overlap.evidence.authority_steps_while_leased;
+                verified += overlap.evidence.verified_two_graph_overlaps;
+                dispatched += overlap.evidence.overlapping_frames_dispatched;
+                secondary_steps += overlap.evidence.secondary_steps;
+            }
+        }
+    }
+    check(captures == 16 && one_replays == captures && pair_replays == captures && workerless_replays == captures &&
+          authority_steps >= captures && verified >= captures && dispatched >= captures && secondary_steps >= captures,
+          "overlapped escrow corpus was vacuous");
+    std::cout << "typed fixed overlapped escrow: " << captures << " captures, " << authority_steps
+              << " authority steps while leases outstanding, " << verified << " verified two-graph overlaps, "
+              << dispatched << " restored dispatches, " << secondary_steps << " secondary steps, "
+              << workerless_replays << " workerless / " << one_replays << " separate single-lease / "
+              << pair_replays << " fixed overlapped-pair replays, zero live effects\n";
+}
+
 void check_overlap_corpus(const char* path, unsigned repeats) {
     const auto image = read_image(path);
     constexpr unsigned variants = 8;
@@ -694,5 +737,6 @@ int main(int argc, char** argv) {
         check_select_archive(argv[2]);
         check_parked_select_archive(argv[2]);
         check_escrow_archive(argv[2]);
+        check_overlapped_escrow_archive(argv[2]);
     }
 }

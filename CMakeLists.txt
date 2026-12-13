@@ -1521,6 +1521,22 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     neura_target_defaults(neura_host_completion_bridge_tests)
     add_test(NAME nvm-host-completion-bridge COMMAND neura_host_completion_bridge_tests)
     set_tests_properties(nvm-host-completion-bridge PROPERTIES TIMEOUT 15)
+
+    add_executable(neura_stepped_host_reactor_tests
+        src/nvm/reactor_wakeup.cpp src/nvm/stepped_host_reactor.cpp
+        tests/backend/stepped_host_reactor_tests.cpp)
+    target_include_directories(neura_stepped_host_reactor_tests PRIVATE src)
+    target_link_libraries(neura_stepped_host_reactor_tests PRIVATE neura_nvm Threads::Threads)
+    neura_target_defaults(neura_stepped_host_reactor_tests)
+    if(NEURA_SDK)
+        add_test(NAME nvm-stepped-host-reactor COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=$<TARGET_FILE:neura>"
+            "-DHARNESS=$<TARGET_FILE:neura_stepped_host_reactor_tests>"
+            "-DPROGRAM=${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/stepped-host.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/stepped-host.nvr"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/stepped-host.cmake")
+        set_tests_properties(nvm-stepped-host-reactor PROPERTIES TIMEOUT 90)
+    endif()
 endif()
 
 if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")

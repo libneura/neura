@@ -862,8 +862,8 @@ void PendingRequests::check(int timeout_ms, std::optional<std::uint64_t> only) {
 
     NativeWaits native;
     std::vector<Check> checks;
-    for (auto& [sequence, entry] : entries_) {
-        if (entry.answer || (only && *only != sequence)) continue;
+    const auto add_check = [&](Entry& entry) {
+        if (entry.answer) return;
         auto& check = checks.emplace_back(Check{&entry});
         const auto& source = entry.operation.wait_source;
         if (const auto* posix = std::get_if<PosixWait>(&source)) {
@@ -874,6 +874,12 @@ void PendingRequests::check(int timeout_ms, std::optional<std::uint64_t> only) {
         } else if (const auto* external = std::get_if<ExternalWait>(&source)) {
             check.external = external->signal.get();
         }
+    };
+    if (only) {
+        const auto entry = entries_.find(*only);
+        if (entry != entries_.end()) add_check(entry->second);
+    } else {
+        for (auto& [sequence, entry] : entries_) add_check(entry);
     }
     // Live background work is watched and run on every full check, never on
     // the check of one cancellation. Work that is not live has nothing to do.

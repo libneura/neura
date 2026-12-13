@@ -1,0 +1,21 @@
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Net.TcpStream as streams;
+import Std.Time.Duration as duration;
+
+const visit = func(port: int) {
+    let _ = streams.connect("localhost", port, duration.of_seconds(3));
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last milliseconds = result.expect<int64>(int64.parse(args[0]), "scope deadline");
+        scope (group) {
+            let _ = group.cancel_after(duration.of_millis(milliseconds));
+            spawn visit(1);
+            spawn visit(2);
+            spawn visit(3);
+        }
+        return program.ExitCode.Ok;
+    };
+);

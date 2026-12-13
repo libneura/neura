@@ -41,6 +41,7 @@ void check_lock(Project& project, bool update, bool allow_missing = false);
 
 struct BuildOptions {
     std::string target;
+    project::Named<std::string> overrides{};
     std::optional<fs::path> out;
     bool update_lock = false;
     bool source_map = false;

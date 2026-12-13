@@ -23,7 +23,7 @@ inline constexpr auto builtin_float_types = std::to_array<std::string_view>({
 // and float32, `char` is one Unicode scalar value, and `List` is the
 // built-in list, written `List<T>`.
 inline constexpr auto builtin_other_types = std::to_array<std::string_view>({
-    "void", "bool", "string", "any", "char", "int", "byte", "float", "List",
+    "type", "void", "bool", "string", "any", "char", "int", "byte", "float", "List",
 });
 
 constexpr bool builtin_type_name(std::string_view name) {

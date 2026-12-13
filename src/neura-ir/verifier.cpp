@@ -57,7 +57,7 @@ std::string_view kind_name(TypeKind kind) {
 
 std::string describe(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1) {
-        return type.kind == TypeKind::Array ? describe(type.arguments.front()) + "[]"
+        return type.kind == TypeKind::Array ? describe(type.arguments.front()) + "[" + type.name + "]"
                                             : "List<" + describe(type.arguments.front()) + ">";
     }
     if (is_function_value(type)) {
@@ -446,6 +446,15 @@ private:
              !reference_file(symbol(symbol(type.symbol).owner).name, type))) {
             report(span, "a primitive reference must name its compiler-provided layout");
         }
+        if (type.kind == TypeKind::List && type.name == "$table" &&
+            (type.arguments.size() != 1 || (type.symbol != no_symbol &&
+             (!valid(type.symbol) || symbol(type.symbol).kind != SymbolKind::Enum || !symbol(type.symbol).generics.empty()))))
+            report(span, "invalid table type");
+        if (type.kind == TypeKind::Array && !type.name.empty() &&
+            (type.name.find_first_not_of("0123456789") != std::string::npos ||
+             (type.name.size() > 1 && type.name.front() == '0') || type.name.size() > 10 ||
+             (type.name.size() == 10 && type.name > "2147483647")))
+            report(span, "invalid fixed array length");
         if (type.kind == TypeKind::Tuple &&
             (type.symbol != no_symbol || !type.name.empty() || type.arguments.empty() ||
              std::ranges::any_of(type.arguments, [](const IrType& element) {
@@ -736,6 +745,41 @@ private:
             if (attribute.value.kind == AttributeValueKind::Type) check_type_references(attribute.value.type, entry.span);
         }
         if (!references) return;
+        if (const auto* instance = find_attribute(entry, AttributeId::ComptimeInstance)) {
+            const auto& inputs = instance->value.items;
+            const auto& origin = symbol(inputs[0].symbol);
+            if (origin.kind != SymbolKind::Alias || !has_attribute(origin, AttributeId::ComptimeTemplate) ||
+                origin.owner != entry.owner)
+                report(entry.span, "invalid compile-time instance origin");
+            for (const auto& input : inputs[1].items) {
+                check_type_references(input.items[0].type, entry.span);
+                if (input.items[1].items.size() > 1)
+                    report(entry.span, "multiple values for a compile-time instance argument");
+            }
+        }
+        if (const auto* descriptor = find_attribute(entry, AttributeId::ComptimeSnapshot)) {
+            for (const auto& row : descriptor->value.items) {
+                check_type_references(row.items[1].type, entry.span);
+                for (const auto& part : row.items[3].items) check_type_references(part.type, entry.span);
+            }
+            if (!entry.constant || has_attribute(entry, AttributeId::ComptimeValue))
+                report(entry.span, "invalid compile-time snapshot");
+        }
+        if (const auto* table = find_attribute(entry, AttributeId::ComptimeTypes)) {
+            if (!has_attribute(entry, AttributeId::ComptimeOnly))
+                report(entry.span, "a type result requires a compile-time function");
+            for (const auto& cell : table->value.items) check_type_references(cell.type, entry.span);
+        }
+        if (const auto* value = find_attribute(entry, AttributeId::ComptimeValue)) {
+            const auto& helper = symbol(value->value.symbol);
+            if (!entry.constant || helper.kind != SymbolKind::Function || !helper.has_body ||
+                helper.name != "$comptime_" + entry.name || helper.owner != entry.owner || helper.exported ||
+                !helper.parameters.empty() || !helper.generics.empty() || helper.type != entry.type)
+                report(entry.span, "invalid compile-time value helper");
+        }
+        if (has_attribute(entry, AttributeId::ComptimeTemplate) &&
+            entry.kind != SymbolKind::Alias && entry.kind != SymbolKind::Function && entry.kind != SymbolKind::Module)
+            report(entry.span, "a compile-time template must name a function, module or type");
         // A field and its hidden accessor function name each other.
         const auto accessor_of = [&](SymbolId function) -> std::optional<std::pair<SymbolId, std::uint64_t>> {
             const auto* link = find_attribute(symbol(function), AttributeId::AccessorOf);
@@ -1751,6 +1795,9 @@ private:
             destination.op != IrOp::Pending && !mut_receiver) {
             report(destination.span, "store destination is not a binding, field, or element");
         }
+        if (destination.op == IrOp::Index && !destination.operands.empty() &&
+            destination.operands.front().type.name == "$table")
+            report(destination.span, "store writes to an immutable table");
         check_value(destination, context);
         check_value(source, context);
         // A deferred `last` binding receives its value by a store; the
@@ -1859,6 +1906,8 @@ private:
             if (valid(function) && has_attribute(symbol(function), AttributeId::FunctionMut)) return std::nullopt;
             return std::string("it is the receiver of a method that is not 'mut', a copy of the record");
         case IrOp::Index:
+            if (!at->operands.empty() && at->operands.front().type.name == "$table")
+                return "it is an element of an immutable table";
             if (at->operands.size() == 2 && (at->operands.front().type.kind == TypeKind::Array ||
                                               at->operands.front().type.kind == TypeKind::List))
                 return std::nullopt;
@@ -2312,12 +2361,21 @@ private:
                 report(node.span, "collection literal has type " + describe(node.type));
                 break;
             }
+            if (node.type.kind == TypeKind::List && node.type.name == "$table") {
+                const auto size = node.type.symbol == no_symbol ? 2 : std::ranges::count_if(program_.symbols,
+                    [&](const auto& s) { return s.kind == SymbolKind::Variant && s.owner == node.type.symbol; });
+                if (node.operands.size() != static_cast<std::size_t>(size))
+                    report(node.span, "table does not cover its key type");
+            }
+            if (node.type.kind == TypeKind::Array && !node.type.name.empty() &&
+                node.type.name != std::to_string(node.operands.size()))
+                report(node.span, "collection literal length differs from its fixed array type");
             for (const auto& element : node.operands) {
                 require_assignable(element.type, node.type.arguments.front(), element.span, "element");
             }
             break;
         case IrOp::RepeatCollection:
-            if (!is_collection(node.type)) {
+            if (!is_collection(node.type) || node.type.name == "$table") {
                 report(node.span, "repeated collection requires an array or list result");
                 break;
             }
@@ -2551,7 +2609,7 @@ private:
         case IrOp::Append:
             if (expect_operands(node, 2, "append")) {
                 const auto& list = node.operands[0].type;
-                if (list.kind != TypeKind::List || list.arguments.size() != 1) {
+                if (list.kind != TypeKind::List || list.arguments.size() != 1 || list.name == "$table") {
                     report(node.span, "append requires a list");
                 } else {
                     require_assignable(node.operands[1].type, list.arguments.front(), node.span, "appended value");
@@ -2587,7 +2645,7 @@ private:
             break;
         case IrOp::RemoveAt:
             if (expect_operands(node, 2, "remove_at")) {
-                if (node.operands[0].type.kind != TypeKind::List) {
+                if (node.operands[0].type.kind != TypeKind::List || node.operands[0].type.name == "$table") {
                     report(node.span, "remove_at requires a list");
                 }
                 expect_type(node.operands[1], TypeKind::Integer, "list index");
@@ -3047,7 +3105,24 @@ private:
         }
         check_expression(node.body.back(), nested, allow_void);
         enum_tags_.resize(facts);
-        require_assignable(node.body.back().type, node.type, node.span, "scoped value result");
+        // A fixed-array cast is a saved array, a length guard and the
+        // same saved value. The guard is ordinary executable IR.
+        const auto& saved = node.body.back();
+        const bool length_cast = node.type.kind == TypeKind::Array && !node.type.name.empty() &&
+            saved.type.kind == TypeKind::Array && saved.type.arguments == node.type.arguments &&
+            node.body.size() == 3 && node.body[0].op == IrOp::Initialize && saved.op == IrOp::Load &&
+            saved.symbol == node.body[0].symbol && node.body[1].op == IrOp::Branch &&
+            node.body[1].body.size() == 1 && node.body[1].body[0].op == IrOp::TrapMessage &&
+            node.body[1].alternative.empty() && node.body[1].operands.size() == 1 && [&] {
+                const auto& guard = node.body[1].operands.front();
+                if (guard.op != IrOp::Binary || guard.text != "!=" || guard.operands.size() != 2) return false;
+                const auto& length = guard.operands[0];
+                const auto& size = guard.operands[1];
+                return size.op == IrOp::Integer && size.text == node.type.name &&
+                       length.op == IrOp::Length && length.operands.size() == 1 &&
+                       length.operands.front().op == IrOp::Load && length.operands.front().symbol == saved.symbol;
+            }();
+        if (!length_cast) require_assignable(saved.type, node.type, node.span, "scoped value result");
         scopes_.pop_back();
     }
 

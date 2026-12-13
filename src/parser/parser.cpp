@@ -721,6 +721,10 @@ private:
                 const bool list = current().kind == TokenKind::Identifier && current().text == "list";
                 if (list) {
                     advance();
+                } else if (!at("]")) {
+                    result.lengths.resize(result.suffixes.size() + 1);
+                    result.lengths.back() = std::make_shared<Expr>(expression());
+                    nesting::wrap(open);
                 }
                 expect("]");
                 result.suffixes.push_back(list ? TypeSuffix::List : TypeSuffix::Array);
@@ -868,7 +872,27 @@ private:
     std::vector<TypeSyntax> type_arguments() {
         std::vector<TypeSyntax> arguments;
         do {
-            arguments.push_back(type());
+            if (literal_start()) {
+                TypeSyntax argument{};
+                argument.value_argument = std::make_shared<Expr>(unary({}));
+                argument.span = argument.value_argument->span;
+                arguments.push_back(std::move(argument));
+            } else if (at("(")) {
+                const auto mark = cursor_;
+                const auto reported = recorded_mark();
+                try {
+                    arguments.push_back(type());
+                } catch (const Diagnostic&) {
+                    cursor_ = mark;
+                    take_recorded(reported);
+                    TypeSyntax argument{};
+                    argument.value_argument = std::make_shared<Expr>(primary({}));
+                    argument.span = argument.value_argument->span;
+                    arguments.push_back(std::move(argument));
+                }
+            } else {
+                arguments.push_back(type());
+            }
         } while (match(","));
         expect(">");
         return arguments;
@@ -880,6 +904,7 @@ private:
             do {
                 const auto start = cursor_;
                 GenericParameter parameter{};
+                if (at_contextual("comptime")) parameter.comptime = advance().span;
                 parameter.name = declared_name().text;
                 if (match(":")) {
                     if (match("[")) {
@@ -919,8 +944,11 @@ private:
             };
             while (true) {
                 auto parameter_tags = tag_list();
+                std::optional<Span> comptime;
+                if (at_contextual("comptime") && !next_is(1, ":")) comptime = advance().span;
                 const auto& name = factory ? identifier(true) : declared_name();
                 group.push_back({name.span, name.text, {}, false, std::move(parameter_tags)});
+                group.back().comptime = comptime;
                 if (match(",")) {
                     if (at(")")) throw untyped(group.front());
                     continue;
@@ -1142,7 +1170,13 @@ private:
             tokens_[cursor_ + 1].kind == TokenKind::Keyword && tokens_[cursor_ + 1].text == branch_keyword;
     }
 
+    bool comptime_binding(std::size_t offset = 0) const {
+        return contextual_at(offset, "comptime") && kind_at(offset + 1, TokenKind::Identifier) &&
+               (next_is(offset + 2, "=") || next_is(offset + 2, ":"));
+    }
+
     bool at_declaration(std::size_t offset = 0) const {
+        if (comptime_binding(offset)) return true;
         return next_keyword(offset, "export") || next_keyword(offset, "static") || next_keyword(offset, "let") ||
                next_keyword(offset, "const") || at_last_declaration(offset) || at_modified_declaration(offset) ||
                at_import_statement(offset);
@@ -2541,7 +2575,15 @@ private:
         }
         const auto introducer = cursor_;
         result.introducer = current().span;
-        result.constant = match("const");
+        result.comptime = at_contextual("comptime");
+        if (result.comptime) {
+            advance();
+            for (const auto& modifier : modifiers)
+                if (modifier.word != "export")
+                    throw Diagnostic(modifier.span, "only export may modify comptime").with_code("E0274");
+            result.static_member = owner == Declaration::Kind::Class;
+        }
+        result.constant = result.comptime || match("const");
         if (!result.constant && at_last_declaration()) {
             advance();
             result.constant = result.last = true;
@@ -2690,7 +2732,7 @@ private:
 
         if (cast_target) expect("=");
         if (cast_target || match("=")) {
-            if (cast_target || (!result.type && block_depth_ == 0 && at("func"))) {
+            if (cast_target || (!result.type && (result.comptime || block_depth_ == 0) && at("func"))) {
                 expect("func");
                 const auto function_start = cursor_ - 1;
                 const std::string_view branch_keyword = cast_target ? "as" : "func";
@@ -3205,7 +3247,18 @@ private:
             Declaration member;
             try {
                 record_member_ = kind && std::string_view(kind) == "a record";
-                member = tagged_declaration(result.kind);
+                if (at_contextual("comptime") && !comptime_binding()) {
+                    member.kind = Declaration::Kind::Binding;
+                    member.comptime_statement = member.comptime = member.constant = true;
+                    member.introducer = advance().span;
+                    member.name = "$check" + std::to_string(member_start);
+                    member.static_member = result.kind == Declaration::Kind::Class;
+                    member.initializer = expression();
+                    expect(";");
+                    member.span = span_from(member_start);
+                } else {
+                    member = tagged_declaration(result.kind);
+                }
             } catch (const Diagnostic& error) {
                 record_member_ = false;
                 recover(error, member_start);
@@ -3535,6 +3588,19 @@ private:
             return result;
         }
 
+        if (at_contextual("comptime") && !comptime_binding()) {
+            const auto word = advance().span;
+            if (at("if") || at("for") || at("match")) {
+                result = statement();
+            } else {
+                result.kind = Statement::Kind::Expression;
+                result.expressions.push_back(expression());
+                expect(";");
+            }
+            result.comptime = word;
+            result.span = span_from(start);
+            return result;
+        }
         if (at_multiple_declaration()) {
             multiple_declaration(result);
         } else if ((at("let") || at("const")) && (next_is(1, "[") || next_is(1, "("))) {
@@ -3571,7 +3637,7 @@ private:
             result.expressions.push_back(if_condition(result));
             result.body = if_statement_block();
             if (match("else")) {
-                if (at("if")) {
+                if (at("if") || (at_contextual("comptime") && next_keyword(1, "if"))) {
                     result.alternative.push_back(statement());
                 } else {
                     result.alternative = if_statement_block();
@@ -4028,8 +4094,7 @@ private:
         if (index >= tokens_.size() || tokens_[index].kind != TokenKind::Symbol) return false;
         const auto& text = tokens_[index].text;
         if (text == "<" || text == "?") return true;
-        return text == "[" && index + 1 < tokens_.size() && tokens_[index + 1].kind == TokenKind::Symbol &&
-               tokens_[index + 1].text == "]";
+        return text == "[";
     }
 
     // A type written as a pattern: it matches a value of that type.
@@ -5234,6 +5299,20 @@ private:
 
     Expr unary(std::string_view branch_keyword) {
         const auto start = cursor_;
+        if (at_contextual("comptime")) {
+            const nesting::Level level(current().span);
+            const auto word = advance().span;
+            const bool control = at("if") || at("match");
+            auto operand = unary(branch_keyword);
+            if (!control) {
+                auto wrapper = make_expression(Expr::Kind::Unary, span_from(start), "comptime");
+                wrapper.operands.push_back(std::move(operand));
+                operand = std::move(wrapper);
+            }
+            operand.span = span_from(start);
+            operand.comptime = word;
+            return operand;
+        }
         if (at("++") || at("--")) {
             const nesting::Level level(current().span);
             const auto op = advance().text;
@@ -5414,6 +5493,15 @@ private:
             }
             if (at(".")) {
                 nesting::wrap(advance().span);
+                if (match("(")) {
+                    auto position = std::make_shared<Expr>(expression());
+                    expect(")");
+                    auto member = make_expression(Expr::Kind::Member, span_from(start), "$projection");
+                    member.projection = std::move(position);
+                    member.operands.push_back(std::move(result));
+                    result = std::move(member);
+                    continue;
+                }
                 const auto name = identifier().text;
                 auto member = make_expression(Expr::Kind::Member, span_from(start), name);
                 member.operands.push_back(std::move(result));
@@ -5624,6 +5712,36 @@ private:
             auto statement = parse_match(true, start);
             auto result = make_expression(Expr::Kind::Match, statement.span);
             result.match = std::make_shared<Statement>(std::move(statement));
+            return result;
+        }
+        // A table literal starts with a key and an arrow. Preserve calls
+        // of functions named table and comparisons such as table < limit.
+        const auto table_literal = [&] {
+            if (!at_contextual("table")) return false;
+            auto offset = next_is(1, "<") ? after_type_arguments(cursor_ + 1) - cursor_ : 1;
+            if (!next_is(offset, "(")) return false;
+            ++offset;
+            if (offset >= tokens_.size() || tokens_[cursor_ + offset].kind == TokenKind::End) return false;
+            ++offset;
+            while (next_is(offset, ".")) offset += 2;
+            return next_is(offset, "=>");
+        };
+        if (table_literal()) {
+            advance();
+            auto result = make_expression(Expr::Kind::Collection, span_from(start), "$table");
+            if (match("<")) result.type_arguments = type_arguments();
+            expect("(");
+            while (!at(")")) {
+                const auto key = cursor_;
+                if (at("true") || at("false")) result.labels.push_back(advance().text);
+                else result.labels.push_back(qualified_name());
+                result.label_spans.push_back(span_from(key));
+                expect("=>");
+                result.operands.push_back(expression());
+                if (!match(",")) break;
+            }
+            expect(")");
+            result.span = span_from(start);
             return result;
         }
         if (at_generator()) return generator_expression(start);

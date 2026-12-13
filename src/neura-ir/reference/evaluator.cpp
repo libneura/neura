@@ -1,16 +1,19 @@
 #include "evaluator.hpp"
 
 #include "neura-ir/attributes.hpp"
+#include "neura-ir/any.hpp"
 #include "neura-ir/dispatch.hpp"
 #include "neura-ir/host_binding.hpp"
 #include "neura-ir/kernel_signature.hpp"
 #include "neura-ir/nominal.hpp"
 #include "neura-ir/reference_storage.hpp"
+#include "neura-ir/value_record.hpp"
 
 #include "kernel_binding.hpp"
 
 #include "float_reference.hpp"
-#include "support.hpp"
+#include "neura-ir/float.hpp"
+#include <filesystem>
 
 #include <charconv>
 #include <cmath>
@@ -28,8 +31,20 @@
 #include <sstream>
 #include <utility>
 
-namespace neura::testing {
+namespace neura::reference {
 namespace {
+
+std::string qualified_name(const IrProgram& program, SymbolId id) {
+    std::string name;
+    for (auto current = id; current < program.symbols.size(); current = program.symbols[current].owner) {
+        const auto& symbol = program.symbols[current];
+        if (symbol.kind == SymbolKind::File) {
+            break;
+        }
+        name = name.empty() ? symbol.name : symbol.name + "." + name;
+    }
+    return name;
+}
 
 using U64 = std::uint64_t;
 
@@ -45,6 +60,7 @@ std::optional<Format> format_of(const IrType& type) {
         {"uint8", {8, false}}, {"uint16", {16, false}}, {"uint32", {32, false}}, {"uint64", {64, false}},
         {"int", {32, true}},   {"byte", {8, false}},
     };
+    if (type.kind == TypeKind::Char) return Format{32, false};
     if (type.kind != TypeKind::Integer) {
         return {};
     }
@@ -141,6 +157,7 @@ struct Stop {
     Span location;
     std::uint32_t trap_reason = 0;
     std::uint64_t exit_status = 0;
+    SymbolId binding = no_symbol;
 };
 
 // Unwinds a task's interpretation when the run ended in another task. It is
@@ -162,25 +179,6 @@ struct Frame {
 };
 
 } // namespace
-
-struct HeapEntry {
-    enum class Kind { Object, Array, List, Tuple };
-    Kind kind = Kind::Object;
-    // Runtime class of an object.
-    SymbolId cls = no_symbol;
-    std::map<SymbolId, Value> fields;
-    // Elements of an array, a list, or a tuple.
-    std::vector<Value> elements;
-    std::uint64_t version = 0;
-    bool freed = false;
-    // Class identity number, assigned at the first default hash or text
-    // request (Types.md, Umbrella class and nil); zero until then.
-    std::uint64_t identity = 0;
-};
-
-struct Heap {
-    std::vector<HeapEntry> entries;
-};
 
 Value bool_value(bool value) {
     Value result;
@@ -254,7 +252,8 @@ std::string describe(const Outcome& outcome) {
         if (outcome.status == Status::Trapped) {
             out << ", reason " << outcome.trap_reason;
         }
-        out << " at " << testing::describe(outcome.location) << ')';
+        out << " at " << std::filesystem::path(outcome.location.file).filename().string() << ':'
+            << outcome.location.line << ':' << outcome.location.column << ')';
     }
     out << ", effects [";
     for (std::size_t i = 0; i < outcome.effects.size(); ++i) {
@@ -280,7 +279,9 @@ std::string difference(const Outcome& left, const Outcome& right) {
     if (left.result != right.result) return "result differs";
     if (left.status != Status::Returned &&
         (left.reason != right.reason || left.trap_reason != right.trap_reason ||
-         !same_span(left.location, right.location))) {
+         left.location.file != right.location.file || left.location.offset != right.location.offset ||
+         left.location.line != right.location.line || left.location.column != right.location.column ||
+         left.location.length != right.location.length)) {
         return "stop reason or location differs";
     }
     if (left.exit_status != right.exit_status) return "exit status differs";
@@ -357,7 +358,9 @@ public:
     Outcome evaluate_closed(const IrNode& expression) {
         return guarded([&]() -> std::optional<Value> {
             Frame frame;
-            return evaluate(expression, frame);
+            auto result = evaluate(expression, frame);
+            if (limits_.bindings) *limits_.bindings = std::move(frame.locals);
+            return result;
         });
     }
 
@@ -375,6 +378,15 @@ private:
     U64 identities_ = 0;
     mutable std::map<std::pair<SymbolId, std::string>, SymbolId> members_;
     std::size_t spent_ = 0;
+    std::size_t cells_ = 0;
+    std::vector<std::pair<SymbolId, Span>> stack_;
+
+    void allocate(const IrNode& node, U64 count) {
+        if (!limits_.cells) return;
+        if (count > *limits_.cells - cells_)
+            throw Stop{Status::LimitReached, "compile-time heap cell budget exhausted", node.span};
+        cells_ += count;
+    }
     std::size_t depth_ = 0;
 
     const IrSymbol& symbol(SymbolId id) const { return program_.symbols.at(id); }
@@ -673,7 +685,10 @@ private:
             outcome.trap_reason = stop_->trap_reason;
             outcome.location = stop_->location;
             outcome.exit_status = stop_->exit_status;
+            outcome.binding = stop_->binding;
         }
+        outcome.stack = stack_;
+        outcome.steps = spent_;
         outcome.effects = effects_;
         outcome.globals = globals_;
         outcome.schedule = schedule_;
@@ -693,16 +708,70 @@ private:
     }
 
     void spend(const Span& where) {
+        if (limits_.cells && spent_ >= limits_.budget)
+            throw Stop{Status::LimitReached, "compile-time step budget exhausted", where};
         if (++spent_ > limits_.budget) {
             throw Stop{Status::LimitReached, "loop and call budget exhausted", where};
         }
     }
 
     Value invoke(SymbolId function, SymbolId receiver, const std::vector<Value>& arguments, const Span& site,
-                 std::optional<Value> self = std::nullopt) {
+                 std::optional<Value> self = std::nullopt, const IrNode* call = nullptr) {
+        if (limits_.cells) stack_.emplace_back(function, site);
         spend(site);
         if (depth_ >= limits_.depth) {
             throw Stop{Status::LimitReached, "call depth limit", site};
+        }
+        if (limits_.cells) {
+            const auto file = source_file(program_, function);
+            if (file != no_symbol && limits_.descriptor) {
+                const auto& path = symbol(file).library_path;
+                const auto& name = symbol(function).name;
+                const bool model = path == "std/reflect/internal/model.nra";
+                const bool types = path == "std/reflect/type/type-descriptor.nra";
+                if ((types && (name == "of" || name == "of_value" || name == "of_ordinal")) ||
+                    (model && (name == "descriptor" || name == "count") &&
+                     symbol(symbol(function).owner).kind == SymbolKind::Module)) {
+                    int ordinal = -1;
+                    const IrType* subject = nullptr;
+                    if (name == "of" || name == "of_value") {
+                        if (!call || call->type_arguments.size() != 1)
+                            throw Stop{Status::Unsupported, "missing reflected type", site};
+                        subject = &call->type_arguments.front();
+                        if (name == "of_value" && subject->kind == TypeKind::Object &&
+                            !arguments.empty() && arguments.front().kind == Value::Kind::Reference) {
+                            const auto cls = object(arguments.front(), *call).cls;
+                            if (cls != subject->symbol) subject = &symbol(cls).type;
+                        }
+                    } else if (name != "count") {
+                        if (arguments.empty() || arguments.front().negative || arguments.front().magnitude > 2147483647)
+                            throw Stop{Status::Trapped, "invalid descriptor ordinal", site};
+                        ordinal = static_cast<int>(arguments.front().magnitude);
+                    }
+                    Frame local;
+                    auto result = evaluate(limits_.descriptor(subject, ordinal, site), local);
+                    stack_.pop_back();
+                    return result;
+                }
+            }
+            if (file != no_symbol && symbol(file).library_path == "std/comptime.nra" && arguments.size() == 1) {
+                const auto& name = symbol(function).name;
+                if (limits_.embed && (name == "embed_text" || name == "embed_bytes")) {
+                    Frame local;
+                    auto result = evaluate(limits_.embed(function, arguments.front().text, site), local);
+                    stack_.pop_back();
+                    return result;
+                }
+                if (name == "error") throw Stop{Status::Trapped, arguments.front().text, site};
+                if (name == "warning" || name == "note") {
+                    auto message = Diagnostic::warning(limits_.context, "comptime-" + name, arguments.front().text);
+                    if (name == "note") message.edit().severity = Severity::Note;
+                    for (const auto& [id, call] : stack_) message.label(call, "while evaluating " + symbol(id).name);
+                    report_warning(std::move(message));
+                    stack_.pop_back();
+                    return {};
+                }
+            }
         }
         const auto body = bodies_.find(function);
         if (body == bodies_.end()) {
@@ -720,8 +789,31 @@ private:
             frame.locals[parameters[i]] = arguments[i];
         }
         ++depth_;
-        run_region(body->second->instructions, frame);
+        if (limits_.cells && call && !symbol(function).generics.empty()) {
+            const auto& parameters = symbol(function).generics;
+            if (parameters.size() != call->type_arguments.size())
+                throw Stop{Status::Unsupported, "incomplete generic call at compile time", site};
+            auto code = body->second->instructions;
+            const auto specialize = [&](auto&& visit, IrNode& operation) -> void {
+                operation.type = substitute_type(std::move(operation.type), parameters, call->type_arguments);
+                for (auto& t : operation.type_arguments)
+                    t = substitute_type(std::move(t), parameters, call->type_arguments);
+                for (auto* region : {&operation.operands, &operation.body, &operation.alternative})
+                    for (auto& child : *region) visit(visit, child);
+            };
+            for (auto& operation : code) specialize(specialize, operation);
+            run_region(code, frame);
+        } else {
+            run_region(body->second->instructions, frame);
+        }
         --depth_;
+        if (limits_.cells) {
+            stack_.pop_back();
+            // A forwarded type result keeps the original table owner.
+            if (frame.result && frame.result->symbol == no_symbol &&
+                has_attribute(symbol(function), AttributeId::ComptimeTypes))
+                frame.result->symbol = function;
+        }
         return frame.result.value_or(Value{});
     }
 
@@ -786,6 +878,10 @@ private:
     }
 
     Flow run_statement_once(const IrNode& node, Frame& frame) {
+        if (limits_.cells) {
+            spend(node.span);
+            if (node.op == IrOp::TaskScope) unsupported(node, "task scope at compile time");
+        }
         switch (node.op) {
         case IrOp::Initialize: {
             // NeuraIR 1.10: a deferred `last` local has no value until its
@@ -827,6 +923,7 @@ private:
                 unsupported(destination, "store destination");
             }
             const bool global = symbol(destination.symbol).kind == SymbolKind::Global;
+            if (global && limits_.cells) unsupported(node, "write to a run-time global at compile time");
             if (global) {
                 evaluate_global_qualifier(destination, frame);
             }
@@ -948,6 +1045,12 @@ private:
     }
 
     Value evaluate(const IrNode& node, Frame& frame) {
+        if (limits_.cells) {
+            spend(node.span);
+            if (node.op == IrOp::Spawn || node.op == IrOp::SchedulerCall || node.op == IrOp::ClassHash ||
+                node.op == IrOp::ClassText || node.op == IrOp::CallClosure)
+                unsupported(node, "operation forbidden at compile time");
+        }
         switch (node.op) {
         case IrOp::Pending:
             if (!frame.result) unsupported(node, "pending outside a return");
@@ -957,6 +1060,7 @@ private:
         case IrOp::Integer:
             return literal(node);
         case IrOp::String: {
+            allocate(node, node.text.size());
             Value result;
             result.kind = Value::Kind::String;
             result.type = node.type;
@@ -966,6 +1070,16 @@ private:
         case IrOp::Load: {
             const auto kind = symbol(node.symbol).kind;
             if (kind == SymbolKind::Global) {
+                if (limits_.constants && limits_.constants->contains(node.symbol)) {
+                    if (!globals_.contains(node.symbol)) {
+                        auto value = evaluate(limits_.constants->at(node.symbol), frame);
+                        globals_.emplace(node.symbol, std::move(value));
+                    }
+                    return globals_.at(node.symbol);
+                }
+                if (limits_.cells)
+                    throw Stop{Status::Unsupported, "'" + symbol(node.symbol).name +
+                               "' is a run-time binding", node.span, 0, 0, node.symbol};
                 evaluate_global_qualifier(node, frame);
                 const auto found = globals_.find(node.symbol);
                 if (found == globals_.end()) {
@@ -978,6 +1092,9 @@ private:
                 fault(node, "read of an uninitialized local");
             }
             if (found == frame.locals.end()) {
+                if (limits_.cells)
+                    throw Stop{Status::Unsupported, "'" + symbol(node.symbol).name +
+                               "' is a run-time binding", node.span, 0, 0, node.symbol};
                 unsupported(node, "read of an unset local");
             }
             return found->second;
@@ -1016,6 +1133,44 @@ private:
             }
             return found->second;
         }
+        case IrOp::AnyPack:
+            return evaluate(node.operands.at(0), frame);
+        case IrOp::AnyTag: {
+            const auto item = evaluate(node.operands.at(0), frame);
+            const auto tag = any_tag(item.type);
+            if (!tag) unsupported(node, "invalid dynamic value");
+            return integer_value(node.type, false, *tag);
+        }
+        case IrOp::AnyUnpack: {
+            auto item = evaluate(node.operands.at(0), frame);
+            if (any_tag(item.type) != any_tag(node.type)) fault(node, "invalid dynamic value cast");
+            item.type = node.type;
+            return item;
+        }
+        case IrOp::TypeOf: {
+            if (!limits_.type_info) unsupported(node, "typeof outside compilation");
+            if (node.operands.empty()) return evaluate(limits_.type_info(node.type_arguments.at(0), node), frame);
+            const auto value = evaluate(node.operands.front(), frame);
+            auto actual = value.type;
+            if (actual.kind == TypeKind::Object && value.handle != nil_handle) {
+                const auto cls = object(value, node).cls;
+                if (cls != actual.symbol) actual = symbol(cls).type;
+            }
+            return evaluate(limits_.type_info(actual, node), frame);
+        }
+        case IrOp::Reflect: {
+            if (!limits_.cells || node.text != "object") unsupported(node, "reflection operation");
+            allocate(node, 1 + node.body.size());
+            HeapEntry snapshot{HeapEntry::Kind::Object, node.symbol, {}, {}, 0, false, 0};
+            for (const auto& slot : node.body)
+                snapshot.fields.emplace(slot.symbol, evaluate(slot.operands.at(0), frame));
+            Value result;
+            result.kind = Value::Kind::Reference;
+            result.type = node.type;
+            result.handle = heap_.entries.size();
+            heap_.entries.push_back(std::move(snapshot));
+            return result;
+        }
         case IrOp::Allocate: {
             auto values = arguments(node, 0, frame);
             // The allocated class owns the constructor the node names; a
@@ -1023,6 +1178,7 @@ private:
             // an instance of its own closure class.
             const auto cls = node.symbol != no_symbol && symbol(node.symbol).kind == SymbolKind::Function
                 ? symbol(node.symbol).owner : node.type.symbol;
+            allocate(node, 1 + values.size());
             heap_.entries.push_back({HeapEntry::Kind::Object, cls, {}, {}, 0, false, 0});
             Value result;
             result.kind = Value::Kind::Reference;
@@ -1035,6 +1191,8 @@ private:
         case IrOp::RepeatCollection:
         case IrOp::Collection: {
             auto values = arguments(node, 0, frame);
+            allocate(node, 1);
+            allocate(node, node.op == IrOp::RepeatCollection ? values.at(0).magnitude : values.size());
             if (node.op == IrOp::RepeatCollection) {
                 const auto count = values[0].magnitude;
                 if (count > limits_.budget || count > values.max_size())
@@ -1065,6 +1223,7 @@ private:
             return integer_value(node.type, false, collection_entry(collection, node).version);
         }
         case IrOp::Append: {
+            allocate(node, 1);
             const auto collection = evaluate(node.operands.at(0), frame);
             auto value = evaluate(node.operands.at(1), frame);
             auto& entry = collection_entry(collection, node);
@@ -1109,7 +1268,7 @@ private:
         case IrOp::Call: {
             auto values = arguments(node, 0, frame);
             if (node.poll) poll();
-            return invoke(node.symbol, no_symbol, std::move(values), node.span);
+            return invoke(node.symbol, no_symbol, values, node.span, {}, &node);
         }
         case IrOp::Spawn:
             return spawn_task(node, frame, true);
@@ -1142,7 +1301,7 @@ private:
             if (receiver.kind != Value::Kind::Module) {
                 unsupported(node, "method call on this receiver");
             }
-            return invoke(dispatch(node.symbol, receiver.symbol), receiver.symbol, values, node.span);
+            return invoke(dispatch(node.symbol, receiver.symbol), receiver.symbol, values, node.span, {}, &node);
         }
         case IrOp::ExternalCall: {
             auto values = arguments(node, 0, frame);
@@ -1152,6 +1311,7 @@ private:
                 // arguments, and its trap are those of the runtime's kernel.
                 return call_kernel(node, values, kernel->first, kernel->second);
             }
+            if (limits_.cells) unsupported(node, "host or foreign call at compile time");
             effects_.push_back({qualified_name(program_, node.symbol), values});
             if (const auto& binding = symbol(node.symbol).host_binding;
                 binding && binding->name == "neura.process.exit") {
@@ -1217,6 +1377,7 @@ private:
             return result;
         }
         case IrOp::Tuple: {
+            allocate(node, 1 + node.operands.size());
             auto values = arguments(node, 0, frame);
             heap_.entries.push_back({HeapEntry::Kind::Tuple, no_symbol, {}, std::move(values), 0, false, 0});
             Value result;
@@ -1258,6 +1419,7 @@ private:
             if (!boundary(start.magnitude) || !boundary(end.magnitude)) {
                 fault(node, "text slice endpoints must be on UTF-8 boundaries");
             }
+            allocate(node, end.magnitude - start.magnitude);
             Value result = text;
             result.text = bytes.substr(start.magnitude, end.magnitude - start.magnitude);
             return result;
@@ -1269,6 +1431,7 @@ private:
             for (std::size_t i = 0; i < node.operands.size(); ++i) {
                 auto part = evaluate(node.operands[i], frame);
                 if (i == 0) result = part;
+                allocate(node, part.text.size());
                 bytes += part.text;
             }
             if (bytes.size() > 0x7fffffffU) fault(node, "text exceeds the int32 byte length limit");
@@ -1286,6 +1449,7 @@ private:
             const auto& item = collection_entry(source, node);
             std::string bytes;
             for (const auto& element : item.elements) bytes.push_back(static_cast<char>(element.magnitude));
+            allocate(node, 1 + bytes.size());
             const bool valid = valid_utf8(bytes);
             Value text;
             text.kind = Value::Kind::String;
@@ -1346,10 +1510,13 @@ private:
             result.kind = Value::Kind::String;
             result.type = node.type;
             result.text = value_text(value, node.operands.at(0).type, node);
+            allocate(node, result.text.size());
             return result;
         }
         case IrOp::Float: {
             const auto format = float_of(node.type, node);
+            if (limits_.cells)
+                return float_value(node.type, parse_float_literal(node.text, *float_format(node.type)).bits);
             // strtod and strtof round correctly; for the 16-bit formats the
             // double is rounded again.
             const auto text = node.text;
@@ -1463,7 +1630,8 @@ private:
         if (!format) {
             unsupported(node, "conversion to " + node.type.name);
         }
-        if (!fits(value, *format)) {
+        if (!fits(value, *format) || (node.type.kind == TypeKind::Char &&
+            (value.magnitude > 0x10ffff || (value.magnitude >= 0xd800 && value.magnitude <= 0xdfff)))) {
             trap(node, 1, "conversion out of range");
         }
         return integer_value(node.type, value.negative, value.magnitude);
@@ -1575,9 +1743,8 @@ private:
     // the generated table (kernel_table.inc), as NVM's does. The evaluator
     // only moves values in and out: it views or packs the arguments, sizes
     // the outputs by their buffer formulas, runs the kernel, copies writable
-    // arguments back when the kernel succeeds, and builds the result. The
-    // step charge is not modeled: the evaluator counts loop iterations and
-    // calls, not steps.
+    // arguments back when the kernel succeeds, and builds the result.
+    // Compile-time runs also charge the declared kernel steps.
 
     // The bits of a scalar argument or element as the C scalar of `kind`
     // holds them: two's complement for an integer, the encoding of a float.
@@ -1710,11 +1877,16 @@ private:
             formula[p] = item.elements.size();
         }
 
-        // The runtime charges kernels::evaluate(info->cost, ...) here; the
-        // evaluator does not count steps.
+        if (limits_.cells) {
+            const auto cost = kernels::evaluate(info->cost, formula.data());
+            if (cost > limits_.budget - spent_)
+                throw Stop{Status::LimitReached, "compile-time kernel step budget exhausted", node.span};
+            spent_ += cost;
+        }
         std::vector<U64> sizes(count, 0);
         for (std::size_t i = 0; i < info->buffer_count; ++i) {
             sizes[info->buffers[i].param] = kernels::evaluate(info->buffers[i].size, formula.data());
+            allocate(node, sizes[info->buffers[i].param]);
         }
 
         // Lay out the C arguments: args[p] points to the p-th C argument.
@@ -1936,16 +2108,33 @@ private:
     bool value_equals(const Value& a, const Value& b, const IrType& type, const IrNode& node) {
         switch (type.kind) {
         case TypeKind::Bool: return a.boolean == b.boolean;
+        case TypeKind::Char:
         case TypeKind::Integer: return a.negative == b.negative && a.magnitude == b.magnitude;
         case TypeKind::Float: {
             const auto format = float_of(type, node);
+            if (node.text == "==")
+                return floats::compare(floats::Compare::Equal, a.magnitude, b.magnitude, format);
             return a.magnitude == b.magnitude || (floats::is_nan(a.magnitude, format) && floats::is_nan(b.magnitude, format));
         }
         case TypeKind::String: return a.text == b.text;
         case TypeKind::Enum:
-            if (a.kind != Value::Kind::Variant || !a.payload.empty() || !b.payload.empty())
-                unsupported(node, "value equality of an enum with payloads");
-            return a.symbol == b.symbol;
+            if (a.symbol != b.symbol || a.payload.size() != b.payload.size()) return false;
+            for (std::size_t i = 0; i < a.payload.size(); ++i) {
+                if (limits_.cells) spend(node.span);
+                if (!value_equals(a.payload[i], b.payload[i], a.payload[i].type, node)) return false;
+            }
+            return true;
+        case TypeKind::Record: {
+            const auto fields = record_fields(program_, type.symbol);
+            const auto components = record_component_types(program_, type);
+            for (std::size_t i = 0; i < fields.size(); ++i) {
+                if (limits_.cells) spend(node.span);
+                const auto left = object(a, node).fields.at(fields[i]);
+                const auto right = object(b, node).fields.at(fields[i]);
+                if (!value_equals(left, right, components[i], node)) return false;
+            }
+            return true;
+        }
         case TypeKind::Tuple:
         case TypeKind::Array:
         case TypeKind::List: {
@@ -1954,6 +2143,7 @@ private:
             // therefore read again from the heap and compared as a copy.
             if (entry(a, node).elements.size() != entry(b, node).elements.size()) return false;
             for (std::size_t i = 0; i < entry(a, node).elements.size() && i < entry(b, node).elements.size(); ++i) {
+                if (limits_.cells) spend(node.span);
                 const auto& element = type.kind == TypeKind::Tuple ? type.arguments.at(i) : type.arguments.at(0);
                 const Value left = entry(a, node).elements[i];
                 const Value right = entry(b, node).elements[i];
@@ -2235,6 +2425,8 @@ private:
     Value binary(const IrNode& node, const Value& left, const Value& right) {
         const auto& op = node.text;
         if (left.kind == Value::Kind::Reference && right.kind == Value::Kind::Reference && (op == "==" || op == "!=")) {
+            if (limits_.cells && left.handle != nil_handle && right.handle != nil_handle)
+                unsupported(node, "object identity is unavailable at compile time");
             // Class references compare by identity; two nils are equal.
             return bool_value((left.handle == right.handle) == (op == "=="));
         }
@@ -2249,6 +2441,7 @@ private:
         }
         if (left.kind == Value::Kind::String && right.kind == Value::Kind::String && op == "+") {
             Value result = left;
+            allocate(node, left.text.size() + right.text.size());
             result.text += right.text;
             return result;
         }
@@ -2335,6 +2528,8 @@ Evaluator::Evaluator(const IrProgram& program, Limits limits)
     : materialized_(materialized_copy(program)), program_(materialized_ ? *materialized_ : program), limits_(limits) {}
 
 Evaluator::~Evaluator() = default;
+
+const Heap& Evaluator::heap() const { return closed_->heap(); }
 
 std::vector<Outcome> Evaluator::initialize() {
     // Modules.md, Initialization: literal globals hold their values first.
@@ -2482,4 +2677,4 @@ Outcome Evaluator::evaluate(const IrNode& expression) {
     return closed_->evaluate_closed(expression);
 }
 
-} // namespace neura::testing
+} // namespace neura::reference

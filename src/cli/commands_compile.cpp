@@ -197,8 +197,8 @@ neura::IrProgram load_source_program(const Options& options) {
         roots.push_back(file.parent_path());
     }
     neura::set_c_import_options(options.c_import);
-    auto program = options.proof_fuel ? neura::lower_sources(options.files, roots, options.library, *options.proof_fuel)
-                                      : neura::lower_sources(options.files, roots, options.library);
+    auto program = neura::lower_sources(options.files, roots, options.library,
+                                        options.proof_fuel.value_or(neura::default_proof_fuel), options.build_inputs);
     if (options.command != Command::Check && options.command != Command::Prove) link_native(program, options);
     return program;
 }

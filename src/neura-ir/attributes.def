@@ -110,3 +110,11 @@ NEURA_ATTRIBUTE(FieldDefault, 33, "field.default", on_field, false, "b")
 // NeuraIR 1.23: a `mut` method of a record (Types.md, Records): the borrow
 // box type `&R` through which the method receives the caller's place.
 NEURA_ATTRIBUTE(FunctionMut, 34, "function.mut", on_function, false, "y")
+// NeuraIR 1.25. A literal-returning function for an imported value,
+// a compile-time-only function, or the unselected declaration of a template.
+NEURA_ATTRIBUTE(ComptimeValue, 35, "comptime.value", symbol_kind_bit(SymbolKind::Global), false, "s")
+NEURA_ATTRIBUTE(ComptimeOnly, 36, "comptime.only", on_function, false, "b")
+NEURA_ATTRIBUTE(ComptimeTemplate, 37, "comptime.template", on_declarations, false, "t")
+NEURA_ATTRIBUTE(ComptimeTypes, 38, "comptime.types", on_function, false, "*y")
+NEURA_ATTRIBUTE(ComptimeSnapshot, 39, "comptime.snapshot", symbol_kind_bit(SymbolKind::Global), false, "*[t y *s *y u]")
+NEURA_ATTRIBUTE(ComptimeInstance, 40, "comptime.instance", on_class | symbol_kind_bit(SymbolKind::Interface) | symbol_kind_bit(SymbolKind::Enum), false, "[s *[y *s]]")

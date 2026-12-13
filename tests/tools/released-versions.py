@@ -177,7 +177,8 @@ with tempfile.TemporaryDirectory() as scratch:
         result = run([str(NEURA), 'disassemble', str(image), '-o', str(scratch / 'corpus.nvra')], scratch)
         accepted(f'{image.name}: disassemble', result)
 
-    # The examples are written with released versions.
+    # Only the compile-time example needs the additional NeuraIR revision.
+    # All examples retain released NVR versions.
     examples = sorted((ROOT / 'examples').rglob('*.nra'))
     written_examples = 0
     for source in examples:
@@ -190,7 +191,8 @@ with tempfile.TemporaryDirectory() as scratch:
             failures.append(f'{source.name}: written as NVR 1.{minor(image)}')
         listing = scratch / 'example.nir'
         result = run([str(NEURA), 'emit-ir', str(source), '-o', str(listing)], source.parent)
-        if result.returncode == 0 and minor(listing) not in NIR_RELEASED:
+        expected = {25} if source.parent.name == "comptime" else NIR_RELEASED
+        if result.returncode == 0 and minor(listing) not in expected:
             failures.append(f'{source.name}: written as NeuraIR 1.{minor(listing)}')
     if written_examples < 10:
         failures.append(f'only {written_examples} of {len(examples)} examples were built')

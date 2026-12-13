@@ -1,6 +1,7 @@
 #pragma once
 
 #include "util/diagnostic.hpp"
+#include "comptime.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -490,7 +491,7 @@ void insert_polls(IrProgram& program);
 
 IrProgram lower(const std::vector<ParsedFile>& files);
 IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked,
-                std::size_t proof_fuel = default_proof_fuel);
+                std::size_t proof_fuel = default_proof_fuel, const BuildInputs& build = {});
 // For tests only: `probe` is called with each expression lowering lowers,
 // before it is lowered (null, the default, for none). A test uses it to
 // report a retired form (report_retired_form) at a chosen expression.

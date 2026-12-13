@@ -3,6 +3,7 @@
 #include "instantiation_origin.hpp"
 #include "ir.hpp"
 
+#include <map>
 #include <optional>
 #include <string>
 
@@ -15,6 +16,34 @@ namespace neura {
 // arguments: the call's), so that specialization substitutes its types like
 // any other node. It returns whether the program reflects at all.
 bool prepare_reflection(IrProgram& program);
+
+// The static view uses the same field ordering, policy and type spelling as
+// the image descriptors, without constructing the run-time descriptor table.
+struct StaticDescriptor {
+    std::string name, qualified, identity;
+    int kind, policy;
+    std::vector<SymbolId> fields, variants;
+};
+StaticDescriptor static_descriptor(IrProgram& program, const IrType& type);
+// Ordinals are local to this build. Keep earlier ordinals stable as new
+// descriptors become reachable during compile-time evaluation.
+struct DescriptorTable {
+    std::vector<IrType> types;
+    std::map<std::string, int> ordinals;
+    std::map<int, std::string> descriptions;
+    SymbolId constructor = no_symbol;
+};
+int describe_static_type(IrProgram&, DescriptorTable&, const IrType&, const Span&);
+bool descriptor_operation(const IrProgram&, SymbolId);
+
+struct DescriptorLayout {
+    std::size_t words = 0;
+    std::string form = "word";
+    bool plain = true;
+    std::string bits = "0";
+};
+DescriptorLayout descriptor_layout(IrProgram&, const IrType&, const Span&);
+std::string descriptor_argument(IrProgram&, const IrAttributeValue&);
 
 // After specialization: computes the reflection universe of the program,
 // synthesizes the box classes, the descriptor table and the dynamic access

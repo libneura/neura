@@ -1,0 +1,39 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+import Std.Collections.Frozen as frozen;
+
+/// The CRC-32 lookup table of the reflected polynomial 3'988'292'384.
+.Pure
+const crc32_table = func() -> frozen.FrozenList<uint32> {
+    let table: List<uint32> = new;
+    for (let i: uint32 = 0; i < 256; i++) {
+        let c = i;
+        for (let bit = 0; bit < 8; bit++) {
+            c = if ((c & 1) != 0) 3'988'292'384 ^ (c >> 1) else c >> 1;
+        }
+        table.append(c);
+    }
+    return frozen.copy_of_list<uint32>(table);
+};
+
+comptime Crc32Table = crc32_table();
+
+.Pure
+const crc32 = func(data: uint8[]) -> uint32 {
+    let crc: uint32 = 4'294'967'295;
+    for (let b in data) {
+        crc = Crc32Table.get(((crc ^ (b as uint32)) & 255) as int) ^ (crc >> 8);
+    }
+    return crc ^ 4'294'967'295;
+};
+
+comptime Crc32OfAbc: uint32 = crc32([97, 98, 99]);
+
+let Comptime = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        // Both calls read the same frozen table. Only the second runs here.
+        const actual = crc32([97, 98, 99]);
+        console.print_line($"{Crc32OfAbc} {actual}");
+        return program.ExitCode.Ok;
+    };
+);

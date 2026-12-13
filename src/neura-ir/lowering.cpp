@@ -1,4 +1,8 @@
 #include "aggregate.hpp"
+#include "reference/evaluator.hpp"
+#include "reflect.hpp"
+#include "nvr/format.hpp"
+#include "specialize.hpp"
 #include "util/language_limits.hpp"
 #include "any.hpp"
 #include "attributes.hpp"
@@ -59,6 +63,8 @@
 #include <cstdint>
 #include <deque>
 #include <exception>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -189,6 +195,12 @@ std::optional<IrType> primitive(std::string_view name) {
     return {};
 }
 
+// A table has list storage, but no source-level list operations. The key
+// symbol identifies its finite domain (no symbol means bool).
+bool table_type(const IrType& type) {
+    return type.kind == TypeKind::List && type.name == "$table";
+}
+
 bool collection(const IrType& type) {
     return type.kind == TypeKind::Array || type.kind == TypeKind::List;
 }
@@ -207,8 +219,11 @@ IrType collection_type(TypeKind kind, const IrType& element) {
 // A type as a message names it. A tuple is written as in source (Types.md,
 // Tuples): `(A, B)`, or `(A,)` for one element.
 std::string describe(const IrType& type) {
+    if (table_type(type) && type.arguments.size() == 1)
+        return std::string("table<") + (type.symbol == no_symbol ? "bool" : "enum") + ", " +
+               describe(type.arguments.front()) + ">";
     if (collection(type))
-        return type.kind == TypeKind::Array ? describe(type.arguments.front()) + "[]"
+        return type.kind == TypeKind::Array ? describe(type.arguments.front()) + "[" + type.name + "]"
                                             : "List<" + describe(type.arguments.front()) + ">";
     if (type.kind == TypeKind::Tuple && !type.arguments.empty()) {
         std::string text = "(";
@@ -297,7 +312,22 @@ struct Context {
     // A field or global initializer resolves names in its enclosing scope,
     // but owns the closures it creates.
     SymbolId initializer = no_symbol;
+    bool evaluating = false;
+    bool type_value = false;
+    bool dependent = false;
+    bool untaken = false;
+    std::optional<unsigned> unroll_depth{};
 };
+
+// An aggregate may contain evaluator-only object snapshots at any depth.
+bool contains_object(const IrNode& value) {
+    return value.op == IrOp::Reflect || std::ranges::any_of(value.operands, contains_object);
+}
+
+bool contains_snapshot(const IrNode& value) {
+    if ((value.op == IrOp::Reflect && value.text == "object") || value.op == IrOp::AnyPack) return true;
+    return std::ranges::any_of(value.operands, contains_snapshot);
+}
 
 struct ClosureEnvironment {
     SymbolId layout;
@@ -323,7 +353,8 @@ struct LoweringNestingExceeded {
 
 class Lowering {
 public:
-    IrProgram run(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel);
+    IrProgram run(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel,
+                  const BuildInputs& build);
     IrProgram builtins() {
         root_class();
         return std::move(program_);
@@ -376,6 +407,75 @@ private:
     };
 
     IrProgram program_;
+    BuildInputs build_;
+    std::map<std::string, std::string> embedded_;
+    std::optional<IrNode> build_call(const Expr&, Context&, SymbolId);
+    using BoundNames = std::set<std::string>;
+    void check_names(const TypeSyntax&, Context&, const BoundNames&);
+    void check_names(const Expr&, Context&, const BoundNames&);
+    void check_names(const std::vector<Statement>&, Context&, BoundNames);
+    void check_arm_names(const MatchArm&, Context&, BoundNames);
+    void check_type_result(const Expr&, Context&);
+    std::set<SymbolId> constant_candidates_;
+    std::set<SymbolId> type_functions_;
+    std::optional<IrType> meta_type(const Expr&, Context&);
+    std::map<SymbolId, IrNode> constants_;
+    std::set<SymbolId> lowered_, templates_, instances_, compile_only_;
+    std::deque<ParsedFile> template_files_storage_;
+    void save_template(SymbolId, const Declaration&);
+    void save_snapshot(SymbolId, const IrNode&);
+    IrNode load_snapshot(const IrSymbol&, const IrAttributeValue&);
+    bool constant_tree(const IrNode&) const;
+    void load_comptime(SymbolId);
+    void load_instance(SymbolId);
+    IrNode frozen_literal(const IrType&, IrNode, const Span&);
+    std::map<std::pair<SymbolId, std::string>, SymbolId> specializations_;
+    // Keep the arguments of nominal instances available for structural
+    // inference, even though their concrete layouts have no parameters.
+    struct InstanceInput {
+        IrType type;
+        std::optional<IrNode> value;
+    };
+    std::map<SymbolId, std::vector<InstanceInput>> instance_inputs_;
+    void check_inputs(const Declaration&, const std::map<std::string, IrType>&, Context&, const Span&);
+    Expr value_argument(const TypeSyntax&);
+    std::size_t copies_ = 0;
+    std::size_t materialized_ = 0;
+    std::set<std::size_t> active_values_;
+    std::map<SymbolId, SymbolId> shared_constants_;
+    IrNode share_constant(IrNode, const Context&, const Span&, SymbolId = no_symbol);
+    bool depends(const Expr&, Context&);
+    IrNode evaluate(const Expr&, Context, const IrType* expected = nullptr, bool discard = false);
+    IrNode fold(IrNode, const Span&, bool discard = false, const std::vector<Names>* arms = nullptr);
+    void bind_inputs(Context&, SymbolId, const Span&, const std::map<std::string, IrType>&,
+                     const std::map<std::string, IrNode>&);
+    IrNode constant_node(const reference::Value&, const IrType&, const reference::Heap&, const Span&);
+    void prepare_evaluation(const IrNode&, std::set<SymbolId>&, bool);
+    void constant_binding(SymbolId, const Declaration&, Context);
+    IrNode compile_statement(const Statement&, Context&);
+    IrNode compile_match(const Statement&, Context&, bool, const IrType*, bool selecting_type = false);
+    IrNode project(const Expr&, Context&);
+    // Requirements and functions whose signatures or bodies use them
+    // are checked in each provider's scope.
+    using Contract = std::vector<const Declaration*>;
+    std::map<SymbolId, Contract> contracts_;
+    std::map<SymbolId, std::vector<SymbolId>> supplied_functions_;
+    std::set<const Declaration*> deferred_members_;
+    std::map<SymbolId, SymbolId> contract_scopes_;
+    void declare_contract(SymbolId, const Declaration&);
+    void provide_contract(SymbolId, const Declaration&);
+    DescriptorTable descriptor_table_;
+    IrType table(const IrType&, const IrType&, const Span&);
+    IrNode table_literal(const Expr&, Context&, const IrType*);
+    IrNode table_lookup(const Expr&, Context&, IrNode);
+    IrNode descriptor_node(const IrType*, int, const Span&);
+    IrNode embedded_file(SymbolId, const std::string&, const Span&);
+    std::set<std::string> source_files_;
+    IrNode specialize_call(const Expr&, Context&, IrNode, const IrType*);
+    bool needs_specialization(const Declaration&) const;
+    std::set<const Declaration*> forwarded_;
+    void discover_templates(const std::vector<ParsedFile>&);
+
     // Every type argument written in this compilation, for E0580 (frozen.hpp).
     std::vector<WrittenTypeArgument> written_type_arguments_;
     std::vector<Entry> entries_;
@@ -390,6 +490,10 @@ private:
     std::set<const Statement*> reference_field_bindings_;
     // The single assignments of deferred `last` bindings (definite_assignment.hpp).
     std::set<const Expr*> deferred_assignments_;
+    using Decisions = std::map<const Statement*, std::deque<std::size_t>>;
+    std::map<SymbolId, Decisions> decisions_;
+    bool selected_assignment(const Expr&, const IrNode&, const Context&);
+    std::map<SymbolId, std::set<const Expr*>> pending_assignments_;
     // The reads of optional locals and parameters that a test proves present
     // (presence.hpp): each has the payload type.
     std::set<const Expr*> present_reads_;
@@ -533,7 +637,8 @@ private:
     const IrSymbol& symbol(SymbolId id) const { return program_.symbols[id]; }
     SymbolId add(SymbolKind kind, std::string name, const Span& span, SymbolId owner = no_symbol);
     void seed(LinkedImports linked);
-    SymbolId declare(const Declaration& decl, SymbolId owner, SymbolKind kind);
+    SymbolId declare(const Declaration& decl, SymbolId owner, SymbolKind kind, std::string instance = {});
+    SymbolId specialize_type(SymbolId, const std::vector<TypeSyntax>&, const Span&, Context);
     SymbolId function_branch(const Declaration& decl, SymbolId owner, std::string name);
     void check_overloads(SymbolId id);
     bool static_member(SymbolId id) const;
@@ -1029,7 +1134,8 @@ private:
     // error exponential. Cleared when a guarded lowering succeeds.
     std::unordered_set<const Expr*> failed_guards_;
     IrNode general_match(const Statement& stmt, Context& context, bool produces_value, const IrType* expected,
-                         bool call_argument, ValueUse use, std::optional<IrNode> lowered_subject = std::nullopt);
+                         bool call_argument, ValueUse use, std::optional<IrNode> lowered_subject = std::nullopt,
+                         std::vector<Names>* bindings = nullptr);
     IrNode lower_if(const Statement& stmt, Context& context, std::vector<IrNode>* hoisted = nullptr,
                     Names* after = nullptr);
     IrNode narrowing_if(const Statement& stmt, Context& context, std::vector<IrNode>* hoisted = nullptr,
@@ -1300,10 +1406,22 @@ Span Lowering::name_span(SymbolId id) const {
 }
 
 void Lowering::record_names(SymbolId id, const Declaration& decl) {
+    if (decl.constant && !decl.comptime && !decl.last && decl.initializer) {
+        const auto literal = [](auto&& self, const Expr& e) -> bool {
+            switch (e.kind) {
+            case ExprKind::Integer: case ExprKind::Float: case ExprKind::String: case ExprKind::Boolean:
+                return true;
+            case ExprKind::Binary: case ExprKind::Unary: case ExprKind::Collection: case ExprKind::Conditional:
+                return std::ranges::all_of(e.operands, [&](const auto& child) { return self(self, child); });
+            default: return false;
+            }
+        };
+        if (literal(literal, *decl.initializer)) constant_candidates_.insert(id);
+    }
     if (decl.name_span && !decl.name_span->file.empty()) name_spans_.insert_or_assign(id, *decl.name_span);
     // A constant binding that is neither exported nor static starts with
     // its `const` keyword.
-    if (decl.constant && !decl.exported && !decl.static_member && decl.kind == DeclKind::Binding &&
+    if (decl.constant && !decl.comptime && !decl.exported && !decl.static_member && decl.kind == DeclKind::Binding &&
         !decl.span.file.empty())
         const_spans_.insert_or_assign(id, Span{decl.span.file, decl.span.line, decl.span.column, decl.span.offset,
                                                decl.last ? 4u : 5u});
@@ -1515,7 +1633,9 @@ Diagnostic Lowering::misplaced_import(const Declaration& decl, std::string_view 
               "or module");
 }
 
-SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind kind) {
+SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind kind, std::string instance) {
+    if (decl.comptime && decl.kind != DeclKind::Binding && decl.kind != DeclKind::Function)
+        throw Diagnostic(decl.span, "comptime requires a value or function").with_code("E1501");
     if (decl.import_form != Declaration::ImportForm::None && symbol(owner).kind != SymbolKind::Module &&
         symbol(owner).kind != SymbolKind::File)
         throw misplaced_import(decl, symbol(owner).kind == SymbolKind::Interface ? "an interface body"
@@ -1583,10 +1703,11 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
         owner = static_scope(owner);
         if (kind == SymbolKind::Field) kind = SymbolKind::Global;
     }
-    auto id = add(kind, decl.name, decl.span, owner);
+    const auto& name = instance.empty() ? decl.name : instance;
+    auto id = add(kind, name, decl.span, owner);
     record_names(id, decl);
     if (decl.mut_word) declare_mut_method(id, decl, lexical);
-    if (const auto [earlier, added] = entries_[lexical].names.emplace(decl.name, id); !added) {
+    if (const auto [earlier, added] = entries_[lexical].names.emplace(name, id); !added) {
         auto error = Diagnostic(decl.name_span.value_or(decl.span), "duplicate declaration of '" + decl.name + "'")
             .with_code("E0302")
             .label("'" + decl.name + "' is declared again here")
@@ -1604,6 +1725,13 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
         (decl.static_member && kind == SymbolKind::Global && symbol(lexical).kind == SymbolKind::Interface);
     symbol(id).exported = decl.exported || symbol(lexical).kind == SymbolKind::Interface;
     symbol(id).has_body = decl.has_body;
+    if (instance.empty() && kind != SymbolKind::Function && !decl.generics.empty() && needs_specialization(decl)) {
+        save_template(id, decl);
+        symbol(id).kind = SymbolKind::Alias;
+        symbol(id).type = int32_type;
+        entries_[id].resolution = Resolution::Resolved;
+        return id;
+    }
     if (decl.last && decl.kind == DeclKind::Binding) mark_last_member(id, decl, kind);
     // A field initializer is the field's value at its declaration (reflection's FieldInfo.has_default).
     // The attribute's bool, FieldInfo.default_not_nil, is decided once the value is lowered (absent_default).
@@ -1660,7 +1788,9 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
     // members.
     const bool header = kind == SymbolKind::Class && decl.header_open;
     bool header_declared = false;
+    if (kind == SymbolKind::Module) declare_contract(id, decl);
     for (const auto& child : decl.members) {
+        if (deferred_members_.contains(&child)) continue;
         if (header && !header_declared && !child.component) {
             declare_header_constructor(id, decl);
             header_declared = true;
@@ -1932,6 +2062,13 @@ SymbolId Lowering::find_unrecorded(std::string_view name, const Context& context
                 throw Diagnostic(span, "static member cannot use an enclosing class type parameter").with_code("E0501");
             return id;
         }
+        if (const auto original = contract_scopes_.find(scope); original != contract_scopes_.end()) {
+            const auto provider = symbol(scope).owner;
+            if (auto id = member(provider, name, false); id != no_symbol) return id;
+            if (auto id = member(original->second, name, false); id != no_symbol) return id;
+            if (auto id = find_unrecorded(name, this->context(symbol(original->second).owner), span, promoted_receiver);
+                id != no_symbol) return id;
+        }
         if (class_or_interface(symbol(scope).kind)) {
             if (auto id = value_member(symbol(scope).type, name, true); id != no_symbol) return id;
         }
@@ -2092,6 +2229,10 @@ IrType Lowering::type(const TypeSyntax& syntax, const Context& context) {
 
 IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) {
     const Nest nest(*this, syntax.span);
+    if (syntax.name == "type")
+        throw Diagnostic(syntax.span, "type is available only at compile time").with_code("E1504");
+    if (syntax.value_argument || syntax.name.empty())
+        throw Diagnostic(syntax.span, "expected a type argument, found a value").with_code("E0417");
     // `Comparable<Character>`: a char is Ordered, not Comparable<char>.
     if (!syntax.arguments.empty() && (syntax.name == "Comparable" || syntax.name.ends_with(".Comparable"))) {
         for (const auto& argument : syntax.arguments)
@@ -2127,6 +2268,11 @@ IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) 
         if (!syntax.arguments.empty()) throw Diagnostic(syntax.span, "builtin type takes no arguments")
             .with_code("E0417");
         result = *builtin;
+    } else if (syntax.name == "table") {
+        if (syntax.arguments.size() != 2)
+            throw Diagnostic(syntax.span, "table expects key and value types").with_code("E0417");
+        const auto key = type(syntax.arguments.front(), context);
+        result = table(key, type(syntax.arguments.back(), context), syntax.span);
     } else if (syntax.name == "List") {
         // The parser makes `List<T>` the element type with a list suffix;
         // what reaches here is `List` with another number of arguments or
@@ -2138,6 +2284,8 @@ IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) 
             .with_code("E0428");
     } else {
         auto id = qualified(syntax.name, syntax.span, context, true);
+        const bool named_instance = templates_.contains(id) && symbol(id).kind == SymbolKind::Alias;
+        if (named_instance) id = specialize_type(id, syntax.arguments, syntax.span, context);
         auto kind = symbol(id).kind;
         if (!class_or_interface(kind) && kind != SymbolKind::Alias &&
             kind != SymbolKind::Enum && kind != SymbolKind::TypeParameter) {
@@ -2147,8 +2295,12 @@ IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) 
         if (entries_[id].resolution == Resolution::Resolving && kind == SymbolKind::Enum &&
             params.size() != entries_[id].declaration->generics.size())
             throw Diagnostic(syntax.span, "recursive reference in an enum's type parameter bounds").with_code("E0421");
-        auto replacements = type_arguments(params, syntax.arguments, syntax.span, context);
-        result = apply_arguments(symbol(id).type, replacements);
+        if (named_instance) {
+            result = symbol(id).type;
+        } else {
+            auto replacements = type_arguments(params, syntax.arguments, syntax.span, context);
+            result = apply_arguments(symbol(id).type, replacements);
+        }
     }
     // Each optional layer is one level of the type (E0810), as a written
     // `Optional<...>` is.
@@ -2164,6 +2316,13 @@ IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) 
         if (result.kind == TypeKind::Void)
             throw Diagnostic(syntax.span, "void is not a collection element type").with_code("E0416");
         result = collection_type(suffix == TypeSuffix::Array ? TypeKind::Array : TypeKind::List, result);
+        if (i < syntax.lengths.size() && syntax.lengths[i]) {
+            const auto length = evaluate(*syntax.lengths[i], context, &int32_type);
+            if (context.untaken && length.op != IrOp::Integer) continue;
+            if (length.op != IrOp::Integer || length.text.starts_with('-'))
+                throw Diagnostic(length.span, "array length must be a non-negative comptime int32").with_code("E1506");
+            result.name = length.text;
+        }
     }
     return syntax.reference ? primitive_reference(result, syntax.span) : result;
 }
@@ -2645,6 +2804,8 @@ IrNode Lowering::lambda(const Declaration& declaration, Context& context, const 
 }
 
 IrNode Lowering::bind_function(IrNode callee, Context& context, bool owned) {
+    if (templates_.contains(callee.symbol) || compile_only_.contains(callee.symbol))
+        throw Diagnostic(callee.span, "a comptime function or parameter prevents taking a function value").with_code("E1501");
     const auto target = callee.symbol;
     if (!entries_[target].overloads.empty())
         throw Diagnostic(callee.span, "an overloaded function must be called directly").with_code("E0433");
@@ -2740,6 +2901,7 @@ void Lowering::resolve_generics(SymbolId id, const Declaration& decl, Context& c
 void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
     auto ctx = context(symbol(id).owner);
     ctx.initializer = id;
+    if (decl.comptime) return constant_binding(id, decl, ctx);
     if (decl.initializer && decl.initializer->kind == ExprKind::Stylesheet)
         stylesheet_constants_[&*decl.initializer] = id;
     // A field's or a global's initializer narrows as a body does (Types.md,
@@ -2775,10 +2937,13 @@ void Lowering::resolve_binding(SymbolId id, const Declaration& decl) {
                 throw;
             }
         }();
+        if (contains_object(initializer))
+            throw Diagnostic(init.span, "a compile-time value cannot cross to run time").with_code("E1504");
         if (initializer.op == IrOp::Reference && initializer.symbol != no_symbol) {
             auto kind = symbol(initializer.symbol).kind;
             if (kind == SymbolKind::Alias || class_or_interface(kind) || kind == SymbolKind::Enum) {
-                if (!symbol(initializer.symbol).generics.empty() && init.kind != ExprKind::TypeApplication)
+                if (templates_.contains(initializer.symbol) ||
+                    (!symbol(initializer.symbol).generics.empty() && init.kind != ExprKind::TypeApplication))
                     throw Diagnostic(init.span, "generic type overlays are not supported").with_code("E0421");
                 reserve_type_name(decl.name, decl.name_span.value_or(decl.span), "type alias");
                 symbol(id).kind = SymbolKind::Alias;
@@ -2917,10 +3082,10 @@ void Lowering::resolve(SymbolId id) {
         auto kind = decl.kind == DeclKind::Module ? TypeKind::Module
                   : decl.record                   ? TypeKind::Record
                                                   : TypeKind::Object;
-        symbol(id).type = {kind, decl.name, id, {}};
+        symbol(id).type = {kind, symbol(id).name, id, {}};
         if (const auto instance = entries_[id].singleton_instance; instance != no_symbol)
             symbol(instance).type = symbol(id).type;
-        resolve_generics(id, decl, ctx);
+        if (!instances_.contains(id)) resolve_generics(id, decl, ctx);
         for (auto generic : symbol(id).generics)
             symbol(id).type.arguments.push_back(symbol(generic).type);
         if (decl.base && decl.base->name != "class") {
@@ -2951,6 +3116,7 @@ void Lowering::resolve(SymbolId id) {
                 !decl.base->suffixes.empty())
                 throw Diagnostic(decl.base->span, "generic inheritance is not supported").with_code("E0503");
             symbol(id).base = base;
+            if (decl.kind == DeclKind::Module && contracts_.contains(base)) provide_contract(id, decl);
         } else if (decl.record) {
             // A record is a value: it has no base, not even `class`.
         } else if (class_or_interface(symbol(id).kind)) {
@@ -2983,8 +3149,8 @@ void Lowering::resolve(SymbolId id) {
         }
     } else if (decl.kind == DeclKind::Enum) {
         // Variants are values of the enum, visible wherever the enum is.
-        symbol(id).type = {TypeKind::Enum, decl.name, id, {}};
-        resolve_generics(id, decl, ctx);
+        symbol(id).type = {TypeKind::Enum, symbol(id).name, id, {}};
+        if (!instances_.contains(id)) resolve_generics(id, decl, ctx);
         for (const auto generic : symbol(id).generics)
             symbol(id).type.arguments.push_back(symbol(generic).type);
         for (const auto& member : decl.members) {
@@ -3013,29 +3179,49 @@ void Lowering::resolve(SymbolId id) {
             }
         }
     } else if (decl.kind == DeclKind::Function) {
-        resolve_generics(id, decl, ctx);
-        symbol(id).type = type(*decl.type, ctx);
-        reject_stored_record_borrow(symbol(id).type, decl.type->span, "a result");
-        resolve_mut_method(id, decl);
-        for (const auto& parameter : decl.parameters) {
-            auto argument_type = parameter_type(parameter, ctx);
-            if (argument_type.kind == TypeKind::Void)
-                throw Diagnostic(parameter.span, "a parameter cannot have type void").with_code("E0416");
-            auto arg = add(SymbolKind::Parameter, parameter.name, parameter.span, id);
-            attach_tags(program_, arg, TagTarget::Parameter, parameter.tags, parameter.span);
-            if (const auto [earlier, added] = entries_[id].names.emplace(parameter.name, arg); !added) {
-                throw Diagnostic(parameter.span, "duplicate parameter '" + parameter.name + "'").with_code("E0303")
-                    .label("'" + parameter.name + "' is declared again here")
-                    .label(symbol(earlier->second).span, "'" + parameter.name + "' is first declared here");
+        if (decl.comptime) {
+            if (!decl.has_body)
+                throw Diagnostic(decl.span, "a comptime function requires a body").with_code("E1501");
+            if (decl.type->name == "type") {
+                type_functions_.insert(id);
+                set_attribute(symbol(id), AttributeId::ComptimeTypes, attribute_list({}));
             }
-            symbol(arg).type = std::move(argument_type);
-            symbol(id).parameters.push_back(arg);
-            if (parameter.variadic) {
-                symbol(id).variadic = parameter.type.name == "[variadic argument]"
-                    ? VariadicKind::Untyped : VariadicKind::Typed;
-            }
+            compile_only_.insert(id);
+            set_attribute(symbol(id), AttributeId::ComptimeOnly, attribute_bool(true));
         }
-        record_defaults(id, decl, ctx);
+        if (!instances_.contains(id) && needs_specialization(decl)) {
+            save_template(id, decl);
+            symbol(id).type = void_type;
+        } else {
+            if (!instances_.contains(id)) resolve_generics(id, decl, ctx);
+            if (decl.comptime && decl.type->name == "type") {
+                symbol(id).type = int32_type;
+            } else {
+                symbol(id).type = type(*decl.type, ctx);
+            }
+            reject_stored_record_borrow(symbol(id).type, decl.type->span, "a result");
+            resolve_mut_method(id, decl);
+            for (const auto& parameter : decl.parameters) {
+                if (parameter.comptime) continue;
+                auto argument_type = parameter_type(parameter, ctx);
+                if (argument_type.kind == TypeKind::Void)
+                    throw Diagnostic(parameter.span, "a parameter cannot have type void").with_code("E0416");
+                auto arg = add(SymbolKind::Parameter, parameter.name, parameter.span, id);
+                attach_tags(program_, arg, TagTarget::Parameter, parameter.tags, parameter.span);
+                if (const auto [earlier, added] = entries_[id].names.emplace(parameter.name, arg); !added) {
+                    throw Diagnostic(parameter.span, "duplicate parameter '" + parameter.name + "'").with_code("E0303")
+                        .label("'" + parameter.name + "' is declared again here")
+                        .label(symbol(earlier->second).span, "'" + parameter.name + "' is first declared here");
+                }
+                symbol(arg).type = std::move(argument_type);
+                symbol(id).parameters.push_back(arg);
+                if (parameter.variadic) {
+                    symbol(id).variadic = parameter.type.name == "[variadic argument]"
+                        ? VariadicKind::Untyped : VariadicKind::Typed;
+                }
+            }
+            if (!instances_.contains(id)) record_defaults(id, decl, ctx);
+        }
         check_extension(id, decl);
         if (!decl.has_body && symbol(symbol(id).owner).kind != SymbolKind::Module &&
             !class_or_interface(symbol(symbol(id).owner).kind))
@@ -3156,7 +3342,8 @@ void Lowering::resolve(SymbolId id) {
     // that throws pins nothing; it stays Resolving, and only the source
     // loader's retry, which drops pinned reports too, lowers it again.
     if (sink) sink->pin(reported_from);
-    if (decl.kind == DeclKind::Function) prepare_nil_defaults(id);
+    if (decl.kind == DeclKind::Function && !templates_.contains(id) && !instances_.contains(id))
+        prepare_nil_defaults(id);
 }
 
 bool Lowering::conversion_group(SymbolId group) const {
@@ -3651,6 +3838,36 @@ IrNode Lowering::reference(SymbolId id, const Span& span, Context& context, bool
         SpeculativeDiagnostics lookup;
         try { return find(name, context, span); } catch (const Diagnostic&) { return no_symbol; }
     });
+    if (const auto found = constants_.find(id); found != constants_.end()) {
+        // An evaluator-only object is data, never an executable Reflect
+        // instruction in the body of a separately compiled function.
+        if (!context.evaluating && compile_only_.contains(context.function) && contains_object(found->second)) {
+            auto read = node(IrOp::Load, span, found->second.type);
+            if (has_attribute(symbol(id), AttributeId::ComptimeSnapshot)) read.symbol = id;
+            else if (shared_constants_.contains(id)) read.symbol = shared_constants_.at(id);
+            else {
+                const auto file = source_file(program_, context.owner);
+                if (file == no_symbol || context.untaken) return found->second;
+                read.symbol = add(SymbolKind::Global, "$data_" + std::to_string(id), span, file);
+                symbol(read.symbol).constant = true;
+                symbol(read.symbol).type = read.type;
+                save_snapshot(read.symbol, found->second);
+                constants_[read.symbol] = found->second;
+                shared_constants_[id] = read.symbol;
+            }
+            return read;
+        }
+        if (!context.evaluating && !compile_only_.contains(context.function) && contains_snapshot(found->second) &&
+            found->second.type_arguments.empty())
+            throw Diagnostic(span, "a class instance or any cannot cross to run time").with_code("E1504");
+        if (!context.evaluating && !compile_only_.contains(context.function) &&
+            !contains_snapshot(found->second) && (found->second.type.kind == TypeKind::Object ||
+                                                table_type(found->second.type)))
+            return share_constant(found->second, context, span, id);
+        auto result = found->second;
+        result.span = span;
+        return result;
+    }
     if (entries_[id].singleton_instance != no_symbol) id = entries_[id].singleton_instance;
     const auto& target = symbol(id);
     if (context.closure && target.owner != context.owner &&
@@ -3764,6 +3981,14 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
             requirement_misuse(expr.span, expr.text, false);
     }
     auto receiver = expression(operand, context);
+    if (receiver.op == IrOp::Reflect && receiver.text == "object" && !receiver.type_arguments.empty()) {
+        for (const auto& slot : receiver.body) {
+            if (symbol(slot.symbol).exported && symbol(slot.symbol).name == expr.text)
+                return slot.operands.front();
+        }
+    }
+    if (table_type(receiver.type))
+        throw Diagnostic(expr.span, "a table supports lookup only").with_code("E0414");
     if (auto extension = extension_member(expr, receiver, context, for_call)) return std::move(*extension);
     // `Optional<T>.None` names a variant of the type; only a value may be absent.
     const bool names_type = receiver.op == IrOp::Reference && receiver.symbol != no_symbol &&
@@ -3888,6 +4113,7 @@ IrNode Lowering::select(const Expr& expr, Context& context, bool for_call) {
         throw error;
     }
     auto result = reference(target, expr.span, context, false);
+    if (constants_.contains(target)) return result;
     if (static_member(target)) {
         if (!type_reference) {
             const auto kind = symbol(target).kind;
@@ -4109,7 +4335,7 @@ std::optional<std::string> Lowering::written_type(const IrType& type, const Cont
     case TypeKind::Array:
     case TypeKind::List:
         if (auto element = written_type(type.arguments.front(), context, span))
-            return type.kind == TypeKind::Array ? *element + "[]" : "List<" + *element + ">";
+            return type.kind == TypeKind::Array ? *element + "[" + type.name + "]" : "List<" + *element + ">";
         return std::nullopt;
     case TypeKind::Tuple: {
         if (type.arguments.empty()) return std::nullopt;
@@ -4432,6 +4658,18 @@ IrNode Lowering::call(const Expr& expr, Context& context, const IrType* expected
         ? (callee_expr.operands.front().kind == ExprKind::OptionalMember ? member_of_optional(callee_expr, context, true)
                                                                          : select(callee_expr, context, true))
         : expression(callee_expr, context);
+    if (callee.symbol != no_symbol && symbol(callee.symbol).kind == SymbolKind::Function)
+        if (auto built = build_call(expr, context, callee.symbol)) return std::move(*built);
+    if (type_functions_.contains(callee.symbol) && !context.type_value)
+        throw Diagnostic(expr.span, "a type value cannot be used as a number").with_code("E1504");
+    if (compile_only_.contains(callee.symbol) && !context.evaluating && !compile_only_.contains(context.function))
+        throw Diagnostic(expr.span, "a comptime function can only be called at compile time").with_code("E1501");
+    if (templates_.contains(callee.symbol) && symbol(callee.symbol).kind == SymbolKind::Alias) {
+        const auto cls = specialize_type(callee.symbol, expr.type_arguments, expr.span, context);
+        if (!record_class(cls)) throw Diagnostic(expr.span, "expected a record").with_code("E0423");
+        return construct_record(expr, context, symbol(cls).type, 1);
+    }
+    if (templates_.contains(callee.symbol)) return specialize_call(expr, context, std::move(callee), expected);
     if (callee.op == IrOp::Reference && callee.symbol != no_symbol &&
         symbol(callee.symbol).kind == SymbolKind::Variant) {
         return enum_construct(callee, expr, context);
@@ -5387,6 +5625,7 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
                 throw;
             }
         }
+        if (table_type(left.type)) throw Diagnostic(expr.span, "a table supports lookup only").with_code("E0414");
         if (identity(left.type)) return identity_comparison(expr, std::move(left), context);
         reject_value_identity(expr, left.type);
     }
@@ -5462,6 +5701,7 @@ IrNode Lowering::binary(const Expr& expr, Context& context, const IrType* expect
         // A type parameter bounded by an interface may stand for a value
         // (a float64 is Additive): its `==` compares as the argument's `==`
         // does, below, and calls `equals` at a class argument.
+        if (table_type(left.type)) throw Diagnostic(expr.span, "a table supports lookup only").with_code("E0414");
         const bool parameter_value = equality && !before_031 && left.type.kind == TypeKind::TypeParameter &&
                                      !class_bounded(left.type);
         if (equality && class_reference(left.type) && !parameter_value) {
@@ -5926,6 +6166,8 @@ IrNode Lowering::comparison_chain(const Expr& expr, Context& context) {
 }
 
 IrNode Lowering::range(const Expr& expr, Context& context, const IrType* expected, const Statement* each) {
+    if (expected && table_type(*expected))
+        throw Diagnostic(expr.span, "a table requires a table literal").with_code("E0414");
     require_new_for_list(expr, expected);
     const auto& span = expr.span;
     const auto* expected_element = expected && collection(*expected) ? &expected->arguments.front() : nullptr;
@@ -6101,6 +6343,13 @@ IrNode Lowering::range(const Expr& expr, Context& context, const IrType* expecte
                        select(has_items, one, zero));
     }
     const auto length = save(convert(int32_type, std::move(count)), "$range_length");
+    if (!each && expected && expected->kind == TypeKind::Array && !expected->name.empty()) {
+        auto size = node(IrOp::ScopedValue, span, int32_type);
+        size.body = result.body;
+        size.body.push_back(length);
+        if (!context.untaken && fold(std::move(size), span).text != expected->name)
+            throw Diagnostic(span, "range does not have the expected array length " + expected->name).with_code("E1506");
+    }
     if (each) {
         // As construction's loop below: bind `current`, advance the index,
         // and add the step only while another element remains.
@@ -6412,6 +6661,44 @@ std::string Lowering::type_application_message(const IrNode& target) const {
 
 IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrType* expected, bool call_argument,
                                  ValueUse use) {
+    if (context.type_value && type_functions_.contains(context.function) && expected &&
+        *expected == int32_type && (expr.kind == ExprKind::Name || expr.kind == ExprKind::TypeApplication ||
+                                    expr.kind == ExprKind::Member)) {
+        if (auto t = meta_type(expr, context)) {
+            auto index = node(IrOp::Integer, expr.span, int32_type);
+            // Type indices are local to this function. The linker remaps
+            // nominal symbols in the table along with its other types.
+            auto& attrs = symbol(context.function).attributes;
+            auto& types = std::ranges::find(attrs, AttributeId::ComptimeTypes, &IrAttribute::id)->value.items;
+            index.text = std::to_string(types.size());
+            types.push_back(attribute_type(*t));
+            return index;
+        }
+    }
+    if (expr.projection) return project(expr, context);
+    if (expr.comptime) {
+        if (expr.kind == ExprKind::Conditional) {
+            const bool yes = evaluate(expr.operands[0], context, &bool_type).text == "true";
+            auto result = value(expr.operands[yes ? 1 : 2], context, expected, call_argument, use);
+            if (!depends(expr.operands[0], context)) {
+                auto other = context;
+                other.untaken = true;
+                value(expr.operands[yes ? 2 : 1], other, &result.type, call_argument, use);
+            } else {
+                check_names(expr.operands[yes ? 2 : 1], context, {});
+            }
+            return result;
+        }
+        if (expr.kind == ExprKind::Match) return compile_match(*expr.match, context, true, expected);
+        if (expr.kind != ExprKind::Unary || expr.text != "comptime")
+            throw Diagnostic(expr.span, "expected a comptime expression").with_code("E1501");
+        auto result = evaluate(expr.operands.front(), context, expected);
+        if (!context.evaluating && contains_snapshot(result))
+            throw Diagnostic(expr.span, "a class instance or any cannot cross to run time").with_code("E1504");
+        if (!context.evaluating && (result.type.kind == TypeKind::Object || table_type(result.type)))
+            return share_constant(std::move(result), context, expr.span);
+        return result;
+    }
     switch (expr.kind) {
     case ExprKind::HtmlFactory:
         return html_factory(expr, context);
@@ -6419,6 +6706,10 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         return stylesheet(expr, context);
     case ExprKind::TypeApplication: {
         auto target = expression(expr.operands.front(), context);
+        if (templates_.contains(target.symbol) && symbol(target.symbol).kind == SymbolKind::Alias) {
+            const auto instance = specialize_type(target.symbol, expr.type_arguments, expr.span, context);
+            return reference(instance, expr.span, context, false);
+        }
         if (target.op != IrOp::Reference || target.symbol == no_symbol ||
             symbol(target.symbol).kind != SymbolKind::Enum)
             throw Diagnostic(expr.span, type_application_message(target)).with_code("E0417");
@@ -6573,6 +6864,7 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         return call(expr, context, expected);
     case ExprKind::Index: {
         auto receiver = value(expr.operands[0], context);
+        if (table_type(receiver.type)) return table_lookup(expr, context, std::move(receiver));
         if (receiver.type.kind == TypeKind::Tuple) {
             const auto& index = expr.operands[1];
             const auto field = index.kind == ExprKind::Integer && !index.character ? aggregate_index(index.text, true)
@@ -6590,12 +6882,26 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         auto index = value(expr.operands[1], context);
         if (index.type.kind != TypeKind::Integer)
             throw Diagnostic(index.span, "collection index must be an integer").with_code("E0414");
+        if (receiver.type.kind == TypeKind::Array && !receiver.type.name.empty()) {
+            const auto known = [](auto&& self, const IrNode& n) -> bool {
+                if (n.op == IrOp::Integer) return true;
+                return (n.op == IrOp::Binary || n.op == IrOp::Unary || n.op == IrOp::Convert) &&
+                    std::ranges::all_of(n.operands, [&](const IrNode& child) { return self(self, child); });
+            };
+            if (!context.untaken && known(known, index)) index = fold(std::move(index), expr.operands[1].span);
+            if (index.op == IrOp::Integer &&
+                (index.text.starts_with('-') || std::stoull(index.text) >= std::stoull(receiver.type.name)))
+                throw Diagnostic(index.span, "index outside fixed array of length " + receiver.type.name).with_code("E1506");
+        }
         auto result = node(IrOp::Index, expr.span, receiver.type.arguments.front());
         result.operands.push_back(std::move(receiver));
         result.operands.push_back(std::move(index));
         return result;
     }
     case ExprKind::Collection: {
+        if (expr.text == "$table") return table_literal(expr, context, expected);
+        if (expected && table_type(*expected))
+            throw Diagnostic(expr.span, "a table requires a table literal").with_code("E0414");
         // A literal in parentheses is always a tuple (Types.md, Tuples); one
         // in brackets is a tuple only where a tuple is expected.
         if (expr.parenthesized_tuple)
@@ -6609,6 +6915,10 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
         require_new_for_list(expr, expected);
         auto result = node(IrOp::Collection, expr.span);
         if (expected && collection(*expected)) {
+            if (expected->kind == TypeKind::Array && !expected->name.empty() &&
+                expected->name != std::to_string(expr.operands.size()))
+                throw Diagnostic(expr.span, "expected " + expected->name + " array elements, found " +
+                                 std::to_string(expr.operands.size())).with_code("E1506");
             result.type = *expected;
         } else {
             if (expr.operands.empty())
@@ -6673,6 +6983,30 @@ IrNode Lowering::expression_node(const Expr& expr, Context& context, const IrTyp
                                  (char_payload && char_payload->kind == TypeKind::Char)) &&
                                 integer_literal_expression(expr.operands.front());
         auto source = value(expr.operands.front(), context, code_point ? &uint32_type : nullptr);
+        if (target.kind == TypeKind::Array && source.type.kind == TypeKind::Array &&
+            source.type.arguments == target.arguments && expr.kind == ExprKind::Cast) {
+            auto result = node(IrOp::ScopedValue, expr.span, target);
+            auto saved = save_temporary(std::move(source), result.body, context, "$array");
+            if (!target.name.empty()) {
+                auto length = node(IrOp::Length, expr.span, int32_type);
+                length.operands.push_back(saved);
+                auto size = node(IrOp::Integer, expr.span, int32_type);
+                size.text = target.name;
+                auto test = node(IrOp::Binary, expr.span, bool_type);
+                test.text = "!=";
+                test.operands = {std::move(length), std::move(size)};
+                auto check = node(IrOp::Branch, expr.span);
+                check.operands.push_back(std::move(test));
+                auto trap = node(IrOp::TrapMessage, expr.span);
+                auto message = node(IrOp::String, expr.span, string_type);
+                message.text = "failed array length cast";
+                trap.operands.push_back(std::move(message));
+                check.body.push_back(std::move(trap));
+                result.body.push_back(std::move(check));
+            }
+            result.body.push_back(std::move(saved));
+            return result;
+        }
         // The retired `Character` named by this cast's type, for the cast's
         // own rows (plain_cast), not for casts in its operand, which are
         // lowered above.
@@ -6823,6 +7157,9 @@ IrNode Lowering::value(const Expr& expr, Context& context, const IrType* expecte
          expr.kind == ExprKind::Unary);
     const IrType payload_expected = contextual_payload ? *lifted_payload : IrType{};
     auto result = expression(expr, context, contextual_payload ? &payload_expected : expected, call_argument, use);
+    if (!context.evaluating && contains_object(result) &&
+        !compile_only_.contains(context.function))
+        throw Diagnostic(expr.span, "a compile-time descriptor cannot cross to run time").with_code("E1504");
     if (expected && is_primitive_reference(*expected))
         return bind_written_reference(expr, std::move(result), *expected, &context);
     if (result.op == IrOp::Reference && result.symbol != no_symbol &&
@@ -6902,7 +7239,11 @@ bool Lowering::optional_reference(const IrType& type) const {
 }
 
 void Lowering::place(const IrNode& destination, const Context* context) const {
-    if (destination.op == IrOp::Index) return;
+    if (destination.op == IrOp::Index) {
+        if (table_type(destination.operands.front().type))
+            throw Diagnostic(destination.span, "cannot update an immutable table").with_code("E0402");
+        return;
+    }
     if (destination.op != IrOp::Load && destination.op != IrOp::Field)
         throw Diagnostic(destination.span, "assignment requires a mutable binding, field, or element")
             .with_code("E0402");
@@ -7003,9 +7344,25 @@ void Lowering::check_definite_assignment(const Declaration& function, SymbolId i
     }
     const auto constructor = function.name_span.value_or(function.span);
     if (!fields.empty()) options.constructor = &constructor;
+    if (decisions_.contains(id)) {
+        options.selected = [&](const Statement& stmt) {
+            auto& choices = decisions_.at(id)[&stmt];
+            if (choices.empty()) throw Diagnostic(stmt.span, "missing compile-time control decision").with_code("E1501");
+            const auto next = choices.front();
+            choices.pop_front();
+            return next;
+        };
+    }
     auto accepted = neura::check_definite_assignment(function.parameters, function.body, fields, options);
+    if (const auto pending = pending_assignments_.find(id); pending != pending_assignments_.end()) {
+        for (const auto* place : pending->second)
+            if (!accepted.contains(place))
+                throw Diagnostic(place->span, "cannot assign to this closed binding").with_code("E0402");
+        pending_assignments_.erase(pending);
+    }
     deferred_assignments_.insert(accepted.begin(), accepted.end());
-    merge_present_reads(proved_present_reads(function.parameters, function.body, presence_resolver(body_context)));
+    if (!decisions_.contains(id))
+        merge_present_reads(proved_present_reads(function.parameters, function.body, presence_resolver(body_context)));
 }
 
 namespace {
@@ -7768,11 +8125,26 @@ IrNode Lowering::spawn(const Expr& expr, Context& context, bool handle) {
 IrNode Lowering::statement(const Statement& stmt, Context& context) {
     const Nest nest(*this, stmt.span);
     const LoweringScope scope;
+    if (stmt.comptime) return compile_statement(stmt, context);
     switch (stmt.kind) {
     case StmtKind::Binding: {
         const auto& declaration = *stmt.declaration;
         if (declaration.import_form != Declaration::ImportForm::None)
             throw misplaced_import(declaration, "a block");
+        if (declaration.comptime && declaration.kind == DeclKind::Function && !declaration.exported) {
+            auto id = add(SymbolKind::Function, declaration.name, declaration.span, context.owner);
+            if (!context.scopes.back().emplace(declaration.name, id).second)
+                throw Diagnostic(declaration.span, "duplicate local function").with_code("E0301");
+            entries_[id].declaration = &declaration;
+            entries_[id].resolution = Resolution::Pending;
+            symbol(id).constant = symbol(id).has_body = true;
+            for (const auto& scope : context.scopes)
+                for (auto [name, local] : scope)
+                    if (local == id || constants_.contains(local) || compile_only_.contains(local))
+                        entries_[id].names[name] = local;
+            lower_declaration(id);
+            return node(IrOp::Block, stmt.span);
+        }
         if (declaration.kind != DeclKind::Binding || declaration.exported ||
             declaration.override_member || declaration.promote_import || declaration.static_member) {
             throw Diagnostic(declaration.span, "expected a local value binding").with_code("E0431");
@@ -7788,6 +8160,13 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
             error.help(first.constant ? "give the second binding another name"
                                       : "give the second binding another name, or assign to the first one");
             throw error;
+        }
+        if (declaration.comptime) {
+            auto id = add(SymbolKind::Local, declaration.name, declaration.span, context.owner);
+            symbol(id).constant = true;
+            constant_binding(id, declaration, context);
+            context.scopes.back().emplace(declaration.name, id);
+            return node(IrOp::Block, stmt.span);
         }
         if (!declaration.initializer && declaration.last && declaration.type) {
             // `last x: T;`: declared now, assigned exactly once later.
@@ -7923,7 +8302,7 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
             decline_retired_binding(destination, nil_character_reason);
         if (record_component_place(destination) && !header_component_store(destination, context))
             return assign_record_component(std::move(destination), stmt, context);
-        if (!deferred_assignments_.contains(&stmt.expressions[0])) place(destination, &context);
+        if (!selected_assignment(stmt.expressions[0], destination, context)) place(destination, &context);
         if ((destination.op == IrOp::Load || destination.op == IrOp::Field) && destination.symbol != no_symbol)
             expected_origin_ = ExpectedOrigin{name_span(destination.symbol),
                                               "'" + symbol(destination.symbol).name + "' is declared here with type " +
@@ -8004,7 +8383,14 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
                                                   function && function->type ? &*function->type : nullptr};
                 if (stmt.expressions.front().kind == ExprKind::Conditional) returned_origin_ = expected_origin_;
             }
-            result.operands.push_back(value(stmt.expressions.front(), context, &expected));
+            if (type_functions_.contains(context.function)) {
+                check_type_result(stmt.expressions.front(), context);
+                auto returning = context;
+                returning.type_value = true;
+                result.operands.push_back(value(stmt.expressions.front(), returning, &expected));
+            } else {
+                result.operands.push_back(value(stmt.expressions.front(), context, &expected));
+            }
             // A returned conditional is reported at the whole statement.
             const bool conditional = stmt.expressions.front().kind == ExprKind::Conditional;
             if (scope_bound(result.operands.back().type))
@@ -8020,6 +8406,8 @@ IrNode Lowering::statement(const Statement& stmt, Context& context) {
         return select_statement(stmt, context);
     case StmtKind::Break:
     case StmtKind::Continue:
+        if (context.unroll_depth == context.loops)
+            throw Diagnostic(stmt.span, "break and continue cannot target a comptime for").with_code("E1501");
         if (context.loops == 0) {
             throw Diagnostic(stmt.span, "loop control is only allowed inside a loop").with_code("E0431");
         }
@@ -8149,6 +8537,8 @@ IrNode Lowering::for_each(const Statement& stmt, Context& context) {
         }
     }();
     if (counted && items.type.kind != TypeKind::String) return items;
+    if (table_type(items.type))
+        throw Diagnostic(items.span, "a table supports lookup only").with_code("E0414");
     if (!collection(items.type))
         return for_each_iterable(stmt, context, std::move(items));
     const auto element = items.type.arguments.front();
@@ -8795,19 +9185,26 @@ void Lowering::check_base_constructor(SymbolId constructor, const Span& span, Sy
 }
 
 void Lowering::lower_declaration(SymbolId id) {
+    if (!lowered_.insert(id).second) return;
     const Nest nest(*this, symbol(id).span);
     const LoweringScope scope;
     const TagScope tag_scope(id);
     resolve(id);
     const auto& declaration = *entries_[id].declaration;
+    if (templates_.contains(id) && symbol(id).kind == SymbolKind::Alias) return;
     check_override(id, declaration);
     if (declaration.kind == DeclKind::Law) return;
     check_constructor(id, declaration);
     if (declaration.kind == DeclKind::Function) {
+        if (templates_.contains(id)) {
+            program_.bodies.push_back({id, {}});
+            return;
+        }
         check_overloads(id);
         if (!declaration.has_body) return;
         auto ctx = context(id);
         ctx.function = id;
+        ctx.dependent = instances_.contains(id) || instances_.contains(symbol(id).owner);
         const auto owner = symbol(id).owner;
         if (symbol(owner).kind == SymbolKind::Class && declaration.name == "init") {
             const auto fields = reference_fields(*entries_[owner].declaration);
@@ -8822,10 +9219,28 @@ void Lowering::lower_declaration(SymbolId id) {
             }
         }
         if (declaration.type && symbol(id).type.kind != TypeKind::Void) result_spans_.emplace(id, declaration.type->span);
-        check_definite_assignment(declaration, id, ctx);
+        const auto has_control = [](auto&& self, const std::vector<Statement>& statements) -> bool {
+            for (const auto& stmt : statements) {
+                if (stmt.comptime && stmt.kind != StmtKind::Expression) return true;
+                if (self(self, stmt.body) || self(self, stmt.alternative)) return true;
+                for (const auto& arm : stmt.arms) if (self(self, arm.body)) return true;
+            }
+            return false;
+        };
+        const bool selected_flow = has_control(has_control, declaration.body);
+        if (selected_flow) {
+            decisions_.try_emplace(id);
+            merge_present_reads(proved_present_reads(declaration.parameters, declaration.body, presence_resolver(ctx)));
+        } else {
+            check_definite_assignment(declaration, id, ctx);
+        }
         auto instructions = declaration.generator ? generator_factory(declaration, ctx, id)
             : declaration.initializer && declaration.initializer->html_factory
             ? html_body(id, *declaration.initializer, ctx) : body(declaration.body, ctx);
+        if (selected_flow) {
+            check_definite_assignment(declaration, id, ctx);
+            decisions_.erase(id);
+        }
         if (symbol(id).type.kind != TypeKind::Void && !always_returns(instructions))
             throw missing_return(declaration.span, id, declaration);
         program_.bodies.push_back({id, std::move(instructions)});
@@ -8894,6 +9309,7 @@ void Lowering::lower_declaration(SymbolId id) {
         std::vector<IrNode> absent_initializers;
         bool header_lowered = false;
         for (const auto& member : declaration.members) {
+            if (deferred_members_.contains(&member)) continue;
             // A header's constructor is lowered where it is declared.
             if (!member.component && !header_lowered && header_constructors_.contains(id)) {
                 lower_declaration(header_constructors_.at(id));
@@ -8923,6 +9339,8 @@ void Lowering::lower_declaration(SymbolId id) {
                 region.push_back(std::move(instruction));
             }
         }
+        if (const auto found = supplied_functions_.find(id); found != supplied_functions_.end())
+            for (auto function : found->second) lower_declaration(function);
         initializers.insert(initializers.begin(), std::make_move_iterator(absent_initializers.begin()),
                             std::make_move_iterator(absent_initializers.end()));
         for (const auto& block : declaration.startup_blocks) {
@@ -8968,6 +9386,7 @@ void Lowering::seed(LinkedImports linked) {
     linked_modules_ = std::move(linked.modules);
     artifact_origins_ = std::move(linked.artifact_origins);
     entries_.resize(program_.symbols.size());
+
 
     // A singleton's class and value share their source name. Older files
     // identify them by the value's constant self type and declaration span.
@@ -9045,19 +9464,25 @@ void Lowering::seed(LinkedImports linked) {
     }
 }
 
-IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel) {
+IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel,
+                        const BuildInputs& build) {
+    build_ = build;
     files_ = &files;
     const auto* warnings = DiagnosticSink::current();
     const auto warning_mark = warnings ? warnings->size() : 0;
     seed(std::move(linked));
     const auto linked_symbols = program_.symbols.size();
     const auto linked_bodies = program_.bodies.size();
+    for (SymbolId id = 0; id < linked_symbols; ++id) load_comptime(id);
+    for (SymbolId id = 0; id < linked_symbols; ++id) load_instance(id);
+    discover_templates(files);
     for (const auto& file : files)
         for (const auto& stmt : file.statements)
             if (stmt.kind == StmtKind::Binding) check_closed_declarations(*stmt.declaration, nullptr);
     for (const auto& file : files) {
         Span span;
         span.file = file.file;
+        source_files_.insert(file.file);
         auto file_id = add(SymbolKind::File, file.file, span);
         symbol(file_id).library_path = file.library_path;
         if (!file.library_path.empty()) library_files_.emplace(file.library_path, file_id);
@@ -9202,6 +9627,19 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     const auto prebuilt = [&](SymbolId id) { return artifact_files.contains(source_file(program_, id)); };
     lower_laws(proof_fuel);
     check_pure_tags(program_, prebuilt);
+    if (!compile_only_.empty()) {
+        const PurityAnalysis pure(program_, [&](SymbolId fn) {
+            const auto file = source_file(program_, fn);
+            return prebuilt(fn) || descriptor_operation(program_, fn) ||
+                   (file != no_symbol && symbol(file).library_path == "std/comptime.nra");
+        });
+        for (auto id : compile_only_) {
+            if (prebuilt(id) || templates_.contains(id)) continue;
+            if (auto failure = pure.impure(id))
+                throw Diagnostic(symbol(id).span, "comptime function must be pure: " + failure->operation)
+                    .with_code("E1501").label(failure->span, "impure operation");
+        }
+    }
     // A `using` resource does not escape its block (Lifetime030.md), judged
     // with the retention summaries of the linked program.
     check_scoped_resources(program_, prebuilt);
@@ -9240,6 +9678,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     return std::move(program_);
 }
 
+#include "lowering_comptime.inc"
 #include "lowering_accessors.inc"
 #include "lowering_records.inc"
 #include "lowering_record_places.inc"
@@ -9453,6 +9892,7 @@ void Lowering::check_constructed(SymbolId cls, const Span& span, const Context& 
 // lowered exactly as the bare literal was before `new` was required, so the
 // emitted code is the same.
 IrNode Lowering::construct_list(const Expr& expr, Context& context, const IrType& list) {
+    if (table_type(list)) throw Diagnostic(expr.span, "a table requires a table literal").with_code("E0414");
     if (expr.operands.empty()) return node(IrOp::Collection, expr.span, list);
     if (expr.operands.size() != 1)
         throw Diagnostic(expr.span, "'new' for a list takes one list literal or range").with_code("E0420")
@@ -9959,7 +10399,8 @@ std::vector<Diagnostic> retired_comparison_chains(const std::vector<ParsedFile>&
     return result;
 }
 
-IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel) {
+IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std::size_t proof_fuel,
+                const BuildInputs& build) {
     auto* sink = DiagnosticSink::current();
     const auto mark = sink ? sink->size() : 0;
     lowering_reached_end = false;
@@ -10008,7 +10449,7 @@ IrProgram lower(const std::vector<ParsedFile>& files, LinkedImports linked, std:
         for (auto& form : retired) error.also(std::move(form));
     };
     try {
-        auto program = Lowering{}.run(files, std::move(linked), proof_fuel);
+        auto program = Lowering{}.run(files, std::move(linked), proof_fuel, build);
         lowering_reached_end = true;
         lowered = &program;
         // A program with a retired character literal or bracket tuple literal

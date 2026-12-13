@@ -419,6 +419,32 @@ Compiled compile(const Project& project, const Target& target, const BuildOption
                  bool native, const std::string& output_name, const std::vector<std::string>* http_origins = nullptr) {
     const auto source = entry_file(project, target);
     std::vector<std::string> command{argument_path(options.neura), "build"};
+    for (const auto& [name, candidate] : project.manifest.targets) {
+        if (&candidate == &target) {
+            command.insert(command.end(), {"--build-target", name, kind_text(target.kind.value),
+                                           argument_path(project.resolved.root)});
+            break;
+        }
+    }
+    if (const auto steps = project.manifest.comptime_steps)
+        command.insert(command.end(), {"--comptime-steps", std::to_string(*steps)});
+    if (const auto cells = project.manifest.comptime_cells)
+        command.insert(command.end(), {"--comptime-cells", std::to_string(*cells)});
+    for (const auto& [key, value] : target.options) {
+        std::string type, text;
+        if (const auto* s = std::get_if<std::string>(&value)) {
+            type = "string";
+            text = *s;
+        } else if (const auto* i = std::get_if<std::int64_t>(&value)) {
+            type = "int64";
+            text = std::to_string(*i);
+        } else {
+            type = "bool";
+            text = std::get<bool>(value) ? "true" : "false";
+        }
+        if (auto it = options.overrides.find(key); it != options.overrides.end()) text = it->second;
+        command.insert(command.end(), {"--build-option", key, type, text});
+    }
     if (native) {
         // Desktop.md, "Writing the native child": the child lives as long as the application.
         for (const auto* arg : {"--native", "--deny-all", "--max-steps", "18446744073709551615", "--allow-clock"})

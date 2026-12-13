@@ -78,6 +78,26 @@ After compiling a web or server target, the build reads the image's host imports
 
 The web target needs the browser runtime: `nvm.wasm` and `nvm.mjs` beside the page modules, found in `--web-runtime`, then `NEURA_WEB_RUNTIME`, then `share/neura/web` of the installation. An SDK built with the browser runtime installs both there; otherwise the build reports `E1031` and names the directory it searched.
 
+## Compile-time inputs
+
+The [compile-time libraries](../lang/Comptime.md#libraries) read the declared target name and kind and the options of the build. A default declares each option and sets its type. A target may override a default with a value of the same type. A command-line override takes precedence over both, for example `neura build --project neura.toml --target server --option tracing=true`. Option values may be booleans, signed 64-bit integers or strings.
+
+```toml
+[options]
+tracing = false
+batch = 32
+label = "local"
+
+[targets.server.options]
+batch = 128
+
+[comptime]
+steps = 2000000
+cells = 1000000
+```
+
+The optional `[comptime]` table sets positive evaluation budgets. An embedded file is resolved relative to its declaring source file. Both must lie inside the same project or source root after resolving symbolic links. Rebuild the declaring module when the file changes.
+
 ## bundle.json
 
 Every bundle has `bundle.json` at its root: canonical JSON (sorted keys, no spaces, integers only) with `schema` (1), `kind`, `id`, `name`, `version`, `language`, `image` (`path` and `digest`), `files` (each `path`, `sha256`, `bytes`, `media_type` and `initial`), `requires`, `capabilities`, `origins`, `limits` and `contracts`; a web bundle adds `csp`, `routing` and `base`, a desktop bundle `ui`, the SHA-256 of the embedded web bundle's `bundle.json`, and a `neura dev` build `"dev": true`. It holds no time and no absolute path. The identity of a bundle is the SHA-256 of `bundle.json`, which `neura build` prints.

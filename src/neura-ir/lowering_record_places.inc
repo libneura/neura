@@ -61,6 +61,8 @@ void Lowering::check_record_place(const IrNode& destination, const Context* cont
     };
     switch (root.op) {
     case IrOp::Index:
+        if (!root.operands.empty() && table_type(root.operands.front().type))
+            throw writable_through("this record belongs to an immutable table");
         // An element of an array or a list, which element assignment writes.
         if (!root.operands.empty() && (root.operands.front().type.kind == TypeKind::Array ||
                                        root.operands.front().type.kind == TypeKind::List))
@@ -316,6 +318,8 @@ void Lowering::check_mut_receiver(const IrNode& receiver, SymbolId method, const
             .label("a copy taken at the call")
             .help("declare the calling method 'mut' as well");
     case IrOp::Index:
+        if (!receiver.operands.empty() && table_type(receiver.operands.front().type))
+            throw called("this record belongs to an immutable table");
         // An element of an array or a list, borrowed in place for the call.
         if (receiver.operands.size() == 2 && (receiver.operands.front().type.kind == TypeKind::Array ||
                                               receiver.operands.front().type.kind == TypeKind::List))
@@ -635,6 +639,8 @@ bool Lowering::record_view_place(const IrNode& place, const IrType& type) const 
 // on the path is `last` or the outermost record's place is not writable).
 // A component borrows through the box of the record that holds it.
 IrNode Lowering::bind_record_view(IrNode place, const IrType& type, const Context* context) {
+    if (place.op == IrOp::Index && table_type(place.operands.front().type))
+        throw Diagnostic(place.span, "cannot borrow an element of an immutable table").with_code("E0402");
     if (record_component_place(place)) {
         check_record_place(place, context, "borrowed");
         if (const auto& root = record_place_root(place); root.type.kind == TypeKind::Record)

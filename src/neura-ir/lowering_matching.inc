@@ -1569,7 +1569,8 @@ Diagnostic Lowering::non_exhaustive_match(const Statement& stmt, const IrType& s
 }
 
 IrNode Lowering::general_match(const Statement& stmt, Context& context, bool produces_value, const IrType* expected,
-                               bool call_argument, ValueUse use, std::optional<IrNode> lowered_subject) {
+                               bool call_argument, ValueUse use, std::optional<IrNode> lowered_subject,
+                               std::vector<Names>* bindings) {
     // A collection literal matched by tuple patterns is a tuple, as it is
     // where a tuple is expected.
     const auto& written = stmt.expressions.front();
@@ -1727,6 +1728,7 @@ IrNode Lowering::general_match(const Statement& stmt, Context& context, bool pro
     const auto tests_end = result.body.size();
 
     // Phase two: the selected arm's result.
+    if (bindings) *bindings = arm_scopes;
     std::optional<IrType> match_type;
     if (expected && use == ValueUse::Ordinary) match_type = *expected;
     std::vector<IrNode> regions;

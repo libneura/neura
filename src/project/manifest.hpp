@@ -115,6 +115,8 @@ struct DesktopSettings {
     std::vector<Text> providers;
 };
 
+using BuildOption = std::variant<std::string, std::int64_t, bool>;
+
 struct Target {
     Span span;
     Located<TargetKind> kind;
@@ -123,6 +125,7 @@ struct Target {
     std::vector<Located<Capability>> capabilities;
     Named<LimitOverride> limits;
     std::variant<WebSettings, ServerSettings, DesktopSettings> settings;
+    Named<BuildOption> options{};
 };
 
 struct Manifest {
@@ -132,6 +135,8 @@ struct Manifest {
     Named<ExternalDependency> dependencies;
     Named<Target> targets;
     std::optional<Text> contracts_manifest;
+    Named<BuildOption> options{};
+    std::optional<std::int64_t> comptime_steps{}, comptime_cells{};
 };
 
 // Parse and validate the file-local project model. Paths retain their spelling.

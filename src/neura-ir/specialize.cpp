@@ -82,7 +82,7 @@ struct Context {
 
 std::string type_text(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1)
-        return type.kind == TypeKind::Array ? type_text(type.arguments.front()) + "[]"
+        return type.kind == TypeKind::Array ? type_text(type.arguments.front()) + "[" + type.name + "]"
                                             : "List<" + type_text(type.arguments.front()) + ">";
     if (type.kind == TypeKind::Tuple) {
         std::string text = "(";
@@ -132,7 +132,7 @@ std::string key(const IrType& type) {
 
 std::string display(const IrType& type) {
     if ((type.kind == TypeKind::Array || type.kind == TypeKind::List) && type.arguments.size() == 1) {
-        return type.kind == TypeKind::Array ? display(type.arguments.front()) + "[]"
+        return type.kind == TypeKind::Array ? display(type.arguments.front()) + "[" + type.name + "]"
                                             : "List<" + display(type.arguments.front()) + ">";
     }
     // A tuple as the source spells it, `(A, B)` and `(A,)`: an instance's
@@ -363,7 +363,11 @@ private:
             if (type.arguments.empty())
                 if (const auto payload = library_optional_payload(program_, type.symbol)) return written(*payload) + "?";
         }
-        if (type.kind == TypeKind::Array && type.arguments.size() == 1) return written(type.arguments.front()) + "[]";
+        if (type.kind == TypeKind::Array && type.arguments.size() == 1) return written(type.arguments.front()) + "[" + type.name + "]";
+        if (type.kind == TypeKind::List && type.name == "$table" && type.arguments.size() == 1) {
+            const auto domain = type.symbol == no_symbol ? "bool" : program_.symbols[type.symbol].name;
+            return "table<" + domain + ", " + written(type.arguments.front()) + ">";
+        }
         if (type.kind == TypeKind::List && type.arguments.size() == 1) return "List" + written(type.arguments);
         if (type.kind == TypeKind::Tuple) {
             std::string text = "(";
@@ -2125,6 +2129,27 @@ void erase_generic_borrow_boxes(IrProgram& program) {
 
 void specialize(IrProgram& program, const SpecializationLimits& limits) {
     erase_laws(program);
+    // Imports have been specialized. No compile-only body or recipe for
+    // reconstructing a constant belongs to the executable program.
+    std::set<SymbolId> compile_only;
+    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+        auto& item = program.symbols[id];
+        if (auto value = find_attribute(item, AttributeId::ComptimeValue)) compile_only.insert(value->value.symbol);
+        if (has_attribute(item, AttributeId::ComptimeOnly) ||
+            (item.kind != SymbolKind::Module && has_attribute(item, AttributeId::ComptimeTemplate)))
+            compile_only.insert(id);
+        std::erase_if(item.attributes, [](const auto& attr) {
+            return attr.id == AttributeId::ComptimeValue || attr.id == AttributeId::ComptimeOnly ||
+                   attr.id == AttributeId::ComptimeTemplate || attr.id == AttributeId::ComptimeTypes ||
+                   attr.id == AttributeId::ComptimeSnapshot || attr.id == AttributeId::ComptimeInstance;
+        });
+    }
+    for (auto id : compile_only) {
+        auto& item = program.symbols.at(id);
+        item.has_body = item.exported = false;
+        item.attributes.clear();
+    }
+    std::erase_if(program.bodies, [&](const IrBody& body) { return compile_only.contains(body.owner); });
     // Std.Reflect (docs/design/Reflect030.md): calls of the trusted
     // intrinsics become Reflect nodes, which specialization makes concrete.
     const bool reflects = prepare_reflection(program);

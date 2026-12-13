@@ -31,6 +31,7 @@ inline const char* suffix_text(TypeSuffix suffix) {
 
 struct Declaration;
 struct RecordTypeField;
+struct Expr;
 
 struct TypeSyntax {
     Span span;
@@ -50,6 +51,9 @@ struct TypeSyntax {
     // The token of each suffix, in the order of `suffixes`: both layers of
     // `??` name its one token.
     std::vector<Span> suffix_spans{};
+    // Sparse by suffix index. An absent length is an unsized array.
+    std::vector<std::shared_ptr<Expr>> lengths{};
+    std::shared_ptr<Expr> value_argument{};
 };
 
 // `text`, a type written without its suffixes, written with the suffixes
@@ -68,6 +72,7 @@ struct GenericParameter {
     Span span;
     std::string name;
     std::vector<TypeSyntax> bounds;
+    std::optional<Span> comptime{};
 };
 
 // One argument of a tag: `literal` or `name: literal` (docs/lang/Tags.md).
@@ -125,6 +130,7 @@ struct Parameter {
     // and the span from the '=' through the value. Lowering checks it.
     std::shared_ptr<Expr> default_value{};
     std::optional<Span> default_span{};
+    std::optional<Span> comptime{};
 };
 
 struct Declaration;
@@ -281,6 +287,8 @@ struct Expr {
     // A Collection written in square brackets and grouped in parentheses:
     // the span from '[' to ']', which the group's replaces in `span`.
     std::optional<Span> brackets{};
+    std::optional<Span> comptime{};
+    std::shared_ptr<Expr> projection{};
 };
 
 // The pattern and holes of an interpolated string. The pattern is the
@@ -378,6 +386,7 @@ struct Statement {
     // A statement directly in a block's braces, before which another
     // statement may be written (E0292's temporary).
     bool in_block{};
+    std::optional<Span> comptime{};
 };
 
 // The pattern of a match arm (docs/lang/CoreLanguage.md, Match). A whole
@@ -587,6 +596,8 @@ struct Declaration {
     // function member, `const` closes it and `let` leaves it open
     // (CoreLanguage.md, Closed and open declarations).
     Span introducer{};
+    bool comptime{};
+    bool comptime_statement{};
     bool constant{};
     // `last`: an assign-once binding. It is also `constant`; without an
     // initializer it is deferred and assigned exactly once later.

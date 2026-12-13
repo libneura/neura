@@ -8,6 +8,7 @@
 
 #include "c-import/c_import.hpp"
 #include "tool.hpp"
+#include "neura-ir/comptime.hpp"
 #include "diagnostic_render.hpp"
 #include "gpu_run.hpp"
 #include "lifecycle.hpp"
@@ -106,6 +107,7 @@ struct Options {
     // --max-errors was given.
     bool max_errors_set = false;
     // prove: deterministic normalization steps allowed per law.
+    BuildInputs build_inputs{};
     std::optional<std::size_t> proof_fuel;
     // Editor test discovery and execution. Human terminal output is the default.
     bool list_tests = false;

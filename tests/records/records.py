@@ -242,9 +242,9 @@ export let Envelope = module (
         result = run('emit-ir', library, '-o', module, cwd=self.directory)
         self.assertEqual(result.returncode, 0, result.stderr)
         # The module links library code that names class types, which needs 1.21, so it is
-        # written as the newest minor, above the 1.13 of records (docs/NirFormat.md, Released
+        # written as 1.24, above the 1.13 of records (docs/NirFormat.md, Released
         # versions).
-        self.assertEqual(module.read_bytes()[6:8], newest_nir_minor().to_bytes(2, 'little'))
+        self.assertEqual(module.read_bytes()[6:8], (24).to_bytes(2, 'little'))
         app = self.directory / 'wrapper-app.nra'
         app.write_text("""import "envelope.nir".Envelope as wrap;
 import Std.Io.Console as console;
@@ -269,10 +269,9 @@ let Main = module:program.Entry (
         # Only the init of each of the two records; equality, hash and text
         # are generated where they are used.
         self.assertEqual(len(generated), 2)
-        # A module that contains a record type needs NeuraIR 1.23 and is written as the newest
-        # minor.
+        # A module that contains a record type needs NeuraIR 1.23 and is written as 1.24.
         self.assertEqual((self.directory / 'shapes.nir').read_bytes()[4:8],
-                         bytes([1, 0]) + newest_nir_minor().to_bytes(2, 'little'))
+                         bytes([1, 0]) + (24).to_bytes(2, 'little'))
 
 
 PROPERTIES = '''
@@ -458,10 +457,10 @@ class StaticRequirementTests(unittest.TestCase):
             (directory / 'numbers.nra').write_text(STATIC)
             result = run('emit-ir', 'numbers.nra', '-o', 'numbers.nir', cwd=directory)
             self.assertEqual(result.returncode, 0, result.stderr)
-            # The library names class types, which needs 1.21, so it is written as the newest
-            # minor, above the 1.13 of static conformance (docs/NirFormat.md, Released versions).
+            # The library's class types need 1.21, written as 1.24, above the
+            # 1.13 of static conformance (docs/NirFormat.md, Released versions).
             data = (directory / 'numbers.nir').read_bytes()
-            self.assertEqual(data[4:8], bytes([1, 0]) + newest_nir_minor().to_bytes(2, 'little'))
+            self.assertEqual(data[4:8], bytes([1, 0]) + (24).to_bytes(2, 'little'))
             # No nil summaries: 1.22 and later carry none (docs/NirFormat.md, Revision 1.22).
             self.assertNotIn(b'NILS', data)
             images = []
@@ -539,7 +538,7 @@ export let Main = module : program.Entry (
             result = run('emit-ir', 'newer.nir', cwd=directory)
             self.assertNotEqual(result.returncode, 0)
             # 0.3.0 released 1.0 to 1.15 (docs/NirFormat.md, Released versions).
-            self.assertIn(f'NeuraIR format 1.{newest + 1} is not supported; this reader accepts 1.0 through 1.15 '
+            self.assertIn(f'NeuraIR format 1.{newest + 1} is not supported; this reader accepts 1.0 through 1.15, 1.24 '
                           f'and 1.{newest}',
                           result.stderr)
 

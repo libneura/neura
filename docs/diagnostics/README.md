@@ -486,6 +486,14 @@ Errors reported by the law checker. Some codes are reserved for later phases of 
 | [E1419](E1419.md) | independent proof checker disagrees with the compiler |
 | [E1420](E1420.md) | axiom declared outside the trusted standard library |
 | [E1421](E1421.md) | law feature unavailable |
+| [E1500](E1500.md) | missing compile-time value |
+| [E1501](E1501.md) | invalid compile-time operation |
+| [E1502](E1502.md) | compile-time evaluation failed |
+| [E1503](E1503.md) | compile-time evaluation limit exceeded |
+| [E1504](E1504.md) | invalid compile-time value |
+| [E1505](E1505.md) | invalid static projection |
+| [E1506](E1506.md) | invalid fixed array length or index |
+| [E1507](E1507.md) | invalid compile-time build input |
 
 ## Warnings
 

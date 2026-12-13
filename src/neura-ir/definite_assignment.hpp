@@ -46,6 +46,8 @@ struct DefiniteAssignmentOptions {
     // every field in `fields` is assigned, `instance` is partial, and the
     // arguments of `super.init(...)` use none of them (E0593).
     std::span<const InstanceMember> members{};
+    // Taken arm or iteration count in lowering order, including nested copies.
+    std::function<std::size_t(const Statement&)> selected{};
 };
 
 // The definite-assignment analysis for deferred `last` bindings

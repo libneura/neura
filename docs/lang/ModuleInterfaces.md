@@ -1,6 +1,6 @@
 # Module interfaces
 
-*Status: proposal for 0.3.1-rc.2. Nothing on this page is implemented in 0.3.1-rc.1 except where it says "today".*
+*Proposal for 0.3.1-rc.2. The development compiler implements [exported value and type requirements](Comptime.md#module-requirements) and [tables](#tables). See [feature status](Status.md#compile-time-evaluation) for the boundary.*
 
 This page replaces the earlier `module.contract` study, which was never part of the repository.
 
@@ -15,7 +15,7 @@ A module is already an interface: a bodyless function is a requirement, `module:
 - The contract's behaviour is stated with the laws that 0.3.1 ships. A closed module that writes no proof gets `decide`, and the reserved correctness tags become obligations checked by the same law checker.
 - An open module can be made injectable into a running program from a separately built archive; the evidence the loader checks is the law certificate.
 
-The proposal reserves one word, `table`. It uses `comptime` and the type name `type` from [Comptime](Comptime.md); [FullStack](FullStack.md) uses `table` for its routes.
+The development compiler recognizes `table` in type and literal positions. Existing value names such as `let table` are still valid. It uses `comptime` and the type name `type` from [Comptime](Comptime.md); [FullStack](FullStack.md) uses `table` for its routes.
 
 ## What exists today
 
@@ -207,8 +207,10 @@ const Classic = module:Rulebook (
 
 For an implementer, the check of a literal over enum `E` with variants `v1 ... vn` in declaration order is: reject a `_` arm that is not the last; resolve every other key to a variant of `E` or reject it; mark each variant seen, rejecting a second mark; if the last arm is `_`, reject it when every variant is marked; otherwise report every unmarked variant. A `bool` key is the same check over `false, true`. Lowering then builds the value as `n` entries in declaration order, filling unmarked entries with the `_` value, and a lookup reads the entry at the key's discriminant.
 
-<!-- example: fragment: proposed syntax, not implemented -->
+<!-- example: check -->
 ```neura
+const Light = enum (Red, Yellow, Green);
+
 let Lamp = module (
     export const Labels: table<Light, string>;
 
@@ -429,4 +431,3 @@ The proposal adds nothing to C import.
 | Image table names and a detached certificate file in the archive | Not fixed until the certificate-to-image link is designed. |
 | Optimizer use of facts in the first phases | A contract change that needs its own decision. |
 | `neura verify`, `neura inspect` of an archive, `neura test --contracts`, `--target nmod`, editor features | Tooling follows the phases; `.Tested` laws run under `neura test`. |
-| `export comptime` tables | A table requirement is `const`; a compile-time table waits for [Comptime](Comptime.md). |

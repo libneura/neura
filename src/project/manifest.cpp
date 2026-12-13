@@ -510,18 +510,28 @@ Located<TargetKind> read_kind(const TomlTable& table) {
     invalid_target(kind.span, "expected a target kind of 'web', 'server' or 'desktop'");
 }
 
-Target read_target(const TomlDocument& doc, const TomlEntry& entry, const Named<Package>& packages) {
+BuildOption read_option(const TomlEntry& entry) {
+    if (auto value = std::get_if<TomlValue>(&entry.item)) {
+        if (auto text = std::get_if<std::string>(&value->value)) return *text;
+        if (auto integer = std::get_if<std::int64_t>(&value->value)) return *integer;
+        if (auto flag = std::get_if<bool>(&value->value)) return *flag;
+    }
+    malformed(entry.key_span, "expected a bool, int64 or string option");
+}
+
+Target read_target(const TomlDocument& doc, const TomlEntry& entry, const Named<Package>& packages,
+                   const Named<BuildOption>& defaults) {
     const auto& table = as_table(doc, entry);
     auto kind = read_kind(table);
     switch (kind.value) {
     case TargetKind::Web:
-        keys(table, {"kind", "package", "entry", "capabilities", "styles", "routing", "origins", "limits"});
+        keys(table, {"options", "kind", "package", "entry", "capabilities", "styles", "routing", "origins", "limits"});
         break;
     case TargetKind::Server:
-        keys(table, {"kind", "package", "entry", "capabilities", "http", "origins", "sql", "config", "providers", "limits"});
+        keys(table, {"options", "kind", "package", "entry", "capabilities", "http", "origins", "sql", "config", "providers", "limits"});
         break;
     case TargetKind::Desktop:
-        keys(table, {"kind", "package", "entry", "capabilities", "ui", "bridge", "origins", "packaging",
+        keys(table, {"options", "kind", "package", "entry", "capabilities", "ui", "bridge", "origins", "packaging",
                      "sql", "providers", "limits"});
         break;
     }
@@ -540,8 +550,18 @@ Target read_target(const TomlDocument& doc, const TomlEntry& entry, const Named<
     case TargetKind::Server: settings = read_server(doc, table); break;
     case TargetKind::Desktop: settings = read_desktop(doc, table, entry.key_span); break;
     }
-    return {table.span, std::move(kind), std::move(package), std::move(module), std::move(capabilities),
-            std::move(limits), std::move(settings)};
+    Target target{table.span, std::move(kind), std::move(package), std::move(module), std::move(capabilities),
+                  std::move(limits), std::move(settings)};
+    target.options = defaults;
+    if (const auto* options = find(table, "options")) {
+        for (const auto& [name, item] : as_table(doc, *options).entries) {
+            if (!defaults.contains(name)) malformed(item.key_span, "undeclared build option '" + name + "'");
+            auto value = read_option(item);
+            if (value.index() != defaults.at(name).index()) malformed(item.key_span, "wrong build option type");
+            target.options[name] = std::move(value);
+        }
+    }
+    return target;
 }
 
 void check_package_graph(const Named<Package>& packages, const Named<ExternalDependency>& external) {
@@ -628,7 +648,7 @@ std::optional<LimitBounds> target_limit_bounds(TargetKind kind, std::string_view
 Manifest parse_manifest(std::string_view bytes, std::string_view file) {
     const auto doc = parse_toml(bytes, file);
     const auto& top = doc.root();
-    keys(top, {"schema", "project", "packages", "dependencies", "targets", "contracts"});
+    keys(top, {"schema", "project", "packages", "dependencies", "targets", "contracts", "options", "comptime"});
     const auto& schema = as_value<std::int64_t>(required(top, "schema"), "a decimal integer");
     if (std::get<std::int64_t>(schema.value) != 1) {
         throw Diagnostic(schema.span, "unsupported manifest schema; this SDK supports schema 1").with_code("E1021");
@@ -657,9 +677,29 @@ Manifest parse_manifest(std::string_view bytes, std::string_view file) {
         keys(table, {"manifest"});
         project.contracts_manifest = local_path(as_text(required(table, "manifest")));
     }
+    if (const auto* options = find(top, "options")) {
+        for (const auto& [name, entry] : as_table(doc, *options).entries) {
+            if (std::holds_alternative<TomlTableId>(entry.item)) {
+                const auto& definition = as_table(doc, entry);
+                keys(definition, {"default"});
+                project.options.emplace(name, read_option(required(definition, "default")));
+            } else {
+                project.options.emplace(name, read_option(entry));
+            }
+        }
+    }
+    if (const auto* limits = find(top, "comptime")) {
+        const auto& table = as_table(doc, *limits);
+        keys(table, {"steps", "cells"});
+        for (const auto& [name, entry] : table.entries) {
+            const auto limit = std::get<std::int64_t>(as_value<std::int64_t>(entry, "a positive integer").value);
+            if (limit < 1) malformed(entry.key_span, "a compile-time budget must be positive");
+            (name == "steps" ? project.comptime_steps : project.comptime_cells) = limit;
+        }
+    }
     if (const auto* item = find(top, "targets")) {
         for (const auto& [name, target] : as_table(doc, *item).entries) {
-            project.targets.emplace(name, read_target(doc, target, project.packages));
+            project.targets.emplace(name, read_target(doc, target, project.packages, project.options));
         }
         check_desktop_targets(project.targets);
     }

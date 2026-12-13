@@ -124,7 +124,7 @@ NEURA_TAG(Flatten, 35, Optimization, Callables, reserved, false, "", "0.2.0",
           "inline every call made by the function", "mark the callees .Inline(always: true)")
 NEURA_TAG(CompileTime, 36, Optimization, Callables | Values, reserved, false, "", "0.2.0",
           "evaluate during compilation",
-          "a const binding with a literal initializer is already folded; use const")
+          "use comptime to evaluate a binding or expression during compilation")
 
 // Concurrency
 NEURA_TAG(ThreadSafe, 37, Concurrency, Callables | Class, implemented, false, "", "0.2.0",

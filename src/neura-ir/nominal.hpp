@@ -71,6 +71,8 @@ inline std::vector<IrType> nominal_views(const IrProgram& program, const IrType&
 
 inline bool nominal_assignable(const IrProgram& program, const IrType& actual, const IrType& expected) {
     if (actual == expected) return true;
+    if (actual.kind == TypeKind::Array && expected.kind == TypeKind::Array &&
+        expected.name.empty() && actual.arguments == expected.arguments) return true;
     if (expected.kind != TypeKind::Object ||
         (actual.kind != TypeKind::Object && actual.kind != TypeKind::TypeParameter)) return false;
     const auto views = nominal_views(program, actual);

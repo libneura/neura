@@ -53,7 +53,7 @@ Bindings are visible from their declaration to the end of their enclosing block;
 
 ### Reserved words
 
-Besides the keywords, these words are reserved: `record`, `last`, `virtual`, `extension`, `defer`, `using`, `scope`, `spawn`, `select`, `iterator`, `loop`, `unless`, `with`, `mut`, `sealed` and `synchronized`. Each begins its own forms where this specification gives them, and some have no form yet. A reserved word may name a member that is a value (a field, a method or function, a property, or a constant or global of a module or class), and nothing else:
+Besides the keywords, these words are reserved: `comptime`, `record`, `last`, `virtual`, `extension`, `defer`, `using`, `scope`, `spawn`, `select`, `iterator`, `loop`, `unless`, `with`, `mut`, `sealed` and `synchronized`. Each begins its own forms where this specification gives them, and some have no form yet. A reserved word may name a member that is a value (a field, a method or function, a property, or a constant or global of a module or class), and nothing else:
 
 - directly after `.` or `?.`, as in `items.last()` and `source.iterator()`;
 - as the declared name of such a member of a class, record, interface or module;
@@ -1173,6 +1173,8 @@ A comparison is written for each value and joined with `||` or `&&`: `x == 0 || 
 The comparison chain of 0.3.0, `x == 0 or 1 or 2` and `x != 0 and 1`, which compared one subject with several values joined by `or` or `and`, is retired: it is [E0292](../diagnostics/E0292.md), and `neura check --fix` writes each comparison, with the subject again where reading it twice cannot be told from reading it once and in a `const chain_subject` before the statement otherwise. The words `and` and `or` join no comparison; `or` stays the separator of [overloads](#function-overloads).
 
 ## Limits
+
+[Compile-time evaluation](Comptime.md) defaults to 1,000,000 operations and 1,000,000 heap cells per evaluation. The frame limit is 1,024. A build also counts the copies of `comptime for` against the step limit. Use the [project settings](../apps/Projects.md#compile-time-inputs) or pass `--comptime-steps N` and `--comptime-cells N` to the compiler.
 
 A program is accepted or rejected by its text alone: the limits below are constants of the language, the same on every platform. The compiler runs its work on a thread whose stack has the same explicit size everywhere, 2 GiB, and each limit is chosen so that the deepest walk the compiler makes over a program at that limit uses at most a quarter of it. Only the commands that parse or lower source start that thread ([Tooling](Tooling.md#the-compilers-thread)).
 

@@ -454,6 +454,14 @@ NEURA_RESERVED_DIAGNOSTIC(E1418, "mutable reference escapes an invariant field")
 NEURA_RESERVED_DIAGNOSTIC(E1419, "independent proof checker disagrees with the compiler")
 NEURA_DIAGNOSTIC(E1420, "axiom declared outside the trusted standard library")
 NEURA_DIAGNOSTIC(E1421, "law feature unavailable")
+NEURA_DIAGNOSTIC(E1500, "missing compile-time value")
+NEURA_DIAGNOSTIC(E1501, "invalid compile-time operation")
+NEURA_DIAGNOSTIC(E1502, "compile-time evaluation failed")
+NEURA_DIAGNOSTIC(E1503, "compile-time evaluation limit exceeded")
+NEURA_DIAGNOSTIC(E1504, "invalid compile-time value")
+NEURA_DIAGNOSTIC(E1505, "invalid static projection")
+NEURA_DIAGNOSTIC(E1506, "invalid fixed array length or index")
+NEURA_DIAGNOSTIC(E1507, "invalid compile-time build input")
 #undef NEURA_RESERVED_DIAGNOSTIC
 
 // Warnings, NEURA_WARNING(code, name, title). The name is what -W<name>,

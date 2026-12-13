@@ -231,6 +231,11 @@ struct ScalarPairEvidence {
     unsigned overlap_native_yields = 0;
     unsigned overlap_native_steals = 0;
     unsigned overlap_verified_steals = 0;
+    // Single-exclusive-worker proof: yield the actual scalar cursor and
+    // reject its old ownership tenure when that same worker reacquires it.
+    bool verify_scalar_claim_isolation = false;
+    unsigned scalar_legacy_attempts_rejected = 0;
+    unsigned scalar_old_same_worker_claims_rejected = 0;
 };
 
 struct RunLimits {

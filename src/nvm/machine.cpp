@@ -641,11 +641,13 @@ public:
     static constexpr std::size_t max_workers = 8;
 
     explicit QueuedScalarPool(const ScalarPairEvidence& options, bool overlap_probe = false)
-        : workers_domain_(options.queued_workers, options.queued_workers),
+        : workers_domain_(options.queued_workers, options.queued_workers, ParallelWorkers::Ownership::StrictClaims),
           count_(options.queued_workers), hold_(options.verify_initial_worker_barrier),
           late_(options.verify_late_result), wait_(options.verify_wait_for_result),
           overlap_probe_(overlap_probe), native_yield_(options.yield_overlapping_scalar_prefixes),
-          force_steal_(options.verify_scalar_steal) {}
+          force_steal_(options.verify_scalar_steal), verify_claim_(options.verify_scalar_claim_isolation) {
+        if (verify_claim_ && count_ != 1) throw std::invalid_argument("claim isolation probe needs one worker");
+    }
     ~QueuedScalarPool() { stop(); }
 
     bool start(unsigned fail_after) {
@@ -743,6 +745,8 @@ public:
     unsigned native_yields() const { return native_yields_; }
     unsigned native_steals() const { return native_steals_; }
     unsigned verified_steals() const { return verified_steals_; }
+    unsigned rejected_legacy() const { return rejected_legacy_; }
+    unsigned rejected_stale_same_worker() const { return rejected_stale_same_worker_; }
 
 private:
     struct Slot {
@@ -757,13 +761,28 @@ private:
 
     void work(std::size_t worker) {
         while (const auto claim = workers_domain_.take_claim(worker)) {
-            const auto& ticket = claim->task;
+            const auto& ticket = claim->task();
             auto& slot = slots_[ticket.payload];
             ScalarSliceJob* job = nullptr;
             bool request_yield = false, migrated = false, proves_steal = false;
             {
                 std::unique_lock lock(mutex_);
                 if (slot.ticket != ticket || !slot.job) std::terminate();
+                if (verify_claim_) {
+                    // Deliberate boundary probe on the actual native job,
+                    // with a valid stable task ID but the wrong authority.
+                    if (workers_domain_.complete(worker, ticket) ||
+                        workers_domain_.arm_wait(worker, ticket) ||
+                        workers_domain_.submit_local(worker, ticket.payload)) std::terminate();
+                    rejected_legacy_ += 3;
+                    if (slot.yielded_from == worker) {
+                        if (!prior_probe_claim_ || prior_probe_claim_->task() != ticket ||
+                            workers_domain_.complete_claim(worker, *prior_probe_claim_) ||
+                            workers_domain_.yield_local(worker, *prior_probe_claim_)) std::terminate();
+                        prior_probe_claim_.reset();
+                        ++rejected_stale_same_worker_;
+                    }
+                }
                 slot.running = true;
                 peak_ = std::max(peak_, ++active_);
                 if (slot.yielded_from) {
@@ -802,6 +821,7 @@ private:
                     // then coordinator. Once yielded, no touches to job/slot.
                     if (!stopping_ && !slot.revoked && workers_domain_.yield_local(worker, *claim)) {
                         slot.yielded_from = worker;
+                        if (verify_claim_) prior_probe_claim_ = *claim;
                         slot.running = false;
                         --active_;
                         ++native_yields_;
@@ -852,6 +872,11 @@ private:
     const bool overlap_probe_;
     const bool native_yield_;
     const bool force_steal_;
+    const bool verify_claim_;
+    // The isolation probe is limited to one worker and one live packet.
+    std::optional<ParallelWorkers::Claim> prior_probe_claim_;
+    unsigned rejected_legacy_ = 0;
+    unsigned rejected_stale_same_worker_ = 0;
     std::optional<Ticket> proof_ticket_;
     bool proof_claimed_ = false;
     unsigned native_yields_ = 0;
@@ -1129,6 +1154,8 @@ public:
                 (evidence.yield_overlapping_scalar_prefixes && !evidence.overlapping_scalar_escrows) ||
                 (evidence.verify_scalar_steal &&
                  (!evidence.yield_overlapping_scalar_prefixes || !evidence.verify_escrow_overlap)) ||
+                (evidence.verify_scalar_claim_isolation &&
+                 (!evidence.exclusive_scalar_lease || evidence.dual_scalar_escrow || evidence.overlapping_scalar_escrows)) ||
                 (!evidence.overlapping_scalar_escrows && evidence.overlap_worker_count != 2) ||
                 (evidence.overlap_worker_count != 2 && evidence.overlap_worker_count != 4 &&
                  evidence.overlap_worker_count != 8) ||
@@ -6708,6 +6735,8 @@ private:
         ScalarPairEvidence options;
         options.queued_workers = 1;
         options.verify_wait_for_result = true;
+        options.verify_scalar_claim_isolation = observed.verify_scalar_claim_isolation;
+        options.yield_overlapping_scalar_prefixes = options.verify_scalar_claim_isolation;
         exclusive_scalar_pool_ = std::make_unique<QueuedScalarPool>(options);
         const auto ok = exclusive_scalar_pool_->start(observed.simulate_startup_failure_after);
         observed.workers_started += exclusive_scalar_pool_->starts();
@@ -6734,6 +6763,8 @@ private:
         if (!exclusive_scalar_pool_) return;
         exclusive_scalar_pool_->stop();
         evidence->workers_stopped += exclusive_scalar_pool_->stops();
+        evidence->scalar_legacy_attempts_rejected += exclusive_scalar_pool_->rejected_legacy();
+        evidence->scalar_old_same_worker_claims_rejected += exclusive_scalar_pool_->rejected_stale_same_worker();
         exclusive_scalar_pool_.reset();
         exclusive_scalar_retired_ = true;
     }

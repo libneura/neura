@@ -73,11 +73,12 @@ Observation execute(const nvr::Image& image, std::uint64_t quantum, std::uint64_
     out.evidence.verify_reject_first_transition = probe == 3;
     out.evidence.exclusive_scalar_lease = probe >= 4;
     out.evidence.dual_scalar_escrow = probe == 5;
-    out.evidence.overlapping_scalar_escrows = probe >= 6;
+    out.evidence.overlapping_scalar_escrows = probe >= 6 && probe <= 9;
     out.evidence.verify_escrow_overlap = probe == 6 || probe == 9;
     out.evidence.overlap_worker_count = overlap_workers;
-    out.evidence.yield_overlapping_scalar_prefixes = probe >= 8;
+    out.evidence.yield_overlapping_scalar_prefixes = probe == 8 || probe == 9;
     out.evidence.verify_scalar_steal = probe == 9;
+    out.evidence.verify_scalar_claim_isolation = probe == 10;
     nvm::StringSink sink, error;
     nvm::StringSource input("");
     nvm::ConsoleWriteLine console(sink);
@@ -562,6 +563,39 @@ void verify_native_scalar_steals(const nvr::Image& image) {
     }
 }
 
+
+void verify_strict_claim_isolation(const nvr::Image& image) {
+    unsigned untagged = 0, stale_same_worker = 0;
+    for (auto quantum : {1, 2, 3, 7, 64, 1024}) {
+        for (bool deadline : {false, true}) {
+            for (auto max_steps : {120, 1'000'000}) {
+                const auto reference = execute(image, quantum, max_steps, false, deadline);
+                const auto tested = execute(image, quantum, max_steps, true, deadline, false, ~0U, 0, 10);
+                same(reference, tested);
+                untagged += tested.evidence.scalar_legacy_attempts_rejected;
+                stale_same_worker += tested.evidence.scalar_old_same_worker_claims_rejected;
+            }
+        }
+    }
+    check(stale_same_worker && untagged >= 6 * stale_same_worker,
+          "the real detached cursor did not reject untagged or stale same-worker access");
+    nvm::RunLimits normal, proof;
+    normal.tier = proof.tier = 0;
+    normal.task_quantum = proof.task_quantum = 1;
+    nvm::ScalarPairEvidence evidence;
+    evidence.exclusive_scalar_lease = evidence.verify_scalar_claim_isolation = true;
+    proof.scalar_pair_evidence = &evidence;
+    const auto reference = recorded(image, normal);
+    const auto tested = recorded(image, proof);
+    const auto stale_when_recorded = evidence.scalar_old_same_worker_claims_rejected;
+    check(stale_when_recorded && nvm::write_trace(reference) == nvm::write_trace(tested) &&
+          nvm::replay(image, reference, {}, proof).matches && nvm::replay(image, tested, {}, normal).matches &&
+          evidence.scalar_old_same_worker_claims_rejected > stale_when_recorded,
+          "same-worker reacquisition changed recorded behavior or was not exercised");
+    std::cout << untagged << " rejected untagged actions and " << stale_same_worker
+              << " rejected old same-worker tenures on actual detached cursors\n";
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -578,6 +612,7 @@ int main(int argc, char** argv) {
         verify_overlapping_escrows(image);
         verify_refilled_escrow_widths(image);
         verify_native_scalar_steals(image);
+        verify_strict_claim_isolation(image);
         unsigned pairs = 0, committed = 0, both = 0, rejected = 0, deadlines = 0;
         unsigned evaluated_blocks = 0, committed_blocks = 0, multiblock = 0;
         for (auto quantum : {1, 2, 3, 7, 64, 1024}) {

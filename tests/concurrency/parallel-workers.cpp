@@ -10,8 +10,12 @@
 #include <memory>
 #include <stdexcept>
 #include <thread>
+#include <type_traits>
 
 using neura::nvm::ParallelWorkers;
+
+static_assert(!std::is_constructible_v<ParallelWorkers::Claim, ParallelWorkers::Task, std::uint64_t>,
+              "Only the coordinator may mint an execution claim");
 
 #define CHECK(expr) do { \
     if (!(expr)) { std::cerr << "line " << __LINE__ << ": " << #expr << '\n'; std::abort(); } \
@@ -179,26 +183,51 @@ void duplicate_waiting_consumers_are_rejected() {
 }
 
 void yielded_claims_never_authorize_an_old_owner() {
-    ParallelWorkers pool(2, 1);
+    ParallelWorkers pool(2, 1, ParallelWorkers::Ownership::StrictClaims);
     const auto identity = pool.submit(314).value();
+    bool untagged_take_rejected = false;
+    try { pool.take(0); } catch (const std::logic_error&) { untagged_take_rejected = true; }
+    CHECK(untagged_take_rejected);
     const auto first = pool.take_claim(0).value();
-    CHECK(first.task == identity);
+    CHECK(first.task() == identity);
+    CHECK(!pool.complete(0, first.task()));
+    CHECK(!pool.arm_wait(0, first.task()) && !pool.submit_local(0, 99));
+    CHECK(!pool.commit_park(0, {first.task(), 1}) && !pool.notify({first.task(), 1}));
     CHECK(!pool.yield_local(1, first));
     CHECK(pool.yield_local(0, first));
     CHECK(!pool.submit(315));  // The same continuation still owns capacity.
     CHECK(!pool.complete_claim(0, first));
     const auto second = pool.take_claim(0).value();
-    CHECK(second.task == identity && second.tenure != first.tenure);
+    CHECK(second.task() == identity && second != first);
+    CHECK(!pool.complete(0, first.task()) && !pool.arm_wait(0, second.task()));
     CHECK(!pool.complete_claim(0, first) && !pool.yield_local(0, first));
     CHECK(pool.yield_local(0, second));
     const auto stolen = pool.take_claim(1).value();
-    CHECK(stolen.task == identity && stolen.tenure != first.tenure && stolen.tenure != second.tenure);
+    CHECK(stolen.task() == identity && stolen != first && stolen != second);
     CHECK(!pool.complete_claim(1, second) && !pool.yield_local(1, second));
     CHECK(!pool.complete_claim(0, stolen));
     pool.stop();
     CHECK(!pool.yield_local(1, stolen));
     CHECK(pool.complete_claim(1, stolen));  // In-flight owner can release after stop.
     CHECK(!pool.take_claim(0) && !pool.take_claim(1));
+}
+
+void legacy_coordinator_never_admits_claim_ownership() {
+    ParallelWorkers pool(1, 1, ParallelWorkers::Ownership::LegacyTasks);
+    const auto identity = pool.submit(314).value();
+    bool tagged_take_rejected = false;
+    try { pool.take_claim(0); } catch (const std::logic_error&) { tagged_take_rejected = true; }
+    CHECK(tagged_take_rejected && pool.take(0) == identity);
+    ParallelWorkers strict(1, 1, ParallelWorkers::Ownership::StrictClaims);
+    CHECK(strict.submit(314));
+    const auto other = strict.take_claim(0).value();
+    CHECK(!pool.complete_claim(0, other) && !pool.yield_local(0, other));
+    CHECK(strict.complete_claim(0, other));
+    strict.stop();
+    const auto wait = pool.arm_wait(0, identity).value();
+    CHECK(pool.notify(wait) && pool.commit_park(0, wait));
+    CHECK(pool.take(0) == identity && pool.complete(0, identity));
+    pool.stop();
 }
 
 int main() {
@@ -208,5 +237,6 @@ int main() {
     wait_ownership_and_stale_tickets();
     early_wake_does_not_publish_owned_work();
     yielded_claims_never_authorize_an_old_owner();
+    legacy_coordinator_never_admits_claim_ownership();
     for (unsigned i = 0; i != 100; ++i) concurrent_wake_and_shutdown();
 }

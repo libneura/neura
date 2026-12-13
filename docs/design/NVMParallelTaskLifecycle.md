@@ -527,3 +527,14 @@ witness and is released on shutdown; it is not the scheduling policy or a
 performance claim. No interpreter poll, provider operation, or language
 scheduler event is introduced by a native yield. The production reference
 scheduler's default and the user-visible CLI remain unchanged.
+
+The native coordinator chooses its ownership API when constructed. Legacy
+task-runner instances still use their existing bare Task and park/wake path.
+Resumable scalar pools use the strict Claim API exclusively. Only the
+coordinator can mint a Claim; a stable Task
+can identify a packet but cannot complete it, arm or notify a wait, or
+enqueue local work using a bare worker index. Strict Claim operations are
+likewise unavailable to legacy pools. A dedicated one-worker probe yields
+a real NVR cursor to the same native worker, then tries the old tenure and
+bare Task operations before resuming with the current tenure. Rejection does
+not retire any steps or change trace bytes.

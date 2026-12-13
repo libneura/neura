@@ -31,22 +31,37 @@ public:
     // Stable task identity plus this one execution tenure. Previous owners
     // cannot publish or complete a continuation after it was handed back,
     // even if the same native worker later reacquires the same Task.
-    struct Claim {
-        Task task;
-        std::uint64_t tenure;
+    class Claim {
+    public:
+        const Task& task() const { return task_; }
+        bool operator==(const Claim&) const = default;
+
+    private:
+        friend class ParallelWorkers;
+        Claim(Task task, std::uint64_t tenure) : task_(task), tenure_(tenure) {}
+        Task task_;
+        std::uint64_t tenure_;
     };
 
-    // Capacity bounds all live slots, including parked and running work.
-    ParallelWorkers(std::size_t workers, std::size_t capacity);
+    // A coordinator chooses one ownership API for its whole lifetime.
+    // Claims may resume after a yield; an untagged Task must never authorize
+    // work on such a coordinator, including after same-worker reacquisition.
+    enum class Ownership : std::uint8_t { LegacyTasks, StrictClaims };
 
-    // External work is queued FIFO. A running worker may submit locally.
+    // Capacity bounds all live slots, including parked and running work.
+    ParallelWorkers(std::size_t workers, std::size_t capacity,
+                    Ownership ownership = Ownership::LegacyTasks);
+
+    // External work is queued FIFO. A legacy running worker may submit
+    // locally; strict workers can only yield their own existing Claim.
     // The caller publishes the payload (identified by a caller-owned ID)
     // before submission; another worker may take it before submit returns.
     std::optional<Task> submit(std::uint64_t payload);
     std::optional<Task> submit_local(std::size_t worker, std::uint64_t payload);
 
-    // Returns no task once stopped. A worker may not take again before it has
-    // relinquished its previous task. A concurrent take on the same index
+    // Returns no task once stopped. Using the other ownership API throws
+    // without dequeueing. A worker may not take again before it has relinquished
+    // its previous task. A concurrent take on the same index
     // is rejected even when the first caller has not yet claimed a task.
     // All worker indices are zero-based.
     std::optional<Task> take(std::size_t worker);
@@ -59,7 +74,8 @@ public:
     // On success the old owner must not access the continuation again.
     bool yield_local(std::size_t worker, Claim claim);
 
-    // First arm a wait while still running. A notification can be retained but
+    // Legacy ownership only. First arm a wait while still running.
+    // A notification can be retained but
     // cannot enqueue the task until its worker commits the park. Do not touch
     // the task's execution state after a successful commit.
     std::optional<Wait> arm_wait(std::size_t worker, Task task);
@@ -103,6 +119,7 @@ private:
     std::mutex mutex_;
     std::condition_variable ready_;
     const std::uint64_t incarnation_;
+    const Ownership ownership_;
     std::vector<Slot> slots_;
     std::vector<Worker> workers_;
     std::vector<std::size_t> free_;
@@ -116,6 +133,7 @@ private:
     std::optional<Task> admit(Queue& queue, std::uint64_t payload);
     void release(std::size_t slot);
     Task ticket(std::size_t slot) const;
+    std::optional<Claim> take_owned(std::size_t worker);
     bool valid(Task task) const;
     bool owned(std::size_t worker, Task task) const;
     bool owned(std::size_t worker, Claim claim) const;

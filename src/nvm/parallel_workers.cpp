@@ -20,8 +20,8 @@ std::uint64_t next_incarnation() {
 
 } // namespace
 
-ParallelWorkers::ParallelWorkers(std::size_t workers, std::size_t capacity)
-    : incarnation_(next_incarnation()), slots_(capacity), workers_(workers) {
+ParallelWorkers::ParallelWorkers(std::size_t workers, std::size_t capacity, Ownership ownership)
+    : incarnation_(next_incarnation()), ownership_(ownership), slots_(capacity), workers_(workers) {
     if (workers == 0 || capacity == 0)
         throw std::invalid_argument("parallel worker and slot counts must be positive");
     free_.reserve(capacity);
@@ -60,8 +60,8 @@ bool ParallelWorkers::owned(std::size_t worker, Task task) const {
 }
 
 bool ParallelWorkers::owned(std::size_t worker, Claim claim) const {
-    return owned(worker, claim.task) && ticket(claim.task.slot) == claim.task &&
-           slots_[claim.task.slot].tenure == claim.tenure;
+    return owned(worker, claim.task_) && ticket(claim.task_.slot) == claim.task_ &&
+           slots_[claim.task_.slot].tenure == claim.tenure_;
 }
 
 void ParallelWorkers::release(std::size_t slot) {
@@ -87,6 +87,7 @@ std::optional<ParallelWorkers::Task> ParallelWorkers::submit(std::uint64_t paylo
 }
 
 std::optional<ParallelWorkers::Task> ParallelWorkers::submit_local(std::size_t worker, std::uint64_t payload) {
+    if (ownership_ != Ownership::LegacyTasks) return std::nullopt;
     std::lock_guard lock(mutex_);
     if (worker >= workers_.size()) return std::nullopt;
     const auto slot = workers_[worker].current;
@@ -95,12 +96,20 @@ std::optional<ParallelWorkers::Task> ParallelWorkers::submit_local(std::size_t w
 }
 
 std::optional<ParallelWorkers::Task> ParallelWorkers::take(std::size_t index) {
-    const auto claim = take_claim(index);
-    if (claim) return claim->task;
+    if (ownership_ != Ownership::LegacyTasks)
+        throw std::logic_error("legacy take on strict parallel coordinator");
+    const auto claim = take_owned(index);
+    if (claim) return claim->task();
     return std::nullopt;
 }
 
 std::optional<ParallelWorkers::Claim> ParallelWorkers::take_claim(std::size_t index) {
+    if (ownership_ != Ownership::StrictClaims)
+        throw std::logic_error("strict take on legacy parallel coordinator");
+    return take_owned(index);
+}
+
+std::optional<ParallelWorkers::Claim> ParallelWorkers::take_owned(std::size_t index) {
     std::unique_lock lock(mutex_);
     if (index >= workers_.size()) throw std::out_of_range("parallel worker index");
     auto& worker = workers_[index];
@@ -137,13 +146,15 @@ std::optional<ParallelWorkers::Claim> ParallelWorkers::take_claim(std::size_t in
 }
 
 bool ParallelWorkers::complete(std::size_t worker, Task task) {
+    if (ownership_ != Ownership::LegacyTasks) return false;
     std::lock_guard lock(mutex_);
     return owned(worker, task) && complete_owned(worker, task);
 }
 
 bool ParallelWorkers::complete_claim(std::size_t worker, Claim claim) {
+    if (ownership_ != Ownership::StrictClaims) return false;
     std::lock_guard lock(mutex_);
-    return owned(worker, claim) && complete_owned(worker, claim.task);
+    return owned(worker, claim) && complete_owned(worker, claim.task_);
 }
 
 bool ParallelWorkers::complete_owned(std::size_t worker, Task task) {
@@ -155,20 +166,22 @@ bool ParallelWorkers::complete_owned(std::size_t worker, Task task) {
 }
 
 bool ParallelWorkers::yield_local(std::size_t worker, Claim claim) {
+    if (ownership_ != Ownership::StrictClaims) return false;
     std::lock_guard lock(mutex_);
     if (stopped_ || !owned(worker, claim)) return false;
-    auto& slot = slots_[claim.task.slot];
+    auto& slot = slots_[claim.task_.slot];
     if (slot.state != State::Running || slot.tenure == std::numeric_limits<std::uint64_t>::max()) return false;
     workers_[worker].current = empty;
     slot.worker = empty;
     slot.operation = 0;
     slot.notified = false;
-    push(workers_[worker].local, claim.task.slot);
+    push(workers_[worker].local, claim.task_.slot);
     ready_.notify_one();
     return true;
 }
 
 std::optional<ParallelWorkers::Wait> ParallelWorkers::arm_wait(std::size_t worker, Task task) {
+    if (ownership_ != Ownership::LegacyTasks) return std::nullopt;
     std::lock_guard lock(mutex_);
     if (stopped_ || !owned(worker, task) || slots_[task.slot].state != State::Running ||
         serial_ == std::numeric_limits<std::uint64_t>::max() ||
@@ -181,6 +194,7 @@ std::optional<ParallelWorkers::Wait> ParallelWorkers::arm_wait(std::size_t worke
 }
 
 bool ParallelWorkers::commit_park(std::size_t worker, Wait wait) {
+    if (ownership_ != Ownership::LegacyTasks) return false;
     std::lock_guard lock(mutex_);
     if (!owned(worker, wait.task)) return false;
     auto& slot = slots_[wait.task.slot];
@@ -198,6 +212,7 @@ bool ParallelWorkers::commit_park(std::size_t worker, Wait wait) {
 }
 
 bool ParallelWorkers::notify(Wait wait) {
+    if (ownership_ != Ownership::LegacyTasks) return false;
     std::lock_guard lock(mutex_);
     if (stopped_ || !valid(wait.task)) return false;
     auto& slot = slots_[wait.task.slot];

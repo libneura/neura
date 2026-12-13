@@ -4,6 +4,7 @@
 #include "rendezvous_roots.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <mutex>
 #include <limits>
@@ -30,7 +31,7 @@ public:
     static constexpr std::size_t root_capacity = 128;
     enum class Status { Read, Bounds, Refused };
     enum class ReaderMode { Exclusive, Shared };
-    enum class Store { Written, Bounds, Refused };
+    enum class Store { Prepared, Written, Bounds, Refused };
 
     // A single already charged store, authorized by the VM after proving
     // exact private-region ownership and rejecting aliases.
@@ -53,6 +54,15 @@ public:
         RendezvousRoots::ContinuationKey key_;
     };
 
+private:
+    struct ArmedStore {
+        Heap::Ref ref;
+        std::uint64_t index;
+        std::uint64_t bits;
+    };
+    enum class PairDecision { Open, Committed, Aborted };
+
+public:
     // At most one bounded read or armed store. No view or Ref escapes. A Borrow is
     // thread-affine and must be destroyed before poll, park or finish.
     class Borrow {
@@ -61,11 +71,14 @@ public:
         Borrow& operator=(const Borrow&) = delete;
         Borrow(Borrow&& other) noexcept
             : gate_(std::exchange(other.gate_, nullptr)), worker_(other.worker_),
-              lock_(std::move(other.lock_)), attempted_(other.attempted_) {}
+              lock_(std::move(other.lock_)), armed_(std::exchange(other.armed_, std::nullopt)),
+              attempted_(other.attempted_) {}
         Borrow& operator=(Borrow&&) = delete;
         ~Borrow() {
             if (!gate_) return;
             if (gate_->workers_[worker_].thread != std::this_thread::get_id()) std::terminate();
+            if (armed_ && gate_->disjoint_) gate_->abandon_armed_store();
+            armed_.reset();
             std::visit([](auto& lock) { lock.unlock(); }, lock_);
             gate_->workers_[worker_].borrowed = false;
         }
@@ -76,13 +89,33 @@ public:
             return gate_->load(gate_->workers_[worker_], handle, type, index);
         }
 
+        Store prepare_wide_store(std::uint64_t handle, std::uint32_t type,
+                                 std::uint64_t index, std::uint64_t bits) {
+            if (!owned_here() || (!std::holds_alternative<Exclusive>(lock_) && !gate_->disjoint_) ||
+                std::exchange(attempted_, true)) return Store::Refused;
+            return gate_->prepare_wide_store(gate_->workers_[worker_], handle, type, index, bits, armed_);
+        }
+
+        Store commit_wide_store() {
+            if (!owned_here() || !armed_ || (gate_->disjoint_ &&
+                gate_->pair_decision_.load(std::memory_order_acquire) != PairDecision::Committed))
+                return Store::Refused;
+            // The armed Ref and its exact storage are still covered by this
+            // loan. All fallible admission checks already ran. A violation
+            // now is an invariant failure, not a retry/partial success.
+            const auto store = *std::exchange(armed_, std::nullopt);
+            if (!gate_->heap_.store_existing_wide_region_word(store.ref, store.index, store.bits))
+                std::terminate();
+            return Store::Written;
+        }
+
+        // The live single-writer VM already committed its own opcode.
+        // Concurrent pairs must go through a separate authority decision.
         Store store_wide(std::uint64_t handle, std::uint32_t type,
                          std::uint64_t index, std::uint64_t bits) {
-            if (!gate_ || gate_->workers_[worker_].thread != std::this_thread::get_id() ||
-                (!std::holds_alternative<Exclusive>(lock_) && !gate_->disjoint_) ||
-                std::exchange(attempted_, true))
-                return Store::Refused;
-            return gate_->store_wide(gate_->workers_[worker_], handle, type, index, bits);
+            if (!gate_ || gate_->disjoint_) return Store::Refused;
+            const auto result = prepare_wide_store(handle, type, index, bits);
+            return result == Store::Prepared ? commit_wide_store() : result;
         }
 
     private:
@@ -98,9 +131,14 @@ public:
 
         Borrow(PrivateHeapReadGate& gate, std::size_t worker)
             : gate_(&gate), worker_(worker), lock_(acquire(gate)) {}
+        bool owned_here() const {
+            return gate_ && gate_->workers_[worker_].thread == std::this_thread::get_id();
+        }
+
         PrivateHeapReadGate* gate_;
         std::size_t worker_;
         Lease lock_;
+        std::optional<ArmedStore> armed_;
         bool attempted_ = false;
     };
 
@@ -122,6 +160,22 @@ public:
         : heap_(heap), scheduler_(scheduler), types_(verified.types), workers_(2),
           roots_(2, root_capacity, 2), mode_(ReaderMode::Shared), write_(), disjoint_(disjoint) {
         if (!validate_disjoint()) throw std::invalid_argument("wide stores require disjoint exact region arrays");
+    }
+
+    // Authority-only, single decision. No grant before both validated,
+    // held capabilities are ready. This is an irrevocable store grant, not
+    // a replacement for the VM's earlier scheduling and budget decisions.
+    bool grant_prepared_pair() {
+        if (!disjoint_ || std::this_thread::get_id() != authority_ ||
+            pair_ready_.load(std::memory_order_acquire) != 3) return false;
+        auto expected = PairDecision::Open;
+        return pair_decision_.compare_exchange_strong(expected, PairDecision::Committed, std::memory_order_acq_rel);
+    }
+
+    bool abort_prepared_pair() {
+        if (!disjoint_ || std::this_thread::get_id() != authority_) return false;
+        auto expected = PairDecision::Open;
+        return pair_decision_.compare_exchange_strong(expected, PairDecision::Aborted, std::memory_order_acq_rel);
     }
 
     // The publisher retains all original roots until begin has succeeded.
@@ -290,6 +344,10 @@ public:
     void stop() {
         std::lock_guard lock(phase_mutex_);
         stopped_ = true;
+        if (disjoint_) {
+            auto expected = PairDecision::Open;
+            pair_decision_.compare_exchange_strong(expected, PairDecision::Aborted, std::memory_order_acq_rel);
+        }
         roots_.stop();
         if (!collecting_) pending_.reset();
     }
@@ -392,8 +450,8 @@ private:
                x && y && (x->end <= y->first || y->end <= x->first);
     }
 
-    Store store_wide(const Worker& worker, std::uint64_t handle, std::uint32_t type,
-                     std::uint64_t index, std::uint64_t bits) {
+    Store prepare_wide_store(const Worker& worker, std::uint64_t handle, std::uint32_t type,
+                             std::uint64_t index, std::uint64_t bits, std::optional<ArmedStore>& arm) {
         // Physical buffers were sealed before either claim was admitted.
         // Each matching first-tenure ticket is the sole writer of its own
         // spent flag and disjoint buffer; no aggregate counter is mutated.
@@ -404,7 +462,8 @@ private:
         const auto& expected = proof.receiver;
         if (handle != expected.handle || type != expected.heap_type || expected.kind != EntryKind::Array ||
             index != proof.index || bits != proof.bits || !scalar_wide_array(type) ||
-            heap_.has_storage_aliases() || (disjoint_ && !validate_disjoint())) return Store::Refused;
+            heap_.has_storage_aliases() || (disjoint_ && (!validate_disjoint() ||
+                pair_decision_.load(std::memory_order_acquire) != PairDecision::Open))) return Store::Refused;
         if (!std::ranges::any_of(packet(worker), [&](const auto& root) {
                 return root.handle == handle && root.heap_type == type && root.kind == expected.kind;
             }) || !expected.matches_live(heap_)) return Store::Refused;
@@ -412,7 +471,15 @@ private:
         if (!heap_.in_region(entry) || heap_.declared_width(entry) != ElementWidth::W8 ||
             heap_.elements(entry).width != ElementWidth::W8) return Store::Refused;
         if (index >= heap_.length(entry)) return Store::Bounds;
-        return heap_.store_existing_wide_region_word(entry, index, bits) ? Store::Written : Store::Refused;
+        arm = ArmedStore{entry, index, bits};
+        if (disjoint_) pair_ready_.fetch_or(1U << *i, std::memory_order_acq_rel);
+        return Store::Prepared;
+    }
+
+    void abandon_armed_store() noexcept {
+        auto expected = PairDecision::Open;
+        if (!pair_decision_.compare_exchange_strong(expected, PairDecision::Aborted, std::memory_order_acq_rel) &&
+            expected == PairDecision::Committed) std::terminate();
     }
 
     Heap& heap_;
@@ -427,6 +494,9 @@ private:
     const std::optional<WideStorePermit> write_;
     const std::optional<std::array<WideStorePermit, 2>> disjoint_;
     std::array<bool, 2> spent_{};
+    const std::thread::id authority_ = std::this_thread::get_id();
+    std::atomic<unsigned> pair_ready_ = 0;
+    std::atomic<PairDecision> pair_decision_ = PairDecision::Open;
     bool disjoint_closed_ = false; // Under phase_mutex_; a stop never rearms writes.
     std::optional<Epoch> pending_;
     bool collecting_ = false;

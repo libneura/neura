@@ -750,3 +750,69 @@ precharged opcode. It must not speculatively mutate a not-yet-selected
 sibling. Concurrent commit of independent VM stores requires a separately
 proved scheduling/step-credit and trap/effect-order contract. There is no
 new source syntax, default setting, or throughput claim.
+
+### Precharged two-turn boundary: what still blocks a VM grant
+
+A runtime grant cannot be derived from two runnable handles alone.
+`State::decide` invokes the optional `ScheduleChooser` on the live tick and
+queue **after** the preceding task parks; it can first deliver a cancel,
+timer, or provider Poll event. It then resets the selected task's poll
+count, restores its frames, and can close a waiting scope or materialize
+a deferred fault. `State::poll` may leave the same task running when its
+quantum has not expired (or when it is the only ready task). Calling a
+stateful chooser twice in advance also changes when, or whether, the
+second chooser invocation occurs. Consequently speculative pure read
+receipts are not authority to mutate a second task.
+
+The smallest reference-compatible candidate to implement next is a
+specialized two-turn batch at the **pre-decision** boundary, with no current
+frame and two already-started ordinary children at the head of the FIFO:
+
+- Exclude a custom chooser, block/task observers, task dumps, replay
+  publication callbacks, open hook/scope-budget interventions, host/timer
+  work and cancellation, deferred faults, and close-on-wake. Freeze the
+  exact ready prefix, task identities, frame cursor/initialization, and
+  queue generation. An incompatible profile continues serially.
+- Begin with quantum one. Verify a bounded, deterministic fragment in
+  each actual frame: for example, one exact authorized private scalar
+  store followed by a single unconditional `Continue` with `poll`.
+  Nothing may fault, call, return, allocate, open refs, generate another
+  scheduling event, or branch away from the terminal poll. Verify initialized
+  slot and identity-lane operands, exact root ownership, real array bounds,
+  and disjoint backing before the irrevocable decision. Do not weaken the
+  reference interpreter's trap checks to make a block eligible.
+- Reserve all logical steps against the caller's `advance_slice` allowance,
+  cumulative ceiling, and both actual frame-local call budgets. Reserve
+  non-allocating publication for queue/state/tick/log updates. Current
+  `park` appends to a `std::deque`, `decide` may append to a schedule
+  vector and invoke callbacks, and `prepare_step` may initialize profile
+  and block-plan storage; these are not an allocation-free retirement
+  contract. One option for a narrowly gated FIFO batch is to preflight
+  all publication capacity, use a fixed two-turn receipt and rotate existing
+  queue slots (no deque growth), then verify the exact A-dispatch,
+  A-park, B-dispatch, B-park order. A bounded caller with room for only
+  A must not see B mutate before returning.
+- Resolve each actual frame through immutable descriptors and its own
+  bounded scratch and root packet. The reference singleton
+  `State::inputs_`, `outputs_`, `wires_`, assignment/argument buffers,
+  `active_block_` pointers, and lazy graph/trace caches may not be loaned
+  to two workers. Any generalized fragment plan must own or preinitialize
+  those inputs without mutating reference planner state on a worker.
+- Only after both current native loans are fully armed and every reservation
+  is secured may the authority grant the pair. Before the grant, any
+  refusal or shutdown abandons both without touching application bytes.
+  After the grant there is no serial retry and no user-visible partial
+  success. Each store uses fixed byte storage and cannot decline a normal
+  check; loss of an already committed worker is an internal runtime failure.
+  Retire the authority transitions and logical charges in A-then-B order.
+  Keep everything else on the reference scheduler until independently
+  qualified.
+
+The standalone disjoint Heap gate now tests the irrevocable **backing
+operation** boundary, not the earlier VM decision: both actual workers
+validate and arm a write while holding their independent loans. Only their
+creating authority may grant the pair, once, and only after both ready
+publications. Two real writes follow a grant; two genuinely armed writes
+leave both arrays unchanged on abort. Worker action after the grant needs
+no allocator or additional scheduling operation. This does not yet prove a
+VM queue retirement or reserve application instruction credits.

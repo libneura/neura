@@ -2177,6 +2177,9 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME nvm-parallel-heap-gate-model COMMAND "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/model/test_parallel_heap_gate.py")
     set_tests_properties(nvm-parallel-heap-gate-model PROPERTIES TIMEOUT 15)
+    add_test(NAME nvm-reference-pair-reservation-model COMMAND "${Python3_EXECUTABLE}" -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/model/test_reference_pair_reservation.py")
+    set_tests_properties(nvm-reference-pair-reservation-model PROPERTIES TIMEOUT 15)
     add_test(NAME nvm-parallel-replay-model COMMAND "${Python3_EXECUTABLE}" -B
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/model/parallel_replay.py")
     set_tests_properties(nvm-parallel-replay-model PROPERTIES TIMEOUT 30)
@@ -4175,7 +4178,7 @@ if(BUILD_TESTING)
         server-native-app-response-fixture server-versioned-app-root server-initialized-app-seed server-scoped-heap-app
         server-scoped-app-replay server-dynamic-scoped-app server-prepared-scoped-app server-prepared-scoped-replay
         nvm-prepared-benchmark-compatibility nvm-linux-release-evidence nvm-prepared-lifecycle-evidence
-        nvm-parallel-task-lifecycle-model nvm-parallel-heap-gate-model nvm-parallel-replay-model
+        nvm-parallel-task-lifecycle-model nvm-parallel-heap-gate-model nvm-reference-pair-reservation-model nvm-parallel-replay-model
         concurrency-legacy-traces nvm-internal-reference-replay nvm-bounded-replay-qualification nvm-reference-root-audit
         nvm-w1-benchmark-accounting nvm-w1-benchmark-eligibility nvm-w2-response-contract
         nvm-w3-response-contract nvm-w2-w3-dependency-preflight nvm-w4-response-contract nvm-w5-idle-contract nvm-w6-overload-contract nvm-w6-overload-driver

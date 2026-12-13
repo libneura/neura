@@ -115,8 +115,8 @@ void verify_disjoint_live_writes() {
     }
     check(rejected == 3, "disjoint proof admitted an overlapping, duplicate or unmanaged permit");
     Gate gate(heap, native, image, permits);
-    std::latch first_claimed(1), both_borrowed(2), write(1), both_written(2), release_first(1), release_second(1),
-        first_dropped(1), collect_requested(1);
+    std::latch first_claimed(1), both_borrowed(2), prepare(1), both_armed(2), denied_workers(2), write(1),
+        both_written(2), release_first(1), release_second(1), first_dropped(1), collect_requested(1);
     std::atomic<unsigned> dropped = 0;
     std::atomic<bool> swept = false;
     const auto mutate = [&](std::size_t worker) {
@@ -131,10 +131,20 @@ void verify_disjoint_live_writes() {
             auto borrow = gate.borrow(worker, *claim);
             check(borrow.has_value(), "disjoint writer could not acquire its mutable buffer");
             both_borrowed.count_down();
+            prepare.wait();
+            check(borrow->store_wide(ids[worker], 1, 1, written[worker]) == Gate::Store::Refused,
+                  "dual mutation used single-store shortcut");
+            check(borrow->prepare_wide_store(ids[worker], 1, 1, written[worker]) == Gate::Store::Prepared &&
+                  borrow->commit_wide_store() == Gate::Store::Refused,
+                  "independent writer mutated before pair grant");
+            both_armed.count_down();
+            both_armed.wait();
+            check(!gate.grant_prepared_pair() && !gate.abort_prepared_pair(), "native worker decided its own grant");
+            denied_workers.count_down();
             write.wait();
-            check(borrow->store_wide(ids[worker], 1, 1, written[worker]) == Gate::Store::Written,
-                  "independent writer did not mutate its real backing word");
-            check(borrow->store_wide(ids[1 - worker], 1, 1, written[worker]) == Gate::Store::Refused,
+            check(borrow->commit_wide_store() == Gate::Store::Written,
+                  "independent prevalidated writer did not mutate its real backing word");
+            check(borrow->commit_wide_store() == Gate::Store::Refused,
                   "independent writer escaped its one-shot permit");
             both_written.count_down();
             (worker == 0 ? release_first : release_second).wait();
@@ -150,7 +160,8 @@ void verify_disjoint_live_writes() {
     std::jthread first(mutate, 0);
     first_claimed.wait();
     std::jthread second(mutate, 1);
-    both_borrowed.wait(); // Both actual independently authorized mutable leases coexist.
+    both_borrowed.wait(); // Both independently owned mutable leases coexist.
+    check(!gate.grant_prepared_pair(), "authority committed before both workers prevalidated their stores");
     const auto epoch = gate.request();
     check(epoch.has_value(), "could not request a collector fence for both writers");
     std::jthread collector([&] {
@@ -173,6 +184,10 @@ void verify_disjoint_live_writes() {
         check(result == Gate::Collect::Completed, "collector did not sweep after both actual writers drained");
     });
     collect_requested.wait();
+    prepare.count_down();
+    denied_workers.wait();
+    check(gate.grant_prepared_pair() && !gate.grant_prepared_pair() && !gate.abort_prepared_pair(),
+          "both-pair grant was not exact and irrevocable");
     write.count_down();
     both_written.wait(); // Neither actual store was delayed until its peer dropped.
     release_first.count_down();
@@ -200,14 +215,75 @@ void verify_disjoint_live_writes() {
           "cannot bind the legitimate claimant for cross-store check");
     {
         auto borrow = protected_pair.borrow(0, *claimant);
-        check(borrow && borrow->store_wide(ids[1], 1, 1, 77) == Gate::Store::Refused,
+        check(borrow && borrow->prepare_wide_store(ids[1], 1, 1, 77) == Gate::Store::Refused &&
+              borrow->commit_wide_store() == Gate::Store::Refused,
               "a fresh native claimant wrote to its peer before using its own permit");
     }
     check(protected_pair.finish(0, *claimant) && spoof.complete_claim(0, *claimant) &&
           heap.element(heap.find(ids[1]), 1) == written[1], "wrong claimant changed its peer's backing");
     spoof.stop();
+
+    // Both workers really arm a different, irreversible update. Abort
+    // after both validations, before authorization, and prove both
+    // existing arrays remain byte-identical at their relevant elements.
+    ParallelWorkers aborted_native(2, 2, ParallelWorkers::Ownership::StrictClaims);
+    const auto c = aborted_native.submit(17), d = aborted_native.submit(18);
+    check(c && d, "cannot issue aborted-pair domain");
+    const std::array<Gate::WideStorePermit, 2> aborted_permits{{{*c, roots[0], 1, 13},
+                                                               {*d, roots[1], 1, 19}}};
+    Gate aborted(heap, aborted_native, image, aborted_permits);
+    std::latch first_aborted_ready(1), both_aborted_ready(2), decision_made(1);
+    const auto abandoned = [&](std::size_t worker) {
+        const auto claim = aborted_native.take_claim(worker);
+        const auto& permit = aborted_permits[worker];
+        check(claim && claim->task() == permit.ticket && aborted.begin(worker, *claim, std::span(roots).subspan(worker, 1)),
+              "cannot bind aborted-pair claimant");
+        {
+            auto borrow = aborted.borrow(worker, *claim);
+            check(borrow && borrow->prepare_wide_store(ids[worker], 1, 1, permit.bits) == Gate::Store::Prepared,
+                  "aborted pair never really armed the live write");
+            if (worker == 0) first_aborted_ready.count_down();
+            both_aborted_ready.count_down();
+            decision_made.wait();
+            check(borrow->commit_wide_store() == Gate::Store::Refused, "aborted pair still mutated Heap");
+        }
+        check(aborted.finish(worker, *claim) && aborted_native.complete_claim(worker, *claim),
+              "aborted pair did not return both live claims");
+    };
+    std::jthread cancelled_a(abandoned, 0);
+    first_aborted_ready.wait();
+    std::jthread cancelled_b(abandoned, 1);
+    both_aborted_ready.wait();
+    check(aborted.abort_prepared_pair() && !aborted.grant_prepared_pair(), "aborted pair was revivable");
+    decision_made.count_down();
+    cancelled_a.join();
+    cancelled_b.join();
+    check(heap.element(heap.find(ids[0]), 1) == written[0] && heap.element(heap.find(ids[1]), 1) == written[1],
+          "aborted armed pair changed a real cell");
+    // Returning a ready loan before the decision revokes the whole
+    // batch, even if the second exact claimant subsequently becomes ready.
+    ParallelWorkers lost_native(2, 2, ParallelWorkers::Ownership::StrictClaims);
+    const auto e = lost_native.submit(31), f = lost_native.submit(32);
+    check(e && f, "cannot issue loss-check pair");
+    const std::array<Gate::WideStorePermit, 2> lost_permits{{{*e, roots[0], 1, 38},
+                                                            {*f, roots[1], 1, 48}}};
+    Gate lost(heap, lost_native, image, lost_permits);
+    for (std::size_t i = 0; i < lost_permits.size(); ++i) {
+        const auto claim = lost_native.take_claim(i);
+        check(claim && lost.begin(i, *claim, std::span(roots).subspan(i, 1)), "cannot bind loss-check claimant");
+        {
+            auto borrow = lost.borrow(i, *claim);
+            check(borrow && borrow->prepare_wide_store(ids[i], 1, 1, lost_permits[i].bits) ==
+                       (i == 0 ? Gate::Store::Prepared : Gate::Store::Refused),
+                  "lost ready loan did not fence the second claimant");
+        }
+        check(lost.finish(i, *claim) && lost_native.complete_claim(i, *claim), "loss-check custody did not return");
+    }
+    check(!lost.grant_prepared_pair() && heap.element(heap.find(ids[0]), 1) == written[0] &&
+          heap.element(heap.find(ids[1]), 1) == written[1], "lost ready loan could authorize late stores");
     std::cout << "overlapping_live_writers=2 collector_after_both_drained=passed"
-                 " disjoint_admission_refusals=3 peer_store_refused=1\n";
+                 " disjoint_admission_refusals=3 peer_store_refused=1 authority_pair_grant=1"
+                 " aborted_pair_stores=0 lost_ready_pair_stores=0\n";
 }
 
 void verify_shared_readers() {

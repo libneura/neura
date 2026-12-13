@@ -39,6 +39,7 @@ public:
     static constexpr auto reviewed_scoped_role = "scoped-reference-reviewed-v1";
     static constexpr auto isolated_dispatch_fixture_role = "isolated-reference-dispatch-fixture-v1";
     static constexpr auto outbound_stream_fixture_role = "serial-outbound-stream-fixture-v1";
+    static constexpr auto reviewed_stream_role = "serial-outbound-reviewed-v1";
 
     static bool spawn_supported() noexcept;
     static PreparedMuxProcess start(const std::filesystem::path& host_executable, const std::filesystem::path& image,
@@ -58,6 +59,7 @@ public:
                                                                Clock::time_point deadline, std::stop_token cancel = {});
 
     static PreparedMuxProcess start_outbound_stream_fixture(const PreparedMuxImage&, Clock::time_point deadline);
+    static PreparedMuxProcess start_reviewed_stream(const PreparedMuxImage&, Clock::time_point deadline);
 
     ~PreparedMuxProcess();
     PreparedMuxProcess(PreparedMuxProcess&& other) noexcept;
@@ -72,7 +74,7 @@ public:
     void terminate() noexcept;
 
 private:
-    enum class Profile { BodylessApp, ScopedFixture, ReviewedScopedApp, IsolatedDispatchFixture, OutboundStreamFixture };
+    enum class Profile { BodylessApp, ScopedFixture, ReviewedScopedApp, IsolatedDispatchFixture, OutboundStreamFixture, ReviewedOutboundStream };
     static PreparedMuxProcess start_profile(const std::filesystem::path&, const PreparedMuxImage&,
                                              std::size_t, Clock::time_point, std::stop_token, Profile);
     PreparedMuxProcess(int channel, pid_t pid) : channel_(channel), pid_(pid) {}
@@ -95,6 +97,7 @@ using PreparedScopedFactory = std::unique_ptr<PreparedScopedFixture>(*)(
     int channel, std::shared_ptr<const nvr::Image>, std::size_t request_limit);
 int run_prepared_scoped_fixture(int argc, char** argv, PreparedScopedFactory);
 int run_prepared_outbound_stream_fixture(int argc, char** argv, PreparedScopedFactory);
+int run_prepared_reviewed_stream(int argc, char** argv, PreparedScopedFactory);
 
 using PreparedReviewedAppFactory = std::unique_ptr<PreparedScopedFixture>(*)(
     int channel, ScopedAppProfileV1, std::size_t request_limit);

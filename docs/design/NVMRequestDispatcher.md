@@ -502,7 +502,7 @@ limit cannot expose another chunk or a successful terminal marker.
 App close must be followed by normal VM completion, NWM2 Done, and
 clean process reap before the final HTTP terminator.
 
-The loopback test holds the responder's acknowledgement after its
+The original diagnostic proof held the responder's acknowledgement after its
 first real chunk is visible, verifies no subsequent output and checks
 that a separate confined peer still finishes. This is a deterministic
 writer-credit backpressure check, not a TCP slow-reader throughput
@@ -512,3 +512,38 @@ refusals are tested separately. This is a single-response, test-only
 serial transport seam. It is not reviewed long-lived streaming,
 an installed route, request-body streaming, or an asynchronous
 general-purpose provider.
+
+### Reviewed outbound embedding
+
+The same typed writer-credit wire can now be used by the private Linux
+worker library through `PreparedStreamImage`, `PreparedStreamSupervisor`,
+and the dedicated `run_prepared_stream_supervisor_child` entry. Approval
+for this role is explicit and separate from the buffered reviewed App
+profile. Its role label and authenticated Ready distinguish it from
+both the buffered roles and the prior diagnostic streaming role. The
+installed server still does not dispatch it.
+
+A prepared stream is single-use, admits one writer owner and one
+bodyless request, and charges child startup, all ACKs and the owner reap
+against the original request deadline. The driver checks the IPv4
+loopback peer supplied by its embedder and the trusted caller retains
+HTTP/1 listener and Host policy. The exact stream opcode, sequence,
+status, framing, credit and resource limits are the same as in the
+diagnostic proof. The concrete embedded writer/worker has no ACK or
+delay injection hook. No convenience API permits repeating a completed
+or failed request on the same held producer.
+
+The loopback tests now drive the concrete reviewed pair with genuine SDK
+stream output on two distinct, sealed and confined child processes. A
+test-local writer wrapper withholds its actual TCP write acknowledgement
+while the other process finishes. The lone altered-ACK case remains in
+the explicitly different diagnostic fixture. An incompatible App/provider,
+mismatched image pin, unsupported deadline or alternate bootstrap role
+cannot become Ready through this API.
+
+The closed three-operation buffered App still cannot express
+incremental publication or close. In particular, this does not yet put
+two streams in a single persistent App heap: that requires a separately
+specified and verified request-scoped publication, lifetime, resource
+and soft-cancellation contract. Neither reviewed private profile is an
+installed route or a production scheduler qualification.

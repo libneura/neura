@@ -1485,7 +1485,8 @@ if(UNIX AND NOT EMSCRIPTEN)
     target_link_libraries(neura_server_worker PUBLIC neura_server_worker_wire)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_sources(neura_server_worker PRIVATE src/server/prepared_mux_worker.cpp src/server/prepared_mux_supervisor.cpp
-            src/server/prepared_scoped_supervisor.cpp src/server/prepared_scoped_worker.cpp src/nvm/reactor_wakeup.cpp)
+            src/server/prepared_scoped_supervisor.cpp src/server/prepared_scoped_worker.cpp
+            src/server/prepared_stream_supervisor.cpp src/server/prepared_stream_worker.cpp src/nvm/reactor_wakeup.cpp)
     endif()
     if(TARGET neura_sql)
         target_compile_definitions(neura_server_worker PUBLIC NEURA_HAS_SQL)

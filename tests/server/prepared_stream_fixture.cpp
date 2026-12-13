@@ -1,4 +1,6 @@
-#include "prepared_outbound_stream.hpp"
+#include "server/prepared_stream_worker.hpp"
+#include "server/scoped_app_profile.hpp"
+#include "server/prepared_stream_supervisor.hpp"
 #include "http_writer_mailbox_fixture.hpp"
 #include "util/sha256.hpp"
 
@@ -10,113 +12,95 @@
 namespace {
 using namespace neura;
 using namespace neura::server;
-using namespace neura::testing::outbound;
+using namespace neura::server::detail::outbound;
 namespace tcp = neura::testing::http_writer_fixture;
 
 void check(bool ok, const char* detail) {
     if (!ok) throw std::runtime_error(detail);
 }
 
-enum class Result { Completed, Closed, Rejected, Cancelled };
+using Result = PreparedStreamResult;
 struct Gate {
     std::promise<void> prefix;
     std::atomic<bool> reached{false}, release{false};
 };
 
-Result stream(PreparedMuxProcess& process, Wire& wire, MuxClock::Anchors anchors, const http::RequestHead& head,
-              http::ResponseWriter& writer, Clock::time_point deadline, const std::function<bool()>& disconnected,
-              Gate* gate = nullptr, bool wrong_ack = false) {
-    const auto same_time = MuxClock::now();
-    const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - Clock::now()).count();
-    if (!same_time || left <= 0 || static_cast<std::uint64_t>(left) > INT64_MAX - *same_time) return Result::Rejected;
-    const auto grant = MuxClock::remaining(anchors.front(), *same_time + static_cast<std::uint64_t>(left));
-    nvm::ServerRequest request;
-    request.method = head.method;
-    request.target = head.target;
-    request.scheme = "http";
-    request.peer = "127.0.0.1";
-    for (const auto& field : head.headers) request.headers.emplace_back(field.name, field.value);
-    if (!grant || head.framing != http::BodyFraming::None || head.expect_continue ||
-        !BodylessAppExchange::supported(request, /*timed=*/true)) {
-        if (writer.start(501, {}, 0) == http::StreamStatus::Ready) (void)writer.finish();
-        return Result::Rejected;
-    }
-    if (!wire.send(FrameKind::Assign, encode_assign(request), deadline, grant) ||
-        !wire.send(FrameKind::BodyEnd, {}, deadline)) return Result::Closed;
+// Test responder wrapper, not a production writer dependency. Keep the
+// real TCP prefix visible while this owner's write credit is still held.
+class HeldWriter final : public http::ResponseWriter {
+public:
+    HeldWriter(http::ResponseWriter& writer, Gate* gate, Clock::time_point until, const std::function<bool()>& disconnected)
+        : writer_(writer), gate_(gate), until_(until), disconnected_(disconnected) {}
 
-    PreparedStreamCredit credit;
-    std::optional<std::vector<std::uint8_t>> chunk;
-    bool opened = false, ended = false;
-    const auto cancel = [&] {
-        credit.cancel();
-        (void)wire.send(FrameKind::Cancel, {}, deadline);
-        return Result::Cancelled;
-    };
-    while (auto packet = wire.read(deadline, disconnected)) {
-        if (disconnected()) return cancel();
-        switch (packet->frame.kind) {
-        case FrameKind::Head: {
-            const auto decoded = decode_head(packet->frame.body);
-            if (opened || !decoded || decoded->status != 200 || decoded->body_length != -1 ||
-                decoded->headers != nvm::HeaderPairs{{"Content-Type", std::string(media)}})
-                return Result::Rejected;
-            if (writer.start(200, {{"Content-Type", std::string(media)}}, {}) != http::StreamStatus::Ready)
-                return cancel();
-            opened = true;
-            break;
-        }
-        case FrameKind::BodyChunk:
-            if (!opened || ended || chunk || !credit.can_offer(packet->frame.body.size())) return Result::Rejected;
-            chunk = std::move(packet->frame.body);
-            break;
-        case FrameKind::Call: {
-            const auto receipt = PreparedStreamCredit::decode(packet->frame.body);
-            if (!chunk || !receipt || credit.offer(chunk->size(), receipt->vm_sequence) != receipt)
-                return Result::Rejected;
-            const std::string_view bytes(reinterpret_cast<const char*>(chunk->data()), chunk->size());
-            if (writer.write(bytes) != http::StreamStatus::Ready) return cancel();
-            if (gate && !gate->reached.exchange(true)) {
-                gate->prefix.set_value();
-                while (!gate->release.load() && !disconnected() && Clock::now() < deadline)
-                    std::this_thread::sleep_for(1ms);
-            }
-            if (disconnected() || Clock::now() >= deadline) return cancel();
-            auto acknowledge = *receipt;
-            if (wrong_ack) ++acknowledge.vm_sequence;
-            if (!wire.send(FrameKind::Return, PreparedStreamCredit::encode(acknowledge, 0), deadline) ||
-                !credit.acknowledge(*receipt)) return Result::Closed;
-            chunk.reset();
-            break;
-        }
-        case FrameKind::BodyEnd:
-            if (!opened || chunk || !credit.finish()) return Result::Rejected;
-            ended = true;
-            break;
-        case FrameKind::Done:
-            if (!ended || !process.reap_until(deadline)) return Result::Closed;
-            return writer.finish() == http::StreamStatus::Ready ? Result::Completed : Result::Cancelled;
-        default: return Result::Rejected;
-        }
+    http::StreamStatus start(int status, const std::vector<http::Header>& fields,
+                             std::optional<std::uint64_t> size) override { return writer_.start(status, fields, size); }
+    http::StreamStatus write(std::string_view bytes) override {
+        const auto written = writer_.write(bytes);
+        if (written != http::StreamStatus::Ready || !gate_ || gate_->reached.exchange(true)) return written;
+        gate_->prefix.set_value();
+        while (!gate_->release.load() && !disconnected_() && Clock::now() < until_) std::this_thread::sleep_for(1ms);
+        return disconnected_() ? http::StreamStatus::Failed : written;
     }
-    if (disconnected()) return cancel();
-    return Result::Closed; // Do not publish a final HTTP chunk for a failed App.
-}
+    http::StreamStatus finish() override { return writer_.finish(); }
+    bool started() const override { return writer_.started(); }
+    void on_cancel(std::function<void()> callback) override { writer_.on_cancel(std::move(callback)); }
+
+private:
+    http::ResponseWriter& writer_;
+    Gate* gate_;
+    Clock::time_point until_;
+    const std::function<bool()>& disconnected_;
+};
+
+// Separate legacy fixture endpoint permits an intentional incorrect
+// credit answer. The concrete reviewed parent uses Wire directly.
+class DiagnosticWire final : public Wire {
+public:
+    using Wire::Wire;
+    bool send(FrameKind kind, std::vector<std::uint8_t> data, Clock::time_point until,
+              std::optional<MuxDeadline> grant = {}) {
+        if (kind == FrameKind::Return) {
+            auto receipt = PreparedStreamCredit::decode(data, 0);
+            check(receipt.has_value(), "expected structurally typed writer acknowledgement");
+            ++receipt->vm_sequence;
+            data = PreparedStreamCredit::encode(*receipt, 0);
+        }
+        return Wire::send(kind, std::move(data), until, grant);
+    }
+};
 
 struct Request {
-    explicit Request(const PreparedMuxImage& image, std::string_view target, Gate* gate = nullptr, bool wrong = false)
-        : child(PreparedMuxProcess::start_outbound_stream_fixture(image, Clock::now() + 2s)),
-          pid(child.pid()), anchors(child.receive_anchors(Clock::now() + 1s)),
-          wire(child.release_socket(), PeerRole::Host), client(open(target, gate, wrong)) {}
+    Request(const PreparedStreamImage& approved, std::string_view target, Gate* gate = nullptr,
+            const PreparedMuxImage* negative = nullptr)
+        : client(open(approved, target, gate, negative)) {}
 
-    tcp::Fd open(std::string_view target, Gate* gate, bool wrong) {
+    tcp::Fd open(const PreparedStreamImage& approved, std::string_view target, Gate* gate, const PreparedMuxImage* negative) {
         sockaddr_in at{};
         const auto listener = tcp::listen(at);
-        return tcp::connect_using(at, listener.value, target, [&, gate, wrong](const auto& head, auto& writer, auto deadline,
-                                                      const std::function<bool()>& disconnected) {
+        return tcp::connect_using(at, listener.value, target, [this, &approved, gate, negative](
+                    const auto& head, auto& owner, auto deadline, const std::function<bool()>& disconnected) {
             try {
-                result = stream(child, wire, anchors, head, writer, deadline - http::host_deadline_margin, disconnected, gate, wrong);
+                HeldWriter writer(owner, gate, deadline - http::host_deadline_margin, disconnected);
+                if (negative) {
+                    auto child = PreparedMuxProcess::start_outbound_stream_fixture(*negative, Clock::now() + 2s);
+                    const auto pid = child.pid();
+                    const auto anchors = child.receive_anchors(Clock::now() + 1s);
+                    DiagnosticWire wire(child.release_socket(), PeerRole::Host);
+                    result = pump(child, wire, anchors, head, writer, deadline - http::host_deadline_margin, disconnected);
+                    child.terminate();
+                    siginfo_t status{};
+                    check(::waitid(P_PID, static_cast<id_t>(pid), &status, WEXITED | WNOHANG | WNOWAIT) < 0 && errno == ECHILD,
+                          "diagnostic fixture did not reap its exact producer");
+                } else {
+                    auto supervisor = PreparedStreamSupervisor::prepare(approved, deadline);
+                    result = supervisor->serve_loopback(head, writer, "127.0.0.1", disconnected);
+                    check(supervisor->reaped(), "concrete stream exposed an outcome before reaping its producer");
+                    bool replay_refused = false;
+                    try { (void)supervisor->serve_loopback(head, writer, "127.0.0.1", disconnected); }
+                    catch (const std::logic_error&) { replay_refused = true; }
+                    check(replay_refused, "concrete stream re-used a retired producer");
+                }
             } catch (...) { failure = std::current_exception(); }
-            child.terminate(); // Own exact reaping even on client or protocol failure.
         }, responder, 3s);
     }
 
@@ -124,15 +108,8 @@ struct Request {
         if (client.value >= 0) platform::close_socket(client.take());
         for (auto& thread : responder) if (thread.joinable()) thread.join();
         if (failure) std::rethrow_exception(failure);
-        siginfo_t status{};
-        check(::waitid(P_PID, static_cast<id_t>(pid), &status, WEXITED | WNOHANG | WNOWAIT) < 0 && errno == ECHILD,
-              "outbound fixture failed to reap its exact producer");
     }
 
-    PreparedMuxProcess child;
-    const pid_t pid;
-    const MuxClock::Anchors anchors;
-    Wire wire;
     Result result = Result::Rejected;
     std::exception_ptr failure;
     std::vector<std::jthread> responder;
@@ -159,7 +136,7 @@ std::string read_to(int fd, std::string marker, bool allow_eof = false) {
     throw std::runtime_error("HTTP outbound fixture did not produce the expected live boundary: " + output);
 }
 
-void proof(const PreparedMuxImage& image) {
+void proof(const PreparedStreamImage& image, const PreparedMuxImage& negative) {
     Gate gate;
     auto became_visible = gate.prefix.get_future();
     Request held(image, "/?normal", &gate);
@@ -194,7 +171,7 @@ void proof(const PreparedMuxImage& image) {
     check(disconnected.result == Result::Cancelled, "reset did not revoke the physical producer");
 
     for (const auto path : {"/?oversize", "/?too-many", "/?aggregate", "/?bad-ack"}) {
-        Request truncated(image, path, nullptr, path == std::string_view("/?bad-ack"));
+        Request truncated(image, path, nullptr, path == std::string_view("/?bad-ack") ? &negative : nullptr);
         const auto visible = read_to(truncated.client.value, "", true);
         truncated.join();
         const auto split = visible.find("\r\n\r\n");
@@ -212,37 +189,63 @@ void proof(const PreparedMuxImage& image) {
           "a buffered App response impersonated live streaming");
 }
 
-PreparedMuxImage pin(const char* image) {
+ImageDigest digest(const char* image) {
     std::ifstream file(image, std::ios::binary);
     const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
     util::Sha256 sha;
     sha.update(bytes);
-    return PreparedMuxImage::pin(image, sha.finish());
+    return sha.finish();
 }
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        if (argc == 6 && std::string_view(argv[1]) == PreparedMuxProcess::command &&
-            std::string_view(argv[5]) == PreparedMuxProcess::outbound_stream_fixture_role) {
-            bool refused = false;
-            try { (void)run_prepared_mux_worker(argc, argv); }
-            catch (const std::invalid_argument&) { refused = true; }
-            check(refused, "installed bodyless worker accepted outbound fixture arguments");
-            return run_prepared_outbound_stream_fixture(argc, argv, [](int fd, std::shared_ptr<const nvr::Image> image,
-                       std::size_t limit) -> std::unique_ptr<PreparedScopedFixture> {
+        if (argc == 6 && std::string_view(argv[1]) == PreparedMuxProcess::command) {
+            const auto role = std::string_view(argv[5]);
+            const auto fixture = [](int fd, std::shared_ptr<const nvr::Image> image,
+                                    std::size_t limit) -> std::unique_ptr<PreparedScopedFixture> {
                 return std::make_unique<Child>(fd, std::move(image), limit);
-            });
+            };
+            const auto refuses = [](auto&& call) {
+                try { call(); } catch (const std::invalid_argument&) { return true; }
+                return false;
+            };
+            check(refuses([&] { (void)run_prepared_mux_worker(argc, argv); }),
+                  "installed bodyless worker accepted reviewed stream arguments");
+            check(refuses([&] { (void)run_prepared_reviewed_scoped_app(argc, argv,
+                [](int, ScopedAppProfileV1, std::size_t) -> std::unique_ptr<PreparedScopedFixture> { return nullptr; }); }),
+                  "existing reviewed buffered role accepted outbound stream arguments");
+            if (role == PreparedMuxProcess::reviewed_stream_role) {
+                check(refuses([&] { (void)run_prepared_outbound_stream_fixture(argc, argv, fixture); }),
+                      "old stream fixture role accepted reviewed stream arguments");
+                return run_prepared_stream_supervisor_child(argc, argv);
+            }
+            check(role == PreparedMuxProcess::outbound_stream_fixture_role &&
+                  refuses([&] { (void)run_prepared_stream_supervisor_child(argc, argv); }),
+                  "reviewed stream child accepted fixture-only role");
+            return run_prepared_outbound_stream_fixture(argc, argv, fixture);
         }
         check(argc == 3, "expected compiled SDK stream and forbidden-provider fixtures");
         if (!PreparedMuxProcess::spawn_supported()) return 77;
         auto refused = false;
-        try { (void)PreparedMuxProcess::start_outbound_stream_fixture(pin(argv[2]), Clock::now() + 2s); }
+        try { (void)PreparedStreamSupervisor::prepare(PreparedStreamImage::pin(argv[2], digest(argv[2])), Clock::now() + 2s); }
         catch (const std::runtime_error& failure) {
             refused = contains(failure.what(), "authenticate");
         }
         check(refused, "outbound stream activated an App with a forbidden stock service");
-        proof(pin(argv[1]));
+        const auto approval = digest(argv[1]);
+        auto wrong_pin = approval;
+        wrong_pin.front() ^= 1;
+        bool mismatched_refused = false;
+        try { (void)PreparedStreamImage::pin(argv[1], wrong_pin); }
+        catch (const std::invalid_argument&) { mismatched_refused = true; }
+        check(mismatched_refused, "reviewed stream accepted a mismatched pin");
+        const auto pinned = PreparedStreamImage::pin(argv[1], approval);
+        bool unbounded_refused = false;
+        try { (void)PreparedStreamSupervisor::prepare(pinned, Clock::time_point::max()); }
+        catch (const std::invalid_argument&) { unbounded_refused = true; }
+        check(unbounded_refused, "reviewed stream accepted an unbounded request");
+        proof(pinned, PreparedMuxImage::pin(argv[1], approval));
         std::cout << "authenticated bounded outbound streaming passed\n";
         return 0;
     } catch (const std::exception& error) {

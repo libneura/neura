@@ -3,72 +3,14 @@
 #include "server/bodyless_app_exchange.hpp"
 #include "nvm/reactor_wakeup.hpp"
 #include "server/prepared_mux_worker.hpp"
-#include "server/prepared_stream_credit.hpp"
-#include "server/worker_mux_socket.hpp"
+#include "server/prepared_stream_transport.hpp"
 
 #include <poll.h>
 #include <sys/random.h>
 
-namespace neura::testing::outbound {
+namespace neura::server::detail::outbound {
 using namespace std::chrono_literals;
 using namespace server::worker;
-
-constexpr MuxKey route{0, 1};
-constexpr MuxLimits limits{1, 1024, 1024, 4, 4, 1, PreparedStreamCredit::bytes_limit};
-constexpr std::string_view media = "text/plain; charset=utf-8";
-
-class Wire {
-public:
-    struct Incoming {
-        Frame frame;
-        std::optional<MuxDeadline> deadline;
-    };
-    explicit Wire(int descriptor, PeerRole role)
-        : socket_(descriptor, role, limits, 768, 23),
-          outbound_(role == PeerRole::Host ? Direction::HostToWorker : Direction::WorkerToHost) {}
-
-    bool send(FrameKind kind, std::vector<std::uint8_t> data, Clock::time_point until,
-              std::optional<MuxDeadline> grant = {}) {
-        if (Clock::now() >= until || socket_.queue({route, outbound_, sent_, kind, std::move(data), grant}) != MuxResult::Accepted)
-            return false;
-        ++sent_;
-        while (socket_.writing() && Clock::now() < until) {
-            const auto io = socket_.write_once();
-            if (io == MuxIo::WouldBlock) {
-                if (!wait(POLLOUT)) return false;
-            } else if (io != MuxIo::Retry && io != MuxIo::Progress) return false;
-        }
-        return !socket_.writing();
-    }
-
-    std::optional<Incoming> read(Clock::time_point until, const std::function<bool()>& disconnected = {}) {
-        while (Clock::now() < until && (!disconnected || !disconnected())) {
-            const auto io = socket_.read_once();
-            if (const auto received = socket_.received()) {
-                if (*received != route) return {};
-                auto frame = socket_.pop(*received);
-                if (!frame) return {};
-                return Incoming{std::move(*frame), socket_.received_deadline()};
-            }
-            if (io == MuxIo::WouldBlock) {
-                if (!wait(POLLIN)) return {};
-            } else if (io != MuxIo::Retry && io != MuxIo::Progress) return {};
-        }
-        return {};
-    }
-
-    int fd() const { return socket_.descriptor(); }
-
-private:
-    bool wait(short events) const {
-        pollfd entry{fd(), events, 0};
-        return ::poll(&entry, 1, 2) >= 0 || errno == EINTR;
-    }
-
-    WorkerMuxSocket socket_;
-    Direction outbound_;
-    std::uint64_t sent_ = 0;
-};
 
 class Exchange final : public nvm::ServerExchange {
 public:
@@ -248,4 +190,4 @@ private:
     nvm::ReactorWakeup wake_{1};
 };
 
-} // namespace neura::testing::outbound
+} // namespace neura::server::detail::outbound

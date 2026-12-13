@@ -1,0 +1,53 @@
+import Std.Program as program;
+import Std.Io.Console as console;
+
+const arithmetic = func(seed: int) -> int {
+    let sum = seed;
+    for (let i = 0; i < 64; i++) { sum += seed + i; }
+    return sum;
+};
+
+const region_owner = func(seed: int) -> int {
+    let values: int[] = [seed + 7, seed + 33, seed + 200];
+    // Root a dynamically built, non-region managed text across the actual
+    // copied arithmetic checkpoint. No other task receives this handle.
+    last text = "resident continuation keeps this value " + seed.to_string();
+    let total = arithmetic(seed);
+    return total + values[0] + values[2] + text.byte_length;
+};
+
+const pressure = func(mode: int) -> int {
+    let count = 0;
+    for (let i = 0; i < 96; i++) {
+        let text = "temporary ordinary authority allocation, discarded after this turn " + i.to_string();
+        count += text.byte_length;
+        if (i == 3 && mode == 1) {
+            let double = text + text;
+            let four = double + double;
+            let eight = four + four;
+            let sixteen = eight + eight;
+            let thirtytwo = sixteen + sixteen;
+            count += thirtytwo.byte_length;
+        }
+        if (i == 3 && mode == 2) {
+            let divisor = i - 3;
+            count = count / divisor;
+        }
+    }
+    return count;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            let a = spawn region_owner(3);
+            let b = spawn region_owner(5);
+            // The reference authority allocates while two siblings retain
+            // their caller-region roots in worker-leased continuations.
+            let allocation_total = pressure(args.length);
+            let totals = a.join() + b.join();
+            console.print_line(totals.to_string() + " " + allocation_total.to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

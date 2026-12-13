@@ -114,3 +114,33 @@ observes real collections with revoked scopes still rooted until
 their response commits. It rejects stale/duplicate delivery and late
 provider notification. No general timer inventory, trace format or
 stock default changes.
+
+## Natural collection with actual resident scalar workers
+
+A separate opt-in proof extends the existing overlapping scalar
+escrow. A resident claims a real copied scalar graph job, enrolls
+before evaluation and publishes its complete immutable numeric root
+view at its first actual graph checkpoint. The resident's real
+FrameStack remains in authority-owned escrow. The resident never
+dereferences that stack, the managed heap or the provider.
+
+While the gate is closed, another real reference task advances
+normally. A natural allocation can invoke serial GC. The collector
+checks the stable native ticket and escrow generation for each
+parked resident. It takes the real root-registry lease and marks
+from resident packets plus the other ordinary sources, without
+marking a duplicate copy from the parked escrow table. An
+independent serial frame/graph oracle checks the complete survivor
+set and identifies managed objects that would become unreachable
+without the resident publications. Region allocations alone do
+not qualify that reachability witness.
+
+Only after the real sweep lease is retired can a resident re-enter
+and continue its copied work. The gate opens before any ordinary
+dispatch needs a held claim, after the bounded diagnostic wait,
+or on rollback. Declined graph work or incompatible heap state
+does not qualify a resident collection. Neither the production
+collector default nor language-level scheduling order changes.
+True parallel managed mutation still requires authoritative
+stack/register root publication, barriers and lifetime validation
+on every participating tier.

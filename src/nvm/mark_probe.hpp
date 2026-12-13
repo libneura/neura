@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <future>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -30,7 +31,9 @@ struct MarkSnapshot {
 
     // Input nodes are in ascending handle order. Make an exact reachability
     // set for this epoch. A stale handle or nil has no entry in the snapshot.
-    [[nodiscard]] std::vector<std::uint64_t> reachable() const {
+    [[nodiscard]] std::vector<std::uint64_t> reachable() const { return reachable_from(roots); }
+
+    [[nodiscard]] std::vector<std::uint64_t> reachable_from(std::span<const std::uint64_t> initial) const {
         std::vector<std::uint8_t> marked(nodes.size(), 0);
         std::vector<std::size_t> pending;
         const auto visit = [&](std::uint64_t h) {
@@ -41,7 +44,7 @@ struct MarkSnapshot {
             const auto index = static_cast<std::size_t>(at - nodes.begin());
             if (!std::exchange(marked[index], 1)) pending.push_back(index);
         };
-        for (const auto handle : roots) visit(handle);
+        for (const auto handle : initial) visit(handle);
         while (!pending.empty()) {
             const auto at = pending.back();
             pending.pop_back();

@@ -253,6 +253,13 @@ struct ScalarPairEvidence {
     unsigned escrow_ordinary_both_rooted = 0;
     unsigned escrow_ordinary_surviving_roots = 0;
     unsigned escrow_ordinary_max_rooted_packets = 0;
+    // Opt-in natural allocation proof while resident copied-graph workers
+    // have acknowledged and parked their own exact typed root views.
+    bool verify_resident_root_safepoint = false;
+    unsigned resident_root_collections = 0;
+    unsigned resident_root_workers = 0;
+    unsigned resident_root_exclusive = 0;
+    unsigned resident_root_resumptions = 0;
     unsigned overlap_worker_count = 2;
     unsigned peak_overlapping_escrows = 0;
     unsigned peak_overlap_graphs = 0;

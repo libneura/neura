@@ -1,0 +1,17 @@
+foreach(mode IN ITEMS optimized unoptimized)
+    set(flags)
+    if(mode STREQUAL "unoptimized")
+        list(APPEND flags "--no-optimize")
+    endif()
+    execute_process(COMMAND "${NEURA}" build ${flags} "${SOURCE}" -o "${IMAGE}-${mode}.nvr"
+        RESULT_VARIABLE built OUTPUT_VARIABLE build_output ERROR_VARIABLE build_error TIMEOUT 30)
+    if(NOT built EQUAL 0)
+        message(FATAL_ERROR "${mode} resident safepoint fixture failed to build: ${built}\n${build_output}\n${build_error}")
+    endif()
+    execute_process(COMMAND "${CHECK}" "${IMAGE}-${mode}.nvr" 2 resident
+        RESULT_VARIABLE checked OUTPUT_VARIABLE check_output ERROR_VARIABLE check_error TIMEOUT 30)
+    if(NOT checked EQUAL 0)
+        message(FATAL_ERROR "${mode} resident safepoint fixture failed: ${checked}\n${check_output}\n${check_error}")
+    endif()
+    message(STATUS "${mode} ${check_output}")
+endforeach()

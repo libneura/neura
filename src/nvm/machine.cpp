@@ -676,13 +676,29 @@ public:
     using Ticket = ParallelWorkers::Task;
     static constexpr std::size_t max_workers = 8;
 
-    explicit QueuedScalarPool(const ScalarPairEvidence& options, bool overlap_probe = false)
+    struct RootOffer {
+        std::uint64_t serial;
+        std::span<const ManagedRoot> ids; // Stable escrow metadata only, never frame/heap storage.
+    };
+    struct RootAcknowledgement {
+        Ticket ticket;
+        std::uint64_t serial;
+    };
+    struct RootFence {
+        RendezvousRoots* world;
+        std::array<std::optional<RootAcknowledgement>, max_workers> ordered;
+        std::size_t width;
+    };
+
+    explicit QueuedScalarPool(const ScalarPairEvidence& options, bool overlap_probe = false,
+                              std::size_t root_capacity = 0)
         : workers_domain_(options.queued_workers, options.queued_workers, ParallelWorkers::Ownership::StrictClaims),
           count_(options.queued_workers), hold_(options.verify_initial_worker_barrier),
           late_(options.verify_late_result), wait_(options.verify_wait_for_result),
           overlap_probe_(overlap_probe), native_yield_(options.yield_overlapping_scalar_prefixes),
           force_steal_(options.verify_scalar_steal), verify_claim_(options.verify_scalar_claim_isolation),
-          region_tenure_(options.verify_worker_wide_tenure) {
+          region_tenure_(options.verify_worker_wide_tenure),
+          root_world_(root_capacity ? std::make_unique<RendezvousRoots>(count_, root_capacity) : nullptr) {
         if (verify_claim_ && count_ != 1) throw std::invalid_argument("claim isolation probe needs one worker");
     }
     ~QueuedScalarPool() { stop(); }
@@ -703,7 +719,7 @@ public:
         return true;
     }
 
-    std::optional<Ticket> submit(std::unique_ptr<ScalarSliceJob> job) {
+    std::optional<Ticket> submit(std::unique_ptr<ScalarSliceJob> job, std::optional<RootOffer> offer = {}) {
         std::unique_lock lock(mutex_);
         for (std::size_t i = 0; i < count_; ++i) {
             auto& slot = slots_[i];
@@ -711,6 +727,7 @@ public:
             const auto ticket = workers_domain_.submit(i);
             if (!ticket) return std::nullopt;
             slot.ticket = ticket;
+            slot.root_offer = hold_ && root_world_ ? offer : std::nullopt;
             slot.job = std::move(job);
             slot.force_late = late_ && jobs_ == 0;
             ++jobs_;
@@ -724,6 +741,23 @@ public:
         std::unique_lock lock(mutex_);
         ready_.wait(lock, [&] { return checkpoints_ == count_; });
         return actual_graphs_;
+    }
+
+    std::optional<RootFence> root_fence() {
+        std::lock_guard lock(mutex_);
+        if (!root_world_ || !hold_ || stopping_ || actual_graphs_ != count_ ||
+            checkpoints_ != count_ || active_ != count_) return std::nullopt;
+        if (std::ranges::any_of(std::span(root_acks_).first(count_),
+                [](const auto& ack) { return !ack; })) return std::nullopt;
+        return RootFence{root_world_.get(), root_acks_, count_};
+    }
+
+    // Called by the sole reference authority after RendezvousRoots::collect
+    // has returned and the actual serial sweep lease is no longer held.
+    void witnessed_root_cut() {
+        std::lock_guard lock(mutex_);
+        if (!root_world_ || !hold_ || stopping_ || active_ != count_) std::terminate();
+        root_cut_retired_ = true;
     }
 
     void release_initial_wave() {
@@ -773,6 +807,7 @@ public:
     }
 
     unsigned starts() const { return starts_; }
+    unsigned root_resumptions() const noexcept { return root_resumed_.load(std::memory_order_relaxed); }
     unsigned stops() const { return stops_; }
     unsigned acquired() const { return acquired_; }
     unsigned late() const { return dropped_; }
@@ -794,6 +829,7 @@ private:
         bool revoked = false;
         bool force_late = false;
         std::optional<std::size_t> yielded_from;
+        std::optional<RootOffer> root_offer;
     };
 
     void work(std::size_t worker) {
@@ -836,15 +872,48 @@ private:
             }
             const auto already_evaluated = job ? job->evaluated : 0;
             if (job) {
+                struct RootAdmission {
+                    RendezvousRoots* world;
+                    std::size_t worker;
+                    bool active;
+                    ~RootAdmission() { if (active) world->finish(worker); }
+                } roots{root_world_.get(), worker, static_cast<bool>(slot.root_offer)};
+                if (roots.active && !roots.world->enter(worker)) std::terminate();
                 bool reached_checkpoint = false;
                 const auto checkpoint = [&](bool graph_ran) {
                     reached_checkpoint = true;
                     std::unique_lock lock(mutex_);
                     if (!hold_) return;
+                    bool parked_roots = false;
+                    if (graph_ran && roots.active) {
+                        const auto offered = *slot.root_offer;
+                        if (!offered.serial || !claim->initial_tenure() || root_acks_[worker]) std::terminate();
+                        lock.unlock();  // Never sleep for a root lease under the pool lock.
+                        if (!roots.world->park(worker, offered.ids)) std::terminate();
+                        roots.active = false;
+                        lock.lock();
+                        root_acks_[worker] = RootAcknowledgement{ticket, offered.serial};
+                        parked_roots = true;
+                    } else if (roots.active) {
+                        lock.unlock();
+                        roots.world->finish(worker);
+                        roots.active = false;
+                        lock.lock();
+                    }
                     ++checkpoints_;
                     if (graph_ran) ++actual_graphs_;
                     ready_.notify_all();
                     ready_.wait(lock, [&] { return !hold_ || stopping_; });
+                    const auto positive_resume = parked_roots && root_cut_retired_ && !stopping_;
+                    lock.unlock();
+                    if (parked_roots) {
+                        // If a collector lease were still live, enter would
+                        // wait. Drop the registry snapshot before the copied
+                        // scalar job can leave its actual first-graph poll.
+                        if (!roots.world->enter(worker)) std::terminate();
+                        roots.active = true;
+                        if (positive_resume) root_resumed_.fetch_add(1, std::memory_order_relaxed);
+                    }
                 };
                 const auto on_first_graph = [&] {
                     if (overlap_probe_) checkpoint(true);
@@ -912,6 +981,10 @@ private:
     const bool force_steal_;
     const bool verify_claim_;
     const bool region_tenure_;
+    std::unique_ptr<RendezvousRoots> root_world_;
+    std::array<std::optional<RootAcknowledgement>, max_workers> root_acks_{};
+    bool root_cut_retired_ = false;
+    std::atomic<unsigned> root_resumed_{0};
     // The isolation probe is limited to one worker and one live packet.
     std::optional<ParallelWorkers::Claim> prior_probe_claim_;
     unsigned rejected_legacy_ = 0;
@@ -979,6 +1052,7 @@ class Execution::State {
 #ifndef NEURA_WASM_RUNTIME
     struct ScalarCandidate;
     struct OverlappingEscrowSlot;
+    struct OverlappingEscrowState;
 #endif
 
     struct ScopedStepBudget {
@@ -1495,6 +1569,12 @@ public:
             throw std::invalid_argument("scalar-pair lookahead requires native threads");
 #else
             const auto& evidence = *limits_.scalar_pair_evidence;
+            if (evidence.verify_resident_root_safepoint &&
+                (!evidence.exclusive_scalar_lease || !evidence.overlapping_scalar_escrows ||
+                 !evidence.verify_escrow_overlap || evidence.yield_overlapping_scalar_prefixes ||
+                 limits_.jit != jit::Mode::Off || limits_.task_dump || limits_.observer ||
+                 limits_.block_observer || limits_.chooser || std::getenv("NEURA_EXPERIMENT_GC_JOURNAL")))
+                throw std::invalid_argument("resident root safepoint needs the private serial escrow probe without native heap workers");
             if (evidence.queued_workers > QueuedScalarPool::max_workers ||
                 (evidence.verify_dual_escrow_roots && !evidence.dual_scalar_escrow) ||
                 ((evidence.dual_scalar_escrow || evidence.overlapping_scalar_escrows) && !evidence.exclusive_scalar_lease) ||
@@ -3644,6 +3724,8 @@ private:
         std::optional<Relay> relay;
         std::optional<ConversionRootOrigin> conversion;
         std::vector<ManagedRoot> conversion_roots;
+        std::vector<ManagedRoot> detached_escrow;
+        std::vector<std::uint64_t> escrow_only_sweepable;
         std::vector<ManagedRoot> worker;
         std::vector<ManagedRoot> other;
         std::array<std::size_t, 5> worker_sources{};
@@ -3679,7 +3761,8 @@ private:
     // tables of scalar slots that the typed visitor skips.
     std::shared_ptr<const detail::MarkSnapshot> capture_mark_snapshot(
         std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
-        RootAudit* audit = nullptr, std::span<const ManagedRoot> detached_oracle = {}) {
+        RootAudit* audit = nullptr, std::span<const ManagedRoot> detached_oracle = {},
+        bool escrow_elsewhere = false) {
         using Snapshot = detail::MarkSnapshot;
         struct BudgetExhausted {};
         auto snapshot = std::make_shared<Snapshot>();
@@ -3710,6 +3793,8 @@ private:
                     const auto index = static_cast<std::size_t>(source);
                     if (audit && audit->conversion && source == WorkerRootSource::Temporary)
                         capture_root(handle, &audit->conversion_roots);
+                    else if (audit && escrow_elsewhere && source == WorkerRootSource::Escrow)
+                        capture_root(handle, &audit->detached_escrow);
                     else capture_root(handle, audit ? &audit->worker : nullptr,
                                       audit ? &audit->worker_sources[index] : nullptr);
                 }, [&](auto id, auto handle, TaskRootSource source) {
@@ -3742,7 +3827,8 @@ private:
 
     RootAudit gather_root_audit(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
                                 std::optional<std::uint64_t> joining_parent = {},
-                                std::span<const ManagedRoot> detached_oracle = {}, bool allow_relay = true) {
+                                std::span<const ManagedRoot> detached_oracle = {}, bool allow_relay = true,
+                                bool escrow_elsewhere = false) {
         RootAudit audit;
         if (joining_parent) {
             audit.conversion = conversion_root_origin_;
@@ -3770,9 +3856,24 @@ private:
         // too. Only the frame-slot scan and reachability algorithm are
         // independent: this cannot detect a missing non-frame source or edge
         // in both collectors. Pending host results remain unmanaged data.
-        const auto snapshot = capture_mark_snapshot(temporary_roots, allocation, &audit, detached_oracle);
+        const auto snapshot = capture_mark_snapshot(temporary_roots, allocation, &audit, detached_oracle, escrow_elsewhere);
         if (!snapshot) throw std::runtime_error("VM root audit: root/graph verification capacity exceeded");
         audit.expected_survivors = snapshot->reachable();
+        if (escrow_elsewhere) {
+            std::vector<std::uint64_t> ordinary;
+            for (const auto& root : audit.worker) ordinary.push_back(root.handle);
+            for (const auto& root : audit.other) ordinary.push_back(root.handle);
+            const auto unescrowed = snapshot->reachable_from(ordinary);
+            for (const auto& root : audit.detached_escrow) {
+                const auto ref = heap_.find(root.handle);
+                if (ref && !heap_.in_region(ref) &&
+                    !std::ranges::binary_search(unescrowed, root.handle))
+                    audit.escrow_only_sweepable.push_back(root.handle);
+            }
+            std::ranges::sort(audit.escrow_only_sweepable);
+            const auto duplicate = std::ranges::unique(audit.escrow_only_sweepable);
+            audit.escrow_only_sweepable.erase(duplicate.begin(), duplicate.end());
+        }
         audit.live_before = snapshot->nodes.size();
         return audit;
     }
@@ -3781,6 +3882,7 @@ private:
         const auto survived = [&](const auto& root) { return root.matches_live(heap_); };
         if (!std::ranges::all_of(audit.worker, survived) || !std::ranges::all_of(audit.other, survived) ||
             !std::ranges::all_of(audit.conversion_roots, survived) ||
+            !std::ranges::all_of(audit.detached_escrow, survived) ||
             (audit.relay && !std::ranges::all_of(audit.relay->roots, survived)))
             throw std::logic_error("VM root audit: published typed root changed or disappeared during collection");
         for (const auto handle : audit.expired) {
@@ -4231,6 +4333,9 @@ private:
             check_root_audit(audit);
             return;
         }
+        if (overlapping_escrows_ && limits_.scalar_pair_evidence &&
+            limits_.scalar_pair_evidence->verify_resident_root_safepoint &&
+            collect_resident_root_safepoint(temporary_roots, allocation)) return;
 #endif
         collect_live(temporary_roots, allocation);
     }
@@ -8730,6 +8835,7 @@ private:
     // stable slots until the exact sender's authority frame is restored.
     // A ticket is run-local and nonreused even when a slot is reused.
     static constexpr std::size_t max_escrow_root_packets = 8;
+    static constexpr unsigned max_resident_graph_hold_steps = 32;
     struct EscrowRootKey {
         std::uint64_t task;
         std::uint64_t generation;
@@ -10859,6 +10965,59 @@ private:
         }
     }
 
+    bool collect_resident_root_safepoint(std::span<const std::uint64_t> temporaries, const Heap::Builder* allocation) {
+        auto& state = *overlapping_escrows_;
+        if (!state.pool_held || state.resident_cut || !state.pool ||
+            heap_.has_storage_aliases() || !soft_cells_.empty()) return false;
+        const auto fence = state.pool->root_fence();
+        if (!fence) return false; // A declined initial graph is not a positive cut.
+        const auto pre = before_ordinary_escrow_collection();
+        if (!pre || fence->width != state.active) throw std::logic_error("resident root cut has no exact active escrow");
+        std::vector<ManagedRoot> raw_oracle;
+        std::array<std::uint64_t, QueuedScalarPool::max_workers> root_serials{};
+        std::size_t examined = 0;
+        for (const auto& ack : std::span(fence->ordered).first(fence->width)) {
+            const auto owner = std::ranges::find_if(state.slots, [&](const auto& slot) {
+                return slot.ticket == ack->ticket && slot.roots && slot.roots->serial == ack->serial;
+            });
+            if (owner == state.slots.end() || owner->owner != OverlappingEscrowSlot::Owner::WorkerTicket ||
+                std::ranges::find(std::span(root_serials).first(examined), ack->serial) !=
+                    std::span(root_serials).first(examined).end() || !find_escrow_roots(*owner->roots))
+                throw std::logic_error("resident root cut accepted a stale owner");
+            root_serials[examined++] = ack->serial;
+            verify_frame_root_plan(owner->held);
+            const auto packet = capture_escrow_roots(*owner->roots, owner->held);
+            if (!packet) throw std::logic_error("resident root oracle lost real escrow frames");
+            const auto ids = std::span(packet->roots).first(packet->count);
+            raw_oracle.insert(raw_oracle.end(), ids.begin(), ids.end());
+        }
+        auto audit = gather_root_audit(temporaries, allocation, {}, {}, false, true);
+        auto ordinary = audit.worker;
+        ordinary.insert(ordinary.end(), audit.other.begin(), audit.other.end());
+        const auto exclusive = audit.escrow_only_sweepable.size();
+        const auto epoch = fence->world->request();
+        if (!epoch) throw std::logic_error("resident root collector refused its epoch");
+        const auto result = fence->world->collect(*epoch, heap_, [&] { return std::span<const ManagedRoot>(ordinary); },
+            [&](Heap&, auto resident, auto rest) {
+                if (!std::ranges::equal(resident, raw_oracle, same_published_root))
+                    throw std::logic_error("resident root cut diverged from real held frame roots");
+                const PublishedRoots packet{resident, rest};
+                collect_live({}, nullptr, &packet);
+            });
+        if (result != RendezvousRoots::Collect::Completed)
+            throw std::logic_error("resident root cut refused serial marking");
+        check_root_audit(audit, false);
+        after_ordinary_escrow_collection(*pre);
+        if (fence->world->cancel(*epoch)) throw std::logic_error("resident root epoch did not retire");
+        state.pool->witnessed_root_cut();
+        state.resident_cut = true;
+        auto& evidence = *limits_.scalar_pair_evidence;
+        ++evidence.resident_root_collections;
+        evidence.resident_root_workers += static_cast<unsigned>(fence->width);
+        evidence.resident_root_exclusive += static_cast<unsigned>(exclusive);
+        return true;
+    }
+
     struct ScopedEscrowRoots {
         explicit ScopedEscrowRoots(State& state) : state(state) {}
         ScopedEscrowRoots(const ScopedEscrowRoots&) = delete;
@@ -11037,6 +11196,7 @@ private:
         if (state.pool) {
             state.pool->stop();
             observed.workers_stopped += state.pool->stops();
+            observed.resident_root_resumptions += state.pool->root_resumptions();
             observed.overlap_native_yields += state.pool->native_yields();
             observed.overlap_native_steals += state.pool->native_steals();
             observed.overlap_verified_steals += state.pool->verified_steals();
@@ -11055,6 +11215,15 @@ private:
         exclusive_scalar_retired_ = true;
     }
 
+    void release_overlapping_graph_checkpoint(OverlappingEscrowState& state) {
+        if (!state.pool_held) return;
+        state.pool->release_initial_wave();
+        state.pool_held = false;
+        auto& observed = *limits_.scalar_pair_evidence;
+        observed.peak_overlap_graphs = std::max(observed.peak_overlap_graphs, state.graph_checkpoint);
+        if (state.graph_checkpoint == observed.overlap_worker_count) ++observed.overlap_verified;
+    }
+
     void restore_dispatched_escrow(std::uint64_t id, std::uint64_t dispatch_tick) {
         auto& state = *overlapping_escrows_;
         for (auto& slot : state.slots) {
@@ -11067,6 +11236,8 @@ private:
             // Do not substitute a ready worker or skip to a later FIFO entry.
             std::unique_ptr<ScalarSliceJob> job;
             try {
+                if (limits_.scalar_pair_evidence->verify_resident_root_safepoint)
+                    release_overlapping_graph_checkpoint(state);
                 job = state.pool->claim(*slot.ticket, true);
             } catch (const std::system_error&) {
                 stop_overlapping_escrows();
@@ -11161,7 +11332,8 @@ private:
                 options.yield_overlapping_scalar_prefixes = observed.yield_overlapping_scalar_prefixes;
                 options.verify_scalar_steal = observed.verify_scalar_steal;
                 state.pool_held = options.verify_initial_worker_barrier;
-                state.pool = std::make_unique<QueuedScalarPool>(options, state.pool_held);
+                state.pool = std::make_unique<QueuedScalarPool>(options, state.pool_held,
+                    observed.verify_resident_root_safepoint ? EscrowRootPacket::max_roots : 0);
                 const auto ok = state.pool->start(observed.simulate_startup_failure_after);
                 observed.workers_started += state.pool->starts();
                 if (!ok) {
@@ -11199,7 +11371,10 @@ private:
                 observed.steps_reserved += slot.credits;
                 state.reserved += slot.credits;
                 ++state.active;
-                slot.ticket = state.pool->submit(std::move(jobs[i]));
+                const auto* escrow = observed.verify_resident_root_safepoint ? find_escrow_roots(*slot.roots) : nullptr;
+                const auto offer = escrow ? std::optional(QueuedScalarPool::RootOffer{escrow->key.serial,
+                    std::span(escrow->roots).first(escrow->count)}) : std::nullopt;
+                slot.ticket = state.pool->submit(std::move(jobs[i]), offer);
                 if (!slot.ticket) {
                     release_unmoved_roots();
                     stop_overlapping_escrows();
@@ -11363,14 +11538,10 @@ private:
                 auto event = reference_step(scratch);
                 if (overlapping_escrows_ && steps_ != start) {
                     ++limits_.scalar_pair_evidence->independent_turns;
-                    if (overlapping_escrows_->pool_held) {
-                        overlapping_escrows_->pool->release_initial_wave();
-                        overlapping_escrows_->pool_held = false;
-                        auto& observed = *limits_.scalar_pair_evidence;
-                        const auto checkpoint = overlapping_escrows_->graph_checkpoint;
-                        observed.peak_overlap_graphs = std::max(observed.peak_overlap_graphs, checkpoint);
-                        if (checkpoint == observed.overlap_worker_count) ++observed.overlap_verified;
-                    }
+                    auto& state = *overlapping_escrows_;
+                    if (state.pool_held && (!evidence.verify_resident_root_safepoint || state.resident_cut ||
+                                           ++state.graph_hold_steps == max_resident_graph_hold_steps))
+                        release_overlapping_graph_checkpoint(state);
                     overlapping_escrows_->independent_mark = false;
                 }
                 return event;
@@ -12877,6 +13048,8 @@ private:
         unsigned active = 0;
         unsigned reserved = 0;
         unsigned graph_checkpoint = 0;
+        unsigned graph_hold_steps = 0;
+        bool resident_cut = false;
         std::uint64_t last_attempt_tick = 0;
         std::uint64_t generation = 0;
         bool pool_held = false;

@@ -31,8 +31,10 @@ between, by an HTML comment that says how the block is checked:
 
 A block with no directive, an unknown directive, a `fragment` without a reason,
 a `rejected` without text, or a `run` without a following ```text block is a
-problem. Each runs in a fresh temporary directory as `example.nra`, with
-`NEURA_GPU=off` and a time limit.
+problem. Each invocation uses a fresh temporary directory with `example.nra`,
+`NEURA_GPU=off` and a time limit. Within one pass, identical inline compile-only
+examples with the same directive can share a successful check. Programs, tests
+and repository files are always checked separately.
 
 Pass `--neura <binary>` to compile and run. `--directives-only` reads the
 directives and needs no compiler. `--list` prints each block and its directive.
@@ -244,6 +246,7 @@ def main() -> int:
 
     problems = 0
     counts: dict[str, int] = {}
+    passed: set[tuple[str, str, str]] = set()
     for block in blocks:
         messages = list(block.problems)
         checked_file = None
@@ -255,7 +258,13 @@ def main() -> int:
             elif checked_file.read_text(encoding="utf-8") != block.code:
                 messages.append(f"the block differs from {block.argument}")
         if not messages and block.kind and block.kind != "fragment" and not arguments.directives_only:
-            messages = verify(neura, block, checked_file)
+            # The Markdown location is not part of example.nra. Keep the command
+            # and expected diagnostic in the key, and report failures at every site.
+            key = (block.kind, block.argument, block.code)
+            if key not in passed:
+                messages = verify(neura, block, checked_file)
+                if not messages and block.kind in ("check", "rejected", "error", "warning"):
+                    passed.add(key)
         for message in messages:
             print(f"{block.path}:{block.line}: {message}")
         problems += bool(messages)

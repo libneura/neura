@@ -1540,6 +1540,12 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME server-worker-channel COMMAND neura_worker_channel_tests)
         set_tests_properties(server-worker-channel PROPERTIES TIMEOUT 60)
 
+        add_executable(neura_request_dispatcher_tests tests/server/request_dispatcher_tests.cpp)
+        target_link_libraries(neura_request_dispatcher_tests PRIVATE neura_nvm Threads::Threads)
+        neura_target_defaults(neura_request_dispatcher_tests)
+        add_test(NAME server-request-dispatcher COMMAND neura_request_dispatcher_tests)
+        set_tests_properties(server-request-dispatcher PROPERTIES TIMEOUT 30)
+
         # Seeded mutation fuzzing of the server's decoders of untrusted bytes
         # (tests/fuzz/README.md): worker frames, worker message bodies and the
         # HTTP/1 request decoder, a fixed seed and iteration count each.

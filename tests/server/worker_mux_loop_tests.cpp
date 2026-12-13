@@ -84,10 +84,12 @@ public:
 
     explicit Host(int descriptor) : socket(descriptor, PeerRole::Host, limits, 1024, 7) {}
 
-    void send(MuxKey key, std::uint64_t sequence, K kind, std::span<const std::uint8_t> body = {}) {
-        check(socket.queue({key, host, sequence, kind, body}) == R::Accepted, "host packet was not admitted");
-        while (socket.writing()) pump();
+    void send(MuxKey key, std::uint64_t sequence, K kind, std::span<const std::uint8_t> body = {},
+              std::optional<MuxDeadline> deadline = {}) {
+        check(socket.queue({key, host, sequence, kind, body, deadline}) == R::Accepted, "host packet was not admitted");
+        flush();
     }
+    void flush() { while (socket.writing()) pump(); }
     Frame take(MuxKey key, K kind) {
         for (;;) {
             auto& queue = frames_.at(key.slot);
@@ -126,15 +128,20 @@ private:
     std::array<std::deque<std::pair<MuxKey, Frame>>, 3> frames_;
 };
 
-int worker_main(bool malformed) {
+int worker_main(bool malformed, bool timed = false) {
     auto fixture = scoped_image();
     fixture.imports[0].name = std::string(WorkerMuxLoop::input_service);
     auto image = std::make_shared<const nvr::Image>(nvr::load(nvr::encode(fixture)));
-    WorkerMuxLoop loop(worker_fd, limits, 1024, 5, image, 2);
+    WorkerMuxLoop loop(worker_fd, limits, 1024, 5, image, 2, WorkerMuxLoop::Profile::Numeric,
+                       timed ? WorkerMuxLoop::Deadlines::Conservative : WorkerMuxLoop::Deadlines::Untimed);
     const auto outcome = loop.run(Clock::now() + 8s);
     if (malformed) {
         check(outcome.reason == WorkerMuxLoop::Stop::Broken && outcome.admitted == 1 &&
               outcome.abandoned == 1 && !outcome.cleaned, "worker did not cancel the parked execution on malformed input");
+    } else if (timed) {
+        check(outcome.reason == WorkerMuxLoop::Stop::Drained && outcome.admitted == 2 &&
+              outcome.expired == 1 && outcome.cleaned == 2 && !outcome.abandoned,
+              "timed worker did not drain both physical call streams");
     } else {
         check(outcome.reason == WorkerMuxLoop::Stop::Drained && outcome.admitted == 2 &&
               outcome.rejected == 1 && outcome.cleaned == 3 && !outcome.abandoned && outcome.wakeups > 0, "worker drain stranded a request");
@@ -222,11 +229,13 @@ std::shared_ptr<const nvr::Image> file_image(const char* path) {
 
 constexpr MuxLimits app_limits{3, 2048, 6144, 8, 24, 2, 1024};
 
-int app_worker(const char* image) {
-    WorkerMuxLoop loop(worker_fd, app_limits, 1024, 5, file_image(image), 2, WorkerMuxLoop::Profile::BodylessApp);
+int app_worker(const char* image, bool timed) {
+    WorkerMuxLoop loop(worker_fd, app_limits, 1024, 5, file_image(image), timed ? 1 : 2, WorkerMuxLoop::Profile::BodylessApp,
+                       timed ? WorkerMuxLoop::Deadlines::Conservative : WorkerMuxLoop::Deadlines::Untimed);
     const auto outcome = loop.run(Clock::now() + 8s);
-    check(outcome.reason == WorkerMuxLoop::Stop::Drained && outcome.admitted == 2 &&
-          outcome.cleaned == 2 && !outcome.abandoned, "SDK App worker did not drain");
+    check(outcome.reason == WorkerMuxLoop::Stop::Drained && outcome.admitted == (timed ? 1u : 2u) &&
+          outcome.expired == (timed ? 1u : 0u) && outcome.cleaned == 2 && !outcome.abandoned,
+          "SDK App worker did not drain");
     return 0;
 }
 
@@ -295,22 +304,167 @@ void app_process(const char* program, const char* image) {
     child.finish();
 }
 
+std::uint64_t stamp() {
+    const auto now = MuxClock::now();
+    check(now && *now > 1, "could not read a valid local monotonic clock");
+    return *now;
+}
+
+MuxClock::Anchors read_anchor(const Host& endpoint) {
+    std::array<std::uint8_t, MuxClock::anchor_size> bytes{};
+    const auto end = Clock::now() + 3s;
+    std::size_t read = 0;
+    while (read < bytes.size() && Clock::now() < end) {
+        const auto n = ::recv(endpoint.socket.descriptor(), bytes.data() + read, bytes.size() - read, MSG_DONTWAIT);
+        if (n > 0) read += static_cast<std::size_t>(n);
+        else {
+            check(n < 0 && (errno == EAGAIN || errno == EINTR || errno == EWOULDBLOCK), "anchor stream ended");
+            pollfd fd{endpoint.socket.descriptor(), POLLIN, 0};
+            (void)::poll(&fd, 1, 10);
+        }
+    }
+    const auto anchors = MuxClock::decode_anchor(std::span(bytes).first(read));
+    check(anchors.has_value(), "worker did not send a valid anchor grant");
+    return *anchors;
+}
+
+MuxDeadline expiry(std::uint64_t token, std::uint64_t due) {
+    const auto bound = MuxClock::remaining(token, due);
+    check(bound.has_value(), "host could not grant remaining time inside policy");
+    return *bound;
+}
+
+void validate_timebase() {
+    Pair pair;
+    const auto now = stamp();
+    const auto local = MuxClock::self();
+    const MuxDeadline monotonic{now + 1000000, local ? local->device : 0, local ? local->inode : 1};
+    if (local) {
+        check(MuxClock::supported(pair.fd[0], monotonic, now), "same-clock AF_UNIX endpoint refused");
+        auto bad = monotonic;
+        bad.time_inode ^= 1;
+        check(!MuxClock::supported(pair.fd[0], bad, now), "different namespace accepted");
+    } else {
+        check(!MuxClock::supported(pair.fd[0], monotonic, now), "unknown time namespace appeared supported");
+    }
+    check(!MuxClock::supported(-1, monotonic, now), "uninspectable socket accepted");
+    MuxClock::Anchors tokens{1,2,3,4,5,6,7,8};
+    MuxDeadline grant{1000000, MuxDeadline::anchor_device, 1};
+    const auto due = MuxClock::anchored_due(now, now + 100, tokens, grant);
+    check(due && *due == now + 1000000, "anchor was rebased on receive time");
+    check(!MuxClock::anchored_due(now, now, tokens, grant), "consumed token could grant time twice");
+    grant.time_inode = 2;
+    grant.bound_ns = 0;
+    check(!MuxClock::anchored_due(now, now, tokens, grant), "zero grant accepted");
+    grant.bound_ns = MuxClock::maximum_nanos + 1;
+    check(!MuxClock::anchored_due(now, now, tokens, grant), "oversize grant accepted");
+    grant.bound_ns = 1;
+    check(!MuxClock::anchored_due(now, now + MuxClock::maximum_anchor_age_ns + 1, tokens, grant),
+          "stale anchor could grant time later");
+    check(!MuxClock::anchored_due(now + 1, now, tokens, grant), "future anchor accepted");
+    grant.time_inode = 99;
+    check(!MuxClock::anchored_due(now, now, tokens, grant), "wrong worker incarnation accepted");
+}
+
+void timed_process(const char* program) {
+    Pair pair;
+    Child child(program, pair.fd[1], "--timed-numeric");
+    platform::close_socket(pair.take(1));
+    Host endpoint(pair.take(0));
+    constexpr MuxKey a{0, 1}, b{1, 1};
+    const auto tokens = read_anchor(endpoint);
+    const auto due = stamp() + 450000000;
+    endpoint.send(a, 0, K::Assign, assign("times out"), expiry(tokens[0], due));
+    endpoint.send(b, 0, K::Assign, assign("keeps running"), expiry(tokens[1], stamp() + 3000000000));
+    endpoint.send(a, 1, K::BodyEnd);
+    endpoint.send(b, 1, K::BodyEnd);
+    existing_calls(endpoint, a);
+    existing_calls(endpoint, b);
+    while (stamp() <= due) std::this_thread::sleep_for(1ms);
+    endpoint.send(b, 2, K::Return, call(2, 19, true));
+    endpoint.send(b, 3, K::Return, call(1, 17, true));
+    verify_response(endpoint, b, 200, 17 | (19 << 8));
+    // A still owns physical credits. Returning its already-issued work
+    // cannot wake successful application continuations after the deadline.
+    endpoint.send(a, 2, K::Return, call(1, 99, true));
+    endpoint.send(a, 3, K::Return, call(2, 98, true));
+    verify_response(endpoint, a, 504);
+    child.finish();
+}
+
+void replayed_anchor_process(const char* program) {
+    Pair pair;
+    Child child(program, pair.fd[1], "--replayed-anchor");
+    platform::close_socket(pair.take(1));
+    Host endpoint(pair.take(0));
+    const auto grant = expiry(read_anchor(endpoint)[0], stamp() + 3000000000);
+    constexpr MuxKey first{0, 1};
+    endpoint.send(first, 0, K::Assign, assign("valid token"), grant);
+    endpoint.send(first, 1, K::BodyEnd);
+    existing_calls(endpoint, first);
+    const auto replay = encode_mux({{1, 1}, host, 0, K::Assign, assign("replayed token"), grant});
+    check(::send(endpoint.socket.descriptor(), replay.data(), replay.size(), MSG_DONTWAIT | MSG_NOSIGNAL) ==
+          static_cast<ssize_t>(replay.size()), "could not issue stale test grant");
+    child.finish();
+}
+
+void timed_app_process(const char* program, const char* image) {
+    Pair pair;
+    Child child(program, pair.fd[1], "--timed-app", image);
+    platform::close_socket(pair.take(1));
+    Host endpoint(pair.take(0));
+    constexpr MuxKey late{0, 1}, live{1, 1};
+    auto request = get("already late", "/?expired");
+    // SDK wall-clock metadata is not used for elapsed-time enforcement.
+    request.deadline = 1;
+    const auto tokens = read_anchor(endpoint);
+    const auto host_due = stamp() + 100000000;
+    const auto delayed = expiry(tokens[0], host_due);
+    // The frame is committed in the host send queue with a valid remaining
+    // budget, but bytes do not reach the worker until after the deadline.
+    check(endpoint.socket.queue({late, host, 0, K::Assign, encode_assign(request), delayed}) == R::Accepted,
+          "could not stage a timely grant behind a delayed transport");
+    while (stamp() <= host_due) std::this_thread::sleep_for(1ms);
+    endpoint.flush();
+    endpoint.send(late, 1, K::BodyEnd);
+    request.request_id = "within budget";
+    request.target = "/?fresh";
+    endpoint.send(live, 0, K::Assign, encode_assign(request), expiry(tokens[1], stamp() + 3000000000));
+    endpoint.send(live, 1, K::BodyEnd);
+    verify_response(endpoint, late, 504);
+    const auto head = decode_head(endpoint.take(live, K::Head).body);
+    const auto body = endpoint.take(live, K::BodyChunk).body;
+    check(head && head->status == 200 && std::string(body.begin(), body.end()) == "/fresh",
+          "expired request was admitted into the SDK App or peer wall-clock metadata controlled its deadline");
+    endpoint.take(live, K::BodyEnd);
+    endpoint.take(live, K::Done);
+    check(endpoint.socket.retire(live), "timed SDK App peer did not retire");
+    child.finish();
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        if (argc == 3 && std::string_view(argv[1]) == "--bodyless-app") return app_worker(argv[2]);
+        if (argc == 3 && std::string_view(argv[1]) == "--bodyless-app") return app_worker(argv[2], false);
+        if (argc == 3 && std::string_view(argv[1]) == "--timed-app") return app_worker(argv[2], true);
         if (argc == 3 && std::string_view(argv[1]) == "--verify-app") {
             app_process(argv[0], argv[2]);
+            timed_app_process(argv[0], argv[2]);
             return 0;
         }
         if (argc == 2) {
             const std::string_view option(argv[1]);
+            if (option == "--timed-numeric") return worker_main(false, true);
+            if (option == "--replayed-anchor") return worker_main(true, true);
             if (option == "--expect-malformed" || option == "--drain-worker")
                 return worker_main(option == "--expect-malformed");
             return 1;
         }
+        validate_timebase();
         drained_process(argv[0]);
+        timed_process(argv[0]);
+        replayed_anchor_process(argv[0]);
         rejected_process(argv[0], false);
         rejected_process(argv[0], true);
     } catch (const std::exception& error) {

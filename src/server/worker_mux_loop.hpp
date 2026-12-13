@@ -7,10 +7,12 @@
 #include "server/bodyless_app_exchange.hpp"
 #include "server/request_execution.hpp"
 #include "server/worker_mux_socket.hpp"
+#include "server/worker_mux_clock.hpp"
 
 #include <array>
 #include <map>
 #include <poll.h>
+#include <sys/random.h>
 
 namespace neura::server::worker {
 
@@ -22,9 +24,10 @@ class WorkerMuxLoop {
 public:
     enum class Stop { Drained, Disconnected, Broken, Deadline };
     enum class Profile { Numeric, BodylessApp };
+    enum class Deadlines { Untimed, SharedMonotonic, Conservative };
     struct Outcome {
         Stop reason;
-        std::size_t admitted, rejected, cleaned, abandoned, wakeups;
+        std::size_t admitted, rejected, cleaned, abandoned, wakeups, expired;
     };
 
     static constexpr std::string_view input_service = "neura.worker.input_i32";
@@ -32,16 +35,25 @@ public:
 
     // As with WorkerMuxSocket, descriptor ownership transfers on entry.
     WorkerMuxLoop(int descriptor, MuxLimits limits, std::size_t packet_bytes, std::size_t bytes_per_pump,
-                  std::shared_ptr<const nvr::Image> image, std::size_t drain_after, Profile profile = Profile::Numeric)
+                  std::shared_ptr<const nvr::Image> image, std::size_t drain_after,
+                  Profile profile = Profile::Numeric, Deadlines deadlines = Deadlines::Untimed)
         : socket_(descriptor, PeerRole::Worker, limits, packet_bytes, bytes_per_pump),
           image_(std::move(image)), slots_(limits.slots), call_limit_(limits.stream_calls),
           reply_bytes_(std::min<std::uint64_t>(limits.body_bytes, max_body_chunk_bytes)),
           frame_payload_(packet_bytes - mux_prefix - frame_header_bytes),
-          drain_after_(drain_after), profile_(profile), dispatch_(std::make_shared<RequestExecution::Dispatch>(
+          drain_after_(drain_after), profile_(profile), deadlines_(deadlines), dispatch_(std::make_shared<RequestExecution::Dispatch>(
               slots_.size(), nvm::ResourceBudget(worker_budget(slots_.size())))),
           mailbox_(1), publisher_(mailbox_.subscribe().value()), watch_(mailbox_.watch()) {
         if (!image_ || !drain_after_ || limits.body_bytes < 4)
             throw std::invalid_argument("invalid local multiplexed worker configuration");
+        if (deadlines_ == Deadlines::SharedMonotonic) {
+            const auto local = MuxClock::self();
+            if (!local || MuxClock::peer(socket_.descriptor()) != local || !MuxClock::now())
+                throw std::invalid_argument("worker cannot share the supervisor's Linux monotonic time namespace");
+        }
+        if (deadlines_ == Deadlines::Conservative &&
+            (!MuxClock::local_stream(socket_.descriptor()) || !MuxClock::now()))
+            throw std::invalid_argument("conservative worker deadlines need a local monotonic socket");
         if (profile_ == Profile::BodylessApp) {
             nvm::ServerRequest probe;
             probe.method = "GET";
@@ -55,21 +67,30 @@ public:
         if (used_) throw std::logic_error("worker loop can only run once");
         used_ = true;
         Stop reason = Stop::Deadline;
+        if (deadlines_ == Deadlines::Conservative && !announce_anchor(deadline))
+            return {Stop::Broken, 0, 0, 0, 0, 0, 0};
         while (Clock::now() < deadline) {
             std::array<nvm::ReactorWakeup::Key, 1> events;
             const auto wakes = mailbox_.drain(events).count;
             wakeups_ += wakes;
             bool progress = wakes != 0;
+            if (!expire_requests()) { reason = Stop::Broken; break; }
 
             const auto read = socket_.read_once();
             if (const auto failure = stopped(read)) { reason = *failure; break; }
             if (const auto key = socket_.received()) {
                 auto frame = socket_.pop(*key);
-                if (!frame || !process(*key, std::move(*frame))) { reason = Stop::Broken; break; }
+                if (!frame || !process(*key, std::move(*frame), socket_.received_deadline())) { reason = Stop::Broken; break; }
             }
             progress |= read == MuxIo::Progress || read == MuxIo::Retry;
 
-            for (unsigned turn = 0; turn < 8 && run_one(); ++turn) progress = true;
+            bool clock_ok = true;
+            for (unsigned turn = 0; turn < 8; ++turn) {
+                if (!expire_requests()) { clock_ok = false; break; }
+                if (!run_one()) break;
+                progress = true;
+            }
+            if (!clock_ok || !expire_requests()) { reason = Stop::Broken; break; }
             const auto before = output();
             if (before == MuxResult::Protocol) { reason = Stop::Broken; break; }
             progress |= before == MuxResult::Accepted;
@@ -94,7 +115,16 @@ public:
             }};
             // Recheck the absolute process deadline after interrupted waits.
             const auto ms = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now()).count();
-            const auto timeout = static_cast<int>(std::clamp<std::int64_t>(ms, 0, INT32_MAX));
+            auto timeout = static_cast<int>(std::clamp<std::int64_t>(ms, 0, INT32_MAX));
+            if (timed()) {
+                const auto now = MuxClock::now();
+                if (!now) { reason = Stop::Broken; break; }
+                for (const auto& slot : slots_) {
+                    if (!can_expire(slot)) continue;
+                    const auto nanos = slot.due_ns > *now ? slot.due_ns - *now : 0;
+                    timeout = std::min(timeout, static_cast<int>((nanos + 999999) / 1000000));
+                }
+            }
             if (::poll(fds.data(), fds.size(), timeout) < 0 && errno != EINTR) { reason = Stop::Broken; break; }
         }
         // Disconnect/timeout is a worker-level failure. Cancel every live
@@ -105,7 +135,7 @@ public:
         while (dispatch_->active() && run_one()) {}
         if (dispatch_->active()) throw std::logic_error("could not retire cancelled worker executions");
         mailbox_.close();
-        return {reason, admitted_, rejected_, cleaned_, abandoned, wakeups_};
+        return {reason, admitted_, rejected_, cleaned_, abandoned, wakeups_, expired_};
     }
 
 private:
@@ -118,13 +148,14 @@ private:
     struct Slot {
         std::optional<MuxKey> key;
         RequestExecution::Dispatch::Id id;
-        std::uint64_t sequence = 0;
+        std::uint64_t sequence = 0, due_ns = 0;
         std::uint32_t last_call = 0, status = 500;
         std::map<std::uint32_t, std::shared_ptr<Call>> calls;
         std::deque<Frame> out;
         std::optional<BodylessAppExchange::Response> response;
         std::shared_ptr<BodylessAppExchange> app;
         bool started = false, cancelled = false, finished = false, terminal = false, done_queued = false;
+        bool expired = false, head_committed = false;
     };
 
     class Input final : public AsyncRequestService {
@@ -133,6 +164,9 @@ private:
         const nvm::HostSignature& signature() const override { return signature_; }
 
         Started begin_async(const nvm::HostRequest&, std::shared_ptr<RequestReadiness> wake) override {
+            const auto now = slot_.due_ns ? MuxClock::now() : std::optional<std::uint64_t>{0};
+            if (!now || (slot_.due_ns && *now >= slot_.due_ns))
+                return nvm::HostCompletion::failed({nvm::host_error::timed_out, {}, {}});
             if (slot_.calls.size() == limit_ || slot_.last_call == UINT32_MAX)
                 return nvm::HostCompletion::failed({nvm::host_error::other, {}, {}});
             auto call = std::make_shared<Call>();
@@ -158,15 +192,31 @@ private:
                                       {nvr::TypeKind::Signed, 32}, {nvr::TypeKind::Unsigned, 32}};
     };
 
-    bool process(MuxKey key, Frame frame) {
+    bool process(MuxKey key, Frame frame, std::optional<MuxDeadline> deadline) {
         if (key.slot >= slots_.size()) return false;
         auto& slot = slots_[key.slot];
         if (frame.kind == FrameKind::Assign) {
             auto assign = decode_assign(frame.body);
-            if (slot.key || !assign || assign->body_length != 0 || assign->deadline != 0 ||
-                (profile_ == Profile::BodylessApp && !BodylessAppExchange::supported(*assign))) return false;
+            if (slot.key || !assign || assign->body_length != 0 || assign->deadline < 0 ||
+                (!timed() && (deadline || assign->deadline != 0)) ||
+                (profile_ == Profile::BodylessApp && !BodylessAppExchange::supported(*assign, timed()))) return false;
+            bool late = false;
+            if (timed()) {
+                const auto now = MuxClock::now();
+                if (!deadline || !now) return false;
+                std::optional<std::uint64_t> due;
+                if (deadlines_ == Deadlines::Conservative) due = MuxClock::anchored_due(anchor_, *now, anchor_keys_, *deadline);
+                else if (MuxClock::supported(socket_.descriptor(), *deadline, *now)) due = deadline->bound_ns;
+                // Verification and transport took time. Grant only what
+                // still remains on the validated worker clock.
+                const auto admitted_at = MuxClock::now();
+                if (!due || !admitted_at) return false;
+                late = *admitted_at >= *due;
+                slot.due_ns = *due;
+            }
             slot.key = key;
-            if (draining()) { slot.status = 503; slot.finished = true; ++rejected_; }
+            if (late) expire(slot);
+            else if (draining()) { slot.status = 503; slot.finished = true; ++rejected_; }
             else {
                 ++admitted_;
                 if (profile_ == Profile::BodylessApp) slot.app = make_app(std::move(*assign));
@@ -192,7 +242,7 @@ private:
             if (found == slot.calls.end() || (code ? bytes.size() != 8 : bytes.size() != 12)) return false;
             auto call = std::move(found->second);
             slot.calls.erase(found);
-            if (!call->cancelled) {
+            if (!slot.expired && !call->cancelled) {
                 call->answer = code ? nvm::HostCompletion::failed({code, {}, {}})
                                     : nvm::HostCompletion::ok({mux::read_le(bytes.subspan(8, 4)), {}, {}});
                 call->wake->signal();
@@ -217,6 +267,8 @@ private:
         auto context = std::make_unique<RequestExecution>(image_, std::span<const std::string>{}, std::move(providers),
             RequestExecution::Limits{128, 200000, 65536, call_limit_}, [&slot](std::optional<nvm::Event> event) {
                 slot.finished = true;
+                slot.id.reset();
+                if (slot.expired) return;
                 if (!event) slot.status = 499;
                 else if (event->kind == nvm::Event::Kind::Completed) {
                     if (slot.app) {
@@ -237,7 +289,7 @@ private:
     }
 
     std::shared_ptr<BodylessAppExchange> make_app(nvm::ServerRequest request) const {
-        return std::make_shared<BodylessAppExchange>(std::move(request), reply_bytes_, frame_payload_);
+        return std::make_shared<BodylessAppExchange>(std::move(request), reply_bytes_, frame_payload_, timed());
     }
 
     bool run_one() {
@@ -254,7 +306,7 @@ private:
             auto& slot = slots_[out_pos_];
             out_pos_ = (out_pos_ + 1) % slots_.size();
             if (!slot.key) continue;
-            if (slot.finished && slot.started && !slot.terminal && slot.calls.empty()) {
+            if (slot.finished && slot.started && !slot.terminal && slot.calls.empty() && !slot.id) {
                 slot.terminal = true;
                 if (slot.response) {
                     auto& response = *slot.response;
@@ -270,10 +322,20 @@ private:
                 slot.out.push_back({FrameKind::Done, {}});
             }
             if (slot.out.empty()) continue;
+            if (can_expire(slot)) {
+                const auto now = MuxClock::now();
+                if (!now) return MuxResult::Protocol;
+                if (*now >= slot.due_ns) {
+                    expire(slot);
+                    // A local transition which needs another pump.
+                    return MuxResult::Accepted;
+                }
+            }
             const auto& frame = slot.out.front();
             const auto result = socket_.queue({*slot.key, Direction::WorkerToHost, slot.sequence, frame.kind, frame.body});
             if (result == MuxResult::Accepted) {
                 ++slot.sequence;
+                slot.head_committed |= frame.kind == FrameKind::Head;
                 slot.done_queued = frame.kind == FrameKind::Done;
                 slot.out.pop_front();
                 return result;
@@ -281,6 +343,68 @@ private:
             if (result != MuxResult::Backpressure) return MuxResult::Protocol;
         }
         return MuxResult::Backpressure;
+    }
+
+    bool timed() const { return deadlines_ != Deadlines::Untimed; }
+
+    bool announce_anchor(Clock::time_point end) {
+        const auto now = MuxClock::now();
+        if (!now || !*now) return false;
+        // The anchor precedes every byte of the announcement and therefore
+        // precedes the host's later sample, regardless of socket delay.
+        anchor_ = *now;
+        std::uint64_t nonce = 0;
+        // Tokens are tied to this worker incarnation and cannot be reused
+        // after matching one Assign. Do not fall back to clock IDs on RNG error.
+        if (::getrandom(&nonce, sizeof(nonce), GRND_NONBLOCK) != sizeof(nonce)) return false;
+        const auto prefix = (nonce & ~std::uint64_t{15}) | (std::uint64_t{1} << 63);
+        static_assert(MuxClock::anchor_count <= 15);
+        for (std::size_t i = 0; i < anchor_keys_.size(); ++i) anchor_keys_[i] = prefix | (i + 1);
+        const auto packet = MuxClock::encode_anchor(anchor_keys_);
+        std::size_t sent = 0;
+        while (sent < packet.size() && Clock::now() < end) {
+            const auto count = ::send(socket_.descriptor(), packet.data() + sent, packet.size() - sent,
+                                      MSG_DONTWAIT | MSG_NOSIGNAL);
+            if (count > 0) sent += static_cast<std::size_t>(count);
+            else if (count < 0 && errno == EINTR) continue;
+            else if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                pollfd fd{socket_.descriptor(), POLLOUT, 0};
+                (void)::poll(&fd, 1, 1);
+            } else return false;
+        }
+        return sent == packet.size();
+    }
+
+    static bool can_expire(const Slot& slot) {
+        return slot.key && slot.due_ns && !slot.expired && !slot.cancelled && !slot.head_committed &&
+               !(slot.finished && slot.status == 503);
+    }
+
+    void expire(Slot& slot) {
+        slot.status = 504;
+        slot.expired = true;
+        slot.finished = true;
+        slot.terminal = false;
+        slot.response.reset();
+        ++expired_;
+        // Drop unsent calls before local cancellation. A call already
+        // committed to the wire retains physical credit until its Return.
+        for (const auto& frame : slot.out) {
+            if (frame.kind == FrameKind::Call)
+                slot.calls.erase(static_cast<std::uint32_t>(mux::read_le(std::span(frame.body).first(4))));
+        }
+        slot.out.clear();
+        if (slot.id) dispatch_->cancel(slot.id);
+    }
+
+    bool expire_requests() {
+        if (!timed()) return true;
+        const auto now = MuxClock::now();
+        if (!now) return false;
+        for (auto& slot : slots_) {
+            if (can_expire(slot) && *now >= slot.due_ns) expire(slot);
+        }
+        return true;
     }
 
     bool draining() const { return admitted_ == drain_after_; }
@@ -303,11 +427,14 @@ private:
     std::vector<Slot> slots_;
     const std::size_t call_limit_, reply_bytes_, frame_payload_, drain_after_;
     const Profile profile_;
+    const Deadlines deadlines_;
     const std::shared_ptr<RequestExecution::Dispatch> dispatch_;
     nvm::ReactorWakeup mailbox_;
     const nvm::ReactorWakeup::Publisher publisher_;
     const nvm::ReactorWakeup::Watch watch_;
-    std::size_t admitted_ = 0, rejected_ = 0, cleaned_ = 0, wakeups_ = 0, out_pos_ = 0;
+    std::size_t admitted_ = 0, rejected_ = 0, cleaned_ = 0, wakeups_ = 0, expired_ = 0, out_pos_ = 0;
+    std::uint64_t anchor_ = 0;
+    MuxClock::Anchors anchor_keys_{};
     bool used_ = false;
 };
 

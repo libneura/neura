@@ -12,7 +12,7 @@ namespace neura::server::worker {
 enum class MuxIo { Progress, Retry, WouldBlock, Backpressure, Idle, Closed, Protocol, Error };
 
 // A bounded connected Linux stream adapter. The caller authenticates the
-// channel and selects NWM1 explicitly. It owns epoll/poll interest, read
+// channel and selects NWM2 explicitly. It owns epoll/poll interest, read
 // and write scheduling, and cancellation of executions when a socket ends.
 // All adapter methods are called by a single controller.
 class WorkerMuxSocket {
@@ -32,6 +32,7 @@ public:
     bool writing() const { return !writer_.empty(); }
     // Identity delivered by the last read_once; stale and failed calls clear it.
     std::optional<MuxKey> received() const { return received_; }
+    std::optional<MuxDeadline> received_deadline() const { return received_deadline_; }
 
     // Admit before any bytes are put on the socket; the local sequencer
     // observes this frame once. An unsuccessful retry commits nothing.
@@ -77,6 +78,7 @@ public:
     // unchanged until the application drains controller credits.
     MuxIo read_once() {
         received_.reset();
+        received_deadline_.reset();
         if (!mux_) return end_;
         if (used_ == need_) return commit_inbound();
         const auto count = ::recv(fd_.value, reader_.data() + used_, std::min(need_ - used_, pump_bytes_), MSG_DONTWAIT);
@@ -88,6 +90,7 @@ public:
             if (!header || header->inner.body_bytes > frame_bytes_ - fixed) return terminate(MuxIo::Protocol);
             need_ += header->inner.body_bytes;
             incoming_ = header->key;
+            incoming_deadline_ = header->deadline;
         }
         return used_ == need_ ? commit_inbound() : MuxIo::Progress;
     }
@@ -133,7 +136,10 @@ private:
         if (result == MuxResult::Protocol) return terminate(MuxIo::Protocol);
         if (result == MuxResult::Backpressure) return MuxIo::Backpressure;
         // Accepted or stale. Neither needs to re-enter the sequencer.
-        if (result == MuxResult::Accepted) received_ = incoming_;
+        if (result == MuxResult::Accepted) {
+            received_ = incoming_;
+            received_deadline_ = incoming_deadline_;
+        }
         used_ = 0;
         need_ = fixed;
         return MuxIo::Progress;
@@ -162,6 +168,7 @@ private:
     std::optional<WorkerMux> mux_;
     std::vector<std::uint8_t> reader_, writer_;
     std::optional<MuxKey> transmitting_, incoming_, received_;
+    std::optional<MuxDeadline> incoming_deadline_, received_deadline_;
     std::size_t used_ = 0, need_ = fixed, sent_ = 0;
     MuxIo end_ = MuxIo::Closed;
 };

@@ -91,7 +91,7 @@ def main():
                          capture_output=True, text=True, timeout=20).stdout.splitlines()
     if legacy != mux or mux != ["/alpha", "/beta"]:
         raise RuntimeError(f"isolated App replies differ: v1={legacy}, mux={mux}")
-    print("matching Std.App output through the default v1 HTTP host and isolated local NWM1 worker")
+    print("matching Std.App output through the default v1 HTTP host and isolated local NWM2 worker")
 
 
 if __name__ == "__main__":

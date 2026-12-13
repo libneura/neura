@@ -117,10 +117,11 @@ authenticated dedicated channel before data frames, verify image/provider
 identity, and fail closed rather than interpreting identity-less frames.
 Startup checks remain separate from multiplexed assignments.
 
-The wire header begins with `NWM1`, then a direction byte (1 host to worker,
+The wire header begins with `NWM2`, then a direction byte (1 host to worker,
 2 worker to host), a little-endian 32-bit slot, 64-bit generation and 64-bit
-sequence, followed by one existing worker frame including its length and
-kind. The receiver must check direction against its actual source. Each
+sequence, three 64-bit deadline words (bound, time domain, identity),
+followed by one existing worker frame including its length and kind. This
+replaces the unshipped NWM1 preview; neither is the deployed worker v1. The receiver must check direction against its actual source. Each
 slot starts at generation 1 and advances by exactly one on retirement.
 Each direction has its own sequence starting at zero. Counters cannot wrap.
 Provider calls have strictly increasing nonzero IDs within a generation.
@@ -209,8 +210,8 @@ out-of-order returns, the other cancels while host replies drain, and a third
 receives a drain refusal. A separate process cancels an active execution on
 malformed input. This is an OS process boundary, not a sandbox.
 
-This local experiment accepts only bodyless assignments with no per-request
-wire deadline. It does not expose an HTTP service, negotiate NWM1, bind
+This local experiment accepts only bodyless assignments with explicitly
+selected deadline semantics. It does not expose an HTTP service, negotiate NWM2, bind
 production providers, verify tenant policy, implement general streaming
 requests, or qualify production drain/replay semantics. Parent/worker
 authentication, verified deployment image transfer, real service reactor
@@ -231,7 +232,8 @@ fallbacks are denied rather than forwarded into inherited streams.
 No file, network, session, environment, SQL or native capability is bound.
 
 This profile accepts only plain HTTP GET metadata, a small header
-allowlist, body length zero and no wire deadline. It rejects
+allowlist and body length zero. A timed assignment must carry a reviewed
+monotonic/anchored bound; a legacy wall-clock field is never a bound by itself. It rejects
 authorization/cookie and arbitrary additional headers rather than
 forwarding them. The output profile accepts Content-Type and Cache-Control,
 but not worker-specified HTTP framing or authentication fields. Streaming
@@ -241,16 +243,69 @@ complete supported response and returns success. This does not promise
 error or side-effect parity with the production worker.
 
 The SDK parity test compiles one real `Std.App` image and runs it under the
-normal `neura serve` v1 HTTP listener, then under the separate local NWM1
+normal `neura serve` v1 HTTP listener, then under the separate local NWM2
 worker. Both concurrent request assignments return the same status,
 Content-Type and exact body, proving request-local mutable globals for
-this fixture. HTTP is not routed to NWM1 by the parity test.
+this fixture. HTTP is not routed to NWM2 by the parity test.
 
 Do not enable the App profile from the installed server until the host
 owns reactor submissions and HTTP request completion safely. In particular,
 the current host's connection handlers each own their request's worker
-socket and deadline, while the NWM1 worker has one reactor and no validated
-per-request wire deadline or HTTP writer/cancellation ownership. A peer
+socket and deadline, while the NWM2 worker has one reactor. The worker
+deadline gate below is not ownership of an HTTP writer or cancellation
+on a deployed socket. A peer
 must not be allowed to disable a normal HTTP deadline to make this preview
 bind. Authentication/capability policy, streaming and shutdown still need
 end-to-end tests before exposing any real listener option.
+
+
+### Experimental elapsed deadlines
+
+Deployment worker v1 keeps its existing timing and wire behavior. NWM2 has
+an explicitly selected mode. Its separate Assign-only elapsed deadline does
+not reinterpret SDK wall-clock metadata. Untimed mode rejects deadline
+metadata or grants. Timed mode requires one correctly shaped, bounded grant.
+All times use Linux CLOCK_MONOTONIC and do not count system suspension.
+
+- Shared-epoch mode checks that the authenticated AF_UNIX stream peer and
+  worker have the same Linux time namespace via their proc namespace
+  device/inode, and checks that the grant names that namespace. Missing
+  proc metadata, different namespaces, invalid clocks, and deadlines more
+  than 30 seconds ahead are refused, with no downgrade to another mode.
+  Linux virtualizes the epoch of CLOCK_MONOTONIC per time namespace; see
+  [time_namespaces(7)](https://man7.org/linux/man-pages/man7/time_namespaces.7.html).
+- Conservative mode is separately configured. Before any frames, the worker
+  samples its monotonic clock and then announces eight single-use anchor
+  tokens for this incarnation of the local socket. Their shared local
+  sample expires after five seconds. After receiving a token, the trusted
+  host samples its own monotonic clock, subtracts from its own absolute
+  deadline, and sends only a positive remaining budget no larger than 30
+  seconds. The worker adds this duration to its **earlier** anchor sample,
+  never to packet arrival time. Because the worker's sample preceded the
+  host's, an old anchor or delayed send can only shorten the budget. This
+  assumes a trusted sender and two local clocks with the same elapsed
+  rate on the same kernel, even when their namespace offsets differ. It
+  does not support proxies, different machines or clock-rate conversion.
+  Replayed, foreign, future or stale anchor uses and zero/oversized grants
+  are rejected. There is no token refresh in this finite worker fixture.
+
+A well-formed grant already expired at admission returns 504 without
+starting a VM. The reactor waits until its earliest active request
+deadline, then cancels the affected execution and drops unsent provider
+work before another VM turn. A sent call retains its physical credit
+until its matching Return or worker-level failure. A late Return cannot
+resume the timed-out request, and other streams continue. A timeout before
+response commitment replaces the staged response with 504; already sent
+bytes cannot be retracted. The deployed HTTP host must still own its own
+deadline, writer and cancellation decisions. The fixture assumes bounded,
+cooperative execution slices, not hard real-time termination.
+
+The Linux fixture checks whether its environment actually exposes shared
+time namespaces, exercises fail-closed validation, then exercises the
+conservative mode over a real worker socket. It delays an already queued
+grant past the host deadline, returns 504 without App evaluation, observes
+a timely SDK App peer's exact payload, and separately expires a scoped VM
+with two already-issued provider calls while a peer finishes. A replayed
+token is rejected and cancels the affected test worker. Shared-epoch
+success requires a kernel/container exposing the corresponding namespace
+metadata.

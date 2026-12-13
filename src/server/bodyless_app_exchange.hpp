@@ -17,14 +17,14 @@ public:
         std::string body;
     };
 
-    BodylessAppExchange(nvm::ServerRequest request, std::size_t reply_bytes, std::size_t frame_payload)
+    BodylessAppExchange(nvm::ServerRequest request, std::size_t reply_bytes, std::size_t frame_payload, bool timed = false)
         : request_(std::move(request)), reply_bytes_(reply_bytes), frame_payload_(frame_payload) {
-        if (!supported(*request_)) throw std::invalid_argument("unsupported bodyless App request");
+        if (!supported(*request_, timed)) throw std::invalid_argument("unsupported bodyless App request");
     }
 
-    static bool supported(const nvm::ServerRequest& request) {
+    static bool supported(const nvm::ServerRequest& request, bool timed = false) {
         if (request.kind != nvm::ServerRequest::request || request.method != "GET" || request.scheme != "http" ||
-            request.target.empty() || request.target.front() != '/' || request.deadline != 0 || request.body_length != 0)
+            request.target.empty() || request.target.front() != '/' || request.deadline < 0 || (!timed && request.deadline != 0) || request.body_length != 0)
             return false;
         if (!nvr::valid_utf8(request.target) || !nvr::valid_utf8(request.request_id) ||
             !nvr::valid_utf8(request.peer)) return false;

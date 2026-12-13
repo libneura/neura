@@ -1,4 +1,4 @@
-// The same SDK image runs in the legacy HTTP server and the local NWM1 W1 fixture.
+// The same SDK image runs in the legacy HTTP server and the local NWM2 W1 fixture.
 import Std.App as app;
 import Std.Program as program;
 import Std.Core.Result as result;

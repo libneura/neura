@@ -22,16 +22,27 @@ struct MuxKey {
     bool operator==(const MuxKey&) const = default;
 };
 
+struct MuxDeadline {
+    static constexpr std::uint64_t anchor_device = UINT64_MAX;
+    std::uint64_t bound_ns; // Absolute same-namespace stamp, or host remaining budget for an anchor.
+    std::uint64_t time_device;
+    std::uint64_t time_inode;
+    bool operator==(const MuxDeadline&) const = default;
+    bool anchored() const { return time_device == anchor_device; }
+    bool shaped() const { return time_inode != 0 && bound_ns != 0; }
+};
+
 struct MuxPacket {
     MuxKey key;
     Direction direction;
     std::uint64_t sequence;
     FrameKind kind;
     std::span<const std::uint8_t> body;
+    std::optional<MuxDeadline> deadline{}; // NWM2 Assign only, separate from SDK wall-clock metadata.
 };
 
-inline constexpr std::array<std::uint8_t, 4> mux_magic{'N', 'W', 'M', '1'};
-inline constexpr std::size_t mux_prefix = 4 + 1 + 4 + 8 + 8;
+inline constexpr std::array<std::uint8_t, 4> mux_magic{'N', 'W', 'M', '2'};
+inline constexpr std::size_t mux_prefix = 4 + 1 + 4 + 8 + 8 + 8 + 8 + 8;
 
 namespace mux {
 inline void append_le(std::vector<std::uint8_t>& out, std::uint64_t value, unsigned length) {
@@ -49,6 +60,7 @@ inline std::uint64_t read_le(std::span<const std::uint8_t> bytes) {
 // from the current deployed worker protocol. Empty means non-encodable.
 inline std::vector<std::uint8_t> encode_mux(const MuxPacket& packet, FrameLimits limits = {}) {
     if (!packet.key.generation || packet.kind == FrameKind::Hello ||
+        (packet.deadline && (packet.kind != FrameKind::Assign || !packet.deadline->shaped())) ||
         (packet.direction != Direction::HostToWorker && packet.direction != Direction::WorkerToHost)) return {};
     const auto header = encode_header(packet.direction, {packet.kind, packet.body.size()}, limits);
     if (header.error != FrameError::None) return {};
@@ -59,6 +71,9 @@ inline std::vector<std::uint8_t> encode_mux(const MuxPacket& packet, FrameLimits
     mux::append_le(bytes, packet.key.slot, 4);
     mux::append_le(bytes, packet.key.generation, 8);
     mux::append_le(bytes, packet.sequence, 8);
+    mux::append_le(bytes, packet.deadline ? packet.deadline->bound_ns : 0, 8);
+    mux::append_le(bytes, packet.deadline ? packet.deadline->time_device : 0, 8);
+    mux::append_le(bytes, packet.deadline ? packet.deadline->time_inode : 0, 8);
     bytes.insert(bytes.end(), header.bytes.begin(), header.bytes.end());
     bytes.insert(bytes.end(), packet.body.begin(), packet.body.end());
     return bytes;
@@ -68,6 +83,7 @@ struct MuxHeader {
     MuxKey key;
     std::uint64_t sequence;
     FrameHeader inner;
+    std::optional<MuxDeadline> deadline;
 };
 
 // Inspect only the fixed prefix and inner header, before allocating or
@@ -85,8 +101,16 @@ inline std::optional<MuxHeader> inspect_mux_header(std::span<const std::uint8_t>
         return std::nullopt;
     const auto header = decoder.header();
     if (header.kind == FrameKind::Hello) return std::nullopt;
+    std::optional<MuxDeadline> deadline;
+    const auto due = mux::read_le(input.subspan(25, 8));
+    const auto device = mux::read_le(input.subspan(33, 8));
+    const auto inode = mux::read_le(input.subspan(41, 8));
+    if (due || device || inode) {
+        deadline = MuxDeadline{due, device, inode};
+        if (header.kind != FrameKind::Assign || !deadline->shaped()) return std::nullopt;
+    }
     return MuxHeader{{static_cast<std::uint32_t>(mux::read_le(input.subspan(5, 4))), generation},
-                     mux::read_le(input.subspan(17, 8)), header};
+                     mux::read_le(input.subspan(17, 8)), header, deadline};
 }
 
 inline std::optional<MuxPacket> decode_mux(std::span<const std::uint8_t> input, Direction physical,
@@ -94,7 +118,7 @@ inline std::optional<MuxPacket> decode_mux(std::span<const std::uint8_t> input, 
     const auto header = inspect_mux_header(input, physical, limits);
     if (!header || header->inner.body_bytes != input.size() - mux_prefix - frame_header_bytes) return std::nullopt;
     return MuxPacket{header->key, physical, header->sequence, header->inner.kind,
-                     input.subspan(mux_prefix + frame_header_bytes)};
+                     input.subspan(mux_prefix + frame_header_bytes), header->deadline};
 }
 
 enum class MuxResult { Accepted, Backpressure, Stale, Protocol };

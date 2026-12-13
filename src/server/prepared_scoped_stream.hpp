@@ -28,6 +28,10 @@ public:
     enum class Result { Complete, Truncated, Unavailable };
 
     static std::unique_ptr<PreparedScopedStreamSupervisor> prepare(const PreparedScopedStreamImage&);
+    // Separately authenticated relative-clock role. Startup includes the
+    // initial bounded handshake; only an explicit owner renews it.
+    static std::unique_ptr<PreparedScopedStreamSupervisor> prepare_leased(const PreparedScopedStreamImage&);
+    bool renew_lifecycle(Clock::time_point until);
     ~PreparedScopedStreamSupervisor();
     PreparedScopedStreamSupervisor(const PreparedScopedStreamSupervisor&) = delete;
     PreparedScopedStreamSupervisor& operator=(const PreparedScopedStreamSupervisor&) = delete;
@@ -43,7 +47,8 @@ public:
     pid_t process_identity() const noexcept; // diagnostics, not a signaling handle
 
 private:
-    PreparedScopedStreamSupervisor(worker::PreparedMuxProcess, Clock::time_point started, Clock::time_point ready_by);
+    PreparedScopedStreamSupervisor(worker::PreparedMuxProcess, Clock::time_point started, Clock::time_point ready_by,
+                                   bool leased);
     struct State;
     std::unique_ptr<State> state_;
 };

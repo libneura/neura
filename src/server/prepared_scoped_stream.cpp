@@ -5,6 +5,7 @@
 #include "server/scoped_stream_wire.hpp"
 #include "nvm/reactor_wakeup.hpp"
 
+#include <condition_variable>
 #include <poll.h>
 #include <thread>
 
@@ -22,10 +23,13 @@ public:
     using Phase = PreparedScopedStreamSupervisor::Phase;
     using Result = PreparedScopedStreamSupervisor::Result;
     using Lease = ScopedStreamLease;
+    using Control = transport::Control;
 
-    PreparedScopedStreamRelay(PreparedMuxProcess launched, Clock::time_point started, Clock::time_point ready_by)
+    PreparedScopedStreamRelay(PreparedMuxProcess launched, Clock::time_point started, Clock::time_point ready_by,
+                              bool leased)
         : process_(std::move(launched)), pid(process_.pid()), tokens_(process_.receive_anchors(ready_by)),
           received_(MuxClock::now().value()), admit_until_(started + 4s),
+          leased_(leased), lease_until_(ready_by),
           wire_(process_.release_socket(), PeerRole::Host, transport::limits, 1024, 57),
           signal_(wake_.subscribe().value()), watch_(wake_.watch()) {
         if (!transport::consecutive(tokens_)) throw std::runtime_error("invalid initial scoped stream clock bank");
@@ -42,13 +46,33 @@ public:
         if (terminal()) return;
         if (!cutoff_ || cutoff < *cutoff_) cutoff_ = cutoff;
         phase_ = Phase::Draining;
+        lifecycle_updated_.notify_all();
         for (auto& s : slots_) if (s.job && s.job->writer) s.job->writer->tighten(*cutoff_);
         wake();
     }
 
     Phase phase() {
         const std::lock_guard lock(owner_);
-        return phase_ == Phase::Ready && Clock::now() >= admit_until_ ? Phase::Draining : phase_;
+        return phase_ == Phase::Ready && Clock::now() >= active_cutoff() ? Phase::Draining : phase_;
+    }
+
+    bool renew_lifecycle(Clock::time_point until) {
+        std::unique_lock lock(owner_);
+        if (!leased_ || phase_ != Phase::Ready || lease_request_) return false;
+        const auto now = Clock::now();
+        if (now >= lease_until_ || until <= lease_until_ + transport::lease_supervisor_margin ||
+            until > now + transport::lease_window || next_lease_ == UINT64_MAX)
+            return false;
+        const auto previous_cutoff = lease_until_;
+        const auto stamp = ++next_lease_;
+        lease_request_ = LeaseRequest{until, stamp};
+        wake();
+        // Only a complete authenticated control ACK can extend an
+        // existing window; a queued extension cannot resurrect it.
+        (void)lifecycle_updated_.wait_until(lock, previous_cutoff, [&] {
+            return phase_ != Phase::Ready || committed_lease_ == stamp;
+        });
+        return phase_ == Phase::Ready && committed_lease_ == stamp;
     }
 
     std::size_t retained_requests() {
@@ -153,11 +177,21 @@ private:
         bool ack_success = false;
     };
 
+    struct LeaseStamp {
+        Clock::time_point until;
+        MuxDeadline deadline;
+    };
+    struct LeaseRequest {
+        Clock::time_point upper_bound;
+        std::uint64_t stamp;
+        std::optional<LeaseStamp> commit{};
+    };
     struct ControlSlot {
         std::optional<MuxKey> key{};
-        scoped_wire::Control operation = scoped_wire::Control::Renew;
+        Control operation = Control::Drain;
         std::uint64_t generation = 0, sequence = 0;
-        std::vector<std::uint8_t> bank{};
+        std::vector<std::uint8_t> payload{};
+        Clock::time_point sent{};
         bool headed = false, ended = false;
     };
 
@@ -167,18 +201,23 @@ private:
         return !now || *now < received_ || *now - received_ >= refresh_ns || token_ == tokens_.size();
     }
 
-    void start_control(scoped_wire::Control operation) {
+    void start_control(Control operation) {
         if (control_.generation == UINT64_MAX) throw std::overflow_error("scoped stream control generations exhausted");
         control_.key = MuxKey{transport::control_slot, ++control_.generation};
         control_.operation = operation;
+        control_.sent = Clock::now();
     }
+
+    Clock::time_point active_cutoff() const { return leased_ ? lease_until_ : admit_until_; }
 
     void wake() { (void)signal_.notify(); }
 
     std::shared_ptr<Job> admit(nvm::ServerRequest request, Clock::time_point deadline) {
         auto job = std::make_shared<Job>(Job{std::move(request), deadline});
         const std::lock_guard lock(owner_);
-        if (phase_ != Phase::Ready || deadline <= Clock::now() || Clock::now() >= admit_until_) return {};
+        const auto now = Clock::now();
+        if (phase_ != Phase::Ready || deadline <= now || now >= active_cutoff() ||
+            (leased_ && !committed_lease_)) return {};
         for (auto& lane : slots_) if (!lane.job) {
             lane.job = job;
             wake();
@@ -215,42 +254,80 @@ private:
 
     bool accept_control(MuxKey key, Frame frame) {
         if (key != control_.key || drain_ack_) return false;
-        const bool renew = control_.operation == scoped_wire::Control::Renew;
+        const auto expected = transport::control_bytes(control_.operation);
         switch (frame.kind) {
         case FrameKind::Head: {
             const auto head = decode_head(frame.body);
-            if (!head || control_.headed || !head->headers.empty() || head->status != (renew ? 200u : 204u) ||
-                head->body_length != (renew ? static_cast<std::int64_t>(MuxClock::anchor_size) : 0)) return false;
+            if (!head || control_.headed || !head->headers.empty() || head->status != (expected ? 200u : 204u) ||
+                head->body_length != static_cast<std::int64_t>(expected)) return false;
             control_.headed = true;
             return true;
         }
         case FrameKind::BodyChunk:
-            if (!renew || !control_.headed || control_.ended || frame.body.empty() ||
-                frame.body.size() > MuxClock::anchor_size - control_.bank.size()) return false;
-            control_.bank.insert(control_.bank.end(), frame.body.begin(), frame.body.end());
+            if (!expected || !control_.headed || control_.ended || frame.body.empty() ||
+                frame.body.size() > expected - control_.payload.size()) return false;
+            control_.payload.insert(control_.payload.end(), frame.body.begin(), frame.body.end());
             return true;
         case FrameKind::BodyEnd:
-            if (!control_.headed || control_.ended ||
-                control_.bank.size() != (renew ? MuxClock::anchor_size : 0)) return false;
+            if (!control_.headed || control_.ended || control_.payload.size() != expected) return false;
             control_.ended = true;
             return true;
-        case FrameKind::Done: {
-            if (!control_.ended || !wire_.retire(key)) return false;
-            if (renew) {
-                const auto bank = MuxClock::decode_anchor(control_.bank);
-                const auto stamp = MuxClock::now();
-                if (!bank || !transport::next_bank(tokens_, *bank) || !stamp || *stamp < received_) return false;
-                // Record complete receipt, never the child's earlier sample or
-                // receipt of a partial control frame. This supplies only future Assigns.
-                tokens_ = *bank;
-                received_ = *stamp;
-                token_ = 0;
-            } else drain_ack_ = true;
+        case FrameKind::Done:
+            if (!control_.ended || !wire_.retire(key) || !commit_control()) return false;
             control_ = ControlSlot{.generation = control_.generation};
             return true;
-        }
         default: return false;
         }
+    }
+
+    bool commit_control() {
+        switch (control_.operation) {
+        case Control::RenewBank: {
+            const auto bank = MuxClock::decode_anchor(control_.payload);
+            const auto stamp = MuxClock::now();
+            if (!bank || !transport::next_bank(tokens_, *bank) || !stamp || *stamp < received_) return false;
+            // Full receipt, not the child's earlier sample. Only impacts
+            // future Assigns. Already issued request grants are immutable.
+            tokens_ = *bank;
+            received_ = *stamp;
+            token_ = 0;
+            return true;
+        }
+        case Control::Drain:
+            drain_ack_ = true;
+            return true;
+        case Control::ProbeLease: {
+            const auto challenge = mux::read_le(control_.payload);
+            const auto received = Clock::now();
+            if (!challenge || (last_challenge_ && (last_challenge_ == UINT64_MAX || challenge != last_challenge_ + 1)) ||
+                !lease_request_ || lease_request_->commit || received >= lease_until_) return false;
+            last_challenge_ = challenge;
+            if (phase_ != Phase::Ready) { lease_request_.reset(); return true; }
+            // Local elapsed clocks have the same kernel rate; offsets
+            // need not match. The child's sample is physically between
+            // our control send and full receive. Subtracting receipt
+            // delay from the grant ensures it cannot exceed upper_bound.
+            // Our own watchdog uses the earliest possible sample minus
+            // a margin, so an ACK never implies life beyond child authority.
+            const auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(lease_request_->upper_bound - received);
+            const auto cutoff = control_.sent + remaining - transport::lease_supervisor_margin;
+            if (remaining.count() <= 0 || remaining.count() > transport::lease_window_ns || cutoff <= lease_until_)
+                return false;
+            lease_request_->commit = LeaseStamp{cutoff,
+                MuxDeadline{static_cast<std::uint64_t>(remaining.count()), transport::lease_device, challenge}};
+            return true;
+        }
+        case Control::CommitLease:
+            if (Clock::now() >= lease_until_ || !lease_request_ || !lease_request_->commit) return false;
+            if (phase_ == Phase::Ready) {
+                lease_until_ = lease_request_->commit->until;
+                committed_lease_ = lease_request_->stamp;
+            }
+            lease_request_.reset();
+            lifecycle_updated_.notify_all();
+            return true;
+        }
+        return false;
     }
 
     bool accept(MuxKey key, Frame frame) {
@@ -333,7 +410,7 @@ private:
             if (job.writer) job.writer->disconnect();
         }
         if (!lane.key) {
-            if (phase_ != Phase::Ready || job.cancelled || Clock::now() >= admit_until_) {
+            if (phase_ != Phase::Ready || job.cancelled || Clock::now() >= active_cutoff()) {
                 job.status = Clock::now() >= job.deadline ? 504 : 503;
                 job.done = true;
                 return true;
@@ -379,15 +456,20 @@ private:
     bool output() {
         if (wire_.writing()) return false;
         if (!control_.key && !drain_ack_) {
-            if (phase_ == Phase::Draining) start_control(scoped_wire::Control::Drain);
-            else if (needs_bank() && std::ranges::any_of(slots_, [](const Lane& lane) {
+            if (phase_ == Phase::Draining) start_control(Control::Drain);
+            else if (lease_request_) {
+                start_control(lease_request_->commit ? Control::CommitLease : Control::ProbeLease);
+            } else if (needs_bank() && std::ranges::any_of(slots_, [](const Lane& lane) {
                 return lane.job && !lane.key && !lane.job->done && !lane.job->cancelled &&
                        Clock::now() < lane.job->deadline;
-            })) start_control(scoped_wire::Control::Renew);
+            })) start_control(Control::RenewBank);
         }
         if (control_.key) {
-            if (!control_.sequence) return send(*control_.key, control_.sequence, FrameKind::Assign,
-                                                scoped_wire::encode(control_.operation));
+            if (!control_.sequence) {
+                const auto grant = control_.operation == Control::CommitLease
+                    ? std::optional{lease_request_->commit->deadline} : std::nullopt;
+                return send(*control_.key, control_.sequence, FrameKind::Assign, transport::encode_control(control_.operation), grant);
+            }
             if (control_.sequence == 1) return send(*control_.key, control_.sequence, FrameKind::BodyEnd);
             // Published streams may still ACK/cancel during renewal; only
             // new Assigns wait. The socket preserves old Assign/control order.
@@ -406,8 +488,9 @@ private:
                 const std::lock_guard lock(owner_);
                 std::array<nvm::ReactorWakeup::Key, 1> keys;
                 (void)wake_.drain(keys);
-                if (cutoff_ && Clock::now() >= *cutoff_) return Phase::Forced;
-                if (phase_ == Phase::Ready && Clock::now() >= admit_until_) {
+                if ((cutoff_ && Clock::now() >= *cutoff_) ||
+                    (leased_ && Clock::now() >= lease_until_)) return Phase::Forced;
+                if (phase_ == Phase::Ready && !leased_ && Clock::now() >= admit_until_) {
                     phase_ = Phase::Draining;
                     cutoff_ = Clock::now() + 4s;
                 }
@@ -438,6 +521,7 @@ private:
             {
                 const std::lock_guard lock(owner_);
                 until = cutoff_.value_or(watchdog);
+                if (leased_) until = std::min(until, lease_until_);
             }
             const auto now = Clock::now();
             if (now >= until) return Phase::Forced;
@@ -453,6 +537,7 @@ private:
         {
             const std::lock_guard lock(owner_);
             phase_ = Phase::Draining; // No admission while confirming a lost worker's reap.
+            lifecycle_updated_.notify_all();
         }
         process_.terminate(); // Fail physical assignments only after exact reap.
         const std::lock_guard lock(owner_);
@@ -466,6 +551,11 @@ private:
     MuxClock::Anchors tokens_;
     std::uint64_t received_;
     const Clock::time_point admit_until_;
+    const bool leased_;
+    Clock::time_point lease_until_;
+    std::uint64_t committed_lease_ = 0, next_lease_ = 0, last_challenge_ = 0;
+    std::optional<LeaseRequest> lease_request_{};
+    std::condition_variable lifecycle_updated_;
     WorkerMuxSocket wire_;
     nvm::ReactorWakeup wake_{1};
     const nvm::ReactorWakeup::Publisher signal_;
@@ -491,12 +581,24 @@ PreparedScopedStreamImage PreparedScopedStreamImage::pin(const std::filesystem::
 std::unique_ptr<PreparedScopedStreamSupervisor> PreparedScopedStreamSupervisor::prepare(const PreparedScopedStreamImage& image) {
     const auto started = Clock::now(), ready_by = started + 2s;
     return std::unique_ptr<PreparedScopedStreamSupervisor>(new PreparedScopedStreamSupervisor(
-        PreparedMuxProcess::start_reviewed_scoped_stream(image.image_, ready_by), started, ready_by));
+        PreparedMuxProcess::start_reviewed_scoped_stream(image.image_, ready_by), started, ready_by, false));
 }
 
+std::unique_ptr<PreparedScopedStreamSupervisor> PreparedScopedStreamSupervisor::prepare_leased(const PreparedScopedStreamImage& image) {
+    const auto started = Clock::now(), ready_by = started + transport::lease_startup;
+    auto service = std::unique_ptr<PreparedScopedStreamSupervisor>(new PreparedScopedStreamSupervisor(
+        PreparedMuxProcess::start_leased_scoped_stream(image.image_, ready_by), started, ready_by, true));
+    if (!service->renew_lifecycle(Clock::now() + transport::lease_window))
+        throw std::runtime_error("leased scoped stream did not authenticate its initial bounded supervisor lease");
+    return service;
+}
+
+bool PreparedScopedStreamSupervisor::renew_lifecycle(Clock::time_point until) { return state_->renew_lifecycle(until); }
+
 PreparedScopedStreamSupervisor::PreparedScopedStreamSupervisor(PreparedMuxProcess process, Clock::time_point started,
-                                                               Clock::time_point ready_by)
-    : state_(std::make_unique<State>(std::move(process), started, ready_by)) {}
+                                                               Clock::time_point ready_by,
+                                                               bool leased)
+    : state_(std::make_unique<State>(std::move(process), started, ready_by, leased)) {}
 
 PreparedScopedStreamSupervisor::~PreparedScopedStreamSupervisor() = default;
 

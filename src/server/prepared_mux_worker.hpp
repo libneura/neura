@@ -41,6 +41,7 @@ public:
     static constexpr auto outbound_stream_fixture_role = "serial-outbound-stream-fixture-v1";
     static constexpr auto reviewed_stream_role = "serial-outbound-reviewed-v1";
     static constexpr auto reviewed_scoped_stream_role = "scoped-outbound-reviewed-v2";
+    static constexpr auto leased_scoped_stream_role = "scoped-outbound-reviewed-leased-v2";
 
     static bool spawn_supported() noexcept;
     static PreparedMuxProcess start(const std::filesystem::path& host_executable, const std::filesystem::path& image,
@@ -62,6 +63,7 @@ public:
     static PreparedMuxProcess start_outbound_stream_fixture(const PreparedMuxImage&, Clock::time_point deadline);
     static PreparedMuxProcess start_reviewed_stream(const PreparedMuxImage&, Clock::time_point deadline);
     static PreparedMuxProcess start_reviewed_scoped_stream(const PreparedMuxImage&, Clock::time_point deadline);
+    static PreparedMuxProcess start_leased_scoped_stream(const PreparedMuxImage&, Clock::time_point deadline);
 
     ~PreparedMuxProcess();
     PreparedMuxProcess(PreparedMuxProcess&& other) noexcept;
@@ -76,7 +78,7 @@ public:
     void terminate() noexcept;
 
 private:
-    enum class Profile { BodylessApp, ScopedFixture, ReviewedScopedApp, IsolatedDispatchFixture, OutboundStreamFixture, ReviewedOutboundStream, ReviewedScopedStream };
+    enum class Profile { BodylessApp, ScopedFixture, ReviewedScopedApp, IsolatedDispatchFixture, OutboundStreamFixture, ReviewedOutboundStream, ReviewedScopedStream, LeasedScopedStream };
     static PreparedMuxProcess start_profile(const std::filesystem::path&, const PreparedMuxImage&,
                                              std::size_t, Clock::time_point, std::stop_token, Profile);
     PreparedMuxProcess(int channel, pid_t pid) : channel_(channel), pid_(pid) {}
@@ -101,6 +103,7 @@ int run_prepared_scoped_fixture(int argc, char** argv, PreparedScopedFactory);
 int run_prepared_outbound_stream_fixture(int argc, char** argv, PreparedScopedFactory);
 int run_prepared_reviewed_stream(int argc, char** argv, PreparedScopedFactory);
 int run_prepared_reviewed_scoped_stream(int argc, char** argv, PreparedScopedFactory);
+int run_prepared_leased_scoped_stream(int argc, char** argv, PreparedScopedFactory);
 
 using PreparedReviewedAppFactory = std::unique_ptr<PreparedScopedFixture>(*)(
     int channel, ScopedAppProfileV1, std::size_t request_limit);

@@ -639,3 +639,40 @@ superseded or consumed grants on the real child channel, reset and
 bounded drain. The embedder still owns actual loopback/Host/parser
 policy. No installed route, external capability, replay protocol,
 24-hour qualification, or production multicore claim is added.
+
+
+#### Internal leased lifecycle policy
+
+The finite stream-v2 role remains available unchanged. A separate
+authenticated leased-v2 role accepts explicit process liveness leases
+from its embedding owner. It authenticates the same sealed App ABI and
+uses a bounded two-phase control exchange. A probe produces a single-use
+challenge and samples the confined child's local monotonic clock. The
+host brackets the sample between sending the probe and receiving its full
+answer. It subtracts the later bound when granting the remaining time to
+ensure the child cannot extend past the requested cutoff, and uses the
+earlier bound minus a margin for its own watchdog. The clocks need only
+share the elapsed-time rate of the same kernel. No absolute timestamp,
+wall clock, automatic heartbeat, or installed selector is involved.
+
+Startup has a two-second handshake and admits nothing until the first
+current lease is acknowledged. Each lease must advance the previous bound
+and grants at most 2.5 seconds from the verified probe. The host commits
+only after the exact authenticated control generation completes while the
+old lease is still active. Missing, consumed, expired, wrong-role or
+malformed authority cannot create capacity. The owner terminates and
+reaps the exact child before failing any outstanding physical assignment,
+even when a connection writer still holds credit. Drain stops renewal and
+admission, permits already eligible scopes within their original request
+deadlines, and may only shorten the remaining lifetime.
+
+Renewal neither grants request tokens nor resets scope or cumulative VM
+limits, guest state, image, policy, or credentials. Changing an approved
+configuration requires drain, exact reap, and fresh authenticated
+preparation rather than a live rebind. The existing 2,000,000-step
+lifetime cap is still enforced. The private compiled SDK fixture checks
+one PID and heap beyond the finite role's ten-second watchdog, an
+unextended HTTP deadline, peer progress, graceful drain, hard reap on a
+missed lease, and refusal of missing or consumed authority. It does not
+qualify an indefinite service, retire old versions automatically, or
+claim 24-hour reliability.

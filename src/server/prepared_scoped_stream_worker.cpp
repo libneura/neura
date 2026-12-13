@@ -15,6 +15,7 @@ using namespace worker;
 using namespace std::chrono_literals;
 namespace transport = scoped_stream_wire;
 using Lease = ScopedStreamLease;
+using Control = transport::Control;
 
 class ScopedStreamWorker final : public PreparedScopedFixture {
     struct Write {
@@ -37,13 +38,15 @@ class ScopedStreamWorker final : public PreparedScopedFixture {
 
     struct ControlSlot {
         Slot transport{};
-        std::optional<scoped_wire::Control> operation{};
-        bool sent_bank = false;
+        Control operation = Control::Drain;
+        Clock::time_point lease_until{};
+        bool sent_payload = false;
     };
 
 public:
-    ScopedStreamWorker(int descriptor, std::shared_ptr<const nvr::Image> image, std::size_t count)
-        : stream_(descriptor, PeerRole::Worker, transport::limits, 1024, 113), app_(std::move(image)) {
+    ScopedStreamWorker(int descriptor, std::shared_ptr<const nvr::Image> image, std::size_t count, bool leased = false)
+        : stream_(descriptor, PeerRole::Worker, transport::limits, 1024, 113),
+          leased_(leased), app_(std::move(image)) {
         if (count != MuxClock::anchor_count) throw std::invalid_argument("invalid scoped stream anchor capacity");
     }
 
@@ -54,9 +57,9 @@ public:
     }
 
     bool run(Clock::time_point watchdog) override {
-        const auto end = std::min(Clock::now() + 10s, watchdog);
-        if (!anchors(end)) return false;
-        while (Clock::now() < end) {
+        expires_ = Clock::now() + (leased_ ? transport::lease_startup : 10s);
+        if (!anchors(std::min(expires_, watchdog))) return false;
+        while (Clock::now() < std::min(expires_, watchdog)) {
             bool progress = false;
             if (!eof_) {
                 const auto io = stream_.read_once();
@@ -111,6 +114,27 @@ public:
     }
 
 private:
+    bool mint_lease_challenge() {
+        if (challenge_) return false;
+        if (!next_challenge_) {
+            if (::getrandom(&next_challenge_, sizeof(next_challenge_), GRND_NONBLOCK) != sizeof(next_challenge_))
+                return false;
+            next_challenge_ = (next_challenge_ & 0x00ff'ffff'ffff'ffffULL) + 1;
+        }
+        if (next_challenge_ == UINT64_MAX) return false;
+        challenge_ = next_challenge_++;
+        challenge_at_ = Clock::now();
+        return true;
+    }
+
+    bool commit_lease() {
+        const auto now = Clock::now();
+        if (now >= expires_ || control_.lease_until <= expires_) return false;
+        expires_ = control_.lease_until;
+        authorized_ = true;
+        return true;
+    }
+
     bool activate_fresh_bank() {
         const auto instant = MuxClock::now();
         if (!instant) return false;
@@ -144,26 +168,38 @@ private:
         if (key.slot == transport::control_slot) {
             auto& slot = control_.transport;
             if (frame.kind == FrameKind::Assign) {
-                auto op = scoped_wire::decode(frame, grant);
-                if (!op || slot.route || draining_) return false;
-                control_.operation = op;
+                if (slot.route || draining_) return false;
+                const auto op = transport::decode_control(frame, grant, leased_);
+                if (!op) return false;
+                control_.operation = *op;
+                if (*op == Control::CommitLease) {
+                    if (!challenge_ || grant->time_inode != challenge_) return false;
+                    control_.lease_until = challenge_at_ + std::chrono::nanoseconds(grant->bound_ns);
+                    challenge_ = 0; // never restore a consumed grant on error
+                    if (control_.lease_until <= expires_) return false;
+                } else if (*op == Control::Drain) draining_ = true;
                 slot.route = key;
-                if (*op == scoped_wire::Control::Drain) draining_ = true;
                 return true;
             }
-            if (slot.route != key || slot.body_received || frame.kind != FrameKind::BodyEnd || !control_.operation)
-                return false;
+            if (slot.route != key || slot.body_received || frame.kind != FrameKind::BodyEnd) return false;
             slot.body_received = true;
-            // FIFO on the authenticated connection: old Assigns were
-            // validated first. Changing the active bank cannot rewrite their
-            // original deadlines and does not wait for their physical ACKs.
-            return *control_.operation == scoped_wire::Control::Drain || activate_fresh_bank();
+            // FIFO on the authenticated connection: control commands may
+            // replace authority only for future requests, not change an
+            // existing scope's original deadline or physical writer credit.
+            switch (control_.operation) {
+            case Control::CommitLease: return commit_lease();
+            case Control::ProbeLease: return mint_lease_challenge();
+            case Control::RenewBank: return activate_fresh_bank();
+            case Control::Drain: return true;
+            }
+            return false;
         }
         if (key.slot >= slots_.size()) return false;
         auto& slot = slots_[key.slot];
         switch (frame.kind) {
         case FrameKind::Assign: {
-            if (draining_ || control_.transport.route || slot.route || !grant) return false;
+            if (draining_ || control_.transport.route || slot.route || !grant || (leased_ && !authorized_))
+                return false;
             const auto request = decode_assign(frame.body);
             const auto before = Clock::now();
             const auto at = MuxClock::now();
@@ -246,11 +282,15 @@ private:
     bool next_control() {
         auto& slot = control_.transport;
         if (!slot.route || !slot.body_received || slot.done) return false;
-        const bool renew = *control_.operation == scoped_wire::Control::Renew;
+        const auto bytes = transport::control_bytes(control_.operation);
         if (!slot.headed) return slot.headed = deliver(slot, FrameKind::Head,
-            encode_head({renew ? 200u : 204u, {}, renew ? static_cast<std::int64_t>(MuxClock::anchor_size) : 0}));
-        if (renew && !control_.sent_bank)
-            return control_.sent_bank = deliver(slot, FrameKind::BodyChunk, MuxClock::encode_anchor(tokens_));
+            encode_head({bytes ? 200u : 204u, {}, static_cast<std::int64_t>(bytes)}));
+        if (bytes && !control_.sent_payload) {
+            std::vector<std::uint8_t> payload;
+            if (control_.operation == Control::RenewBank) payload = MuxClock::encode_anchor(tokens_);
+            else mux::append_le(payload, challenge_, transport::lease_probe_size);
+            return control_.sent_payload = deliver(slot, FrameKind::BodyChunk, std::move(payload));
+        }
         if (!slot.ended) return slot.ended = deliver(slot, FrameKind::BodyEnd);
         return slot.done = deliver(slot, FrameKind::Done);
     }
@@ -274,18 +314,27 @@ private:
     }
 
     WorkerMuxSocket stream_;
+    const bool leased_;
     ScopedStreamingAppV2 app_;
     nvm::ReactorWakeup wake_{1};
     std::array<Slot, transport::lanes> slots_{};
     ControlSlot control_;
     MuxClock::Anchors tokens_{};
-    std::uint64_t anchor_ = 0, next_token_ = 0;
+    Clock::time_point expires_{}, challenge_at_{};
+    std::uint64_t anchor_ = 0, next_token_ = 0, next_challenge_ = 0, challenge_ = 0;
     std::size_t cursor_ = 0;
-    bool draining_ = false, app_draining_ = false, eof_ = false;
+    bool draining_ = false, app_draining_ = false, eof_ = false, authorized_ = false;
 };
 } // namespace
 
 int run_prepared_scoped_stream_child(int argc, char** argv) {
+    if (argc == 6 && std::string_view(argv[5]) == PreparedMuxProcess::leased_scoped_stream_role) {
+        return worker::run_prepared_leased_scoped_stream(argc, argv, [](
+                   int channel, std::shared_ptr<const nvr::Image> image,
+                   std::size_t count) -> std::unique_ptr<PreparedScopedFixture> {
+            return std::make_unique<ScopedStreamWorker>(channel, std::move(image), count, true);
+        });
+    }
     return worker::run_prepared_reviewed_scoped_stream(argc, argv, [](
                int channel, std::shared_ptr<const nvr::Image> image,
                std::size_t count) -> std::unique_ptr<PreparedScopedFixture> {

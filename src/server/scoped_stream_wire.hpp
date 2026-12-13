@@ -17,6 +17,41 @@ inline constexpr std::uint32_t finish_code = 0x4e535503;
 static_assert(lanes <= scoped_wire::app_slots);
 static_assert(MuxClock::anchor_size <= limits.body_bytes);
 
+// Distinct process authority and request-deadline grants share only
+// authenticated transport framing. No absolute or wall clock crosses it.
+enum class Control { RenewBank, Drain, ProbeLease, CommitLease };
+constexpr auto lease_startup = std::chrono::seconds(2);
+constexpr auto lease_window = std::chrono::milliseconds(2500);
+constexpr auto lease_supervisor_margin = std::chrono::milliseconds(10);
+constexpr auto lease_window_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(lease_window).count();
+constexpr std::uint64_t lease_device = UINT64_MAX - 1;
+constexpr std::size_t lease_probe_size = 8;
+
+inline std::vector<std::uint8_t> encode_control(Control op) {
+    if (op == Control::RenewBank) return scoped_wire::encode(scoped_wire::Control::Renew);
+    if (op == Control::Drain) return scoped_wire::encode(scoped_wire::Control::Drain);
+    nvm::ServerRequest request;
+    request.method = "NVMCTL";
+    request.target = op == Control::ProbeLease ? "/probe-supervisor-lease" : "/commit-supervisor-lease";
+    return encode_assign(request);
+}
+
+inline std::optional<Control> decode_control(const Frame& frame, const std::optional<MuxDeadline>& grant,
+                                             bool leased) {
+    if (auto op = scoped_wire::decode(frame, grant))
+        return *op == scoped_wire::Control::Renew ? Control::RenewBank : Control::Drain;
+    if (!leased || frame.kind != FrameKind::Assign) return {};
+    if (!grant && frame.body == encode_control(Control::ProbeLease)) return Control::ProbeLease;
+    if (grant && grant->time_device == lease_device && grant->time_inode && grant->bound_ns > 0 &&
+        grant->bound_ns <= lease_window_ns && frame.body == encode_control(Control::CommitLease))
+        return Control::CommitLease;
+    return {};
+}
+
+inline constexpr std::size_t control_bytes(Control op) {
+    return op == Control::RenewBank ? MuxClock::anchor_size : op == Control::ProbeLease ? lease_probe_size : 0;
+}
+
 // MuxClock rejects duplicate/expired/unknown tokens at consumption. The
 // concrete rolling profile also requires no gap or reuse at bank replacement.
 inline bool consecutive(const MuxClock::Anchors& bank) {

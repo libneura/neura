@@ -266,6 +266,84 @@ void rolling(const PreparedScopedStreamImage& image) {
 
 void refuses_obsolete_grant(const char* image, bool renew);
 
+void lifecycle_lease(const PreparedScopedStreamImage& image) {
+    auto parent = Supervisor::prepare_leased(image);
+    const auto started = Clock::now();
+    const auto pid = parent->process_identity();
+    confinement(pid);
+    check(!parent->renew_lifecycle(Clock::now()) &&
+          !parent->renew_lifecycle(Clock::now() + scoped_stream_wire::lease_window + 1s),
+          "invalid lifecycle authority reached the worker");
+    {
+        Client first(*parent, "/?lease-first");
+        check(contains(first.read_to("0\r\n\r\n"), "/?lease-first:11"), "leased role initial App request failed");
+        first.join();
+    }
+    Gate original;
+    Client early(*parent, "/?lease-original-request", &original, 850ms);
+    (void)early.read_to("/?lease-original-request:12");
+    std::this_thread::sleep_for(180ms);
+    check(parent->renew_lifecycle(Clock::now() + scoped_stream_wire::lease_window), "renewal stalled on a physical writer");
+    {
+        Client peer(*parent, "/?lease-peer");
+        check(contains(peer.read_to("0\r\n\r\n"), "/?lease-peer:13"),
+              "lifecycle renewal blocked the exact independently owned peer");
+        peer.join();
+    }
+    const auto untouched = early.read_to("", true);
+    early.join();
+    check(early.result == Supervisor::Result::Truncated && !contains(untouched, "0\r\n\r\n"),
+          "lifecycle renewal extended the original HTTP request deadline");
+
+    // All application time remains idle here. Each explicit extension gets
+    // an ACK from this exact same authenticated worker; no restart or wait
+    // on a new process can make that request counter persist.
+    while (Clock::now() - started <= 10300ms) {
+        std::this_thread::sleep_for(1050ms);
+        check(parent->renew_lifecycle(Clock::now() + scoped_stream_wire::lease_window) &&
+              parent->phase() == Supervisor::Phase::Ready &&
+              parent->process_identity() == pid && ::kill(pid, 0) == 0,
+              "authorized bounded owner could not keep same worker past legacy watchdog");
+    }
+    {
+        Client later(*parent, "/?lease-later");
+        check(contains(later.read_to("0\r\n\r\n"), "/?lease-later:14"), "leased lifecycle reset live guest state");
+        later.join();
+    }
+    Gate blocked;
+    Client held(*parent, "/?lease-expires", &blocked);
+    (void)held.read_to("/?lease-expires:15");
+    const auto expired = Clock::now() + 3s;
+    while (parent->phase() == Supervisor::Phase::Ready && Clock::now() < expired) std::this_thread::sleep_for(1ms);
+    check(parent->phase() != Supervisor::Phase::Ready && parent->join() == Supervisor::Phase::Forced &&
+          !blocked.release && !parent->renew_lifecycle(Clock::now() + 2s),
+          "missing lease did not hard-reap or late extension resurrected a process");
+    reaped(pid);
+    blocked.release = true;
+    const auto suffix = held.read_to("", true);
+    held.join();
+    check(held.result == Supervisor::Result::Truncated && !contains(suffix, "0\r\n\r\n"),
+          "expired process lease finished an already published response");
+}
+
+void lifecycle_graceful(const PreparedScopedStreamImage& image) {
+    auto parent = Supervisor::prepare_leased(image);
+    Gate gate;
+    Client admitted(*parent, "/?leased-graceful", &gate);
+    (void)admitted.read_to("/?leased-graceful:11");
+    parent->begin_drain(Clock::now() + 1s);
+    check(!parent->renew_lifecycle(Clock::now() + scoped_stream_wire::lease_window),
+          "graceful drain allowed a new supervisory lease");
+    gate.release = true;
+    check(contains(admitted.read_to("0\r\n\r\n"), "|done"), "valid claimed lease prevented eligible drain");
+    admitted.join();
+    check(admitted.result == Supervisor::Result::Complete && parent->join() == Supervisor::Phase::Graceful,
+          "leased service did not retire its pin and worker on graceful drain");
+    reaped(parent->process_identity());
+}
+
+void refuses_stale_lease(const char* image);
+
 void forced(const PreparedScopedStreamImage& image) {
     auto parent = Supervisor::prepare(image);
     Gate gate;
@@ -383,6 +461,85 @@ void refuses_obsolete_grant(const char* image, bool renew) {
     reaped(pid);
 }
 
+void refuses_stale_lease(const char* image) {
+    const auto pin = PreparedMuxImage::pin(image, digest(image));
+    const auto closed_without_output = [&](PreparedMuxProcess& child, WorkerMuxSocket& wire, Clock::time_point until) {
+        const auto pid = child.pid();
+        bool closed = false;
+        while (!closed && Clock::now() < until) {
+            const auto status = wire.read_once();
+            check(!wire.received(), "lease wire published a reply without current authority");
+            closed = scoped_stream_wire::bad(status);
+            if (!closed) std::this_thread::sleep_for(1ms);
+        }
+        check(closed && !child.reap_until(Clock::now() + 1s) && child.pid() < 0,
+              "missing or stale lease did not make the confined process exit autonomously");
+        reaped(pid);
+    };
+    auto absent = PreparedMuxProcess::start_leased_scoped_stream(pin, Clock::now() + 2s);
+    (void)absent.receive_anchors(Clock::now() + 2s);
+    WorkerMuxSocket idle(absent.release_socket(), PeerRole::Host, scoped_stream_wire::limits, 1024, 73);
+    const auto minimum_idle = Clock::now() + 1600ms;
+    closed_without_output(absent, idle, Clock::now() + 3s);
+    check(Clock::now() >= minimum_idle, "unleased child terminated before its bounded bootstrap window");
+    namespace protocol = scoped_stream_wire;
+    const auto check_role = [&](bool leased) {
+        auto child = leased ? PreparedMuxProcess::start_leased_scoped_stream(pin, Clock::now() + 2s)
+                            : PreparedMuxProcess::start_reviewed_scoped_stream(pin, Clock::now() + 2s);
+        (void)child.receive_anchors(Clock::now() + 2s);
+        WorkerMuxSocket wire(child.release_socket(), PeerRole::Host, protocol::limits, 1024, 73);
+        const auto until = Clock::now() + 2s;
+        const auto send = [&](MuxKey key, FrameKind kind, std::vector<std::uint8_t> body,
+                              std::optional<MuxDeadline> grant = std::nullopt) {
+            check(wire.queue({key, Direction::HostToWorker, kind == FrameKind::Assign ? 0u : 1u,
+                              kind, std::move(body), grant}) == MuxResult::Accepted,
+                  "could not encode authenticated lifecycle check");
+            while (wire.writing() && Clock::now() < until)
+                check(!protocol::bad(wire.write_once()), "lifecycle control send failed before validation");
+            check(!wire.writing(), "lifecycle control send timed out");
+        };
+        const auto collect = [&](MuxKey expected) {
+            std::vector<std::uint8_t> bytes;
+            while (Clock::now() < until) {
+                const auto status = wire.read_once();
+                check(!protocol::bad(status), "authorized lifecycle frame was rejected");
+                if (const auto key = wire.received()) {
+                    check(*key == expected, "unexpected process lease response route");
+                    const auto frame = wire.pop(*key);
+                    check(frame.has_value(), "missing process lease control response");
+                    if (frame->kind == FrameKind::BodyChunk)
+                        bytes.insert(bytes.end(), frame->body.begin(), frame->body.end());
+                    if (frame->kind == FrameKind::Done) {
+                        check(wire.retire(expected), "process lease control response did not retire");
+                        return bytes;
+                    }
+                } else if (status != MuxIo::Progress) std::this_thread::sleep_for(1ms);
+            }
+            throw std::runtime_error("missing bounded process lease response");
+        };
+        std::uint64_t token = 1, generation = 1;
+        if (leased) {
+            const MuxKey probe{protocol::control_slot, generation++};
+            send(probe, FrameKind::Assign, protocol::encode_control(protocol::Control::ProbeLease));
+            send(probe, FrameKind::BodyEnd, {});
+            const auto nonce = collect(probe);
+            check(nonce.size() == protocol::lease_probe_size, "process lease probe was not exact");
+            token = mux::read_le(nonce);
+            const MuxKey commit{protocol::control_slot, generation++};
+            send(commit, FrameKind::Assign, protocol::encode_control(protocol::Control::CommitLease),
+                 MuxDeadline{2'400'000'000, protocol::lease_device, token});
+            send(commit, FrameKind::BodyEnd, {});
+            check(collect(commit).empty(), "commit ACK should not issue another challenge");
+        }
+        send({protocol::control_slot, generation}, FrameKind::Assign,
+             protocol::encode_control(protocol::Control::CommitLease),
+             MuxDeadline{2'400'000'000, protocol::lease_device, token});
+        closed_without_output(child, wire, until);
+    };
+    check_role(true); // consumed challenge is refused even in a new generation
+    check_role(false); // valid-shaped leased control is refused by the finite role
+}
+
 template<class Test>
 bool refuses(Test&& test) {
     try { test(); } catch (const std::invalid_argument&) { return true; }
@@ -393,7 +550,8 @@ bool refuses(Test&& test) {
 int main(int argc, char** argv) {
     try {
         if (argc == 6 && std::string_view(argv[1]) == PreparedMuxProcess::command &&
-            std::string_view(argv[5]) == PreparedMuxProcess::reviewed_scoped_stream_role) {
+            (std::string_view(argv[5]) == PreparedMuxProcess::reviewed_scoped_stream_role ||
+             std::string_view(argv[5]) == PreparedMuxProcess::leased_scoped_stream_role)) {
             check(refuses([&] { (void)run_prepared_mux_worker(argc, argv); }) &&
                   refuses([&] { (void)run_prepared_stream_supervisor_child(argc, argv); }) &&
                   refuses([&] { (void)run_prepared_reviewed_scoped_app(argc, argv,
@@ -404,14 +562,22 @@ int main(int argc, char** argv) {
         check(argc == 4, "expected actual v2 stream, v1 buffered, and unsupported-provider SDK images");
         if (!PreparedMuxProcess::spawn_supported()) return 77;
         for (int i = 2; i != argc; ++i) {
-            bool refused = false;
-            try { (void)Supervisor::prepare(PreparedScopedStreamImage::pin(argv[i], digest(argv[i]))); }
-            catch (const std::runtime_error& e) { refused = contains(e.what(), "authenticate"); }
-            check(refused, "confined v2 became Ready with a buffered or forbidden-provider SDK App");
+            for (bool leased : {false, true}) {
+                bool refused = false;
+                const auto denied = PreparedScopedStreamImage::pin(argv[i], digest(argv[i]));
+                try {
+                    if (leased) (void)Supervisor::prepare_leased(denied);
+                    else (void)Supervisor::prepare(denied);
+                } catch (const std::runtime_error& e) { refused = contains(e.what(), "authenticate"); }
+                check(refused, "confined v2 became Ready with a buffered or forbidden-provider SDK App");
+            }
         }
         const auto image = PreparedScopedStreamImage::pin(argv[1], digest(argv[1]));
         verify(image);
         rolling(image);
+        lifecycle_lease(image);
+        lifecycle_graceful(image);
+        refuses_stale_lease(argv[1]);
         refuses_obsolete_grant(argv[1], true);
         refuses_obsolete_grant(argv[1], false);
         forced(image);

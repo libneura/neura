@@ -2068,6 +2068,9 @@ if(BUILD_TESTING AND NEURA_SDK)
             -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service" -p test_soak.py)
         add_test(NAME nvm-w10-soak-driver COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
             -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service" -p test_soak_driver.py)
+        add_test(NAME nvm-prepared-benchmark-compatibility COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
+            -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service" -p test_prepared_compatibility.py)
+        set_tests_properties(nvm-prepared-benchmark-compatibility PROPERTIES TIMEOUT 15)
         set_tests_properties(nvm-w5-idle-contract nvm-w6-overload-contract nvm-w6-overload-driver nvm-w7-write-contract
             nvm-w8-auth-contract nvm-w9-stream-contract nvm-w10-soak-contract nvm-w10-soak-driver PROPERTIES TIMEOUT 15)
 
@@ -3936,6 +3939,7 @@ if(BUILD_TESTING)
         server-worker-wire server-worker-channel server-worker-mux server-worker-mux-socket
         server-worker-mux-loop server-mux-bodyless-app server-mux-service-replay
         server-native-app-response-fixture
+        nvm-prepared-benchmark-compatibility
         nvm-parallel-task-lifecycle-model nvm-parallel-replay-model
         concurrency-legacy-traces nvm-internal-reference-replay nvm-reference-root-audit
         nvm-w1-benchmark-accounting nvm-w1-benchmark-eligibility nvm-w2-response-contract

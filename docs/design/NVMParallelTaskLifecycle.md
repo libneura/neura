@@ -334,6 +334,35 @@ themselves, and speculative calculations carry no effect into a cancelled
 or trapped continuation. All native CPU and memory costs belong to the same
 resource budget; this is not an application speedup claim.
 
+### Queued scalar ownership experiment
+
+An additional internal option admits detached scalar jobs to 1–8
+persistent workers. The synchronized two-worker path remains the
+fixed replay/evidence mode; the release default enables neither. The
+reference authority stages a snapshot for another runnable task and runs
+its real turn while the queue's workers evaluate snapshots. The runnable
+queue is not reordered and no speculative ticket claims a real task.
+
+Each queued packet occupies a bounded slot until its generation- and
+incarnation-tagged worker ticket finishes. On actual dispatch the
+authority binds a matching completed packet to the real task's tick, or
+revokes the ticket and falls back without waiting if it is late, missing
+or cancelled. Revocation prevents a result from installing anywhere,
+but does not release a packet until its worker relinquishes ownership.
+Finished/revoked packet storage can then be reused for another generation.
+Already running workers touch only detached input and output storage.
+Shutdown discards admission, wakes blocked workers and joins before
+destroying any packet or image reference.
+
+The queue is bounded by worker count; the run admits at most 32 queued
+packets, each with the same four-block and graph limits. Up to 2,097,152
+speculative edge visits therefore remain inside the execution's native
+resource envelope. Test-only barriers can prove simultaneous in-flight
+worker leases and force a late result to arrive after revocation. The
+normal queued mode neither waits for a result nor guarantees one will be
+usable. No native code addresses, managed roots, shared operation results
+or real effects travel in these packets.
+
 ## Executable check and limits
 
 From the repository root:

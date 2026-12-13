@@ -19,9 +19,12 @@ export let Main = module : program.Entry (
                 let _ = group.cancel_after(durations.of_seconds(1));
             }
             let seed = 7;
-            if (args.length > 1) { seed = 2147483647; }
+            if (args.length == 2) { seed = 2147483647; }
             let a = spawn calculate(seed);
             let b = spawn calculate(31);
+            if (args.length == 3) {
+                for (let i = 0; i < 12; i++) { spawn calculate(i + 70); }
+            }
             console.print_line(a.join().to_string());
             console.print_line(b.join().to_string());
         }

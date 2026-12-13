@@ -117,7 +117,19 @@ struct ScalarPairEvidence {
     unsigned workers_stopped = 0;
     // Tests can stop startup after the first worker without relying on OS
     // thread exhaustion. The normal experiment always starts both workers.
-    unsigned simulate_startup_failure_after = 2;
+    unsigned simulate_startup_failure_after = ~0U;
+
+    // Zero keeps the synchronized proof mode. Otherwise use that many
+    // persistent queued slice workers (up to eight).
+    unsigned queued_workers = 0;
+    // Test-only controls. Default queued lookahead never waits for a result.
+    bool verify_initial_worker_barrier = false;
+    bool verify_wait_for_result = false;
+    bool verify_late_result = false;
+    unsigned queued_jobs = 0;
+    unsigned acquired_jobs = 0;
+    unsigned late_jobs = 0;
+    unsigned peak_worker_leases = 0;
 };
 
 struct RunLimits {

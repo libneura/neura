@@ -546,6 +546,167 @@ private:
     unsigned stops_ = 0;
     bool stopped_ = false;
 };
+
+// Only this queue owns packet storage after submission. A generation from
+// ParallelWorkers cannot name a newer packet in the same physical slot.
+class QueuedScalarPool {
+public:
+    using Ticket = ParallelWorkers::Task;
+    static constexpr std::size_t max_workers = 8;
+
+    explicit QueuedScalarPool(const ScalarPairEvidence& options)
+        : workers_domain_(options.queued_workers, options.queued_workers),
+          count_(options.queued_workers), hold_(options.verify_initial_worker_barrier),
+          late_(options.verify_late_result), wait_(options.verify_wait_for_result) {}
+    ~QueuedScalarPool() { stop(); }
+
+    bool start(unsigned fail_after) {
+        try {
+            for (std::size_t i = 0; i < count_ && i != fail_after; ++i) {
+                workers_[i] = std::jthread([this, i] { work(i); });
+                ++starts_;
+            }
+        } catch (const std::system_error&) {
+            // Stop even if a previous native worker is already parked.
+        }
+        if (starts_ != count_) {
+            stop();
+            return false;
+        }
+        return true;
+    }
+
+    std::optional<Ticket> submit(std::unique_ptr<ScalarSliceJob> job) {
+        std::unique_lock lock(mutex_);
+        for (std::size_t i = 0; i < count_; ++i) {
+            auto& slot = slots_[i];
+            if (slot.ticket) continue;
+            const auto ticket = workers_domain_.submit(i);
+            if (!ticket) return std::nullopt;
+            slot.ticket = ticket;
+            slot.job = std::move(job);
+            slot.force_late = late_ && jobs_ == 0;
+            ++jobs_;
+            if (slot.force_late) ready_.wait(lock, [&] { return slot.running; });
+            return ticket;
+        }
+        return std::nullopt;
+    }
+
+    void release_initial_wave() {
+        std::unique_lock lock(mutex_);
+        if (!hold_ || jobs_ != count_) return;
+        // Verification only: let reference turns proceed while a partial
+        // wave queues. Hold leases even if those turns revoke old jobs so
+        // all worker entries can be observed before opening the gate.
+        ready_.wait(lock, [&] { return active_ == count_; });
+        hold_ = false;
+        ready_.notify_all();
+    }
+
+    std::unique_ptr<ScalarSliceJob> claim(Ticket ticket, bool eligible) {
+        std::unique_lock lock(mutex_);
+        if (ticket.payload >= count_) return {};
+        auto& slot = slots_[ticket.payload];
+        if (slot.ticket != ticket) return {};
+        if (eligible && wait_ && !hold_ && !slot.force_late)
+            ready_.wait(lock, [&] { return slot.ready; });
+        if (slot.ready) {
+            auto job = eligible ? std::move(slot.job) : nullptr;
+            slot = {};
+            if (job) ++acquired_;
+            return job;
+        }
+        // The real task is about to run, so its detached job may no longer
+        // be accepted. Its packet cannot be released while a worker owns it.
+        slot.revoked = true;
+        ready_.notify_all();
+        return {};
+    }
+
+    void stop() {
+        {
+            std::lock_guard lock(mutex_);
+            if (std::exchange(stopping_, true)) return;
+            ready_.notify_all();
+        }
+        workers_domain_.stop();
+        for (auto& worker : workers_) {
+            if (!worker.joinable()) continue;
+            worker.join();
+            ++stops_;
+        }
+        for (auto& slot : slots_) slot = {};
+    }
+
+    unsigned starts() const { return starts_; }
+    unsigned stops() const { return stops_; }
+    unsigned acquired() const { return acquired_; }
+    unsigned late() const { return dropped_; }
+    unsigned peak() const { return peak_; }
+    unsigned evaluated() const { return evaluated_; }
+
+private:
+    struct Slot {
+        std::optional<Ticket> ticket;
+        std::unique_ptr<ScalarSliceJob> job;
+        bool running = false;
+        bool ready = false;
+        bool revoked = false;
+        bool force_late = false;
+    };
+
+    void work(std::size_t worker) {
+        while (const auto ticket = workers_domain_.take(worker)) {
+            auto& slot = slots_[ticket->payload];
+            ScalarSliceJob* job = nullptr;
+            {
+                std::unique_lock lock(mutex_);
+                if (slot.ticket != *ticket || !slot.job) std::terminate();
+                slot.running = true;
+                peak_ = std::max(peak_, ++active_);
+                ready_.notify_all();
+                ready_.wait(lock, [&] {
+                    return stopping_ || (!hold_ && (!slot.force_late || slot.revoked));
+                });
+                if (!stopping_ && (!slot.revoked || slot.force_late)) job = slot.job.get();
+            }
+            if (job) job->evaluate();
+            workers_domain_.complete(worker, *ticket);
+            {
+                std::lock_guard lock(mutex_);
+                --active_;
+                if (job) evaluated_ += static_cast<unsigned>(job->evaluated);
+                if (slot.revoked) {
+                    if (job) ++dropped_;
+                    slot = {};
+                } else {
+                    slot.ready = true;
+                }
+                ready_.notify_all();
+            }
+        }
+    }
+
+    ParallelWorkers workers_domain_;
+    const std::size_t count_;
+    std::mutex mutex_;
+    std::condition_variable ready_;
+    std::array<Slot, max_workers> slots_;
+    std::array<std::jthread, max_workers> workers_;
+    bool hold_;
+    const bool late_;
+    const bool wait_;
+    bool stopping_ = false;
+    unsigned active_ = 0;
+    unsigned jobs_ = 0;
+    unsigned acquired_ = 0;
+    unsigned peak_ = 0;
+    unsigned dropped_ = 0;
+    unsigned evaluated_ = 0;
+    unsigned starts_ = 0;
+    unsigned stops_ = 0;
+};
 #endif
 
 std::span<std::int64_t> lanes(std::vector<std::int64_t>& storage, std::size_t count) {
@@ -628,6 +789,7 @@ public:
 
     ~State() {
 #ifndef NEURA_WASM_RUNTIME
+        stop_queued_scalars();
         stop_scalar_pool();
         stop_parallel_workers();
         if (mark_probe_) finish_mark_probe(true);
@@ -794,6 +956,10 @@ public:
 #ifdef NEURA_WASM_RUNTIME
             throw std::invalid_argument("scalar-pair lookahead requires native threads");
 #else
+            const auto& evidence = *limits_.scalar_pair_evidence;
+            if (evidence.queued_workers > QueuedScalarPool::max_workers ||
+                (evidence.verify_late_result && evidence.verify_initial_worker_barrier))
+                throw std::invalid_argument("unsupported scalar queue evidence configuration");
             if (!image_.transferable_layouts || !image_.callbacks.empty() || image_.native_library ||
                 std::ranges::any_of(image_.imports, [](const auto& import) { return import.name.starts_with("neura.ffi."); }) ||
                 limits_.tier != 0 || limits_.graph_device ||
@@ -1946,6 +2112,7 @@ private:
 
     void set_finished(Event event) {
 #ifndef NEURA_WASM_RUNTIME
+        stop_queued_scalars();
         stop_scalar_pool();
 #endif
         // Whatever the run leaves open (a trap, or an image that did not
@@ -3433,7 +3600,10 @@ private:
         }
         scheduler.current = scheduler.runnable[position];
 #ifndef NEURA_WASM_RUNTIME
-        if (limits_.scalar_pair_evidence) prepare_scalar_pair(position);
+        if (limits_.scalar_pair_evidence) {
+            if (limits_.scalar_pair_evidence->queued_workers != 0) prepare_queued_scalars(position);
+            else prepare_scalar_pair(position);
+        }
 #endif
         scheduler.runnable.erase(scheduler.runnable.begin() + static_cast<std::ptrdiff_t>(position));
         scheduler.polls = 0;
@@ -5374,7 +5544,7 @@ private:
         return true;
     }
 
-    bool capture_scalar_candidate(std::uint64_t id, ScalarCandidate& candidate) {
+    bool capture_scalar_candidate(std::uint64_t id, ScalarCandidate& candidate, unsigned budget_share = 2) {
         const auto& task = scheduler_->tasks.at(id);
         const auto& frames = task.continuation.suspended();
         if (id == 0 || task.state != TaskState::Runnable || frames.empty() ||
@@ -5387,7 +5557,7 @@ private:
         auto& job = candidate.job;
         job.prepared = 0;
         const auto budget = std::min({static_cast<std::uint64_t>(ScalarSliceJob::max_blocks),
-                                      frames.remaining_steps(), (limits_.max_steps - steps_) / 2});
+                                      frames.remaining_steps(), (limits_.max_steps - steps_) / budget_share});
         if (budget == 0 || !prepare_scalar_block(fn, frame.block, job.blocks[0])) return false;
         job.prepared = 1;
         // A small breadth-first bound keeps budget and packet size finite
@@ -5478,7 +5648,98 @@ private:
         scalar_pool_retired_ = true;
     }
 
+    void prepare_queued_scalars(std::size_t position) {
+        auto& evidence = *limits_.scalar_pair_evidence;
+        if (!queued_scalars_) {
+            try {
+                queued_scalars_ = std::make_unique<QueuedScalarState>();
+            } catch (const std::bad_alloc&) {
+                return;
+            }
+        }
+        auto& queued = *queued_scalars_;
+        const auto& ready = scheduler_->runnable;
+        const auto id = ready[position];
+        queued.claim.reset();
+        for (auto& pending : queued.pending) {
+            if (!pending || pending->candidate.task != id) continue;
+            const auto& task = scheduler_->tasks.at(id);
+            auto job = queued.pool->claim(pending->ticket, !cancelled(task.context));
+            if (job) {
+                auto& claim = queued.claim.emplace(std::move(pending->candidate));
+                claim.job = std::move(*job);
+                claim.tick = scheduler_->ticks + 1;
+            }
+            pending.reset();
+            break;
+        }
+        constexpr unsigned max_attempts = 64;
+        constexpr unsigned max_jobs = 32;
+        if (queued.retired || ready.size() < 2 || steps_ >= limits_.max_steps ||
+            scalar_pair_attempts_ == max_attempts || queued.admitted == max_jobs) return;
+
+        // Submit ahead of other ordinary runnable tasks. Do not dispatch
+        // them or change their queue positions. The selected task can run
+        // immediately after publication without waiting for these jobs.
+        for (std::size_t i = 0; i < std::min<std::size_t>(ready.size(), 16) &&
+             queued.admitted < max_jobs && scalar_pair_attempts_ < max_attempts; ++i) {
+            if (i == position || ready[i] == 0 || cancelled(scheduler_->tasks.at(ready[i]).context)) continue;
+            if (std::ranges::any_of(queued.pending, [&](const auto& pending) {
+                    return pending && pending->candidate.task == ready[i];
+                })) continue;
+            auto available = std::ranges::find_if(queued.pending, [](const auto& p) { return !p; });
+            if (available == queued.pending.end()) break;
+            ++scalar_pair_attempts_;
+            try {
+                ScalarCandidate candidate;
+                if (!capture_scalar_candidate(ready[i], candidate, evidence.queued_workers)) continue;
+                if (!queued.pool) {
+                    queued.pool = std::make_unique<QueuedScalarPool>(evidence);
+                    const auto ok = queued.pool->start(evidence.simulate_startup_failure_after);
+                    evidence.workers_started += queued.pool->starts();
+                    if (!ok) {
+                        stop_queued_scalars();
+                        return;
+                    }
+                }
+                auto job = std::make_unique<ScalarSliceJob>(std::move(candidate.job));
+                if (auto ticket = queued.pool->submit(std::move(job))) {
+                    available->emplace(QueuedScalarClaim{*ticket, std::move(candidate)});
+                    ++queued.admitted;
+                    ++evidence.queued_jobs;
+                } else {
+                    break;
+                }
+            } catch (const std::bad_alloc&) {
+                // The existing queued jobs remain independently owned.
+                break;
+            }
+        }
+        if (queued.pool) queued.pool->release_initial_wave();
+    }
+
+    void stop_queued_scalars() {
+        if (!queued_scalars_ || !queued_scalars_->pool) return;
+        auto& queued = *queued_scalars_;
+        queued.pool->stop();
+        auto& evidence = *limits_.scalar_pair_evidence;
+        evidence.workers_stopped += queued.pool->stops();
+        evidence.blocks_evaluated += queued.pool->evaluated();
+        evidence.acquired_jobs += queued.pool->acquired();
+        evidence.late_jobs += queued.pool->late();
+        evidence.peak_worker_leases = std::max(evidence.peak_worker_leases, queued.pool->peak());
+        queued.pool.reset();
+        queued.retired = true;
+        for (auto& pending : queued.pending) pending.reset();
+    }
+
     ScalarCandidate* claimed_scalar_candidate() {
+        if (queued_scalars_ && queued_scalars_->claim) {
+            auto& claim = *queued_scalars_->claim;
+            if (!claim.consumed && claim.task == scheduler_->current && claim.tick == scheduler_->ticks)
+                return &claim;
+        }
+        if (!scalar_pair_) return nullptr;
         for (auto& candidate : scalar_pair_->candidates)
             if (!candidate.consumed && candidate.task == scheduler_->current &&
                 candidate.tick == scheduler_->ticks) return &candidate;
@@ -5498,7 +5759,7 @@ private:
         const auto& graph = image_.graphs[active_block_->graph];
         auto outputs = lanes(outputs_, graph.outputs.size());
 #ifndef NEURA_WASM_RUNTIME
-        if (scalar_pair_) {
+        if (scalar_pair_ || (queued_scalars_ && queued_scalars_->claim)) {
             if (auto* candidate = claimed_scalar_candidate()) {
                 if (!deferred_inputs && candidate->used < candidate->job.evaluated) {
                     const auto& block = candidate->job.blocks[candidate->job.execution_order[candidate->used]];
@@ -5507,7 +5768,7 @@ private:
                         ++evidence.blocks_committed;
                         if (++candidate->used == 1) {
                             ++evidence.commits;
-                            if (++scalar_pair_->commits == 2) ++evidence.both_committed_pairs;
+                            if (scalar_pair_ && ++scalar_pair_->commits == 2) ++evidence.both_committed_pairs;
                         } else if (candidate->used == 2) {
                             ++evidence.multi_block_slices;
                         }
@@ -6902,6 +7163,18 @@ private:
         std::array<ScalarCandidate, 2> candidates;
         unsigned commits = 0;
     };
+    struct QueuedScalarClaim {
+        QueuedScalarPool::Ticket ticket;
+        ScalarCandidate candidate;
+    };
+    struct QueuedScalarState {
+        std::array<std::optional<QueuedScalarClaim>, QueuedScalarPool::max_workers> pending;
+        std::optional<ScalarCandidate> claim;
+        std::unique_ptr<QueuedScalarPool> pool;
+        unsigned admitted = 0;
+        bool retired = false;
+    };
+    std::unique_ptr<QueuedScalarState> queued_scalars_;
     std::unique_ptr<ScalarPair> scalar_pair_;
     unsigned scalar_pair_attempts_ = 0;
     unsigned scalar_pair_evaluations_ = 0;

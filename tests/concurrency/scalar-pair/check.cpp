@@ -54,9 +54,14 @@ struct Observation {
 };
 
 Observation execute(const nvr::Image& image, std::uint64_t quantum, std::uint64_t steps,
-                    bool experimental, bool deadline, bool overflow = false, unsigned fail_after = 2) {
+                    bool experimental, bool deadline, bool overflow = false, unsigned fail_after = ~0U,
+                    unsigned queued_workers = 0, unsigned probe = 0, bool many = false) {
     Observation out;
     out.evidence.simulate_startup_failure_after = fail_after;
+    out.evidence.queued_workers = queued_workers;
+    out.evidence.verify_initial_worker_barrier = probe == 1;
+    out.evidence.verify_wait_for_result = probe == 1;
+    out.evidence.verify_late_result = probe == 2;
     nvm::StringSink sink, error;
     nvm::StringSource input("");
     nvm::ConsoleWriteLine console(sink);
@@ -77,9 +82,9 @@ Observation execute(const nvr::Image& image, std::uint64_t quantum, std::uint64_
     limits.observer = &observer;
     limits.schedule = &out.schedule;
     if (experimental) limits.scalar_pair_evidence = &out.evidence;
-    const std::array<std::string, 2> args{"deadline", "overflow"};
+    const std::array<std::string, 3> args{"deadline", "overflow", "many"};
     out.result = nvm::run(image, nvm::bind(image, providers),
-                          std::span(args).first(overflow ? 2 : deadline ? 1 : 0), limits, &clock);
+                          std::span(args).first(many ? 3 : overflow ? 2 : deadline ? 1 : 0), limits, &clock);
     out.events = std::move(observer.events);
     out.output = sink.contents();
     return out;
@@ -136,15 +141,67 @@ void same(const Observation& reference, const Observation& candidate) {
           "trap identity differs");
     check(reference.events == candidate.events && reference.schedule == candidate.schedule &&
           reference.output == candidate.output, "reference schedule, events or output differ");
-    check(candidate.evidence.workers_started <= 2 &&
-          candidate.evidence.workers_started == candidate.evidence.workers_stopped &&
-          (!candidate.evidence.pairs || candidate.evidence.workers_started == 2),
+    const auto& evidence = candidate.evidence;
+    const auto wanted = evidence.queued_workers ? evidence.queued_workers : 2;
+    check(evidence.workers_started <= wanted && evidence.workers_started == evidence.workers_stopped &&
+          (!evidence.pairs || evidence.workers_started == wanted),
           "run used an unbounded pool or did not join it");
-    check(candidate.evidence.pairs <= 8 && candidate.evidence.commits <= 2 * candidate.evidence.pairs &&
-          candidate.evidence.both_committed_pairs <= candidate.evidence.pairs &&
-          candidate.evidence.blocks_evaluated <= 8 * candidate.evidence.pairs &&
-          candidate.evidence.blocks_committed <= candidate.evidence.blocks_evaluated &&
-          candidate.evidence.multi_block_slices <= candidate.evidence.commits, "probe work accounting differs");
+    if (evidence.queued_workers) {
+        check(evidence.pairs == 0 && evidence.queued_jobs <= 32 &&
+              evidence.peak_worker_leases <= wanted && evidence.acquired_jobs <= evidence.queued_jobs &&
+              evidence.commits <= evidence.acquired_jobs && evidence.blocks_evaluated <= 4 * evidence.queued_jobs &&
+              evidence.blocks_committed <= evidence.blocks_evaluated, "queued scalar budget differs");
+    } else {
+        check(evidence.pairs <= 8 && evidence.commits <= 2 * evidence.pairs &&
+              evidence.both_committed_pairs <= evidence.pairs && evidence.blocks_evaluated <= 8 * evidence.pairs &&
+              evidence.blocks_committed <= evidence.blocks_evaluated &&
+              evidence.multi_block_slices <= evidence.commits, "probe work accounting differs");
+    }
+}
+
+void verify_queued(const nvr::Image& image) {
+    for (unsigned count : {1, 2, 4, 8}) {
+        unsigned peak = 0, acquired = 0, late_jobs = 0;
+        for (auto quantum : {1, 2, 3, 7, 64, 1024}) {
+            const auto base = execute(image, quantum, 1'000'000, false, false, false, ~0U, 0, 0, true);
+            for (unsigned probe : {0, 1, 2}) {
+                const auto candidate = execute(image, quantum, 1'000'000, true, false, false, ~0U, count, probe, true);
+                same(base, candidate);
+                peak = std::max(peak, candidate.evidence.peak_worker_leases);
+                acquired += candidate.evidence.acquired_jobs;
+                late_jobs += candidate.evidence.late_jobs;
+            }
+        }
+        std::cout << "queued " << count << " workers: peak " << peak << ", "
+                  << acquired << " acquired, " << late_jobs << " late completions discarded\n";
+        check(peak == count && acquired && late_jobs, "queued-worker instrumentation was vacuous");
+        for (auto max_steps : {120, 1'000'000}) {
+            const auto base = execute(image, 1, max_steps, false, true);
+            const auto candidate = execute(image, 1, max_steps, true, true, false, ~0U, count, 2);
+            same(base, candidate);
+        }
+        if (count > 1) {
+            const auto base = execute(image, 1, 1'000'000, false, false);
+            const auto partial = execute(image, 1, 1'000'000, true, false, false, 1, count);
+            same(base, partial);
+            check(partial.evidence.workers_started == 1 && partial.evidence.workers_stopped == 1 &&
+                  partial.evidence.queued_jobs == 0, "partial queued startup left a worker or a job");
+        }
+        nvm::RunLimits reference, enabled;
+        reference.tier = enabled.tier = 0;
+        reference.task_quantum = enabled.task_quantum = 1;
+        nvm::ScalarPairEvidence replay_evidence;
+        replay_evidence.queued_workers = count;
+        enabled.scalar_pair_evidence = &replay_evidence;
+        const auto before = recorded(image, reference);
+        const auto after = recorded(image, enabled);
+        const auto recorded_jobs = replay_evidence.queued_jobs;
+        check(nvm::write_trace(before) == nvm::write_trace(after) &&
+              nvm::replay(image, before, {}, enabled).matches &&
+              nvm::replay(image, after, {}, reference).matches, "queued legacy traces differ");
+        check(recorded_jobs && replay_evidence.queued_jobs > recorded_jobs,
+              "queued record or replay never admitted any jobs");
+    }
 }
 
 } // namespace
@@ -157,6 +214,7 @@ int main(int argc, char** argv) {
         const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), {});
         const auto image = nvr::load(bytes);
         legacy_trace(image);
+        verify_queued(image);
         unsigned pairs = 0, committed = 0, both = 0, rejected = 0, deadlines = 0;
         unsigned evaluated_blocks = 0, committed_blocks = 0, multiblock = 0;
         for (auto quantum : {1, 2, 3, 7, 64, 1024}) {
@@ -214,6 +272,22 @@ int main(int argc, char** argv) {
                   "slice never left the persistent pool live");
         }
         check(abandoned.workers_stopped == 2, "abandoning an execution left a native worker live");
+
+        nvm::ScalarPairEvidence abandon_queue;
+        abandon_queue.queued_workers = 2;
+        abandon_queue.verify_late_result = true;
+        slice.scalar_pair_evidence = &abandon_queue;
+        {
+            nvm::Execution running(image, std::span<const std::string>{}, slice);
+            for (unsigned i = 0; i < 200 && !abandon_queue.queued_jobs; ++i) {
+                check(!running.advance_slice(1), "queued abandon test reached a host event");
+            }
+            check(abandon_queue.queued_jobs == 1 && abandon_queue.workers_started == 2 &&
+                  !abandon_queue.workers_stopped, "queued abandonment never had a worker-owned packet");
+        }
+        check(abandon_queue.workers_stopped == 2 && abandon_queue.acquired_jobs == 0,
+              "abandoning a held packet leaked a worker or committed an effect");
+
 
         std::cout << pairs << " synchronized pairs, " << committed << " committed candidates, "
                   << both << " pairs with both committed, " << rejected << " unused candidates, "

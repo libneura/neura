@@ -175,6 +175,11 @@ struct ScalarPairEvidence {
     unsigned copied_private_read_packets = 0;
     unsigned copied_private_reads_committed = 0;
     unsigned copied_private_reads_declined = 0;
+    // A worker proposes scalar words; only the authoritative VM writes.
+    bool verify_copied_private_writes = false;
+    unsigned copied_private_write_packets = 0;
+    unsigned copied_private_writes_committed = 0;
+    unsigned copied_private_writes_declined = 0;
 };
 
 struct RunLimits {

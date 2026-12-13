@@ -1,0 +1,29 @@
+import Std.Program as program;
+import Std.Io.Console as console;
+
+const write_cells = func(seed: int, index: uint64, replacement: int) -> int {
+    let cells: int[] = [seed, seed + 7, seed + 19];
+    let total = 0;
+    for (let i = 0; i < 64; i++) {
+        // Give every task a few valid slices before the invalid-input
+        // branch, so real queued work can consider a bounds failure.
+        let selected = index;
+        if (i < 3) { selected = 1; }
+        cells[selected] = replacement;
+        total += cells[selected] + i;
+    }
+    return total;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let index = (1 + args.length * 5) as uint64;
+        scope {
+            let a = spawn write_cells(3, index, 30);
+            let b = spawn write_cells(4, index, 40);
+            let c = spawn write_cells(5, index, 50);
+            console.print_line(a.join().to_string() + " " + b.join().to_string() + " " + c.join().to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

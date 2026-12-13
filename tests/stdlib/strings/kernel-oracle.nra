@@ -161,6 +161,27 @@ let StringsKernelOracle = module (
         }
     };
 
+    // Fewer offsets than the initial buffer holds, an exact fit, and a retry.
+    // A limit can make the same input take either path. Keep empty fields and
+    // compare the actual lists, so no separator inside a field can hide a mismatch.
+    export let test_split_buffer_boundaries = func {
+        last nul = strings.from_scalars(new([0]));
+        for (let count in [7, 8, 9, 33]) {
+            for (let separator in [",", nul, "🙂", "::"]) {
+                last s = reference.repeat("猫" + separator, count - 1) + separator;
+                for (let limit in [1, 8, 9, 10, 2147483647]) {
+                    last expected = reference.split_limit(s, separator, limit);
+                    last actual = strings.split_limit(s, separator, limit);
+                    test.assert_equal<List<string>>(expected, actual);
+                    test.assert_equal_string(s, strings.join(actual, separator));
+                    test.assert_equal_string(reference.join(expected, ""), strings.join(actual, ""));
+                }
+            }
+            last lines = reference.repeat("é\r\n", count - 1) + "\n";
+            test.assert_equal<List<string>>(reference.lines(lines), strings.lines(lines));
+        }
+    };
+
     // Texts longer than the first index_of window of 128 bytes, so searches
     // cross window ends, some of them inside a multi-byte character. Each
     // needle is searched for from several offsets and as a separator.

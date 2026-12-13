@@ -168,16 +168,18 @@ export let Strings = module (
         last pieces: List<string> = new;
         last length = s.byte_length;
         let start = 0;
-        for (let found in separators(s, "\n", 2147483647)) {
-            let end = found as int;
+        let (offsets, count) = separators(s, "\n", 2147483647);
+        for (let k = 0; k < count; k++) {
+            last found = offsets[k] as int;
+            let end = found;
             if (end > start && s.byte_at(end - 1) == 13) {
                 end -= 1;
             }
             pieces.append(s.slice(start, end));
-            start = found as int + 1;
+            start = found + 1;
         }
         if (start < length || length == 0) {
-            pieces.append(s.slice(start, length));
+            pieces.append(if (start == 0) s else s.slice(start, length));
         }
         return pieces;
     };
@@ -450,23 +452,23 @@ export let Strings = module (
         return found as int;
     };
 
-    /// @brief The offsets of the first `limit` non-overlapping occurrences of a separator, left to right: the
-    /// neura.text.split kernel counts them, then writes them into a list of that length, built by appending
-    /// (a range would compile to a much larger circuit and take more steps). An empty separator traps with
-    /// "invalid argument: empty separator".
-    let separators = func(s: string, separator: string, limit: int) -> List<int64> {
-        last count = text_kernels.split(s, separator, limit as int64, new);
-        if (count == 0) {
-            return new;
+    /// @brief Offsets of up to the first `limit` non-overlapping separators, and the number of valid entries.
+    /// An empty separator traps with "invalid argument: empty separator".
+    let separators = func(s: string, separator: string, limit: int) -> (List<int64>, int) {
+        // The kernel reports the full count even if the output list is too short. Reserve
+        // 64 bytes of offsets so short records need just one search, then grow and retry
+        // only for larger results. Callers read only the first count entries.
+        last offsets: List<int64> = new([0, 0, 0, 0, 0, 0, 0, 0]);
+        last count = text_kernels.split(s, separator, limit as int64, offsets);
+        let k = offsets.length as int64;
+        if (k < count) {
+            while (k < count) {
+                offsets.append(0);
+                k += 1;
+            }
+            text_kernels.split(s, separator, count, offsets);
         }
-        last offsets: List<int64> = new;
-        let k: int64 = 0;
-        while (k < count) {
-            offsets.append(0);
-            k += 1;
-        }
-        text_kernels.split(s, separator, count, offsets);
-        return offsets;
+        return (offsets, count as int);
     };
 
     /// @brief Splits into at most the given number of pieces, leaving the remainder in the final piece.
@@ -474,11 +476,13 @@ export let Strings = module (
         last n = separator.byte_length;
         last pieces: List<string> = new;
         let start = 0;
-        for (let found in separators(s, separator, limit - 1)) {
-            pieces.append(s.slice(start, found as int));
-            start = found as int + n;
+        let (offsets, count) = separators(s, separator, limit - 1);
+        for (let k = 0; k < count; k++) {
+            last found = offsets[k] as int;
+            pieces.append(s.slice(start, found));
+            start = found + n;
         }
-        pieces.append(s.slice(start, s.byte_length));
+        pieces.append(if (start == 0) s else s.slice(start, s.byte_length));
         return pieces;
     };
 

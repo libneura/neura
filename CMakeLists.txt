@@ -2011,8 +2011,10 @@ if(BUILD_TESTING AND NEURA_SDK)
             -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service" -p test_auth_contract.py)
         add_test(NAME nvm-w9-stream-contract COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
             -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service" -p test_stream_contract.py)
+        add_test(NAME nvm-w10-soak-contract COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
+            -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service" -p test_soak.py)
         set_tests_properties(nvm-w5-idle-contract nvm-w6-overload-contract nvm-w7-write-contract
-            nvm-w8-auth-contract nvm-w9-stream-contract PROPERTIES TIMEOUT 15)
+            nvm-w8-auth-contract nvm-w9-stream-contract nvm-w10-soak-contract PROPERTIES TIMEOUT 15)
 
         # The native v2 compatibility fixture uses Linux library names.
         add_test(NAME concurrency-legacy-traces COMMAND "${Python3_EXECUTABLE}" -B
@@ -3881,7 +3883,7 @@ if(BUILD_TESTING)
         concurrency-legacy-traces nvm-internal-reference-replay nvm-reference-root-audit
         nvm-w1-benchmark-accounting nvm-w1-benchmark-eligibility nvm-w2-response-contract
         nvm-w3-response-contract nvm-w4-response-contract nvm-w5-idle-contract nvm-w6-overload-contract
-        nvm-w7-write-contract nvm-w8-auth-contract nvm-w9-stream-contract)
+        nvm-w7-write-contract nvm-w8-auth-contract nvm-w9-stream-contract nvm-w10-soak-contract)
     foreach(test IN LISTS neura_scheduler_diagnostics)
         if(TEST "${test}")
             set_property(TEST "${test}" APPEND PROPERTY LABELS nvm-scheduler-diagnostics)

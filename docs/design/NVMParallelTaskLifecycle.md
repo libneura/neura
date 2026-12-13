@@ -1043,3 +1043,12 @@ the Join operation, creates a task, wakes a waiter, or uses a managed
 child reference. The compiled fixture verifies real q1/q2 parks, wakes
 and resumptions, immediate and cancelled refusals, and rejection before
 commit with exact legacy replay.
+
+The peer fixture releases an ordinary waiting parent cohort with a
+canonical channel close before their Join prefixes. This produces
+adjacent eligible parent tasks in the real FIFO; it does not bypass the
+queue or admit a missing or finished child. A peer can steal the pure
+prefix before authority retirement, but only an accepted complete wave
+registers the Join waits. In the injected refusal, workers may have
+performed a valid bounded steal while the authority has not installed
+any of that wave's Join waits.

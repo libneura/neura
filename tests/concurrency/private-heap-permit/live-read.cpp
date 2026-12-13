@@ -1039,7 +1039,10 @@ void verify_native_join_parking(const nvr::Image& compiled, unsigned width = 1) 
                     const bool correct = proof.native_join_parks && proof.native_join_parks == proof.native_join_wakes &&
                         proof.native_join_wakes == proof.native_join_resumes &&
                         proof.native_join_parks == width * proof.scalar_fragment_grants &&
-                        proof.scalar_stolen_continuations == (width / 2) * proof.scalar_fragment_grants &&
+                        // A rejected reservation can contain real worker
+                        // steals but never a logical Join park or wake.
+                        proof.scalar_stolen_continuations ==
+                            (width / 2) * (proof.scalar_fragment_grants + proof.native_join_commit_refusals) &&
                         proof.native_join_commit_refusals == unsigned(lose_admission) &&
                         (!lose_admission || proof.returned_steps);
                     if (!correct)
@@ -1316,7 +1319,7 @@ int main(int argc, char** argv) {
             resident_replay::verify(nvr::load(bytes), std::string_view(argv[1]) == "--resident-host-replay");
             return 0;
         }
-        check(argc >= 2 && argc <= 7, "expected compiled live read and optional GC/store/cancellation/wide/Join fixtures");
+        check(argc >= 2 && argc <= 8, "expected compiled live read and optional GC/store/cancellation/wide/Join fixtures");
         std::ifstream file(argv[1], std::ios::binary);
         check(static_cast<bool>(file), "cannot open compiled live read fixture");
         const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), {});
@@ -1363,6 +1366,12 @@ int main(int argc, char** argv) {
             check(static_cast<bool>(joins), "cannot open compiled native Join park fixture");
             const std::vector<std::uint8_t> varied((std::istreambuf_iterator<char>(joins)), {});
             verify_native_join_parking(nvr::load(varied));
+        }
+        if (argc >= 8) {
+            std::ifstream cohort(argv[7], std::ios::binary);
+            check(static_cast<bool>(cohort), "cannot open compiled peer Join cohort fixture");
+            const std::vector<std::uint8_t> varied((std::istreambuf_iterator<char>(cohort)), {});
+            verify_native_join_parking(nvr::load(varied), 2);
         }
         return 0;
     } catch (const std::exception& error) {

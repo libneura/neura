@@ -46,6 +46,18 @@ The [standard library specification](Stdlib-Design) gives the shared contracts. 
 | [`Std.Collections.TreeMap`](Stdlib-Collections-TreeMap) | [Contracts](Stdlib-Collections-TreeMap#detailed-contracts) | [Declarations](Stdlib-Collections-TreeMap#exported-declarations) |
 | [`Std.Collections.TreeSet`](Stdlib-Collections-TreeSet) | [Contracts](Stdlib-Collections-TreeSet#detailed-contracts) | [Declarations](Stdlib-Collections-TreeSet#exported-declarations) |
 
+### `Std.Build`
+
+| Module | Detailed contracts | Exported declarations |
+| --- | --- | --- |
+| [`Std.Build`](Stdlib-Build) | [Compile-time evaluation](https://github.com/libneura/neura/blob/main/docs/lang/Comptime.md#libraries) | [Declarations](Stdlib-Build#exported-declarations) |
+
+### `Std.Comptime`
+
+| Module | Detailed contracts | Exported declarations |
+| --- | --- | --- |
+| [`Std.Comptime`](Stdlib-Comptime) | [Compile-time evaluation](https://github.com/libneura/neura/blob/main/docs/lang/Comptime.md#libraries) | [Declarations](Stdlib-Comptime#exported-declarations) |
+
 ### `Std.Concurrent`
 
 Tasks, channels, cancellation, timers, and shared-state handles. The [concurrency specification](Concurrency) defines the language forms these modules serve, and the [overview](StandardLibrary#stdconcurrent) lists their contracts side by side.

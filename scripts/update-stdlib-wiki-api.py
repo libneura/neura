@@ -277,7 +277,7 @@ def exports(path, module):
             r"^(\s*)(" + MODIFIERS + r")(?:let(?:\.[A-Za-z_]+)*|const)\s+(\w+)\s*=\s*(?:module|class|interface)\b", line
         )
         # `last` is contextual: it declares only when a name follows it.
-        match = re.match(r"^\s*(" + MODIFIERS + r")(?:let(?:\.[A-Za-z_]+)*|const|last(?=\s+[A-Za-z_]))\s+(\w+)\b", line)
+        match = re.match(r"^\s*(" + MODIFIERS + r")(?:let(?:\.[A-Za-z_]+)*|const|comptime|last(?=\s+[A-Za-z_]))\s+(\w+)\b", line)
         # Only a new declaration can change ownership. The `) (` between a
         # multiline class header and its body has the class's indentation.
         if not match and not container:

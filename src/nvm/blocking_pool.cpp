@@ -6,6 +6,10 @@
 #include <thread>
 #include <vector>
 
+#ifdef __linux__
+#include <unistd.h>
+#endif
+
 namespace neura::nvm {
 
 struct BlockingPool::Job {
@@ -37,6 +41,9 @@ struct BlockingPool::Job {
 struct BlockingPool::Queue {
     explicit Queue(std::size_t capacity) : capacity(capacity) {}
     const std::size_t capacity;
+#ifdef __linux__
+    const pid_t owner = ::getpid();
+#endif
     std::mutex mutex;
     std::mutex joining;
     std::condition_variable ready;
@@ -58,6 +65,14 @@ BlockingPool::BlockingPool(std::size_t workers, std::size_t queue_capacity) {
 }
 
 BlockingPool::~BlockingPool() { shutdown(); }
+
+bool BlockingPool::belongs_to_current_process() const noexcept {
+#ifdef __linux__
+    return queue_->owner == ::getpid();
+#else
+    return true; // This build does not expose Linux DNS pool attachment.
+#endif
+}
 
 BlockingPool::Submission BlockingPool::submit(Work work, HostValue input, std::optional<Clock::time_point> deadline) {
     if (!work) return {Admission::Invalid, {}};

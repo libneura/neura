@@ -186,7 +186,10 @@ struct PendingOperation {
     // retain a reference to the slot. The operation must own any borrowed
     // descriptors/handles and serialize their close with the driver; an
     // external producer may signal but never touch the slot.
-    std::function<std::optional<HostCompletion>(WaitSource&, bool cancelled)> attempt_phase{};
+    // no_new_phase marks a deadline check or the final readiness check
+    // before cancellation. An already-started phase may harvest its ready
+    // answer, but a request must not start a new phase in that check.
+    std::function<std::optional<HostCompletion>(WaitSource&, bool cancelled, bool no_new_phase)> attempt_phase{};
 };
 
 // Event processing a provider must run while it holds live resources,

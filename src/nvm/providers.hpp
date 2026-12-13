@@ -358,6 +358,8 @@ private:
 // each run, and never reused within a run. end_run() closes every file and
 // socket the run left open and restarts the numbering; the destructor does
 // the same.
+class BlockingPool;
+
 class StandardServices {
 public:
     StandardServices(ConsoleSink& output, ConsoleSink& error, ConsoleSource& input, Capabilities capabilities);
@@ -369,6 +371,13 @@ public:
     // has its own class.
     void register_all(HostRegistry& registry);
     void end_run();
+
+    // Internal Linux experiment. Attach a bounded DNS-only pool after the
+    // last fork; no process that owns an attached pool may fork again.
+    // Set once before running an image with a live clock, not for schedule
+    // exploration. Never configure concurrently with a run.
+    // Does not change the synchronous host path or grant network access.
+    void attach_post_fork_dns_pool(std::shared_ptr<BlockingPool> pool);
 
     std::size_t open_files() const;
     std::size_t open_sockets() const;

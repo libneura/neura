@@ -62,6 +62,10 @@ public:
     BlockingPool(const BlockingPool&) = delete;
     BlockingPool& operator=(const BlockingPool&) = delete;
 
+    // Ownership check for post-fork embedding configuration. This does
+    // not authorize using or destroying an inherited pool in the child.
+    bool belongs_to_current_process() const noexcept;
+
     Submission submit(Work work, HostValue input, std::optional<Clock::time_point> deadline = std::nullopt);
 
     // Close admission, discard queued jobs, and wait for running calls to

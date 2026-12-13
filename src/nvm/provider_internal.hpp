@@ -76,6 +76,7 @@ struct StandardServices::Tables {
     std::int64_t next_file = 1;
     std::map<std::int64_t, Socket> sockets;
     std::int64_t next_socket = 1;
+    std::shared_ptr<BlockingPool> dns_pool;
     // TLS streams of neura.net.tls.*, numbered on their own.
     std::map<std::int64_t, std::unique_ptr<provider::TlsStream, provider::TlsDeleter>> tls;
     std::int64_t next_tls = 1;

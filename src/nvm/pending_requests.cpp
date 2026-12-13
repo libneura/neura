@@ -782,9 +782,9 @@ void validate_wait_source(const WaitSource& source) {
         throw std::logic_error("a Windows wait needs a handle");
 }
 
-std::optional<HostCompletion> attempt_pending(PendingOperation& op, bool cancelled) {
+std::optional<HostCompletion> attempt_pending(PendingOperation& op, bool cancelled, bool no_new_phase = false) {
     if (!op.attempt_phase) return op.attempt(cancelled);
-    auto result = op.attempt_phase(op.wait_source, cancelled);
+    auto result = op.attempt_phase(op.wait_source, cancelled, no_new_phase);
     if (!result && !cancelled) validate_wait_source(op.wait_source);
     return result;
 }
@@ -904,7 +904,7 @@ void PendingRequests::check(int timeout_ms, std::optional<std::uint64_t> only) {
                            operation.wake_at(*now) <= *now;
         if (!check.ready && !due && !woken) continue;
         auto answer = due && operation.expire_without_attempt ? std::optional(operation.expire())
-                                                               : attempt_pending(operation, false);
+                                                               : attempt_pending(operation, false, due || only.has_value());
         if (!answer && due) answer = operation.expire();
         if (answer) {
             entry.answer = std::move(*answer);

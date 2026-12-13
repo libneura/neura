@@ -1505,7 +1505,7 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(neura_dns_blocking_tests tests/backend/dns_blocking_tests.cpp)
     target_link_libraries(neura_dns_blocking_tests PRIVATE neura_nvm Threads::Threads)
     target_include_directories(neura_dns_blocking_tests PRIVATE src)
-    target_link_options(neura_dns_blocking_tests PRIVATE -Wl,--wrap=getaddrinfo)
+    target_link_options(neura_dns_blocking_tests PRIVATE -Wl,--wrap=getaddrinfo -Wl,--wrap=connect -Wl,--wrap=poll)
     neura_target_defaults(neura_dns_blocking_tests)
     add_test(NAME nvm-dns-blocking COMMAND neura_dns_blocking_tests)
 

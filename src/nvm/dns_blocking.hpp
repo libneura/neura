@@ -6,6 +6,9 @@
 
 namespace neura::nvm::provider {
 
+inline constexpr std::size_t max_tcp_dns_host_bytes = 255;
+inline constexpr std::size_t max_tcp_dns_addresses = 128;
+
 struct DnsUnsupported {};
 using DnsSubmission = std::variant<DnsUnsupported, BlockingPool::Submission>;
 

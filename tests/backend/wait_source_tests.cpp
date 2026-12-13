@@ -652,7 +652,7 @@ void phase_change() {
                               const std::shared_ptr<Pipe>& pipe, unsigned& attempts) {
         auto op = with_source(ExternalWait{signal});
         op.expire = [] { return value(77); };
-        op.attempt_phase = [pipe, &attempts](WaitSource& source, bool cancelled) -> std::optional<HostCompletion> {
+        op.attempt_phase = [pipe, &attempts](WaitSource& source, bool cancelled, bool) -> std::optional<HostCompletion> {
             ++attempts;
             const bool external = std::holds_alternative<ExternalWait>(source);
             if (cancelled) return value(external ? 11 : 12);
@@ -718,7 +718,7 @@ void phase_fairness() {
     const auto signal = std::make_shared<ExternalSignal>();
     unsigned entered_native = 0;
     auto phase = with_source(ExternalWait{signal});
-    phase.attempt_phase = [&](WaitSource& source, bool) -> std::optional<HostCompletion> {
+    phase.attempt_phase = [&](WaitSource& source, bool, bool) -> std::optional<HostCompletion> {
         ++entered_native;
         source = PosixWait{{still_idle.reader(), PosixWait::Events::Read}};
         return std::nullopt;

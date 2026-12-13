@@ -3,6 +3,9 @@
 #if !defined(_WIN32) && !defined(NEURA_NUMERIC_ADDRESSES_ONLY)
 #include "posix_tcp_resolution.hpp"
 #endif
+#if defined(__linux__) && !defined(NEURA_NUMERIC_ADDRESSES_ONLY)
+#include "dns_blocking.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -1243,6 +1246,39 @@ bool ready_now(int descriptor, short events) {
 // A connection in progress, trying the addresses of the name in order.
 struct Connecting {
     Addresses addresses;
+#if defined(__linux__) && !defined(NEURA_NUMERIC_ADDRESSES_ONLY)
+    struct Address {
+        addrinfo info{};
+        sockaddr_storage socket{};
+    };
+    std::vector<Address> async_addresses;
+
+    bool load_dns(const HostValue& result) {
+        if (result.elements.empty() || result.elements.size() > max_tcp_dns_addresses) return false;
+        async_addresses.resize(result.elements.size());
+        for (std::size_t i = 0; i < async_addresses.size(); ++i) {
+            const auto& row = result.elements[i];
+            auto& address = async_addresses[i];
+            std::size_t size;
+            if (row.bits == AF_INET) size = sizeof(sockaddr_in);
+            else if (row.bits == AF_INET6) size = sizeof(sockaddr_in6);
+            else return false;
+            if (row.elements.size() != 2 || row.elements[0].bits != SOCK_STREAM ||
+                (row.elements[1].bits != IPPROTO_TCP && row.elements[1].bits != 0) || row.bytes.size() != size)
+                return false;
+            std::memcpy(&address.socket, row.bytes.data(), size);
+            if (address.socket.ss_family != row.bits) return false;
+            address.info.ai_family = static_cast<int>(row.bits);
+            address.info.ai_socktype = SOCK_STREAM;
+            address.info.ai_protocol = static_cast<int>(row.elements[1].bits);
+            address.info.ai_addrlen = static_cast<socklen_t>(size);
+            address.info.ai_addr = reinterpret_cast<sockaddr*>(&address.socket);
+            address.info.ai_next = i + 1 < async_addresses.size() ? &async_addresses[i + 1].info : nullptr;
+        }
+        next = &async_addresses.front().info;
+        return true;
+    }
+#endif
     const addrinfo* next = nullptr;
     OwnedDescriptor socket;
     std::uint32_t error = host_error::not_found;
@@ -1515,7 +1551,7 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
     // operation without blocking and returns its completion when it finished
     // at once. The sockets stay in blocking mode: a pending operation waits
     // for readiness and then makes one non-blocking call. Name resolution
-    // still blocks the whole run for its duration.
+    // blocks unless the Linux provider has an explicitly attached pool.
     const auto begin_connect = [=](const HostRequest& request) -> std::variant<HostCompletion, PendingOperation> {
         if (!granted->net) return denied();
         const auto& host = request.arguments.at(0).bytes;
@@ -1524,8 +1560,6 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
         if (!usable_text(host) || !valid_port(port) || timeout < 0) return fail(host_error::invalid_input);
         if (sockets->sockets.size() >= max_open_ids) return fail(host_error::other);
         auto connecting = std::make_shared<Connecting>();
-        if (const auto failure = resolve(host, port, false, connecting->addresses)) return fail(*failure);
-        connecting->next = connecting->addresses.list;
         // The completion once a connection attempt has settled, or nothing
         // while one is in progress.
         const auto advance = [=](bool cancelled) -> std::optional<HostCompletion> {
@@ -1573,12 +1607,68 @@ void add_net_services(const Adder& add, const OverlapAdder& overlap, StandardSer
                 }
             }
         };
-        if (auto done = advance(false)) return *done;
         PendingOperation operation;
-        operation.wait_source = PosixWait{{}, [connecting] {
-            return PosixWait::Interest{connecting->socket ? connecting->socket->fd : -1, PosixWait::Events::Write};
-        }};
-        operation.attempt = advance;
+        // The private connect descriptor cannot be closed via a socket ID
+        // until remember() publishes it on the driver.
+        const auto socket_wait = [connecting] {
+            return PosixWait{{}, [connecting] {
+                return PosixWait::Interest{connecting->socket ? connecting->socket->fd : -1, PosixWait::Events::Write};
+            }};
+        };
+#if defined(__linux__) && !defined(NEURA_NUMERIC_ADDRESSES_ONLY)
+        if (sockets->dns_pool) {
+            if (!sockets->dns_pool->belongs_to_current_process()) return fail(host_error::unsupported);
+            if (host.size() > max_tcp_dns_host_bytes) return fail(host_error::invalid_input);
+            struct DnsTicket {
+                std::optional<BlockingPool::Ticket> ticket;
+                ~DnsTicket() { if (ticket) ticket->cancel(); }
+            };
+            auto dns = std::make_shared<DnsTicket>();
+            auto submitted = submit_tcp_dns(*sockets->dns_pool, host, port, false);
+            auto* admission = std::get_if<BlockingPool::Submission>(&submitted);
+            if (!admission) return fail(host_error::unsupported);
+            if (admission->status == BlockingPool::Admission::Full ||
+                admission->status == BlockingPool::Admission::Stopped) return fail(host_error::busy);
+            if (!admission->ticket) return fail(host_error::other);
+            dns->ticket = std::move(admission->ticket);
+            operation.wait_source = dns->ticket->wait_source();
+            operation.attempt_phase = [connecting, advance, socket_wait, dns](WaitSource& source, bool cancelled, bool no_new_phase)
+                -> std::optional<HostCompletion> {
+                if (dns->ticket) {
+                    if (cancelled) {
+                        dns->ticket->cancel();
+                        return cancelled_answer();
+                    }
+                    auto result = dns->ticket->take();
+                    if (!result) return std::nullopt;
+                    dns->ticket.reset();
+                    if (result->outcome == BlockingPool::Outcome::Stopped) return fail(host_error::busy);
+                    if (result->outcome != BlockingPool::Outcome::Completed || !result->answer)
+                        return fail(host_error::other);
+                    if (!result->answer->success) return std::move(*result->answer);
+                    if (!connecting->load_dns(result->answer->value)) return fail(host_error::other);
+                    // DNS readiness is not TCP readiness. On cancellation or
+                    // deadline during this check, no socket may start.
+                    source = std::monostate{};
+                    return std::nullopt;
+                }
+                if (std::holds_alternative<std::monostate>(source)) {
+                    if (cancelled) return cancelled_answer();
+                    if (no_new_phase) return std::nullopt;
+                }
+                auto result = advance(cancelled);
+                if (!result) source = socket_wait();
+                return result;
+            };
+        } else
+#endif
+        {
+            if (const auto failure = resolve(host, port, false, connecting->addresses)) return fail(*failure);
+            connecting->next = connecting->addresses.list;
+            if (auto done = advance(false)) return *done;
+            operation.wait_source = socket_wait();
+            operation.attempt = advance;
+        }
         if (timeout > 0) {
             operation.deadline = deadline_after(request.now, timeout);
             operation.expire = [connecting] {
@@ -1958,3 +2048,17 @@ void close_sockets(StandardServices::Tables& tables) {
 #endif
 
 } // namespace neura::nvm::provider
+
+namespace neura::nvm {
+
+void StandardServices::attach_post_fork_dns_pool([[maybe_unused]] std::shared_ptr<BlockingPool> pool) {
+#if defined(__linux__) && !defined(NEURA_NUMERIC_ADDRESSES_ONLY)
+    if (!pool || !pool->belongs_to_current_process() || tables_->dns_pool)
+        throw std::invalid_argument("provide exactly one DNS pool created after the last fork");
+    tables_->dns_pool = std::move(pool);
+#else
+    throw std::invalid_argument("asynchronous TCP DNS is not supported by this build");
+#endif
+}
+
+} // namespace neura::nvm

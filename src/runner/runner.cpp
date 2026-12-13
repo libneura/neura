@@ -15,9 +15,9 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
-#include <iterator>
 #include <sstream>
 #include <stdexcept>
+#include <system_error>
 
 #ifndef _WIN32
 #include <atomic>
@@ -33,7 +33,6 @@
 #include "platform/text.hpp"
 
 #include <string_view>
-#include <system_error>
 #endif
 
 namespace neura::runner {
@@ -221,7 +220,18 @@ std::vector<std::uint8_t> read_file(const fs::path& path) {
     if (!input) {
         throw std::runtime_error("cannot read " + path.string());
     }
-    std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    // A size hint avoids growing the buffer as ordinary images arrive. Cap
+    // speculative storage and always read the open stream to EOF: the path
+    // may have changed, and a pipe or virtual file may have no useful size.
+    std::vector<std::uint8_t> bytes;
+    std::error_code error;
+    const auto size = fs::file_size(path, error);
+    if (!error && size <= 64 * 1024 * 1024) bytes.reserve(static_cast<std::size_t>(size));
+    // Keep the stream buffer's read errors and accept partial final chunks.
+    char chunk[4096];
+    while (const auto n = input.rdbuf()->sgetn(chunk, sizeof chunk)) {
+        bytes.insert(bytes.end(), chunk, chunk + n);
+    }
     if (input.bad()) {
         throw std::runtime_error("error reading " + path.string());
     }

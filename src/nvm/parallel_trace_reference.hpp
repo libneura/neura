@@ -105,6 +105,30 @@ QueuedCapture record_overlap_queued(std::span<const std::uint8_t> image, Profile
 QueuedReplay replay_overlap_queued(std::span<const std::uint8_t> image, Profile profile,
                                    std::span<const std::uint8_t> bytes, unsigned workers);
 
+// Dual escrow has a fixed topology. Single is a distinct, exclusive
+// one-worker lease comparator, not a dual-escrow run with fewer workers.
+enum class EscrowMode { Single, Dual };
+struct EscrowEvidence {
+    unsigned workers;
+    unsigned leases;
+    unsigned waves;
+    unsigned retired_steps;
+    unsigned secondary_steps;
+    unsigned returned_steps;
+    unsigned applied_writes;
+};
+struct EscrowCapture {
+    Recorded capture;
+    EscrowEvidence evidence;
+};
+struct EscrowReplay {
+    Report report;
+    EscrowEvidence evidence;
+};
+EscrowCapture record_overlap_escrow(std::span<const std::uint8_t> image, Profile profile, EscrowMode mode);
+EscrowReplay replay_overlap_escrow(std::span<const std::uint8_t> image, Profile profile,
+                                   std::span<const std::uint8_t> bytes, EscrowMode mode);
+
 inline constexpr std::uint64_t step_limit = std::uint64_t{1} << 32;
 
 } // namespace neura::nvm::parallel_trace::reference

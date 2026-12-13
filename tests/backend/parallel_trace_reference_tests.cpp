@@ -471,6 +471,49 @@ void check_parked_select_archive(const char* path) {
     }
 }
 
+void check_escrow_archive(const char* path) {
+    const auto image = read_image(path);
+    unsigned captures = 0, dual_replays = 0, single_lease_replays = 0, workerless_replays = 0;
+    unsigned waves = 0, secondary_steps = 0, returned = 0, writes = 0;
+    for (const auto quantum : {1U, 3U}) {
+        for (const auto variant : {2U, 7U}) {
+            const ref::Profile profile{100'000, 4096, quantum, variant, true, true, true, true, true};
+            const auto oracle = ref::record_overlap(image, profile);
+            for (unsigned repetition = 0; repetition < 4; ++repetition) {
+                const auto dual = ref::record_overlap_escrow(image, profile, ref::EscrowMode::Dual);
+                check(dual.capture.bytes == oracle.bytes && dual.capture.report == oracle.report &&
+                      dual.evidence.workers == 2 && dual.evidence.waves > 0 && dual.evidence.secondary_steps > 0,
+                      "dual escrow changed authoritative operations or did not retire a secondary packet");
+                const auto workerless = ref::replay_overlap(image, profile, dual.capture.bytes);
+                const auto one = ref::replay_overlap_escrow(image, profile, dual.capture.bytes, ref::EscrowMode::Single);
+                const auto again = ref::replay_overlap_escrow(image, profile, dual.capture.bytes, ref::EscrowMode::Dual);
+                check(workerless == oracle.report && one.report == oracle.report && again.report == oracle.report &&
+                      one.evidence.workers == 1 && one.evidence.retired_steps > 0 &&
+                      again.evidence.workers == 2 && again.evidence.secondary_steps > 0,
+                      "escrow replay topology changed authoritative events or failed to use real worker leases");
+                check(workerless.outcome == 11 && workerless.archived_select_registrations == 1 &&
+                      workerless.archived_select_commits == 1 && workerless.requests == 3,
+                      "expected one parked selection and one terminal outcome with virtual clock only");
+                ++captures;
+                ++dual_replays;
+                ++workerless_replays;
+                ++single_lease_replays;
+                waves += dual.evidence.waves;
+                secondary_steps += dual.evidence.secondary_steps;
+                returned += dual.evidence.returned_steps;
+                writes += dual.evidence.applied_writes;
+            }
+        }
+    }
+    check(captures == 16 && secondary_steps >= captures && writes >= captures,
+          "coverage of dual escrow capture was vacuous");
+    std::cout << "typed fixed dual escrow: " << captures << " captures, " << waves << " paired waves, "
+              << secondary_steps << " accepted secondary steps, " << returned << " returned step credits, "
+              << writes << " installed writes, " << workerless_replays << " workerless / "
+              << dual_replays << " fixed-pair / " << single_lease_replays
+              << " separate single-lease replays; no live effects\n";
+}
+
 void check_overlap_corpus(const char* path, unsigned repeats) {
     const auto image = read_image(path);
     constexpr unsigned variants = 8;
@@ -650,5 +693,6 @@ int main(int argc, char** argv) {
         check_channel_archive(argv[2]);
         check_select_archive(argv[2]);
         check_parked_select_archive(argv[2]);
+        check_escrow_archive(argv[2]);
     }
 }

@@ -594,4 +594,52 @@ QueuedReplay replay_overlap_queued(std::span<const std::uint8_t> bytes, Profile 
     return {report, verify_queue(evidence)};
 }
 
+namespace {
+
+ScalarPairEvidence escrow_probe(Profile profile, EscrowMode mode) {
+    if (!profile.archive_parked_selects || (mode != EscrowMode::Single && mode != EscrowMode::Dual)) {
+        throw Error(Failure::unsupported, "escrow proof needs the exact typed park/wake overlap profile");
+    }
+    ScalarPairEvidence evidence;
+    evidence.exclusive_scalar_lease = true;
+    evidence.dual_scalar_escrow = mode == EscrowMode::Dual;
+    return evidence;
+}
+
+EscrowEvidence verify_escrow(const ScalarPairEvidence& evidence) {
+    const auto dual = evidence.dual_scalar_escrow;
+    const auto workers = dual ? 2U : 1U;
+    if (evidence.workers_started != workers || evidence.workers_stopped != workers ||
+        !evidence.leases_issued || evidence.leases_issued != evidence.leases_settled ||
+        !evidence.steps_retired || evidence.steps_reserved != evidence.steps_retired + evidence.steps_returned ||
+        !evidence.worker_writes ||
+        (dual && (!evidence.dual_waves || evidence.leases_issued != 2 * evidence.dual_waves ||
+                  !evidence.secondary_frames_dispatched || !evidence.secondary_steps_retired)) ||
+        (!dual && (evidence.dual_waves || evidence.secondary_steps_retired))) {
+        throw Error(Failure::unsupported, "escrow replay did not retire and settle all real worker leases: " +
+            std::to_string(evidence.leases_issued) + " issued, " + std::to_string(evidence.leases_settled) +
+            " settled, " + std::to_string(evidence.dual_waves) + " waves, " +
+            std::to_string(evidence.steps_retired) + " retired, " +
+            std::to_string(evidence.secondary_steps_retired) + " secondary steps, " +
+            std::to_string(evidence.worker_writes) + " writes");
+    }
+    return {workers, evidence.leases_issued, evidence.dual_waves, evidence.steps_retired,
+            evidence.secondary_steps_retired, evidence.steps_returned, evidence.worker_writes};
+}
+
+} // namespace
+
+EscrowCapture record_overlap_escrow(std::span<const std::uint8_t> image, Profile profile, EscrowMode mode) {
+    auto evidence = escrow_probe(profile, mode);
+    auto capture = record_overlap_impl(image, profile, &evidence);
+    return {std::move(capture), verify_escrow(evidence)};
+}
+
+EscrowReplay replay_overlap_escrow(std::span<const std::uint8_t> image, Profile profile,
+                                   std::span<const std::uint8_t> bytes, EscrowMode mode) {
+    auto evidence = escrow_probe(profile, mode);
+    auto report = replay_overlap_impl(image, profile, bytes, &evidence);
+    return {std::move(report), verify_escrow(evidence)};
+}
+
 } // namespace neura::nvm::parallel_trace::reference

@@ -588,3 +588,27 @@ The profile does not model multiple simultaneous selects, arbitrary
 multi-object choice, provider I/O, or general parallel replay. Its
 additional manifest domain keeps older immediate and channel profiles
 separate; default execution and v1–v4 have no observer.
+
+### Fixed dual escrow and one-worker comparator
+
+The same typed parked-select profile can be exercised with the native
+exclusive scalar lease diagnostic. The **dual** mode always has two
+workers. It leases two scalar prefixes, then only the authority can
+retire verified updates, charge steps, or let the secondary task
+complete its next reference dispatch. The workers cannot emit any
+typed scheduler, channel, or host records. The dual implementation
+waits at the escrow wave; neither this test nor its counters assert
+independent authority work while that pair computes.
+
+Four fixture configurations cross quantum 1 or 3 with either real
+right-arm delivery or virtual scope cancellation. Each configuration
+has four captures. The test requires two real workers to join, paired
+lease issuance and settlement, accounted retired/returned step
+credits, nonzero installed writes and retired secondary work, and
+byte equality to the corresponding workerless archive. Every archive
+is then replayed in the fixed dual mode, in the distinct native
+**single exclusive-lease** mode, and workerless. The single mode is a
+compatible execution oracle with real lease activity, not dual escrow
+with one worker. All these comparison modes require equal authoritative
+events and virtual host outcomes. No live service is bound and this
+does not qualify general parallel replay.

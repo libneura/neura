@@ -4,6 +4,7 @@
 #include <cerrno>
 #include <climits>
 #include <cstring>
+#include <initializer_list>
 #ifdef _WIN32
 #include "platform/windows.hpp"
 #else
@@ -18,6 +19,23 @@ namespace {
 
 class Writer {
 public:
+    // Reserve from owned strings only. Account for each u32 length
+    // and the field count within the channel's C-2 frame budget. If
+    // it won't fit, leave the usual encode/send checks in charge.
+    Writer(std::size_t fixed, const nvm::HeaderPairs& headers, std::initializer_list<std::string_view> fields = {}) {
+        constexpr auto budget = default_frame_bytes - frame_header_bytes;
+        if (fixed > budget - 4) return;
+        std::size_t size = fixed + 4; // scalar fields plus the header count
+        const auto add = [&](std::string_view text) {
+            if (budget - size < 4 || text.size() > budget - size - 4) return false;
+            size += 4 + text.size();
+            return true;
+        };
+        for (auto field : fields) if (!add(field)) return;
+        for (const auto& [name, value] : headers) if (!add(name) || !add(value)) return;
+        bytes.reserve(size);
+    }
+
     void u32(std::uint32_t value) {
         for (int i = 0; i < 4; ++i) bytes.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
     }
@@ -83,7 +101,9 @@ private:
 } // namespace
 
 std::vector<std::uint8_t> encode_assign(const nvm::ServerRequest& request) {
-    Writer out;
+    constexpr std::size_t fixed = 4 + 8 + 8 + 4; // kind, deadline, body length, lease count
+    Writer out(fixed, request.headers,
+               {request.request_id, request.peer, request.scheme, request.method, request.target});
     out.u32(request.kind);
     out.text(request.request_id);
     out.i64(request.deadline);
@@ -114,7 +134,7 @@ std::optional<nvm::ServerRequest> decode_assign(std::span<const std::uint8_t> bo
 }
 
 std::vector<std::uint8_t> encode_head(const ResponseHead& head) {
-    Writer out;
+    Writer out(4 + 8, head.headers); // status, body length
     out.u32(head.status);
     out.pairs(head.headers);
     out.i64(head.body_length);

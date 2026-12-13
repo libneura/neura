@@ -82,8 +82,10 @@ public:
 
     // Call only after the exact owned child has exited and been reaped.
     void fail_physical() {
-        for (const auto& slot : slots_) if (slot.route) box_->complete(slot.owner, std::nullopt);
+        // Close ingress before returning physical credits, including when
+        // called by an embedding owner that owns its own reap barrier.
         box_->begin_drain();
+        for (const auto& slot : slots_) if (slot.route) box_->complete(slot.owner, std::nullopt);
     }
 
     std::atomic<unsigned> assigned{0}, retired{0}, renewed{0};

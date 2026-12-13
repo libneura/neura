@@ -7,6 +7,7 @@
 #include <csignal>
 #include <fstream>
 #include <iostream>
+#include <future>
 #include <sys/wait.h>
 
 using namespace neura;
@@ -30,17 +31,22 @@ ImageDigest pin(const char* image) {
 
 class Child {
 public:
-    explicit Child(const PreparedMuxImage& image)
+    explicit Child(const PreparedMuxImage& image, std::uint32_t ingress_slots = testing::scoped_wire::app_slots,
+                   std::function<void()> before_reap = {})
         : process(PreparedMuxProcess::start_scoped_fixture("/proc/self/exe", image, MuxClock::anchor_count, Clock::now() + 3s)),
           original_pid(process.pid()),
-          mailbox(std::make_shared<HttpWriterMailbox>(3, 1024, 1024, credits())),
+          mailbox(std::make_shared<HttpWriterMailbox>(ingress_slots, 1024, 1024, credits(ingress_slots))),
           anchors(process.receive_anchors(Clock::now() + 2s)), anchor_received(MuxClock::now().value()),
           relay(process.release_socket(), mailbox, anchors, anchor_received),
-          reactor([&] {
+          reactor([&, before_reap = std::move(before_reap)] {
               try {
                   relay.run(Clock::now() + 24s);
               } catch (...) {
                   failure = std::current_exception();
+                  // Do not admit new work while loss is being confirmed.
+                  // Existing physical credit is still retained until reap.
+                  mailbox->begin_drain();
+                  if (before_reap) before_reap();
                   try {
                       (void)process.reap_until(Clock::now() + 100ms);
                   } catch (...) {}
@@ -68,10 +74,10 @@ public:
     std::jthread reactor;
 
 private:
-    static nvm::ResourceBudget credits() {
+    static nvm::ResourceBudget credits(std::uint32_t slots) {
         nvm::ResourceAmounts cap{};
-        cap[static_cast<std::size_t>(nvm::RetainedResource::QueuedWork)] = 3;
-        cap[static_cast<std::size_t>(nvm::RetainedResource::ManagedBytes)] = 3 * 2048;
+        cap[static_cast<std::size_t>(nvm::RetainedResource::QueuedWork)] = slots;
+        cap[static_cast<std::size_t>(nvm::RetainedResource::ManagedBytes)] = slots * 2048;
         return nvm::ResourceBudget(cap);
     }
 
@@ -164,6 +170,92 @@ void succeeds(const PreparedMuxImage& image) {
     check(child.relay.drain_acked && child.relay.assigned == 41 && child.relay.retired == 41 && child.mailbox->active() == 0,
           "rolling worker session leaked physical credits or did not acknowledge drain");
     check(::waitpid(actual, nullptr, WNOHANG) == -1 && errno == ECHILD, "worker child not reaped");
+}
+
+void overload_recovers(const PreparedMuxImage& image) {
+    // The parent may retain exactly one request beyond the authenticated
+    // child's three physical slots (two structured guest lanes plus one
+    // child-side queued request). Transport capacity is unchanged.
+    constexpr auto physical_slots = testing::scoped_wire::app_slots;
+    constexpr auto ingress_slots = physical_slots + 1;
+    Child child(image, ingress_slots);
+    sockaddr_in at{};
+    const auto listener = tcp::listen(at);
+    std::vector<std::jthread> responders;
+    const auto req = [&](std::string_view target, std::chrono::milliseconds timeout = 4s) {
+        return tcp::connect(at, listener.value, target, child.mailbox, responders, timeout);
+    };
+    const auto until = [](const auto& ready, const char* explanation) {
+        const auto end = Clock::now() + 700ms;
+        while (!ready() && Clock::now() < end) std::this_thread::sleep_for(1ms);
+        check(ready(), explanation);
+    };
+    const auto reset = [](tcp::Fd& socket) {
+        const linger immediately{1, 0};
+        check(::setsockopt(socket.value, SOL_SOCKET, SO_LINGER, &immediately, sizeof(immediately)) == 0,
+              "could not configure overload fixture TCP RST");
+        platform::close_socket(socket.take());
+    };
+
+    auto first = req("/?hold-worker", 4900ms);
+    {
+        auto witness = req("/?observe-held");
+        check(tcp::reply(witness.value) == std::pair<int, std::string>{200, "observe-held:11"},
+              "overload did not start with an actually parked scoped request");
+    }
+    until([&] { return child.relay.retired == 1 && child.mailbox->active() == 1; },
+          "parked witness did not release both its response and physical credit");
+
+    auto second = req("/?hold-worker", 4900ms);
+    until([&] { return child.relay.assigned == 3; }, "second holder did not commit first in wire order");
+    auto waiting_in_child = req("/?inside");
+    until([&] { return child.relay.assigned == 4; }, "third physical App slot was not used");
+    auto waiting_at_host = req("/?not-forwarded-rst");
+    until([&] { return child.mailbox->has_queued() && child.mailbox->active() == ingress_slots; },
+          "could not fill the bounded ingress-only slot");
+
+    auto retry = req("/?shed");
+    check(tcp::reply(retry.value) == std::pair<int, std::string>{503, ""},
+          "full live scoped worker did not shed a request at ingress");
+    for (int i = 0; i < 12; ++i) {
+        auto refused = req("/?never-run");
+        check(tcp::reply(refused.value) == std::pair<int, std::string>{503, ""},
+              "sustained overload exceeded the retained App request bound");
+    }
+    check(child.relay.assigned == 4 && child.relay.retired == 1 && child.mailbox->active() == ingress_slots,
+          "refused requests consumed a physical route or released an unrelated credit");
+
+    reset(waiting_at_host);
+    until([&] { return !child.mailbox->has_queued() && child.mailbox->active() == physical_slots; },
+          "uncommitted disconnected ingress request retained its credit");
+    auto expires_at_host = req("/?not-forwarded-deadline", 400ms);
+    until([&] { return child.mailbox->has_queued() && child.mailbox->active() == ingress_slots; },
+          "deadline fixture was not admitted to the recovered ingress-only slot");
+    check(tcp::reply(expires_at_host.value) == std::pair<int, std::string>{504, ""},
+          "parent-queued request did not honor its original deadline under overload");
+    until([&] { return !child.mailbox->has_queued() && child.mailbox->active() == physical_slots; },
+          "uncommitted expired ingress request retained its credit");
+    check(child.relay.assigned == 4 && child.relay.retired == 1,
+          "disconnected or expired ingress request was forwarded to the child");
+
+    // Free one real guest lane without restarting. The existing child
+    // queue must progress before a retry; the live heap accounts for
+    // precisely the witness and successful application scopes.
+    reset(second);
+    check(tcp::reply(waiting_in_child.value) == std::pair<int, std::string>{200, "inside:12"},
+          "child-side waiting work was lost when one parked scope disconnected");
+    constexpr std::string_view again = "GET /?recovered HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    check(::send(retry.value, again.data(), again.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(again.size()) &&
+          tcp::reply(retry.value) == std::pair<int, std::string>{200, "recovered:13"},
+          "shed connection could not retry using the original authenticated App state");
+    check(::kill(child.original_pid, 0) == 0, "overload recovery replaced the App process");
+    reset(first);
+    until([&] { return child.relay.retired == 5 && child.mailbox->active() == 0; },
+          "overload recovery leaked physical or response credits");
+    child.exited(true);
+    check(child.relay.drain_acked && child.relay.assigned == 5 &&
+          ::waitpid(child.original_pid, nullptr, WNOHANG) == -1 && errno == ECHILD,
+          "recovered service failed to drain/reap without new assignments");
 }
 
 void rejects_old_bank(const PreparedMuxImage& image) {
@@ -274,7 +366,13 @@ void supervisor_owns_graceful_eof(const PreparedMuxImage& image) {
 }
 
 void crashes(const PreparedMuxImage& image) {
-    Child child(image);
+    std::promise<void> observed_loss, allow_reap;
+    auto loss = observed_loss.get_future();
+    auto reap = allow_reap.get_future();
+    Child child(image, testing::scoped_wire::app_slots, [&] {
+        observed_loss.set_value();
+        (void)reap.wait_for(2s); // Bound failure cleanup even if the test throws.
+    });
     sockaddr_in at{};
     const auto listener = tcp::listen(at);
     std::vector<std::jthread> responders;
@@ -286,6 +384,17 @@ void crashes(const PreparedMuxImage& image) {
                   "fatal fixture did not establish the independent parked VM scope");
         }
         auto trigger = tcp::connect(at, listener.value, "/?trap", child.mailbox, responders);
+        check(loss.wait_for(800ms) == std::future_status::ready,
+              "supervisor did not identify isolated worker loss");
+        {
+            auto unavailable = tcp::connect(at, listener.value, "/?during-reap", child.mailbox, responders);
+            check(tcp::reply(unavailable.value) == std::pair<int, std::string>{503, ""},
+                  "admission reopened while a failed App was awaiting reap");
+        }
+        pollfd ongoing[2]{{trigger.value, POLLIN, 0}, {held.value, POLLIN, 0}};
+        check(::poll(ongoing, 2, 0) == 0 && child.mailbox->active() == 2,
+              "failure published a physical outcome or released its credits before reap");
+        allow_reap.set_value();
         check(tcp::reply(trigger.value).first == 502, "trapped scoped worker published a staged HTTP success");
         check(tcp::reply(held.value).first == 502, "loss of whole worker did not fail its independent owned HTTP scope");
     }
@@ -326,6 +435,7 @@ int main(int argc, char** argv) {
             }
         }
         succeeds(good);
+        overload_recovers(good);
         closes_idle(good);
         supervisor_owns_graceful_eof(good);
         rejects_old_bank(good);

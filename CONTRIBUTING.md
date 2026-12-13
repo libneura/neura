@@ -30,6 +30,17 @@ ctest --test-dir build --output-on-failure
 
 The build puts the tool at `build/neura`. It reports its version as `<version>-dev`, and it is not an installation that `neura update` manages ([Install and update](docs/Install.md)).
 
+For Linux development with CMake 3.29+, Ninja, ccache, mold and LLVM's `llvm-ar` and `llvm-ranlib` on `PATH`:
+
+```sh
+cmake --preset linux-dev
+cmake --build --preset linux-dev --target neura -j 6
+```
+
+Adjust the job count to fit available memory. This builds the dispatcher and its tools in `build-linux-dev/` with the normal SDK features. For just the compiler library and its dependencies, use `--target neura_compiler`. That does not relink the tools. Omit `--target neura` before running `ctest --test-dir build-linux-dev` so the test programs are built too.
+
+The first build populates ccache. Rebuilding in the same directory lets Ninja skip unchanged work; after cleaning or switching branches, ccache can still reuse matching compilations. Check hits with `ccache -s`. The LLVM archivers and mold speed up the archive and link steps that ccache does not cover. Use the standard commands above if these tools are unavailable.
+
 Without a compiler launcher, Linux GCC builds precompile common standard headers for `neura_compiler`. To check header independence, configure with `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`.
 
 To move Neura to a newer neura-libclang commit, update the submodule in its own commit and describe the header or loader change it brings in:

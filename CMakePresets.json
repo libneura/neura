@@ -2,6 +2,20 @@
   "version": 2,
   "configurePresets": [
     {
+      "name": "linux-dev",
+      "displayName": "Linux development with Ninja, ccache, LLVM archivers and mold",
+      "description": "Requires CMake 3.29+ for mold. Keeps normal compiler and SDK features enabled.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-linux-dev",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER_LAUNCHER": "ccache",
+        "CMAKE_CXX_COMPILER_LAUNCHER": "ccache",
+        "CMAKE_AR": { "type": "STRING", "value": "llvm-ar" },
+        "CMAKE_RANLIB": { "type": "STRING", "value": "llvm-ranlib" },
+        "CMAKE_LINKER_TYPE": "MOLD"
+      }
+    },
+    {
       "name": "wasm-runtime",
       "displayName": "Browser WebAssembly runtime",
       "generator": "Ninja",
@@ -81,6 +95,7 @@
     }
   ],
   "buildPresets": [
+    { "name": "linux-dev", "configurePreset": "linux-dev" },
     { "name": "wasm-runtime", "configurePreset": "wasm-runtime" },
     { "name": "windows-msvc", "configurePreset": "windows-msvc" },
     { "name": "windows-msvc-debug", "configurePreset": "windows-msvc-debug" },

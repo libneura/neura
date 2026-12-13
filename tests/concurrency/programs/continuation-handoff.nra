@@ -1,0 +1,46 @@
+// Each task keeps its own frame and dynamically allocated text while another
+// runs. Resume the two tasks in reverse order after the root has churned.
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const wait_for_gate = func(gate: channels.Receiver<int>) -> int => match (gate.receive()) {
+    channels.Received.Value(value) => value,
+    channels.Received.Closed => -1,
+    channels.Received.Cancelled => -2,
+};
+
+const work = func(id: int, gate: channels.Receiver<int>) -> string {
+    let kept = "task " + id.to_string();
+    let answer = wait_for_gate(gate);
+    return kept + " resumed with " + answer.to_string();
+};
+
+const churn = func -> int {
+    let total = 0;
+    for (let round = 0; round < 100; round++) {
+        let garbage: List<string> = new;
+        for (let i = 0; i < 12; i++) {
+            garbage.append("unused " + round.to_string() + "/" + i.to_string());
+        }
+        total += garbage.length;
+    }
+    return total;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let (send_a, receive_a, _) = channels.open<int>(0);
+        let (send_b, receive_b, _) = channels.open<int>(0);
+        scope {
+            let a = spawn work(1, receive_a);
+            let b = spawn work(2, receive_b);
+            console.print_line("churned " + churn().to_string());
+            let _ = send_b.send(22);
+            console.print_line(b.join());
+            let _ = send_a.send(11);
+            console.print_line(a.join());
+        }
+        return program.ExitCode.Ok;
+    };
+);

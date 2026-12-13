@@ -824,7 +824,8 @@
                       [&] { return item() + " state"; })) {
             return true;
         }
-        if (!running && shadow_compare_frames(d, task.frames, peer.frames, [&] { return item() + " frame "; })) {
+        if (!running && shadow_compare_frames(d, task.continuation.suspended(), peer.continuation.suspended(),
+                                              [&] { return item() + " frame "; })) {
             return true;
         }
         if (d.differs(task.scopes.size(), peer.scopes.size(), [&] { return item() + " open scopes"; })) return true;

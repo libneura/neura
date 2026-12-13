@@ -1158,6 +1158,28 @@ private:
         }
     };
 
+    // Task-owned frames between dispatches. The reference turn temporarily
+    // leases the frame arenas, regions and call budgets. This preserves
+    // FrameStack's existing move/clear rules for in-flight hook events.
+    // A future worker handoff must synchronize these two transfer points.
+    class TaskContinuation {
+    public:
+        void publish_from(FrameStack& active) {
+            suspended_ = std::move(active);
+            active.clear();
+        }
+
+        void restore_to(FrameStack& active) {
+            active = std::move(suspended_);
+        }
+
+        FrameStack& suspended() { return suspended_; }
+        const FrameStack& suspended() const { return suspended_; }
+
+    private:
+        FrameStack suspended_;
+    };
+
     struct Task {
         std::uint64_t parent = 0;
         std::size_t parent_scope = 0;
@@ -1171,7 +1193,7 @@ private:
         std::uint32_t result_type = nvr::absent;
         std::uint64_t result = 0;
         TaskState state = TaskState::Running;
-        FrameStack frames;
+        TaskContinuation continuation;
         std::vector<TaskScope> scopes;
         // Mutually exclusive parked operations share this storage: a
         // child ID, channel, timer, guard, or host request sequence.
@@ -1504,7 +1526,7 @@ private:
         emit(TaskEvent::Kind::HostCompletion, id, sequence,
              [&] { return image_.imports[task.pending.import].name; });
         try {
-            apply_completion(task.frames, task.pending, completion);
+            apply_completion(task.continuation.suspended(), task.pending, completion);
             if (!finished_) make_runnable(id, task);
             scheduler_->current = running;
         } catch (const Fault& fault) {
@@ -1567,7 +1589,7 @@ private:
             task.started_wait = false;
             if (observable) {
                 const auto outcome = request_outcome(record);
-                write_result(task.frames.back(), task.join_slot, outcome);
+                write_result(task.continuation.suspended().back(), task.join_slot, outcome);
                 // The outcome of an error carries the whole answer: the record goes.
                 if (!record.completion.success) drop_started(found);
             }
@@ -1845,7 +1867,7 @@ private:
     void release_all_regions() {
         release_regions_from(frames_, 0);
         if (scheduler_) {
-            for (auto& [id, task] : scheduler_->tasks) release_regions_from(task.frames, 0);
+            for (auto& [id, task] : scheduler_->tasks) release_regions_from(task.continuation.suspended(), 0);
         }
         release_region_entries(static_handles_);
         static_handles_.clear();
@@ -2140,8 +2162,8 @@ private:
                 if (value_type != nvr::absent && nvr::is_reference(type(value_type).kind)) visit(value);
             };
             for (const auto& [id, task] : scheduler_->tasks) {
-                visit_frame_roots(task.frames, visit);
-                for (const auto& region : task.frames.regions) {
+                visit_frame_roots(task.continuation.suspended(), visit);
+                for (const auto& region : task.continuation.suspended().regions) {
                     for (const auto handle : region.handles) visit(handle);
                 }
                 if (task.state == TaskState::Finished) mark_typed(task.result, task.result_type);
@@ -2748,7 +2770,7 @@ private:
 
     // The frames of a task: the machine's own while the task runs.
     FrameStack& frames_of(std::uint64_t id, Task& task) {
-        return task.state == TaskState::Running && id == scheduler_->current ? frames_ : task.frames;
+        return task.state == TaskState::Running && id == scheduler_->current ? frames_ : task.continuation.suspended();
     }
 
     void make_runnable(std::uint64_t id, Task& task) {
@@ -2791,8 +2813,7 @@ private:
     void park(TaskState state) {
         auto& task = current_task();
         set_state(task, state);
-        task.frames = std::move(frames_);
-        frames_.clear();
+        task.continuation.publish_from(frames_);
         if (state == TaskState::Runnable) scheduler_->runnable.push_back(scheduler_->current);
         scheduler_->deciding = true;
         emit(TaskEvent::Kind::Park, scheduler_->current, 0, [&] {
@@ -2906,7 +2927,7 @@ private:
             task.started = true;
             emit(TaskEvent::Kind::Start, scheduler.current);
         }
-        frames_ = std::move(task.frames);
+        task.continuation.restore_to(frames_);
         if (task.close_on_wake) {
             task.close_on_wake = false;
             close_scope(task);
@@ -3089,7 +3110,7 @@ private:
 
     // Ends a parked operation with its uint32 outcome.
     void complete_parked(std::uint64_t id, Task& task, nvr::SchedulerOutcome outcome) {
-        write_result(task.frames.back(), task.join_slot, static_cast<std::uint64_t>(outcome));
+        write_result(task.continuation.suspended().back(), task.join_slot, static_cast<std::uint64_t>(outcome));
         task.wait_value_type = nvr::absent;
         make_runnable(id, task);
     }
@@ -3861,7 +3882,7 @@ private:
             child.spawn_function = frame.function;
             child.spawn_block = block;
             child.result_type = image_.functions[exit.target].result_type;
-            make_frame(child.frames, exit.target, arguments, nvr::absent, 0);
+            make_frame(child.continuation.suspended(), exit.target, arguments, nvr::absent, 0);
             child.state = TaskState::Runnable;
             child.since_tick = scheduler_->ticks;
             child.unjoinable = exit.result_slot == nvr::absent;
@@ -4035,7 +4056,7 @@ private:
                 target.waiters.pop_front();
                 target.holder = next.task;
                 auto& waiting = scheduler_->tasks.at(next.task);
-                write_result(waiting.frames.back(), waiting.join_slot, target.value);
+                write_result(waiting.continuation.suspended().back(), waiting.join_slot, target.value);
                 make_runnable(next.task, waiting);
             }
             break;
@@ -4337,8 +4358,8 @@ private:
         emit(TaskEvent::Kind::Finish, id);
         // A finished task keeps only what a join needs.
         release_regions_from(frames_, 0);
-        release_regions_from(child.frames, 0);
-        child.frames = FrameStack{};
+        release_regions_from(child.continuation.suspended(), 0);
+        child.continuation.suspended() = FrameStack{};
         std::vector<TaskScope>().swap(child.scopes);
         child.stashed = false;
         // The deadlines this task armed by taking `_` end with it: a timer no
@@ -4384,7 +4405,7 @@ private:
                 // The single reference owner can deliver to the suspended
                 // frame at commit. Preserve roots and the Wake event at the
                 // same boundary; a parallel worker must not write this frame.
-                write_result(parent.frames.back(), ready->destination, ready->value);
+                write_result(parent.continuation.suspended().back(), ready->destination, ready->value);
                 make_runnable(parent_id, parent);
             }
         } else if (parent.state == TaskState::Selecting) {
@@ -6481,7 +6502,7 @@ DebugSnapshot Execution::State::debug_snapshot() const {
     if (scheduler_) {
         for (const auto& [id, task] : scheduler_->tasks) {
             if (task.state == TaskState::Finished) continue;
-            const auto& stack = id == scheduler_->current && task.state == TaskState::Running ? frames_ : task.frames;
+            const auto& stack = id == scheduler_->current && task.state == TaskState::Running ? frames_ : task.continuation.suspended();
             snapshot.threads.push_back(DebugThread{id, wait_text(id, task), copy_frames(stack)});
         }
     } else {
@@ -6499,7 +6520,7 @@ std::string Execution::State::dump_tasks(TaskDumpFormat format) const {
         if (id != 0) children[task.parent].push_back(id);
     }
     const auto stack_of = [&](std::uint64_t id, const Task& task) -> const FrameStack& {
-        return id == scheduler_->current && task.state == TaskState::Running ? frames_ : task.frames;
+        return id == scheduler_->current && task.state == TaskState::Running ? frames_ : task.continuation.suspended();
     };
     if (format == TaskDumpFormat::Json) {
         const auto quoted = [](const std::string& text) {

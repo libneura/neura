@@ -31,6 +31,26 @@ convert *all* wake sites (including scope drain, joins, guard handoff, timers,
 started requests and host completions) and cover all root locations. A mixed
 direct-write and token path could deliver one operation twice.
 
+## Reference continuation inventory
+
+The reference machine publishes a suspended task's stack through
+`TaskContinuation::publish_from` and restores it through `restore_to`.
+These are the future synchronization seams for frame ownership, not parallel
+synchronization themselves. They use the existing frame arena move and clear
+operations, with no extra per-task fields. Root scanning and diagnostics
+read the suspended stack through the same continuation. Serial delivery can
+still write a parked continuation; a parallel notifier must use a separately
+rooted result slot and never borrow a worker's frame buffers.
+
+| Existing state | Ownership now | Before parallel dispatch |
+| --- | --- | --- |
+| Frame headers, slots, initialization flags, return destinations, regions, call budgets | The active machine leases the current task's stack; its continuation owns the suspended stack | Publish register/temporary roots at safepoints; synchronize the lease transfer |
+| In-flight class-hook events | Active frames; existing move/clear behavior is unchanged | Audit eligibility and hook lifetime across every migration boundary; do not assume the frame move transfers hook events |
+| Scope stack, select cursor, wait key/slot, stashed result, deferred fault, overlapping provider state | Individual task record | Commit once under transition protection and keep each pending value rooted |
+| Current task, quantum count, active block and tier inputs/outputs, assignment/argument scratch | One reference scheduler turn or the machine that executes it | Make these lease/worker-local before admitting simultaneous turns; publish roots before any scratch can be reused |
+| Non-overlapping pending response and current request sequence | Shared reference machine | Split per-task reply state from run-wide request identity assignment |
+| Run budgets, deadlines, task and waiter registries, recording cursor, verified image and metadata | Run | Keep identity, cancellation and resource commits synchronized; audit tier caches separately |
+
 ## State and authority
 
 - The run owns verified images, scope and task registries, object queues,

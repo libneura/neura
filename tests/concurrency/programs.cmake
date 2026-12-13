@@ -44,13 +44,15 @@ endfunction()
 
 # name, expected status, and a pattern the standard error of a run must match
 # (empty: standard error must be empty). Extra arguments are run options.
-set(fixtures fan-out values join-wait detached child-trap child-exit task-limit
+set(fixtures fan-out values join-wait continuation-handoff detached child-trap child-exit task-limit
     channel-order backpressure select-rotation cancellation tasks-helpers worker-group
     collect-parked queued-limit deadlock deadline spawn-sites select-timer-default select-request-timer
     started-requests)
 set(status_fan-out 0)
 set(status_values 0)
 set(status_join-wait 0)
+set(status_continuation-handoff 0)
+set(options_continuation-handoff --max-heap-cells 1024)
 set(status_detached 0)
 set(status_child-trap 136)
 set(stderr_child-trap "child-trap.nvr: trap: source arithmetic failure \\(trap reason 1\\): \\(task 2 spawned at child-trap.nra:10:21 by task 1 spawned at child-trap.nra:18:24 by task 0\\) in function [0-9]+ block [0-9]+ at child-trap.nra:6:52\n$")

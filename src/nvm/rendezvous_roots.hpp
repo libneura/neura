@@ -1,17 +1,13 @@
 #pragma once
 
-#include "heap.hpp"
+#include "heap_roots.hpp"
 #include "mutator_rendezvous.hpp"
 
 namespace neura::nvm {
 
-// Experimental H1 composition seam. Each fixed registration may hold one
-// parked continuation. A parked registration and its roots belong to that
-// continuation until it re-enters or is explicitly retired under exclusion.
-// Retire occupied registrations only via enter() + finish() after transferring
-// or dropping their references. Do not assign parked registrations to unrelated
-// tasks. Worker multiplexing/migration needs an additional rooted handoff layer.
-//
+// Experimental H1 composition seam. Legacy fixed-worker snapshots may
+// be parked and re-entered on the same registration. For migration, use
+// bounded task snapshots keyed independently of worker indices.//
 // Before integration, interpreted frame scans must enumerate initialized,
 // strongly rooted reference slots and temporary roots; generated tiers must
 // publish equivalent stack/register roots, including live inlined values,
@@ -27,22 +23,53 @@ namespace neura::nvm {
 // acknowledges a safepoint. Reactors/providers cannot retain raw managed refs.
 class RendezvousRoots {
 public:
-    struct Root {
-        std::uint64_t handle;  // nonzero initialized strong root, never a Heap::Ref
-        std::uint32_t heap_type;
-        EntryKind kind;
+    using Root = ManagedRoot;
+    struct TaskKey {
+        std::uint64_t run;
+        std::uint64_t task;
+        std::size_t slot;
+        bool operator==(const TaskKey&) const = default;
+    };
+    struct ContinuationKey {
+        TaskKey task;
+        std::uint64_t version;
+        bool operator==(const ContinuationKey&) const = default;
     };
     using Epoch = MutatorRendezvous::Epoch;
     enum class Poll { Continue, RootsTooLarge, Stopped };
     enum class Collect { Completed, NoLease, IncompleteViews, InvalidRoot };
 
-    RendezvousRoots(std::size_t workers, std::size_t capacity_per_worker);
+    RendezvousRoots(std::size_t workers, std::size_t capacity_per_view,
+                    std::size_t max_tasks = 0);
 
     // enter makes the prior parked snapshot stale by returning ownership to
     // the mutator. park transfers ownership into the registry; finish drops
     // only roots provably no longer needed by this registration.
     bool enter(std::size_t worker);
     bool park(std::size_t worker, std::span<const Root> complete);
+
+    // Task-backed publication. Allocate while already admitted; no task is
+    // added if capacity is unavailable. After parking, the task record owns
+    // the roots and the publishing worker has relinquished managed access.
+    // On a failed park the worker still owns its task and refs; do not enqueue
+    // or suspend it. Scope/wait/result/provider roots belong to their own
+    // sources unless included in this immutable continuation packet.
+    std::optional<TaskKey> bind_task(std::size_t worker);
+    std::optional<ContinuationKey> park_task(std::size_t worker, TaskKey task,
+                                             std::span<const Root> complete);
+
+    // Enroll the claimant as a mutator first. A successful claim retains the
+    // parked packet until confirm_claim follows successful restoration of the
+    // task-owned continuation. Finish/poll/park are illegal while claiming.
+    // Abort only before restoration commits, leaving the packet and ticket
+    // parked. Scheduler dispatch must not publish a runnable ticket before
+    // park_task returns or hold scheduling locks across these APIs.
+    bool claim_task(std::size_t worker, ContinuationKey key);
+    void confirm_claim(std::size_t worker, ContinuationKey key);
+    void abort_claim(std::size_t worker, ContinuationKey key);
+
+    // Call only after moving surviving results/outbound refs to their owning
+    // registered source. No queue/result-in-flight ownership is inferred here.
     void finish(std::size_t worker);
     Poll poll(std::size_t worker, std::span<const Root> complete);
     std::optional<Epoch> request();
@@ -74,12 +101,15 @@ public:
                 std::copy_n(view.roots.begin(), view.count, scratch_.begin() + count);
                 count += view.count;
             }
+            for (const auto& task : tasks_) {
+                if (task.state == TaskState::Claiming) return Collect::IncompleteViews;
+                if (task.state != TaskState::Parked) continue;
+                std::copy_n(task.roots.begin(), task.count, scratch_.begin() + count);
+                count += task.count;
+            }
         }
         const std::span<const Root> published(scratch_.data(), count);
-        auto valid = [&heap](const Root& root) {
-            const auto ref = heap.find(root.handle);
-            return ref && heap.type(ref) == root.heap_type && heap.kind(ref) == root.kind;
-        };
+        auto valid = [&heap](const Root& root) { return root.matches_live(heap); };
         const std::span<const Root> other = std::forward<OtherRoots>(other_roots)();
         if (!std::ranges::all_of(other, valid) || !std::ranges::all_of(published, valid))
             return Collect::InvalidRoot;
@@ -88,7 +118,16 @@ public:
     }
 
 private:
-    enum class State { Idle, Active, Parked };
+    static constexpr auto no_task = std::numeric_limits<std::size_t>::max();
+    enum class State { Idle, Active, Parked, Claiming };
+    enum class TaskState { Free, Active, Parked, Claiming };
+    struct TaskView {
+        TaskState state = TaskState::Free;
+        std::uint64_t id = 0;
+        std::uint64_t continuation = 0;
+        std::size_t count = 0;
+        std::vector<Root> roots;
+    };
     struct View {
         State state = State::Idle;
         std::thread::id owner;
@@ -96,15 +135,23 @@ private:
         bool complete = false;
         std::size_t count = 0;
         std::vector<Root> roots;
+        std::size_t task = no_task;
     };
     MutatorRendezvous rendezvous_;
     std::mutex mutex_;
     std::vector<View> views_;
+    const std::uint64_t run_;
+    std::uint64_t task_sequence_ = 0;
+    std::vector<TaskView> tasks_;
+    std::vector<std::size_t> free_tasks_;
     std::vector<Root> scratch_;
     Epoch pending_ = 0;
     bool stopped_ = false;
 
-    View& owned(std::size_t worker);
+    View& owned(std::size_t worker, State state = State::Active);
+    TaskView* lookup(TaskKey key);
+    TaskView& owned_claim(std::size_t worker, ContinuationKey key);
+    void release_task(View& view);
     static void abandon(View& view);
     static bool publish(View& view, std::span<const Root> roots, Epoch epoch);
     bool cancel_locked(Epoch epoch);

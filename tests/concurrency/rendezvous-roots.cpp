@@ -119,7 +119,113 @@ void oversized_and_expired_fail_without_sweep() {
     CHECK(!swept);
 }
 
+void migrates_only_live_task_owned_publications() {
+    Heap heap;
+    const auto parent = heap.create_object(1, 1);
+    const auto child = heap.create_object(2, 0);
+    const auto garbage = heap.create_object(2, 0);
+    heap.set_field(heap.find(parent), 0, child);
+    const std::array view{Root{parent, 1, EntryKind::Object}};
+    const std::array oversized{Root{parent, 1, EntryKind::Object}, Root{child, 2, EntryKind::Object}};
+    RendezvousRoots roots(2, 1, 1);
+    CHECK(roots.enter(0));
+    const auto task = roots.bind_task(0).value();
+    const auto denied_epoch = roots.request().value();
+    CHECK(!roots.park_task(0, task, oversized));
+    CHECK(roots.collect(denied_epoch, heap, no_globals, mark_and_sweep) == Result::NoLease);
+    const auto first = roots.park_task(0, task, view).value();
+    CHECK(roots.enter(0)); // publishing worker can execute unrelated work
+    CHECK(!roots.bind_task(0)); // task table full: the parked packet still owns its slot
+    roots.finish(0);
+    CHECK(roots.collect(roots.request().value(), heap, no_globals, mark_and_sweep) == Result::Completed);
+    CHECK(heap.find(parent) && heap.find(child) && !heap.find(garbage));
+
+    std::latch claiming(1), request_started(1);
+    std::thread aborting([&] {
+        CHECK(roots.claim_task(1, first));
+        claiming.count_down();
+        request_started.wait();
+        bool refused = false;
+        try {
+            (void)roots.poll(1, std::span<const Root>{});
+        } catch (const std::logic_error&) {
+            refused = true;
+        }
+        CHECK(refused); // cannot acknowledge an incomplete restoration
+        roots.abort_claim(1, first);
+    });
+    claiming.wait();
+    const auto during_claim = roots.request().value();
+    request_started.count_down();
+    CHECK(roots.collect(during_claim, heap, no_globals, mark_and_sweep) == Result::Completed);
+    aborting.join();
+    CHECK(heap.find(parent) && heap.find(child));
+
+    std::optional<RendezvousRoots::ContinuationKey> second;
+    std::latch confirmed(1), root_scan(1);
+    std::thread destination([&] {
+        CHECK(roots.claim_task(1, first));
+        CHECK(heap.find(parent));
+        roots.confirm_claim(1, first);
+        confirmed.count_down();
+        root_scan.wait();
+        CHECK(roots.poll(1, view) == RendezvousRoots::Poll::Continue);
+        second = roots.park_task(1, task, view);
+    });
+    confirmed.wait();
+    const auto transitioned = roots.request().value();
+    root_scan.count_down();
+    CHECK(roots.collect(transitioned, heap, no_globals, mark_and_sweep) == Result::Completed);
+    destination.join();
+    CHECK(second && *second != first);
+    CHECK(!roots.claim_task(0, first));
+    CHECK(heap.find(parent) && heap.find(child));
+    CHECK(roots.claim_task(0, *second));
+    roots.confirm_claim(0, *second);
+    roots.finish(0);
+    CHECK(roots.collect(roots.request().value(), heap, no_globals, mark_and_sweep) == Result::Completed);
+    CHECK(!heap.find(parent) && !heap.find(child));
+
+    CHECK(roots.enter(0));
+    const auto reused = roots.bind_task(0).value();
+    CHECK(task.slot == reused.slot && task.task != reused.task);
+    const auto third = roots.park_task(0, reused, std::span<const Root>{}).value();
+    CHECK(!roots.claim_task(0, *second));
+    RendezvousRoots unrelated(2, 1, 1);
+    CHECK(unrelated.enter(0));
+    const auto other = unrelated.bind_task(0).value();
+    const auto other_packet = unrelated.park_task(0, other, std::span<const Root>{}).value();
+    CHECK(!unrelated.claim_task(0, third) && !roots.claim_task(0, other_packet));
+    roots.stop();
+    CHECK(!roots.claim_task(0, third));
+}
+
+void one_claim_for_a_publication() {
+    RendezvousRoots roots(2, 1, 1);
+    CHECK(roots.enter(0));
+    const auto key = roots.park_task(0, roots.bind_task(0).value(), std::span<const Root>{}).value();
+    std::latch attempted(2);
+    auto race = [&](std::size_t worker) {
+        const bool won = roots.claim_task(worker, key);
+        attempted.arrive_and_wait();
+        if (won) {
+            roots.confirm_claim(worker, key);
+            roots.finish(worker);
+        }
+        return won;
+    };
+    bool winner = false;
+    std::thread a([&] { winner = race(0); });
+    const bool other = race(1);
+    a.join();
+    CHECK(winner != other);
+}
+
 int main() {
     oversized_and_expired_fail_without_sweep();
-    for (unsigned i = 0; i < 100; ++i) preserves_active_parked_and_external_graph();
+    for (unsigned i = 0; i < 100; ++i) {
+        preserves_active_parked_and_external_graph();
+        migrates_only_live_task_owned_publications();
+        one_claim_for_a_publication();
+    }
 }

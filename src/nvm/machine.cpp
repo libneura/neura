@@ -4,6 +4,7 @@
 #include "graph_device.hpp"
 #include "gc_journal.hpp"
 #include "heap.hpp"
+#include "heap_roots.hpp"
 #include "mark_probe.hpp"
 #include "run_support.hpp"
 #include "scalar_text.hpp"
@@ -2283,13 +2284,8 @@ private:
     // plus a release/acquire handoff for runtime-owned continuations. Pending
     // host results remain host data until conversion; any future provider that
     // retains managed handles must publish and retire them independently.
-    struct VerifyRoot {
-        std::uint64_t handle;
-        std::uint32_t heap_type;
-        EntryKind kind;
-    };
     struct RootAudit {
-        std::vector<VerifyRoot> published;
+        std::vector<ManagedRoot> published;
         std::vector<std::uint64_t> expired;
         std::vector<std::uint64_t> expected_survivors;
         std::size_t parked_frames = 0;
@@ -2393,8 +2389,7 @@ private:
 
     void check_root_audit(const RootAudit& audit) {
         for (const auto& root : audit.published) {
-            const auto found = heap_.find(root.handle);
-            if (!found || heap_.type(found) != root.heap_type || heap_.kind(found) != root.kind)
+            if (!root.matches_live(heap_))
                 throw std::logic_error("VM root audit: published typed root changed or disappeared during collection");
         }
         for (const auto handle : audit.expired) {

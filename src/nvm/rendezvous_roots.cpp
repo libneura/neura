@@ -1,15 +1,35 @@
 #include "rendezvous_roots.hpp"
 
+#include <atomic>
 #include <limits>
 
 namespace neura::nvm {
+namespace {
 
-RendezvousRoots::RendezvousRoots(std::size_t workers, std::size_t capacity)
-    : rendezvous_(workers), views_(workers) {
-    if (capacity == 0 || workers > std::numeric_limits<std::size_t>::max() / capacity)
-        throw std::invalid_argument("invalid root capacity per worker");
-    scratch_.resize(workers * capacity);
+std::uint64_t next_root_run() {
+    static std::atomic<std::uint64_t> sequence = 0;
+    auto value = sequence.load(std::memory_order_relaxed);
+    do {
+        if (value == std::numeric_limits<std::uint64_t>::max())
+            throw std::overflow_error("root run identity exhausted");
+    } while (!sequence.compare_exchange_weak(value, value + 1, std::memory_order_relaxed));
+    return value + 1;
+}
+
+} // namespace
+
+RendezvousRoots::RendezvousRoots(std::size_t workers, std::size_t capacity, std::size_t max_tasks)
+    : rendezvous_(workers), views_(workers), run_(next_root_run()), tasks_(max_tasks) {
+    const auto max = std::numeric_limits<std::size_t>::max();
+    if (capacity == 0 || max_tasks > max - workers || workers + max_tasks > max / capacity)
+        throw std::invalid_argument("invalid task or worker root capacity");
+    scratch_.resize((workers + max_tasks) * capacity);
     for (auto& view : views_) view.roots.resize(capacity);
+    free_tasks_.reserve(max_tasks);
+    for (auto i = max_tasks; i > 0; --i) {
+        tasks_[i - 1].roots.resize(capacity);
+        free_tasks_.push_back(i - 1);
+    }
 }
 
 bool RendezvousRoots::enter(std::size_t worker) {
@@ -24,9 +44,9 @@ bool RendezvousRoots::enter(std::size_t worker) {
     return true;
 }
 
-RendezvousRoots::View& RendezvousRoots::owned(std::size_t worker) {
+RendezvousRoots::View& RendezvousRoots::owned(std::size_t worker, State state) {
     auto& view = views_.at(worker);
-    if (view.state != State::Active || view.owner != std::this_thread::get_id())
+    if (view.state != state || view.owner != std::this_thread::get_id())
         throw std::logic_error("root view not owned by this thread");
     return view;
 }
@@ -37,6 +57,7 @@ void RendezvousRoots::abandon(View& view) {
     view.epoch = 0;
     view.complete = false;
     view.count = 0;
+    view.task = no_task;
 }
 
 bool RendezvousRoots::publish(View& view, std::span<const Root> roots, Epoch epoch) {
@@ -53,6 +74,7 @@ bool RendezvousRoots::park(std::size_t worker, std::span<const Root> complete) {
     {
         std::lock_guard lock(mutex_);
         auto& view = owned(worker);
+        if (view.task != no_task) throw std::logic_error("bound root task requires park_task");
         if (!publish(view, complete, 0)) {
             if (pending_ != 0) cancel_locked(pending_);
             return false;
@@ -64,10 +86,125 @@ bool RendezvousRoots::park(std::size_t worker, std::span<const Root> complete) {
     return true;
 }
 
+RendezvousRoots::TaskView* RendezvousRoots::lookup(TaskKey key) {
+    if (key.run != run_ || key.slot >= tasks_.size()) return nullptr;
+    auto& task = tasks_[key.slot];
+    return task.state != TaskState::Free && task.id == key.task ? &task : nullptr;
+}
+
+std::optional<RendezvousRoots::TaskKey> RendezvousRoots::bind_task(std::size_t worker) {
+    std::lock_guard lock(mutex_);
+    auto& view = owned(worker);
+    if (view.task != no_task) throw std::logic_error("worker already owns a bound root task");
+    if (stopped_ || free_tasks_.empty() ||
+        task_sequence_ == std::numeric_limits<std::uint64_t>::max()) return std::nullopt;
+    const auto slot = free_tasks_.back();
+    free_tasks_.pop_back();
+    auto& task = tasks_[slot];
+    task.state = TaskState::Active;
+    task.id = ++task_sequence_;
+    task.continuation = 0;
+    view.task = slot;
+    return TaskKey{run_, task.id, slot};
+}
+
+std::optional<RendezvousRoots::ContinuationKey> RendezvousRoots::park_task(
+        std::size_t worker, TaskKey key, std::span<const Root> complete) {
+    ContinuationKey continuation{key, 0};
+    {
+        std::lock_guard lock(mutex_);
+        auto& view = owned(worker);
+        auto* task = lookup(key);
+        if (!task || view.task != key.slot || task->state != TaskState::Active)
+            return std::nullopt;
+        if (stopped_ || complete.size() > task->roots.size() ||
+            task->continuation == std::numeric_limits<std::uint64_t>::max()) {
+            if (pending_ != 0) cancel_locked(pending_);
+            return std::nullopt;
+        }
+        std::ranges::copy(complete, task->roots.begin());
+        task->count = complete.size();
+        continuation.version = ++task->continuation;
+        task->state = TaskState::Parked;
+        abandon(view);
+    }
+    // A collector still sees the publisher as active until this release.
+    rendezvous_.leave(worker);
+    return continuation;
+}
+
+bool RendezvousRoots::claim_task(std::size_t worker, ContinuationKey key) {
+    // Fast rejection before a possible collection wait. Revalidate after
+    // admission; another worker may claim before this one enters.
+    {
+        std::lock_guard lock(mutex_);
+        const auto* task = lookup(key.task);
+        if (stopped_ || !task || task->state != TaskState::Parked ||
+            task->continuation != key.version || views_.at(worker).state != State::Idle)
+            return false;
+    }
+    if (!rendezvous_.enter(worker)) return false;
+    {
+        std::lock_guard lock(mutex_);
+        auto* task = lookup(key.task);
+        auto& view = views_.at(worker);
+        if (!stopped_ && task && task->state == TaskState::Parked &&
+            task->continuation == key.version && view.state == State::Idle) {
+            view.state = State::Claiming;
+            view.owner = std::this_thread::get_id();
+            view.task = key.task.slot;
+            task->state = TaskState::Claiming;
+            return true;
+        }
+    }
+    rendezvous_.leave(worker);
+    return false;
+}
+
+RendezvousRoots::TaskView& RendezvousRoots::owned_claim(std::size_t worker, ContinuationKey key) {
+    auto& view = owned(worker, State::Claiming);
+    auto* task = lookup(key.task);
+    if (!task || view.task != key.task.slot || task->state != TaskState::Claiming ||
+        task->continuation != key.version)
+        throw std::logic_error("stale continuation claim");
+    return *task;
+}
+
+void RendezvousRoots::confirm_claim(std::size_t worker, ContinuationKey key) {
+    std::lock_guard lock(mutex_);
+    auto& task = owned_claim(worker, key);
+    // The destination is already an active mutator in rendezvous_, and
+    // cannot acknowledge while Claiming. The immutable prior packet can
+    // now be retired in favor of its restored active continuation.
+    task.state = TaskState::Active;
+    task.count = 0;
+    views_[worker].state = State::Active;
+}
+
+void RendezvousRoots::abort_claim(std::size_t worker, ContinuationKey key) {
+    {
+        std::lock_guard lock(mutex_);
+        auto& task = owned_claim(worker, key);
+        task.state = TaskState::Parked;
+        abandon(views_[worker]);
+    }
+    rendezvous_.leave(worker);
+}
+
+void RendezvousRoots::release_task(View& view) {
+    if (view.task == no_task) return;
+    auto& task = tasks_[view.task];
+    task.state = TaskState::Free;
+    task.count = 0;
+    free_tasks_.push_back(view.task);
+}
+
 void RendezvousRoots::finish(std::size_t worker) {
     {
         std::lock_guard lock(mutex_);
-        abandon(owned(worker));
+        auto& view = owned(worker);
+        release_task(view);
+        abandon(view);
     }
     rendezvous_.leave(worker);
 }
@@ -89,7 +226,9 @@ RendezvousRoots::Poll RendezvousRoots::poll(std::size_t worker, std::span<const 
         std::lock_guard lock(mutex_);
         // poll(false) releases the underlying slot. No new enter can race
         // this discard because both protocols are permanently stopped.
-        abandon(owned(worker));
+        auto& view = owned(worker);
+        release_task(view);
+        abandon(view);
         return Poll::Stopped;
     }
     return valid ? Poll::Continue : Poll::RootsTooLarge;

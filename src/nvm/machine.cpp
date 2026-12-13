@@ -2,6 +2,7 @@
 
 #include "addressable.hpp"
 #include "graph_device.hpp"
+#include "gc_journal.hpp"
 #include "heap.hpp"
 #include "mark_probe.hpp"
 #include "run_support.hpp"
@@ -31,6 +32,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <charconv>
 #include <cstddef>
 #include <memory>
 #include <type_traits>
@@ -422,6 +424,17 @@ public:
 #ifndef NEURA_WASM_RUNTIME
         stop_parallel_workers();
         if (mark_probe_) finish_mark_probe(true);
+        if (gc_journal_) {
+            gc_journal_->finish_epoch();
+            if (times_) {
+                const auto& c = gc_journal_->counts();
+                std::fprintf(stderr,
+                             "tier: gc-journal epochs %llu, writes %llu, recorded %llu, overflows %llu, rejected %llu, completed logs %llu\n",
+                             static_cast<unsigned long long>(c.epochs), static_cast<unsigned long long>(c.writes),
+                             static_cast<unsigned long long>(c.recorded), static_cast<unsigned long long>(c.overflows),
+                             static_cast<unsigned long long>(c.rejected), static_cast<unsigned long long>(c.completed));
+            }
+        }
 #ifdef NEURA_TEST_FRAME_HOOKS
         if (frame_replay_) {
             std::fprintf(stderr, "frame-recovery-summary {\"captured\":%u,\"forced\":%llu,\"omitted\":%llu}\n",
@@ -449,6 +462,23 @@ public:
 #ifndef NEURA_WASM_RUNTIME
         if (const auto* mode = std::getenv("NEURA_EXPERIMENT_PREFETCH_PAGES"); mode && std::string_view(mode) == "1")
             heap_.prefetch_handle_pages(limits_.max_handles);
+        if (!item_ && !limits_.tier_shadow) {
+            if (const auto* mode = std::getenv("NEURA_EXPERIMENT_GC_JOURNAL");
+                mode && !tier_check_enabled() && !tier_shadow_enabled()) {
+                const std::string_view value(mode);
+                std::size_t capacity = 0;
+                const auto result = std::from_chars(value.data(), value.data() + value.size(), capacity);
+                if (result.ec == std::errc{} && result.ptr == value.data() + value.size() &&
+                    capacity <= detail::GcJournal::max_capacity) {
+                    gc_journal_.emplace(capacity);
+                    // Active and inactive controls use the same Tier 3
+                    // variant, routing writes through the typed helpers.
+                    limits_.background_heap_release = false;
+                    limits_.verify_background_mark = false;
+                    begin_gc_journal_epoch();
+                }
+            }
+        }
 #endif
 #ifdef NEURA_WASM_RUNTIME
         limits_.parallel_workers = 1;
@@ -519,7 +549,7 @@ public:
     // Only the serial driver owns the whole Execution. An externally
     // advanced Execution can be stopped and inspected between reference steps.
     void allow_sparse_frames() {
-        tier3_full_frames_ = !tier3_native_ || limits_.parallel_workers != 1 || limits_.keep_regions_at_end ||
+        tier3_full_frames_ = !tier3_native_ || gc_journal_.has_value() || limits_.parallel_workers != 1 || limits_.keep_regions_at_end ||
                              limits_.tier_shadow || tier_shadow_enabled() || tier3::verify_enabled();
 #ifdef NEURA_TEST_FRAME_HOOKS
         tier3_full_frames_ = tier3_full_frames_ || std::getenv("NEURA_TIER3_TEST_FULL_FRAMES") != nullptr;
@@ -546,6 +576,7 @@ public:
         // A fleet's member has no shadow (NEURA_TIER_CHECK=2).
         if (shadow_) shadow_leave_fleet();
         fleet_heap_ = &heap;
+        reject_gc_journal_epoch();
         try {
             start();
         } catch (const Fault& failure) {
@@ -1762,6 +1793,7 @@ private:
     }
 
     void release_region_entries(const std::vector<std::uint64_t>& handles) {
+        if (!handles.empty()) reject_gc_journal_epoch();
         for (const auto handle : handles) {
             const auto item = heap_.find(handle);
             if (!item) continue;
@@ -2212,7 +2244,10 @@ private:
 #ifndef NEURA_WASM_RUNTIME
         auto snapshot = prepare_mark_probe(temporary_roots, allocation);
 #endif
+        TierTimes::Clock::time_point phase_start{};
+        if (times_) phase_start = TierTimes::Clock::now();
         mark_reachable(temporary_roots, allocation);
+        if (times_) times_->collection_mark(TierTimes::Clock::now() - phase_start);
 #ifndef NEURA_WASM_RUNTIME
         if (snapshot) {
             try {
@@ -2235,16 +2270,58 @@ private:
 #ifndef NEURA_WASM_RUNTIME
         background_release = limits_.background_heap_release && !limits_.verify_background_mark && !item_ && !fleet_heap_ && !shadow_role_;
 #endif
+        if (times_) phase_start = TierTimes::Clock::now();
         const auto retired = heap_.sweep([&](std::uint64_t handle, std::uint64_t cells) {
             if (resources) release_scheduler_object(handle);
             remove_live_cells(cells);
         }, background_release);
+        if (times_) times_->collection_sweep(TierTimes::Clock::now() - phase_start);
         if (times_ && retired != 0) times_->retired_bytes(retired);
         // A soft cell is not a root: one that nothing reaches is swept, and
         // its registration goes with it. Handles are never reused.
         std::erase_if(soft_cells_, [&](std::uint64_t handle) { return !heap_.find(handle); });
         const auto headroom = limits_.max_heap_cells - live_cells_;
         next_collection_ = live_cells_ + std::min(headroom, std::max<std::uint64_t>(256, live_cells_ / 2));
+    }
+
+    void collect_checkpoint(std::span<const std::uint64_t> roots, const Heap::Builder* allocation) {
+#ifndef NEURA_WASM_RUNTIME
+        if (gc_journal_) gc_journal_->finish_epoch();
+#endif
+        collect(roots, allocation);
+        begin_gc_journal_epoch();
+    }
+
+    void begin_gc_journal_epoch() {
+#ifndef NEURA_WASM_RUNTIME
+        if (!gc_journal_) return;
+        gc_journal_->begin_epoch();
+        // Scheduler transfer and host callback ownership still need their own
+        // audit. Never report an eligible epoch for an image using those paths.
+        if (image_.transferable_layouts || !image_.callbacks.empty() || fleet_heap_) gc_journal_->reject();
+#endif
+    }
+
+    void reject_gc_journal_epoch() {
+#ifndef NEURA_WASM_RUNTIME
+        if (gc_journal_) gc_journal_->reject();
+#endif
+    }
+
+    bool gc_journal_active() const {
+#ifndef NEURA_WASM_RUNTIME
+        return gc_journal_ && gc_journal_->active();
+#else
+        return false;
+#endif
+    }
+
+    void journal_old_handle(std::uint64_t handle) {
+#ifndef NEURA_WASM_RUNTIME
+        gc_journal_->record(handle); // Called only for a typed reference during an active epoch.
+#else
+        static_cast<void>(handle);
+#endif
     }
 
     void ensure_heap_cells(std::uint64_t cells, std::string_view action,
@@ -2254,7 +2331,7 @@ private:
             fault(TrapKind::HeapLimit, std::string(action) + std::to_string(cells) + " cells");
         }
         if (cells > next_collection_ - std::min(live_cells_, next_collection_)) {
-            collect(temporary_roots, allocation);
+            collect_checkpoint(temporary_roots, allocation);
         }
         // The request does not fit after a collection (next_collection_ never
         // exceeds the limit, so one ran). The heap-limit trap is the only
@@ -2262,7 +2339,7 @@ private:
         // owner claim holds, and clearing every one of them, then collecting,
         // is the last thing tried before the trap.
         if (cells > limits_.max_heap_cells - live_cells_ && evict_soft_cells()) {
-            collect(temporary_roots, allocation);
+            collect_checkpoint(temporary_roots, allocation);
         }
         if (cells > limits_.max_heap_cells - live_cells_) {
             fault(TrapKind::HeapLimit, std::string(action) + std::to_string(cells) + " cells");
@@ -2289,6 +2366,7 @@ private:
         for (const auto handle : soft_cells_) {
             const auto item = heap_.find(handle);
             if (!item || heap_.field(item, 1) == 0) continue;
+            if (gc_journal_active()) journal_old_handle(heap_.field(item, 0));
             heap_.set_field(item, 0, 0);
             heap_.set_field(item, 1, 0);
             heap_.set_field(item, 2, 0);
@@ -3419,7 +3497,7 @@ private:
         };
         auto remaining_cells = cells_left();
         if (declared_cells > remaining_cells) {
-            collect(roots, nullptr);
+            collect_checkpoint(roots, nullptr);
             remaining_cells = cells_left();
         }
         if (remaining_cells == 0) {
@@ -4711,6 +4789,7 @@ private:
             return std::nullopt;
         }
         case nvr::ExitKind::Host: {
+            reject_gc_journal_epoch();
             const auto& import = image_.imports[exit.target];
             if (scheduler_ && host_mode(exit.target) != 0 && pending_request_count() >= limits_.max_pending_requests) {
                 fault(TrapKind::RequestLimit, "issuing another overlapping host request");
@@ -5133,11 +5212,14 @@ private:
         case nvr::StateOp::ReadComponent:
         case nvr::StateOp::WriteComponent: {
             const auto item = typed_entry(args[0], types[0].type);
-            const auto width = components_of(types[0].type)->size();
+            const auto& components = *components_of(types[0].type);
+            const auto width = components.size();
             const auto word = checked_aggregate_index(item, args[1], width) * width + exit.immediate;
             if (exit.operation == nvr::StateOp::ReadComponent) return heap_.element(item, word);
             for (std::size_t i = 2; i < args.size(); ++i) {
                 const auto at = static_cast<std::uint32_t>(word + i - 2);
+                if (gc_journal_active() && nvr::is_reference(type(components[exit.immediate + i - 2]).kind))
+                    journal_old_handle(heap_.element(item, at));
                 if (heap_log_) heap_log_->push_back({false, false, args[0], at, heap_.element(item, at), 0, args[i]});
                 heap_.set_element(item, at, args[i]);
             }
@@ -5230,6 +5312,9 @@ private:
             const auto item = state_receiver(exit, args[0]);
             for (std::size_t i = 1; i < args.size(); ++i) {
                 const auto at = exit.immediate + static_cast<std::uint32_t>(i - 1);
+                if (gc_journal_active() && heap_.initialized(item, at) &&
+                    nvr::is_reference(type(image_.layouts[heap_.type(item)].fields[at]).kind))
+                    journal_old_handle(heap_.field(item, at));
                 if (heap_log_) heap_log_->push_back({false, true, args[0], at, heap_.field(item, at),
                                                      heap_.initialized(item, at), args[i]});
                 heap_.set_field(item, at, args[i]);
@@ -5359,6 +5444,7 @@ private:
                 fault(TrapKind::InvalidRegion, "handle " + std::to_string(args[0]) + " belongs to a region and is freed by its release");
             }
             if (scheduler_) release_scheduler_object(args[0]);
+            reject_gc_journal_epoch();
             remove_live_cells(heap_.cells_released_by(args[0], item));
             heap_.free(args[0]);
             return 0;
@@ -5372,6 +5458,9 @@ private:
         case nvr::StateOp::WriteGlobal:
             for (std::size_t i = 0; i < args.size(); ++i) {
                 const auto at = exit.immediate + static_cast<std::uint32_t>(i);
+                if (gc_journal_active() && global_initialized_[at] &&
+                    nvr::is_reference(type(image_.globals[at].type).kind))
+                    journal_old_handle(globals_[at]);
                 if (heap_log_) heap_log_->push_back({true, false, 0, at, globals_[at], global_initialized_[at], args[i]});
                 globals_[at] = args[i];
                 global_initialized_[at] = 1;
@@ -5428,6 +5517,8 @@ private:
         case nvr::StateOp::WriteElement: {
             const auto item = typed_entry(args[0], types[0].type);
             const auto index = checked_index(item, args[1]);
+            if (gc_journal_active() && nvr::is_reference(type(type(types[0].type).reference).kind))
+                journal_old_handle(heap_.element(item, index));
             if (heap_log_) {
                 heap_log_->push_back({false, false, args[0], static_cast<std::uint32_t>(index), heap_.element(item, index), 0,
                                       args[2]});
@@ -5447,12 +5538,20 @@ private:
             const bool in_region = heap_.in_region(item);
             if (const auto* fields = components_of(types[0].type)) {
                 const auto index = checked_aggregate_index(item, args[1], fields->size());
+                if (gc_journal_active()) {
+                    for (std::size_t lane = 0; lane < fields->size(); ++lane) {
+                        if (nvr::is_reference(type((*fields)[lane]).kind))
+                            journal_old_handle(heap_.element(item, index * fields->size() + lane));
+                    }
+                }
                 heap_.remove_words(item, index * fields->size(), fields->size());
                 if (in_region) remove_stack_cells(fields->size());
                 else remove_live_cells(fields->size());
                 return 0;
             }
             const auto index = checked_index(item, args[1]);
+            if (gc_journal_active() && nvr::is_reference(type(type(types[0].type).reference).kind))
+                journal_old_handle(heap_.element(item, index));
             heap_.remove(item, index);
             if (in_region) remove_stack_cells(1);
             else remove_live_cells(1);
@@ -5879,6 +5978,7 @@ private:
     Heap heap_;
 #ifndef NEURA_WASM_RUNTIME
     std::unique_ptr<detail::MarkProbe> mark_probe_;
+    std::optional<detail::GcJournal> gc_journal_;
 #endif
     std::uint64_t initial_handles_ = 0;
     // Build scanning plans only when a layout or frame participates in GC.

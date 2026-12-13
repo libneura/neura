@@ -838,7 +838,7 @@ NEURA_TEST(tier3, the_checkable_variant_writes_through_state_calls) {
         const auto& s = standard.program->ir;
         const auto& c = checkable.program->ir;
         check_equal(count_ops(c, t3::Op::StoreField) + count_ops(c, t3::Op::StoreElement) + count_ops(c, t3::Op::StoreGlobal) +
-                        count_ops(c, t3::Op::Widen),
+                        count_ops(c, t3::Op::Widen) + count_ops(c, t3::Op::AllocObject) + count_ops(c, t3::Op::Append),
                     std::size_t{0}, "the checkable variant writes nothing inline");
         check_equal(count_ops(c, t3::Op::LoadField), count_ops(s, t3::Op::LoadField), "its reads are inline");
     }

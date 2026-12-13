@@ -23,6 +23,23 @@ Evaluation: x86-64 Linux, GCC Release, same precompiled large-slice churn image,
 4. **Separate scheduling from correctness.** Start work before the ordinary soft threshold, apply only a completed epoch at explicit safe points, and plan assist/fallback when allocation outruns tracing. At a hard limit use the exact current reachable set before any soft-pointer eviction or trap so conservative floating garbage cannot cause a false failure. Keeping a mark snapshot alive does not keep application handles valid after explicit destroy. Use deterministic serial collection for replay/debugger or whenever an unsupported condition is present; allow no worker to outlive an execution. If diagnostics such as `peak_heap_cells` can differ across optional policies, specify that change and prove language-level equivalence before changing the default.
 5. **Budget process resources.** One helper per opted-in top-level native execution, never one per fleet member or parallel item. Cap snapshot/journal/queued bytes and adapt pacing under CPU or memory limits. Browser builds retain serial or cooperative execution unless explicit shared-memory prerequisites are met. Daemon and direct SDK runs use the same runtime policy; no long-lived supervisor may touch application roots.
 
+### Typed deletion-log experiment
+
+`NEURA_EXPERIMENT_GC_JOURNAL` is an opt-in diagnostic, not a collector. Unset keeps ordinary execution; `0` uses checked store helpers without recording; `1` through `4096` bound the per-execution log in handles. It records old values from initialized, typed reference fields, globals, scalar or aggregate collection positions, and soft cells before replacement or removal. It never interprets a numeric value as an edge. The entries are mutator-local; no worker consumes the log or uses it to free memory. Serial mark and sweep still make every reachability and heap-limit decision.
+
+Overflow discards the whole log. Host exits, explicit frees and region release reject the current log; scheduler, callback and fleet executions do not provide complete logs. Isolated parallel items, browser runs and tier checker runs do not enable the experiment. Tier 3 uses its Checkable variant for both diagnostic arms, even with a zero capacity, so that a cached fast store cannot bypass the typed helpers. This also disables fast allocation and append, which do not themselves delete old references. The inactive arm therefore isolates the cost of that conservative fallback from the cost of recording.
+
+`--tier-stats` reports aggregate foreground mark and sweep durations separately from total GC pauses. The split excludes snapshot checking and post-sweep bookkeeping; neither duration includes time spent freeing on the background worker. Build and run the independent reachable-set fixture and interpreter/native parity case with `ctest -R '^backend-gc-journal'`. The parity case checks output and runtime counters, actual reference-write counts, forced overflow using capacity two, and a tight-heap trap.
+
+Twelve counterbalanced, single-core-pinned Release samples per mode used the same precompiled images and agreed on output and runtime counters. Each sample was a fresh SDK runner launch, not a warmed daemon request. The inputs ran 60,000 iterations of the overwrite fixture and 100,000 iterations of Collatz, respectively.
+
+| Case | Ordinary serial, wall / CPU ms | Checked stores only, wall / CPU ms | Checked stores + 4096-handle log, wall / CPU ms |
+| --- | ---: | ---: | ---: |
+| Reference overwrite | 31.3 / 30.9 | 50.0 / 49.6 | 51.1 / 50.6 |
+| Scalar Collatz | 64.2 / 63.9 | 64.0 / 63.7 | 64.2 / 63.9 |
+
+The overwrite case recorded 180,000 non-nil handles. For this workload, the log added about 2% wall time relative to the inactive control; switching off fast paths accounted for most of the slowdown. Median peak RSS across the three modes stayed around 19.4–19.6 MiB for overwrite and 22.0–22.1 MiB for Collatz. These are measurements of the diagnostic and fallback, not a throughput or pause claim for concurrent tracing. The next optimization is to preserve insertion-only fast paths and then account for typed legacy-edge removal in native stores.
+
 ## Allocation latency
 
 The fast allocator already uses size-class free lists and bump ranges backed by 64 KiB chunks. Native Tier 3 serves eligible allocations inline; creating a chunk, growing the handle table, allocating a large buffer, or collecting can take a slow path. Moving every allocation across a thread or process would put a handoff in front of that fast path.

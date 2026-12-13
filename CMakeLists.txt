@@ -2703,6 +2703,15 @@ if(BUILD_TESTING AND NEURA_SDK)
         "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/image-fuzz-append-runs"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/fuzz/append-runs.cmake")
 
+    add_executable(neura_gc_journal_test tests/backend/gc_journal_test.cpp)
+    target_include_directories(neura_gc_journal_test PRIVATE src)
+    target_link_libraries(neura_gc_journal_test PRIVATE Threads::Threads)
+    neura_target_defaults(neura_gc_journal_test)
+    add_test(NAME backend-gc-journal COMMAND neura_gc_journal_test)
+    add_test(NAME backend-gc-journal-run COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/gc-journal/check.py"
+        "$<TARGET_FILE:neura>" "$<TARGET_FILE:neura-run>")
+
     add_executable(neura_backend_tests
         tests/backend/allocation_fault.cpp
         tests/backend/assembler.cpp

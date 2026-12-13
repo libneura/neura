@@ -239,11 +239,7 @@ std::string TierTimes::describe(Clock::time_point end) const {
                       std::chrono::duration<double, std::milli>(std::max(duration, Clock::duration::zero())).count());
         return std::string(text);
     };
-    auto report = "tier: time: total " + milliseconds(total) + " ms: load " + milliseconds(of(Category::Load)) +
-           ", proving " + milliseconds(proving_) + ", searching " + milliseconds(searching_) + ", tier 0 " +
-           milliseconds(of(Category::Tier0)) + ", tier 1 " + milliseconds(of(Category::Tier1)) + ", regions " +
-           milliseconds(of(Category::Regions)) + ", collection " + milliseconds(of(Category::Collection)) +
-           ", host " + milliseconds(of(Category::Host)) + ", other " + milliseconds(other) + "\n";
+    std::string report;
     if (collection_intervals_ != 0) {
         const auto rank = collection_intervals_ - collection_intervals_ / 100;
         std::uint64_t seen = 0;
@@ -257,10 +253,19 @@ std::string TierTimes::describe(Clock::time_point end) const {
                   std::to_string(std::min(upper, max_collection_us_)) + " us, max " +
                   std::to_string(max_collection_us_) + " us, background release " +
                   std::to_string(retired_bytes_) + " bytes\n";
+        const auto nanoseconds = [](Clock::duration duration) {
+            return std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(duration).count());
+        };
+        report += "tier: collection phases: mark " + nanoseconds(collection_mark_) + " ns, sweep " +
+                  nanoseconds(collection_sweep_) + " ns\n";
     }
     if (verified_gc_epochs_ != 0)
         report += "tier: background mark verified " + std::to_string(verified_gc_epochs_) + " epochs\n";
-    return report;
+    return report + "tier: time: total " + milliseconds(total) + " ms: load " + milliseconds(of(Category::Load)) +
+           ", proving " + milliseconds(proving_) + ", searching " + milliseconds(searching_) + ", tier 0 " +
+           milliseconds(of(Category::Tier0)) + ", tier 1 " + milliseconds(of(Category::Tier1)) + ", regions " +
+           milliseconds(of(Category::Regions)) + ", collection " + milliseconds(of(Category::Collection)) +
+           ", host " + milliseconds(of(Category::Host)) + ", other " + milliseconds(other) + "\n";
 }
 
 #ifndef NEURA_WASM_RUNTIME

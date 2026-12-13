@@ -573,8 +573,8 @@ std::string describe(const TierStatistics& statistics);
 // The wall time of a command's runs by what they were doing, for the last
 // line of `neura run --tier-stats` (docs/runtime/NVM.md, "Controls"). It is
 // one timeline: every moment from its start belongs to the category current
-// then, and the clock is read only when the category changes, never per
-// step. The executions that share a timeline (RunLimits::tier_times) run on
+// then. Time category changes and collection phases, never individual
+// steps. The executions that share a timeline (RunLimits::tier_times) run on
 // one thread, one after another or nested (a parallel item evaluated in
 // order, a callback). Nothing reads the times but the report: they change
 // nothing a run does.
@@ -645,6 +645,10 @@ public:
         Category previous_;
     };
 
+    // Subsets of the collection pause on the run's thread, not additional
+    // categories. Exclude probe setup, background work and post-sweep cleanup.
+    void collection_mark(Clock::duration elapsed) { collection_mark_ += elapsed; }
+    void collection_sweep(Clock::duration elapsed) { collection_sweep_ += elapsed; }
     void verified_gc_epoch() { ++verified_gc_epochs_; }
     void retired_bytes(std::uint64_t bytes) { retired_bytes_ += bytes; }
 
@@ -660,6 +664,8 @@ private:
     std::array<Clock::duration, 7> spent_{};
     Clock::duration proving_{};
     Clock::duration searching_{};
+    Clock::duration collection_mark_{};
+    Clock::duration collection_sweep_{};
     std::array<std::uint64_t, 65> collection_us_{};
     std::uint64_t collection_intervals_ = 0;
     std::uint64_t max_collection_us_ = 0;

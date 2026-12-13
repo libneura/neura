@@ -1,0 +1,33 @@
+// Adjacent scalar and reference slots, repeated stores, and collection
+// pressure with the same output under serial and journal diagnostics.
+import Std.Core.Int32 as int32s;
+import Std.Core.Result as result;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Node = class (export id: int);
+
+let Box = class (
+    export let child: Node = new Node(1);
+    export let scalar: int = 1;
+);
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last n = result.value_or<int32>(int32s.parse(args[0]), 0);
+        last box: Box = new;
+        last nodes: List<Node?> = new([new Node(11), nil]);
+        let checksum: int64 = 0;
+        for (let i = 0; i < n; i += 1) {
+            box.scalar = (i & 7) + 1;
+            box.child = new Node(i & 255);
+            nodes[0] = box.child;
+            nodes[1] = nil;
+            nodes.append(new Node(3));
+            nodes.remove_at(2);
+            checksum += (box.child.id + box.scalar) as int64;
+        }
+        console.println("journal {} {}", checksum, nodes.length);
+        return program.ExitCode.Ok;
+    };
+);

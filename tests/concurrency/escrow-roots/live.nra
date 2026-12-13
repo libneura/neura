@@ -1,0 +1,31 @@
+import Std.Program as program;
+import Std.Io.Console as console;
+
+const arithmetic = func(seed: int) -> int {
+    let ext = seed + 1;
+    let sum = seed + 2;
+    for (let i = 0; i < 64; i++) {
+        sum = sum + ext + i;
+    }
+    return sum;
+};
+
+const keeps_regions = func(seed: int) -> int {
+    // This array has region lifetime in the caller. Copied workers execute
+    // only the inner scalar frame, not its caller's managed operations.
+    let cells: int[] = [seed + 7, seed + 200, seed + 500];
+    let sum = arithmetic(seed);
+    return sum + cells[0] + cells[2];
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            let one = spawn keeps_regions(3);
+            let two = spawn keeps_regions(9);
+            let three = spawn keeps_regions(14);
+            console.print_line(one.join().to_string() + " " + two.join().to_string() + " " + three.join().to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

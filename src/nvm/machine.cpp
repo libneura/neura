@@ -999,6 +999,7 @@ public:
             const auto& evidence = *limits_.scalar_pair_evidence;
             if (evidence.queued_workers > QueuedScalarPool::max_workers ||
                 (evidence.dual_scalar_escrow && !evidence.exclusive_scalar_lease) ||
+                (evidence.verify_dual_escrow_roots && !evidence.dual_scalar_escrow) ||
                 (evidence.verify_task_heap_permits && evidence.queued_workers == 0) ||
                 ((evidence.verify_copied_private_reads || evidence.verify_copied_private_writes) &&
                  !evidence.verify_task_heap_permits) ||
@@ -2598,7 +2599,7 @@ private:
         }
     }
 
-    enum class WorkerRootSource { Frame, Region, Temporary, Builder };
+    enum class WorkerRootSource { Frame, Region, Temporary, Builder, Escrow };
     enum class TaskRootSource { Frame, Region, WaitValue, WaitTarget, Outcome, Select, Stash };
 
     template <class Visit, class WorkerVisit, class TaskVisit>
@@ -2620,6 +2621,16 @@ private:
         for (const auto& region : frames_.regions) {
             for (const auto handle : region.handles) visit_worker(handle, WorkerRootSource::Region);
         }
+#ifndef NEURA_WASM_RUNTIME
+        // Published before the real continuation is moved; retired only after
+        // authority restoration. The scalar workers cannot see this registry.
+        if (escrow_root_table_) {
+            for (const auto& slot : *escrow_root_table_) {
+                if (slot) for (const auto& root : std::span(slot->roots).first(slot->count))
+                    visit_worker(root.handle, WorkerRootSource::Escrow);
+            }
+        }
+#endif
         for (const auto handle : static_handles_) visit(handle);
         if (scheduler_) {
             for (const auto& [id, task] : scheduler_->tasks) {
@@ -2752,10 +2763,11 @@ private:
         std::optional<Relay> relay;
         std::vector<ManagedRoot> worker;
         std::vector<ManagedRoot> other;
-        std::array<std::size_t, 4> worker_sources{};
+        std::array<std::size_t, 5> worker_sources{};
         std::vector<std::uint64_t> expired;
         std::vector<std::uint64_t> expected_survivors;
         std::size_t parked_frames = 0;
+        std::size_t live_before = 0;
     };
 
     void verify_frame_root_plan(const FrameStack& frames) {
@@ -2849,7 +2861,7 @@ private:
             for (const auto& [id, task] : scheduler_->tasks) {
                 const auto& frames = task.continuation.suspended();
                 verify_frame_root_plan(frames);
-                if (!verify_parked_relay_ && !audit.relay && task.state == TaskState::Sending && frames.size() &&
+                if (verify_vm_roots_ && !verify_parked_relay_ && !audit.relay && task.state == TaskState::Sending && frames.size() &&
                     task.wait_value_type != nvr::absent && nvr::is_reference(type(task.wait_value_type).kind) &&
                     heap_.find(task.wait_value)) {
                     audit.relay = RootAudit::Relay{id, scheduler_->ticks, {}, {}};
@@ -2869,10 +2881,11 @@ private:
         const auto snapshot = capture_mark_snapshot(temporary_roots, allocation, &audit);
         if (!snapshot) throw std::runtime_error("VM root audit: root/graph verification capacity exceeded");
         audit.expected_survivors = snapshot->reachable();
+        audit.live_before = snapshot->nodes.size();
         return audit;
     }
 
-    void check_root_audit(const RootAudit& audit) {
+    void check_root_audit(const RootAudit& audit, bool report = true) {
         const auto survived = [&](const auto& root) { return root.matches_live(heap_); };
         if (!std::ranges::all_of(audit.worker, survived) || !std::ranges::all_of(audit.other, survived) ||
             (audit.relay && !std::ranges::all_of(audit.relay->roots, survived)))
@@ -2888,6 +2901,7 @@ private:
         }
         if (expected != audit.expected_survivors.end())
             throw std::logic_error("VM root audit: sweep reclaimed a reachable object");
+        if (!report) return;
         std::fprintf(stderr,
             "VM root audit: roots=%zu survivors=%zu parked_frames=%zu expired_roots=%zu "
             "packet_mark=1 frame_roots=%zu region_roots=%zu temporary_roots=%zu builder_roots=%zu nonworker_roots=%zu frames_present=%d\n",
@@ -6514,6 +6528,200 @@ private:
         return std::nullopt;
     }
 
+    // Immutable authority-owned IDs, not frames or Heap::Ref. Kept in
+    // stable slots until the exact sender's authority frame is restored.
+    // A ticket is run-local and nonreused even when a slot is reused.
+    struct EscrowRootKey {
+        std::uint64_t task;
+        std::uint64_t generation;
+        std::uint64_t serial;
+        std::size_t slot;
+        bool operator==(const EscrowRootKey&) const = default;
+    };
+
+    struct EscrowRootPacket {
+        static constexpr std::size_t max_roots = 128;
+        EscrowRootKey key{};
+        std::uint64_t registered_collection = 0;
+        std::size_t frame_depth = 0;
+        std::uint32_t function = 0;
+        std::uint32_t block = 0;
+        std::array<ManagedRoot, max_roots> roots{};
+        std::array<bool, max_roots> region_owned{};
+        std::size_t count = 0;
+    };
+
+    std::optional<EscrowRootPacket> capture_escrow_roots(EscrowRootKey key, const FrameStack& frames) {
+        constexpr std::size_t max_frames = 16, max_slots = 512;
+        if (frames.empty() || frames.size() > max_frames || frames.regions.size() > max_frames)
+            return std::nullopt;
+        std::size_t slots = 0;
+        for (std::size_t i = 0; i < frames.size(); ++i) {
+            const auto size = image_.functions[frames.header(i).function].frame_types.size();
+            if (size > max_slots - slots) return std::nullopt;
+            slots += size;
+        }
+        EscrowRootPacket packet;
+        packet.key = key;
+        packet.registered_collection = collections_;
+        packet.frame_depth = frames.size();
+        packet.function = frames.header(frames.size() - 1).function;
+        packet.block = frames.header(frames.size() - 1).block;
+        struct Invalid {};
+        const auto add = [&](std::uint64_t handle, bool region_owned) {
+            if (handle == 0) return;
+            if (packet.count == packet.max_roots) throw Invalid{};
+            const auto ref = heap_.find(handle);
+            if (!ref) {
+                // Ordinary destroyed aliases remain stale; never pin or
+                // resurrect them. Region records themselves must be live.
+                if (region_owned || handle > heap_.last_handle()) throw Invalid{};
+                return;
+            }
+            if (region_owned && !heap_.in_region(ref)) throw Invalid{};
+            packet.roots[packet.count] = {handle, heap_.type(ref), heap_.kind(ref)};
+            packet.region_owned[packet.count++] = region_owned;
+        };
+        try {
+            verify_frame_root_plan(frames);
+            visit_frame_roots(frames, [&](auto handle) { add(handle, false); });
+            for (const auto& region : frames.regions)
+                for (const auto handle : region.handles) add(handle, true);
+        } catch (const Invalid&) {
+            return std::nullopt;
+        }
+        return packet;
+    }
+
+    const EscrowRootPacket* find_escrow_roots(EscrowRootKey key) const {
+        if (!escrow_root_table_ || key.slot >= escrow_root_table_->size()) return nullptr;
+        const auto& slot = escrow_root_table_->at(key.slot);
+        return slot && slot->key == key ? &*slot : nullptr;
+    }
+
+    const FrameStack* escrow_authority_frames(std::uint64_t id) const {
+        if (!scheduler_) return nullptr;
+        const auto found = scheduler_->tasks.find(id);
+        if (found == scheduler_->tasks.end()) return nullptr;
+        if (id == scheduler_->current && found->second.state == TaskState::Running) return &frames_;
+        return &found->second.continuation.suspended();
+    }
+
+    std::optional<EscrowRootKey> register_escrow_roots(std::uint64_t task, std::uint64_t generation,
+                                                     const FrameStack& frames) {
+        if (!task || !generation || &frames != escrow_authority_frames(task) ||
+            escrow_root_serial_ == std::numeric_limits<std::uint64_t>::max())
+            return std::nullopt;
+        if (!escrow_root_table_) escrow_root_table_ = std::make_unique<EscrowRootTable>();
+        auto& table = *escrow_root_table_;
+        std::size_t slot = table.size();
+        for (std::size_t i = 0; i < table.size(); ++i) {
+            if (table[i] && table[i]->key.task == task) return std::nullopt;
+            if (!table[i]) slot = i;
+        }
+        if (slot == table.size()) return std::nullopt;
+        const EscrowRootKey key{task, generation, ++escrow_root_serial_, slot};
+        auto packet = capture_escrow_roots(key, frames);
+        if (!packet) return std::nullopt;
+        // Ordinary shared handles may be rooted by multiple tasks. A cell
+        // owned by either leased storage region may not appear in the other
+        // packet. No authority is inferred for any shared handle.
+        for (const auto& prior : table) {
+            if (!prior) continue;
+            for (std::size_t i = 0; i < prior->count; ++i)
+                for (std::size_t j = 0; j < packet->count; ++j)
+                    if (prior->roots[i].handle == packet->roots[j].handle &&
+                        (prior->region_owned[i] || packet->region_owned[j])) return std::nullopt;
+        }
+        table[slot] = std::move(packet);
+        if (limits_.scalar_pair_evidence) ++limits_.scalar_pair_evidence->escrow_packets_registered;
+        return key;
+    }
+
+    void unregister_escrow_roots(EscrowRootKey key) noexcept {
+        const auto* packet = find_escrow_roots(key);
+        const auto* frames = escrow_authority_frames(key.task);
+        // Unpin only after the original authority has its real frame again.
+        if (!packet || !frames || frames->empty() || frames->size() != packet->frame_depth ||
+            frames->header(frames->size() - 1).function != packet->function ||
+            frames->header(frames->size() - 1).block != packet->block) std::terminate();
+        (*escrow_root_table_)[key.slot].reset();
+        if (limits_.scalar_pair_evidence) ++limits_.scalar_pair_evidence->escrow_packets_unpinned;
+    }
+
+    struct ScopedEscrowRoots {
+        explicit ScopedEscrowRoots(State& state) : state(state) {}
+        ScopedEscrowRoots(const ScopedEscrowRoots&) = delete;
+        ScopedEscrowRoots& operator=(const ScopedEscrowRoots&) = delete;
+        ~ScopedEscrowRoots() {
+            if (second) state.unregister_escrow_roots(*second);
+            if (first) state.unregister_escrow_roots(*first);
+        }
+        State& state;
+        std::optional<EscrowRootKey> first;
+        std::optional<EscrowRootKey> second;
+    };
+
+    void collect_escrow_roots(EscrowRootKey first, const FrameStack& first_held,
+                              EscrowRootKey second, const FrameStack& second_held) {
+        const auto validate = [&](EscrowRootKey key, const FrameStack& frames) -> const EscrowRootPacket& {
+            const auto* registered = find_escrow_roots(key);
+            const auto actual = capture_escrow_roots(key, frames);
+            if (!registered || !actual || registered->registered_collection != collections_ ||
+                registered->frame_depth != actual->frame_depth || registered->function != actual->function ||
+                registered->block != actual->block ||
+                !std::ranges::equal(std::span(registered->roots).first(registered->count),
+                                    std::span(actual->roots).first(actual->count), same_published_root))
+                throw std::logic_error("escrow root proof: stale or incomplete continuation packet");
+            return *registered;
+        };
+        const auto& a = validate(first, first_held);
+        const auto& b = validate(second, second_held);
+        if (!frames_.empty() || first.task != scheduler_->current || first.generation != second.generation ||
+            !scheduler_->tasks.at(second.task).continuation.suspended().empty())
+            throw std::logic_error("escrow root proof: original VM frames still present or task identity changed");
+        auto audit = gather_root_audit({}, nullptr);
+        if (audit.worker.size() != a.count + b.count || audit.relay)
+            throw std::logic_error("escrow root proof: actual collector did not find both registrations");
+        // The optional verification may add a safepoint, not introduce early
+        // weak expiry or reclamation. Do not move the ordinary GC threshold.
+        // Real overlap callers use the same root table with ordinary GC.
+        if (audit.expected_survivors.size() != audit.live_before || gc_journal_) return;
+        const auto ordinary_threshold = next_collection_;
+        RendezvousRoots world(1, EscrowRootPacket::max_roots, 2);
+        const auto x = publish_root_packet(world, std::span(a.roots).first(a.count));
+        const auto y = publish_root_packet(world, std::span(b.roots).first(b.count));
+        const auto epoch = world.request();
+        if (!epoch) throw std::logic_error("escrow root proof: collection epoch unavailable");
+        const auto status = world.collect(*epoch, heap_, [&] { return std::span<const ManagedRoot>(audit.other); },
+            [&](Heap&, auto worker, auto other) {
+                // The collector requires the exact table packet roots. It
+                // cannot read either escrowed FrameStack/root storage.
+                const auto& lo = first.slot < second.slot ? a : b;
+                const auto& hi = first.slot < second.slot ? b : a;
+                if (worker.size() != lo.count + hi.count ||
+                    !std::ranges::equal(worker.first(a.count), std::span(a.roots).first(a.count), same_published_root) ||
+                    !std::ranges::equal(worker.subspan(a.count), std::span(b.roots).first(b.count), same_published_root) ||
+                    !std::ranges::equal(std::span(audit.worker).first(lo.count),
+                                        std::span(lo.roots).first(lo.count), same_published_root) ||
+                    !std::ranges::equal(std::span(audit.worker).subspan(lo.count),
+                                        std::span(hi.roots).first(hi.count), same_published_root))
+                    throw std::logic_error("escrow root proof: collector packet changed");
+                const PublishedRoots packet{worker, other};
+                collect_live({}, nullptr, &packet);
+            });
+        next_collection_ = ordinary_threshold;
+        if (status != RendezvousRoots::Collect::Completed)
+            throw std::logic_error("escrow root proof: real collector refused escrow roots");
+        release_root_packet(world, y);
+        release_root_packet(world, x);
+        check_root_audit(audit, false);
+        auto& evidence = *limits_.scalar_pair_evidence;
+        ++evidence.escrow_packet_collections;
+        if (a.count && b.count) ++evidence.escrow_pairs_with_live_roots;
+        evidence.escrow_packet_roots += static_cast<unsigned>(a.count + b.count);
+    }
+
     std::optional<Event> run_dual_scalar_escrow(std::vector<std::int64_t>& scratch,
                                                std::uint64_t allowance, bool& progressed) {
         constexpr unsigned max_leases = 16, max_attempts = 64;
@@ -6565,6 +6773,13 @@ private:
         }
         second->origin_tick = scheduler_->ticks;
         second->generation = ++dual_escrow_->generation;
+        ScopedEscrowRoots roots(*this);
+        if (observed.verify_dual_escrow_roots) {
+            roots.first = register_escrow_roots(first.task, second->generation, frames_);
+            if (!roots.first) return std::nullopt;
+            roots.second = register_escrow_roots(second->candidate.task, second->generation, *other_frame);
+            if (!roots.second) return std::nullopt;
+        }
         const auto reserved = static_cast<unsigned>(first.job.prepared + second->candidate.job.prepared);
         exclusive_leases_ += 2;
         observed.leases_issued += 2;
@@ -6572,6 +6787,7 @@ private:
         {
             ScalarFrameEscrow primary(frames_);
             ScalarFrameEscrow secondary(*other_frame);
+            if (roots.first) collect_escrow_roots(*roots.first, primary.held, *roots.second, secondary.held);
             bool handed_back = false;
             try {
                 handed_back = dual_escrow_->pool->evaluate(first.job, second->candidate.job);
@@ -6586,6 +6802,8 @@ private:
                 return std::nullopt;
             }
         }
+        if (roots.second) { unregister_escrow_roots(*roots.second); roots.second.reset(); }
+        if (roots.first) { unregister_escrow_roots(*roots.first); roots.first.reset(); }
         ++observed.dual_waves;
         dual_escrow_->awaiting = std::move(second);
         // Re-entrant GC and host/provider activity still occur only at
@@ -8066,6 +8284,9 @@ private:
         std::unique_ptr<DualEscrowReturn> awaiting;
         std::uint64_t generation = 0;
     };
+    using EscrowRootTable = std::array<std::optional<EscrowRootPacket>, 2>;
+    std::unique_ptr<EscrowRootTable> escrow_root_table_;
+    std::uint64_t escrow_root_serial_ = 0;
     std::unique_ptr<DualEscrowState> dual_escrow_;
     std::unique_ptr<QueuedScalarPool> exclusive_scalar_pool_;
     unsigned exclusive_attempts_ = 0;

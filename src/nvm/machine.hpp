@@ -193,6 +193,14 @@ struct ScalarPairEvidence {
     unsigned secondary_frames_dispatched = 0;
     unsigned secondary_steps_retired = 0;
     unsigned secondary_frames_discarded = 0;
+    // Use the real collector while two authority-owned frames are escrowed,
+    // before either detached scalar worker can run. Off by default.
+    bool verify_dual_escrow_roots = false;
+    unsigned escrow_packets_registered = 0;
+    unsigned escrow_packets_unpinned = 0;
+    unsigned escrow_packet_collections = 0;
+    unsigned escrow_pairs_with_live_roots = 0;
+    unsigned escrow_packet_roots = 0;
 };
 
 struct RunLimits {

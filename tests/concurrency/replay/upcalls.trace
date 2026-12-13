@@ -1,0 +1,156 @@
+neura-trace 2
+request neura.ffi.arena.open 1 []
+ok 1
+request neura.ffi.alloc 1 [1, 20, 4]
+ok 65536
+request neura.ffi.abi 1 []
+ok ["x86_64-linux-gnu", "\x01\x01\x01\x01\x02\x02\x04\x04\x08\x08\x08\x08\x04\x04\x08\x08\x08\x08\x08\x08\x04\x04\x01\x01"]
+request neura.ffi.write 1 [65536, "\x05\x00\x00\x00"]
+ok 0
+request neura.ffi.write 1 [65540, "\xfd\xff\xff\xff"]
+ok 0
+request neura.ffi.write 1 [65544, "\x09\x00\x00\x00"]
+ok 0
+request neura.ffi.write 1 [65548, "\x00\x00\x00\x00"]
+ok 0
+request neura.ffi.write 1 [65552, "\x02\x00\x00\x00"]
+ok 0
+request neura.ffi.library.default 1 []
+ok 0
+request neura.ffi.symbol 1 [0, "qsort"]
+ok 131072
+request neura.ffi.upcall.create 1 [1, 0, "\x01\xff\xff\x02\x00\x06\x0c\x0c"]
+ok 196608
+request neura.ffi.call 1 [131072, "\x01\xff\xff\x04\x00\x00\x0c\x09\x09\x0c", "\x00\x00\x01\x00\x00\x00\x00\x00\x05\x00\x00\x00\x00\x00\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00\x03\x00\x00\x00\x00\x00"]
+callback neura.ffi.upcall 1 [0, "\x00\x00\x01\x00\x00\x00\x00\x00\x04\x00\x01\x00\x00\x00\x00\x00"]
+request neura.ffi.read 1 [65536, 4]
+ok "\x05\x00\x00\x00"
+request neura.ffi.read 1 [65540, 4]
+ok "\xfd\xff\xff\xff"
+return "\x01\x00\x00\x00"
+callback neura.ffi.upcall 1 [0, "\x0c\x00\x01\x00\x00\x00\x00\x00\x10\x00\x01\x00\x00\x00\x00\x00"]
+request neura.ffi.read 1 [65548, 4]
+ok "\x00\x00\x00\x00"
+request neura.ffi.read 1 [65552, 4]
+ok "\x02\x00\x00\x00"
+return "\xff\xff\xff\xff"
+callback neura.ffi.upcall 1 [0, "\x08\x00\x01\x00\x00\x00\x00\x00\x0c\x00\x01\x00\x00\x00\x00\x00"]
+request neura.ffi.read 1 [65544, 4]
+ok "\x09\x00\x00\x00"
+request neura.ffi.read 1 [65548, 4]
+ok "\x00\x00\x00\x00"
+return "\x01\x00\x00\x00"
+callback neura.ffi.upcall 1 [0, "\x08\x00\x01\x00\x00\x00\x00\x00\x10\x00\x01\x00\x00\x00\x00\x00"]
+request neura.ffi.read 1 [65544, 4]
+ok "\x09\x00\x00\x00"
+request neura.ffi.read 1 [65552, 4]
+ok "\x02\x00\x00\x00"
+return "\x01\x00\x00\x00"
+callback neura.ffi.upcall 1 [0, "\x00\x00\x01\x00\x00\x00\x00\x00\x08\x00\x01\x00\x00\x00\x00\x00"]
+request neura.ffi.read 1 [65536, 4]
+ok "\xfd\xff\xff\xff"
+request neura.ffi.read 1 [65544, 4]
+ok "\x00\x00\x00\x00"
+return "\xff\xff\xff\xff"
+callback neura.ffi.upcall 1 [0, "\x04\x00\x01\x00\x00\x00\x00\x00\x08\x00\x01\x00\x00\x00\x00\x00"]
+request neura.ffi.read 1 [65540, 4]
+ok "\x05\x00\x00\x00"
+request neura.ffi.read 1 [65544, 4]
+ok "\x00\x00\x00\x00"
+return "\x01\x00\x00\x00"
+callback neura.ffi.upcall 1 [0, "\x04\x00\x01\x00\x00\x00\x00\x00\x0c\x00\x01\x00\x00\x00\x00\x00"]
+request neura.ffi.read 1 [65540, 4]
+ok "\x05\x00\x00\x00"
+request neura.ffi.read 1 [65548, 4]
+ok "\x02\x00\x00\x00"
+return "\x01\x00\x00\x00"
+callback neura.ffi.upcall 1 [0, "\x04\x00\x01\x00\x00\x00\x00\x00\x10\x00\x01\x00\x00\x00\x00\x00"]
+request neura.ffi.read 1 [65540, 4]
+ok "\x05\x00\x00\x00"
+request neura.ffi.read 1 [65552, 4]
+ok "\x09\x00\x00\x00"
+return "\xff\xff\xff\xff"
+ok 0
+request neura.ffi.read 1 [65536, 4]
+ok "\xfd\xff\xff\xff"
+request neura.ffi.read 1 [65540, 4]
+ok "\x00\x00\x00\x00"
+request neura.ffi.read 1 [65544, 4]
+ok "\x02\x00\x00\x00"
+request neura.ffi.read 1 [65548, 4]
+ok "\x05\x00\x00\x00"
+request neura.ffi.read 1 [65552, 4]
+ok "\x09\x00\x00\x00"
+request neura.console.write_line 1 ["-3 0 2 5 9"]
+ok 0
+request neura.console.write_line 1 ["true"]
+ok 0
+request neura.ffi.library.open 1 [1, "./libmathops.so"]
+ok 1
+request neura.ffi.symbol 1 [1, "sort_ints"]
+ok 262144
+request neura.ffi.write 1 [65544, "\x07\x00\x00\x00"]
+ok 0
+request neura.ffi.upcall.create 1 [1, 1, "\x01\xff\xff\x02\x00\x06\x0c\x0c"]
+ok 327680
+request neura.ffi.call 1 [262144, "\x01\xff\xff\x03\x00\x00\x0c\x06\x0c", "\x00\x00\x01\x00\x00\x00\x00\x00\x05\x00\x00\x00\x00\x00\x05\x00\x00\x00\x00\x00"]
+callback neura.ffi.upcall 1 [1, "\x00\x00\x01\x00\x00\x00\x00\x00\x04\x00\x01\x00\x00\x00\x00\x00"]
+request neura.ffi.read 1 [65536, 4]
+ok "\xfd\xff\xff\xff"
+request neura.ffi.read 1 [65540, 4]
+ok "\x00\x00\x00\x00"
+return "\x01\x00\x00\x00"
+callback neura.ffi.upcall 1 [1, "\x0c\x00\x01\x00\x00\x00\x00\x00\x10\x00\x01\x00\x00\x00\x00\x00"]
+request neura.ffi.read 1 [65548, 4]
+ok "\x05\x00\x00\x00"
+request neura.ffi.read 1 [65552, 4]
+ok "\x09\x00\x00\x00"
+return "\x01\x00\x00\x00"
+callback neura.ffi.upcall 1 [1, "\x08\x00\x01\x00\x00\x00\x00\x00\x0c\x00\x01\x00\x00\x00\x00\x00"]
+request neura.ffi.read 1 [65544, 4]
+ok "\x07\x00\x00\x00"
+request neura.ffi.read 1 [65548, 4]
+ok "\x09\x00\x00\x00"
+request neura.console.write_line 1 ["saw 7 inside the native sort"]
+ok 0
+return "\x01\x00\x00\x00"
+callback neura.ffi.upcall 1 [1, "\x08\x00\x01\x00\x00\x00\x00\x00\x10\x00\x01\x00\x00\x00\x00\x00"]
+request neura.ffi.read 1 [65544, 4]
+ok "\x07\x00\x00\x00"
+request neura.ffi.read 1 [65552, 4]
+ok "\x05\x00\x00\x00"
+return "\xff\xff\xff\xff"
+callback neura.ffi.upcall 1 [1, "\x00\x00\x01\x00\x00\x00\x00\x00\x08\x00\x01\x00\x00\x00\x00\x00"]
+request neura.ffi.read 1 [65536, 4]
+ok "\x00\x00\x00\x00"
+request neura.ffi.read 1 [65544, 4]
+ok "\x09\x00\x00\x00"
+return "\x01\x00\x00\x00"
+callback neura.ffi.upcall 1 [1, "\x00\x00\x01\x00\x00\x00\x00\x00\x0c\x00\x01\x00\x00\x00\x00\x00"]
+request neura.ffi.read 1 [65536, 4]
+ok "\x00\x00\x00\x00"
+request neura.ffi.read 1 [65548, 4]
+ok "\x07\x00\x00\x00"
+return "\x01\x00\x00\x00"
+callback neura.ffi.upcall 1 [1, "\x00\x00\x01\x00\x00\x00\x00\x00\x10\x00\x01\x00\x00\x00\x00\x00"]
+request neura.ffi.read 1 [65536, 4]
+ok "\x00\x00\x00\x00"
+request neura.ffi.read 1 [65552, 4]
+ok "\x05\x00\x00\x00"
+return "\x01\x00\x00\x00"
+ok 0
+request neura.ffi.read 1 [65536, 4]
+ok "\x09\x00\x00\x00"
+request neura.ffi.read 1 [65540, 4]
+ok "\x07\x00\x00\x00"
+request neura.ffi.read 1 [65544, 4]
+ok "\x05\x00\x00\x00"
+request neura.ffi.read 1 [65548, 4]
+ok "\x00\x00\x00\x00"
+request neura.ffi.read 1 [65552, 4]
+ok "\xfd\xff\xff\xff"
+request neura.console.write_line 1 ["9 7 5 0 -3"]
+ok 0
+request neura.ffi.arena.close 1 [1]
+ok 0
+outcome completed 0

@@ -1,0 +1,99 @@
+neura-trace 3
+settings quantum 1024 max-tasks 65536 max-queued-messages 1048576 max-pending-requests 4096
+request neura.console.write_line 1 ["== rendezvous"] task 0 tick 0
+ok 0
+request neura.console.write_line 1 ["try_send -> Full"] task 0 tick 0
+ok 0
+request neura.console.write_line 1 ["try_receive -> empty"] task 0 tick 0
+ok 0
+request neura.console.write_line 1 ["producer sends 1"] task 1 tick 1
+ok 0
+request neura.console.write_line 1 ["root receives"] task 0 tick 2
+ok 0
+request neura.console.write_line 1 ["root receive -> value 1"] task 0 tick 2
+ok 0
+request neura.console.write_line 1 ["producer send -> Sent"] task 1 tick 3
+ok 0
+request neura.console.write_line 1 ["== parked senders are served in the order they parked"] task 0 tick 4
+ok 0
+request neura.console.write_line 1 ["a sends 1"] task 2 tick 5
+ok 0
+request neura.console.write_line 1 ["b sends 2"] task 3 tick 6
+ok 0
+request neura.console.write_line 1 ["c sends 3"] task 4 tick 7
+ok 0
+request neura.console.write_line 1 ["root receive -> value 1"] task 0 tick 8
+ok 0
+request neura.console.write_line 1 ["root receive -> value 2"] task 0 tick 8
+ok 0
+request neura.console.write_line 1 ["root receive -> value 3"] task 0 tick 8
+ok 0
+request neura.console.write_line 1 ["a send -> Sent"] task 2 tick 9
+ok 0
+request neura.console.write_line 1 ["b send -> Sent"] task 3 tick 10
+ok 0
+request neura.console.write_line 1 ["c send -> Sent"] task 4 tick 11
+ok 0
+request neura.console.write_line 1 ["== parked receivers are served in the order they parked"] task 0 tick 12
+ok 0
+request neura.console.write_line 1 ["root send 10 -> Sent"] task 0 tick 16
+ok 0
+request neura.console.write_line 1 ["root send 20 -> Sent"] task 0 tick 16
+ok 0
+request neura.console.write_line 1 ["root send 30 -> Sent"] task 0 tick 16
+ok 0
+request neura.console.write_line 1 ["x receive -> value 10"] task 5 tick 17
+ok 0
+request neura.console.write_line 1 ["y receive -> value 20"] task 6 tick 18
+ok 0
+request neura.console.write_line 1 ["z receive -> value 30"] task 7 tick 19
+ok 0
+request neura.console.write_line 1 ["== a buffer keeps the order sends committed"] task 0 tick 20
+ok 0
+request neura.console.write_line 1 ["try_send 1 -> Sent"] task 0 tick 20
+ok 0
+request neura.console.write_line 1 ["try_send 2 -> Sent"] task 0 tick 20
+ok 0
+request neura.console.write_line 1 ["send 3 -> Sent"] task 0 tick 20
+ok 0
+request neura.console.write_line 1 ["try_send 4 -> Full"] task 0 tick 20
+ok 0
+request neura.console.write_line 1 ["try_receive -> value 1"] task 0 tick 20
+ok 0
+request neura.console.write_line 1 ["receive -> value 2"] task 0 tick 20
+ok 0
+request neura.console.write_line 1 ["try_send 5 -> Sent"] task 0 tick 20
+ok 0
+request neura.console.write_line 1 ["receive -> value 3"] task 0 tick 20
+ok 0
+request neura.console.write_line 1 ["receive -> value 5"] task 0 tick 20
+ok 0
+request neura.console.write_line 1 ["try_receive -> empty"] task 0 tick 20
+ok 0
+request neura.console.write_line 1 ["== close with parked senders"] task 0 tick 20
+ok 0
+request neura.console.write_line 1 ["send 1 -> Sent"] task 0 tick 20
+ok 0
+request neura.console.write_line 1 ["s1 sends 2"] task 8 tick 21
+ok 0
+request neura.console.write_line 1 ["s2 sends 3"] task 9 tick 22
+ok 0
+request neura.console.write_line 1 ["root closes"] task 0 tick 23
+ok 0
+request neura.console.write_line 1 ["s1 send -> Closed"] task 8 tick 24
+ok 0
+request neura.console.write_line 1 ["s2 send -> Closed"] task 9 tick 25
+ok 0
+request neura.console.write_line 1 ["close again"] task 0 tick 26
+ok 0
+request neura.console.write_line 1 ["try_send -> Closed"] task 0 tick 26
+ok 0
+request neura.console.write_line 1 ["send -> Closed"] task 0 tick 26
+ok 0
+request neura.console.write_line 1 ["try_receive -> value 1"] task 0 tick 26
+ok 0
+request neura.console.write_line 1 ["receive -> closed"] task 0 tick 26
+ok 0
+request neura.console.write_line 1 ["try_receive -> closed"] task 0 tick 26
+ok 0
+outcome completed 0

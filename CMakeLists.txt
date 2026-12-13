@@ -1661,7 +1661,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
 
         add_executable(neura_worker_join_completion_test
             src/nvm/parallel_trace.cpp tests/concurrency/worker-join-completion/check.cpp)
-        target_link_libraries(neura_worker_join_completion_test PRIVATE neura_nvm)
+        target_link_libraries(neura_worker_join_completion_test PRIVATE neura_nvm neura_hash)
         neura_target_defaults(neura_worker_join_completion_test)
         add_test(NAME nvm-worker-join-completion COMMAND ${CMAKE_COMMAND}
             "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"

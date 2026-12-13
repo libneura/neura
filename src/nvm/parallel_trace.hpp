@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -57,12 +58,26 @@ public:
 // In-memory only. Limits include outstanding reservations. On saturation,
 // reserve() returns nullopt and the caller may retry outside scheduler locks
 // or irrevocably mark the capture incomplete. Never run unrecorded operations
-// and then present the trace as complete. Tickets must not outlive the journal.
+// and then present the trace as complete. Destroying the wrapper retires any
+// open capture; outstanding tickets retain storage but cannot commit afterward.
+// Destroy tickets outside scheduler locks so final storage reclamation is off-path.
 class Journal {
+    struct Storage {
+        Storage(Manifest manifest, std::size_t capacity) : manifest_(manifest), events_(capacity) {}
+        Manifest manifest_;
+        std::vector<Event> events_;
+        mutable std::mutex mutex_;
+        std::size_t reserved_ = 0;
+        std::size_t committed_ = 0;
+        std::uint64_t outcome_ = 0;
+        State state_ = State::open;
+    };
+
 public:
     class Ticket {
     public:
-        Ticket(Ticket&& other) noexcept : owner_(std::exchange(other.owner_, nullptr)) {}
+        Ticket(Ticket&& other) noexcept
+            : owner_(std::move(other.owner_)), active_(std::exchange(other.active_, false)) {}
         Ticket& operator=(Ticket&&) = delete;
         Ticket(const Ticket&) = delete;
         ~Ticket();
@@ -75,10 +90,10 @@ public:
         template<typename Publish>
             requires std::is_nothrow_invocable_r_v<Operation, Publish>
         bool commit(Publish&& publish) {
-            if (!owner_) return false;
+            if (!active_) return false;
             auto& journal = *owner_;
             const std::lock_guard lock(journal.mutex_);
-            owner_ = nullptr;
+            active_ = false;
             --journal.reserved_;
             if (journal.state_ != State::open) return false;
             const auto sequence = journal.committed_;
@@ -89,11 +104,15 @@ public:
 
     private:
         friend class Journal;
-        explicit Ticket(Journal& owner) noexcept : owner_(&owner) {}
-        Journal* owner_;
+        explicit Ticket(const std::shared_ptr<Storage>& owner) noexcept : owner_(owner) {}
+        std::shared_ptr<Storage> owner_;
+        bool active_ = true;
     };
 
     Journal(Manifest manifest, std::size_t capacity);
+    Journal(const Journal&) = delete;
+    Journal& operator=(const Journal&) = delete;
+    ~Journal();
     std::optional<Ticket> reserve();
     [[nodiscard]] bool finish(std::uint64_t outcome);
     void mark_incomplete();
@@ -103,13 +122,7 @@ public:
     [[nodiscard]] std::vector<std::uint8_t> encode() const;
 
 private:
-    Manifest manifest_;
-    std::vector<Event> events_;
-    mutable std::mutex mutex_;
-    std::size_t reserved_ = 0;
-    std::size_t committed_ = 0;
-    std::uint64_t outcome_ = 0;
-    State state_ = State::open;
+    const std::shared_ptr<Storage> storage_;
 };
 
 // Decode bounded, complete, contiguous fixed-size records. This checks the

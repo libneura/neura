@@ -195,7 +195,11 @@ ticket acquires the leaf journal mutex, publishes an already prepared,
 non-throwing in-memory transition and records it at the next sequence
 number before unlocking. The callback cannot call a provider, perform I/O,
 block or acquire additional locks. Abandoning the ticket rolls back the
-reservation. If capacity is unavailable, retry outside scheduler locks or
+reservation. Tickets own stable storage; destroying the wrapper atomically
+retires an open capture. An outstanding ticket can be discarded safely, but
+can no longer invoke its publication callback after retirement. Destroy
+tickets outside scheduler locks to keep final storage reclamation off that
+path. If capacity
 mark the capture incomplete before permitting any operation without a
 reservation. Completion is explicit and cannot race past an unresolved
 ticket. Incomplete captures are not exportable. A complete trace can use

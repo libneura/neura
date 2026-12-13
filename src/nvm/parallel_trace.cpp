@@ -1,7 +1,6 @@
 #include "parallel_trace.hpp"
 
 #include <algorithm>
-#include <limits>
 
 namespace neura::nvm::parallel_trace {
 namespace {
@@ -10,6 +9,16 @@ constexpr std::array<std::uint8_t, 8> magic{'N', 'V', 'M', 'T', '5', 'I', '0', '
 constexpr std::array<std::uint8_t, 8> footer{'C', 'O', 'M', 'P', 'L', 'E', 'T', 'E'};
 constexpr std::size_t overhead = magic.size() + Manifest{}.size() + footer.size() + 3 * 8;
 constexpr std::size_t event_size = 7 * 8 + 2;
+static_assert(sizeof(std::size_t) <= sizeof(std::uint64_t));
+
+std::size_t checked_capacity(std::size_t capacity) {
+    // Enforce both container limits without multiplying an uncontrolled count.
+    if (capacity > (std::vector<std::uint8_t>{}.max_size() - overhead) / event_size ||
+        capacity > std::vector<Event>{}.max_size()) {
+        throw std::length_error("parallel trace capacity exceeds addressable range");
+    }
+    return capacity;
+}
 
 void put(std::vector<std::uint8_t>& out, std::uint64_t value) {
     for (unsigned shift = 0; shift < 64; shift += 8) out.push_back(static_cast<std::uint8_t>(value >> shift));
@@ -35,53 +44,56 @@ bool valid_kind(std::uint8_t kind) {
 
 } // namespace
 
-Journal::Journal(Manifest manifest, std::size_t capacity) : manifest_(manifest), events_(capacity) {}
+Journal::Journal(Manifest manifest, std::size_t capacity)
+    : storage_(std::make_shared<Storage>(manifest, checked_capacity(capacity))) {}
+
+Journal::~Journal() {
+    mark_incomplete();
+}
 
 Journal::Ticket::~Ticket() {
-    if (!owner_) return;
+    if (!active_) return;
     const std::lock_guard lock(owner_->mutex_);
     --owner_->reserved_;
 }
 
 std::optional<Journal::Ticket> Journal::reserve() {
-    const std::lock_guard lock(mutex_);
-    if (state_ != State::open || reserved_ >= events_.size() - committed_) return std::nullopt;
-    ++reserved_;
-    return Ticket(*this);
+    const std::lock_guard lock(storage_->mutex_);
+    if (storage_->state_ != State::open ||
+        storage_->reserved_ >= storage_->events_.size() - storage_->committed_) return std::nullopt;
+    ++storage_->reserved_;
+    return Ticket(storage_);
 }
 
 bool Journal::finish(std::uint64_t outcome) {
-    const std::lock_guard lock(mutex_);
-    if (state_ != State::open || reserved_ != 0) return false;
-    outcome_ = outcome;
-    state_ = State::complete;
+    const std::lock_guard lock(storage_->mutex_);
+    if (storage_->state_ != State::open || storage_->reserved_ != 0) return false;
+    storage_->outcome_ = outcome;
+    storage_->state_ = State::complete;
     return true;
 }
 
 void Journal::mark_incomplete() {
-    const std::lock_guard lock(mutex_);
-    if (state_ == State::open) state_ = State::incomplete;
+    const std::lock_guard lock(storage_->mutex_);
+    if (storage_->state_ == State::open) storage_->state_ = State::incomplete;
 }
 
 State Journal::state() const {
-    const std::lock_guard lock(mutex_);
-    return state_;
+    const std::lock_guard lock(storage_->mutex_);
+    return storage_->state_;
 }
 
 std::vector<std::uint8_t> Journal::encode() const {
     // Finish and all writes synchronize here. Completed journals are immutable,
     // so allocation, serialization and checksum work need no lock.
     if (state() != State::complete) throw InvalidCapture("capture is not complete");
-    if (committed_ > (std::numeric_limits<std::size_t>::max() - overhead) / event_size) {
-        throw InvalidCapture("encoded size exceeds addressable range");
-    }
     std::vector<std::uint8_t> out;
-    out.reserve(overhead + committed_ * event_size);
+    out.reserve(overhead + storage_->committed_ * event_size);
     out.insert(out.end(), magic.begin(), magic.end());
-    out.insert(out.end(), manifest_.begin(), manifest_.end());
-    put(out, committed_);
-    for (std::size_t i = 0; i < committed_; ++i) {
-        const auto& [sequence, op] = events_[i];
+    out.insert(out.end(), storage_->manifest_.begin(), storage_->manifest_.end());
+    put(out, storage_->committed_);
+    for (std::size_t i = 0; i < storage_->committed_; ++i) {
+        const auto& [sequence, op] = storage_->events_[i];
         const auto kind = static_cast<std::uint8_t>(op.kind);
         if (!valid_kind(kind)) throw InvalidCapture("invalid event kind");
         for (const auto value : {sequence, op.task, op.site, op.occurrence, op.object, op.input, op.result}) {
@@ -91,7 +103,7 @@ std::vector<std::uint8_t> Journal::encode() const {
         out.push_back(op.phase);
     }
     out.insert(out.end(), footer.begin(), footer.end());
-    put(out, outcome_);
+    put(out, storage_->outcome_);
     put(out, checksum(out));
     return out;
 }
@@ -107,7 +119,8 @@ Capture decode(std::span<const std::uint8_t> bytes, const Manifest& expected, st
     auto body = bytes.subspan(magic.size() + expected.size());
     const auto count = get(body);
     const auto payload = bytes.size() - overhead;
-    if (count > max_events || payload % event_size != 0 || count != payload / event_size) {
+    if (count > max_events || count > std::vector<Event>{}.max_size() ||
+        payload % event_size != 0 || count != payload / event_size) {
         throw InvalidCapture("invalid event count or length");
     }
     if (!std::ranges::equal(body.subspan(payload, footer.size()), footer)) {

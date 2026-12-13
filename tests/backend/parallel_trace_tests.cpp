@@ -3,10 +3,12 @@
 // /tmp/parallel-trace
 #include "nvm/parallel_trace.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <string_view>
 #include <thread>
 
@@ -92,6 +94,50 @@ int main() {
     check(!unpublished->commit([&]() noexcept { acted = true; return intent(); }), "incomplete rejects commit");
     check(!acted && !exhausted.reserve() && !exhausted.finish(0), "no mutation or finish after abort");
     invalid([&] { (void)exhausted.encode(); });
+
+    auto orphan = [&] {
+        trace::Journal short_lived(manifest, 1);
+        return short_lived.reserve();
+    }();
+    check(orphan.has_value(), "reservation survives wrapper retirement");
+    check(!orphan->commit([&]() noexcept { acted = true; return intent(); }), "retired ticket rejects commit");
+    check(!acted, "retired ticket does not publish");
+    {
+        auto rollback = [&] {
+            trace::Journal short_lived(manifest, 1);
+            return short_lived.reserve();
+        }();
+        check(rollback.has_value(), "outstanding ticket can be destroyed after owner");
+    }
+
+    for (unsigned round = 0; round < 24; ++round) {
+        auto retiring = std::make_unique<trace::Journal>(manifest, 2);
+        auto racing = retiring->reserve();
+        auto after = retiring->reserve();
+        check(racing && after, "reserve before retirement race");
+        std::atomic<bool> start = false;
+        std::thread peer([&, ticket = std::move(*racing)]() mutable {
+            while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+            bool published = false;
+            const bool committed = ticket.commit([&]() noexcept { published = true; return intent(); });
+            check(committed == published, "retirement race has one authoritative outcome");
+        });
+        start.store(true, std::memory_order_release);
+        retiring.reset();
+        check(!after->commit(intent), "retirement linearizes before reset returns");
+        peer.join();
+    }
+
+    auto oversized_count = encoded;
+    std::fill_n(oversized_count.begin() + 8 + manifest.size(), 8, std::uint8_t{255});
+    invalid([&] { (void)trace::decode(oversized_count, manifest, std::numeric_limits<std::size_t>::max()); });
+    bool rejected_capacity = false;
+    try {
+        trace::Journal oversized(manifest, std::numeric_limits<std::size_t>::max());
+    } catch (const std::length_error&) {
+        rejected_capacity = true;
+    }
+    check(rejected_capacity, "journal rejects impossible capacity before allocation");
 
     constexpr unsigned workers = 6, events_per_worker = 2'000;
     constexpr unsigned capacity = workers * events_per_worker;

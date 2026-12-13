@@ -225,6 +225,7 @@ public:
     void published() override;
     void complete(std::uint32_t status) override;
     void abandon() noexcept override;
+    [[nodiscard]] bool failed() const noexcept override { return state_ == State::incomplete; }
 
     [[nodiscard]] State state() const { return state_; }
     [[nodiscard]] std::vector<std::uint8_t> encode() const;

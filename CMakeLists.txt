@@ -1682,6 +1682,18 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-channel-wake/check.cmake")
         set_tests_properties(nvm-channel-claim-replay PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
 
+        add_executable(neura_observable_channel_stream_test
+            src/nvm/parallel_trace.cpp tests/concurrency/observable-stream/check.cpp)
+        target_link_libraries(neura_observable_channel_stream_test PRIVATE neura_nvm neura_hash)
+        neura_target_defaults(neura_observable_channel_stream_test)
+        add_test(NAME nvm-observable-channel-stream COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_observable_channel_stream_test>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/observable-stream/ordinary.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/observable-channel-stream"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-channel-wake/check.cmake")
+        set_tests_properties(nvm-observable-channel-stream PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
+
         add_executable(neura_worker_join_completion_test
             src/nvm/parallel_trace.cpp tests/concurrency/worker-join-completion/check.cpp)
         target_link_libraries(neura_worker_join_completion_test PRIVATE neura_nvm neura_hash)
@@ -4265,7 +4277,7 @@ if(BUILD_TESTING)
         nvm-resource-budget nvm-internal-parallel-trace nvm-parallel-workers
         backend-concurrent-edge-cards backend-concurrent-object-mark backend-gc-journal backend-gc-journal-run
         nvm-mutator-rendezvous nvm-rendezvous-roots nvm-private-heap-read-gate nvm-internal-shared-heap-proof
-        nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-channel-claim-replay nvm-worker-join-completion nvm-internal-channel-replay
+        nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-channel-claim-replay nvm-observable-channel-stream nvm-worker-join-completion nvm-internal-channel-replay
         nvm-private-heap-permit nvm-copied-private-read nvm-live-private-read nvm-resident-channel-replay nvm-resident-host-replay nvm-copied-private-write nvm-worker-region-arena
         nvm-worker-wide-arena nvm-worker-wide-rollback
         nvm-escrow-root-packets nvm-ordinary-escrow-gc nvm-wide-ordinary-escrow-gc

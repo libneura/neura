@@ -941,3 +941,48 @@ unrepresentable signed value fail before the VM receives a completion.
 The profile rejects images containing any other import. This is an
 end-to-end proof of one controlled effect outcome, not arbitrary
 provider replay, HTTP recording, or general M6.
+
+### Experimental lossless observable channel stream
+
+The optional reference VM stream is a transaction boundary rather
+than an observer that reconstructs events after delivery. The
+embedding owns a bounded journal and supplies a manifest binding its
+verified image, input and profile. The VM attaches one stream to one
+execution. At each represented transaction it validates the exact
+candidate and reserves a journal entry before modifying shared
+state. Only the authority acknowledges the entry after publication.
+A completed guest status and no unretired waits are required to seal
+the archive. A capacity failure, divergence, unsupported operation,
+trap, or abandoned execution cannot produce a complete archive or
+resume after refusal.
+
+The first protocol covers a signed-i32 unbuffered receive
+registration, a direct send to its parked FIFO receiver, and an
+explicit scope cancellation that revokes at most one such waiter.
+The VM checks the registered wait generation against both the
+authoritative registration and the actual queue entry. A replay
+candidate must match the active actor, waiter, channel, generation,
+turn and value or affected scope. The preflight occurs before popping
+a receiver, writing its value, waking it or setting an affected
+scope's cancellation flag. Cancellation following an accepted
+handoff has no waiter to revoke and cannot undo the accepted result.
+Wait generations are private logical identities; the default
+scheduler and older trace formats do not use them.
+
+The compiled diagnostic checks repeated waits by the same task and
+channel, cancellation before and after delivery, changed or missing
+transactions, small journal budgets, unsupported multi-wait
+cancellation, and incomplete-prefix refusal. It verifies the actual
+receiver state and lack of a cancellation mark after rejected
+handoffs and scope cancellations. Legacy v1–4 methods cannot be
+combined with this stream; ordinary legacy use is checked separately.
+
+This is lossless only for the specified channel protocol in the
+reference scheduler, with no platform clock, native workers or host
+providers. It does not represent independent scheduler effects
+generally. Timer expiry still needs a separate eligibility boundary
+before removal from the deadline queue or changing the scope's
+deadline state, and multi-wait cancellation requires atomic journal
+reservation for the whole affected set. Buffered or reverse
+delivery, select, arbitrary provider outcomes, and a general
+parallel event model remain unqualified. There is no public v5 mode.

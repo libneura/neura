@@ -1,0 +1,41 @@
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+const spin = func(seed: int) -> int {
+    let result = seed;
+    for (let i = 0; i < 120; i++) { result += i; }
+    return result;
+};
+
+const lane = func(input: channels.Receiver<int>) -> int {
+    let first = match (input.receive()) {
+        channels.Received.Value(n) => n,
+        channels.Received.Cancelled => -1,
+        _ => -2,
+    };
+    if (first < 0) { return first; }
+    return match (input.receive()) {
+        channels.Received.Value(n) => first + n,
+        _ => -3,
+    };
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let pipe = channels.open<int>(0);
+        scope (cohort) {
+            let worker = spawn lane(pipe[1]);
+            if (args.length == 2) { spawn lane(pipe[1]); }
+            if (spin(0) != 7140) { return program.ExitCode.Failure; }
+            if (args.length >= 1) {
+                cohort.cancel();
+                return if (worker.join() == -1) program.ExitCode.Ok else program.ExitCode.Failure;
+            }
+            let _ = pipe[0].send(23);
+            if (spin(1) != 7141) { return program.ExitCode.Failure; }
+            let _ = pipe[0].send(61);
+            cohort.cancel();
+            return if (worker.join() == 84) program.ExitCode.Ok else program.ExitCode.Failure;
+        }
+    };
+);

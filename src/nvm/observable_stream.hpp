@@ -21,6 +21,7 @@ public:
     virtual void published() = 0;
     virtual void complete(std::uint32_t status) = 0;
     virtual void abandon() noexcept = 0;
+    [[nodiscard]] virtual bool failed() const noexcept = 0;
 };
 
 } // namespace neura::nvm

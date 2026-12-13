@@ -997,7 +997,10 @@ public:
         else validate_utf8_arguments(arguments);
         arguments_.assign(arguments.begin(), arguments.end());
         plan_shadow(true);
-        if (limits_.observable_stream) limits_.observable_stream->attach();
+        if (limits_.observable_stream) {
+            observable_waits_ = std::make_unique<std::map<std::uint64_t, std::uint64_t>>();
+            limits_.observable_stream->attach();
+        }
     }
 
     State(const nvr::Image& image, std::uint32_t function, std::span<const std::uint64_t> arguments, RunLimits limits)
@@ -1318,6 +1321,8 @@ public:
             throw std::invalid_argument("unsupported observable stream execution profile");
         using Op = nvr::SchedulerOp;
         for (const auto& fn : image_.functions) for (const auto& block : fn.blocks) for (const auto& exit : block.exits) {
+            if (exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::RegisterSoftCell)
+                throw std::invalid_argument("observable soft-reference eviction is not represented");
             if (exit.kind != nvr::ExitKind::Scheduler) continue;
             switch (exit.scheduler) {
             case Op::ScopeEnter:
@@ -1458,6 +1463,8 @@ public:
     try
 #endif
     {
+        if (limits_.observable_stream && limits_.observable_stream->failed())
+            throw std::invalid_argument("an abandoned observable run cannot resume");
         // A run with a shadow (NEURA_TIER_CHECK=2) runs this loop with its
         // sync points in shadowed_advance.
         if (shadow_) return shadowed_advance();
@@ -1619,6 +1626,8 @@ public:
     try
 #endif
     {
+        if (limits_.observable_stream && limits_.observable_stream->failed())
+            throw std::invalid_argument("an abandoned observable run cannot resume");
         if (budget == 0) throw std::invalid_argument("a slice needs a positive step budget");
         if (shadow_) return shadowed_advance();
         if (finished_) return *finished_;
@@ -2707,7 +2716,8 @@ private:
         finished_ = std::move(event);
         stop_tracking_heap();
         if (auto* stream = limits_.observable_stream) {
-            if (finished_->kind == Event::Kind::Completed) stream->complete(static_cast<std::uint32_t>(finished_->status));
+            if (finished_->kind == Event::Kind::Completed && observable_waits_->empty())
+                stream->complete(static_cast<std::uint32_t>(finished_->status));
             else stream->abandon(); // Trap/effect virtualization is outside this first profile.
         }
     }
@@ -4628,6 +4638,8 @@ private:
 
     // Ends a parked operation with its uint32 outcome.
     void complete_parked(std::uint64_t id, Task& task, nvr::SchedulerOutcome outcome) {
+        if (limits_.observable_stream && task.state == TaskState::Receiving && observable_waits_->erase(id) != 1)
+            unsupported_observable("observable receiver lifetime was not registered");
         write_result(task.continuation.suspended().back(), task.join_slot, static_cast<std::uint64_t>(outcome));
         task.wait_value_type = nvr::absent;
         make_runnable(id, task);
@@ -4724,9 +4736,12 @@ private:
                                                receiver.since_tick, static_cast<std::uint32_t>(value)});
             }
             if (stream) {
-                const auto& receiver = scheduler_->tasks.at(waiter.task);
+                const auto found = scheduler_->tasks.find(waiter.task);
+                const auto registered = observable_waits_->find(waiter.task);
                 if (waiter.select_arm() || !waiter.generation || waiter.task == turn.id ||
-                    receiver.state != TaskState::Receiving || receiver.waiting_for != handle || cancelled(receiver.context))
+                    found == scheduler_->tasks.end() || registered == observable_waits_->end() ||
+                    registered->second != waiter.generation || found->second.state != TaskState::Receiving ||
+                    found->second.waiting_for != handle || cancelled(found->second.context))
                     unsupported_observable("stale observable receiver generation");
             }
             ObservableTransaction evidence(stream, {ObservableEvent::Kind::HandoffSend, turn.id, scheduler_->ticks,
@@ -4884,12 +4899,13 @@ private:
             if (!task_id || task.state == TaskState::Finished || !within(task.context, id)) continue;
             if (task.state == TaskState::Receiving) {
                 auto& target = channel(task.waiting_for);
-                const auto matches = [&](const Waiter& wait) {
-                    return wait.task == task_id && !wait.select_arm() && wait.generation != 0;
-                };
-                const auto found = std::ranges::find_if(target.receivers, matches);
+                const auto queued = [&](const Waiter& wait) { return wait.task == task_id; };
+                const auto found = std::ranges::find_if(target.receivers, queued);
+                const auto registered = observable_waits_->find(task_id);
                 if (event.waiter != no_waiter || !observable_rendezvous(target) || found == target.receivers.end() ||
-                    std::ranges::count_if(target.receivers, matches) != 1 || cancelled(task.context))
+                    std::ranges::count_if(target.receivers, queued) != 1 || registered == observable_waits_->end() ||
+                    found->select_arm() || !found->generation || found->generation != registered->second ||
+                    cancelled(task.context))
                     unsupported_observable("scope cancellation does not have one exact observable wait");
                 event.channel = target.number;
                 event.waiter = task_id;
@@ -5513,10 +5529,12 @@ private:
                     unsupported_observable("unrepresented observable wait registration");
                 const auto generation = observable_wait_generation_ + 1;
                 const auto& source = channel(arguments.front());
-                if (std::ranges::any_of(queue, [&](const Waiter& waiter) { return waiter.task == self; }))
-                    unsupported_observable("observable VM wait already registered");
+                if (observable_waits_->size() >= 8192 || observable_waits_->contains(self) ||
+                    std::ranges::any_of(queue, [&](const Waiter& waiter) { return waiter.task == self; }))
+                    unsupported_observable("observable VM wait capacity or registration invalid");
                 ObservableTransaction evidence(stream, {ObservableEvent::Kind::ReceiveWait, self, scheduler_->ticks,
                                                          source.number, self, generation, task.context});
+                observable_waits_->emplace(self, generation);
                 queue.push_back({self, nvr::absent, generation});
                 task.waiting_for = arguments.front();
                 task.join_slot = exit.result_slot;
@@ -11548,6 +11566,8 @@ private:
     });
     RunLimits limits_;
     std::uint64_t observable_wait_generation_ = 0;
+    // Charged only to the explicitly enabled stream, never every VM task.
+    std::unique_ptr<std::map<std::uint64_t, std::uint64_t>> observable_waits_;
     // The step ceiling without scope budgets (docs/runtime/NVR.md, "Scheduler
     // operations"): the whole-run limit, lowered while a host callback runs
     // under its own budget. limits_.max_steps is the least of this, any

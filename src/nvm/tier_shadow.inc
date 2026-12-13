@@ -202,6 +202,7 @@
         limits.tier_times = nullptr;
         limits.observer = nullptr;
         limits.join_commit_observer = nullptr;
+        limits.observable_stream = nullptr;
         limits.block_observer = nullptr;
         limits.task_dump = nullptr;
         limits.schedule = nullptr;

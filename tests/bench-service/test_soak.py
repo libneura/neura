@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).with_name("w10")))
 from mixed_contract import HOUR_SLOTS, case  # noqa: E402
-from soak import DOMAINS, NS, PROFILE, audit, audit_arrivals, audit_journal, paired, read  # noqa: E402
+from soak import DOMAINS, NS, PROFILE, audit, audit_arrivals, audit_journal, paired, read, read_process_budget  # noqa: E402
 from stream_contract import BLOCK_BYTES  # noqa: E402
 
 
@@ -16,13 +16,13 @@ class Soak(unittest.TestCase):
     def fixture(self):
         profile = read(PROFILE)
         profile.update(duration_seconds=40, gauge_every_seconds=1, tail_reference_seconds=10, report_window_seconds=20)
-        targets = dict(cpus=[0], quota_us=100000, period_us=100000, memory_bytes=1024000, swap_bytes=0)
+        targets = dict(cpus=[0], quota_us=100000, period_us=100000, memory_bytes=1024000, swap_bytes=0, pids_max=128)
         settings = dict(hardware="test", pacing="test", queue="test", cold_probe="test", shutdown="test",
                         isolation="request-isolated")
         plan = dict(engine="neura", profile=profile, profile_sha256="profile", artifacts={}, settings=settings,
                     domains={name: {"pid": index + 10} for index, name in enumerate(DOMAINS)},
                     baseline=dict(boot_id="fixture", roots={}, inodes={}, topology={},
-                                  **{name: dict(**targets, memory_events=dict(oom=0, oom_kill=0))
+                                  **{name: dict(**targets, pids_events_max=0, memory_events=dict(oom=0, oom_kill=0))
                                      for name in DOMAINS}))
         origin = 150 * NS
         timing = dict(engine="neura", profile_sha256="profile", artifacts={}, boot_id="fixture",
@@ -41,7 +41,7 @@ class Soak(unittest.TestCase):
         gauges = [dict(due_second=i, monotonic_ns=origin + i * NS, ready=True, boot_id="fixture", inodes={}, roots={},
                        queue_depth=0, queue_source="test", domains={name: dict(settings=targets, fds=5, processes=1, memory_bytes=1000,
                                                        memory_peak=2000, cpu_usec=i, cpu_throttled_usec=0, oom=0,
-                                                       oom_kill=0) for name in DOMAINS}) for i in range(41)]
+                                                       oom_kill=0, kernel_tasks=8, pids_events_max=0) for name in DOMAINS}) for i in range(41)]
         life = [dict(event=event, domain=name, monotonic_ns=moment, pid=plan["domains"][name]["pid"], exit_status=0)
                 for event, moment in (("start", NS), ("stop", origin + 41 * NS))
                 for name in DOMAINS]
@@ -83,6 +83,33 @@ class Soak(unittest.TestCase):
         report = audit(plan, timing, arrivals, gauges, lifecycle)
         self.assertTrue(any("retention" in message for message in report["failures"]))
         self.assertTrue(any("restart" in message for message in report["failures"]))
+
+    def test_pids_controls_and_accounting_fail_closed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            for key, value in (("pids.max", "32"), ("pids.current", "12"), ("pids.events", "max 2")):
+                (path / key).write_text(value)
+            self.assertEqual(read_process_budget(path), dict(pids_max=32, kernel_tasks=12, pids_events_max=2))
+            for invalid in ("max", "0", "-1", "11"):
+                (path / "pids.max").write_text(invalid)
+                with self.assertRaises(ValueError):
+                    read_process_budget(path)
+            (path / "pids.max").write_text("32")
+            (path / "pids.events").unlink()
+            with self.assertRaises(OSError):
+                read_process_budget(path)
+
+    def test_pids_budget_change_hit_and_live_task_count_are_reported(self):
+        plan, run, arrivals, gauges, lifecycle = self.fixture()
+        gauges[1]["domains"]["generator"]["settings"] = dict(gauges[1]["domains"]["generator"]["settings"],
+                                                             pids_max=256)
+        gauges[1]["domains"]["downstream"]["kernel_tasks"] = 129
+        gauges[-1]["domains"]["service"]["pids_events_max"] = 1
+        result = audit(plan, run, arrivals, gauges, lifecycle)
+        self.assertTrue(any("generator controls changed" in item for item in result["failures"]))
+        self.assertTrue(any("downstream task limit failed" in item for item in result["failures"]))
+        self.assertTrue(any("service PID limit hit" in item for item in result["failures"]))
+        self.assertFalse(result["qualifies"])
 
     def test_durable_driver_binding_is_checked_on_short_offline_fixture(self):
         plan, run, arrivals, gauges, lifecycle = self.fixture()
@@ -131,10 +158,10 @@ class Soak(unittest.TestCase):
                  cold=dict(first_domain_start_ns=100, last_domain_event_ns=200))
         j = dict(engine="java", qualifies=True, driver={"epoch":"b"},
                  cold=dict(first_domain_start_ns=201, last_domain_event_ns=300))
-        java["baseline"]["downstream"]["memory_bytes"] += 1024
+        java["baseline"]["downstream"]["pids_max"] += 1
         with self.assertRaisesRegex(ValueError, "budgets differ"):
             paired(neura, n, java, j)
-        java["baseline"]["downstream"]["memory_bytes"] -= 1024
+        java["baseline"]["downstream"]["pids_max"] -= 1
         j["cold"]["first_domain_start_ns"] = 200
         with self.assertRaisesRegex(ValueError, "lifetimes overlap"):
             paired(neura, n, java, j)

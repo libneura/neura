@@ -13,13 +13,14 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from matrix import capture_pair, digest, read, write  # noqa: E402
+from matrix import capture_pair, digest, fields, get, read, write  # noqa: E402
 from mixed_contract import RATE, STREAM_BLOCKS, case  # noqa: E402
 from stream_contract import BLOCK_BYTES  # noqa: E402
 
 PROFILE = Path(__file__).with_name("profile.json")
 NS = 1_000_000_000
 DOMAINS = ("service", "generator", "downstream")
+CONTROL_KEYS = ("cpus", "quota_us", "period_us", "memory_bytes", "swap_bytes", "pids_max")
 # Qualification and the live driver enforce the same evidence limits.
 MAX_SOCKET_COUNT = 64
 MAX_WIRE_READ = 16 * 1024**3
@@ -57,6 +58,35 @@ def resource_capture(domains):
                     f"{name if name != 'downstream' else 'generator'}_inode"] for name in DOMAINS})
 
 
+def read_process_budget(path):
+    group = Path(path)
+    # pids.current counts kernel tasks (threads included), not /proc PIDs.
+    configured = get(group, "pids.max")
+    if not configured.isascii() or not configured.isdecimal() or int(configured) <= 0:
+        raise ValueError("W10 needs an explicit positive, finite cgroup pids.max in every domain")
+    pids_max = int(configured)
+    kernel_tasks = int(get(group, "pids.current"))
+    if not 0 < kernel_tasks <= pids_max:
+        raise ValueError("W10 cgroup task count must be observed within its limit")
+    failures = fields(group, "pids.events")["max"]
+    if failures < 0:
+        raise ValueError("W10 lacked a valid pids.events:max counter")
+    return dict(pids_max=pids_max, kernel_tasks=kernel_tasks, pids_events_max=failures)
+
+
+def capture_soak_resources(domains):
+    snapshot = resource_capture(domains)
+    for name, domain in domains.items():
+        path = Path(domain["cgroup"]).resolve(strict=True)
+        inode = path.stat().st_ino
+        if inode != snapshot["inodes"][name]:
+            raise ValueError(f"W10 {name} domain changed before task accounting")
+        snapshot[name].update(read_process_budget(path))
+        if path.stat().st_ino != inode:
+            raise ValueError(f"W10 {name} domain changed during task accounting")
+    return snapshot
+
+
 def plan(args):
     if not args.authorize_controlled_24h:
         raise ValueError("explicit authorization for a dedicated 24-hour fixture is required")
@@ -75,7 +105,7 @@ def plan(args):
         raise ValueError("incomplete W10 deployment and capture settings")
     domains = {name: dict(cgroup=getattr(args, f"{name}_cgroup"), pid=getattr(args, f"{name}_pid"))
                for name in DOMAINS}
-    snapshot = resource_capture(domains)
+    snapshot = capture_soak_resources(domains)
     write(args.output, dict(profile=profile, profile_sha256=digest(PROFILE), artifacts=artifacts,
                             settings=settings, engine=args.engine, domains=domains, baseline=snapshot))
 
@@ -93,7 +123,7 @@ def gauge(args):
     config = read(args.plan)
     if args.queue_source != config["settings"]["queue"] or args.queue_depth < 0:
         raise ValueError("provide a measured queue gauge from the predeclared source")
-    snapshot = resource_capture(config["domains"])
+    snapshot = capture_soak_resources(config["domains"])
     observed = dict(due_second=args.due_second, monotonic_ns=time.monotonic_ns(),
                     ready=args.ready, boot_id=snapshot["boot_id"], inodes=snapshot["inodes"], roots=snapshot["roots"],
                     queue_source=args.queue_source, queue_depth=args.queue_depth, domains={})
@@ -104,8 +134,8 @@ def gauge(args):
                                         memory_peak=stats["memory_peak"], cpu_usec=stats["cpu"]["usage_usec"],
                                         cpu_throttled_usec=stats["cpu"]["throttled_usec"],
                                         oom=stats["memory_events"]["oom"], oom_kill=stats["memory_events"]["oom_kill"],
-                                        settings={k: stats[k] for k in
-                                                  ("cpus", "quota_us", "period_us", "memory_bytes", "swap_bytes")})
+                                        kernel_tasks=stats["kernel_tasks"], pids_events_max=stats["pids_events_max"],
+                                        settings={k: stats[k] for k in CONTROL_KEYS})
     write(args.output, observed)
 
 
@@ -220,11 +250,10 @@ def audit_gauges(plan, origin, gauges):
             failures.append(f"gauge {second}: readiness or queue limit failed")
         for name in DOMAINS:
             state = row["domains"][name]
-            keys = ("cpus", "quota_us", "period_us", "memory_bytes", "swap_bytes")
-            if state["settings"] != {key: baseline[name][key] for key in keys}:
+            if state["settings"] != {key: baseline[name][key] for key in CONTROL_KEYS}:
                 failures.append(f"gauge {second}: {name} controls changed")
             for key in ("memory_bytes", "memory_peak", "cpu_usec", "cpu_throttled_usec",
-                        "fds", "processes", "oom", "oom_kill"):
+                        "fds", "processes", "oom", "oom_kill", "kernel_tasks", "pids_events_max"):
                 current = nanoseconds(state, key)
                 metrics[name][key].append(current)
                 if key in ("memory_peak", "cpu_usec", "cpu_throttled_usec", "oom", "oom_kill"):
@@ -232,6 +261,10 @@ def audit_gauges(plan, origin, gauges):
                         failures.append(f"gauge {second}: {name} {key} counter reset")
             if state["processes"] < 1 or state["memory_peak"] > baseline[name]["memory_bytes"]:
                 failures.append(f"gauge {second}: {name} process or memory bound failed")
+            if not 0 < state["kernel_tasks"] <= baseline[name]["pids_max"]:
+                failures.append(f"gauge {second}: {name} task limit failed")
+            if state["pids_events_max"] != baseline[name]["pids_events_max"]:
+                failures.append(f"gauge {second}: {name} PID limit hit or counter reset")
             if state["oom"] != baseline[name]["memory_events"]["oom"] or (
                     state["oom_kill"] != baseline[name]["memory_events"]["oom_kill"]):
                 failures.append(f"gauge {second}: {name} reported OOM")
@@ -245,7 +278,8 @@ def audit_gauges(plan, origin, gauges):
     for name, series in metrics.items():
         output = dict(memory_peak=max(series["memory_peak"]), cpu_usec=series["cpu_usec"][-1] - series["cpu_usec"][0],
                       cpu_throttled_usec=series["cpu_throttled_usec"][-1] - series["cpu_throttled_usec"][0],
-                      max_fds=max(series["fds"]), max_processes=max(series["processes"]))
+                      max_fds=max(series["fds"]), max_processes=max(series["processes"]),
+                      max_kernel_tasks=max(series["kernel_tasks"]))
         for field, gate in (("memory_bytes", "max_retained_memory_increase_bytes"),
                             ("fds", "max_retained_fd_increase"), ("processes", "max_retained_process_increase")):
             values = series[field]
@@ -400,8 +434,7 @@ def paired(neura_plan, neura_report, java_plan, java_report):
         if a[key] != b[key]:
             raise ValueError(f"resource evidence differs: {key}")
     for name in DOMAINS:
-        keys = ("cpus", "quota_us", "period_us", "memory_bytes", "swap_bytes")
-        if any(a[name][key] != b[name][key] for key in keys):
+        if any(a[name][key] != b[name][key] for key in CONTROL_KEYS):
             raise ValueError(f"paired {name} budgets differ")
     if neura_report["driver"]["epoch"] == java_report["driver"]["epoch"]:
         raise ValueError("paired W10 driver epochs must be independent")

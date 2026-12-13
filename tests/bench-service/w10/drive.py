@@ -20,8 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from auth_contract import read_keys  # noqa: E402
 from matrix import digest, read, write  # noqa: E402
 from mixed_contract import HOUR_SLOTS, RATE, STREAM_BLOCKS, case, check_json, request_for  # noqa: E402
-from soak import (MAX_DISK, MAX_ROW_BYTES, MAX_SOCKET_COUNT, MAX_WIRE_READ, MAX_WIRE_SENT,
-                  PROFILE, resource_capture)  # noqa: E402
+from soak import (CONTROL_KEYS, MAX_DISK, MAX_ROW_BYTES, MAX_SOCKET_COUNT, MAX_WIRE_READ, MAX_WIRE_SENT,
+                  PROFILE, capture_soak_resources)  # noqa: E402
 from stream_contract import BLOCK_BYTES, require_block  # noqa: E402
 
 NS = 1_000_000_000
@@ -482,15 +482,16 @@ def qualify(plan_file, plan, port):
         raise ValueError("plan does not pin this generator")
     if plan["domains"]["generator"]["pid"] != os.getpid():
         raise ValueError("the plan does not account for this generator PID")
-    live = resource_capture(plan["domains"])
+    live = capture_soak_resources(plan["domains"])
     baseline = plan["baseline"]
     for key in ("roots", "topology", "boot_id", "inodes"):
         if live[key] != baseline[key]:
             raise ValueError(f"controlled resource evidence changed: {key}")
-    keys = ("cpus", "quota_us", "period_us", "memory_bytes", "swap_bytes")
     for name in ("service", "generator", "downstream"):
-        if any(live[name][k] != baseline[name][k] for k in keys):
+        if any(live[name][k] != baseline[name][k] for k in CONTROL_KEYS):
             raise ValueError(f"controlled {name} budget changed")
+        if live[name]["pids_events_max"] != baseline[name]["pids_events_max"]:
+            raise ValueError(f"controlled {name} hit a PID limit or reset its counter before start")
     require_loopback_listener(plan["domains"]["service"]["pid"], port)
     return digest(plan_file)
 

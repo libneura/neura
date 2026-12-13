@@ -75,8 +75,65 @@ peer inputs, profiles, readiness probes and resource controls. Run
 each engine in isolation. Start fresh service, downstream and generator
 processes for the second engine only after all three from the first have
 stopped. Reusing a PID is only valid if its Linux start ticks differ.
-Do **not** run a 24-hour test on the shared
-development sandbox; it does not expose qualifying cgroup controls.
+Do **not** run a 24-hour test on the shared development sandbox;
+`/proc/self/cgroup` can say `0::/` even if neither the cgroup2 mount
+nor the CPU topology needed for validation is visible.
+
+### Runner preflight and go/no-go
+
+Use an already-authorized dedicated Linux host. These are checks, not
+instructions to raise limits, mount filesystems, or change an isolation
+policy. Under the exact identity that will observe the run:
+
+1. Check the cgroup2 mount and the CPU topology:
+   `findmnt -n -t cgroup2 -o TARGET`; for every CPU in each
+   `cpuset.cpus.effective`, verify
+   `/sys/devices/system/cpu/cpu<N>/topology/thread_siblings_list`
+   is readable. Use three distinct, nonnested domain cgroups pinned to
+   disjoint physical cores including SMT siblings. Place the controller
+   and unrelated services outside those allocations. Allocate Java's
+   active processors and carrier settings to match the service profile;
+   don't run the two engines concurrently.
+2. Use fresh accountable cgroups; record the parent hierarchy and check
+   no tighter inherited CPU, memory or PID limit undermines the stated
+   budget. In **each** run domain, verify finite positive `cpu.max`,
+   `memory.max`, and `pids.max`, zero `memory.swap.max`, and readable
+   `cpu.stat`, `memory.current`, `memory.peak`, `memory.events`,
+   `pids.current`, `pids.events`, and `cgroup.procs`. Pin the root
+   PID to the named domain. Inspect `/proc/<pid>/limits` and confirm
+   descriptor headroom for both endpoints and the three listeners.
+   Account kernel tasks including threads separately from process and
+   descriptor counts. Independent observer access to each named root,
+   owned listener and cgroup member descriptor count must be available
+   without weakening the service's isolation. Missing access is a stop.
+3. Verify space for the driver's 512 MiB raw journal cap plus its
+   1 MiB reserve and additional independent lifecycle/gauge evidence;
+   preserve the first run before starting the second. Pin exact source,
+   built Neura host/SDK, binary image, JDK/Tomcat dependency lock,
+   launch arguments, and workload and driver hashes. Use only synthetic
+   credentials. Check the W10 local wire cases on both deployments,
+   and the separate W2/W3 prerequisite checks below. Require independent
+   measured generator/downstream headroom and actual readiness and queue
+   gauges; a guessed zero from a private or unavailable queue is a stop.
+4. Prove the complete observation path in a short diagnostic on the same
+   runner (startup, first valid response, sampled metrics, exact
+   parent/child tracking, drain and evidence writing). Keep it explicitly
+   outside qualification. Once authorized, use fresh plans, cgroups and
+   process generations, then collect the complete 24 hours and audit
+   them before switching engines. A limit-hit increment, resource drift,
+   missing records, unexpected failure or restart is not a passing soak.
+   Preserve the failure receipts and logs; never stitch epochs together.
+
+Use `python3 tests/bench-service/w2/preflight.py controlled --help` for
+the independent W2/W3 resource and matched diagnostic requirements.
+W2 needs a real disposable PostgreSQL service and W3 needs its local
+downstreams. These tests cannot be substituted by W10, and a passing
+W10 request-isolated comparison does not qualify the planned persistent
+parallel runtime. Verify that the exact proposed release configuration
+provides the required lifecycle, isolation, queue and failure controls
+before attempting production qualification. Two serial W10 runs are
+already more than 48 hours including warmup, independent readiness,
+and drain; the 24-hour production service soak can't be compressed.
 
 ```sh
 python3 tests/bench-service/w10/soak.py plan --authorize-controlled-24h --engine neura \
@@ -114,7 +171,10 @@ python3 tests/bench-service/w10/soak.py gauge --plan neura-plan.json \
 The audit checks precise coverage, exact fault outcomes, queues/readiness,
 zero wrong outputs, p99 ≤200 ms and failure <0.1% by class and
 15-minute window. Domain gauges include charged physical memory,
-CPU/throttling, descriptors, process counts and OOM events. Compare
+CPU/throttling, descriptors, process counts, kernel task count and
+PID-limit and OOM events. The finite kernel task limit must hold from
+plan through final sample and match for each engine. An increment or
+reset of `pids.events:max` invalidates the run. Compare
 the second-hour and last-hour medians with a +64 MiB, +16 FD and
 +8 process retention allowance, and keep absolute peaks. This cannot
 rule out a leak slower than those allowances.

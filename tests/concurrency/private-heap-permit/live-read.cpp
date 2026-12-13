@@ -103,7 +103,7 @@ void same(const Output& a, const Output& b) {
           "live read changed task events, schedule or output");
     const auto& e = b.evidence;
     check(e.handoffs <= e.max_reads && e.handoffs == e.settled &&
-          e.handoffs == e.reads + e.bounds && !e.refused,
+          e.handoffs == e.frame_migrations && e.handoffs == e.reads + e.bounds && !e.refused,
           "worker read did not settle each strict borrow exactly once");
 }
 
@@ -157,6 +157,104 @@ void verify(const nvr::Image& image) {
               << " reads_before_step_limit=" << step_limit << '\n';
 }
 
+nvr::Image hook_image(nvr::Image image, bool recurse) {
+    // The current frontend no longer writes old class hooks. Add supported
+    // historical operations to the ordinary compiled child and re-load the
+    // encoded image through the verifier before executing it.
+    image.minor_version = nvr::released_minor_version;
+    image.source_map.reset();
+    const auto graph = std::ranges::find_if(image.graphs, [](const auto& g) {
+        return !g.input_lanes && g.nodes.empty() && g.outputs.empty();
+    });
+    const auto word = std::ranges::find_if(image.types, [](const auto& type) {
+        return type.kind == nvr::TypeKind::Unsigned && type.width == 32;
+    });
+    check(graph != image.graphs.end() && word != image.types.end(), "missing empty graph or hook policy type");
+    const auto empty = static_cast<std::uint32_t>(graph - image.graphs.begin());
+    const auto policy_type = static_cast<std::uint32_t>(word - image.types.begin());
+
+    for (auto& fn : image.functions) {
+        std::uint32_t receiver = nvr::absent;
+        for (std::uint32_t at = 0; at < fn.blocks.size(); ++at) {
+            auto& block = fn.blocks[at];
+            if (block.exits.size() != 1) continue;
+            auto& op = block.exits.front();
+            if (op.kind != nvr::ExitKind::State) continue;
+            if (op.operation == nvr::StateOp::AllocateObject) receiver = op.result_slot;
+            if (op.operation != nvr::StateOp::ReadElement || receiver == nvr::absent) continue;
+            const auto& array = image.types[op.arguments[0].type];
+            if (array.kind != nvr::TypeKind::Array || image.types[array.reference].width != 64) continue;
+            const auto marker_type = fn.frame_types[receiver];
+            check(image.types[marker_type].kind == nvr::TypeKind::Object && !op.poll &&
+                  op.assignments.empty(), "bad fixture receiver/read shape");
+            const auto policy = static_cast<std::uint32_t>(image.constants.size());
+            const auto layout = image.types[marker_type].reference + 1;
+            nvr::Constant name{policy_type, {}};
+            for (unsigned byte = 0; byte < 4; ++byte)
+                name.payload.push_back(static_cast<std::uint8_t>(layout >> (byte * 8)));
+            image.constants.push_back(std::move(name));
+            const auto first = static_cast<std::uint32_t>(fn.blocks.size());
+            const auto resume = op.resume;
+            // Open two distinct events immediately before this read. That
+            // interval has no host, poll or scheduler operation. Close both
+            // on success, or probe same-receiver recursion after returning.
+            for (auto& from : fn.blocks) {
+                for (auto& edge : from.exits) {
+                    if (edge.resume == at) edge.resume = first;
+                    if (edge.error_resume == at) edge.error_resume = first;
+                }
+            }
+            op.resume = first + 2;
+            const auto add = [&](std::uint32_t to, bool enter, std::uint32_t kind) {
+                nvr::Exit edge;
+                edge.kind = nvr::ExitKind::State;
+                edge.operation = enter ? nvr::StateOp::HookEnter : nvr::StateOp::HookLeave;
+                edge.resume = to;
+                if (enter) {
+                    edge.immediate = kind;
+                    edge.arguments = {{nvr::ValueKind::Constant, policy_type, policy},
+                                      {nvr::ValueKind::Slot, marker_type, receiver}};
+                }
+                fn.blocks.push_back({empty, {}, 0, {std::move(edge)}});
+            };
+            add(first + 1, true, 0);
+            add(at, true, 1);
+            add(first + 3, recurse, 0);
+            add(resume, false, 0);
+            return nvr::load(nvr::encode(image));
+        }
+    }
+    throw std::runtime_error("missing real class receiver at W8 read boundary");
+}
+
+void verify_nested_hooks(const nvr::Image& compiled) {
+    unsigned moved = 0;
+    for (bool recurse : {false, true}) {
+        const auto image = hook_image(compiled, recurse);
+        for (auto quantum : {1U, 7U, 1024U}) {
+            const auto baseline = run(image, quantum, 100'000, false, 0);
+            const auto tested = run(image, quantum, 100'000, true, 0);
+            same(baseline, tested);
+            check(tested.evidence.nested_hook_migrations != 0,
+                  "no actual native continuation moved with two open hook events");
+            check(recurse ? tested.result.trap.kind == nvm::TrapKind::HookRecursion
+                          : tested.result.completed && tested.text == "70368744180128 2720 2784\n",
+                  "hook cleanup or same-receiver recursion was lost on migration");
+            const auto serial = settings(quantum, 100'000);
+            auto live = serial;
+            nvm::WorkerHeapReadEvidence evidence;
+            live.worker_heap_read_evidence = &evidence;
+            const auto a = record(image, serial, {});
+            const auto b = record(image, live, {});
+            check(evidence.nested_hook_migrations && nvm::write_trace(a) == nvm::write_trace(b) &&
+                  nvm::replay(image, a, {}, live).matches && nvm::replay(image, b, {}, serial).matches,
+                  "moved legacy hook lifetime changed record or replay");
+            moved += tested.evidence.nested_hook_migrations;
+        }
+    }
+    std::cout << "nested_hook_migrations=" << moved << '\n';
+}
+
 void reject_configuration(const nvr::Image& image) {
     nvm::WorkerHeapReadEvidence evidence;
     nvm::ScalarPairEvidence other;
@@ -183,6 +281,7 @@ int main(int argc, char** argv) {
         const auto image = nvr::load(bytes);
         reject_configuration(image);
         verify(image);
+        verify_nested_hooks(image);
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

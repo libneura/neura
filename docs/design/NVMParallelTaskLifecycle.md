@@ -615,13 +615,18 @@ selected ordinary child task with a verified identity input graph and an
 exact private scalar W8 region array qualifies. The argument reads and
 logical block charge still occur in the ordinary interpreter. All complete
 live typed frame/region roots are published; the narrower inbound-alias
-permit must cover the requested receiver. The authority's frame stays
-unchanged and rooted; the worker borrows the real Heap through the read gate
-with one strict claim. No interpreter scratch, frame address, managed result
-or raw Heap reference is handed back. The thread drops the raw borrow and
-retires its root publication before the authority resumes the same block
-and writes the scalar result. A bounds receipt or a declined profile follows
-the ordinary interpreter trap path.
+permit must cover the requested receiver. The actual frame stack and regions
+move out of the authority. The strictly claimed worker resolves the receiver
+and index in its own scratch from initialized frame slots or a verified
+constant, then borrows the real Heap through the read gate. It cannot change
+the frame cursor, root values or logical credits. No managed result or raw
+Heap reference is returned. The thread drops the raw borrow and retires its
+root publication; the authority restores the original stack and checks its
+budget, cursor and operand identity before releasing escrow and writing the
+scalar result. A bounds receipt or a declined profile follows the ordinary
+interpreter trap path. For older NVR, any open hook stack moves with the
+owning frames and is cleared in the relinquishing stack; an already open
+hook is neither completed nor re-entered during the transfer.
 
 This is a serialized one-operation custody transfer, capped at 32 eligibility
 attempts per run, not a general worker interpreter or an optimization. It does

@@ -1,9 +1,14 @@
 import Std.Program as program;
 import Std.Io.Console as console;
 
+let ReadMarker = class (
+    export let base: uint64 = 0;
+);
+
 const read_cells = func(seed: uint64, index: uint64) -> uint64 {
     let cells: uint64[] = [seed, seed + 7, seed + 19];
-    let total: uint64 = 0;
+    let marker = new ReadMarker();
+    let total = marker.base;
     for (let i = 0; i < 64; i++) {
         // Give every task a few valid slices before the invalid-input
         // branch, then trap at the ordinary ReadElement boundary.

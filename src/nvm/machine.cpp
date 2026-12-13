@@ -1691,6 +1691,7 @@ private:
             initialized_ = std::move(other.initialized_);
             record_ = std::exchange(other.record_, tier3::FrameRecord{});
             regions = std::exchange(other.regions, {});
+            hooks = std::exchange(other.hooks, {});
             budgets = std::exchange(other.budgets, {});
             charged = std::exchange(other.charged, 0);
             return *this;
@@ -7493,6 +7494,7 @@ private:
         // values for native evaluation. All operands have already passed
         // the ordinary Tier-0 read/initialization checks.
         if (private_read_exit(fn, frame.block) != &exit) return std::nullopt;
+        const auto operands = *private_read_operands(fn, fn.blocks[frame.block], exit);
         const auto handle = args[0];
         const auto index = args[1];
         const auto type_index = exit.arguments[0].type;
@@ -7506,10 +7508,13 @@ private:
                 return root.cell.handle == handle && root.cell.heap_type == type_index &&
                        root.cell.kind == EntryKind::Array;
             })) return std::nullopt;
-        // Capture all frame/region roots, not only the permit's private
-        // subset. No VM pointer or live heap reference is put in the job.
-        const auto packet = capture_escrow_roots({}, turn.frames);
-        if (!packet) return std::nullopt;
+        // Publish every live frame/region root before moving the actual
+        // continuation. While it is fenced there is no VM turn/GC work.
+        ScopedEscrowRoots publication(*this);
+        publication.first = register_escrow_roots(turn.id, worker_heap_read_attempts_, turn.frames);
+        if (!publication.first) return std::nullopt;
+        const auto* packet = find_escrow_roots(*publication.first);
+        if (!packet) throw std::logic_error("worker heap read proof lost its root packet");
         const auto roots = std::span(packet->roots).first(packet->count);
 
         ParallelWorkers native(1, 1, ParallelWorkers::Ownership::StrictClaims);
@@ -7518,40 +7523,69 @@ private:
         if (!ticket) throw std::logic_error("worker heap read proof lost its reservation");
 
         PrivateHeapReadGate::Word receipt;
+        std::optional<std::array<std::uint64_t, 2>> resolved;
+        const auto charged = turn.frames.charged;
+        const auto granted = turn.frames.remaining_steps();
+        const auto hooks = turn.frames.hooks;
+        std::size_t worker_hooks = 0;
         bool settled = false;
         std::exception_ptr worker_error;
-        // No authority activity or GC until join. The frame remains rooted
-        // in the VM, immutable for this whole window. The worker owns only
-        // this read and drops its exclusive Heap borrow before publishing a
-        // scalar receipt. It cannot change cursors, budgets, or execution.
-        try {
-            std::jthread worker([&gate, &native, &receipt, &settled, &worker_error,
-                                 expected = *ticket, roots, handle, type_index, index] {
-                try {
-                    const auto claim = native.take_claim(0);
-                    if (!claim || claim->task() != expected)
-                        throw std::logic_error("worker heap read proof acquired the wrong task");
-                    if (gate.begin(0, *claim, roots)) {
-                        if (auto borrow = gate.borrow(0, *claim)) receipt = borrow->load(handle, type_index, index);
-                        if (!gate.finish(0, *claim))
-                            throw std::logic_error("worker heap read proof lost root ownership");
+        {
+            ScalarFrameEscrow fence(turn.frames);
+            if (!turn.frames.hooks.empty()) throw std::logic_error("authority retained open hooks");
+            // Only the owner thread sees the held stack and its frame slots.
+            // It resolves the statically verified slot/constant descriptors
+            // into operation-local scratch, not State's argument buffer.
+            try {
+                std::jthread worker([&gate, &native, &receipt, &settled, &worker_error, &resolved,
+                                     &worker_hooks, &held = fence.held, expected = *ticket, roots,
+                                     source = exit.arguments[0].index, operand = operands.index, type_index] {
+                    try {
+                        const auto claim = native.take_claim(0);
+                        if (!claim || claim->task() != expected)
+                            throw std::logic_error("worker heap read proof acquired the wrong task");
+                        if (gate.begin(0, *claim, roots)) {
+                            const auto top = held.size() - 1;
+                            const auto* initialized = held.initialized(top);
+                            const auto* slots = held.slots(top);
+                            worker_hooks = held.hooks.size();
+                            const auto valid_index = operand.kind == nvr::ValueKind::Constant ||
+                                (operand.kind == nvr::ValueKind::Slot && initialized[operand.index]);
+                            if (initialized[source] && valid_index) {
+                                const std::array scratch{slots[source], operand.kind == nvr::ValueKind::Slot
+                                    ? slots[operand.index] : operand.constant};
+                                resolved = scratch;
+                                if (auto borrow = gate.borrow(0, *claim))
+                                    receipt = borrow->load(scratch[0], type_index, scratch[1]);
+                            }
+                            if (!gate.finish(0, *claim))
+                                throw std::logic_error("worker heap read proof lost root ownership");
+                        }
+                        settled = native.complete_claim(0, *claim);
+                    } catch (...) {
+                        worker_error = std::current_exception();
                     }
-                    settled = native.complete_claim(0, *claim);
-                } catch (...) {
-                    worker_error = std::current_exception();
-                }
-            });
-        } catch (const std::system_error&) {
-            ++evidence.refused;
-            return std::nullopt;
+                });
+            } catch (const std::system_error&) {
+                ++evidence.refused;
+                return std::nullopt;
+            }
         }
         ++evidence.handoffs;
         if (worker_error) std::rethrow_exception(worker_error);
-        if (!settled || collections_ != permit->collection ||
-            scheduler_->current != turn.id || turn.frames.back().block != packet->block ||
-            turn.frames.back().function != packet->function || turn.frames.size() != packet->frame_depth)
-            throw std::logic_error("worker heap read proof did not return to the same authority turn");
+        if (!settled || collections_ != permit->collection || scheduler_->current != turn.id ||
+            turn.frames.back().block != packet->block || turn.frames.back().function != packet->function ||
+            turn.frames.size() != packet->frame_depth || turn.frames.charged != charged ||
+            turn.frames.remaining_steps() != granted || turn.frames.hooks != hooks ||
+            (resolved && (worker_hooks != hooks.size() || *resolved != std::array{handle, index})))
+            throw std::logic_error("worker heap read proof did not return to the same authority continuation");
+        // Resume authority only after the worker released its root/heap
+        // claim and the original frame (including open hooks) returned.
+        unregister_escrow_roots(*publication.first);
+        publication.first.reset();
         ++evidence.settled;
+        if (resolved) ++evidence.frame_migrations;
+        if (resolved && worker_hooks >= 2) ++evidence.nested_hook_migrations;
         if (receipt.status == PrivateHeapReadGate::Status::Read) {
             ++evidence.reads;
             return receipt.bits;

@@ -279,6 +279,8 @@ struct WorkerHeapReadEvidence {
     unsigned bounds = 0;
     unsigned refused = 0;
     unsigned settled = 0;
+    unsigned frame_migrations = 0;
+    unsigned nested_hook_migrations = 0;
 };
 
 struct RunLimits {

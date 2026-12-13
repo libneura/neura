@@ -36,9 +36,145 @@ trace::Operation intent() noexcept {
     return {0x111, 0x222, 0x333, 0x444, 0x555, 0x666, trace::Kind::intent, 3};
 }
 
+constexpr std::uint64_t task_a = 41, task_b = 52, task_provider = 63;
+
+trace::Operation next_operation(std::uint64_t task, unsigned step, std::uint64_t counter) {
+    if (task != task_provider) return {task, 32, step, 123, 1, counter, trace::Kind::shared, 0};
+    if (step == 0) return {task, 17, step, 27, 88, 0, trace::Kind::intent, 0};
+    return {task, 17, step, 27, 88, 1, trace::Kind::answer, 1};
+}
+
+bool answer_legal(std::uint64_t value, const void* pending) noexcept {
+    return *static_cast<const bool*>(pending) && value <= 1;
+}
+
+void check_gate(const trace::Manifest& manifest) {
+    const std::array<std::array<std::uint64_t, 6>, 3> schedules{{
+        {task_a, task_provider, task_a, task_b, task_provider, task_b},
+        {task_b, task_b, task_provider, task_provider, task_a, task_a},
+        {task_provider, task_a, task_b, task_a, task_b, task_provider},
+    }};
+    for (const auto& order : schedules) {
+        trace::Journal record(manifest, order.size());
+        std::array<unsigned, 3> steps{};
+        auto slot = [](std::uint64_t task) { return (task - task_a) / 11; };
+        std::uint64_t counter = 0;
+        for (const auto task : order) {
+            const auto operation = next_operation(task, steps[slot(task)]++, counter);
+            counter += operation.kind == trace::Kind::shared;
+            auto ticket = record.reserve();
+            check(ticket && ticket->commit([&]() noexcept { return operation; }), "record schedule");
+        }
+        check(record.finish(counter), "record terminal outcome");
+        const auto bytes = record.encode();
+        std::array<std::uint64_t, 3> queue{task_a, task_b, task_provider};
+        do {
+            trace::Gate replay(bytes, manifest, order.size());
+            steps.fill(0);
+            counter = 0;
+            bool pending = false;
+            unsigned observations = 0;
+            for (const auto expected_task : order) {
+                bool progressed = false;
+                for (const auto task : queue) {
+                    if (steps[slot(task)] == 2) continue;
+                    auto op = next_operation(task, steps[slot(task)], counter);
+                    auto decision = op.kind == trace::Kind::answer
+                        ? replay.observe(op, answer_legal, &pending) : replay.commit(op);
+                    if (decision.status == trace::GateStatus::parked) {
+                        check(!decision.observation && decision.expected->task == expected_task,
+                              "parked task cannot consume, observe or occupy worker");
+                        continue;
+                    }
+                    check(decision.status == trace::GateStatus::committed && task == expected_task,
+                          "eligible operation executes on same caller");
+                    if (op.kind == trace::Kind::intent) pending = true; // local, no external call.
+                    if (op.kind == trace::Kind::answer) {
+                        check(decision.observation == 1, "recorded virtual answer");
+                        pending = false;
+                        ++observations;
+                    }
+                    if (op.kind == trace::Kind::shared) ++counter;
+                    ++steps[slot(task)];
+                    progressed = true;
+                    break;
+                }
+                check(progressed, "eligible task always makes progress");
+            }
+            check(counter == 4 && observations == 1 && !pending, "replayed program outcomes");
+            check(replay.finish(counter).status == trace::GateStatus::complete, "replay finishes exactly");
+        } while (std::next_permutation(queue.begin(), queue.end()));
+
+        auto start = next_operation(order.front(), 0, 0);
+        for (unsigned mutation = 0; mutation < 5; ++mutation) {
+            trace::Gate revoked(bytes, manifest, order.size());
+            auto op = start;
+            switch (mutation) {
+            case 0: ++op.site; break;
+            case 1: ++op.occurrence; break;
+            case 2: ++op.phase; break;
+            case 3: ++op.object; break;
+            case 4: op.kind = trace::Kind::limit; break;
+            }
+            const auto failed = revoked.commit(op);
+            check(failed.status == trace::GateStatus::identity_mismatch && failed.sequence == 0 &&
+                  failed.expected != failed.attempted, "diagnose wrong operation identity");
+            check(revoked.commit(start).status == failed.status, "divergence remains terminal");
+        }
+        {
+            trace::Gate wrong_input(bytes, manifest, order.size());
+            auto op = start;
+            ++op.input;
+            check(wrong_input.commit(op).status == trace::GateStatus::input_mismatch, "detect changed input");
+        }
+        {
+            trace::Gate bad_result(bytes, manifest, order.size());
+            auto op = start;
+            ++op.result;
+            check(bad_result.commit(op).status == trace::GateStatus::result_mismatch, "cannot fabricate a result");
+        }
+        trace::Gate stalled(bytes, manifest, order.size());
+        check(stalled.check_progress(queue).status == trace::GateStatus::ready, "eligible task avoids false stall");
+        check(stalled.check_progress({}).status == trace::GateStatus::stalled, "missing event source diagnosed");
+        trace::Gate missing(bytes, manifest, order.size());
+        check(missing.finish(0).status == trace::GateStatus::unconsumed_events, "reject premature completion");
+    }
+    {
+        trace::Journal zero(manifest, 0);
+        check(zero.finish(5), "empty trace for completion checks");
+        trace::Gate wrong_outcome(zero.encode(), manifest, 0);
+        check(wrong_outcome.finish(6).status == trace::GateStatus::outcome_mismatch, "validate final outcome");
+        trace::Gate too_many(zero.encode(), manifest, 0);
+        check(too_many.commit(intent()).status == trace::GateStatus::unexpected_event, "reject extra operation");
+    }
+    // Capture contains an invalid answer payload. The gate sees the record
+    // but does not hand it to the application or pretend it committed.
+    trace::Journal bad_answer(manifest, 1);
+    auto op = next_operation(task_provider, 1, 0);
+    op.result = 9;
+    auto ticket = bad_answer.reserve();
+    check(ticket && ticket->commit([&]() noexcept { return op; }) && bad_answer.finish(0), "archive invalid answer");
+    trace::Gate bad(bad_answer.encode(), manifest, 1);
+    const bool awaiting = true;
+    const auto denied = bad.observe(op, answer_legal, &awaiting);
+    check(denied.status == trace::GateStatus::illegal_observation && !denied.observation, "reject impossible answer");
+    trace::Journal no_pending(manifest, 1);
+    op.result = 1;
+    auto captured = no_pending.reserve();
+    check(captured && captured->commit([&]() noexcept { return op; }) && no_pending.finish(0), "archive answer");
+    trace::Gate no_submission(no_pending.encode(), manifest, 1);
+    const bool absent = false;
+    const auto missing_submission = no_submission.observe(op, answer_legal, &absent);
+    check(missing_submission.status == trace::GateStatus::illegal_observation && !missing_submission.observation,
+          "reject valid answer in absence of matching pending request");
+    trace::Gate not_virtual(bad_answer.encode(), manifest, 1);
+    check(not_virtual.commit(op).status == trace::GateStatus::illegal_observation, "answer must come from virtual path");
+}
+
 int main() {
     trace::Manifest manifest{};
     manifest.back() = 7;
+    check_gate(manifest);
     trace::Journal journal(manifest, 2);
     {
         auto rolled_back = journal.reserve();

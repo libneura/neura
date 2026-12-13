@@ -214,8 +214,30 @@ corruption only, not tampering. A validated envelope does not establish
 legal execution or authorize repeating an effect. The decoder cannot
 invoke a provider; intent and answer are just records. This prototype does
 not handle variable-sized results, chunk streaming or durability,
-multi-object dependencies, trace redaction, real parallel execution or
-runtime replay eligibility.
+multi-object dependencies, trace redaction, real parallel scheduler execution or
+runtime-level replay integration.
 
 Build the standalone test with the command in
 `tests/backend/parallel_trace_tests.cpp`.
+
+The internal replay gate consumes only decoded, complete envelopes within
+the caller's event limit. Its cursor uses constant additional memory. One
+owner serializes access; the gate itself takes no locks, owns no runnable
+queue and never waits. A task that does not own the next event receives
+`parked` without advancing the cursor. The same task at the wrong site,
+occurrence, kind, object or phase diverges. The gate independently verifies
+semantic inputs, predicted results and terminal outcome. Preparation must
+not publish a transition. Only a successful gate commit permits the caller
+to publish it, under the caller's transition locks. At quiescence the caller
+checks whether the required logical event source can advance; a missing
+source is a diagnosed terminal stall.
+
+A virtual answer must match the recorded inputs and be legal under a
+caller-provided, non-mutating validation of its virtual pending state and
+value. The gate only returns the value on that validated event boundary.
+It never invokes a real provider. It supplies structured diagnostics
+(cursor and logical keys, without payloads), not user-facing CLI errors.
+The standalone test replays three recorded schedules under all six orders
+of initial eligibility using one execution caller. This does not establish
+real continuation parking, provider virtualization, or scheduler-level
+parallel replay.

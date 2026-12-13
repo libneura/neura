@@ -143,4 +143,85 @@ Capture decode(std::span<const std::uint8_t> bytes, const Manifest& expected, st
     return capture;
 }
 
+namespace {
+EventKey key(const Operation& op) {
+    return {op.task, op.site, op.occurrence, op.object, op.kind, op.phase};
+}
+} // namespace
+
+Gate::Gate(std::span<const std::uint8_t> bytes, const Manifest& manifest, std::size_t max_events)
+    : capture_(decode(bytes, manifest, max_events)) {}
+
+GateDecision Gate::inspect() const {
+    if (terminal_) return *terminal_;
+    GateDecision decision{GateStatus::ready, cursor_, {}, {}, {}};
+    if (cursor_ < capture_.events.size()) decision.expected = key(capture_.events[cursor_].operation);
+    return decision;
+}
+
+GateDecision Gate::fail(GateDecision decision, GateStatus status) {
+    decision.status = status;
+    terminal_ = decision;
+    return decision;
+}
+
+GateDecision Gate::advance(GateDecision decision) {
+    ++cursor_;
+    decision.status = GateStatus::committed;
+    return decision;
+}
+
+GateDecision Gate::compare(const Operation& operation) {
+    auto decision = inspect();
+    if (decision.status != GateStatus::ready) return decision;
+    decision.attempted = key(operation);
+    if (!decision.expected) return fail(decision, GateStatus::unexpected_event);
+    if (decision.expected->task != operation.task) {
+        decision.status = GateStatus::parked;
+        return decision;
+    }
+    if (*decision.expected != *decision.attempted) return fail(decision, GateStatus::identity_mismatch);
+    if (capture_.events[cursor_].operation.input != operation.input) {
+        return fail(decision, GateStatus::input_mismatch);
+    }
+    return decision;
+}
+
+GateDecision Gate::commit(const Operation& operation) {
+    auto decision = compare(operation);
+    if (decision.status != GateStatus::ready) return decision;
+    if (operation.kind == Kind::answer) return fail(decision, GateStatus::illegal_observation);
+    if (capture_.events[cursor_].operation.result != operation.result) {
+        return fail(decision, GateStatus::result_mismatch);
+    }
+    return advance(decision);
+}
+
+GateDecision Gate::observe(const Operation& attempt, ValidateAnswer validate, const void* context) {
+    auto decision = compare(attempt);
+    if (decision.status != GateStatus::ready) return decision;
+    if (attempt.kind != Kind::answer || !validate) return fail(decision, GateStatus::illegal_observation);
+    const auto recorded = capture_.events[cursor_].operation.result;
+    if (!validate(recorded, context)) return fail(decision, GateStatus::illegal_observation);
+    decision.observation = recorded;
+    return advance(decision);
+}
+
+GateDecision Gate::check_progress(std::span<const std::uint64_t> event_sources) {
+    const auto decision = inspect();
+    if (decision.status == GateStatus::ready && decision.expected &&
+        std::ranges::find(event_sources, decision.expected->task) == event_sources.end()) {
+        return fail(decision, GateStatus::stalled);
+    }
+    return decision;
+}
+
+GateDecision Gate::finish(std::uint64_t outcome) {
+    const auto decision = inspect();
+    if (decision.status != GateStatus::ready) return decision;
+    if (decision.expected) return fail(decision, GateStatus::unconsumed_events);
+    if (capture_.outcome != outcome) return fail(decision, GateStatus::outcome_mismatch);
+    return fail(decision, GateStatus::complete);
+}
+
 } // namespace neura::nvm::parallel_trace

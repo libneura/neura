@@ -129,4 +129,62 @@ private:
 // envelope, not the legality of any operation. No services are available here.
 Capture decode(std::span<const std::uint8_t> bytes, const Manifest& expected, std::size_t max_events);
 
+struct EventKey {
+    std::uint64_t task;
+    std::uint64_t site;
+    std::uint64_t occurrence;
+    std::uint64_t object;
+    Kind kind;
+    std::uint8_t phase;
+    bool operator==(const EventKey&) const = default;
+};
+
+enum class GateStatus {
+    ready, committed, parked, identity_mismatch, input_mismatch, result_mismatch,
+    illegal_observation, unconsumed_events, unexpected_event, outcome_mismatch, stalled, complete,
+};
+
+struct GateDecision {
+    GateStatus status;
+    std::uint64_t sequence;
+    std::optional<EventKey> expected;
+    std::optional<EventKey> attempted;
+    // Present only after a validated virtual answer has committed.
+    std::optional<std::uint64_t> observation;
+};
+
+// Single-caller oracle for a bounded complete capture. An owning execution
+// must serialize access and keep task/queue synchronization outside this
+// gate. No lock, I/O, real provider or worker wait occurs here.
+class Gate {
+public:
+    Gate(std::span<const std::uint8_t> bytes, const Manifest& manifest, std::size_t max_events);
+    Gate(const Gate&) = delete;
+    Gate& operator=(const Gate&) = delete;
+    [[nodiscard]] GateDecision inspect() const;
+    // Compute and verify a candidate without mutating observable state.
+    // Publish it only on committed, inside the caller's transition transaction.
+    [[nodiscard]] GateDecision commit(const Operation& operation);
+
+    // For an already eligible virtual response, validate its representation
+    // and legality against caller-owned pending/lifetime state before returning
+    // the recorded value. The predicate must not mutate state or perform I/O.
+    using ValidateAnswer = bool (*)(std::uint64_t, const void*) noexcept;
+    [[nodiscard]] GateDecision observe(const Operation& attempt, ValidateAnswer validate, const void* context);
+
+    // Called only when no computation can advance and the caller knows which
+    // logical tasks could supply events. No host timeout decides replay order.
+    [[nodiscard]] GateDecision check_progress(std::span<const std::uint64_t> event_sources);
+    [[nodiscard]] GateDecision finish(std::uint64_t outcome);
+
+private:
+    GateDecision compare(const Operation& operation);
+    GateDecision fail(GateDecision decision, GateStatus status);
+    GateDecision advance(GateDecision decision);
+
+    const Capture capture_;
+    std::size_t cursor_ = 0;
+    std::optional<GateDecision> terminal_;
+};
+
 } // namespace neura::nvm::parallel_trace

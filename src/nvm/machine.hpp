@@ -134,6 +134,14 @@ struct ScalarPairEvidence {
     unsigned worker_writes = 0;
     unsigned rejected_transitions = 0;
     bool verify_reject_first_transition = false;
+    // Optional authority-side H1 isolation gate for rooted task frames. No
+    // managed operation, references or permits are sent to scalar workers.
+    bool verify_task_heap_permits = false;
+    unsigned private_root_packets = 0;
+    unsigned private_root_refusals = 0;
+    unsigned private_root_matches = 0;
+    unsigned private_root_expirations = 0;
+    unsigned private_root_gc_expirations = 0;
 };
 
 struct RunLimits {

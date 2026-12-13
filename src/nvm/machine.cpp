@@ -972,6 +972,7 @@ public:
 #else
             const auto& evidence = *limits_.scalar_pair_evidence;
             if (evidence.queued_workers > QueuedScalarPool::max_workers ||
+                (evidence.verify_task_heap_permits && evidence.queued_workers == 0) ||
                 (evidence.verify_late_result && evidence.verify_initial_worker_barrier))
                 throw std::invalid_argument("unsupported scalar queue evidence configuration");
             if (!image_.transferable_layouts || !image_.callbacks.empty() || image_.native_library ||
@@ -5558,6 +5559,151 @@ private:
         return true;
     }
 
+    // Authority-only sidecar for one queued scalar slice. These integers do
+    // not grant heap access or create independent roots: the registered
+    // suspended/active frame and region lists retain the actual roots.
+    // Candidate results are discarded after a collection or if any handle,
+    // region, ownership or nonaliasing fact no longer holds at commit.
+    struct TaskHeapPermit {
+        struct Root {
+            ManagedRoot cell;
+            std::uint64_t region;
+        };
+        static constexpr std::size_t max_roots = 16;
+        std::array<Root, max_roots> roots{};
+        std::size_t count = 0;
+        std::uint64_t collection = 0;
+        std::uint64_t task = 0;
+    };
+
+    static bool same_task_root(const TaskHeapPermit::Root& a, const TaskHeapPermit::Root& b) {
+        return a.region == b.region && a.cell.handle == b.cell.handle &&
+               a.cell.heap_type == b.cell.heap_type && a.cell.kind == b.cell.kind;
+    }
+
+    std::optional<TaskHeapPermit> task_heap_permit(std::uint64_t id, const FrameStack& frames, bool active) {
+        if (id == 0 || frames.size() > 16 || frames.regions.size() > 16 ||
+            (active && scheduler_->current != id)) return std::nullopt;
+        constexpr std::size_t max_visits = 4096;
+        constexpr std::size_t max_frame_slots = 256;
+        struct Refused {};
+        TaskHeapPermit permit;
+        permit.task = id;
+        permit.collection = collections_;
+        std::size_t visits = 0;
+        bool nonregion_roots = false;
+        const auto add = [&](std::uint64_t handle) {
+            if (++visits > max_visits) throw Refused{};
+            if (handle == 0) return;
+            const auto roots = std::span(permit.roots).first(permit.count);
+            if (std::ranges::any_of(roots, [&](const auto& root) { return root.cell.handle == handle; })) return;
+            if (permit.count == TaskHeapPermit::max_roots) throw Refused{};
+            const auto ref = heap_.find(handle);
+            if (!ref) throw Refused{};
+            if (!heap_.in_region(ref)) {
+                // Task trampolines may retain an ordinary managed value.
+                // This permit never exposes it; the inbound scan below
+                // rejects any such value that can reach an admitted cell.
+                nonregion_roots = true;
+                return;
+            }
+            const auto kind = heap_.kind(ref);
+            const auto index = heap_.type(ref);
+            // Only exact scalar storage. Graphs, lists, borrow boxes with
+            // references, pointer/resource/kernel backing and native layouts
+            // need separate ownership contracts. No outbound edges accepted.
+            if (kind == EntryKind::Object) {
+                if (index >= image_.layouts.size()) throw Refused{};
+                const auto& layout = image_.layouts[index];
+                if (layout.parent != nvr::absent || !layout.interfaces.empty() ||
+                    layout.fields.size() != heap_.field_count(ref) || layout.fields.size() > max_frame_slots ||
+                    !std::ranges::all_of(layout.fields, [&](auto field) { return detached_scalar(field); }))
+                    throw Refused{};
+            } else if (kind != EntryKind::Array || index >= image_.types.size() ||
+                       type(index).kind != nvr::TypeKind::Array || !detached_scalar(type(index).reference)) {
+                throw Refused{};
+            }
+            std::uint64_t owner = 0;
+            for (const auto& region : frames.regions) {
+                if (!std::ranges::binary_search(region.handles, handle)) continue;
+                if (owner != 0 || region.token == nvr::static_region_token || region.token == 0 ||
+                    region.depth == 0 || region.depth > frames.size()) throw Refused{};
+                owner = region.token;
+            }
+            if (owner == 0) throw Refused{};
+            permit.roots[permit.count++] = {{handle, index, kind}, owner};
+        };
+        try {
+            std::size_t slots = 0;
+            for (std::size_t i = 0; i < frames.size(); ++i) {
+                const auto& frame_types = image_.functions[frames.header(i).function].frame_types;
+                if (frame_types.size() > max_frame_slots - slots) return std::nullopt;
+                slots += frame_types.size();
+                for (std::size_t slot = 0; slot < frame_types.size(); ++slot) {
+                    const auto value_type = frame_types[slot];
+                    if (!frames.initialized(i)[slot] || !nvr::is_reference(type(value_type).kind)) continue;
+                    const auto handle = frames.slots(i)[slot];
+                    const auto ref = heap_.find(handle);
+                    // Check the actual initialized, typed source as well
+                    // as the physical Heap layout/region registry entry.
+                    if (ref && heap_.in_region(ref) && !compatible(ref, value_type)) return std::nullopt;
+                    add(handle);
+                }
+            }
+            for (const auto& region : frames.regions)
+                for (const auto handle : region.handles) add(handle);
+            if (permit.count == 0)
+                return nonregion_roots ? std::nullopt : std::optional{permit};
+            if (heap_.has_storage_aliases()) return std::nullopt;
+
+            // An exact typed inbound scan disallows all non-owner roots
+            // and all heap/scheduler-object edges into the admitted cells,
+            // even if the inbound object's task appears to be the same.
+            // Bound higher-level scans and edge work before any publication.
+            if (scheduler_->tasks.size() > 32 || image_.constants.size() > max_visits ||
+                globals_.size() > max_visits) return std::nullopt;
+            std::size_t all_slots = 0;
+            std::size_t all_frames = 0;
+            const auto count_frames = [&](const FrameStack& stack) {
+                if (stack.size() > max_frame_slots - all_frames) throw Refused{};
+                all_frames += stack.size();
+                for (std::size_t i = 0; i < stack.size(); ++i) {
+                    const auto count = image_.functions[stack.header(i).function].frame_types.size();
+                    if (count > max_visits - all_slots) throw Refused{};
+                    all_slots += count;
+                }
+            };
+            count_frames(frames_);
+            for (const auto& [task_id, task] : scheduler_->tasks) {
+                (void)task_id;
+                count_frames(task.continuation.suspended());
+            }
+            const auto reject_alias = [&](std::uint64_t handle) {
+                if (++visits > max_visits) throw Refused{};
+                if (std::ranges::any_of(std::span(permit.roots).first(permit.count),
+                                       [&](const auto& root) { return root.cell.handle == handle; }))
+                    throw Refused{};
+            };
+            visit_roots({}, nullptr, reject_alias, [&](auto handle, WorkerRootSource) {
+                if (!active) reject_alias(handle);
+            }, [&](auto task, auto handle, TaskRootSource source) {
+                if (task != id || (source != TaskRootSource::Frame && source != TaskRootSource::Region))
+                    reject_alias(handle);
+            });
+            for (auto handle = heap_.next_live(0); handle; handle = heap_.next_live(handle)) {
+                const auto ref = heap_.find(handle);
+                const auto size = heap_.cells(ref);
+                if (size > max_visits - visits) throw Refused{};
+                visits += size;
+                visit_heap_edges(ref, reject_alias);
+                visit_scheduler_edges(handle, reject_alias);
+            }
+        } catch (const Refused&) {
+            return std::nullopt;
+        }
+        return permit;
+    }
+
     bool capture_scalar_candidate(std::uint64_t id, ScalarCandidate& candidate, unsigned budget_share = 2) {
         const auto& task = scheduler_->tasks.at(id);
         const auto& frames = task.continuation.suspended();
@@ -5587,6 +5733,15 @@ private:
         for (std::size_t i = 0; i < fn.frame_types.size(); ++i) {
             job.initialized[i] = detached_scalar(fn.frame_types[i]) && frames.initialized(depth - 1)[i];
             job.slots[i] = job.initialized[i] ? frames.slots(depth - 1)[i] : 0;
+        }
+        if (auto& evidence = *limits_.scalar_pair_evidence;
+            evidence.queued_workers != 0 && evidence.verify_task_heap_permits) {
+            candidate.heap_permit = task_heap_permit(id, frames, false);
+            if (!candidate.heap_permit) {
+                ++evidence.private_root_refusals;
+                return false;
+            }
+            if (candidate.heap_permit->count) ++evidence.private_root_packets;
         }
         job.cursor = frame.block;
         candidate.task = id;
@@ -5763,9 +5918,28 @@ private:
     bool scalar_candidate_matches(const ScalarCandidate& candidate, const ScalarGraphBlock& block,
                                   const nvr::Graph& graph) {
         const auto frame = frames_.back();
-        return &graph == block.graph && frames_.size() == candidate.depth &&
-               frame.function == candidate.function && frame.block == block.block &&
-               std::equal(inputs_.begin(), inputs_.begin() + graph.input_lanes, block.wires.begin());
+        if (&graph != block.graph || frames_.size() != candidate.depth || frame.function != candidate.function ||
+            frame.block != block.block ||
+            !std::equal(inputs_.begin(), inputs_.begin() + graph.input_lanes, block.wires.begin())) return false;
+        if (candidate.heap_permit) {
+            const auto& prior = *candidate.heap_permit;
+            auto& evidence = *limits_.scalar_pair_evidence;
+            std::optional<TaskHeapPermit> current;
+            if (prior.collection == collections_ && prior.task == scheduler_->current) {
+                try { current = task_heap_permit(prior.task, frames_, true); }
+                catch (const std::bad_alloc&) { /* decline, keep the reference step authoritative */ }
+            }
+            if (!current || !std::ranges::equal(std::span(prior.roots).first(prior.count),
+                    std::span(current->roots).first(current->count), same_task_root)) {
+                if (prior.count) {
+                    ++evidence.private_root_expirations;
+                    if (prior.collection != collections_) ++evidence.private_root_gc_expirations;
+                }
+                return false;
+            }
+            if (prior.count) ++evidence.private_root_matches;
+        }
+        return true;
     }
 
     // A worker-prepared pure transition can be installed by the reference
@@ -7208,6 +7382,7 @@ private:
 #ifndef NEURA_WASM_RUNTIME
     struct ScalarCandidate {
         ScalarSliceJob job;
+        std::optional<TaskHeapPermit> heap_permit;
         // Authority-only ticket, bound to one future reference dispatch.
         std::uint64_t task = 0;
         std::uint64_t tick = 0;

@@ -260,18 +260,21 @@ that cannot acknowledge in time is terminated rather than retaining slots
 indefinitely. Such loss can also fail other admitted work in that process.
 Existing physical work can finish until the drain cutoff; anything left
 is terminated and reaped before its capacity is returned. Replacement
-activation is synchronous on the owner thread, separately bounded by up
-to two seconds, and an already-started activation is not interruptible
-by the drain signal. No application work from a replacement can be
-admitted once drain starts. This is an internal embedding lifecycle, not
-a production configuration or a full service readiness or health API.
+activation is synchronous on the owner thread and separately bounded by up
+to two seconds. Drain cancels the readiness and deadline-anchor waits;
+an unadopted child is reaped before returning. No application work from a
+replacement can be admitted once drain starts. This is not a full service
+readiness or health API.
 
 The runtime test uses a real Linux loopback HTTP responder and starts the
 actual host worker executable, checks finite admission, original approved
 bytes after the source pathname is removed, exact independent responses,
-finite-capacity rollover, worker loss, and drain/reaping. This does not
-install an HTTP route in `Host::handle`. The old v1 route and defaults remain
-unchanged. Host/client admission lease transfer, supported capability and
-provider preflight, connection cancellation ownership, process-level
-resource policy and the production readiness/shutdown contract still
-need integration before adding a route or making throughput claims.
+finite-capacity rollover, worker loss, and drain/reaping. The native host has a separately enabled Linux-only plain loopback
+HTTP/1 route. Its same-owner socket observation never reads application
+data to detect disconnection and distinguishes a request send half-close
+from TCP failure. In the limited mode, the mailbox lease is the entire
+host/client request-admission lease; it is neither released early at
+responder detach nor duplicated by the v1 S-1/S-3 machinery. Unsupported
+features fail preflight before bind. The default v1 listener still follows
+its existing policy. See [Server Host](../runtime/ServerHost.md) for the
+preview's explicit bounds and exclusions.

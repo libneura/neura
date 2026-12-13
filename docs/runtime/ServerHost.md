@@ -478,3 +478,52 @@ Under `neura run` without a trace, a server image binds its application services
 ## Not in 0.3.1
 
 HTTP/3, WebSocket and other upgrades, `Upgrade: h2c` and server push (approved decision 9 of the design note, as amended for HTTP/2), and trusted proxies. See the [implementation status](../design/Backend030.md#implementation-status-2026-11-17).
+
+## Experimental prepared App on Linux
+
+The native host has a separate opt-in preview for a **trusted, reviewed,
+SHA-256-pinned App image**. It is not the default `neura serve` path and
+does not qualify the parallel scheduler or a production service.
+
+```sh
+neura-server-host --experimental-prepared-app <reviewed-sha256> \
+  --listen 127.0.0.1:8080 /path/to/app.nvr
+```
+
+The switch must be the first argument. Use exactly one explicit IPv4
+loopback endpoint; port `0` selects an ephemeral port. The only other
+accepted switches are `--max-in-flight` (1–3; default 3),
+`--max-connections` (1–128; default 32), `--request-timeout`
+(1–5 seconds; default 2), and `--drain-timeout` (0–5 seconds; default 3).
+Options from the normal host are not silently ignored: TLS, HTTP/2,
+authentication/session configuration, web assets and rendering, SQL,
+ambient/provider capabilities, replay and native execution are not
+supported by this profile.
+
+The host validates its configuration and starts a dedicated process from
+its own executable through Linux procfs before binding. The process verifies
+a sealed copy of the pinned image, runs a bounded App startup check, and
+installs App-phase kernel syscall restrictions before the check executes.
+The pin does not authenticate a publisher or make the image safe to run
+as untrusted code. Later worker incarnations reuse the same sealed image.
+Each request has a separate App execution and heap; the worker is replaced
+after a bounded number of assignments or an expired deadline-anchor bank.
+
+Only bodyless GET and small buffered responses (up to 512 body bytes)
+are supported. The Host authority must name the listener's actual port
+at `127.0.0.1` or `localhost`. Credential and unsupported headers are
+rejected before App evaluation. The bounded mailbox is both host and
+client admission accounting: some slots may wait for an authenticated
+worker, and no separate v1 queue is used. The host replies 503 when full
+and never retries a committed assignment. A disconnected or timed-out
+request keeps its slot until the worker acknowledges cleanup or has been
+reaped. Physical worker loss may also fail other work assigned to that
+process. The connection responder owns all HTTP writes. On drain, the
+host closes admission, supervises cleanup, then shuts down remaining TCP
+connections.
+
+This profile requires the supported Linux/glibc process, descriptor and
+seccomp facilities. Startup fails closed if those facilities or the
+image's exact provider profile are unavailable. The preview never falls
+back to v1. Do not expose this local diagnostic profile through a proxy
+or use it in place of a production host.

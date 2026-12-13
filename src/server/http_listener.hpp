@@ -1,6 +1,9 @@
 #pragma once
 
 #include "server/http_tls.hpp"
+#ifdef __linux__
+#include "server/http_tcp.hpp"
+#endif
 
 #include <optional>
 
@@ -49,6 +52,12 @@ public:
         const auto bytes = response_bytes();
         return std::move(*this).serve(buffered(respond, bytes));
     }
+
+#ifdef __linux__
+    // Linux plain-HTTP-only mode. Its observer is owned by the responder
+    // call, never shared with an independent reactor.
+    ServeResult serve_observed(const ObservedTcpResponder&, std::stop_token close) &&;
+#endif
 
 private:
     friend class ListenerSet;

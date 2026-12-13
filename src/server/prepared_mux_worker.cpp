@@ -78,12 +78,17 @@ void copy_image(int fd, std::span<const std::uint8_t> bytes) {
     if (::fcntl(fd, F_ADD_SEALS, seals) != 0) fail_errno("seal prepared image");
 }
 
-bool wait_io(int fd, short events, Clock::time_point deadline) {
-    const auto ms = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now()).count();
-    if (ms <= 0) return false;
-    pollfd poll{fd, events, 0};
-    const auto result = ::poll(&poll, 1, static_cast<int>(std::min<std::int64_t>(ms, INT32_MAX)));
-    return result != 0 && (result > 0 || errno == EINTR);
+bool wait_io(int fd, short events, Clock::time_point deadline, std::stop_token cancel = {}) {
+    for (;;) {
+        const auto ms = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now()).count();
+        if (ms <= 0 || cancel.stop_requested()) return false;
+        pollfd poll{fd, events, 0};
+        const auto cap = cancel.stop_possible() ? 10 : INT32_MAX;
+        const auto result = ::poll(&poll, 1, static_cast<int>(std::min<std::int64_t>(ms, cap)));
+        if (result > 0) return !cancel.stop_requested();
+        if (result < 0 && errno != EINTR) return false;
+        if (!result && !cancel.stop_possible()) return false;
+    }
 }
 
 void send_ready(int fd, const ImageDigest& digest, Clock::time_point deadline) {
@@ -126,10 +131,10 @@ bool actual_worker(msghdr& message, pid_t pid) {
     return matched && !unexpected && !(message.msg_flags & (MSG_CTRUNC | MSG_TRUNC));
 }
 
-void receive_ready(int fd, pid_t pid, const ImageDigest& approved, Clock::time_point deadline) {
+void receive_ready(int fd, pid_t pid, const ImageDigest& approved, Clock::time_point deadline, std::stop_token cancel) {
     std::array<std::uint8_t, ready_magic.size() + ImageDigest{}.size()> bytes{};
     std::size_t have = 0;
-    while (have < bytes.size() && wait_io(fd, POLLIN, deadline)) {
+    while (have < bytes.size() && wait_io(fd, POLLIN, deadline, cancel)) {
         iovec chunk{bytes.data() + have, bytes.size() - have};
         alignas(cmsghdr) std::array<char, CMSG_SPACE(sizeof(ucred))> control{};
         msghdr message{};
@@ -142,7 +147,7 @@ void receive_ready(int fd, pid_t pid, const ImageDigest& approved, Clock::time_p
         if (count <= 0 || !actual_worker(message, pid)) break;
         have += static_cast<std::size_t>(count);
     }
-    if (have != bytes.size() || Clock::now() >= deadline ||
+    if (have != bytes.size() || Clock::now() >= deadline || cancel.stop_requested() ||
         !std::equal(ready_magic.begin(), ready_magic.end(), bytes.begin()) ||
         !std::equal(approved.begin(), approved.end(), bytes.begin() + ready_magic.size()))
         throw std::runtime_error("prepared worker startup did not authenticate the expected process and image");
@@ -242,9 +247,9 @@ PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& execut
 }
 
 PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& executable, const PreparedMuxImage& image,
-                                              std::size_t requests, Clock::time_point deadline) {
+                                              std::size_t requests, Clock::time_point deadline, std::stop_token cancel) {
 #ifdef NEURA_PREPARED_MUX_SPAWN
-    if (!executable.is_absolute() || image.fd_ < 0 || !requests || requests > max_requests || Clock::now() >= deadline ||
+    if (cancel.stop_requested() || !executable.is_absolute() || image.fd_ < 0 || !requests || requests > max_requests || Clock::now() >= deadline ||
         ::getuid() != ::geteuid() || ::getgid() != ::getegid() || !default_child_reaping())
         throw std::invalid_argument("unsupported prepared worker launch or child-reaping policy");
 
@@ -287,7 +292,8 @@ PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& execut
     char* argv[] = {program.data(), option.data(), digest.data(), request_count.data(), owner.data(), nullptr};
     char* env[] = {nullptr};
     pid_t pid = -1;
-    if (Clock::now() >= deadline) throw std::runtime_error("prepared worker startup deadline before spawn");
+    if (Clock::now() >= deadline || cancel.stop_requested())
+        throw std::runtime_error("prepared worker startup cancelled or expired before spawn");
     code = ::posix_spawn(&pid, executable.c_str(), &actions.list, nullptr, argv, env);
     if (code) throw std::system_error(code, std::generic_category(), "spawn prepared worker");
     // Keep no copy of the child's endpoint while waiting for Ready. An
@@ -298,10 +304,10 @@ PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& execut
     (void)::close(null_source.take());
     (void)::close(null.take());
     PreparedMuxProcess worker(host.take(), pid);
-    receive_ready(worker.channel_, pid, image.digest_, deadline);
+    receive_ready(worker.channel_, pid, image.digest_, deadline, cancel);
     return worker;
 #endif
-    (void)executable; (void)image; (void)requests; (void)deadline;
+    (void)executable; (void)image; (void)requests; (void)deadline; (void)cancel;
     throw std::runtime_error("prepared worker requires controlled posix_spawn closefrom support");
 }
 
@@ -315,16 +321,16 @@ PreparedMuxProcess::~PreparedMuxProcess() {
 
 int PreparedMuxProcess::release_socket() noexcept { return std::exchange(channel_, -1); }
 
-MuxClock::Anchors PreparedMuxProcess::receive_anchors(Clock::time_point deadline) {
+MuxClock::Anchors PreparedMuxProcess::receive_anchors(Clock::time_point deadline, std::stop_token cancel) {
     std::array<std::uint8_t, MuxClock::anchor_size> bytes{};
     std::size_t have = 0;
-    while (have < bytes.size() && wait_io(channel_, POLLIN, deadline)) {
+    while (have < bytes.size() && wait_io(channel_, POLLIN, deadline, cancel)) {
         const auto read = ::recv(channel_, bytes.data() + have, bytes.size() - have, MSG_DONTWAIT);
         if (read < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
         if (read <= 0) break;
         have += static_cast<std::size_t>(read);
     }
-    if (have == bytes.size() && Clock::now() < deadline)
+    if (have == bytes.size() && Clock::now() < deadline && !cancel.stop_requested())
         if (auto anchors = MuxClock::decode_anchor(bytes)) return *anchors;
     throw std::runtime_error("prepared worker did not return a valid deadline anchor bank");
 }

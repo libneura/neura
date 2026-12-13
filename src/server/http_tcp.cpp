@@ -102,4 +102,24 @@ ConnectionEnd serve_tcp_connection(platform::native_socket descriptor, const Res
     return serve_connection(stream, respond, limits);
 }
 
+#ifdef __linux__
+ConnectionEnd serve_observed_tcp_connection(platform::native_socket descriptor, const ObservedTcpResponder& respond,
+                                            const ConnectionLimits& limits, std::stop_token close) {
+    TcpStream stream(descriptor);
+    if (limits.http2.cleartext || !socket_io::configure(descriptor)) return ConnectionEnd::StreamFailure;
+    // Callback teardown happens before the socket owner closes the fd;
+    // therefore shutdown cannot affect a subsequently reused descriptor.
+    std::stop_callback stop(close, [descriptor] { (void)::shutdown(descriptor, SHUT_RDWR); });
+    const TcpFailureProbe failed = [descriptor, close] {
+        pollfd state{descriptor, 0, 0};
+        return close.stop_requested() ||
+               (::poll(&state, 1, 0) > 0 && (state.revents & (POLLHUP | POLLERR | POLLNVAL)));
+    };
+    return serve_connection(stream, [&respond, &failed](const RequestHead& head, RequestBody& body,
+            ResponseWriter& writer, ConnectionClock::time_point deadline) {
+        respond(head, body, writer, deadline, failed);
+    }, limits);
+}
+#endif
+
 } // namespace neura::server::http

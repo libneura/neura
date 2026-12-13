@@ -46,8 +46,9 @@ struct Generation {
     std::array<Assignment, wire_limits.slots> slots{};
     std::size_t anchor = 0, output_cursor = 0;
 
-    Generation(PreparedMuxProcess child, Clock::time_point started, Clock::time_point deadline)
-        : process(std::move(child)), anchors(process.receive_anchors(deadline)),
+    Generation(PreparedMuxProcess child, Clock::time_point started, Clock::time_point deadline,
+               std::stop_token cancel)
+        : process(std::move(child)), anchors(process.receive_anchors(deadline, cancel)),
           wire(process.release_socket(), PeerRole::Host, wire_limits, 1024, 256),
           rotate_at(started + max_anchor_use) {
         if (Clock::now() >= rotate_at) throw std::runtime_error("prepared worker anchor bank is stale at readiness");
@@ -66,6 +67,7 @@ struct PreparedMuxSupervisor::State {
     const std::shared_ptr<HttpWriterMailbox> box;
     const nvm::ReactorWakeup::Watch wake;
     std::optional<Generation> generation;
+    std::stop_source cancel_startup;
     std::mutex control;
     std::optional<Clock::time_point> stop;
     std::atomic<std::uint64_t> generations{}, reaped{}, assigned{}, retired{}, lost{};
@@ -98,8 +100,9 @@ struct PreparedMuxSupervisor::State {
     void launch() {
         const auto started = Clock::now();
         const auto deadline = started + options.startup_timeout;
-        generation.emplace(PreparedMuxProcess::start(executable, image, options.requests_per_process, deadline),
-                           started, deadline);
+        const auto cancel = cancel_startup.get_token();
+        generation.emplace(PreparedMuxProcess::start(executable, image, options.requests_per_process, deadline, cancel),
+                           started, deadline, cancel);
         pid.store(generation->process.pid());
         ++generations;
     }
@@ -107,6 +110,7 @@ struct PreparedMuxSupervisor::State {
     void drain(Clock::time_point deadline) {
         const std::lock_guard lock(control);
         if (!stop || deadline < *stop) stop = deadline;
+        cancel_startup.request_stop();
         accepting.store(false, std::memory_order_release);
         box->begin_drain();
     }

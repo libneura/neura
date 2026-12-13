@@ -279,6 +279,15 @@ ServeResult AcceptedConnection::serve(const Responder& respond) && {
     return {serve_tcp_connection(state->socket.release(), respond, state->limits.http), std::nullopt};
 }
 
+#ifdef __linux__
+ServeResult AcceptedConnection::serve_observed(const ObservedTcpResponder& respond, std::stop_token close) && {
+    auto state = std::move(state_);
+    if (!state || state->tls || state->limits.http.http2.cleartext)
+        throw std::logic_error("observed responder requires an unused plain HTTP/1 TCP connection");
+    return {serve_observed_tcp_connection(state->socket.release(), respond, state->limits.http, close), std::nullopt};
+}
+#endif
+
 ListenerSet::ListenerSet(std::span<const ListenEndpoint> endpoints, ListenerLimits limits)
     : state_(std::make_unique<State>()) {
     if (endpoints.empty()) throw std::invalid_argument("at least one HTTP listener is required");

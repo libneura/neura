@@ -13,6 +13,10 @@
 #include "server/page_render.hpp"
 #include "server/process_confinement.hpp"
 #include "server/prepared_mux_worker.hpp"
+#ifdef __linux__
+#include "server/prepared_mux_supervisor.hpp"
+#include "server/http_writer_bridge.hpp"
+#endif
 #include "server/json_line.hpp"
 #include "server/request_worker.hpp"
 #include "server/sessions.hpp"
@@ -98,6 +102,10 @@ constexpr std::string_view usage =
     "usage: neura-server-host [options] <image.nvr>\n"
     "\n"
     "Serves a server image over HTTP/1.1, and HTTP/2 in builds with it (docs/runtime/ServerHost.md).\n"
+#ifdef __linux__
+    "Experimental Linux trusted App mode (first argument only):\n"
+    "  --experimental-prepared-app <sha256> --listen 127.0.0.1:PORT [limits] <image.nvr>\n"
+#endif
     "Each request runs in a fresh worker process that executes the whole image once.\n"
     "\n"
     "  --listen <address>:<port>      plain HTTP listener (repeatable; port 0 asks for one)\n"
@@ -509,6 +517,18 @@ private:
     bool pending_ = true;
 };
 
+std::uint64_t request_id_prefix() {
+    std::random_device device;
+    return (static_cast<std::uint64_t>(device()) << 32) | device();
+}
+
+std::string format_request_id(std::uint64_t prefix, std::uint64_t number) {
+    char text[40];
+    std::snprintf(text, sizeof text, "%016llx-%08llx", static_cast<unsigned long long>(prefix),
+                  static_cast<unsigned long long>(number));
+    return text;
+}
+
 class Host {
 public:
     Host(HostOptions options, fs::path executable, SqlHost& sql, std::optional<WebBundle> web)
@@ -519,8 +539,7 @@ public:
         digest.update(std::span<const std::uint8_t>(bytes));
         image_digest_ = digest.finish();
         nvr_check(bytes);
-        std::random_device device;
-        id_prefix_ = (static_cast<std::uint64_t>(device()) << 32) | device();
+        id_prefix_ = request_id_prefix();
         if (const char* text = std::getenv("NEURA_SERVER_TEST_REFUSE_ASSIGN")) {
             refusals_left_ = std::strtol(text, nullptr, 10);
         }
@@ -924,11 +943,7 @@ private:
 #endif
 
     std::string next_id() {
-        const auto number = sequence_.fetch_add(1) + 1;
-        char text[40];
-        std::snprintf(text, sizeof text, "%016llx-%08llx", static_cast<unsigned long long>(id_prefix_),
-                      static_cast<unsigned long long>(number));
-        return text;
+        return format_request_id(id_prefix_, sequence_.fetch_add(1) + 1);
     }
 
     static http::BufferedResponse error_response(int status) {
@@ -2210,6 +2225,165 @@ void print_endpoint(std::string_view what, const http::BoundEndpoint& endpoint) 
               << endpoint.address << (v6 ? "]" : "") << ':' << endpoint.port << '\n';
 }
 
+#ifdef __linux__
+constexpr std::string_view prepared_app_option = "--experimental-prepared-app";
+
+struct PreparedAppOptions {
+    worker::ImageDigest pin{};
+    fs::path image;
+    http::ListenEndpoint endpoint;
+    http::ListenerLimits limits;
+    std::uint32_t max_in_flight = 3;
+    std::chrono::seconds drain_timeout{3};
+};
+
+PreparedAppOptions prepared_app_options(int argc, char** argv) {
+    PreparedAppOptions preview;
+    const auto digest = argc > 2 ? neura::project::Sha256Digest::parse(argv[2]) : std::nullopt;
+    if (!digest) throw std::invalid_argument("experimental prepared App requires a reviewed SHA-256 image pin");
+    const auto hex = digest->hex();
+    for (std::size_t i = 0; i < preview.pin.size(); ++i) {
+        unsigned byte;
+        const auto [end, error] = std::from_chars(hex.data() + 2 * i, hex.data() + 2 * i + 2, byte, 16);
+        if (error != std::errc{} || end != hex.data() + 2 * i + 2)
+            throw std::invalid_argument("experimental prepared App image pin is invalid");
+        preview.pin[i] = static_cast<std::uint8_t>(byte);
+    }
+    preview.limits.connections = 32;
+    preview.limits.http.http2.tls = false;
+    preview.limits.http.http2.cleartext = false;
+    preview.limits.http.request_timeout = 2s;
+    preview.limits.http.head_timeout = 2s;
+    preview.limits.http.body_idle_timeout = 1s;
+    preview.limits.http.request.body_bytes = 0;
+    preview.limits.http.response_bytes = 512;
+    std::set<std::string_view> seen;
+    for (int i = 3; i < argc; ++i) {
+        const std::string_view arg = argv[i];
+        if (!arg.starts_with('-')) {
+            if (!preview.image.empty() || arg.empty())
+                throw std::invalid_argument("experimental prepared App expects one image");
+            preview.image = argv[i];
+            continue;
+        }
+        if (!seen.insert(arg).second)
+            throw std::invalid_argument("experimental prepared App option repeated: " + std::string(arg));
+        const auto value = [&] {
+            if (++i >= argc) throw std::invalid_argument("missing experimental prepared App value for " + std::string(arg));
+            return std::string_view(argv[i]);
+        };
+        if (arg == "--listen") preview.endpoint = parse_endpoint(arg, value());
+        else if (arg == "--max-in-flight") preview.max_in_flight = static_cast<std::uint32_t>(parse_count(arg, value(), 1, 3));
+        else if (arg == "--max-connections") preview.limits.connections = parse_count(arg, value(), 1, 128);
+        else if (arg == "--request-timeout") preview.limits.http.request_timeout = std::chrono::seconds(parse_count(arg, value(), 1, 5));
+        else if (arg == "--drain-timeout") preview.drain_timeout = std::chrono::seconds(parse_count(arg, value(), 0, 5));
+        else throw std::invalid_argument("unsupported experimental prepared App option: " + std::string(arg));
+    }
+    if (preview.image.empty() || preview.endpoint.address != "127.0.0.1")
+        throw std::invalid_argument("experimental prepared App requires one explicit 127.0.0.1 listener and an image");
+    return preview;
+}
+
+bool equals_prepared_token(std::string_view value, std::string_view expected) {
+    return std::ranges::equal(value, expected, [](char a, char b) {
+        return (a >= 'A' && a <= 'Z' ? a + ('a' - 'A') : a) == b;
+    });
+}
+
+int serve_prepared_app(PreparedAppOptions options) {
+    install_signals();
+    confinement::protect_host();
+    // The kernel resolves this to the executable already mapped by this
+    // launching process, not argv[0] or a replaceable installation path.
+    worker::PreparedMuxSupervisor runtime("/proc/self/exe", options.image, options.pin,
+                                           {.mailbox_slots = options.max_in_flight});
+    const auto admission = runtime.mailbox(); // Sole request/client credit; only one client address is supported.
+    options.limits.http.draining = &draining;
+    std::optional<http::ListenerSet> listeners;
+    listeners.emplace(std::span(&options.endpoint, 1), options.limits);
+    const auto endpoint = listeners->endpoints().front();
+    const auto authority = "127.0.0.1:" + std::to_string(endpoint.port);
+    const auto local = "localhost:" + std::to_string(endpoint.port);
+    std::stop_source close_connections;
+    const auto id_prefix = request_id_prefix();
+    // Like v1, reserve the first ordinal for startup. Requests keep the
+    // same host prefix across replacements of the confined process.
+    std::atomic<std::uint64_t> id{1};
+    std::vector<Active> active;
+    struct CloseIdle {
+        std::stop_source& connections;
+        ~CloseIdle() { connections.request_stop(); }
+    } close_idle{close_connections};
+    print_endpoint("listening on", endpoint);
+    std::cout << "neura-server-host: experimental prepared App ready" << std::endl;
+
+    while (!stop_requested && runtime.status().accepting) {
+        std::erase_if(active, [](const Active& entry) { return entry.finished->load(); });
+        auto result = listeners->accept_until(Clock::now() + 50ms);
+        if (result.status == http::AcceptStatus::Exhausted) std::this_thread::sleep_for(accept_backoff);
+        if (result.status != http::AcceptStatus::Accepted) continue;
+        auto connection = std::move(*result.connection);
+        if (connection.peer_address() != "127.0.0.1") continue;
+        auto done = std::make_shared<std::atomic<bool>>(false);
+        const auto quit = close_connections.get_token();
+        active.push_back({std::jthread([&, done, quit, connection = std::move(connection)]() mutable {
+            try {
+                const http::ObservedTcpResponder respond =
+                    [&](const http::RequestHead& head, http::RequestBody&, http::ResponseWriter& writer,
+                        http::ConnectionClock::time_point deadline, const http::TcpFailureProbe& failed) {
+                    const auto single = [&](const auto& predicate) {
+                        return std::ranges::count_if(head.headers, predicate) == 1;
+                    };
+                    const auto allowed_host = [&](const auto& field) {
+                        return field.name == "host" &&
+                               (field.value == authority || equals_prepared_token(field.value, local));
+                    };
+                    const bool host_ok = single([](const auto& field) { return field.name == "host"; }) &&
+                                         single(allowed_host);
+                    if (!host_ok) {
+                        if (writer.start(421, {}, 0) == http::StreamStatus::Ready) (void)writer.finish();
+                        return;
+                    }
+                    neura::nvm::ServerRequest request;
+                    request.request_id = format_request_id(id_prefix, id.fetch_add(1, std::memory_order_relaxed) + 1);
+                    request.peer = "127.0.0.1";
+                    request.method = head.method;
+                    request.target = head.target;
+                    request.scheme = "http";
+                    // Application-facing legacy metadata; the physical
+                    // grant uses the original monotonic deadline instead.
+                    const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        deadline - http::host_deadline_margin - Clock::now()).count();
+                    request.deadline = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::system_clock::now().time_since_epoch()).count() + left;
+                    for (const auto& [name, value] : head.headers) {
+                        // Retain no hop options other than the HTTP parser's
+                        // verified close/keep-alive connection policy.
+                        if (name == "connection" &&
+                            (equals_prepared_token(value, "close") || equals_prepared_token(value, "keep-alive"))) continue;
+                        request.headers.emplace_back(name, value);
+                    }
+                    serve_bodyless_mailbox(admission, std::move(request), head, writer, deadline, failed);
+                };
+                (void)std::move(connection).serve_observed(respond, quit);
+            } catch (...) {}
+            done->store(true);
+        }), done});
+    }
+
+    const bool healthy = runtime.status().accepting;
+    const auto deadline = Clock::now() + options.drain_timeout;
+    runtime.begin_drain(deadline);
+    draining.store(true);
+    listeners.reset();
+    runtime.join(); // Physical request credits retire only after acknowledgement or reaping.
+    while (admission->active() && Clock::now() < deadline) std::this_thread::sleep_for(1ms);
+    close_connections.request_stop(); // Unblocks idle TCP I/O without exposing descriptors to the worker.
+    active.clear();
+    return healthy ? 0 : 1;
+}
+#endif
+
 int serve(HostOptions options, const char* argv0) {
     install_signals();
     confinement::protect_host();
@@ -2594,7 +2768,13 @@ int main(int argc, char** argv) {
             std::cout << neura::tool::version_line() << '\n';
             return 0;
         }
+#ifdef __linux__
+        const bool prepared = argc >= 2 && std::string_view(argv[1]) == prepared_app_option;
+        auto preview = prepared ? std::optional(prepared_app_options(argc, argv)) : std::nullopt;
+        auto options = prepared ? HostOptions{} : read_options(argc, argv);
+#else
         auto options = read_options(argc, argv);
+#endif
         bool removed = false;
         const auto self = neura::tool::executable_path(argv[0]);
 #ifdef _WIN32
@@ -2608,6 +2788,9 @@ int main(int argc, char** argv) {
             std::cerr << neura::tool::removed_generation_message;
             return 1;
         }
+#ifdef __linux__
+        if (preview) return serve_prepared_app(std::move(*preview));
+#endif
         return serve(std::move(options), argv[0]);
     } catch (const std::bad_array_new_length& error) {
         // A size the runtime should have refused first: a bug, status 70

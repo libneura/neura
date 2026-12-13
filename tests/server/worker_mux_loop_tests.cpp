@@ -848,6 +848,21 @@ void prepared_worker_checks(const char* launcher, const char* host_binary, const
               "unexpected helper startup failure");
     }
 
+    // Drain must interrupt a hung authenticated launch as well as
+    // existing requests, never adopting the cancelled child.
+    {
+        const auto frozen = PreparedMuxImage::pin(image, pin);
+        std::stop_source stop;
+        const auto prior = Clock::now();
+        std::jthread cancel([&] { std::this_thread::sleep_for(40ms); stop.request_stop(); });
+        try {
+            (void)PreparedMuxProcess::start(launcher, frozen, 3, prior + 3s, stop.get_token());
+            throw std::logic_error("cancelled worker startup authenticated");
+        } catch (const std::runtime_error&) {
+            check(stop.stop_requested() && Clock::now() < prior + 1s,
+                  "pending worker startup did not promptly respond to drain cancellation");
+        }
+    }
     const auto unsupported = std::filesystem::path(std::string(image) + ".unsupported.nvr");
     {
         const auto bytes = nvr::encode(scoped_image());
@@ -1067,6 +1082,10 @@ int fake_ready_child(std::string_view digest) {
 }
 
 int fake_ready_parent(char** argv) {
+    if (std::string_view(argv[3]) == "3") {
+        std::this_thread::sleep_for(5s);
+        return 1;
+    }
     char option[] = "--helper-fake-ready";
     char* child_argv[] = {argv[0], option, argv[2], nullptr};
     char* env[] = {nullptr};

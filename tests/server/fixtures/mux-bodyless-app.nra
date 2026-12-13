@@ -10,6 +10,9 @@ let Main = module:program.Entry (
     export let main = func(args: string[]) -> program.ExitCode =>
         app.run(new func(context: app.Context) -> result.Result<Unit> =>
             context.serve(app.handler_of(new func(request: app.Request) -> result.Result<app.Response> {
+                if (request.query == "request-id") {
+                    return result.Result<app.Response>.Ok(app.text(200, request.request_id));
+                }
                 last body = prior + "/" + request.query;
                 prior = request.query;
                 return result.Result<app.Response>.Ok(app.text(200, body));

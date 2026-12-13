@@ -5,6 +5,7 @@
 #include "server/worker_mux_clock.hpp"
 
 #include <filesystem>
+#include <stop_token>
 #include <sys/types.h>
 
 namespace neura::server::worker {
@@ -38,7 +39,7 @@ public:
                                     const ImageDigest& approved, std::size_t requests, Clock::time_point deadline);
 
     static PreparedMuxProcess start(const std::filesystem::path& host_executable, const PreparedMuxImage&,
-                                    std::size_t requests, Clock::time_point deadline);
+                                    std::size_t requests, Clock::time_point deadline, std::stop_token cancel = {});
 
     ~PreparedMuxProcess();
     PreparedMuxProcess(PreparedMuxProcess&& other) noexcept;
@@ -47,7 +48,7 @@ public:
     PreparedMuxProcess& operator=(const PreparedMuxProcess&) = delete;
 
     int release_socket() noexcept;
-    MuxClock::Anchors receive_anchors(Clock::time_point deadline);
+    MuxClock::Anchors receive_anchors(Clock::time_point deadline, std::stop_token cancel = {});
     pid_t pid() const noexcept { return pid_; }
     bool reap_until(Clock::time_point deadline);
     void terminate() noexcept;

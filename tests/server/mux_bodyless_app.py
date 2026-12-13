@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Compare an actual SDK Std.App image through the installed CLI and local mux worker.
 
-The CLI listener remains the existing v1 implementation. A separate
-test-only fixture then routes real localhost HTTP into the experimental
-worker without exposing a listener option in the installed CLI.
+The default CLI listener remains the existing v1 implementation. Also
+check local protocol fixtures and, where supported, the explicitly enabled
+native host's restricted loopback App route.
 """
 
 import argparse
@@ -15,6 +15,8 @@ import signal
 import subprocess
 import threading
 import time
+
+import prepared_app_host
 
 
 def http_outputs(neura, image):
@@ -100,7 +102,12 @@ def main():
     subprocess.run([args.worker_fixture, "--verify-native-lifecycle", str(image)], check=True, timeout=20)
     subprocess.run([args.worker_fixture, "--verify-http-mailbox", str(image)], check=True, timeout=20)
     if args.server_host:
-        subprocess.run([args.worker_fixture, "--verify-prepared-worker", args.server_host, str(image)], check=True, timeout=25)
+        prepared = subprocess.run([args.worker_fixture, "--verify-prepared-worker", args.server_host, str(image)],
+                                  check=True, capture_output=True, text=True, timeout=25)
+        if "prepared worker activation unavailable" not in prepared.stdout:
+            prepared_app_host.run(args.server_host, image)
+        else:
+            print(prepared.stdout.strip())
     print("matching Std.App output through v1 and NWM2; live HTTP mailbox lifetime checks passed")
 
 

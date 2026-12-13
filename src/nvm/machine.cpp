@@ -1213,14 +1213,16 @@ public:
                 limits_.task_dump || limits_.block_observer || limits_.join_commit_observer ||
                 limits_.channel_commit_observer || limits_.reference_pair_reservation || limits_.observable_stream ||
                 limits_.scoped_app_request_steps || limits_.scoped_app_credit_lanes || !limits_.host_scope_tracking ||
-                (limits_.host_modes && std::ranges::any_of(*limits_.host_modes, [](auto mode) { return mode > 1; })))
+                (limits_.host_modes && std::ranges::any_of(*limits_.host_modes, [](auto mode) { return mode > 2; })))
                 throw std::invalid_argument("persistent HostWait custody requires the H1 root audit and private tracked FIFO scopes without callbacks");
             for (const auto& function : image_.functions) for (const auto& block : function.blocks)
                 for (const auto& exit : block.exits) {
                     if (exit.kind == nvr::ExitKind::Scheduler) {
                         using Op = nvr::SchedulerOp;
                         if (exit.scheduler != Op::ScopeEnter && exit.scheduler != Op::ScopeExit &&
-                            exit.scheduler != Op::Spawn && exit.scheduler != Op::Join && exit.scheduler != Op::IsFinished)
+                            exit.scheduler != Op::Spawn && exit.scheduler != Op::Join && exit.scheduler != Op::IsFinished &&
+                            exit.scheduler != Op::ScopeCancel && exit.scheduler != Op::ScopeSetDeadline &&
+                            exit.scheduler != Op::TaskCancelled)
                             throw std::invalid_argument("persistent HostWait custody does not support other scheduler operations");
                     } else if (exit.kind == nvr::ExitKind::State) {
                         using Op = nvr::StateOp;
@@ -3489,8 +3491,9 @@ private:
         owner.retired.at(ticket.task.slot) = PersistentHostFrames::Retired{sequence, ticket};
         if (owner.world.claim_task(0, ticket))
             throw std::logic_error("persistent HostWait: retired ownership was reclaimed");
-        std::fprintf(stderr, "VM H1 persistent HostWait retire: task=%llu sequence=%llu terminal=%d stale_rejected=1\n",
-            static_cast<unsigned long long>(id), static_cast<unsigned long long>(sequence), terminal ? 1 : 0);
+        std::fprintf(stderr, "VM H1 persistent HostWait retire: task=%llu sequence=%llu terminal=%d stale_rejected=1 cancelled=%d\n",
+            static_cast<unsigned long long>(id), static_cast<unsigned long long>(sequence), terminal ? 1 : 0,
+            task.cancel_sent ? 1 : 0);
     }
 
     void restore_all_persistent_hosts() {
@@ -3934,15 +3937,24 @@ private:
         for (const auto& held : owner.held)
             if (held) ordered[held->ticket.task.slot] = &*held;
         std::vector<ManagedRoot> oracle;
+        std::size_t closing = 0;
         for (const auto* held : ordered) {
             if (!held) continue;
             const auto& key = held->origin;
             const auto request = scheduler_->requests.find(key.sequence);
             const auto& task = scheduler_->tasks.at(key.task);
             if (request == scheduler_->requests.end() || request->second != key.task ||
-                task.state != TaskState::HostWait || !task.continuation.suspended().empty() ||
+                task.state != TaskState::HostWait || !task.continuation.suspended().empty() || task.started_wait ||
                 task.waiting_for != key.sequence || task.context != key.context || task.pending.import != key.import)
                 throw std::logic_error("persistent HostWait: collection met the wrong or doubly rooted owner");
+            if (task.cancel_sent) {
+                // A revoked App scope no longer admits provider effects, but
+                // the canonical parked frame is needed to commit its one
+                // legitimate answer (including a raced ready result).
+                if (!task.cancellable || !cancelled(key.context))
+                    throw std::logic_error("persistent HostWait: unowned cancelled receipt");
+                ++closing;
+            }
             verify_frame_root_plan(held->frames);
             auto exact = persistent_frame_roots(held->frames);
             if (!exact) throw std::logic_error("persistent HostWait: canonical oracle lost its parked roots");
@@ -3968,8 +3980,8 @@ private:
             return std::ranges::none_of(ordinary, [&](const auto& rest) { return root.handle == rest.handle; });
         });
         check_root_audit(audit, false);
-        std::fprintf(stderr, "VM H1 persistent HostWait collect: packets=%zu exclusive=%zu survivors=%zu\n",
-            owner.active, static_cast<std::size_t>(exclusive), audit.expected_survivors.size());
+        std::fprintf(stderr, "VM H1 persistent HostWait collect: packets=%zu exclusive=%zu survivors=%zu closing=%zu\n",
+            owner.active, static_cast<std::size_t>(exclusive), audit.expected_survivors.size(), closing);
     }
 
     bool collect_h1_host_join_roots(std::span<const std::uint64_t> temporaries) {

@@ -19,6 +19,10 @@ PUBLISHED = re.compile(rb"VM H1 persistent HostWait publish: task=(\d+) sequence
 PARKED = re.compile(rb"VM H1 persistent HostWait collect: packets=(\d+) exclusive=(\d+) survivors=(\d+)")
 CAPACITY = re.compile(rb"VM H1 persistent HostWait capacity: task=(\d+) sequence=(\d+) canonical=1")
 REUSED = re.compile(rb"VM H1 persistent HostWait reuse: slot=(\d+) previous=(\d+) current=(\d+) old_rejected=1")
+CLOSING = re.compile(rb"VM H1 persistent HostWait collect: packets=(\d+) exclusive=(\d+) "
+                     rb"survivors=(\d+) closing=([1-9]\d*)")
+CANCELLED_RETIRED = re.compile(rb"VM H1 persistent HostWait retire: task=(\d+) sequence=(\d+) "
+                                rb"terminal=0 stale_rejected=1 cancelled=1")
 RETIRED = re.compile(rb"VM H1 persistent HostWait retire: task=(\d+) sequence=(\d+) terminal=(\d+) stale_rejected=1")
 
 
@@ -107,6 +111,25 @@ def main(neura, neurac, stdlib, fixture):
                  {b"1", b"4"}.issubset(packets for packets, _, _ in collected) and
                  all(min(int(exclusive), int(survivors)) > 0 for _, exclusive, survivors in collected), proof.stderr)
             print(name, "persistent-capacity", reused, proof.stdout.strip())
+
+            cancel_image = build(HERE / "persistent-cancel.nra", name + "-cancel", flags)
+            for reason in ("explicit", "deadline"):
+                for outcome in ("cancelled", "ready"):
+                    case = "host-cancel-" + reason + "-" + outcome
+                    base_run = run(cancel_image, case, clean)
+                    proof = run(cancel_image, case, detached)
+                    need(base_run.returncode == proof.returncode == 0 and base_run.stdout == proof.stdout and
+                         not CLOSING.search(base_run.stderr) and not CANCELLED_RETIRED.search(base_run.stderr),
+                         (name, case, proof.stderr, base_run.stderr))
+                    publication = list(PUBLISHED.finditer(proof.stderr))
+                    closing = list(CLOSING.finditer(proof.stderr))
+                    revoked = list(CANCELLED_RETIRED.finditer(proof.stderr))
+                    need(len(publication) == len(RETIRED.findall(proof.stderr)) == 2 and len(revoked) == 1 and
+                         publication[0][1] == b"0" and int(publication[1][1]) > 0 and closing and
+                         publication[1].start() < closing[0].start() <= closing[-1].start() < revoked[0].start() and
+                         revoked[0].groups() == publication[1].groups()[:2] and
+                         all(int(cut[1]) >= 1 and int(cut[2]) > 0 and cut[4] == b"1" for cut in closing), proof.stderr)
+                    print(name, case, "closing cuts", len(closing), proof.stdout.strip())
 
         persistent_only = run(persistent_image, "persistent-good", clean | {"NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT": "1"})
         need(persistent_only.returncode and b"persistent HostWait custody requires the H1 root audit" in

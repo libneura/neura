@@ -52,7 +52,7 @@ cross-worker managed heap or concurrent sweep in this change.
 
 The private native Tier-0 fixture can also select
 `NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT=1` with both audits. On an ordinary
-overlapping host wait with no cancellation mode, a per-run owner
+overlapping host wait, a per-run owner
 publishes the typed root packet alongside the real wait registration,
 then takes custody of the parked frames **before emitting the host
 request to the provider**. The task record's frame storage is empty
@@ -74,8 +74,8 @@ or destruction restores and retires outstanding packets before
 ordinary cleanup. Neither an old request nor an old packet
 generation can reattach a frame.
 
-This profile deliberately excludes cancellable/started requests,
-timers, scheduler objects, native execution, explicit regions,
+This profile deliberately excludes started requests, timer objects,
+other scheduler objects, native execution, explicit regions,
 aliased storage, soft references, scoped App credits and tracing
 hooks. It does not add a worker, move heap objects or sweep from a
 concurrent mark. It exercises a real shared-heap root handoff on
@@ -91,3 +91,24 @@ cannot claim the fresh occupant. The test also rejects old public
 completion sequences when a fresh request is resident and checks
 that every retained frame supplies its own managed value after
 collection and resume.
+
+### Structured cancellation and deadlines
+
+A scope cancellation revokes the App-facing permission immediately,
+but does not destroy its suspended task or erase the canonical
+request registration. A matching response must still write the original
+frame and let the task observe cancellation at a legal boundary.
+Keep the published typed roots until the owner accepts that one
+response. A copied terminal provider result is not managed root
+storage, even if already physically detached from the provider.
+
+The fixture compares explicit cancellation with virtual scope
+expiry, including the last time tick before expiry. Both use the
+real pending-operation lifecycle. If a response was already ready, it
+wins the final readiness check and is consumed as success;
+otherwise the provider reports the ordinary cancellation error.
+The fixture withholds only copied host data after owner cleanup and
+observes real collections with revoked scopes still rooted until
+their response commits. It rejects stale/duplicate delivery and late
+provider notification. No general timer inventory, trace format or
+stock default changes.

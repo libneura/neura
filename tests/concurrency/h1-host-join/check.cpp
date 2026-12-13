@@ -60,6 +60,7 @@ bool rejects_delivery(nvm::Execution& vm, std::uint64_t sequence, const nvm::Hos
 } // namespace
 
 #include "capacity.hpp"
+#include "cancellation.hpp"
 
 int main(int argc, char** argv) {
     try {
@@ -72,6 +73,10 @@ int main(int argc, char** argv) {
         std::ifstream input(argv[1], std::ios::binary);
         need(static_cast<bool>(input), "could not read SDK image");
         const auto image = nvr::load(std::vector<std::uint8_t>((std::istreambuf_iterator<char>(input)), {}));
+        if (kind.starts_with("host-cancel-")) {
+            check_cancellation(image, kind.starts_with("host-cancel-deadline-"), kind.ends_with("-ready"));
+            return 0;
+        }
         if (kind == "started") {
             nvm::RunLimits limits;
             limits.tier = 0;

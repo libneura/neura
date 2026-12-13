@@ -1,0 +1,54 @@
+import Std.Program as program;
+import Std.Service.RootWitness as witness;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Time.Duration as durations;
+import Std.Core.Result as result;
+
+let Box = class (export let number: int = 0;);
+
+const cancellable = func(seed: int) -> int {
+    last owned: Box = new;
+    owned.number = seed;
+    last answer = match (witness.receive()) {
+        witness.Reply.Ok(parts) => parts[0].byte_length,
+        witness.Reply.Error(code) => if (code == 15) 15 else -999,
+    };
+    return owned.number + answer + (if (cancellation.requested()) 100 else 0);
+};
+
+const allocate = func() -> int {
+    let i = 0;
+    while (i < 400) {
+        last working: Box = new;
+        working.number = i;
+        i = working.number + 1;
+    }
+    return i;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last deadline = args[0] == "deadline";
+        last delivered = args[1] == "ready";
+        let total = 0;
+        scope (group) {
+            if (deadline) {
+                match (group.cancel_after(durations.of_nanos(100))) {
+                    result.Result.Ok(_) => { },
+                    result.Result.Err(_) => { return program.ExitCode.Failure; },
+                }
+            }
+            last host_task = spawn cancellable(23);
+            last gate = match (witness.receive()) {
+                witness.Reply.Ok(parts) => parts[0].byte_length,
+                witness.Reply.Error(_) => 0,
+            };
+            if (!deadline) {
+                group.cancel();
+                group.cancel();
+            }
+            total = gate + allocate() + host_task.join();
+        }
+        return if (total == (if (delivered) 528 else 540)) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

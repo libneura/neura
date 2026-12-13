@@ -1427,15 +1427,22 @@ public:
 #ifdef NEURA_WASM_RUNTIME
             throw std::invalid_argument("prepared spawn proof requires a native run");
 #else
+            const auto& prepared = *limits_.prepared_spawn_evidence;
+            const auto* fifo = limits_.reference_pair_reservation;
             if (limits_.tier != 0 || limits_.graph_device || limits_.jit == jit::Mode::On ||
                 limits_.tier_shadow || tier_shadow_enabled() || limits_.parallel_workers != 1 ||
                 !image_.transferable_layouts || !image_.callbacks.empty() || image_.native_library ||
                 std::ranges::any_of(image_.imports, [](const auto& import) { return import.name.starts_with("neura.ffi."); }) ||
-                limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence ||
-                limits_.reference_pair_reservation || limits_.background_heap_release ||
+                limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence || limits_.background_heap_release ||
                 limits_.verify_background_mark || limits_.verify_concurrent_object_mark || limits_.observable_stream ||
-                limits_.host_scope_tracking || limits_.scoped_app_request_steps || limits_.scoped_app_credit_lanes)
-                throw std::invalid_argument("prepared spawn proof requires an isolated tier-0 task run");
+                limits_.host_scope_tracking || limits_.scoped_app_request_steps || limits_.scoped_app_credit_lanes ||
+                prepared.compose_join_reissue != static_cast<bool>(fifo) ||
+                (fifo && (!fifo->verify_native_scalar_fragments || !fifo->verify_native_join_park ||
+                          !fifo->verify_native_join_reissue || fifo->verify_native_stores ||
+                          fifo->verify_native_writer_handoff || fifo->native_scalar_width != 1 ||
+                          limits_.task_quantum > 2 || limits_.observer || limits_.block_observer || limits_.task_dump ||
+                          limits_.channel_commit_observer)))
+                throw std::invalid_argument("prepared spawn proof requires isolated tier-0 or exact native Join reissue");
 #endif
         }
         if (limits_.reference_pair_reservation) {
@@ -6017,6 +6024,20 @@ private:
     }
 
 #ifndef NEURA_WASM_RUNTIME
+    struct PreparedChildStamp {
+        std::uint64_t child = 0, parent = 0, scope = 0, tick = 0;
+    };
+    // Keys are monotonically issued task IDs, never recycled. Replacing
+    // one bounded stamp can deny the old proof, never authorize another.
+    using PreparedChildStamps = std::array<PreparedChildStamp, 32>;
+
+    bool prepared_child_committed(std::uint64_t child, std::uint64_t parent, std::uint64_t scope) const noexcept {
+        if (!child || !prepared_child_stamps_) return false;
+        const auto& stamp = (*prepared_child_stamps_)[child % prepared_child_stamps_->size()];
+        return stamp.child == child && stamp.parent == parent && stamp.scope == scope &&
+            stamp.tick <= scheduler_->ticks;
+    }
+
     bool exact_empty_spawn_envelope(std::uint32_t type_id, std::uint64_t handle) const {
         const auto& declared = type(type_id);
         if (!handle || declared.kind != nvr::TypeKind::Object) return false;
@@ -6090,6 +6111,8 @@ private:
         };
         std::optional<Prepared> stage;
         try {
+            if (proof.compose_join_reissue && !prepared_child_stamps_)
+                prepared_child_stamps_ = std::make_unique<PreparedChildStamps>();
             decltype(schedule.tasks) staging;
             auto& child = staging.try_emplace(id).first->second;
             initialize_spawn_child(child, turn, exit, envelope ? std::span<const std::uint64_t>{} : arguments,
@@ -6119,8 +6142,11 @@ private:
                 (!joinable || std::equal(scope.children.begin(), scope.children.end(), stage->children.begin()));
         };
         if (!authority_matches() || !unchanged()) std::terminate();
-        if (proof.reject_first_after_preparation && !proof.preparation_refusals) {
+        if (proof.reject_first_after_preparation && !proof.preparation_refusals &&
+            proof.committed >= proof.reject_after_prepared_commits &&
+            (!proof.compose_join_reissue || joinable)) {
             ++proof.preparation_refusals;
+            proof.injected_rejected_child = id;
             return std::nullopt;
         }
         auto entry_frame = stage->node.mapped().continuation.suspended().back();
@@ -6143,6 +6169,11 @@ private:
             schedule.peak_live = std::max(schedule.peak_live, ++schedule.live);
             schedule.runnable.swap(stage->queue);
             add_live_cells(cells);
+            if (proof.compose_join_reissue && joinable) {
+                auto& stamp = (*prepared_child_stamps_)[id % prepared_child_stamps_->size()];
+                stamp = {id, turn.id, scope_id, tick};
+                ++proof.composed_child_receipts;
+            }
             if (proof.allocation_fence) proof.allocation_fence->store(false, std::memory_order_release);
         };
         commit();
@@ -9743,6 +9774,8 @@ private:
                 receipt->native_admission_refused) continue;
             const auto& permit = receipt->permit;
             const auto& frames = task.continuation.suspended();
+            if (const auto* proof = limits_.prepared_spawn_evidence; proof && proof->compose_join_reissue &&
+                !prepared_child_committed(permit.child, permit.parent, permit.scope)) return nullptr;
             if (task.since_tick != receipt->wake_tick || frames.empty() ||
                 permit.scope_index >= task.scopes.size() || task.scopes[permit.scope_index].id != permit.scope ||
                 cancelled(permit.scope)) return nullptr;
@@ -9889,6 +9922,12 @@ private:
                 FifoJoinPark permit{id, child_id, child->second.context, child->second.parent_scope,
                                     top.function, exit.resume, operand.index, exit.result_slot, result_type};
                 if (!fifo_join_park_live(permit, task)) return false;
+                if (auto* proof = limits_.prepared_spawn_evidence; proof && proof->compose_join_reissue &&
+                    !prepared_child_committed(permit.child, permit.parent, permit.scope)) {
+                    ++proof->unstamped_join_refusals;
+                    if (proof->injected_rejected_child == permit.child) ++proof->injected_child_join_refusals;
+                    return false;
+                }
                 const auto uses_handle = [&](const ScalarOperand& value) {
                     return value.kind == nvr::ValueKind::Slot && value.index == operand.index;
                 };
@@ -10282,6 +10321,8 @@ private:
                 const auto& p = selected[i];
                 if (!p.join || ready[i] != p.task || p.owner->state != TaskState::Runnable ||
                     !fifo_join_park_live(*p.join, *p.owner)) return false;
+                if (const auto* proof = limits_.prepared_spawn_evidence; proof && proof->compose_join_reissue &&
+                    !prepared_child_committed(p.join->child, p.join->parent, p.join->scope)) return false;
                 for (unsigned j = 0; j < width; ++j)
                     if (!selected[j].join || p.join->child == selected[j].task ||
                         (i != j && p.join->child == selected[j].join->child)) return false;
@@ -12640,6 +12681,7 @@ private:
     bool reference_native_start_refused_ = false;
     std::unique_ptr<NativeFifoWorkers> reference_native_workers_;
     std::unique_ptr<NativeJoinTable> native_join_parks_;
+    std::unique_ptr<PreparedChildStamps> prepared_child_stamps_;
     std::optional<FutureHeapRead> future_heap_read_;
     std::unique_ptr<detail::MarkProbe> mark_probe_;
     std::unique_ptr<detail::ConcurrentObjectMarkProbe> concurrent_object_probe_;

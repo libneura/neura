@@ -387,10 +387,17 @@ struct ReferencePairReservationEvidence {
 // the single canonical authority's allocation-free publication.
 struct PreparedSpawnEvidence {
     bool reject_first_after_preparation = false;
+    // Deliberately limited to the typed/plain post-wake proof.
+    bool compose_join_reissue = false;
+    unsigned reject_after_prepared_commits = 0;
+    std::uint64_t injected_rejected_child = 0;
+    unsigned injected_child_join_refusals = 0;
     unsigned prepared = 0;
     unsigned committed = 0;
     unsigned unjoinable_commits = 0;
     unsigned fieldless_authority_bindings = 0;
+    unsigned composed_child_receipts = 0;
+    unsigned unstamped_join_refusals = 0;
     unsigned preparation_refusals = 0;
     unsigned scalar_refusals = 0;
     unsigned size_refusals = 0;

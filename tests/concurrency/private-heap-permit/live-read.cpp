@@ -1240,7 +1240,7 @@ void verify_prepared_spawn(const nvr::Image& compiled, const nvr::Image& managed
     bool refused_mixed = false;
     try { (void)execute(compiled, incompatible); }
     catch (const std::invalid_argument& error) {
-        refused_mixed = std::string_view(error.what()) == "prepared spawn proof requires an isolated tier-0 task run";
+        refused_mixed = std::string_view(error.what()) == "prepared spawn proof requires isolated tier-0 or exact native Join reissue";
     }
     check(refused_mixed && !proof.prepared && !proof.committed,
           "prepared Spawn mixed with concurrent GC shadow verification");
@@ -1273,6 +1273,122 @@ void verify_prepared_spawn(const nvr::Image& compiled, const nvr::Image& managed
     }
     check(heap_trap && swept, "fixture did not enter canonical Spawn collection then HeapLimit");
     std::cout << "prepared_spawn_managed_denied task_cap_precedes_preparation heap_cap=" << heap_trap_cap << '\n';
+}
+
+void verify_composed_spawn_join(const nvr::Image& compiled) {
+    struct Observer final : nvm::JoinCommitObserver {
+        std::vector<std::tuple<nvm::JoinCommit::Kind, std::uint64_t, std::uint64_t, std::uint64_t,
+                               std::uint64_t, std::uint32_t>> events;
+        void committed(const nvm::JoinCommit& event) override {
+            events.emplace_back(event.kind, event.tick, event.parent, event.child, event.scope, event.value);
+        }
+    };
+    for (unsigned q : {1U, 2U}) {
+        const auto image = fifo_join_park_image(compiled, q, true);
+        for (unsigned refusal : {0U, 1U, 2U}) {
+            auto plain = settings(q, 100'000);
+            auto composed = plain;
+            Observer a_events, b_events;
+            std::vector<std::uint64_t> a_schedule, b_schedule;
+            plain.join_commit_observer = &a_events;
+            composed.join_commit_observer = &b_events;
+            plain.schedule = &a_schedule;
+            composed.schedule = &b_schedule;
+            nvm::PreparedSpawnEvidence preparation;
+            preparation.compose_join_reissue = true;
+            preparation.reject_first_after_preparation = refusal == 1;
+            // Refuse a real nested worker child rather than the root's
+            // first nonjoinable task or its two enclosing parents.
+            preparation.reject_after_prepared_commits = 3;
+            preparation.allocation_fence = &native_allocation_fence;
+            nvm::ReferencePairReservationEvidence fifo;
+            fifo.verify_native_scalar_fragments = true;
+            fifo.verify_native_scalar_steal = true;
+            fifo.verify_native_join_park = true;
+            fifo.verify_native_join_reissue = true;
+            fifo.reject_first_native_join_reissue = refusal == 2;
+            fifo.native_scalar_width = 1;
+            fifo.allocation_fence = &native_allocation_fence;
+            composed.prepared_spawn_evidence = &preparation;
+            composed.reference_pair_reservation = &fifo;
+            const auto a = record(image, plain, {});
+            const auto b = record(image, composed, {});
+            check(a.outcome.completed && b.outcome.completed && a.steps == b.steps &&
+                  a.peak_heap_cells == b.peak_heap_cells && a.peak_stack_cells == b.peak_stack_cells &&
+                  a_events.events == b_events.events && a_schedule == b_schedule &&
+                  nvm::write_trace(a) == nvm::write_trace(b),
+                  "composed prepared Spawn and resident Join wake changed canonical results");
+            std::cout << "composed_spawn_join_quantum=" << q << " refusal=" << refusal
+                      << " prepared=" << preparation.committed
+                      << " stamped=" << preparation.composed_child_receipts
+                      << " parks=" << fifo.native_join_parks << " wakes=" << fifo.native_join_wakes
+                      << " reissues=" << fifo.native_join_reissues
+                      << " unstamped_refusals=" << preparation.unstamped_join_refusals
+                      << " fallback_child=" << preparation.injected_rejected_child
+                      << " injected_child_join_refusals=" << preparation.injected_child_join_refusals
+                      << " reissue_refusals=" << fifo.native_join_reissue_refusals
+                      << " refunded=" << fifo.returned_steps << '\n';
+            check(preparation.committed == 7U - static_cast<unsigned>(refusal == 1) &&
+                  preparation.composed_child_receipts == preparation.committed - 1 &&
+                  fifo.native_join_parks && fifo.native_join_wakes == fifo.native_join_parks &&
+                  fifo.native_join_wakes == fifo.native_join_resumes && fifo.native_join_reissues &&
+                  fifo.native_join_reissue_spent_refusals == fifo.native_join_resumes,
+                  "actual prepared Spawn child did not progress through a composed one-shot Join wake reissue");
+            if (refusal == 1) {
+                const auto rejected = preparation.injected_rejected_child;
+                const auto won_canonically = std::ranges::find_if(b_events.events, [&](const auto& event) {
+                    return std::get<3>(event) == rejected && std::get<0>(event) == nvm::JoinCommit::Kind::Parked;
+                });
+                check(rejected && preparation.preparation_refusals == 1 && preparation.injected_child_join_refusals &&
+                      won_canonically != b_events.events.end(),
+                      "ordinary fallback child borrowed the prepared Join authority path or never reached it");
+            }
+            if (refusal == 2) {
+                check(fifo.native_join_reissue_refusals == 1 && fifo.native_join_reissue_reference_dispatches == 1 &&
+                      fifo.returned_steps >= 2 + q, "composed resident rejected grant did not refund and restore");
+            }
+            a_events.events.clear();
+            b_events.events.clear();
+            check(nvm::replay(image, a, {}, composed).matches && nvm::replay(image, b, {}, plain).matches &&
+                  a_events.events == b_events.events, "composed prepared Spawn or Join replay changed effects");
+        }
+    }
+    const auto image = fifo_join_park_image(compiled, 1, true);
+    nvm::PreparedSpawnEvidence preparation;
+    preparation.compose_join_reissue = true;
+    nvm::ReferencePairReservationEvidence fifo;
+    fifo.verify_native_scalar_fragments = true;
+    fifo.verify_native_join_park = true;
+    fifo.verify_native_join_reissue = true;
+    fifo.native_scalar_width = 1;
+    auto limited = settings(1, 100'000);
+    limited.max_tasks = 1;
+    const auto baseline = record(image, limited, {});
+    auto composed = limited;
+    composed.prepared_spawn_evidence = &preparation;
+    composed.reference_pair_reservation = &fifo;
+    const auto capped = record(image, composed, {});
+    check(capped.trap.kind == nvm::TrapKind::TaskLimit &&
+          nvm::write_trace(capped) == nvm::write_trace(baseline) &&
+          preparation.canonical_task_traps == 1 && !preparation.prepared &&
+          !preparation.composed_child_receipts && !fifo.native_join_parks && !fifo.native_join_reissues,
+          "composed profile bypassed the canonical child cap");
+    const auto invalid = [&] {
+        try {
+            (void)record(image, composed, {});
+        } catch (const std::invalid_argument&) {
+            return;
+        }
+        throw std::runtime_error("unsupported prepared Spawn/Join composition was admitted");
+    };
+    preparation.compose_join_reissue = false;
+    invalid();
+    preparation.compose_join_reissue = true;
+    fifo.native_scalar_width = 2;
+    invalid();
+    fifo.native_scalar_width = 1;
+    fifo.verify_native_join_reissue = false;
+    invalid();
 }
 
 void verify_native_pool_destruction(const nvr::Image& image) {
@@ -1577,7 +1693,9 @@ int main(int argc, char** argv) {
                 std::ifstream spawn(argv[8], std::ios::binary);
                 check(static_cast<bool>(spawn), "cannot open compiled fieldless Spawn fixture");
                 const std::vector<std::uint8_t> fieldless((std::istreambuf_iterator<char>(spawn)), {});
-                verify_prepared_spawn(nvr::load(fieldless), compiled);
+                const auto spawning = nvr::load(fieldless);
+                verify_prepared_spawn(spawning, compiled);
+                verify_composed_spawn_join(spawning);
             }
         }
         return 0;

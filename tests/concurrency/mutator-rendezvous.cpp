@@ -1,5 +1,5 @@
-// Standalone: c++ -std=c++20 -pthread -Isrc/nvm src/nvm/mutator_rendezvous.cpp tests/concurrency/mutator-rendezvous.cpp -o /tmp/neura-rendezvous-test
-#include "mutator_rendezvous.hpp"
+// Standalone: c++ -std=c++20 -pthread -Isrc src/nvm/mutator_rendezvous.cpp tests/concurrency/mutator-rendezvous.cpp -o /tmp/neura-rendezvous-test
+#include "nvm/mutator_rendezvous.hpp"
 
 #include <atomic>
 #include <cstdlib>

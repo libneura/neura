@@ -1541,6 +1541,27 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_test(NAME nvm-parallel-workers COMMAND neura_parallel_workers_tests)
     set_tests_properties(nvm-parallel-workers PROPERTIES TIMEOUT 15)
 
+    add_executable(neura_mutator_rendezvous_tests
+        src/nvm/mutator_rendezvous.cpp tests/concurrency/mutator-rendezvous.cpp)
+    target_include_directories(neura_mutator_rendezvous_tests PRIVATE src)
+    target_link_libraries(neura_mutator_rendezvous_tests PRIVATE Threads::Threads)
+    neura_target_defaults(neura_mutator_rendezvous_tests)
+    add_test(NAME nvm-mutator-rendezvous COMMAND neura_mutator_rendezvous_tests)
+
+    add_executable(neura_rendezvous_root_tests src/nvm/mutator_rendezvous.cpp
+        src/nvm/rendezvous_roots.cpp tests/concurrency/rendezvous-roots.cpp)
+    target_include_directories(neura_rendezvous_root_tests PRIVATE src)
+    target_link_libraries(neura_rendezvous_root_tests PRIVATE Threads::Threads)
+    neura_target_defaults(neura_rendezvous_root_tests)
+    add_test(NAME nvm-rendezvous-roots COMMAND neura_rendezvous_root_tests)
+
+    add_executable(neura_parallel_channel_tests tests/model/parallel_channel.cpp)
+    target_include_directories(neura_parallel_channel_tests PRIVATE src)
+    target_link_libraries(neura_parallel_channel_tests PRIVATE Threads::Threads)
+    neura_target_defaults(neura_parallel_channel_tests)
+    add_test(NAME nvm-parallel-channel COMMAND neura_parallel_channel_tests)
+    set_tests_properties(nvm-mutator-rendezvous nvm-rendezvous-roots nvm-parallel-channel PROPERTIES TIMEOUT 30)
+
     add_executable(neura_blocking_pool_tests
         src/nvm/blocking_pool.cpp
         src/nvm/pending_requests.cpp

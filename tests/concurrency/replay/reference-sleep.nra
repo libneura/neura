@@ -1,0 +1,49 @@
+import Std.Concurrent.Channel as channels;
+import Std.Core.Error as errors;
+import Std.Core.Result as result;
+import Std.Program as program;
+import Std.Time.Duration as duration;
+import Std.Time.SystemClock as clock;
+
+const sleeper = func(out: channels.Sender<int>) -> void {
+    match (clock.create().sleep(duration.of_seconds(3))) {
+        result.Result.Ok(_) => {
+            out.send(2);
+        },
+        result.Result.Err(error) => {
+            match (error) {
+                errors.Error.Io { kind, message, path } => {
+                    out.send(if (errors.io_kind_name(kind) == "Cancelled") 1 else 3);
+                },
+                _ => {
+                    out.send(4);
+                },
+            }
+        },
+    }
+};
+
+export let ReferenceSleep = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let statuses = channels.open<int>(2);
+        scope (deadline) {
+            match (deadline.cancel_after(duration.of_millis(5))) {
+                result.Result.Ok(_) => {
+                    spawn sleeper(statuses[0]);
+                    spawn sleeper(statuses[0]);
+                },
+                result.Result.Err(_) => {},
+            }
+        }
+        let first = statuses[1].try_receive();
+        let second = statuses[1].try_receive();
+        let code = match (first) {
+            channels.TryReceived.Value(a) => match (second) {
+                channels.TryReceived.Value(b) => 10 * a + b,
+                _ => 97,
+            },
+            _ => 98,
+        };
+        return program.ExitCode.Status(code);
+    };
+);

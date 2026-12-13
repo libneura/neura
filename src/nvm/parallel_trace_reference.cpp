@@ -4,6 +4,7 @@
 #include "nvr/format.hpp"
 #include "util/sha256.hpp"
 
+#include <algorithm>
 #include <limits>
 
 namespace neura::nvm::parallel_trace::reference {
@@ -14,31 +15,44 @@ constexpr std::uint64_t max_step_profile = 10'000'000;
 constexpr std::size_t max_event_profile = 8192;
 constexpr std::size_t max_image = std::size_t{8} << 20;
 
-nvr::Image load(std::span<const std::uint8_t> bytes, Profile profile) {
+nvr::Image load(std::span<const std::uint8_t> bytes, Profile profile, bool overlap = false) {
     if (profile.max_steps == 0 || profile.max_steps > max_step_profile || profile.max_events > max_event_profile) {
         throw Error(Failure::unsupported, "unsupported reference trace budget");
     }
     nvr::LoadLimits load_limits;
     load_limits.max_image_bytes = max_image;
     auto image = nvr::load(bytes, load_limits);
-    if (!image.transferable_layouts || !image.callbacks.empty() || image.native_library || image.imports.size() != 1) {
-        throw Error(Failure::unsupported, "expected a scoped image with one synchronous clock import");
+    if (!image.transferable_layouts || !image.callbacks.empty() || image.native_library || image.imports.size() != (overlap ? 2U : 1U)) {
+        throw Error(Failure::unsupported, "unsupported scoped reference trace image profile");
     }
-    const auto& import = image.imports.front();
-    if (import.name != "neura.clock.monotonic" || import.interface_version != 1 ||
-        !import.parameter_types.empty() ||
-        image.types.at(import.success_type) != nvr::Type{nvr::TypeKind::Signed, 64} ||
-        image.types.at(import.error_type) != nvr::Type{nvr::TypeKind::Unsigned, 32}) {
-        throw Error(Failure::unsupported, "unsupported reference trace import signature");
+    constexpr nvr::Type sint{nvr::TypeKind::Signed, 64};
+    constexpr nvr::Type uint{nvr::TypeKind::Unsigned, 32};
+    bool monotonic = false;
+    bool sleep = false;
+    for (const auto& import : image.imports) {
+        const bool error_matches = image.types.at(import.error_type) == uint;
+        if (import.name == "neura.clock.monotonic" && import.interface_version == 1 &&
+            import.parameter_types.empty() && image.types.at(import.success_type) == sint &&
+            error_matches && !monotonic) {
+            monotonic = true;
+        } else if (overlap && import.name == "neura.clock.sleep" && import.interface_version == 2 &&
+                   import.parameter_types.size() == 1 && image.types.at(import.parameter_types[0]) == sint &&
+                   image.types.at(import.success_type) == nvr::Type{nvr::TypeKind::Void} && error_matches && !sleep) {
+            sleep = true;
+        } else {
+            throw Error(Failure::unsupported, "unsupported reference trace import signature");
+        }
     }
+    if (!monotonic || overlap != sleep) throw Error(Failure::unsupported, "missing clock or sleep interface");
     return image;
 }
 
-Manifest manifest(std::span<const std::uint8_t> bytes, Profile profile) {
+Manifest manifest(std::span<const std::uint8_t> bytes, Profile profile, bool overlap = false) {
     util::Sha256 hash;
     // Version the fixed reference scheduling/typed payload policy together.
     // This is only a same-build experiment, not a stable compatibility ID.
-    hash.update("NVM reference trace profile: clock-v1 FIFO tier0 quantum16 tasks16 steps=");
+    hash.update(overlap ? "NVM reference trace profile: sleep-v2 two-pending FIFO tier0 quantum16 tasks16 steps=" :
+                         "NVM reference trace profile: clock-v1 FIFO tier0 quantum16 tasks16 steps=");
     hash.update(std::to_string(profile.max_steps));
     hash.update("\n");
     hash.update(bytes);
@@ -107,7 +121,7 @@ Recorded record(std::span<const std::uint8_t> bytes, Profile profile, std::span<
                 journal.mark_incomplete();
                 throw Error(Failure::incomplete, "unused reference observations or incomplete trace");
             }
-            return {{*outcome, run.steps(), ordinal, run.peak_tasks()}, journal.encode()};
+            return {{*outcome, run.steps(), ordinal, run.peak_tasks(), run.peak_pending_requests()}, journal.encode()};
         }
         const auto intent = intent_of(event, ordinal);
         auto request = journal.reserve();
@@ -144,7 +158,7 @@ Report replay(std::span<const std::uint8_t> bytes, Profile profile, std::span<co
         const auto event = run.advance();
         if (const auto outcome = outcome_of(event)) {
             require(gate.finish(*outcome), GateStatus::complete);
-            return {*outcome, run.steps(), ordinal, run.peak_tasks()};
+            return {*outcome, run.steps(), ordinal, run.peak_tasks(), run.peak_pending_requests()};
         }
         const auto intent = intent_of(event, ordinal);
         // A separately parked task is a divergence here: the adapter runs
@@ -155,6 +169,171 @@ Report replay(std::span<const std::uint8_t> bytes, Profile profile, std::span<co
         run.complete(clock_answer(*answer.observation));
         ++ordinal;
     }
+}
+
+namespace {
+constexpr unsigned overlap_events = 9;
+constexpr std::uint64_t cancelled_code = 15;
+constexpr std::uint64_t max_virtual_time = 60'000'000'000;
+
+// Each fixture can contain exactly two outstanding sleep operations. The
+// logical key is the origin task + request ordinal, not an address or FD.
+struct Sleep {
+    std::uint64_t task = 0;
+    std::uint64_t sequence = 0;
+    std::uint64_t import = 0;
+    std::uint64_t duration = 0;
+    bool cancelled = false;
+    bool delivered = false;
+};
+
+template<typename Observe>
+Report overlap_run(const nvr::Image& image, Profile profile, Observe observe) {
+    auto run_limits = limits(profile);
+    run_limits.max_pending_requests = 2;
+    std::vector<std::uint8_t> modes;
+    for (const auto& import : image.imports) modes.push_back(import.name == "neura.clock.sleep" ? 2 : 0);
+    run_limits.host_modes = &modes;
+    Execution run(image, std::span<const std::string>{}, run_limits);
+    std::array<Sleep, 2> sleeps{};
+    unsigned submitted = 0, delivered = 0;
+    std::uint64_t sequence = 0;
+    bool initial_clock = false, expired = false;
+    for (;;) {
+        const auto event = run.advance();
+        switch (event.kind) {
+        case nvm::Event::Kind::HostRequest: {
+            const auto& req = event.request;
+            if (event.started || req.sequence != sequence || req.import >= modes.size()) {
+                throw Error(Failure::unsupported, "unsupported started or misidentified request");
+            }
+            if (modes[req.import] == 0) {
+                if (initial_clock || submitted != 0 || event.overlapping || !req.arguments.empty() || event.task != 0) {
+                    throw Error(Failure::unsupported, "expected root clock read before both sleeps");
+                }
+                const Operation intent{event.task, 1, sequence, req.import, event.tick, 0, Kind::intent, 0};
+                observe(intent);
+                auto answer = answer_of(intent); // initial virtual time is exactly zero
+                run.complete(clock_answer(observe(answer)));
+                initial_clock = true;
+            } else {
+                if (!initial_clock || expired || !event.overlapping || submitted == sleeps.size() ||
+                    req.arguments.size() != 1 || event.task == 0 ||
+                    (submitted && event.task == sleeps[0].task)) {
+                    throw Error(Failure::unsupported, "requires exactly two overlapping child sleeps");
+                }
+                const auto& arg = req.arguments[0];
+                if (arg.bits == 0 || arg.bits > max_virtual_time || !arg.elements.empty() || !arg.bytes.empty()) {
+                    throw Error(Failure::unsupported, "unrepresentable virtual sleep duration");
+                }
+                observe(Operation{event.task, 2, sequence, req.import, arg.bits, event.tick, Kind::intent, 0});
+                sleeps[submitted++] = {event.task, sequence, req.import, arg.bits};
+            }
+            ++sequence;
+            break;
+        }
+        case nvm::Event::Kind::Cancel: {
+            const auto found = std::ranges::find(sleeps, event.sequence, &Sleep::sequence);
+            if (!expired || found == sleeps.end() || found->cancelled || found->delivered) {
+                throw Error(Failure::unsupported, "unexpected or duplicate virtual cancel notice");
+            }
+            observe(Operation{found->task, 2, found->sequence, found->import, event.tick, 0, Kind::resolve, 1});
+            found->cancelled = true;
+            break;
+        }
+        case nvm::Event::Kind::Poll:
+        case nvm::Event::Kind::Waiting: {
+            if (expired) {
+                if (event.timer) throw Error(Failure::unsupported, "second virtual timer is unsupported");
+                bool progressed = false;
+                // One virtual delivery per driver boundary, in request order.
+                for (auto& sleep : sleeps) {
+                    if (!sleep.cancelled || sleep.delivered) continue;
+                    const auto code = observe(Operation{sleep.task, 2, sleep.sequence, sleep.import,
+                                                         event.tick, cancelled_code, Kind::answer, 2});
+                    run.deliver(sleep.sequence, HostCompletion::failed(HostValue{code, {}, {}}));
+                    sleep.delivered = true;
+                    ++delivered;
+                    progressed = true;
+                    break;
+                }
+                if (event.kind == nvm::Event::Kind::Waiting && !progressed) {
+                    throw Error(Failure::incomplete, "waiting without a recorded legal virtual completion");
+                }
+            } else if (event.kind == nvm::Event::Kind::Waiting) {
+                // Expire the advertised scope deadline, only after both
+                // sleeps parked and before either sleep could succeed.
+                if (submitted != sleeps.size() || !event.timer || event.deadline <= 0 ||
+                    static_cast<std::uint64_t>(event.deadline) >= std::min(sleeps[0].duration, sleeps[1].duration)) {
+                    throw Error(Failure::unsupported, "expected one scope deadline before both sleep wake times");
+                }
+                const auto when = static_cast<std::uint64_t>(event.deadline);
+                observe(Operation{0, 3, 0, 0, event.tick, when, Kind::shared, 0});
+                if (run.advance_clock(event.deadline) == 0) {
+                    throw Error(Failure::incomplete, "virtual clock advance expired no deadline");
+                }
+                expired = true;
+            }
+            break;
+        }
+        case nvm::Event::Kind::Trapped:
+        case nvm::Event::Kind::Completed:
+            if (!expired || submitted != sleeps.size() || delivered != submitted) {
+                throw Error(Failure::incomplete, "execution ended before both virtual outcomes were delivered");
+            }
+            if (const auto outcome = outcome_of(event)) {
+                return {*outcome, run.steps(), sequence, run.peak_tasks(), run.peak_pending_requests()};
+            }
+            throw Error(Failure::unsupported, "unsupported overlap terminal outcome");
+        }
+    }
+}
+
+bool equals_observation(std::uint64_t value, const void* expected) noexcept {
+    return value == *static_cast<const std::uint64_t*>(expected);
+}
+
+} // namespace
+
+Recorded record_overlap(std::span<const std::uint8_t> bytes, Profile profile) {
+    const auto image = load(bytes, profile, true);
+    Journal journal(manifest(bytes, profile, true), profile.max_events);
+    // Pre-reserve the complete worst-case supported script before running so
+    // submission cannot consume the space its cancellation requires.
+    std::array<std::optional<Journal::Ticket>, overlap_events> credits{};
+    for (auto& credit : credits) {
+        auto ticket = journal.reserve();
+        if (!ticket) {
+            journal.mark_incomplete();
+            throw Error(Failure::incomplete, "not enough trace capacity for both submission-to-cancellation lifetimes");
+        }
+        credit.emplace(std::move(*ticket));
+    }
+    unsigned count = 0;
+    const auto report = overlap_run(image, profile, [&](const Operation& op) {
+        if (count == credits.size() || !credits[count++]->commit([&]() noexcept { return op; })) {
+            throw Error(Failure::incomplete, "overlap event budget exhausted");
+        }
+        return op.result;
+    });
+    if (!journal.finish(report.outcome)) throw Error(Failure::incomplete, "overlap events left incomplete");
+    return {report, journal.encode()};
+}
+
+Report replay_overlap(std::span<const std::uint8_t> bytes, Profile profile, std::span<const std::uint8_t> encoded) {
+    const auto image = load(bytes, profile, true);
+    Gate gate(encoded, manifest(bytes, profile, true), profile.max_events);
+    const auto report = overlap_run(image, profile, [&](const Operation& op) {
+        if (op.kind == Kind::answer) {
+            const auto answer = gate.observe(op, equals_observation, &op.result);
+            require(answer, GateStatus::committed);
+            return *answer.observation;
+        }
+        require(gate.commit(op), GateStatus::committed);
+        return op.result;
+    });
+    require(gate.finish(report.outcome), GateStatus::complete);
+    return report;
 }
 
 } // namespace neura::nvm::parallel_trace::reference

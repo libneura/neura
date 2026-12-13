@@ -299,3 +299,38 @@ scalar observations, missing observations and insufficient trace capacity.
 This is evidence on actual NVR code in the **reference** execution. It
 does not claim multicore task execution, full v5 runtime replay or M6
 qualification.
+
+### Reference overlap and cancellation profile
+
+The reference adapter also has a separate, test-only overlap profile.
+It validates exactly the monotonic-v1 and sleep-v2 import signatures and
+starts the virtual clock at zero. Both child sleeps must suspend before
+the reference scheduler reports waiting on the scope deadline, which must
+precede either sleep's wake time. Durations are bounded positive signed
+64-bit nanoseconds, the clock is not read from the host, and no actual
+service runs. A second timer, started requests, extra host services and
+unrepresented input or completion kinds are rejected.
+
+Nine records cover the root clock's intent and response, two sleep
+submissions, the deadline, two VM-originated cancel notices and two virtual
+deliveries. Reserve the whole budget before starting the run so neither
+submission can consume the capacity needed to cancel and answer it. Each
+sleep uses its original logical task, request ordinal, import and phase.
+The submission binds the duration and issue tick; cancellation and delivery
+bind their own ticks. Recompute the legal order from the reference
+execution: advance only at its advertised waiting/deadline boundary, then
+observe actual cancellation notices before delivering the typed Cancelled
+error at an eligible poll or wait boundary. Never use the trace to invent
+a cancel or wake a different task. End the capture only after both pending
+operations have a recorded outcome. A run that terminates with an
+outstanding operation does not yield replayable bytes.
+
+Compile `tests/concurrency/replay/reference-sleep.nra` and pass its image
+as the second fixture to the reference adapter test. It verifies a peak of
+two pending sleeps, two cancellations and application status 11 from both
+children observing Cancelled. It rejects insufficient budget, early
+termination, a truncated envelope, an incompatible service interface and a
+structurally valid trace containing an invalid cancellation answer. All
+execution and replay here use one caller and the reference scheduler.
+This is not a general asynchronous-provider implementation, a public trace
+format or production replay qualification.

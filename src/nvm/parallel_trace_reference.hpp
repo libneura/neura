@@ -19,6 +19,7 @@ struct Report {
     std::uint64_t steps;
     std::uint64_t requests;
     std::uint64_t peak_tasks;
+    std::uint64_t peak_pending;
     bool operator==(const Report&) const = default;
 };
 
@@ -42,6 +43,13 @@ Recorded record(std::span<const std::uint8_t> image, Profile profile,
                 std::span<const std::uint64_t> virtual_clock);
 Report replay(std::span<const std::uint8_t> image, Profile profile,
               std::span<const std::uint8_t> bytes);
+
+// Separate two-sleep overlap profile. Its virtual clock begins at zero; the
+// earliest scope deadline cancels both pending operations. No real providers,
+// other completions, retries, or started-request handles are supported.
+Recorded record_overlap(std::span<const std::uint8_t> image, Profile profile);
+Report replay_overlap(std::span<const std::uint8_t> image, Profile profile,
+                      std::span<const std::uint8_t> bytes);
 
 inline constexpr std::uint64_t step_limit = std::uint64_t{1} << 32;
 

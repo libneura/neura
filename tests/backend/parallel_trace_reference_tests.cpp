@@ -1,8 +1,10 @@
 // Build tests/concurrency/replay/reference-clock.nra with neura build and pass
-// its .nvr to this test. Link with neura_nvm and neura_hash. No live provider.
+// its .nvr to this test. For overlap coverage, pass reference-sleep.nvr too.
+// Link with neura_nvm and neura_hash. No live provider.
 #include "nvm/parallel_trace_reference.hpp"
 #include "nvr/format.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <fstream>
@@ -32,10 +34,61 @@ void expect(ref::Failure expected, F fn) {
     check(false, "expected reference adapter failure");
 }
 
+std::vector<std::uint8_t> read_image(const char* path) {
+    std::ifstream stream(path, std::ios::binary);
+    return {(std::istreambuf_iterator<char>(stream)), {}};
+}
+
+void check_overlap(const char* path) {
+    const auto image = read_image(path);
+    const ref::Profile profile{100'000, 9};
+    const auto recorded = ref::record_overlap(image, profile);
+    check(recorded.report.requests == 3 && recorded.report.peak_pending == 2 &&
+          recorded.report.outcome == 11, "both children really park and observe Cancelled");
+    check(ref::replay_overlap(image, profile, recorded.bytes) == recorded.report, "overlap replay");
+    check(ref::record_overlap(image, profile).bytes == recorded.bytes, "overlap capture byte stability");
+    expect(ref::Failure::incomplete, [&] { ref::record_overlap(image, {100'000, 8}); });
+    expect(ref::Failure::incomplete, [&] { ref::record_overlap(image, {1, 9}); });
+
+    // Re-encode a structurally valid capture with bad cancellation answers.
+    // The envelope's eight-byte prefix precedes the profile manifest.
+    trace::Manifest manifest;
+    std::copy_n(recorded.bytes.begin() + 8, manifest.size(), manifest.begin());
+    const auto capture = trace::decode(recorded.bytes, manifest, profile.max_events);
+    unsigned cancels = 0, pending = 0;
+    trace::Journal malformed(manifest, profile.max_events);
+    for (const auto& event : capture.events) {
+        auto op = event.operation;
+        if (op.kind == trace::Kind::intent && op.site == 2) ++pending;
+        if (op.kind == trace::Kind::resolve) ++cancels;
+        if (op.kind == trace::Kind::shared) check(pending == 2 && cancels == 0, "deadline follows both submissions");
+        if (op.kind == trace::Kind::answer && op.site == 2) {
+            check(cancels == 2, "both VM cancel notices precede first virtual delivery");
+            op.result = 0;
+        }
+        auto ticket = malformed.reserve();
+        check(ticket && ticket->commit([&]() noexcept { return op; }), "build malformed journal");
+    }
+    check(malformed.finish(recorded.report.outcome), "marshal invalid typed answer");
+    expect(ref::Failure::diverged, [&] { ref::replay_overlap(image, profile, malformed.encode()); });
+    auto truncated = recorded.bytes;
+    truncated.pop_back();
+    try {
+        (void)ref::replay_overlap(image, profile, truncated);
+        check(false, "truncated trace accepted");
+    } catch (const trace::InvalidCapture&) {}
+    auto changed = neura::nvr::load(image);
+    const auto sleep = std::ranges::find(changed.imports, "neura.clock.sleep", &neura::nvr::Import::name);
+    check(sleep != changed.imports.end(), "fixture sleep import");
+    ++sleep->interface_version;
+    expect(ref::Failure::unsupported, [&] { ref::record_overlap(neura::nvr::encode(changed), profile); });
+    std::cout << "overlap: " << recorded.report.peak_pending << " simultaneous sleeps, "
+              << cancels << " cancellation notices, status " << recorded.report.outcome << '\n';
+}
+
 int main(int argc, char** argv) {
-    check(argc == 2, "pass the compiled scoped clock fixture");
-    std::ifstream stream(argv[1], std::ios::binary);
-    const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(stream)), {});
+    check(argc == 2 || argc == 3, "pass the compiled scoped clock and optional sleep fixtures");
+    const auto bytes = read_image(argv[1]);
     check(!bytes.empty(), "fixture image");
     const ref::Profile profile{100'000, 6};
     const std::array<std::uint64_t, 3> observations{19, 23, 37};
@@ -86,4 +139,5 @@ int main(int argc, char** argv) {
     check(interrupted_at.has_value(), "hit step limit after at least one request");
     std::cout << "scoped reference runs: " << replayed.requests << " observations, status " << replayed.outcome
               << ", " << replayed.steps << " steps; replayed step trap at budget " << *interrupted_at << '\n';
+    if (argc == 3) check_overlap(argv[2]);
 }

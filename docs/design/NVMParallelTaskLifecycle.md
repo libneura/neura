@@ -538,3 +538,30 @@ likewise unavailable to legacy pools. A dedicated one-worker probe yields
 a real NVR cursor to the same native worker, then tries the old tenure and
 bare Task operations before resuming with the current tenure. Rejection does
 not retire any steps or change trace bytes.
+
+### Worker-prepared scalar channel rendezvous
+
+The optional native Tier 0 channel profile can transfer a verified signed
+32-bit send from a worker-owned scalar cursor to the reference authority.
+The worker gets copied scalar inputs and the terminal operand encoding, not
+a managed reference, channel identity, receiver identity, or ability to wake
+a task. A standard-library wrapper may enter at a call poll: its preceding
+empty graph is staged without the channel reference, and the authority
+still executes the actual field read normally before the send.
+
+Admission requires an open zero-capacity channel and an eligible FIFO
+receiver. The authority-only permit records the channel identity, the head
+task's parked-arrival tick and, for a select, its exact receiving arm and
+registration generation. At the sender's real reference dispatch, the
+authority revalidates that permit and the frame operand, then uses the
+worker's scalar value in the existing authoritative rendezvous, including
+the original dequeue, selected-arm commit, notifications and observer order.
+No callback runs between permit validation and the ready FIFO dequeue.
+
+A different FIFO head, cancelled participant, completed registration,
+closed channel or changed frame does not use the saved permit. The
+reference operation handles the current state; no stale registration may
+consume a value or publish a wake. A scope or callback ceiling tightening
+under in-flight leases revokes excess reservations before the next spend.
+This is one authority-committed wake operation, not a parallel shared
+channel implementation, new language mode, or performance claim.

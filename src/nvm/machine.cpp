@@ -392,6 +392,11 @@ struct ScalarGraphBlock {
     };
     std::unique_ptr<CopiedScalarArray> copied_read;
     std::unique_ptr<RegionArrayBuild> region_array;
+    // The worker can resolve only a detached scalar operand. No channel
+    // handle, waiter identity, heap entry, or cancellation state crosses.
+    std::optional<ScalarOperand> wake_payload;
+    std::optional<std::uint64_t> wake_value;
+    bool wake_read_prefix = false;
     const nvr::Graph* graph = nullptr;
     std::vector<std::int64_t> wires;
     std::vector<ScalarOperand> inputs;
@@ -503,6 +508,10 @@ struct ScalarSliceJob {
             if (evaluated == 1) first_graph();
             visited[index] = true;
             if (block.failed) return false;
+            if (block.wake_payload) {
+                block.wake_value = read(*block.wake_payload, block);
+                return false;  // The authority owns the scheduler effect.
+            }
 
             std::uint32_t selected = 0;
             for (unsigned bit = 0; bit < block.selector_width; ++bit) {
@@ -1156,6 +1165,7 @@ public:
                  (!evidence.yield_overlapping_scalar_prefixes || !evidence.verify_escrow_overlap)) ||
                 (evidence.verify_scalar_claim_isolation &&
                  (!evidence.exclusive_scalar_lease || evidence.dual_scalar_escrow || evidence.overlapping_scalar_escrows)) ||
+                (evidence.worker_channel_wake && (!evidence.exclusive_scalar_lease || evidence.dual_scalar_escrow)) ||
                 (!evidence.overlapping_scalar_escrows && evidence.overlap_worker_count != 2) ||
                 (evidence.overlap_worker_count != 2 && evidence.overlap_worker_count != 4 &&
                  evidence.overlap_worker_count != 8) ||
@@ -3596,6 +3606,15 @@ private:
         if (scheduler_)
             for (const auto& entry : scheduler_->budgets)
                 limits_.max_steps = std::min(limits_.max_steps, entry.second.limit);
+#ifndef NEURA_WASM_RUNTIME
+        // Scope/callback ceilings can tighten between detached issuance and
+        // handback. Revoke before any operation could spend both credits.
+        if (overlapping_escrows_ &&
+            overlapping_escrows_->reserved > limits_.max_steps - std::min(steps_, limits_.max_steps)) {
+            ++limits_.scalar_pair_evidence->overlap_budget_revocations;
+            stop_overlapping_escrows();
+        }
+#endif
     }
 
     // What a StepLimit trap at limits_.max_steps names: an open scope's
@@ -5884,13 +5903,14 @@ private:
     // The authority builds a checked profile before any worker gains
     // ownership. Bounded scalar branches may lead to another verified
     // block; a poll or trap can only end the copied slice.
-    bool prepare_scalar_block(const nvr::Function& fn, std::uint32_t cursor, ScalarGraphBlock& plan) {
+    bool prepare_scalar_block(const nvr::Function& fn, std::uint32_t cursor, ScalarGraphBlock& plan,
+                              bool terminal_wake = false) {
         if (cursor >= fn.blocks.size()) return false;
         plan = {};
         const auto& block = fn.blocks[cursor];
         if (block.graph >= image_.graphs.size() || block.exits.empty() || block.exits.size() > 8) return false;
         const auto& graph = image_.graphs[block.graph];
-        if (graph.input_lanes > 1024 || graph.nodes.empty() || graph.nodes.size() > 4096 ||
+        if (graph.input_lanes > 1024 || (!terminal_wake && graph.nodes.empty()) || graph.nodes.size() > 4096 ||
             graph.outputs.size() > 1024 || block.inputs.size() > ScalarSliceJob::max_slots) return false;
         std::size_t edges = 0, high_water = graph.input_lanes;
         for (const auto& node : graph.nodes) {
@@ -5912,6 +5932,12 @@ private:
         for (std::size_t index = 0; index < block.exits.size(); ++index) {
             const auto& exit = block.exits[index];
             plan.contains_poll |= exit.poll;
+            if (terminal_wake) {
+                if (block.exits.size() != 1 || exit.kind != nvr::ExitKind::Scheduler ||
+                    exit.scheduler != nvr::SchedulerOp::ChannelSend || exit.poll || !exit.assignments.empty())
+                    return false;
+                continue;
+            }
             if ((exit.kind != nvr::ExitKind::Continue && exit.kind != nvr::ExitKind::Trap) ||
                 !exit.arguments.empty() || exit.assignments.size() > ScalarSliceJob::max_slots) return false;
             auto& target = plan.exits[index];
@@ -6731,6 +6757,139 @@ private:
         return true;
     }
 
+    // Run-local, authority-only permit. The receiver arrival tick is
+    // unique across re-parks of this task; select adds its own exact generation.
+    struct WorkerWakePermit {
+        std::uint64_t handle, channel_number, arrival_tick;
+        Waiter waiter;
+        std::uint32_t block;
+    };
+
+    std::optional<std::uint64_t> wake_receiver_arrival(std::uint64_t handle, const Waiter& waiter) const {
+        const auto found = scheduler_->tasks.find(waiter.task);
+        if (found == scheduler_->tasks.end()) return std::nullopt;
+        const auto& task = found->second;
+        if (cancelled(task.context)) return std::nullopt;
+        if (waiter.select_arm()) {
+            if (!registered_selection(waiter)) return std::nullopt;
+            const auto& arm = task.select[waiter.arm];
+            if (arm.kind != nvr::SelectArm::Receive || arm.handle != handle) return std::nullopt;
+        } else if (task.state != TaskState::Receiving || task.waiting_for != handle) {
+            return std::nullopt;
+        }
+        return task.since_tick;
+    }
+
+    bool prepare_worker_channel_wake(const nvr::Function& fn, const FrameStack& frames, std::uint32_t cursor,
+                                     ScalarGraphBlock& block, std::optional<WorkerWakePermit>& permit,
+                                     std::optional<std::uint64_t> peeked_handle = {}) {
+        if (cursor >= fn.blocks.size() || fn.blocks[cursor].exits.size() != 1) return false;
+        const auto& exit = fn.blocks[cursor].exits[0];
+        if (exit.kind != nvr::ExitKind::Scheduler || exit.scheduler != nvr::SchedulerOp::ChannelSend ||
+            exit.arguments.size() != 2 || exit.arguments[0].kind != nvr::ValueKind::Slot ||
+            exit.result_slot == nvr::absent) return false;
+        const auto& handle_source = exit.arguments[0];
+        const auto depth = frames.size() - 1;
+        if (handle_source.index >= fn.frame_types.size() ||
+            !nvr::is_reference(type(fn.frame_types[handle_source.index]).kind) ||
+            (!peeked_handle && !frames.initialized(depth)[handle_source.index])) return false;
+        const auto handle = peeked_handle ? *peeked_handle : frames.slots(depth)[handle_source.index];
+        const auto found = scheduler_->channels.find(handle);
+        if (found == scheduler_->channels.end()) return false;
+        const auto& channel = found->second;
+        const auto& element = type(channel.type);
+        if (channel.closed || channel.capacity != 0 || !channel.buffer.empty() ||
+            !channel.senders.empty() || channel.receivers.empty() || element.kind != nvr::TypeKind::Signed ||
+            element.width != 32 || exit.arguments[1].type != channel.type) return false;
+        const auto& waiter = channel.receivers.front();
+        const auto arrival = wake_receiver_arrival(handle, waiter);
+        if (!arrival || !prepare_scalar_block(fn, cursor, block, true)) return false;
+        const auto payload = scalar_operand(fn, exit.arguments[1], block.graph->outputs.size());
+        if (!payload || payload->width != 32) return false;
+        block.wake_payload = *payload;
+        permit = WorkerWakePermit{handle, channel.number, *arrival, waiter, cursor};
+        return true;
+    }
+
+    // A normal source-level send enters the standard-library wrapper at
+    // a call poll. It loads its managed handle in a separate ReadField step.
+    // Peek that field under the authority only to issue the waiter permit.
+    // The detached prefix represents this empty graph without the handle;
+    // the real ReadField still executes authoritatively at its normal step.
+    bool prepare_worker_wake_wrapper(const nvr::Function& fn, const FrameStack& frames, std::uint32_t cursor,
+                                     ScalarGraphBlock& prefix, ScalarGraphBlock& send,
+                                     std::optional<WorkerWakePermit>& permit) {
+        if (cursor >= fn.blocks.size()) return false;
+        const auto& block = fn.blocks[cursor];
+        if (!block.inputs.empty() || block.exits.size() != 1 || block.graph >= image_.graphs.size()) return false;
+        const auto& graph = image_.graphs[block.graph];
+        if (graph.input_lanes || !graph.outputs.empty() || !graph.nodes.empty()) return false;
+        const auto& field = block.exits[0];
+        if (field.kind != nvr::ExitKind::State || field.operation != nvr::StateOp::ReadField ||
+            field.poll || !field.assignments.empty() || field.arguments.size() != 1 ||
+            field.arguments[0].kind != nvr::ValueKind::Slot || field.resume >= fn.blocks.size() ||
+            field.resume == cursor || field.result_slot == nvr::absent) return false;
+        const auto& next = fn.blocks[field.resume];
+        if (next.exits.size() != 1 || next.exits[0].arguments.size() != 2 ||
+            next.exits[0].arguments[0].kind != nvr::ValueKind::Slot ||
+            next.exits[0].arguments[0].index != field.result_slot) return false;
+        const auto& source = field.arguments[0];
+        const auto depth = frames.size() - 1;
+        if (source.index >= fn.frame_types.size() || !frames.initialized(depth)[source.index] ||
+            type(source.type).kind != nvr::TypeKind::Object) return false;
+        const auto owner = heap_.find(frames.slots(depth)[source.index]);
+        if (!owner || heap_.kind(owner) != EntryKind::Object || !compatible(owner, source.type) ||
+            field.immediate >= heap_.field_count(owner) || !heap_.initialized(owner, field.immediate)) return false;
+        if (!prepare_worker_channel_wake(fn, frames, field.resume, send, permit, heap_.field(owner, field.immediate)))
+            return false;
+        prefix.graph = &graph;
+        prefix.block = cursor;
+        prefix.exit_count = 1;
+        prefix.exits[0].resume = field.resume;
+        prefix.wake_read_prefix = true;
+        return true;
+    }
+
+    bool commit_worker_channel_wake(const WorkerWakePermit& permit, const ScalarGraphBlock& block) {
+        auto& evidence = *limits_.scalar_pair_evidence;
+        if (!block.wake_value || *block.wake_value > UINT32_MAX || permit.block != block.block)
+            return false;
+        const auto fail = [&] {
+            ++evidence.worker_channel_stale_permits;
+            return false;
+        };
+        const auto& exit = active_block_->exits[0];
+        auto frame = frames_.back();
+        const auto handle_slot = exit.arguments[0].index;
+        if (!frame.initialized[handle_slot] || frame.slots[handle_slot] != permit.handle ||
+            cancelled(current_task().context)) return fail();
+        const auto found = scheduler_->channels.find(permit.handle);
+        if (found == scheduler_->channels.end()) return fail();
+        const auto& channel = found->second;
+        if (channel.number != permit.channel_number || channel.closed || channel.capacity != 0 ||
+            !channel.buffer.empty() || !channel.senders.empty() || channel.receivers.empty()) return fail();
+        const auto& head = channel.receivers.front();
+        const auto arrival = wake_receiver_arrival(permit.handle, head);
+        if (head.task != permit.waiter.task || head.arm != permit.waiter.arm ||
+            head.generation != permit.waiter.generation || arrival != permit.arrival_tick) return fail();
+        const auto& value = *block.wake_payload;
+        if (value.kind == nvr::ValueKind::Slot &&
+            (!frame.initialized[value.index] || frame.slots[value.index] != *block.wake_value)) return fail();
+        // The same authoritative turn owns both validation and the existing
+        // Send/Receive/Wake/observe transaction. Neither a callback nor an
+        // allocator runs between permit validation and its ready FIFO path.
+        argument_scratch_.clear();
+        argument_scratch_.push_back(permit.handle);
+        argument_scratch_.push_back(*block.wake_value);
+        assignment_scratch_.clear();
+        check_scheduler_exit(exit, argument_scratch_, assignment_scratch_);
+        active_block_ = nullptr;
+        scheduler_exit(exit, argument_scratch_);
+        ++evidence.worker_channel_wakes;
+        if (permit.waiter.select_arm()) ++evidence.worker_select_wakes;
+        return true;
+    }
+
     // Extract only current-frame scalar data. The full frame stack goes
     // into authority-only escrow; the worker gets no references to it.
     bool capture_scalar_lease(std::uint64_t task, const FrameStack& frames, ScalarCandidate& candidate,
@@ -6742,26 +6901,41 @@ private:
         if (frame.function >= image_.functions.size()) return false;
         const auto& fn = image_.functions[frame.function];
         if (fn.frame_types.size() > ScalarSliceJob::max_slots) return false;
-        // A live non-scalar in this frame is not part of the exclusive
-        // worker profile. Caller frames remain rooted in the escrow.
+        bool non_scalar = false;
         for (std::size_t i = 0; i < fn.frame_types.size(); ++i)
-            if (frames.initialized(depth - 1)[i] && !detached_scalar(fn.frame_types[i])) return false;
+            non_scalar |= frames.initialized(depth - 1)[i] && !detached_scalar(fn.frame_types[i]);
+        const bool allow_wake = limits_.scalar_pair_evidence->worker_channel_wake;
+        if (non_scalar && !allow_wake) return false;
         auto& job = candidate.job;
         const auto budget = std::min({static_cast<std::uint64_t>(ScalarSliceJob::max_blocks),
                                       frames.remaining_steps(), limits_.max_steps - steps_, allowance});
-        const auto prepare = [&](std::uint32_t block, ScalarGraphBlock& plan) {
-            return prepare_scalar_block(fn, block, plan) && !plan.contains_poll;
-        };
-        if (!budget || !prepare(frame.block, job.blocks[0])) return false;
-        job.prepared = 1;
-        for (std::size_t i = 0; i < job.prepared && job.prepared < budget; ++i) {
-            const auto& plan = job.blocks[i];
-            for (std::size_t e = 0; e < plan.exit_count && job.prepared < budget; ++e) {
-                const auto resume = plan.exits[e].resume;
-                if (resume == nvr::absent || job.included(resume)) continue;
-                if (prepare(resume, job.blocks[job.prepared])) ++job.prepared;
+        if (!budget) return false;
+        if (allow_wake) {
+            if (budget >= 2 &&
+                prepare_worker_wake_wrapper(fn, frames, frame.block, job.blocks[0], job.blocks[1], candidate.channel_wake)) {
+                job.prepared = 2;
+            } else if (prepare_worker_channel_wake(fn, frames, frame.block, job.blocks[0], candidate.channel_wake)) {
+                job.prepared = 1;
+            } else {
+                return false;
+            }
+        } else {
+            const auto prepare = [&](std::uint32_t block, ScalarGraphBlock& plan) {
+                return prepare_scalar_block(fn, block, plan) && !plan.contains_poll;
+            };
+            if (!prepare(frame.block, job.blocks[0])) return false;
+            job.prepared = 1;
+            for (std::size_t i = 0; i < job.prepared && job.prepared < budget; ++i) {
+                const auto& plan = job.blocks[i];
+                for (std::size_t e = 0; e < plan.exit_count && job.prepared < budget; ++e) {
+                    const auto resume = plan.exits[e].resume;
+                    if (resume == nvr::absent || job.included(resume)) continue;
+                    if (prepare(resume, job.blocks[job.prepared])) ++job.prepared;
+                }
             }
         }
+        // The worker sees only the scalar operand. Actual wrapper/channel
+        // references are retained by the authority's original frame roots.
         for (std::size_t i = 0; i < fn.frame_types.size(); ++i) {
             job.initialized[i] = detached_scalar(fn.frame_types[i]) && frames.initialized(depth - 1)[i];
             job.slots[i] = job.initialized[i] ? frames.slots(depth - 1)[i] : 0;
@@ -6817,7 +6991,8 @@ private:
 
     std::optional<Event> run_exclusive_scalar_lease(std::vector<std::int64_t>& scratch,
                                                     std::uint64_t allowance, bool& progressed) {
-        constexpr unsigned max_leases = 16, max_attempts = 64;
+        constexpr unsigned max_leases = 16;
+        const auto max_attempts = limits_.scalar_pair_evidence->worker_channel_wake ? 16'384U : 64U;
         if (exclusive_scalar_retired_ || exclusive_leases_ == max_leases ||
             exclusive_attempts_ == max_attempts || !scheduler_ || scheduler_->current == 0 ||
             steps_ >= limits_.max_steps) return std::nullopt;
@@ -6891,6 +7066,8 @@ private:
                                          frames_.remaining_steps(),
                                          limits_.max_steps - std::min(steps_, limits_.max_steps)});
         if (available == 0 || (secondary && cancelled(current_task().context))) {
+            if (candidate.channel_wake && secondary && cancelled(current_task().context))
+                ++observed.worker_channel_cancelled_leases;
             settle_credits();
             return std::nullopt;
         }
@@ -6918,7 +7095,10 @@ private:
                 ++observed.blocks_committed;
                 if (block.failed) {
                     event = fail_step(*block.failed);
-                } else if (!apply_scalar_transition(block)) {
+                } else if (block.wake_payload && candidate.channel_wake &&
+                           commit_worker_channel_wake(*candidate.channel_wake, block)) {
+                    // Exactly one ordinary channel wake retired at this step.
+                } else if (block.wake_read_prefix || !apply_scalar_transition(block)) {
                     auto outputs = lanes(outputs_, graph.outputs.size());
                     for (std::size_t k = 0; k < graph.outputs.size(); ++k)
                         outputs[k] = block.wires[graph.outputs[k]];
@@ -7369,7 +7549,8 @@ private:
 
     std::optional<Event> run_overlapping_escrows(std::vector<std::int64_t>& scratch,
                                                std::uint64_t allowance, bool& progressed) {
-        constexpr unsigned max_leases = 16, max_attempts = 64;
+        constexpr unsigned max_leases = 16;
+        const auto max_attempts = limits_.scalar_pair_evidence->worker_channel_wake ? 4'096U : 64U;
         if (exclusive_scalar_retired_ || !scheduler_ || frames_.empty() || steps_ >= limits_.max_steps)
             return std::nullopt;
         const auto remaining = limits_.max_steps - steps_;
@@ -8997,6 +9178,7 @@ private:
     struct ScalarCandidate {
         ScalarSliceJob job;
         std::optional<TaskHeapPermit> heap_permit;
+        std::optional<WorkerWakePermit> channel_wake;
         std::optional<PrivateArrayRead> private_read;
         std::optional<PrivateArenaRegion> arena_region;
         // Authority-only ticket, bound to one future reference dispatch.

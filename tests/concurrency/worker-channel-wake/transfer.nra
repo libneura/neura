@@ -1,0 +1,78 @@
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const spin = func(seed: int) -> int {
+    let x = seed;
+    for (let i = 0; i < 48; i++) { x = x + i; }
+    return x;
+};
+
+const sender = func(out: channels.Sender<int>, value: int) {
+    let written = value - 5;
+    let sent = out.send(written);
+    console.print_line("send " + sent.to_string());
+};
+
+const receiver = func(incoming: channels.Receiver<int>, alternative: channels.Receiver<int>,
+                      ready: channels.Sender<int>, index: int) {
+    ready.send(index);
+    if (index % 2 == 0) {
+        select {
+            let result = incoming.receive() => {
+                match (result) {
+                    channels.Received.Value(value) => { console.print_line("main " + value.to_string()); },
+                    _ => { console.print_line("main ended"); },
+                }
+            },
+            let result = alternative.receive() => {
+                match (result) {
+                    channels.Received.Value(value) => { console.print_line("other " + value.to_string()); },
+                    _ => { console.print_line("other ended"); },
+                }
+            },
+        }
+    } else {
+        match (incoming.receive()) {
+            channels.Received.Value(value) => { console.print_line("plain " + value.to_string()); },
+            _ => { console.print_line("plain ended"); },
+        }
+    }
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let (primary, incoming, close_primary) = channels.open<int>(0);
+        let (bypass, alternative, close_bypass) = channels.open<int>(0);
+        let (ready, acknowledged, close_ready) = channels.open<int>(12);
+        scope (cohort) {
+            for (let i = 0; i < 12; i++) { spawn receiver(incoming, alternative, ready, i); }
+            for (let i = 0; i < 12; i++) { let _ = acknowledged.receive(); }
+            let _ = spin(0);
+            // No loop-back poll between these spawns: the cohort can
+            // reach the standard-library call poll together.
+            spawn sender(primary, 0);
+            spawn sender(primary, 1);
+            spawn sender(primary, 2);
+            spawn sender(primary, 3);
+            spawn sender(primary, 4);
+            spawn sender(primary, 5);
+            spawn sender(primary, 6);
+            spawn sender(primary, 7);
+            spawn sender(primary, 8);
+            spawn sender(primary, 9);
+            spawn sender(primary, 10);
+            spawn sender(primary, 11);
+            if (args.length == 2) {
+                let _ = spin(1);
+                cohort.cancel();
+            } else if (args.length == 1) {
+                let _ = spin(1);
+                let _ = bypass.try_send(100);
+                close_primary.close();
+                close_bypass.close();
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

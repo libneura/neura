@@ -237,6 +237,12 @@ struct ScalarPairEvidence {
     bool verify_scalar_claim_isolation = false;
     unsigned scalar_legacy_attempts_rejected = 0;
     unsigned scalar_old_same_worker_claims_rejected = 0;
+    // Internal Tier 0: one scalar zero-capacity FIFO rendezvous handoff.
+    bool worker_channel_wake = false;
+    unsigned worker_channel_wakes = 0;
+    unsigned worker_select_wakes = 0;
+    unsigned worker_channel_stale_permits = 0;
+    unsigned worker_channel_cancelled_leases = 0;
 };
 
 struct RunLimits {

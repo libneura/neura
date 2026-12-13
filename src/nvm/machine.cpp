@@ -18,6 +18,7 @@
 #include "parallel_workers.hpp"
 #include "private_array_transaction.hpp"
 #include "rendezvous_roots.hpp"
+#include "worker_array_arena.hpp"
 #include <future>
 #include "jit/tier3_native.hpp"
 #ifdef NEURA_TEST_FRAME_HOOKS
@@ -382,7 +383,15 @@ struct ScalarGraphBlock {
         std::optional<std::uint64_t> selected_value;
         std::optional<PrivateArrayTransaction> transaction;
     };
+    struct RegionArrayBuild {
+        WorkerArrayArena arena;
+        std::array<ScalarOperand, WorkerArrayArena::max_cells> words{};
+        std::uint32_t type = nvr::absent;
+        ElementWidth width = ElementWidth::W1;
+        std::size_t size = 0;
+    };
     std::unique_ptr<CopiedScalarArray> copied_read;
+    std::unique_ptr<RegionArrayBuild> region_array;
     const nvr::Graph* graph = nullptr;
     std::vector<std::int64_t> wires;
     std::vector<ScalarOperand> inputs;
@@ -456,6 +465,22 @@ struct ScalarSliceJob {
                 if (!bits) return false;  // The authoritative read may trap.
                 for (unsigned bit = 0; bit < input.width; ++bit)
                     block.wires[lane++] = static_cast<std::int64_t>((*bits >> bit) & 1U);
+            }
+            if (block.region_array) {
+                auto& build = *block.region_array;
+                std::array<std::uint64_t, WorkerArrayArena::max_cells> words;
+                for (std::size_t word = 0; word < build.size; ++word) {
+                    const auto value = read(build.words[word], block);
+                    if (!value) return;
+                    words[word] = *value;
+                }
+                try {
+                    build.arena.allocate(build.type, build.width, std::span(words).first(build.size));
+                } catch (const std::bad_alloc&) {
+                    // Optional staging must not become a language-level failure.
+                }
+                execution_order[evaluated++] = index;
+                return;
             }
             if (block.copied_read) {
                 auto& array = *block.copied_read;
@@ -1108,8 +1133,8 @@ public:
                 (evidence.overlap_worker_count != 2 && evidence.overlap_worker_count != 4 &&
                  evidence.overlap_worker_count != 8) ||
                 (evidence.verify_task_heap_permits && evidence.queued_workers == 0) ||
-                ((evidence.verify_copied_private_reads || evidence.verify_copied_private_writes) &&
-                 !evidence.verify_task_heap_permits) ||
+                ((evidence.verify_copied_private_reads || evidence.verify_copied_private_writes ||
+                  evidence.verify_worker_region_arenas) && !evidence.verify_task_heap_permits) ||
                 (evidence.verify_reject_first_private_transaction && !evidence.verify_copied_private_writes) ||
                 (evidence.verify_late_result && evidence.verify_initial_worker_barrier) ||
                 (evidence.exclusive_scalar_lease && (evidence.queued_workers || limits_.block_observer ||
@@ -2462,6 +2487,18 @@ private:
     }
 
     // Makes the entry just created under `handle` an entry of region `index`.
+    template<typename Build>
+    std::uint64_t materialize_region_collection(std::uint64_t token, std::uint64_t words, Build&& build) {
+        auto& handles = region_handles(token);
+        if (heap_.last_handle() >= limits_.max_handles) fault(TrapKind::HandleLimit);
+        const auto cells = words + 1;
+        ensure_stack_cells(cells, "region allocation of ");
+        const auto handle = heap_.create(build());
+        adopt(handles, handle);
+        record_stack_cells(cells);
+        return handle;
+    }
+
     std::vector<std::uint64_t>& region_handles(std::uint64_t token) {
         return token == nvr::static_region_token ? static_handles_ : frames_.regions[region_index(token)].handles;
     }
@@ -6110,6 +6147,92 @@ private:
         return true;
     }
 
+    struct PrivateArenaRegion {
+        std::uint64_t token;
+        std::uint64_t collection;
+        std::size_t owner_depth;
+        std::uint32_t allocation;
+        bool entering;
+    };
+
+    const nvr::Exit* private_region_array_exit(const nvr::Function& fn, std::uint32_t cursor) const {
+        if (cursor >= fn.blocks.size()) return nullptr;
+        const auto& block = fn.blocks[cursor];
+        if (block.graph >= image_.graphs.size() || block.exits.size() != 1 || !block.inputs.empty() ||
+            image_.graphs[block.graph].input_lanes || !image_.graphs[block.graph].nodes.empty() ||
+            !image_.graphs[block.graph].outputs.empty()) return nullptr;
+        const auto& exit = block.exits.front();
+        if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::RegionCollection ||
+            exit.poll || !exit.assignments.empty() || exit.arguments.size() < 2 ||
+            exit.arguments.size() > WorkerArrayArena::max_cells + 1 || exit.resume >= fn.blocks.size() ||
+            exit.result_slot >= fn.frame_types.size() || fn.frame_types[exit.result_slot] != exit.immediate ||
+            exit.immediate >= image_.types.size()) return nullptr;
+        const auto& array = type(exit.immediate);
+        if (array.kind != nvr::TypeKind::Array || !detached_scalar(array.reference) ||
+            type(array.reference).kind == nvr::TypeKind::Bool) return nullptr;
+        const auto& token = exit.arguments.front();
+        if (token.kind != nvr::ValueKind::Slot || token.index >= fn.frame_types.size() ||
+            fn.frame_types[token.index] != token.type) return nullptr;
+        for (const auto& argument : std::span(exit.arguments).subspan(1)) {
+            if (argument.kind == nvr::ValueKind::Lanes || argument.type != array.reference ||
+                !scalar_operand(fn, argument, 0)) return nullptr;
+        }
+        return &exit;
+    }
+
+    bool prepare_worker_region_array(const nvr::Function& fn, std::uint32_t cursor,
+                                     const FrameStack& frames, ScalarCandidate& candidate,
+                                     ScalarGraphBlock& plan) {
+        if (candidate.arena_region || cursor >= fn.blocks.size()) return false;
+        auto allocation = cursor;
+        const auto* exit = private_region_array_exit(fn, cursor);
+        const nvr::Exit* enter = nullptr;
+        if (!exit) {
+            // Lowering often emits a RegionCollection directly after
+            // EnterRegion, with no scheduling poll between them. Allow the
+            // worker to prepare bytes before the reference EnterRegion, but
+            // never let it create, read, or predict a managed region token.
+            const auto& entry = fn.blocks[cursor];
+            if (entry.graph >= image_.graphs.size() || entry.exits.size() != 1 || !entry.inputs.empty())
+                return false;
+            const auto& graph = image_.graphs[entry.graph];
+            if (graph.input_lanes || !graph.nodes.empty() || !graph.outputs.empty()) return false;
+            enter = &entry.exits.front();
+            if (enter->kind != nvr::ExitKind::State || enter->operation != nvr::StateOp::EnterRegion ||
+                enter->poll || !enter->arguments.empty() || !enter->assignments.empty()) return false;
+            allocation = enter->resume;
+            exit = private_region_array_exit(fn, allocation);
+            if (!exit || enter->result_slot != exit->arguments.front().index) return false;
+            for (const auto& operand : std::span(exit->arguments).subspan(1))
+                if (operand.kind == nvr::ValueKind::Slot && operand.index == enter->result_slot) return false;
+        }
+
+        std::uint64_t token = 0;
+        if (!enter) {
+            const auto slot = exit->arguments.front().index;
+            const auto frame = frames.size() - 1;
+            if (!frames.initialized(frame)[slot]) return false;
+            token = frames.slots(frame)[slot];
+            const auto region = std::ranges::find_if(frames.regions, [=](const auto& region) {
+                return region.token == token;
+            });
+            if (token == 0 || token == nvr::static_region_token ||
+                region == frames.regions.end() || region->depth != frames.size()) return false;
+        }
+        auto build = std::make_unique<ScalarGraphBlock::RegionArrayBuild>();
+        build->type = exit->immediate;
+        build->width = collection_width(exit->immediate);
+        build->size = exit->arguments.size() - 1;
+        for (std::size_t i = 0; i < build->size; ++i)
+            build->words[i] = *scalar_operand(fn, exit->arguments[i + 1], 0);
+        candidate.arena_region = PrivateArenaRegion{token, collections_, frames.size(), allocation, enter != nullptr};
+        plan.graph = &image_.graphs[fn.blocks[cursor].graph];
+        plan.block = cursor;
+        plan.region_array = std::move(build);
+        ++limits_.scalar_pair_evidence->worker_region_arrays_issued;
+        return true;
+    }
+
     bool capture_scalar_candidate(std::uint64_t id, ScalarCandidate& candidate, unsigned budget_share = 2) {
         const auto& task = scheduler_->tasks.at(id);
         const auto& frames = task.continuation.suspended();
@@ -6138,10 +6261,12 @@ private:
         };
         const bool copied_access = verify_roots &&
             (evidence.verify_copied_private_reads || evidence.verify_copied_private_writes);
+        const bool region_arenas = verify_roots && evidence.verify_worker_region_arenas;
         if (copied_access && !capture_permit()) return false;
         const auto prepare = [&](std::uint32_t cursor, ScalarGraphBlock& plan) {
             return prepare_scalar_block(fn, cursor, plan) ||
-                   (copied_access && prepare_private_array_read(fn, cursor, frames, candidate, plan));
+                   (copied_access && prepare_private_array_read(fn, cursor, frames, candidate, plan)) ||
+                   (region_arenas && prepare_worker_region_array(fn, cursor, frames, candidate, plan));
         };
         if (!prepare(frame.block, job.blocks[0])) return false;
         job.prepared = 1;
@@ -6159,7 +6284,10 @@ private:
             job.initialized[i] = detached_scalar(fn.frame_types[i]) && frames.initialized(depth - 1)[i];
             job.slots[i] = job.initialized[i] ? frames.slots(depth - 1)[i] : 0;
         }
-        if (verify_roots && !candidate.heap_permit && !capture_permit()) return false;
+        // An arena allocation does not consume any pre-existing managed
+        // value. Its authority-only region proof and epoch are independent of
+        // the copied read/write profile's proof of an existing cell's aliases.
+        if (verify_roots && !candidate.heap_permit && !candidate.arena_region && !capture_permit()) return false;
         job.cursor = frame.block;
         candidate.task = id;
         candidate.depth = depth;
@@ -6338,6 +6466,7 @@ private:
         if (&graph != block.graph || frames_.size() != candidate.depth || frame.function != candidate.function ||
             frame.block != block.block ||
             !std::equal(inputs_.begin(), inputs_.begin() + graph.input_lanes, block.wires.begin())) return false;
+        if (candidate.arena_region && candidate.arena_region->collection != collections_) return false;
         if (candidate.heap_permit) {
             const auto& prior = *candidate.heap_permit;
             auto& evidence = *limits_.scalar_pair_evidence;
@@ -6356,6 +6485,65 @@ private:
             }
             if (prior.count) ++evidence.private_root_matches;
         }
+        return true;
+    }
+
+    void bind_entered_arena(ScalarCandidate& candidate, ScalarGraphBlock& plan) {
+        // The reference EnterRegion has just committed on this task. No
+        // state effect was performed by a worker. Bind the only newly-created
+        // authority-owned region to the arena before the following VM step.
+        auto& owner = *candidate.arena_region;
+        const auto frame = frames_.back();
+        if (owner.owner_depth != frames_.size() || owner.allocation != frame.block ||
+            candidate.tick != scheduler_->ticks || candidate.task != scheduler_->current) return;
+        const auto& fn = image_.functions[frame.function];
+        const auto* exit = private_region_array_exit(fn, frame.block);
+        if (!exit || !frame.initialized[exit->arguments.front().index] || frames_.regions.empty()) return;
+        const auto token = frame.slots[exit->arguments.front().index];
+        const auto& region = frames_.regions.back();
+        if (!token || token == nvr::static_region_token || token != region.token ||
+            region.depth != owner.owner_depth || !region.handles.empty()) return;
+        owner.token = token;
+        owner.entering = false;
+        plan.block = owner.allocation;
+        plan.graph = &image_.graphs[fn.blocks[owner.allocation].graph];
+        candidate.consumed = false;
+    }
+
+    bool apply_worker_region_array(const ScalarCandidate& candidate, const ScalarGraphBlock& plan) {
+        if (!candidate.arena_region || !plan.region_array) return false;
+        auto frame = frames_.back();
+        const auto& fn = image_.functions[frame.function];
+        const auto* exit = private_region_array_exit(fn, frame.block);
+        if (!exit) return false;
+        const auto& owner = *candidate.arena_region;
+        if (owner.entering || owner.allocation != frame.block ||
+            plan.region_array->size != exit->arguments.size() - 1) return false;
+        const auto token_slot = exit->arguments.front().index;
+        if (!frame.initialized[token_slot] || frame.slots[token_slot] != owner.token ||
+            owner.owner_depth != frames_.size() || !std::ranges::any_of(frames_.regions, [&](const auto& region) {
+                return region.token == owner.token && region.depth == owner.owner_depth;
+            })) return false;
+
+        auto& build = *plan.region_array;
+        std::array<std::uint64_t, WorkerArrayArena::max_cells> expected;
+        for (std::size_t i = 0; i < build.size; ++i) {
+            const auto operand = *scalar_operand(fn, exit->arguments[i + 1], 0);
+            if (operand.kind == nvr::ValueKind::Slot && !frame.initialized[operand.index]) return false;
+            expected[i] = operand.kind == nvr::ValueKind::Slot ? frame.slots[operand.index] : operand.constant;
+        }
+        auto item = build.arena.take(exit->immediate, collection_width(exit->immediate),
+                                     std::span(expected).first(build.size));
+        if (!item) return false;
+
+        // Authoritative budget reservation, allocator, adoption and region
+        // membership are identical to reference RegionCollection. Until here
+        // the unpublished arena could not have become a managed GC root.
+        active_block_ = nullptr;
+        const auto handle = materialize_region_collection(owner.token, build.size, [&] { return std::move(*item); });
+        write_result(frame, exit->result_slot, handle);
+        frame.block = exit->resume;
+        ++limits_.scalar_pair_evidence->worker_region_arrays_committed;
         return true;
     }
 
@@ -7254,9 +7442,31 @@ private:
         if (scalar_pair_ || (queued_scalars_ && queued_scalars_->claim)) {
             if (auto* candidate = claimed_scalar_candidate()) {
                 if (!deferred_inputs && candidate->used < candidate->job.evaluated) {
-                    const auto& block = candidate->job.blocks[candidate->job.execution_order[candidate->used]];
+                    auto& block = candidate->job.blocks[candidate->job.execution_order[candidate->used]];
                     const bool matches = scalar_candidate_matches(*candidate, block, graph);
-                    if (block.copied_read) {
+                    if (block.region_array) {
+                        candidate->consumed = true;
+                        auto& evidence = *limits_.scalar_pair_evidence;
+                        if (matches && candidate->arena_region && candidate->arena_region->entering) {
+                            // Graph is verified to have no outputs. Execute
+                            // the normal region entry at its own step/tick.
+                            auto event = finish_active_step();
+                            if (!event) bind_entered_arena(*candidate, block);
+                            return event;
+                        }
+                        try {
+                            if (matches && apply_worker_region_array(*candidate, block)) {
+                                ++evidence.blocks_committed;
+                                if (++candidate->used == 1) ++evidence.commits;
+                                else if (candidate->used == 2) ++evidence.multi_block_slices;
+                                return std::nullopt;
+                            }
+                        } catch (const Fault& failure) {
+                            ++evidence.worker_region_array_limits;
+                            return trap(failure);
+                        }
+                        ++evidence.worker_region_arrays_declined;
+                    } else if (block.copied_read) {
                         candidate->consumed = true;
                         auto& evidence = *limits_.scalar_pair_evidence;
                         if (matches && apply_private_array_read(*candidate, block)) {
@@ -8081,34 +8291,32 @@ private:
             record_stack_cells(cells);
             return handle;
         }
-        case nvr::StateOp::RegionCollection:
+        case nvr::StateOp::RegionCollection: {
+            const auto kind = type(exit.immediate).kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List;
+            const auto width = collection_width(exit.immediate);
+            const auto words = args.size() - 1;
+            return materialize_region_collection(args[0], words, [&] {
+                auto item = Heap::Builder::collection(kind, exit.immediate, width);
+                item.reserve(words);
+                for (std::size_t i = 1; i < args.size(); ++i) item.push(args[i]);
+                return item;
+            });
+        }
         case nvr::StateOp::RegionRepeat: {
             auto& handles = region_handles(args[0]);
             if (heap_.last_handle() >= limits_.max_handles) fault(TrapKind::HandleLimit);
             const auto kind = type(exit.immediate).kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List;
             const auto width = collection_width(exit.immediate);
             const auto* fields = components_of(exit.immediate);
-            const auto words = args.size() - 1;
-            std::uint64_t handle = 0;
-            std::uint64_t cells = 0;
-            if (exit.operation == nvr::StateOp::RegionRepeat) {
-                const auto count = args[1];
-                const auto stride = fields ? fields->size() : 1;
-                if (count > Heap::max_elements() / stride || count == std::numeric_limits<std::uint64_t>::max())
-                    fault(TrapKind::HeapLimit, "collection length exceeds storage limits");
-                cells = count * stride + 1;
-                ensure_stack_cells(cells, "region allocation of ");
-                handle = fields ? heap_.create_repeated(kind, exit.immediate, static_cast<std::size_t>(count),
-                                                        std::span<const std::uint64_t>(args).subspan(2, stride))
-                                : heap_.create_filled(kind, exit.immediate, width, static_cast<std::size_t>(count), args[2]);
-            } else {
-                cells = words + 1;
-                ensure_stack_cells(cells, "region allocation of ");
-                auto item = Heap::Builder::collection(kind, exit.immediate, width);
-                item.reserve(words);
-                for (std::size_t i = 1; i < args.size(); ++i) item.push(args[i]);
-                handle = heap_.create(std::move(item));
-            }
+            const auto count = args[1];
+            const auto stride = fields ? fields->size() : 1;
+            if (count > Heap::max_elements() / stride || count == std::numeric_limits<std::uint64_t>::max())
+                fault(TrapKind::HeapLimit, "collection length exceeds storage limits");
+            const auto cells = count * stride + 1;
+            ensure_stack_cells(cells, "region allocation of ");
+            const auto handle = fields ? heap_.create_repeated(kind, exit.immediate, static_cast<std::size_t>(count),
+                                                               std::span<const std::uint64_t>(args).subspan(2, stride))
+                                       : heap_.create_filled(kind, exit.immediate, width, static_cast<std::size_t>(count), args[2]);
             adopt(handles, handle);
             record_stack_cells(cells);
             return handle;
@@ -8713,6 +8921,7 @@ private:
         ScalarSliceJob job;
         std::optional<TaskHeapPermit> heap_permit;
         std::optional<PrivateArrayRead> private_read;
+        std::optional<PrivateArenaRegion> arena_region;
         // Authority-only ticket, bound to one future reference dispatch.
         std::uint64_t task = 0;
         std::uint64_t tick = 0;

@@ -190,6 +190,11 @@ struct ScalarPairEvidence {
     unsigned copied_private_writes_declined = 0;
     bool verify_reject_first_private_transaction = false;
     unsigned private_transaction_rejections = 0;
+    bool verify_worker_region_arenas = false;
+    unsigned worker_region_arrays_issued = 0;
+    unsigned worker_region_arrays_committed = 0;
+    unsigned worker_region_arrays_declined = 0;
+    unsigned worker_region_array_limits = 0;
     bool dual_scalar_escrow = false;
     unsigned dual_waves = 0;
     unsigned secondary_frames_dispatched = 0;

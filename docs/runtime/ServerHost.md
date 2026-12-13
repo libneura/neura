@@ -347,6 +347,7 @@ the host's SQLite build and needs no SQL grant or pool in the application.
 | `sessions.lifetime` | Maximum seconds after login, 1–31,536,000, including renewals | 28,800 |
 | `sessions.capacity` | Maximum active records, 1–1,000,000: the operator's hard limit | 10,000 |
 | `sessions.per_principal` | Maximum active records of one policy and principal, 1–1,000,000. A login past it first removes that principal's oldest records (earliest expiry) | 16 |
+| `sessions.per_peer` | Maximum active records across all accounts for one direct IPv4 address or IPv6 /64, 1–1,000,000 | One quarter of capacity rounded up, at most 256 |
 
 Use a dedicated, trusted parent directory outside the web root and any worker file grants.
 The host creates the last directory privately or checks its ownership and permissions.
@@ -355,7 +356,9 @@ absolute deadline and an origin-bound SHA-256 digest of the token. Use one store
 Login and renewal generate a fresh 256-bit token from the operating system. A browser has one
 managed policy and principal at a time. Logging in again replaces the presented session. One
 principal holds at most `sessions.per_principal` sessions, so an account whose client never sends its
-cookie back displaces only its own oldest sessions and cannot fill the store for other users.
+cookie back displaces only its own oldest sessions. The last tenth of capacity (rounded down)
+is reserved for principals without a session: a repeat login at that point replaces one of the
+principal's own oldest sessions instead of increasing occupancy.
 Renewal requires a live managed session validated on this request. Logout revokes the
 presented session and clears the cookie. Reads never extend the deadline.
 
@@ -363,12 +366,13 @@ The host commits at most one change when it accepts a 2xx response head. An earl
 failure leaves the old session intact. Two concurrent renewals can consume a token only once.
 The loser receives 401. Expired rows are reclaimed before creating a session. A full or
 unavailable store at commit yields 503. A lost reply after commit can require a fresh login.
-`sessions.capacity` bounds the whole deployment, not one principal: about
-`sessions.capacity / sessions.per_principal` accounts that each log in repeatedly can fill it
-with live sessions, and then every other login receives 503 until those sessions expire. The
-host never evicts another principal's live session to make room, because that would let one
-user log others out. An application whose accounts anyone can create must therefore limit
-logins itself, per client and per account, before it calls `login` or `login_with`.
+The host records an origin-bound digest of the login's network address bucket, not forwarded
+headers. Renewal retains the bucket even when the client roams. Pre-upgrade sessions remain
+valid and count towards global and principal limits but have no peer bucket. A full peer
+bucket returns 503 without displacing other accounts. Clients behind the same NAT or reverse
+proxy share a budget; set `sessions.per_peer` for the expected audience and enforce client
+limits at the proxy. Distributed signups can still exhaust finite capacity. Limit account
+creation and login rates before calling `login` or `login_with`.
 Session changes are independent of application SQL transactions. Authenticated replies and
 session changes use `Cache-Control: private, no-store`, overriding `.Cache`.
 

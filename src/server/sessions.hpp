@@ -70,6 +70,7 @@ private:
     std::int64_t lifetime_ = 28800;
     std::size_t capacity_ = 10000;
     std::size_t per_principal_ = 16;
+    std::size_t per_peer_ = 0; // Derived from capacity unless configured.
     std::vector<std::string> origins_;
     std::vector<std::string> hosts_;
 };

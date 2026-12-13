@@ -14,6 +14,11 @@
 #ifdef NEURA_HAS_SQL
 #include "sql/sql_providers.hpp"
 #include <sqlite3.h>
+#ifdef _WIN32
+#include "platform/windows.hpp"
+#else
+#include <arpa/inet.h>
+#endif
 #endif
 
 namespace neura::server {
@@ -164,6 +169,24 @@ std::int64_t seconds_now() {
         std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
+// The listener supplies a numeric socket peer, never a forwarding header.
+// Count mapped IPv4 as IPv4; rotating interface identifiers share one /64.
+std::string peer_bucket(const std::string& origin, const std::string& peer) {
+    unsigned char address[16]{};
+    const auto* start = address;
+    std::size_t size = 4;
+    if (::inet_pton(AF_INET, peer.c_str(), address) != 1) {
+        if (::inet_pton(AF_INET6, peer.substr(0, peer.find('%')).c_str(), address) != 1)
+            throw std::runtime_error("invalid session peer");
+        if (std::all_of(address, address + 10, [](auto b) { return b == 0; }) &&
+            address[10] == 255 && address[11] == 255)
+            start += 12;
+        else
+            size = 8;
+    }
+    return util::sha256_hex(origin + "\npeer\n" + std::string(reinterpret_cast<const char*>(start), size));
+}
+
 // A fixed SQL vocabulary in a separate host-owned database. No SQL text,
 // parameter value or database error detail crosses the worker channel.
 class Statement {
@@ -216,7 +239,18 @@ public:
         sqlite3_db_config(db, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, nullptr);
         sqlite3_db_config(db, SQLITE_DBCONFIG_DEFENSIVE, 1, nullptr);
         Statement(db, "CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, policy TEXT NOT NULL, "
-                      "principal TEXT NOT NULL, expires INTEGER NOT NULL, deadline INTEGER NOT NULL) STRICT").execute();
+                      "principal TEXT NOT NULL, expires INTEGER NOT NULL, deadline INTEGER NOT NULL, "
+                      "peer TEXT NOT NULL DEFAULT '') STRICT").execute();
+        // Existing sessions have no recorded peer. Keep them live and charge
+        // them against global capacity until their absolute deadline.
+        bool has_peer = false;
+        {
+            Statement columns(db, "PRAGMA table_info(sessions)");
+            while (columns.row()) if (columns.text(1) == "peer") has_peer = true;
+        }
+        if (!has_peer) Statement(db, "ALTER TABLE sessions ADD COLUMN peer TEXT NOT NULL DEFAULT ''").execute();
+        Statement(db, "CREATE INDEX IF NOT EXISTS by_peer ON sessions(peer)").execute();
+        Statement(db, "CREATE INDEX IF NOT EXISTS by_account ON sessions(policy,principal,expires)").execute();
         Statement(db, "CREATE INDEX IF NOT EXISTS expiry ON sessions(expires)").execute();
     }
 
@@ -233,7 +267,7 @@ public:
     // Retire the presented token and issue its replacement in one transaction.
     // Only the winner of two overlapping renewals can consume the old token.
     int change(const SessionHost& settings, Operation op, const std::string& old, const std::string& policy,
-               const std::string& identity, std::string& cookie) {
+               const std::string& identity, const std::string& peer, std::string& cookie) {
         std::lock_guard lock(mutex_);
         auto* db = database_.get();
         Statement(db, "BEGIN IMMEDIATE").execute();
@@ -243,20 +277,24 @@ public:
         } transaction{db};
         const auto now = seconds_now();
         auto deadline = now + settings.lifetime_;
+        std::string bucket;
         if (op == Operation::Renew) {
-            Statement previous(db, "SELECT deadline FROM sessions WHERE digest=? AND expires>? AND policy=? AND principal=?");
+            Statement previous(db, "SELECT deadline,peer FROM sessions WHERE digest=? AND expires>? AND policy=? AND principal=?");
             previous.bind(1, old);
             previous.bind(2, now);
             previous.bind(3, policy);
             previous.bind(4, identity);
             if (!previous.row()) return 401;
+            bucket = previous.text(1);
             deadline = std::min(deadline, previous.number(0));
             if (deadline <= now) return 401;
         }
+        bool replaced = false;
         if (!old.empty()) {
             Statement remove(db, "DELETE FROM sessions WHERE digest=?");
             remove.bind(1, old);
             remove.execute();
+            replaced = sqlite3_changes(db) != 0;
         }
         const auto age = op == Operation::Logout ? 0 : std::min(settings.ttl_, deadline - now);
         std::string token;
@@ -271,7 +309,14 @@ public:
             held.bind(1, policy);
             held.bind(2, identity);
             if (!held.row()) return 503;
-            const auto excess = held.number(0) - static_cast<std::int64_t>(settings.per_principal_) + 1;
+            auto excess = held.number(0) - static_cast<std::int64_t>(settings.per_principal_) + 1;
+            Statement count(db, "SELECT count(*) FROM sessions");
+            if (!count.row()) return 503;
+            const auto capacity = static_cast<std::int64_t>(settings.capacity_);
+            // Reserve the last tenth for principals without a session. A
+            // repeat login under pressure replaces one of its own instead.
+            if (!replaced && held.number(0) > 0 && count.number(0) >= capacity - capacity / 10 && excess < 1)
+                excess = 1;
             if (excess > 0) {
                 Statement evict(db, "DELETE FROM sessions WHERE digest IN (SELECT digest FROM sessions "
                                     "WHERE policy=? AND principal=? ORDER BY expires, rowid LIMIT ?)");
@@ -280,15 +325,21 @@ public:
                 evict.bind(3, excess);
                 evict.execute();
             }
-            Statement count(db, "SELECT count(*) FROM sessions");
-            if (!count.row() || count.number(0) >= static_cast<std::int64_t>(settings.capacity_)) return 503;
+            if (count.number(0) - std::max<std::int64_t>(0, excess) >= capacity) return 503;
+            if (op != Operation::Renew) {
+                bucket = peer_bucket(settings.origin_, peer);
+                Statement used(db, "SELECT count(*) FROM sessions WHERE peer=?");
+                used.bind(1, bucket);
+                if (!used.row() || used.number(0) >= static_cast<std::int64_t>(settings.per_peer_)) return 503;
+            }
             token = platform::unique_name("") + platform::unique_name("");
-            Statement insert(db, "INSERT INTO sessions(digest,policy,principal,expires,deadline) VALUES(?,?,?,?,?)");
+            Statement insert(db, "INSERT INTO sessions(digest,policy,principal,expires,deadline,peer) VALUES(?,?,?,?,?,?)");
             insert.bind(1, util::sha256_hex(settings.origin_ + "\n" + token));
             insert.bind(2, policy);
             insert.bind(3, identity);
             insert.bind(4, now + age);
             insert.bind(5, deadline);
+            insert.bind(6, bucket);
             insert.execute();
         }
         Statement(db, "COMMIT").execute();
@@ -373,8 +424,10 @@ SessionHost::SessionHost(const Config& config, const std::filesystem::path& base
         else if (key == "sessions.lifetime") lifetime_ = number;
         else if (key == "sessions.capacity" && number <= 1000000) capacity_ = static_cast<std::size_t>(number);
         else if (key == "sessions.per_principal" && number <= 1000000) per_principal_ = static_cast<std::size_t>(number);
+        else if (key == "sessions.per_peer" && number <= 1000000) per_peer_ = static_cast<std::size_t>(number);
         else throw std::runtime_error("unknown or out-of-range session setting " + key);
     }
+    if (!per_peer_) per_peer_ = std::min<std::size_t>(256, (capacity_ + 3) / 4);
     if (open_store) store_ = std::make_unique<Store>(path);
 #else
     (void)base;
@@ -535,7 +588,8 @@ int SessionHost::Request::finish(std::uint32_t status, nvm::HeaderPairs& headers
     if (pending_ && status >= 200 && status < 300) {
         std::string cookie;
         try {
-            if (const auto code = host_.store_->change(host_, *pending_, digest_, policy_, identity_, cookie)) return code;
+            const auto code = host_.store_->change(host_, *pending_, digest_, policy_, identity_, request_.peer, cookie);
+            if (code) return code;
         } catch (const std::runtime_error&) {
             return 503;
         }

@@ -341,7 +341,7 @@ def storage(args, image):
     # sessions.per_principal sessions (its oldest go) and never denies
     # another principal a login; the global capacity still holds.
     with serve(args, image, port=port, persistent=True,
-               settings=["sessions.capacity=4", "sessions.per_principal=2"]) as send:
+               settings=["sessions.capacity=4", "sessions.per_principal=2", "sessions.per_peer=4"]) as send:
         with sqlite3.connect(database) as db:
             db.execute("DELETE FROM sessions")
         first = [login(send, "a") for _ in range(2)]
@@ -363,7 +363,7 @@ def storage(args, image):
         with sqlite3.connect(database) as db:
             db.execute("DELETE FROM sessions")
             past = int(time.time()) - 10
-            db.executemany("INSERT INTO sessions VALUES (?, 'staff', ?, ?, ?)",
+            db.executemany("INSERT INTO sessions(digest,policy,principal,expires,deadline) VALUES (?, 'staff', ?, ?, ?)",
                            [(f"{i:064x}", f"user{i}", past, past + 100) for i in range(4)])
         login(send, "b")
         with sqlite3.connect(database) as db:
@@ -374,6 +374,24 @@ def storage(args, image):
         send("who", 401, expired)
         send("renew", 401, expired)
         login(send, "b")  # Expired rows release their capacity.
+    # The socket peer shares one allowance across principals. Renewal is
+    # capacity neutral, and logout releases a slot immediately.
+    with serve(args, image, settings=["sessions.capacity=8"]) as send:
+        alice = login(send, "a")
+        bob = login(send, "b")
+        send("login", 503, headers=[("Authorization", "Test assertion-b")])
+        renewed, _ = send("renew", cookie=alice)
+        send("logout", cookie=bob)
+        login(send, "b")
+        assert send("who", cookie=token(renewed))[1] == "alice"
+    # Even with the peer budget raised, the final tenth is for first
+    # sessions. A repeat login rotates its own oldest session instead.
+    with serve(args, image, settings=["sessions.capacity=10", "sessions.per_peer=10"]) as send:
+        first = login(send, "a")
+        for _ in range(9):
+            login(send, "a")
+        send("who", 401, first)
+        login(send, "b")
 
 
 def main(neura, host, openssl):
@@ -391,7 +409,8 @@ def main(neura, host, openssl):
         large_logs(args, image)
         for invalid in ("sessions.origin=http://external.example", "sessions.origin=https://bad/x",
                         "sessions.origin=http://127.0.0.1:65536", "sessions.ttl=0", "sessions.per_principal=0",
-                        "sessions.per_principal=x", "log.credential_cookies=a;b", "log.credential_cookies=a,,b",
+                        "sessions.per_principal=x", "sessions.per_peer=0", "sessions.per_peer=1000001",
+                        "log.credential_cookies=a;b", "log.credential_cookies=a,,b",
                         "auth.staff.token=fifteen-bytes!!"):
             result = run_host(args, image, "--listen", "127.0.0.1:0", "--config", invalid, timeout=15)
             key = "sessions." if invalid.startswith("sessions.") else invalid.split("=")[0]

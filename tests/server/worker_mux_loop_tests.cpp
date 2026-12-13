@@ -1,6 +1,7 @@
 #include "server/worker_mux_loop.hpp"
 #include "server/prepared_mux_worker.hpp"
 #include "server/prepared_mux_supervisor.hpp"
+#include "server/prepared_credited_ingress.hpp"
 #include "project/lock.hpp"
 #include "util/sha256.hpp"
 #include "worker_mux_fixture.hpp"
@@ -853,7 +854,7 @@ void confined_isolate_dispatch(const char* image) {
     {
         std::ifstream status("/proc/" + std::to_string(pid) + "/status");
         std::string line;
-        unsigned threads = 0, seccomp = 0, no_new_privs = 0;
+        unsigned long threads = 0, seccomp = 0, no_new_privs = 0;
         while (std::getline(status, line)) {
             if (line.starts_with("Threads:")) threads = std::stoul(line.substr(8));
             if (line.starts_with("Seccomp:")) seccomp = std::stoul(line.substr(8));
@@ -905,6 +906,7 @@ void confined_isolate_dispatch(const char* image) {
 }
 
 #include "bounded_ingress_fixture.hpp"
+#include "credited_ingress_fixture.hpp"
 
 void direct_child_discards_descriptors(const char* host_binary, const char* image, const ImageDigest& pin) {
     Pair worker, stray;
@@ -1543,6 +1545,20 @@ int main(int argc, char** argv) {
             catch (const std::invalid_argument&) { installed_refused = true; }
             check(installed_refused, "installed entry accepted the private dispatcher role");
             return run_prepared_isolated_dispatch_fixture(argc, argv);
+        }
+        if (argc == 6 && std::string_view(argv[1]) == PreparedMuxProcess::command &&
+            std::string_view(argv[5]) == PreparedMuxProcess::credited_ingress_role) {
+            bool installed_refused = false, prior_refused = false;
+            try { (void)run_prepared_mux_worker(argc, argv); }
+            catch (const std::invalid_argument&) { installed_refused = true; }
+            try { (void)run_prepared_bounded_ingress_fixture(argc, argv); }
+            catch (const std::invalid_argument&) { prior_refused = true; }
+            check(installed_refused && prior_refused, "older roles accepted the credited ingress entry");
+            return run_prepared_credited_ingress(argc, argv);
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--verify-credited-ingress") {
+            credited_ingress(argv[2]);
+            return 0;
         }
         if (argc == 6 && std::string_view(argv[1]) == PreparedMuxProcess::command &&
             std::string_view(argv[5]) == PreparedMuxProcess::bounded_ingress_fixture_role) {

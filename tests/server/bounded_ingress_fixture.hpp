@@ -140,7 +140,7 @@ void bounded_app_ingress(const char* image, const char* forbidden) {
     {
         std::ifstream status("/proc/" + std::to_string(pid) + "/status");
         std::string line;
-        unsigned threads = 0, seccomp = 0, protected_process = 0;
+        unsigned long threads = 0, seccomp = 0, protected_process = 0;
         while (std::getline(status, line)) {
             if (line.starts_with("Threads:")) threads = std::stoul(line.substr(8));
             if (line.starts_with("Seccomp:")) seccomp = std::stoul(line.substr(8));
@@ -180,7 +180,7 @@ void bounded_app_ingress(const char* image, const char* forbidden) {
         endpoint.send(key, sequence, K::BodyChunk, conn.take_bytes(length, last));
         if (last) endpoint.send(key, sequence + 1, K::BodyEnd);
     };
-    auto result = [&](MuxKey key, int status, Connection* conn = nullptr) {
+    auto result = [&](MuxKey key, unsigned status, Connection* conn = nullptr) {
         auto head = decode_head(endpoint.take(key, K::Head).body);
         check(head && head->status == status && head->body_length >= 0, "wrong confined input completion");
         server::http::BufferedResponse response;

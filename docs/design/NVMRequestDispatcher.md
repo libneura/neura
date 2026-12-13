@@ -434,6 +434,37 @@ transport credit and integration with the installed HTTP supervisor need
 separate qualification. Legacy/default routes and the kernel sandbox stay
 unchanged.
 
+### Private credited input supervisor
+
+The separate credited ingress role uses the same confined App ABI but
+requires one explicit transport credit for each decoded chunk. Its parent
+pins the App, owns the authenticated worker channel and the exact child
+reap, and never stores a client descriptor or response writer. Up to
+two connection owners can read or write concurrently. Each may hold one
+bounded prepared chunk; the child grants at most 64 bytes for an exact
+route and offset. The parent returns that grant before sending the
+bytes. The next grant is generated only once the prior authorized chunk
+has been validated and copied to the isolated body buffer. The 256-byte
+body ceiling and the known-length, plain loopback restrictions still apply.
+
+This uses existing Assign, Call, Return, BodyChunk, BodyEnd and Cancel
+framing. The credit carries exact call, offset and allowance; old routes
+cannot return a credit or supply bytes to a replacement generation. The
+HTTP owner validates EOF and performs every read and response write.
+Its bounded notification wakes actual socket body reads when this request
+expires or the worker is lost. A disconnect revokes only the matching
+input route; pending wire credit remains accounted until retirement
+or exact reap. Drain preserves eligible existing uploads until its
+fixed cutoff and does not reopen admission or retry failed work.
+
+SDK tests exercise a stalled actual upload while its peer finishes,
+real credit subdivision, reset and deadline while another request
+progresses, non-extending hard drain, mismatched/old/over-width credits,
+exact response/reap order and metadata refusal before assignment. The
+role and reusable embedding are still internal. No installed option or
+sandbox rule changes. Variable-size uploads, separate native provider
+effects and long-lived service state have not been qualified here.
+
 ### Fair queued ingress and independent deadline recovery
 
 The host HTTP mailbox now chooses the oldest still-eligible published

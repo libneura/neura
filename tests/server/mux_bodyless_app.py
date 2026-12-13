@@ -127,6 +127,7 @@ def main():
                    check=True, timeout=35)
     subprocess.run([args.worker_fixture, "--verify-bounded-ingress", str(ingress), str(forbidden)],
                    check=True, timeout=20)
+    subprocess.run([args.worker_fixture, "--verify-credited-ingress", str(ingress)], check=True, timeout=20)
     subprocess.run([args.worker_fixture, "--verify-native-lifecycle", str(image)], check=True, timeout=20)
     subprocess.run([args.worker_fixture, "--verify-http-mailbox", str(image)], check=True, timeout=20)
     if args.server_host:

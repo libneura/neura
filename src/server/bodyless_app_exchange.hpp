@@ -245,8 +245,8 @@ private:
     }
 
     struct Ingress {
-        Ingress(std::size_t size, std::function<void(std::uint64_t)> report_park)
-            : expected(size), report_park(std::move(report_park)) {}
+        Ingress(std::size_t size, std::function<void(std::uint64_t)> observe_park)
+            : expected(size), report_park(std::move(observe_park)) {}
         std::array<char, max_bounded_ingress> data{};
         const std::size_t expected;
         std::function<void(std::uint64_t)> report_park;
@@ -331,14 +331,14 @@ private:
             if (auto report = std::exchange(app.ingress_->report_park, {})) report(request.sequence);
             nvm::PendingOperation op;
             op.attempt = [state = state_, service = service_, request](bool cancelled) -> std::optional<nvm::HostCompletion> {
-                auto& app = *state->lease.exchange;
-                app.require_owner();
-                if (cancelled || app.ingress_->revoked) {
-                    app.ingress_->readiness.reset();
+                auto& exchange = *state->lease.exchange;
+                exchange.require_owner();
+                if (cancelled || exchange.ingress_->revoked) {
+                    exchange.ingress_->readiness.reset();
                     return nvm::HostCompletion::failed({nvm::host_error::cancelled, {}, {}});
                 }
-                if (!app.body_ready()) return std::nullopt;
-                app.ingress_->readiness.reset();
+                if (!exchange.body_ready()) return std::nullopt;
+                exchange.ingress_->readiness.reset();
                 return service->invoke(request); // exact installed App ABI conversion
             };
             return op;

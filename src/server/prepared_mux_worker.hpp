@@ -39,6 +39,7 @@ public:
     static constexpr auto reviewed_scoped_role = "scoped-reference-reviewed-v1";
     static constexpr auto isolated_dispatch_fixture_role = "isolated-reference-dispatch-fixture-v1";
     static constexpr auto bounded_ingress_fixture_role = "isolated-bounded-app-ingress-fixture-v1";
+    static constexpr auto credited_ingress_role = "isolated-credited-app-ingress-v1";
     static constexpr auto outbound_stream_fixture_role = "serial-outbound-stream-fixture-v1";
     static constexpr auto reviewed_stream_role = "serial-outbound-reviewed-v1";
     static constexpr auto reviewed_scoped_stream_role = "scoped-outbound-reviewed-v2";
@@ -63,6 +64,8 @@ public:
 
     static PreparedMuxProcess start_bounded_ingress_fixture(const PreparedMuxImage&, std::size_t requests,
                                                             Clock::time_point deadline);
+    static PreparedMuxProcess start_credited_ingress(const PreparedMuxImage&, std::size_t requests,
+                                                    Clock::time_point deadline);
     static PreparedMuxProcess start_outbound_stream_fixture(const PreparedMuxImage&, Clock::time_point deadline);
     static PreparedMuxProcess start_reviewed_stream(const PreparedMuxImage&, Clock::time_point deadline);
     static PreparedMuxProcess start_reviewed_scoped_stream(const PreparedMuxImage&, Clock::time_point deadline);
@@ -81,7 +84,7 @@ public:
     void terminate() noexcept;
 
 private:
-    enum class Profile { BodylessApp, ScopedFixture, ReviewedScopedApp, IsolatedDispatchFixture, OutboundStreamFixture, ReviewedOutboundStream, ReviewedScopedStream, LeasedScopedStream, BoundedIngressFixture };
+    enum class Profile { BodylessApp, ScopedFixture, ReviewedScopedApp, IsolatedDispatchFixture, OutboundStreamFixture, ReviewedOutboundStream, ReviewedScopedStream, LeasedScopedStream, BoundedIngressFixture, CreditedIngress };
     static PreparedMuxProcess start_profile(const std::filesystem::path&, const PreparedMuxImage&,
                                              std::size_t, Clock::time_point, std::stop_token, Profile);
     PreparedMuxProcess(int channel, pid_t pid) : channel_(channel), pid_(pid) {}
@@ -115,6 +118,7 @@ using PreparedReviewedAppFactory = std::unique_ptr<PreparedScopedFixture>(*)(
 int run_prepared_reviewed_scoped_app(int argc, char** argv, PreparedReviewedAppFactory);
 int run_prepared_isolated_dispatch_fixture(int argc, char** argv);
 int run_prepared_bounded_ingress_fixture(int argc, char** argv);
+int run_prepared_credited_ingress(int argc, char** argv);
 
 
 } // namespace neura::server::worker

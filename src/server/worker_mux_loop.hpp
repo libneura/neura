@@ -5,6 +5,7 @@
 #include "nvm/reactor_wakeup.hpp"
 #include "nvm/providers.hpp"
 #include "server/bodyless_app_exchange.hpp"
+#include "server/bounded_ingress_wire.hpp"
 #include "server/native_app_response_fixture.hpp"
 #include "server/request_execution.hpp"
 #include "server/worker_mux_socket.hpp"
@@ -24,7 +25,7 @@ namespace neura::server::worker {
 class WorkerMuxLoop {
 public:
     enum class Stop { Drained, Disconnected, Broken, Deadline };
-    enum class Profile { Numeric, BodylessApp, IsolatedDispatchFixture, BoundedIngressFixture };
+    enum class Profile { Numeric, BodylessApp, IsolatedDispatchFixture, BoundedIngressFixture, CreditedIngress };
     enum class Deadlines { Untimed, SharedMonotonic, Conservative };
     struct Outcome {
         Stop reason;
@@ -54,8 +55,8 @@ public:
           mailbox_(1), publisher_(mailbox_.subscribe().value()), watch_(mailbox_.watch()) {
         if (!image_ || !drain_after_ || limits.body_bytes < 4 ||
             (test_native_response_ && profile_ != Profile::BodylessApp) ||
-            ((fixture_dispatch() || bounded_ingress()) && deadlines_ != Deadlines::Conservative) ||
-            (bounded_ingress() && limits.body_bytes < BodylessAppExchange::max_bounded_ingress))
+            ((fixture_dispatch() || bounded_body()) && deadlines_ != Deadlines::Conservative) ||
+            (bounded_body() && limits.body_bytes < BodylessAppExchange::max_bounded_ingress))
             throw std::invalid_argument("invalid local multiplexed worker configuration");
         if (deadlines_ == Deadlines::SharedMonotonic) {
             const auto local = MuxClock::self();
@@ -73,7 +74,7 @@ public:
             const auto providers = BodylessAppExchange::providers(*image_, make_app(std::move(probe)));
             if (fixture_dispatch() && std::ranges::count_if(providers, is_app_next) != 1)
                 throw std::invalid_argument("isolated dispatch fixture requires the exact typed App Next import");
-            if (bounded_ingress() && std::ranges::count_if(providers, [](const auto& service) {
+            if (bounded_body() && std::ranges::count_if(providers, [](const auto& service) {
                 return service->signature().name == "neura.http.server.body.read" && service->signature().version == 1;
             }) != 1) throw std::invalid_argument("bounded ingress requires the exact typed App BodyReader import");
         }
@@ -195,6 +196,9 @@ private:
         std::deque<Frame> out;
         std::optional<BodylessAppExchange::Response> response;
         std::shared_ptr<BodylessAppExchange> app;
+        std::optional<bounded_ingress::Credit> body_credit{};
+        std::size_t body_received = 0, body_expected = 0;
+        bool body_credit_accepted = false;
         std::shared_ptr<NativeAppResponseGate::Owner> native_response_owner;
         bool started = false, cancelled = false, finished = false, terminal = false, done_queued = false;
         bool expired = false, head_committed = false, input_ended = false;
@@ -241,7 +245,9 @@ private:
 
     bool fixture_dispatch() const { return profile_ == Profile::IsolatedDispatchFixture; }
     bool bodyless() const { return profile_ != Profile::Numeric; }
-    bool bounded_ingress() const { return profile_ == Profile::BoundedIngressFixture; }
+    bool bounded_body() const { return profile_ == Profile::BoundedIngressFixture || credited_body(); }
+    bool fixture_body_wait() const { return profile_ == Profile::BoundedIngressFixture; }
+    bool credited_body() const { return profile_ == Profile::CreditedIngress; }
 
     class GatedNext final : public AsyncRequestService {
     public:
@@ -300,13 +306,23 @@ private:
         });
     }
 
+    void offer_body_credit(Slot& slot) {
+        if (slot.body_credit || slot.cancelled || slot.expired || slot.body_received >= slot.body_expected)
+            return;
+        const bounded_ingress::Credit credit{++slot.last_call, static_cast<std::uint32_t>(slot.body_received),
+            static_cast<std::uint32_t>(std::min(bounded_ingress::chunk_limit, slot.body_expected - slot.body_received))};
+        slot.body_credit = credit;
+        slot.calls.emplace(credit.call, std::make_shared<Call>());
+        slot.out.push_back({FrameKind::Call, bounded_ingress::encode_credit(credit)});
+    }
+
     bool process(MuxKey key, Frame frame, std::optional<MuxDeadline> deadline) {
         if (key.slot >= slots_.size()) return false;
         auto& slot = slots_[key.slot];
         if (frame.kind == FrameKind::Assign) {
             auto assign = decode_assign(frame.body);
             if (slot.key || !assign || assign->deadline < 0 || (!timed() && (deadline || assign->deadline != 0))) return false;
-            if (bounded_ingress()) {
+            if (bounded_body()) {
                 if (!BodylessAppExchange::bounded_ingress_size(*assign)) return false;
             } else if (assign->body_length != 0 || (bodyless() && !BodylessAppExchange::supported(*assign, timed())))
                 return false;
@@ -329,20 +345,24 @@ private:
             else if (draining()) { slot.status = 503; slot.finished = true; ++rejected_; }
             else {
                 ++admitted_;
-                if (bounded_ingress()) {
-                    slot.app = BodylessAppExchange::bounded_ingress(std::move(*assign), reply_bytes_, frame_payload_,
-                        [&slot](std::uint64_t sequence) {
+                if (bounded_body()) {
+                    slot.body_expected = *BodylessAppExchange::bounded_ingress_size(*assign);
+                    std::function<void(std::uint64_t)> on_park;
+                    if (fixture_body_wait()) on_park = [&slot](std::uint64_t sequence) {
                             auto call = std::make_shared<Call>();
                             call->vm_sequence = sequence;
                             constexpr std::uint32_t id = 1;
-                            Frame frame{FrameKind::Call, {}};
-                            mux::append_le(frame.body, id, 4);
-                            mux::append_le(frame.body, fixture_body_wait_operation, 4);
-                            mux::append_le(frame.body, sequence, 8);
+                            Frame observation{FrameKind::Call, {}};
+                            mux::append_le(observation.body, id, 4);
+                            mux::append_le(observation.body, fixture_body_wait_operation, 4);
+                            mux::append_le(observation.body, sequence, 8);
                             slot.calls.emplace(id, std::move(call));
-                            slot.out.push_back(std::move(frame));
-                        });
+                            slot.out.push_back(std::move(observation));
+                        };
+                    slot.app = BodylessAppExchange::bounded_ingress(
+                        std::move(*assign), reply_bytes_, frame_payload_, std::move(on_park));
                     start(slot); // a real BodyReader may park before the first wire chunk
+                    if (credited_body()) offer_body_credit(slot);
                 } else if (bodyless()) slot.app = make_app(std::move(*assign));
             }
             return true;
@@ -350,12 +370,21 @@ private:
         if (slot.key != key) return false;
         switch (frame.kind) {
         case FrameKind::BodyChunk:
-            if (!bounded_ingress()) return false;
-            return slot.expired || slot.cancelled || (slot.app && slot.app->ingress_bytes(frame.body)) ||
-                   (!slot.app && slot.finished);
+            if (!bounded_body()) return false;
+            if (slot.expired || slot.cancelled || (!slot.app && slot.finished)) return true;
+            if (credited_body() && (!slot.body_credit || !slot.body_credit_accepted ||
+                frame.body.empty() || frame.body.size() > slot.body_credit->maximum)) return false;
+            if (!slot.app || !slot.app->ingress_bytes(frame.body)) return false;
+            if (credited_body()) {
+                slot.body_received += frame.body.size();
+                slot.body_credit.reset();
+                slot.body_credit_accepted = false;
+                offer_body_credit(slot);
+            }
+            return true;
         case FrameKind::BodyEnd:
             slot.input_ended = true;
-            if (bounded_ingress()) {
+            if (bounded_body()) {
                 if (slot.app && !slot.cancelled && !slot.expired && !slot.app->ingress_end()) return false;
                 slot.started = true;
             } else if (!slot.finished) start(slot);
@@ -363,28 +392,36 @@ private:
             return true;
         case FrameKind::Cancel:
             slot.cancelled = true;
-            if (bounded_ingress() && !slot.head_committed) {
+            if (bounded_body() && !slot.head_committed) {
                 slot.response.reset();
                 slot.status = slot.expired ? 504 : 499;
             }
-            if (fixture_dispatch() || bounded_ingress()) discard_unsent_calls(slot);
-            if ((slot.id && !slot.finished) || bounded_ingress()) cancel_execution(slot);
+            if (fixture_dispatch() || bounded_body()) discard_unsent_calls(slot);
+            if ((slot.id && !slot.finished) || bounded_body()) cancel_execution(slot);
             return true;
         case FrameKind::Return: {
             const auto bytes = std::span(frame.body);
-            if ((fixture_dispatch() || bounded_ingress()) ? bytes.size() != 20 :
+            if (credited_body()) {
+                const auto credit = bounded_ingress::decode_credit(bytes);
+                if (!credit || slot.body_credit != credit || !slot.calls.erase(credit->call) ||
+                    slot.body_credit_accepted)
+                    return false;
+                slot.body_credit_accepted = true;
+                return true;
+            }
+            if ((fixture_dispatch() || fixture_body_wait()) ? bytes.size() != 20 :
                 (bytes.size() != 8 && bytes.size() != 12)) return false;
             const auto id = static_cast<std::uint32_t>(mux::read_le(bytes.first(4)));
             const auto code = static_cast<std::uint32_t>(mux::read_le(bytes.subspan(4, 4)));
             const auto found = slot.calls.find(id);
             if (found == slot.calls.end()) return false;
-            if (fixture_dispatch() || bounded_ingress()) {
+            if (fixture_dispatch() || fixture_body_wait()) {
                 if (code || mux::read_le(bytes.subspan(8, 4)) != 1 ||
                     mux::read_le(bytes.subspan(12, 8)) != found->second->vm_sequence) return false;
             } else if (code ? bytes.size() != 8 : bytes.size() != 12) return false;
             auto call = std::move(found->second);
             slot.calls.erase(found);
-            if (bounded_ingress()) return true; // only discharges the native-neutral witness
+            if (fixture_body_wait()) return true; // only discharges the native-neutral witness
             if (!slot.expired && !call->cancelled) {
                 call->answer = code ? nvm::HostCompletion::failed({code, {}, {}})
                                     : nvm::HostCompletion::ok({mux::read_le(bytes.subspan(8, 4)), {}, {}});
@@ -423,7 +460,7 @@ private:
         }
         auto context = std::make_unique<RequestExecution>(image_, std::span<const std::string>{}, std::move(providers),
             RequestExecution::Limits{128, 200000, 65536, call_limit_}, [this, &slot](std::optional<nvm::Event> event) {
-                if (bounded_ingress()) discard_unsent_calls(slot);
+                if (fixture_body_wait()) discard_unsent_calls(slot);
                 slot.finished = true;
                 slot.id.reset();
                 if (slot.expired) return;
@@ -469,7 +506,7 @@ private:
             auto& slot = slots_[out_pos_];
             out_pos_ = (out_pos_ + 1) % slots_.size();
             if (!slot.key) continue;
-            if (slot.finished && slot.started && (!bounded_ingress() || slot.input_ended) &&
+            if (slot.finished && slot.started && (!bounded_body() || slot.input_ended) &&
                 !slot.terminal && slot.calls.empty() && !slot.id) {
                 slot.terminal = true;
                 if (slot.response) {
@@ -496,7 +533,7 @@ private:
                 }
             }
             const auto& frame = slot.out.front();
-            if ((fixture_dispatch() || bounded_ingress()) && frame.kind == FrameKind::Call && !dispatch_->parked(slot.id))
+            if ((fixture_dispatch() || fixture_body_wait()) && frame.kind == FrameKind::Call && !dispatch_->parked(slot.id))
                 continue;
             const auto result = socket_.queue({*slot.key, Direction::WorkerToHost, slot.sequence, frame.kind, frame.body});
             if (result == MuxResult::Accepted) {
@@ -548,7 +585,7 @@ private:
 
     bool cancel_execution(Slot& slot) {
         if (slot.native_response_owner) test_native_response_->revoke(*slot.native_response_owner);
-        if (bounded_ingress() && slot.app) slot.app->revoke_ingress();
+        if (bounded_body() && slot.app) slot.app->revoke_ingress();
         return slot.id && dispatch_->cancel(slot.id);
     }
 

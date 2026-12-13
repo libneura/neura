@@ -40,6 +40,7 @@ constexpr auto isolated_fixture_magic = std::array<std::uint8_t, 4>{'N', 'I', 'D
 constexpr auto outbound_stream_magic = std::array<std::uint8_t, 4>{'N', 'O', 'S', '1'};
 constexpr auto reviewed_stream_magic = std::array<std::uint8_t, 4>{'N', 'O', 'S', '2'};
 constexpr auto scoped_stream_magic = std::array<std::uint8_t, 4>{'N', 'S', 'S', '2'};
+constexpr auto credited_ingress_magic = std::array<std::uint8_t, 4>{'N', 'I', 'C', '1'};
 constexpr auto bounded_ingress_magic = std::array<std::uint8_t, 4>{'N', 'I', 'B', '1'};
 constexpr auto leased_stream_magic = std::array<std::uint8_t, 4>{'N', 'S', 'L', '2'};
 constexpr std::string_view scoped_fixture = "scoped-reference-fixture-v2";
@@ -285,6 +286,11 @@ PreparedMuxProcess PreparedMuxProcess::start_bounded_ingress_fixture(
     return start_profile("/proc/self/exe", image, requests, deadline, {}, Profile::BoundedIngressFixture);
 }
 
+PreparedMuxProcess PreparedMuxProcess::start_credited_ingress(
+        const PreparedMuxImage& image, std::size_t requests, Clock::time_point deadline) {
+    return start_profile("/proc/self/exe", image, requests, deadline, {}, Profile::CreditedIngress);
+}
+
 PreparedMuxProcess PreparedMuxProcess::start_outbound_stream_fixture(const PreparedMuxImage& image,
                                                                      Clock::time_point deadline) {
     return start_profile("/proc/self/exe", image, 1, deadline, {}, Profile::OutboundStreamFixture);
@@ -349,6 +355,7 @@ PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path
     std::string role(profile == Profile::ReviewedScopedApp ? std::string_view(reviewed_scoped_role)
         : profile == Profile::IsolatedDispatchFixture ? std::string_view(isolated_dispatch_fixture_role)
         : profile == Profile::BoundedIngressFixture ? std::string_view(bounded_ingress_fixture_role)
+        : profile == Profile::CreditedIngress ? std::string_view(credited_ingress_role)
         : profile == Profile::OutboundStreamFixture ? std::string_view(outbound_stream_fixture_role)
         : profile == Profile::ReviewedOutboundStream ? std::string_view(reviewed_stream_role)
         : profile == Profile::ReviewedScopedStream ? std::string_view(reviewed_scoped_stream_role)
@@ -374,6 +381,7 @@ PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path
                     : profile == Profile::ScopedFixture ? scoped_magic
                     : profile == Profile::IsolatedDispatchFixture ? isolated_fixture_magic
                     : profile == Profile::BoundedIngressFixture ? bounded_ingress_magic
+                    : profile == Profile::CreditedIngress ? credited_ingress_magic
                     : profile == Profile::OutboundStreamFixture ? outbound_stream_magic
                     : profile == Profile::ReviewedOutboundStream ? reviewed_stream_magic
                     : profile == Profile::ReviewedScopedStream ? scoped_stream_magic
@@ -431,21 +439,23 @@ void PreparedMuxProcess::terminate() noexcept {
 }
 
 namespace {
-enum class PreparedRole { Existing, IsolatedFixture, OutboundFixture, ReviewedStream, ReviewedScopedStream, LeasedScopedStream, BoundedIngressFixture };
+enum class PreparedRole { Existing, IsolatedFixture, OutboundFixture, ReviewedStream, ReviewedScopedStream, LeasedScopedStream, BoundedIngressFixture, CreditedIngress };
 
 int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, PreparedReviewedAppFactory make_reviewed,
                  PreparedRole explicit_role = PreparedRole::Existing) {
     const bool isolated_dispatch_fixture = explicit_role == PreparedRole::IsolatedFixture;
     const bool bounded_ingress_fixture = explicit_role == PreparedRole::BoundedIngressFixture;
+    const bool credited_ingress = explicit_role == PreparedRole::CreditedIngress;
     const bool outbound_stream_fixture = explicit_role == PreparedRole::OutboundFixture;
     const bool reviewed_stream = explicit_role == PreparedRole::ReviewedStream;
     const bool scoped_stream = explicit_role == PreparedRole::ReviewedScopedStream;
     const bool leased_stream = explicit_role == PreparedRole::LeasedScopedStream;
     const bool scoped = make_scoped || make_reviewed;
-    const bool private_role = scoped || isolated_dispatch_fixture || bounded_ingress_fixture;
+    const bool private_role = scoped || isolated_dispatch_fixture || bounded_ingress_fixture || credited_ingress;
     const auto role = make_reviewed ? std::string_view(PreparedMuxProcess::reviewed_scoped_role)
         : isolated_dispatch_fixture ? std::string_view(PreparedMuxProcess::isolated_dispatch_fixture_role)
         : bounded_ingress_fixture ? std::string_view(PreparedMuxProcess::bounded_ingress_fixture_role)
+        : credited_ingress ? std::string_view(PreparedMuxProcess::credited_ingress_role)
         : outbound_stream_fixture ? std::string_view(PreparedMuxProcess::outbound_stream_fixture_role)
         : reviewed_stream ? std::string_view(PreparedMuxProcess::reviewed_stream_role)
         : scoped_stream ? std::string_view(PreparedMuxProcess::reviewed_scoped_stream_role)
@@ -499,13 +509,15 @@ int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, Prepa
     }
     WorkerMuxLoop loop(channel.take(), limits, 1024, 256, image, requests,
         isolated_dispatch_fixture ? WorkerMuxLoop::Profile::IsolatedDispatchFixture :
-        bounded_ingress_fixture ? WorkerMuxLoop::Profile::BoundedIngressFixture : WorkerMuxLoop::Profile::BodylessApp,
+        bounded_ingress_fixture ? WorkerMuxLoop::Profile::BoundedIngressFixture :
+        credited_ingress ? WorkerMuxLoop::Profile::CreditedIngress : WorkerMuxLoop::Profile::BodylessApp,
         WorkerMuxLoop::Deadlines::Conservative);
     if (!confinement::restrict_prepared_mux(ready_fd, loop.wake_descriptor()))
         throw std::runtime_error("prepared App kernel policy did not activate");
     startup_check(std::move(image), boot_deadline);
     send_ready(ready_fd, actual, boot_deadline, isolated_dispatch_fixture ? isolated_fixture_magic :
-               bounded_ingress_fixture ? bounded_ingress_magic : ready_magic);
+               bounded_ingress_fixture ? bounded_ingress_magic :
+               credited_ingress ? credited_ingress_magic : ready_magic);
     const auto outcome = loop.run(Clock::now() + 15s);
     return outcome.reason == WorkerMuxLoop::Stop::Drained ? 0 : 70;
 }
@@ -541,6 +553,10 @@ int run_prepared_leased_scoped_stream(int argc, char** argv, PreparedScopedFacto
 int run_prepared_reviewed_scoped_app(int argc, char** argv, PreparedReviewedAppFactory factory) {
     if (!factory) throw std::invalid_argument("missing reviewed scoped App factory");
     return run_prepared(argc, argv, nullptr, factory);
+}
+
+int run_prepared_credited_ingress(int argc, char** argv) {
+    return run_prepared(argc, argv, nullptr, nullptr, PreparedRole::CreditedIngress);
 }
 
 int run_prepared_bounded_ingress_fixture(int argc, char** argv) {

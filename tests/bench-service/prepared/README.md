@@ -69,3 +69,44 @@ same minimal image. The unchanged full W1 image still starts in v1
 and is refused before listening in this opt-in; the W3 image is also
 refused before listening. No W3 result or production performance
 claim follows from the startup diagnostic.
+
+## External lifecycle observation
+
+There is deliberately no admin listener or runtime metrics endpoint
+on the prepared opt-in. With an already-approved local build and
+the minimal image, collect a bounded observation:
+
+```sh
+python3 tests/bench-service/prepared/lifecycle.py \
+  --confirm-owned-loopback --host build/neura-server-host \
+  --image build/prepared-info.nvr --output new-lifecycle.json
+```
+
+The collector launches and owns one opt-in host, waits for its exact
+readiness line and loopback bind, and validates at most twelve serial
+requests. It records elapsed startup/first correct response,
+external request counts, direct child PID generations and observed
+rollover. Then it sends SIGTERM, observes idle keep-alive closure,
+listener refusal, host exit and exact reaping of observed child
+generations. It also checks for no remaining processes in the
+session it created. A stopped or zombie process is not counted as
+reaped. Where the kernel hides task child lists, use an explicitly
+parent-scoped process listing. Protected child executable links can
+remain unreadable; this is stated in the report, not weakened with
+elevated inspection or a confinement change.
+
+The report is a local mode-0600 artifact. It retains no raw bodies,
+request IDs, headers, tokens, startup error text, or authority logs.
+Only observable process and status summaries are recorded. A local
+development probe passed nine of nine wire requests, saw a normal
+worker rollover, and observed graceful shutdown and cleanup.
+No archived commit attribution was asserted for that scratch build.
+
+Only attach `--commit FULL_GIT_SHA` when independent build provenance
+already binds that exact host executable to the revision. The Linux
+release evidence index checks the report against the exact host and
+image hashes. The observer never verifies internal request/queue
+counters, an active drain state endpoint, an in-flight graceful
+completion guarantee, full readiness instrumentation, diagnostics,
+production telemetry or OpenTelemetry. None is promoted to M8
+qualification by this narrow proof.

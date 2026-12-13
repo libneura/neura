@@ -57,6 +57,25 @@ class ReleaseEvidence(unittest.TestCase):
             self.assertNotIn("build", second.checked)
             self.assertIn("artifacts.nvm", second.issues)
 
+    def test_commitless_lifecycle_diagnostic_is_not_release_evidence(self):
+        with tempfile.TemporaryDirectory() as home:
+            directory = Path(home)
+            index = self.fixture(directory)
+            identities = self.versions(index)
+            image = file(directory, "fixture.nvr", "offline fixture")
+            report = file(directory, "lifecycle.json", {
+                "target_commit": None, "host_sha256": identities["host"], "image_sha256": image["sha256"],
+                "observed_lifecycle_checks_pass": True,
+            })
+            index["receipts"]["prepared-lifecycle"] = file(directory, "lifecycle-receipt.json", {
+                "kind": "prepared-lifecycle", "commit": COMMIT, "artifacts": identities,
+                "files": dict(report=report, image=image),
+            })
+            bundle = Bundle(directory, COMMIT)
+            bundle.index(index)
+            self.assertNotIn("prepared-lifecycle", bundle.checked)
+            self.assertIn("exact commit", bundle.issues["receipts.prepared-lifecycle"][0])
+
     def test_scope_and_revision_are_not_inferred(self):
         with tempfile.TemporaryDirectory() as home:
             directory = Path(home)

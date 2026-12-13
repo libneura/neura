@@ -13,7 +13,7 @@ from matrix import budget, digest, reduce, write
 ROOT = Path(__file__).resolve().parent
 ARTIFACTS = ("neura", "compiler", "nvm", "sdk", "host", "java", "jdk")
 WORKLOADS = tuple(f"w{n}" for n in range(1, 11))
-RECEIPTS = ("build", "deterministic", "reference", *WORKLOADS)
+RECEIPTS = ("build", "deterministic", "reference", "prepared-lifecycle", *WORKLOADS)
 MATRIX = {"w1", "w2", "w3", "w4", "w7", "w8", "w9"}
 ENGINES = ("neura", "java")
 SUITES = ("reference-conformance", "cross-tier-differential", "schedule-exploration",
@@ -52,6 +52,8 @@ def required_files(kind):
         return ("report", *SUITES)
     if kind == "reference":
         return ("report", *WORKLOADS)
+    if kind == "prepared-lifecycle":
+        return ("report", "image")
     if kind in MATRIX:
         return ("manifest", "samples")
     if kind == "w5":
@@ -195,6 +197,13 @@ class Bundle:
                     check(record["mode"] == "reference" and type(record["checks"]) is int
                           and record["checks"] > 0 and record["failed"] == record["skipped"] == 0,
                           f"{workload}: reference route correctness is unverified")
+        elif kind == "prepared-lifecycle":
+            validator = module("release_prepared_lifecycle", ROOT / "prepared/lifecycle_contract.py")
+            report = json_file(files["report"])
+            check(report["target_commit"] == self.commit and report["host_sha256"] == self.artifacts["host"]
+                  and report["image_sha256"] == digest(files["image"]),
+                  "prepared lifecycle host/image or exact commit does not match")
+            check(validator.acceptable(report), "bounded prepared App lifecycle checks not established")
         elif kind in MATRIX:
             manifest = json_file(files["manifest"])
             self.versions(manifest["artifacts"])

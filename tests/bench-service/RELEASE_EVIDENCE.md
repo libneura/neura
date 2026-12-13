@@ -128,3 +128,17 @@ W5 at 100,000 sockets, fully controlled W6/W9, the matched 24-hour W10
 soak, and the exact-release replay/sanitizer corpus need their own
 real receipts. This tool intentionally reports rather than
 approximates those missing inputs.
+
+### Prepared App lifecycle link
+
+The `prepared-lifecycle` receipt has hash-checked `report` and `image`
+files. Capture it with the [bounded observer](prepared/README.md).
+The inner report must name the exact expected commit and pin the
+same release host executable and observed fixture image. It must
+show cold startup and a first correctly validated response, bounded
+strict probe counts, observed child generations and rollover, clean
+signal-driven shutdown, idle-connection and listener withdrawal,
+and actual reaping/session retirement. Reported checks are
+reevaluated offline; a scratch or commitless observation remains
+diagnostic. No runtime metrics endpoint, in-flight drain guarantee,
+telemetry exporter or production readiness is inferred.

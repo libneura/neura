@@ -1,6 +1,10 @@
 if(NOT DEFINED NEURA OR NOT DEFINED CHECK OR NOT DEFINED SOURCE OR NOT DEFINED IMAGE)
     message(FATAL_ERROR "Provide NEURA, CHECK, SOURCE and IMAGE")
 endif()
+set(profile --resident-channel-replay)
+if(HOST_PROFILE)
+    set(profile --resident-host-replay)
+endif()
 foreach(mode IN ITEMS opt noopt)
     set(flags "")
     if(mode STREQUAL "noopt")
@@ -9,7 +13,7 @@ foreach(mode IN ITEMS opt noopt)
     set(compiled "${IMAGE}.${mode}.nvr")
     execute_process(COMMAND "${NEURA}" build ${flags} "${SOURCE}" -o "${compiled}"
         TIMEOUT 25 COMMAND_ERROR_IS_FATAL ANY)
-    execute_process(COMMAND "${CHECK}" --resident-channel-replay "${compiled}"
+    execute_process(COMMAND "${CHECK}" "${profile}" "${compiled}"
         TIMEOUT 20 OUTPUT_VARIABLE evidence COMMAND_ERROR_IS_FATAL ANY)
     message(STATUS "${mode}: ${evidence}")
 endforeach()

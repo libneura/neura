@@ -1147,11 +1147,12 @@ void reject_configuration(const nvr::Image& image) {
 
 int main(int argc, char** argv) {
     try {
-        if (argc == 3 && std::string_view(argv[1]) == "--resident-channel-replay") {
+        if (argc == 3 && (std::string_view(argv[1]) == "--resident-channel-replay" ||
+                          std::string_view(argv[1]) == "--resident-host-replay")) {
             std::ifstream replay(argv[2], std::ios::binary);
             check(static_cast<bool>(replay), "cannot open installed-SDK resident replay fixture");
             const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(replay)), {});
-            resident_replay::verify(nvr::load(bytes));
+            resident_replay::verify(nvr::load(bytes), std::string_view(argv[1]) == "--resident-host-replay");
             return 0;
         }
         check(argc >= 2 && argc <= 6, "expected compiled live read and optional GC/store/cancellation/wide fixtures");

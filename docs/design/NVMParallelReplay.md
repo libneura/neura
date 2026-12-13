@@ -914,3 +914,30 @@ model, coverage of all supported providers and shared runtime
 operations, and the independent 1,000-varied-execution corpus on
 that actual system. Preserving legacy command behavior and passing
 the bounded CTest corpus do not fill those gates.
+
+### A real VM host boundary followed by the resident channel effect
+
+`nvm-resident-host-replay` composes the rooted resident FIFO fixture
+with a single genuine synchronous `neura.clock.monotonic` v1 import.
+The worker activity must be witnessed before that request appears.
+All widths and the workerless reference use the same 96-step slice
+allowance for this fixture so the eight-worker path can reserve a
+whole wave without changing the logical schedule.
+The archive records its actual VM task, import, sequence and tick;
+the capture embedding supplies one controlled signed-i64 time
+observation without reading the platform clock. Completion is
+published only after the matching request and representable answer
+have been committed to the bounded archive. The application combines
+the returned value with its joined native results, and the ordinary
+channel claim gate checks that exact payload before delivery.
+
+Replay has no capture source, host registry or platform provider.
+It validates the pending VM request and obtains the archived typed
+value through the replay gate, then completes the actual suspended
+VM. A changed legal-range observation feeds the guest, but its
+incompatible channel claim fails while the receiver is still parked.
+Wrong import or completion identities, a missing outcome, or an
+unrepresentable signed value fail before the VM receives a completion.
+The profile rejects images containing any other import. This is an
+end-to-end proof of one controlled effect outcome, not arbitrary
+provider replay, HTTP recording, or general M6.

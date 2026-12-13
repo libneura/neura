@@ -720,3 +720,33 @@ native providers, task hooks, and the scoped App host budget. Future
 independent writers need a separate per-region storage ownership protocol
 and audited coordination for any shared allocator or tracer metadata. There
 is no CLI setting, default change or throughput claim.
+
+### Disjoint W8 stores (standalone ownership proof)
+
+Two initial native claims can hold separate writable capabilities in a
+standalone Heap test. Each names a distinct generation, exact typed region
+array, scalar word and index. Before admission the authority checks that
+neither target has a storage alias, both are already physically W8, and
+their complete backing address ranges do not overlap. A claimant cannot
+register the other writer's private array in its typed frame roots, migrate
+the permit, or consume it more than once. The only mutable per-job metadata
+is its own spent flag. Existing Heap lookup and array shape checks read
+frozen metadata; the write itself is an in-place scalar byte copy with no
+allocator, shape/widening, reference publication or shared counters.
+
+Both writable leases can coexist under a shared **world fence**. This lock
+only excludes the collector; disjoint physical storage and the generation-checked
+strict tenure are the write-exclusion proof. A requested stop closes future
+write admission permanently, allows already borrowed bounded stores to
+finish, waits for both raw borrows to drop and both typed views to
+acknowledge, then acquires the exclusive Heap lease. The test reads both
+real mutated arrays and unchanged neighbors after that sweep. This is a
+standalone ownership proof; it relies on the enclosing authority to keep
+non-gate pointer/Heap operations out of the phase and to prove complete
+frame roots and managed alias ownership.
+
+The VM still admits only one actual native store at an already chosen and
+precharged opcode. It must not speculatively mutate a not-yet-selected
+sibling. Concurrent commit of independent VM stores requires a separately
+proved scheduling/step-credit and trap/effect-order contract. There is no
+new source syntax, default setting, or throughput claim.

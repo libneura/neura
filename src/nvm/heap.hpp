@@ -353,6 +353,21 @@ public:
         store(bits, item.data + index * static_cast<std::size_t>(width), width);
     }
 
+    // A byte-only store into an existing region array. A caller must have
+    // proved exclusive ownership of this physical buffer and externally
+    // excluded allocator/shape/handle-table mutation and collection. Unlike
+    // set_element(), this never widens, reallocates, marks, changes metadata,
+    // journals, or consults allocator state. The decoded type still has to
+    // prove a scalar (non-reference) element at the VM boundary.
+    bool store_existing_wide_region_word(Ref ref, std::uint64_t index, std::uint64_t bits) noexcept {
+        if (!ref || ref.entry_->kind != EntryKind::Array || !in_region(ref)) return false;
+        const auto& item = sequence(ref);
+        if (item.head.declared != ElementWidth::W8 || item.head.storage != ElementWidth::W8 ||
+            index >= item.head.count) return false;
+        store(bits, item.data + static_cast<std::size_t>(index) * 8, ElementWidth::W8);
+        return true;
+    }
+
     // The element width the entry was created with: the width its creator
     // passed for an array or list, W1 for text and bytes, W8 for an object.
     // Storage may be wider (ElementView).

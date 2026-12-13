@@ -82,6 +82,134 @@ void verify_exclusive_wide_store() {
     std::cout << "exclusive_live_wide_store=1 stale_or_wrong_authorizations_refused=6\n";
 }
 
+void verify_disjoint_live_writes() {
+    using Gate = PrivateHeapReadGate;
+    nvr::Image image;
+    image.types = {{nvr::TypeKind::Unsigned, 64, 0}, {nvr::TypeKind::Array, 0, 0}};
+    Heap heap;
+    const std::array<std::uint64_t, 3> contents{101, 0x11223344556677ffULL, 303};
+    const auto make = [&](bool region) {
+        const auto id = heap.create_collection(EntryKind::Array, 1, ElementWidth::W8, contents);
+        if (region) heap.set_region(heap.find(id));
+        return id;
+    };
+    const std::array ids{make(true), make(true)};
+    const auto garbage = make(false);
+    const std::array<ManagedRoot, 2> roots{{{ids[0], 1, EntryKind::Array}, {ids[1], 1, EntryKind::Array}}};
+    const std::array<std::uint64_t, 2> written{0, 0xffff000000000011ULL};
+    ParallelWorkers native(2, 2, ParallelWorkers::Ownership::StrictClaims);
+    const auto a = native.submit(91), b = native.submit(92);
+    check(a && b, "cannot reserve independent native writer tickets");
+    const std::array<Gate::WideStorePermit, 2> permits{{{*a, roots[0], 1, written[0]},
+                                                       {*b, roots[1], 1, written[1]}}};
+    auto overlapping = permits;
+    overlapping[1].receiver = overlapping[0].receiver;
+    auto duplicate = permits;
+    duplicate[1].ticket = duplicate[0].ticket;
+    auto out_of_region = permits;
+    out_of_region[1].receiver.handle = garbage;
+    unsigned rejected = 0;
+    for (const auto& impossible : {overlapping, duplicate, out_of_region}) {
+        try { Gate bad(heap, native, image, impossible); }
+        catch (const std::invalid_argument&) { ++rejected; }
+    }
+    check(rejected == 3, "disjoint proof admitted an overlapping, duplicate or unmanaged permit");
+    Gate gate(heap, native, image, permits);
+    std::latch first_claimed(1), both_borrowed(2), write(1), both_written(2), release_first(1), release_second(1),
+        first_dropped(1), collect_requested(1);
+    std::atomic<unsigned> dropped = 0;
+    std::atomic<bool> swept = false;
+    const auto mutate = [&](std::size_t worker) {
+        const auto claim = native.take_claim(worker);
+        const std::array packet{roots[worker]};
+        check(claim && claim->task() == permits[worker].ticket, "wrong independent writer tenure");
+        check(!gate.begin(worker, *claim, roots), "a writer registered its peer's private array");
+        check(gate.begin(worker, *claim, packet), "failed to bind the private array to its actual first owner");
+        if (worker == 0) first_claimed.count_down();
+        check(!gate.park(worker, *claim), "a writable buffer became migratable");
+        {
+            auto borrow = gate.borrow(worker, *claim);
+            check(borrow.has_value(), "disjoint writer could not acquire its mutable buffer");
+            both_borrowed.count_down();
+            write.wait();
+            check(borrow->store_wide(ids[worker], 1, 1, written[worker]) == Gate::Store::Written,
+                  "independent writer did not mutate its real backing word");
+            check(borrow->store_wide(ids[1 - worker], 1, 1, written[worker]) == Gate::Store::Refused,
+                  "independent writer escaped its one-shot permit");
+            both_written.count_down();
+            (worker == 0 ? release_first : release_second).wait();
+        }
+        dropped.fetch_or(1U << worker, std::memory_order_release);
+        if (worker == 0) first_dropped.count_down();
+        check(!gate.borrow(worker, *claim), "requested collection rearmed a disjoint writer");
+        check(gate.poll(worker, *claim), "disjoint writer failed to publish its collector root");
+        check(!gate.borrow(worker, *claim), "collection completion rearmed a disjoint writer");
+        check(gate.finish(worker, *claim) && native.complete_claim(worker, *claim),
+              "disjoint writer did not return native custody");
+    };
+    std::jthread first(mutate, 0);
+    first_claimed.wait();
+    std::jthread second(mutate, 1);
+    both_borrowed.wait(); // Both actual independently authorized mutable leases coexist.
+    const auto epoch = gate.request();
+    check(epoch.has_value(), "could not request a collector fence for both writers");
+    std::jthread collector([&] {
+        collect_requested.count_down();
+        const auto result = gate.collect(*epoch, [] { return std::span<const ManagedRoot>{}; },
+            [&](Heap& managed, auto active, auto other) {
+                check(dropped.load(std::memory_order_acquire) == 3,
+                      "collector entered while a real disjoint store still owned backing bytes");
+                check(active.size() == 2 && other.empty(), "collector missed a disjoint writer's root");
+                for (const auto& expected : roots) {
+                    check(std::ranges::any_of(active, [&](const auto& root) {
+                        return root.handle == expected.handle && root.heap_type == expected.heap_type &&
+                               root.kind == expected.kind && root.matches_live(managed);
+                    }), "collector saw a duplicate or wrong physical writer root");
+                }
+                for (const auto& root : active) managed.mark(managed.find(root.handle));
+                managed.sweep([](auto, auto) {});
+                swept.store(true, std::memory_order_release);
+            });
+        check(result == Gate::Collect::Completed, "collector did not sweep after both actual writers drained");
+    });
+    collect_requested.wait();
+    write.count_down();
+    both_written.wait(); // Neither actual store was delayed until its peer dropped.
+    release_first.count_down();
+    first_dropped.wait();
+    check(!swept.load(std::memory_order_acquire), "one writer drain falsely admitted collection");
+    release_second.count_down();
+    first.join();
+    second.join();
+    collector.join();
+    check(swept && !heap.find(garbage), "collector fence did not reclaim only the unrelated garbage");
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        const auto ref = heap.find(ids[i]);
+        check(ref && heap.element(ref, 0) == contents[0] && heap.element(ref, 1) == written[i] &&
+              heap.element(ref, 2) == contents[2] && heap.elements(ref).width == ElementWidth::W8,
+              "post-sweep wide writer changed neighboring data, identity or element width");
+    }
+    ParallelWorkers spoof(2, 2, ParallelWorkers::Ownership::StrictClaims);
+    const auto left = spoof.submit(1), right = spoof.submit(2);
+    check(left && right, "cannot reserve fresh spoof-check permits");
+    const std::array<Gate::WideStorePermit, 2> adversarial{{{*left, roots[0], 1, 77},
+                                                           {*right, roots[1], 1, 77}}};
+    Gate protected_pair(heap, spoof, image, adversarial);
+    const auto claimant = spoof.take_claim(0);
+    check(claimant && protected_pair.begin(0, *claimant, std::span(roots).first(1)),
+          "cannot bind the legitimate claimant for cross-store check");
+    {
+        auto borrow = protected_pair.borrow(0, *claimant);
+        check(borrow && borrow->store_wide(ids[1], 1, 1, 77) == Gate::Store::Refused,
+              "a fresh native claimant wrote to its peer before using its own permit");
+    }
+    check(protected_pair.finish(0, *claimant) && spoof.complete_claim(0, *claimant) &&
+          heap.element(heap.find(ids[1]), 1) == written[1], "wrong claimant changed its peer's backing");
+    spoof.stop();
+    std::cout << "overlapping_live_writers=2 collector_after_both_drained=passed"
+                 " disjoint_admission_refusals=3 peer_store_refused=1\n";
+}
+
 void verify_shared_readers() {
     nvr::Image image;
     image.types = {{nvr::TypeKind::Signed, 64, 0}, {nvr::TypeKind::Array, 0, 0}};
@@ -183,6 +311,7 @@ void verify_shared_readers() {
 
 int main() {
     verify_exclusive_wide_store();
+    verify_disjoint_live_writes();
     nvr::Image image;
     image.types = {{nvr::TypeKind::Unsigned, 64, 0}, {nvr::TypeKind::Array, 0, 0}};
     const std::array<std::uint64_t, 2> first{7, 91}, second{11, 62}, global{8, 4}, trash{9, 3};

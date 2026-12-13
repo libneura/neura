@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <mutex>
+#include <limits>
 #include <shared_mutex>
 #include <stdexcept>
 #include <utility>
@@ -13,9 +14,9 @@
 
 namespace neura::nvm {
 
-// Isolated read-only boundary for a genuine Heap. The Tier-0 Execution
-// diagnostic uses a synchronous single-operation handoff; the concurrent
-// collection and migration APIs below are not used by that diagnostic.
+// Isolated, bounded accesses to a real Heap. Tier-0 diagnostics can use
+// an exclusive read/store, or shared reads with a stopped-world collection.
+// The disjoint stores are a standalone ownership proof, not a VM mode.
 // The heap and strict coordinator outlive joined callers. While workers are
 // admitted, only this gate may access the Heap; the authority supplies the
 // complete other-root snapshot and production tracer at world stop. The
@@ -78,7 +79,8 @@ public:
         Store store_wide(std::uint64_t handle, std::uint32_t type,
                          std::uint64_t index, std::uint64_t bits) {
             if (!gate_ || gate_->workers_[worker_].thread != std::this_thread::get_id() ||
-                !std::holds_alternative<Exclusive>(lock_) || std::exchange(attempted_, true))
+                (!std::holds_alternative<Exclusive>(lock_) && !gate_->disjoint_) ||
+                std::exchange(attempted_, true))
                 return Store::Refused;
             return gate_->store_wide(gate_->workers_[worker_], handle, type, index, bits);
         }
@@ -111,12 +113,37 @@ public:
             throw std::invalid_argument("a native wide store requires one exclusive owner and no collector");
     }
 
+    // Standalone two-writer proof. Construction runs under the caller's
+    // exclusive authority. The two immutable physical ranges must be
+    // distinct before either worker can borrow. The shared Heap mutex is
+    // only a world/collection fence, never the ownership rule for a cell.
+    PrivateHeapReadGate(Heap& heap, ParallelWorkers& scheduler, const nvr::Image& verified,
+                        std::array<WideStorePermit, 2> disjoint)
+        : heap_(heap), scheduler_(scheduler), types_(verified.types), workers_(2),
+          roots_(2, root_capacity, 2), mode_(ReaderMode::Shared), write_(), disjoint_(disjoint) {
+        if (!validate_disjoint()) throw std::invalid_argument("wide stores require disjoint exact region arrays");
+    }
+
     // The publisher retains all original roots until begin has succeeded.
     // Packet correctness is the caller's responsibility; insufficient or
     // physically invalid views must not permit collection.
     bool begin(std::size_t worker, const Claim& claim, std::span<const ManagedRoot> complete) {
-        if (complete.size() > root_capacity || !current(worker, claim) ||
-            (write_ && (claim.task() != write_->ticket || !claim.initial_tenure()))) return false;
+        if (complete.size() > root_capacity || !current(worker, claim)) return false;
+        if (write_ || disjoint_) {
+            const auto lane = writer_lane(claim);
+            if (!lane) return false;
+            if (disjoint_) {
+                const auto& own = (*disjoint_)[*lane].receiver;
+                const auto& peer = (*disjoint_)[1 - *lane].receiver;
+                if (!std::ranges::any_of(complete, [&](const auto& root) {
+                        return root.handle == own.handle && root.heap_type == own.heap_type && root.kind == own.kind;
+                    }) || std::ranges::any_of(complete, [&](const auto& root) {
+                        return root.handle == peer.handle;
+                    })) return false;
+                std::lock_guard lock(phase_mutex_);
+                if (disjoint_closed_) return false;
+            }
+        }
         if (!roots_.enter(worker)) return false;
         const auto task = roots_.bind_task(worker);
         if (!task) {
@@ -138,7 +165,7 @@ public:
         if (!view) return std::nullopt;
         {
             std::lock_guard lock(phase_mutex_);
-            if (stopped_ || pending_) return std::nullopt;
+            if (stopped_ || pending_ || disjoint_closed_) return std::nullopt;
         }
         // Admission was consumed before any subsequent request. A request
         // may wait for this bounded observation, but not admit a later one.
@@ -162,7 +189,7 @@ public:
     }
 
     std::optional<Parked> park(std::size_t worker, const Claim& claim) {
-        if (write_) return std::nullopt;
+        if (write_ || disjoint_) return std::nullopt;
         auto* view = owner(worker, claim);
         if (!view) return std::nullopt;
         const auto key = roots_.park_task(worker, view->task, packet(*view));
@@ -177,7 +204,7 @@ public:
     // The caller guarantees its parked frame mirrors this immutable view
     // before using that frame. This API does not restore VM frames.
     bool resume(std::size_t worker, const Claim& claim, const Parked& parked) {
-        if (!claim.immediately_after(parked.claim_) || !current(worker, claim) ||
+        if (write_ || disjoint_ || !claim.immediately_after(parked.claim_) || !current(worker, claim) ||
             !roots_.claim_task(worker, parked.key_)) return false;
         auto& view = workers_[worker];
         const auto count = roots_.snapshot_claim(worker, parked.key_, view.packet);
@@ -211,6 +238,7 @@ public:
         std::lock_guard lock(phase_mutex_);
         if (stopped_ || pending_ || write_) return std::nullopt;
         pending_ = roots_.request();
+        if (pending_ && disjoint_) disjoint_closed_ = true;
         return pending_;
     }
 
@@ -313,7 +341,7 @@ private:
         // scalar load memcpy reads initialized backing bytes. None update
         // stats, allocator/trace metadata, inline caches or slot bits.
         const Heap& heap = heap_;
-        if (write_ || !scalar_wide_array(type)) return {};
+        if (write_ || disjoint_ || !scalar_wide_array(type)) return {};
         const auto root = std::ranges::find_if(packet(worker), [&](const ManagedRoot& root) {
             return root.handle == handle && root.heap_type == type && root.kind == EntryKind::Array;
         });
@@ -324,16 +352,59 @@ private:
         return {Status::Read, heap.element(entry, static_cast<std::size_t>(index))};
     }
 
+    std::optional<std::size_t> writer_lane(const Claim& claim) const {
+        if (!claim.initial_tenure()) return std::nullopt;
+        if (write_ && claim.task() == write_->ticket) return 0;
+        if (disjoint_) {
+            for (std::size_t i = 0; i < disjoint_->size(); ++i)
+                if (claim.task() == (*disjoint_)[i].ticket) return i;
+        }
+        return std::nullopt;
+    }
+
+    struct Range {
+        std::uintptr_t first;
+        std::uintptr_t end;
+    };
+
+    std::optional<Range> physical_region_range(const WideStorePermit& proof) const {
+        const Heap& heap = heap_;
+        const auto& root = proof.receiver;
+        if (root.kind != EntryKind::Array || !scalar_wide_array(root.heap_type) ||
+            !root.matches_live(heap)) return std::nullopt;
+        const auto ref = heap.find(root.handle);
+        if (!heap.in_region(ref) || heap.declared_width(ref) != ElementWidth::W8) return std::nullopt;
+        const auto view = heap.elements(ref);
+        if (view.width != ElementWidth::W8 || proof.index >= view.length) return std::nullopt;
+        const auto first = reinterpret_cast<std::uintptr_t>(view.data);
+        if (view.length > (std::numeric_limits<std::uintptr_t>::max() - first) / 8)
+            return std::nullopt;
+        return Range{first, first + view.length * 8};
+    }
+
+    bool validate_disjoint() const {
+        if (!disjoint_ || heap_.has_storage_aliases()) return false;
+        const auto& a = (*disjoint_)[0];
+        const auto& b = (*disjoint_)[1];
+        const auto x = physical_region_range(a), y = physical_region_range(b);
+        return a.ticket != b.ticket && a.ticket.incarnation == b.ticket.incarnation &&
+               a.ticket.payload != b.ticket.payload && a.receiver.handle != b.receiver.handle &&
+               x && y && (x->end <= y->first || y->end <= x->first);
+    }
+
     Store store_wide(const Worker& worker, std::uint64_t handle, std::uint32_t type,
                      std::uint64_t index, std::uint64_t bits) {
-        // Only reached under the unique Heap lock, by the initial exact
-        // native tenure. The one-shot outlives any Borrow or root re-entry.
-        if (!write_ || !worker.claim || worker.claim->task() != write_->ticket ||
-            !worker.claim->initial_tenure() || std::exchange(write_spent_, true)) return Store::Refused;
-        const auto& expected = write_->receiver;
+        // Physical buffers were sealed before either claim was admitted.
+        // Each matching first-tenure ticket is the sole writer of its own
+        // spent flag and disjoint buffer; no aggregate counter is mutated.
+        if (!worker.claim) return Store::Refused;
+        const auto i = writer_lane(*worker.claim);
+        if (!i || std::exchange(spent_[*i], true)) return Store::Refused;
+        const auto& proof = write_ ? *write_ : (*disjoint_)[*i];
+        const auto& expected = proof.receiver;
         if (handle != expected.handle || type != expected.heap_type || expected.kind != EntryKind::Array ||
-            index != write_->index || bits != write_->bits || !scalar_wide_array(type) ||
-            heap_.has_storage_aliases()) return Store::Refused;
+            index != proof.index || bits != proof.bits || !scalar_wide_array(type) ||
+            heap_.has_storage_aliases() || (disjoint_ && !validate_disjoint())) return Store::Refused;
         if (!std::ranges::any_of(packet(worker), [&](const auto& root) {
                 return root.handle == handle && root.heap_type == type && root.kind == expected.kind;
             }) || !expected.matches_live(heap_)) return Store::Refused;
@@ -341,10 +412,7 @@ private:
         if (!heap_.in_region(entry) || heap_.declared_width(entry) != ElementWidth::W8 ||
             heap_.elements(entry).width != ElementWidth::W8) return Store::Refused;
         if (index >= heap_.length(entry)) return Store::Bounds;
-        // Physically W8 storage cannot widen, allocate, publish a
-        // managed edge, change shape or retain a raw address.
-        heap_.set_element(entry, static_cast<std::size_t>(index), bits);
-        return Store::Written;
+        return heap_.store_existing_wide_region_word(entry, index, bits) ? Store::Written : Store::Refused;
     }
 
     Heap& heap_;
@@ -357,7 +425,9 @@ private:
     std::shared_mutex heap_mutex_;
     const ReaderMode mode_;
     const std::optional<WideStorePermit> write_;
-    bool write_spent_ = false;
+    const std::optional<std::array<WideStorePermit, 2>> disjoint_;
+    std::array<bool, 2> spent_{};
+    bool disjoint_closed_ = false; // Under phase_mutex_; a stop never rearms writes.
     std::optional<Epoch> pending_;
     bool collecting_ = false;
     bool stopped_ = false;

@@ -121,6 +121,15 @@ void request_heads() {
     check(request.head.headers.size() == 3 && request.head.headers[1].name == "x-mixed" &&
           request.head.headers[1].value == "value" && request.head.headers[2].value == "second", "header order or OWS changed");
 
+    RequestDecoder decoder;
+    string buffer = string(get_head) + "X-Item: from the first read";
+    check(decoder.consume(buffer).event == ReadEvent::NeedInput, "expected a partial header");
+    buffer.assign(" and the second\r\n\r\n");
+    check(decoder.consume(buffer).event == ReadEvent::HeadReady, "expected the completed head");
+    buffer.assign(buffer.size(), 'x');
+    check(decoder.head().target == "/parts/7?query=hello%20world" && decoder.head().headers.size() == 2 &&
+          decoder.head().headers[1].value == "from the first read and the second", "head retained stream storage");
+
     check(accepted("OPTIONS * HTTP/1.1\r\nHost: [::ffff:192.0.2.1]:8080\r\n\r\n", "").head.method == "OPTIONS",
           "OPTIONS asterisk-form");
     const auto proxy = accepted("GET http://[2001:db8::1]:80/index?x=1 HTTP/1.1\r\nHost: example.test\r\n\r\n", "");
@@ -200,6 +209,18 @@ void lengths_and_limits() {
     const string head = string(get_head) + "\r\n";
     accepted(head, "", {head.size(), 0});
     rejected(head, 431, false, {head.size() - 1, 0});
+
+    // A bare LF ends consumption at that byte, except when it is already
+    // outside the head budget. Split reads must charge the same byte.
+    const string prefix_lf = string(get_head) + "X-Item: first\n";
+    const string rest = prefix_lf + "X-Item: second\r\n\r\n";
+    for (std::size_t split = 0; split <= rest.size(); ++split) {
+        const auto bare = at_split(rest, split, {prefix_lf.size(), 0});
+        const auto over = at_split(rest, split, {prefix_lf.size() - 1, 0});
+        check(bare.status == 400 && bare.consumed == prefix_lf.size(), "bare LF consumption changed");
+        check(over.status == 431 && over.consumed == prefix_lf.size(), "head limit must precede LF validation");
+    }
+
     const std::size_t defaults = RequestLimits{}.head_bytes;
     const string prefix = string(get_head) + "X: ";
     const string max_head = prefix + string(defaults - prefix.size() - 4, 'x') + "\r\n\r\n";

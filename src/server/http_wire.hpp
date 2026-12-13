@@ -78,11 +78,11 @@ private:
         Incomplete,
     };
 
-    int parse_request_line();
-    int parse_header();
+    int parse_request_line(std::string_view rest);
+    int parse_header(std::string_view line);
     int validate_head();
-    int parse_chunk_size();
-    int parse_trailer();
+    int parse_chunk_size(std::string_view extension);
+    int parse_trailer(std::string_view line);
     ReadResult reject(int status, std::size_t consumed);
 
     RequestLimits limits_;

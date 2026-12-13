@@ -305,8 +305,7 @@ bool read_connection(string_view input, bool& close, bool& upgrade) {
 
 RequestDecoder::RequestDecoder(RequestLimits limits) : limits_(limits) {}
 
-int RequestDecoder::parse_request_line() {
-    string_view rest = line_;
+int RequestDecoder::parse_request_line(string_view rest) {
     const auto method = take_until(rest, ' ');
     const auto target = take_until(rest, ' ');
     if (method.empty() || !std::ranges::all_of(method, token_char) || target.empty()) return 400;
@@ -321,9 +320,9 @@ int RequestDecoder::parse_request_line() {
     return 0;
 }
 
-int RequestDecoder::parse_header() {
+int RequestDecoder::parse_header(string_view line) {
     if (head_.headers.size() == max_header_fields) return 431;
-    const auto field = parse_field(line_);
+    const auto field = parse_field(line);
     if (!field) return 400;
     Header header{std::string(field->name), std::string(field->value)};
     std::ranges::transform(header.name, header.name.begin(), ascii_lower);
@@ -418,8 +417,7 @@ int RequestDecoder::validate_head() {
     return 0;
 }
 
-int RequestDecoder::parse_chunk_size() {
-    string_view extension = line_;
+int RequestDecoder::parse_chunk_size(string_view extension) {
     const auto size_end = std::ranges::find_if(extension, [](char ch) { return hex_digit(ch) < 0; });
     const auto size = extension.substr(0, static_cast<std::size_t>(size_end - extension.begin()));
     if (size.empty()) return 400;
@@ -440,15 +438,15 @@ int RequestDecoder::parse_chunk_size() {
     return 0;
 }
 
-int RequestDecoder::parse_trailer() {
-    if (line_.empty()) {
+int RequestDecoder::parse_trailer(string_view line) {
+    if (line.empty()) {
         state_ = State::Complete;
         return 0;
     }
     if (++trailer_fields_ > max_header_fields) return 413;
     // RFC 9110 permits discarding trailers. Validate the wire syntax without
     // merging anything into the head or acting on trailer field semantics.
-    return parse_field(line_) ? 0 : 400;
+    return parse_field(line) ? 0 : 400;
 }
 
 ReadResult RequestDecoder::reject(int status, std::size_t consumed) {
@@ -481,8 +479,8 @@ ReadResult RequestDecoder::consume(string_view input) {
             return {ReadEvent::BodyData, consumed + count, 0, input.substr(consumed, count)};
         }
 
-        const char ch = input[consumed++];
         if (state_ == State::ChunkEndCR || state_ == State::ChunkEndLF) {
+            const char ch = input[consumed++];
             if (state_ == State::ChunkEndCR && ch == '\r') {
                 state_ = State::ChunkEndLF;
             } else if (state_ == State::ChunkEndLF && ch == '\n') {
@@ -494,44 +492,66 @@ ReadResult RequestDecoder::consume(string_view input) {
             continue;
         }
 
-        if (state_ == State::RequestLine || state_ == State::Headers) {
-            if (head_bytes_ == limits_.head_bytes) return reject(431, consumed);
-            ++head_bytes_;
-        } else if (state_ == State::ChunkSize) {
-            if (chunk_line_bytes_ == limits_.head_bytes) return reject(413, consumed);
-            ++chunk_line_bytes_;
-        } else if (state_ == State::Trailers) {
-            if (trailer_bytes_ == limits_.head_bytes) return reject(413, consumed);
-            ++trailer_bytes_;
-        }
+        // Charge each metadata section separately, including both bytes
+        // of CRLF. Never search beyond this section's remaining budget.
+        const bool head = state_ == State::RequestLine || state_ == State::Headers;
+        auto& used = head ? head_bytes_ : state_ == State::ChunkSize ? chunk_line_bytes_ : trailer_bytes_;
+        if (used == limits_.head_bytes) return reject(head ? 431 : 413, consumed + 1);
 
+        string_view line = line_;
         if (!saw_cr_) {
-            if (ch == '\n') return reject(400, consumed);
-            saw_cr_ = ch == '\r';
-            if (!saw_cr_) line_ += ch;
-            continue;
+            const auto window = input.substr(consumed, limits_.head_bytes - used);
+            if (window.size() == 1) {
+                ++consumed;
+                ++used;
+                if (window.front() == '\n') return reject(400, consumed);
+                saw_cr_ = window.front() == '\r';
+                if (!saw_cr_) line_ += window.front();
+                continue;
+            }
+            const auto cr = window.find('\r');
+            const auto part = window.substr(0, cr);
+            if (const auto lf = part.find('\n'); lf != string_view::npos) return reject(400, consumed + lf + 1);
+            // The read buffer can be overwritten on the next fragment.
+            // Only borrow a line that arrives complete in this call.
+            if (cr == string_view::npos || cr + 1 == window.size()) {
+                line_.append(part);
+                consumed += window.size();
+                used += window.size();
+                saw_cr_ = cr != string_view::npos;
+                continue;
+            }
+            consumed += cr + 1;
+            used += cr + 1;
+            if (line_.empty()) {
+                line = part;
+            } else {
+                line_.append(part);
+                line = line_;
+            }
         }
-        if (ch != '\n') return reject(400, consumed);
+        ++used;
+        if (input[consumed++] != '\n') return reject(400, consumed);
         saw_cr_ = false;
 
         int status = 0;
         switch (state_) {
         case State::RequestLine:
-            status = parse_request_line();
+            status = parse_request_line(line);
             break;
         case State::Headers:
-            if (line_.empty()) {
+            if (line.empty()) {
                 status = validate_head();
                 if (status == 0) return {ReadEvent::HeadReady, consumed, 0, {}};
             } else {
-                status = parse_header();
+                status = parse_header(line);
             }
             break;
         case State::ChunkSize:
-            status = parse_chunk_size();
+            status = parse_chunk_size(line);
             break;
         case State::Trailers:
-            status = parse_trailer();
+            status = parse_trailer(line);
             break;
         default: break;
         }

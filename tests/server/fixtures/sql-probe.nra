@@ -6,7 +6,7 @@
 //   POST /insert?V    inserts V; a duplicate answers 409 with the error's code and detail
 //   POST /leak        acquires a connection, begins a transaction, inserts "leaked", and answers without
 //                     committing or closing anything
-//   GET or POST /access    PostgreSQL: current transaction's read-only setting
+//   GET or POST /access    PostgreSQL: transaction and session default read-only settings
 //   GET  /count       the number of rows in probe
 //   GET  /slow        a statement that does not end by itself (probe.db=postgresql: pg_sleep(60))
 //   GET  /pool?NAME   200 when the host has the pool NAME, 404 otherwise
@@ -81,7 +81,7 @@ let SqlProbe = module:program.Entry (
             }
         }
         if (request.path == "/access") {
-            return match (pool.query_one("SELECT current_setting('transaction_read_only') AS mode")) {
+            return match (pool.query_one("SELECT current_setting('transaction_read_only') || ':' || current_setting('default_transaction_read_only') AS mode")) {
                 Result.Err(problem) => Result<app.Response>.Err(problem),
                 Result.Ok(row) => match (row.text("mode")) {
                     Result.Err(problem) => Result<app.Response>.Err(problem),

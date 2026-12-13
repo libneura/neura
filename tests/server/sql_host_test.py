@@ -645,9 +645,11 @@ def test_postgres(args):
                         "--config", "probe.db=postgresql", env=env)
             try:
                 # One physical connection, alternating request lease modes.
-                for method, mode in (("GET", b"on"), ("POST", b"off"), ("GET", b"on")):
+                # A read transaction must be pinned independently of the
+                # session default, which stays off in this disposable cluster.
+                for method, mode in (("GET", b"on:off"), ("POST", b"off:off"), ("GET", b"on:off")):
                     check(call(args, host.port, method, "/access") == (200, mode),
-                          f"{label}: expected transaction_read_only={mode!r} for {method}")
+                          f"{label}: expected read-only mode:default={mode!r} for {method}")
                 probe_journey(args, host.port, label, host)
                 sleeping = server.psql("SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep%'")
                 check(sleeping.stdout.strip() == "0", f"{label}: PQcancel ended the statement: {sleeping.stdout!r}")

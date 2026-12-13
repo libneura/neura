@@ -98,6 +98,7 @@ constexpr std::string_view usage =
     "Each request runs in a fresh worker process that executes the whole image once.\n"
     "\n"
     "  --listen <address>:<port>      plain HTTP listener (repeatable; port 0 asks for one)\n"
+    "  --local-hosts                  answer only Host 127.0.0.1, localhost or [::1] with a listener's port\n"
     "  --web-bundle <directory>       serve this verified web bundle alongside the API\n"
     "  --web-render                   render the first page commit on the server\n"
     "  --web-digest <sha256>          require the specified web manifest digest\n"
@@ -160,6 +161,8 @@ struct HostOptions {
     std::optional<neura::project::Sha256Digest> web_digest;
     bool web_dev = false;
     bool web_render = false;
+    // --local-hosts (neura dev): only a loopback Host is answered.
+    bool local_hosts = false;
     std::vector<http::ListenEndpoint> endpoints;
     std::vector<http::ListenEndpoint> admin_endpoints;
     std::optional<fs::path> certificate;
@@ -276,6 +279,8 @@ HostOptions read_options(int argc, char** argv) {
             if (!options.web_digest) throw std::runtime_error("--web-digest expects a SHA-256 digest");
         } else if (arg == "--web-render") {
             options.web_render = true;
+        } else if (arg == "--local-hosts") {
+            options.local_hosts = true;
         } else if (arg == "--web-dev") {
             options.web_dev = true;
         } else if (is(arg, "--listen")) {
@@ -637,6 +642,24 @@ public:
             if (!prefetched->ready()) return;
         }
         http::RequestBody& request_body = prefetched ? static_cast<http::RequestBody&>(*prefetched) : body;
+        // With `origin` configured, only a Host it names is served: a page
+        // on another name that resolves here (DNS rebinding) reaches nothing.
+        // --local-hosts allows only a loopback name with a listener's port.
+        if (!sessions_.origins().empty() || !local_hosts_.empty()) {
+            const http::Header* host = nullptr;
+            std::size_t hosts = 0;
+            for (const auto& header : head.headers) {
+                if (header.name != "host") continue;
+                host = &header;
+                ++hosts;
+            }
+            if (hosts != 1 || !sessions_.allowed_host(host->value) ||
+                (!local_hosts_.empty() && std::ranges::find(local_hosts_, lowercase(host->value)) == local_hosts_.end())) {
+                count_response(421);
+                write_buffered(writer, misdirected());
+                return;
+            }
+        }
         if (draining.load() || !admit(deadline, peer)) {
             count_response(503);
             ++metrics_.rejected;
@@ -900,6 +923,30 @@ private:
         response.status = status;
         response.headers.push_back({"Content-Type", "application/json"});
         response.body = status == 504 ? R"({"error":"timeout"})" : R"({"error":"internal"})";
+        return response;
+    }
+
+    static std::string lowercase(std::string text) {
+        for (auto& c : text) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        return text;
+    }
+
+public:
+    // Called once, after the listeners are bound and before the first
+    // request: the Host values --local-hosts allows.
+    void allow_local_hosts(std::span<const http::BoundEndpoint> endpoints) {
+        for (const auto& endpoint : endpoints) {
+            const auto port = ":" + std::to_string(endpoint.port);
+            for (const char* name : {"127.0.0.1", "localhost", "[::1]"}) local_hosts_.push_back(name + port);
+        }
+    }
+
+private:
+    static http::BufferedResponse misdirected() {
+        http::BufferedResponse response;
+        response.status = 421;
+        response.headers.push_back({"Content-Type", "application/json"});
+        response.body = R"({"error":"misdirected"})";
         return response;
     }
 
@@ -1361,14 +1408,20 @@ private:
         };
         // The request's SQL leases; leaving this function, by any path,
         // rolls back and returns them.
-        const auto sql_session = sql_.session(deadline);
+        // A GET or HEAD request reads: every SQL connection it leases is
+        // read-only at the database, whatever the handler's code does
+        // (docs/runtime/Sql.md, "Read-only requests"). The startup check is
+        // the application's own and is not a client request.
+        const bool reads = request.kind != neura::nvm::ServerRequest::startup_check &&
+                           (request.method == "GET" || request.method == "HEAD");
+        const auto sql_session = sql_.session(deadline, reads);
         SessionHost::Request session(sessions_, request);
         const auto reply = [&](const std::vector<std::uint8_t>& call) {
             if (call.size() >= 8 && call[4] == worker::session_call_operation &&
                 call[5] == 0 && call[6] == 0 && call[7] == 0) return session.answer(call);
             return is_sql_call(call) ? SqlHost::answer(sql_session.get(), call) : answer_call(call);
         };
-        const auto assign = worker::encode_assign(SessionHost::assignment(request));
+        const auto assign = worker::encode_assign(sessions_.assignment(request));
         if (channel.send(FrameKind::Assign, assign, deadline) != Channel::Status::Ok) {
             outcome.unassigned = channel.status() != Channel::Status::TimedOut;
             return failed();
@@ -1826,6 +1879,7 @@ private:
     SqlHost& sql_;
     std::optional<WebBundle> web_;
     SessionHost sessions_;
+    std::vector<std::string> local_hosts_;
     worker::ImageDigest image_digest_{};
     std::uint64_t id_prefix_ = 0;
     std::atomic<std::uint64_t> sequence_{0};
@@ -2125,7 +2179,9 @@ int serve(HostOptions options, const char* argv0) {
             if (!lower(name).starts_with(lower(*options.env_prefix))) continue;
             auto key = name.substr(options.env_prefix->size());
             const auto folded = lower(key);
-            if (!folded.starts_with("auth.") && !folded.starts_with("sessions.")) continue;
+            // `origin` too: the host's Host check and a worker's Origin
+            // check must read the same value.
+            if (!folded.starts_with("auth.") && !folded.starts_with("sessions.") && folded != "origin") continue;
             if (folded.starts_with("auth.") && key.rfind('.') > 4) {
                 // Keep the case-sensitive policy name, fold only the
                 // reserved prefix and the setting name.
@@ -2134,7 +2190,9 @@ int serve(HostOptions options, const char* argv0) {
 #else
             if (!name.starts_with(*options.env_prefix)) continue;
             const auto key = name.substr(options.env_prefix->size());
-            if (!key.starts_with("auth.") && !key.starts_with("sessions.")) continue;
+            // `origin` too: the host's Host check and a worker's Origin
+            // check must read the same value.
+            if (!key.starts_with("auth.") && !key.starts_with("sessions.") && key != "origin") continue;
 #endif
             options.secret_env.insert(name);
             options.config[key] = value;
@@ -2162,6 +2220,13 @@ int serve(HostOptions options, const char* argv0) {
                                                    entry.first.starts_with("sessions.");
                                         });
     if (options.holds_secrets) confinement::disable_core_files();
+    // `origin` (the deployment's own origins) defaults to sessions.origin.
+    // Both are checked, with every sessions.* setting, before SQL pools open
+    // or migrations apply: a typo fails the start and changes nothing.
+    (void)SessionHost(options.config, options.config_base, false);
+    if (const auto found = options.config.find("sessions.origin");
+        found != options.config.end() && !options.config.contains("origin"))
+        options.config["origin"] = found->second;
     // Refuse an invalid page before opening SQL pools or applying migrations.
     std::optional<WebBundle> web;
     if (options.web_bundle)
@@ -2221,6 +2286,7 @@ int serve(HostOptions options, const char* argv0) {
         std::cerr << "neura-server-host: " << error.what() << '\n';
         return 1;
     }
+    if (options.local_hosts) host->allow_local_hosts(listeners->endpoints());
     host->mark_ready();
     for (const auto& endpoint : listeners->endpoints()) print_endpoint("listening on", endpoint);
     std::cout << "neura-server-host: ready" << std::endl;

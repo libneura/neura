@@ -62,6 +62,25 @@ bool navigation(const http::RequestHead& head, bool ambiguous_file) {
     return !ambiguous_file || explicit_navigation;
 }
 
+// Whether an If-None-Match value names this entity tag (or is "*").
+bool names_tag(std::string_view list, std::string_view tag) {
+    while (!list.empty()) {
+        const auto comma = list.find(',');
+        auto item = list.substr(0, comma);
+        while (item.starts_with(' ') || item.starts_with('\t')) item.remove_prefix(1);
+        while (item.ends_with(' ') || item.ends_with('\t')) item.remove_suffix(1);
+        if (item.starts_with("W/")) item.remove_prefix(2);
+        if (item == "*" || item == tag) return true;
+        if (comma == list.npos) break;
+        list.remove_prefix(comma + 1);
+    }
+    return false;
+}
+
+// The page may not be framed by another site (clickjacking): the CSP
+// directive, which a <meta> policy cannot carry, and the older header.
+std::string header_policy(const std::string& csp) { return csp + "; frame-ancestors 'none'"; }
+
 int send(http::ResponseWriter& writer, int status, std::vector<http::Header> headers, std::string_view body) {
     if (writer.start(status, headers, body.size()) == http::StreamStatus::Ready &&
         writer.write(body) == http::StreamStatus::Ready)
@@ -98,9 +117,16 @@ WebRoute WebBundle::route(const http::RequestHead& request) const {
         if (!page_ || manifest.routing != "history" || !request.target.starts_with(base)) return std::string("/");
         return "/" + std::string(request.target.substr(base.size()));
     };
-    if (!escaped_separator && manifest.files.contains(file)) return {Kind::File, std::move(file), location()};
-    if (manifest.routing == "history" &&
-        file != "api" && !file.starts_with("api/") && !file.starts_with("assets/") &&
+    // The API's paths are never files: a manifest entry under api/ cannot
+    // shadow an endpoint.
+    if (file == "api" || file.starts_with("api/")) return {};
+    if (!escaped_separator && manifest.files.contains(file)) {
+        WebRoute found{Kind::File, std::move(file), location()};
+        for (const auto& header : request.headers)
+            if (header.name == "if-none-match") found.if_none_match = header.value;
+        return found;
+    }
+    if (manifest.routing == "history" && !file.starts_with("assets/") &&
         !file.starts_with("styles/") && !file.starts_with("__neura/") &&
         navigation(request, file.find('.') != std::string::npos))
         return {Kind::History, "index.html", location()};
@@ -127,7 +153,16 @@ int WebBundle::respond(http::ResponseWriter& writer, const WebRoute& route, std:
         return send(writer, 500, {{"Cache-Control", "no-store"}}, {});
     }
     const bool html = file.media_type == "text/html";
-    if (html && page_ && route.file == "index.html" && route.location.size() <= 8192) {
+    const bool rendered = html && page_ && route.file == "index.html";
+    // A navigation over the render limit gets the page as built; it runs
+    // the application in the browser alone.
+    struct Slot {
+        std::atomic<unsigned>* count = nullptr;
+        ~Slot() { if (count) count->fetch_sub(1); }
+    } slot;
+    if (rendered && route.location.size() <= 8192 && rendering_->fetch_add(1) < render_slots) slot.count = rendering_.get();
+    else if (rendered && route.location.size() <= 8192) rendering_->fetch_sub(1);
+    if (slot.count) {
         constexpr std::string_view mount = "<div id=\"app\"></div>";
         constexpr std::string_view start = "<div id=\"app\" data-neura-ssr>";
         std::string body(bytes.begin(), bytes.end());
@@ -144,7 +179,8 @@ int WebBundle::respond(http::ResponseWriter& writer, const WebRoute& route, std:
                 return send(writer, 200, {{"Content-Type", "text/html; charset=utf-8"},
                                           {"X-Content-Type-Options", "nosniff"},
                                           {"Cache-Control", "no-store"},
-                                          {"Content-Security-Policy", *manifest.csp}}, body);
+                                          {"Content-Security-Policy", header_policy(*manifest.csp)},
+                                          {"X-Frame-Options", "DENY"}}, body);
             }
         }
     }
@@ -154,7 +190,15 @@ int WebBundle::respond(http::ResponseWriter& writer, const WebRoute& route, std:
         {"Cache-Control", manifest.dev.value_or(false) ? "no-store" : "no-cache"},
         {"ETag", "\"" + std::string(file.sha256.hex()) + "\""},
     };
-    if (html) headers.push_back({"Content-Security-Policy", *manifest.csp});
+    if (html) {
+        headers.push_back({"Content-Security-Policy", header_policy(*manifest.csp)});
+        headers.push_back({"X-Frame-Options", "DENY"});
+    }
+    // A cached copy that is still current (the tag is the file's SHA-256).
+    // A page the host may render is never answered from a cache.
+    if (!rendered && !route.if_none_match.empty() &&
+        names_tag(route.if_none_match, "\"" + std::string(file.sha256.hex()) + "\""))
+        return send(writer, 304, std::move(headers), {});
     return send(writer, 200, std::move(headers),
                 bytes.empty() ? std::string_view{} :
                 std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));

@@ -1,6 +1,6 @@
 # Server host
 
-`neura-server-host` serves a Neura server image over HTTP/1.1, HTTPS and, in builds with it, HTTP/2 ([below](#http2)). It owns the listeners, TLS and the HTTP wire. By default each API request runs in a fresh worker process. An opt-in mode reuses the process with a fresh NVM for every request. Nothing a program holds survives between requests; data that must outlive a request belongs in a file or a database the program reaches through its host services. The contract is [the backend design note](../design/Backend030.md); this page describes what the 0.3.1 host does.
+`neura-server-host` serves a Neura server image over HTTP/1.1, HTTPS and, in builds with it, HTTP/2 ([below](#http2)). It owns the listeners, TLS and the HTTP wire. By default each API request runs in a fresh worker process. An opt-in mode reuses the process with a fresh NVM for every request, giving up per-request process isolation ([below](#reusing-worker-processes)). With `--web-render` the host itself also runs the web image to render first pages ([below](#hosting-a-web-bundle)); otherwise it runs no application code. Nothing a program holds in its NVM survives between requests; data that must outlive a request belongs in a file or a database the program reaches through its host services. The contract is [the backend design note](../design/Backend030.md); this page describes what the 0.3.1 host does.
 
 The host is built on POSIX systems and Windows. The Linux and macOS [release archives](#release-archives) have HTTPS, HTTP/2 and the PostgreSQL provider. A POSIX source build needs `-DNEURA_ENABLE_SERVER_TLS=ON` and the static OpenSSL 4.1 archives from the [server component lock](../../packaging/server-components.lock.toml) for HTTPS. HTTP/2 also needs `-DNEURA_ENABLE_SERVER_HTTP2=ON` and `-DNEURA_NGHTTP2_ROOT=<prefix>` for the pinned static nghttp2. The Windows archives link the same OpenSSL and nghttp2 and serve HTTPS, HTTP/2 and `--h2c`; PostgreSQL is a Windows limit of 0.3.1, and a Windows build has no provider for a `postgresql://` pool.
 
@@ -54,7 +54,7 @@ neura-server-host --listen 127.0.0.1:8080 hello.nvr
 | `BodyWriter` | `write(bytes)`, `write_text(text)`: each is sent at once as one chunk, and waits while the client is slow |
 | `Handler`, `handler_of(function)`; `StreamingHandler`, `streaming_handler_of(function)` | The interfaces `serve` and `serve_streamed` call; a router implements `Handler` |
 
-The host writes `Content-Length`, `Transfer-Encoding` and `Connection` itself and ignores those fields in a response. A complete body is sent with `Content-Length`; a streamed one with chunked transfer coding, each `write` as one chunk. A `HEAD` request reaches the handler as `HEAD`; the host sends the head of its response without the body.
+The host writes `Content-Length`, `Transfer-Encoding` and `Connection` itself and ignores those fields in a response. A complete body is sent with `Content-Length`; a streamed one with chunked transfer coding, each `write` as one chunk. A `HEAD` request reaches the handler as `HEAD`; the host sends the head of its response without the body. A generated `HEAD` endpoint copies its whole JSON result, percent-encoded, into the `Neura-Result` response header: S-5-like limits of clients and proxies bound it, and proxies and access logs may record it, so keep such a result small and free of private data. A `GET` or `HEAD` request's SQL connections are read-only ([Sql](Sql.md#read-only-requests)).
 
 <!-- example: check -->
 ```neura
@@ -98,6 +98,7 @@ neura-server-host [options] <image.nvr>
 | Option | Meaning | Default |
 | --- | --- | --- |
 | `--listen <address>:<port>` | A plain HTTP listener on a numeric IPv4 or IPv6 address; port 0 asks for a free one. Repeatable | |
+| `--local-hosts` | Answer only requests whose `Host` is `127.0.0.1`, `localhost` or `[::1]` with the port of one of the listeners; others get 421. `neura dev` passes it ([Origins](#origins-and-host-names)) | off |
 | `--web-bundle <directory>` | Serve a verified web bundle on the same origin | |
 | `--web-render` | Enable [server rendering](../apps/Projects.md#server-rendering) of the first `#app` commit | off |
 | `--web-digest <sha256>` | Require this exact web manifest digest | |
@@ -124,7 +125,7 @@ neura-server-host [options] <image.nvr>
 | `--drain-timeout SECONDS` | S-12, how long a drain waits for requests in flight | 30 |
 | `--max-steps N` | NVM steps one request's execution may take (1 to 2^62); past it the execution traps and the answer is 500 | 100,000,000 |
 | `--worker-tier 0\|1\|2`, `--worker-jit off\|on\|auto` | The highest execution tier and the native compilation of each worker, as `neura run --tier` and `--jit` | 2, auto |
-| `--worker-requests N` | Maximum assignments per worker process (1 to 1,000,000). A value above one needs a nonzero `--ready-workers` | 1 |
+| `--worker-requests N` | Maximum assignments per worker process (1 to 1,000,000). A value above one needs a nonzero `--ready-workers`, and gives up per-request process isolation ([below](#reusing-worker-processes)) | 1 |
 | `--worker-start zygote\|exec` | How workers start (below): forked from a zygote that loaded the image once, or each with `exec` | `zygote` on Linux, `exec` elsewhere |
 | `--admin-listen <address>:<port>` | The admin listener (below). Repeatable; give it a loopback address | none |
 | `--allow-fs[=prefix,...]`, `--allow-net`, `--allow-http-client[=origin,...]`, `--deny-http-client`, `--allow-env` | Grant the workers the named group. With `--allow-env` a worker's environment is the host's without its secrets ([Worker environment](#worker-environment)). HTTP client access enables outgoing `neura.http.fetch` requests, to the listed origins only when a list is given ([HTTP client origins](NVM.md#http-client-services)) | denied |
@@ -142,18 +143,26 @@ Before it listens, the host runs one worker with a *startup check*: `Context.ser
 
 ## Hosting a web bundle
 
-Running a `fullstack` bundle selects its embedded web directory and pins the web manifest digest. You can also use `--web-bundle` with a standalone server image. The host verifies the web bundle and its requirements at startup. It only serves files listed in the manifest and checks their length and digest again when reading them. The page gets the bundle's content security policy.
+Running a `fullstack` bundle selects its embedded web directory and pins the web manifest digest. You can also use `--web-bundle` with a standalone server image. The host verifies the web bundle and its requirements at startup. It only serves files listed in the manifest and checks their length and digest again when reading them. The page gets the bundle's content security policy as a header, with `frame-ancestors 'none'` added (a `<meta>` policy cannot carry it), and `X-Frame-Options: DENY`: no other site can frame it. A file answer carries its SHA-256 as `ETag`, and a request whose `If-None-Match` names it gets 304; a page the host may render is never answered 304. A path under the base's `api/` is never a file, so a manifest entry there cannot shadow an endpoint.
 
 Bodyless `GET` and `HEAD` requests within the web base can read these files. A request with `Neura-Version` always goes to the server image. For history routing, an unmatched browser navigation receives the page if the server answered 404. API, asset and development paths and malformed paths are excluded from history fallback. A dotted route needs an explicit HTML or navigation request. A development bundle requires `--web-dev` and exposes the reload version at `/__neura/dev`.
 
-With `--web-render` the host executes the web image in its own process under the usual request admission
-limits. Server API handlers continue to run in workers. Only the verified image is shared across page renders.
-Each render starts with a
+With `--web-render` the host runs application code: it executes the public web image in its own process, the
+process that holds the TLS key, the SQL pools' passwords, the session store and the configuration. Any
+unauthenticated GET navigation can start a render. Server API handlers continue to run in workers. Only the
+verified image is shared across page renders. Each render starts with a
 fresh heap, task scheduler and globals. It can open the `#app` root, register templates, read the route, format
-links and submit one initial HTML commit. Other services cause a fallback to the static page. Limits include
+links and submit one initial HTML commit. It has no providers: no file system, console, clock, entropy, network,
+SQL, configuration or session service, and no host call but those five; any other service causes a fallback to
+the static page. What it can reach is the host's CPU and memory within its limits, and any defect of the NVM
+itself, in the secret-holding process. Limits include
 the smaller of `--max-steps` and 10 million steps, 256 tasks, 4,194,304 heap cells, 1,048,576 stack cells and
-a one-second deadline checked between execution slices. Rendering stops when the result would exceed the
-response limit. Only the page's HTML changes, so scripts and styles keep their verified digests.
+a one-second deadline checked between execution slices, on a host connection thread. At most two navigations
+render at once, apart from the S-1 worker slots; a navigation beyond that gets the page as built, which the
+browser renders itself, and does not wait. Renders are not cached. Rendering stops when the result would exceed the
+response limit. Only the page's HTML changes, so scripts and styles keep their verified digests. Rendering in a
+confined worker process, as API handlers run, is the intended hardening; until then, enable `--web-render` only
+where running the web image in the host is acceptable.
 
 ## Worker start
 
@@ -170,9 +179,24 @@ A worker holds its S-1 slot until it is reaped or safely returned to S-2, so the
 
 With `--worker-requests N` above one the host prewarms S-2 workers once and starts replacements on demand. The worker shares the immutable verified image. Each assignment gets its own NVM, tier cache, bindings, service providers, request buffers and SQL leases. Each stream holds its worker until it finishes or reaches the request deadline. The startup check always uses a dedicated process.
 
+Reuse trades away per-request process isolation. No proof covers the reset: the guarantee is that the runtime
+creates all of that state per assignment and destroys it before the worker acknowledges the next `Hello`, and the
+tests that run requests in sequence through one process. A runtime defect that corrupts process memory (outside
+the NVM's own checks) can reach the next request in the same process; with one request per worker it cannot.
+Native code is always denied to workers ([Process confinement](#process-confinement)); the host has no FFI grant, so no foreign library keeps state across
+assignments.
+
 The host returns a process to S-2 only after the request and response have ended, all calls have answers, the host has released the SQL leases and the worker has completed a fresh `Hello` exchange. The worker acknowledges that exchange only after a successful run and destruction of the execution state. Unread frames, a trap, a missed deadline, cancellation or a protocol failure prevent reuse. The worker also exits at its assignment limit or when the ready queue is full. The counter `neura_worker_resets_total` counts returns to the ready queue.
 
 This mode preserves process identity and address-space layout. Use the default of one request per worker when separate operating-system processes are required.
+
+A reused worker's response frames carry no request identifier either. What keeps a response with its request:
+the host reads the channel only during an exchange, ends the exchange at the worker's `Done`, and returns the
+process to the ready queue only after the renewed `Hello`, which the worker sends after its run has ended; the
+channel's frame checks refuse a second Head or Done within an exchange. When it takes a ready worker, the host
+polls its channel once: a worker whose channel is readable then (it sent something after its `Hello`) is
+discarded. A frame a defective worker writes after that check would be read as the start of the next request's
+response; with one request per worker no such frame can reach another request.
 
 ## Requests and failures
 
@@ -196,7 +220,7 @@ A ready worker whose process has ended is never given a request: the host discar
 
 A failed request affects no other request: each runs in its own process.
 
-In the default mode each worker channel serves exactly one request. The host gives a worker one Assign in its life and never puts it back among the ready workers; when the exchange ends (at the worker's `Done`, a second response head, a broken frame, the deadline, or a failed client) the host closes the channel and hands the process to the reaper. Whatever a worker sends after that is read by no one, so a second response cannot reach the next request on the connection, which gets a new worker. The channel's frame checks (`ChannelSequence` in `src/server/worker_wire.cpp`) also refuse a second Head, a second Done and any response frame before the Assign, as a broken protocol. A ready worker whose channel is readable before its Assign is discarded. A worker the host starts for a request is not checked that way: whatever it sent before its Assign is read as its answer to that one request, which is the only request it can answer. The worker is the program under the host's limits, so a wrong answer to its own request is a program bug, not a crossing between requests. `server_host_test.py` checks both cases with a worker that sends two whole responses, and with workers that send one before any Assign.
+In the default mode each worker channel serves exactly one request, and the host never reuses a worker. The host gives a worker one Assign in its life and never puts it back among the ready workers; when the exchange ends (at the worker's `Done`, a second response head, a broken frame, the deadline, or a failed client) the host closes the channel and hands the process to the reaper. Whatever a worker sends after that is read by no one, so a second response cannot reach the next request on the connection, which gets a new worker. The channel's frame checks (`ChannelSequence` in `src/server/worker_wire.cpp`) also refuse a second Head, a second Done and any response frame before the Assign, as a broken protocol. A ready worker whose channel is readable before its Assign is discarded. A worker the host starts for a request is not checked that way: whatever it sent before its Assign is read as its answer to that one request, which is the only request it can answer. The worker is the program under the host's limits, so a wrong answer to its own request is a program bug, not a crossing between requests. `server_host_test.py` checks both cases with a worker that sends two whole responses, and with workers that send one before any Assign.
 
 The time limits only bound what one connection holds; a server reachable by untrusted clients should sit behind a reverse proxy that buffers request bodies and limits connections per client. S-16 counts the client address the host sees: behind a proxy every request has the proxy's address, so raise `--max-client-workers` to S-1 there.
 
@@ -321,14 +345,17 @@ the host's SQLite build and needs no SQL grant or pool in the application.
 | `sessions.directory` | Private directory for `sessions.sqlite3`, relative to the last configuration file or the working directory | In memory, lost on host exit |
 | `sessions.ttl` | Seconds after login or explicit renewal, 1–31,536,000 | 1,800 |
 | `sessions.lifetime` | Maximum seconds after login, 1–31,536,000, including renewals | 28,800 |
-| `sessions.capacity` | Maximum active records, 1–1,000,000 | 10,000 |
+| `sessions.capacity` | Maximum active records, 1–1,000,000: the operator's hard limit | 10,000 |
+| `sessions.per_principal` | Maximum active records of one policy and principal, 1–1,000,000. A login past it first removes that principal's oldest records (earliest expiry) | 16 |
 
 Use a dedicated, trusted parent directory outside the web root and any worker file grants.
 The host creates the last directory privately or checks its ownership and permissions.
 Treat the database and backups as private user data. They contain policy, principal, expiry,
 absolute deadline and an origin-bound SHA-256 digest of the token. Use one store per application.
 Login and renewal generate a fresh 256-bit token from the operating system. A browser has one
-managed policy and principal at a time. Logging in again replaces the presented session.
+managed policy and principal at a time. Logging in again replaces the presented session. One
+principal holds at most `sessions.per_principal` sessions, so an account whose client never sends its
+cookie back displaces only its own oldest sessions and cannot fill the store for other users.
 Renewal requires a live managed session validated on this request. Logout revokes the
 presented session and clears the cookie. Reads never extend the deadline.
 
@@ -355,14 +382,39 @@ Existing deployments can still configure `auth.staff.token` for a bearer credent
 the legacy `neura_session` cookie. Its principal is `auth.staff.principal` or the policy name.
 Omit that setting when using managed sessions exclusively. These static credentials last
 until the configuration changes. Login, renewal and logout operate only on managed cookies.
-Duplicate or conflicting credentials fail authorization. Provision secrets outside source
+Duplicate or conflicting credentials fail authorization. The host compares a presented value with
+each configured token through fixed-size SHA-256 digests, in time that does not depend on either
+length. An `Authorization: Bearer` header or a `neura_session` cookie whose value is a configured
+token is removed before the request reaches a worker, so application code never reads it. The
+legacy cookie is an ambient credential, which a browser also sends on cross-site requests: a
+POST, PUT, PATCH or DELETE it authorizes needs one `Origin` equal to `sessions.origin` (or one of
+`origin`, or the request's scheme and `Host` when neither is set), one `Neura-Version` header, and
+`Sec-Fetch-Site: same-origin` when that header is present; otherwise the answer is 403. A Bearer
+header is not ambient and needs no origin. Provision secrets outside source
 control, the command line and any worker-accessible directory.
+
+### Origins and host names
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `origin` | The deployment's own origins, comma-separated, each `http://` or `https://` with a host and optional port, without a path | `sessions.origin` when that is set, otherwise none |
+
+With `origin` set, the host answers only requests whose single `Host` header names one of these origins'
+host and port (compared without case); any other gets 421 before a worker runs. A generated endpoint's
+check that a call comes from the application's own page compares the `Origin` header with these origins.
+Without it, that check compares `Origin` with the request's scheme and `Host`, which any name that resolves to
+the host satisfies: a page on an attacker's name that resolves to a loopback or intranet address (DNS
+rebinding) could then call `.Public` endpoints as the same origin. Deployments set `origin`. `neura dev`
+passes `--local-hosts`, which answers only `127.0.0.1`, `localhost` and `[::1]` with a listener's port.
+When both are set, `sessions.origin` must be one of `origin`. The host checks `origin` and every
+`sessions.*` setting before it opens an SQL pool or applies a migration, so a typo fails the start and
+changes nothing.
 
 ## Configuration, logs and signals
 
 `Context.config(key)` reads the environment variable `<prefix><key>` when `--config-env-prefix` is set, then the `--config` values, then the configuration file. The worker asks the host for each value over its channel. It never receives the whole configuration. Keys beginning with `sql.`, `auth.` or `sessions.` remain in the host and return `None`. The host also removes prefixed authentication and session settings from the worker environment, even with `--allow-env`.
 
-The host and its workers write JSON lines on standard error: `time_ms`, `level`, `request_id` when there is one, `message`, and named fields. A program's `neura.app.log` call whose fields include one of the names `time_ms`, `level`, `request_id`, `message` or `truncated` fails with `InvalidInput` (4) and writes nothing, so a field cannot stand in for the record's own keys. A record longer than 16 KiB keeps its first 2 KiB of message and gains `"truncated":"true"`.
+The host and its workers write JSON lines on standard error: `time_ms`, `level`, `request_id` when there is one, `message`, and named fields. A worker replaces each copy of a request credential in a record's message, field names and field values with `[redacted]` and keeps the rest of the record: the values of the `Authorization`, `Proxy-Authorization`, `Cookie`, `X-API-Key`, `X-Auth-Token` and `X-CSRF-Token` headers (the part after the scheme, each cookie's value) of at least 8 bytes. Shorter values are not treated as credentials, and no number of cookies changes that. During a login, renewal or logout the application started, its records are written as `[redacted]` whole. No request header switches the log off. A program's `neura.app.log` call whose fields include one of the names `time_ms`, `level`, `request_id`, `message` or `truncated` fails with `InvalidInput` (4) and writes nothing, so a field cannot stand in for the record's own keys. A record longer than 16 KiB keeps its first 2 KiB of message and gains `"truncated":"true"`.
 
 `SIGTERM` and `SIGINT` stop accepting, answer 503 to new requests, wait up to S-12 for the requests in flight and for the worker of each answered request to exit (with `--record-dir`, after its trace is written; a worker past its grace period is still killed), kill the remaining workers and exit (status 0, or 1 when a request was still running). `SIGHUP` rereads the certificate and key; a failed reload keeps the previous pair. When the host itself is killed, its workers see their channel close and exit.
 
@@ -388,7 +440,8 @@ X-CSRF-Token headers. A reply that sets a cookie, an outgoing HTTP call with a c
 header, or a copy of a known credential elsewhere in the trace suppresses recording. A generated
 `.Auth` call replays the principal lookup offline. A custom handler that inspects a masked value
 may diverge. Login, renewal and logout calls suppress the whole recording and redact subsequent
-application log messages. A request marked `Neura-Sensitive: 1` also suppresses recording.
+application log messages. A request marked `Neura-Sensitive: 1` also suppresses recording; it does not change
+the log. `neura run --record` prints a one-line note naming the reason when it writes no trace.
 Keep traces private. They can contain principals, request and response bodies, SQL and
 other application data. Never log secrets or send them in URLs. Disable recording while
 handling sensitive data outside these APIs. See also [browser traces](Providers.md#browser-traces).

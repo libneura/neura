@@ -488,6 +488,16 @@ public:
 
     Status begin(const Wait& wait) override { return command("BEGIN", wait); }
 
+    // default_transaction_read_only for the lease; reset()'s DISCARD ALL
+    // (RESET ALL) restores it. Statements run on their own are transactions
+    // too, so a write fails with read_only_sql_transaction. SQL text can set
+    // it back (SET ... READ WRITE): this guards the application against its
+    // own mistakes, not against code that means to write; a pool whose role
+    // has only SELECT privileges is the stronger guarantee.
+    Status set_read_only(const Wait& wait) override {
+        return command("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY", wait);
+    }
+
     Status commit(const Wait& wait) override {
         const bool failed = PQtransactionStatus(connection_) == PQTRANS_INERROR;
         if (!send_simple("COMMIT")) return lost_commit();

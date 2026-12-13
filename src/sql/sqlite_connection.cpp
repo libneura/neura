@@ -94,6 +94,11 @@ struct Guard {
     // Migration scripts run inside a host-owned transaction. Reject an
     // explicit COMMIT (including END) before it can escape that transaction.
     bool script = false;
+    // The lease is read-only (PRAGMA query_only=1): a statement cannot
+    // switch that off.
+    bool read_only = false;
+    // The provider's own statement: query_only on or off, not session state.
+    bool host = false;
     // Why the authorizer refused the statement being prepared, when the
     // refusal is not the plain "not authorized".
     std::string refusal;
@@ -138,6 +143,13 @@ int authorize(void* context, int action, const char* first, const char* second, 
     case SQLITE_DETACH:
         return SQLITE_DENY;
     case SQLITE_PRAGMA:
+        if (guard->host) return SQLITE_OK;
+        if (equal_ascii_case(first, "query_only") && second != nullptr) {
+            if (guard->read_only) {
+                guard->refusal = "a read-only (GET or HEAD) request cannot change query_only";
+                return SQLITE_DENY;
+            }
+        }
         if (equal_ascii_case(first, "temp_store_directory") || equal_ascii_case(first, "data_store_directory") ||
             equal_ascii_case(first, "lock_proxy_file")) {
             return SQLITE_DENY;
@@ -275,8 +287,17 @@ public:
 
     Status begin(const Wait& wait) override {
         // IMMEDIATE takes the write lock at once, so a transaction never
-        // fails later on upgrading a read lock (docs/runtime/Sql.md).
-        return run("BEGIN IMMEDIATE", wait);
+        // fails later on upgrading a read lock (docs/runtime/Sql.md). A
+        // read-only lease never writes, and query_only refuses IMMEDIATE.
+        return run(guard_.read_only ? "BEGIN DEFERRED" : "BEGIN IMMEDIATE", wait);
+    }
+
+    Status set_read_only(const Wait& wait) override {
+        guard_.host = true;
+        auto status = run("PRAGMA query_only=1", wait);
+        guard_.host = false;
+        if (status.ok()) guard_.read_only = true;
+        return status;
     }
 
     Status commit(const Wait& wait) override {
@@ -318,6 +339,13 @@ public:
     bool reset(const Wait& wait) override {
         if (open_statements_ != 0 || guard_.session_changed) return false;
         if (!sqlite3_get_autocommit(db_) && !run("ROLLBACK", wait).ok()) return false;
+        if (guard_.read_only) {
+            guard_.host = true;
+            const bool restored = run("PRAGMA query_only=0", wait).ok();
+            guard_.host = false;
+            if (!restored) return false;
+            guard_.read_only = false;
+        }
         return sqlite3_get_autocommit(db_) != 0;
     }
 

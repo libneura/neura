@@ -85,6 +85,9 @@ public:
     virtual Status open(std::string_view sql, const std::vector<Value>& parameters, const Wait& wait,
                         std::unique_ptr<Cursor>& cursor) = 0;
     virtual Status begin(const Wait& wait) = 0;
+    // Makes every later statement and transaction of this lease read-only
+    // at the database (a GET or HEAD request's lease); reset() undoes it.
+    virtual Status set_read_only(const Wait& wait) = 0;
     // OutcomeUnknown when the connection failed after COMMIT was sent.
     virtual Status commit(const Wait& wait) = 0;
     virtual Status rollback(const Wait& wait) = 0;
@@ -212,7 +215,9 @@ private:
 // and returns its connections to their pools after a reset.
 class Session final : public nvm::SqlExchange {
 public:
-    explicit Session(Engine& engine, Clock::time_point deadline = Clock::time_point::max());
+    // A `read_only` session leases only read-only connections: a statement
+    // that would write fails at the database (docs/runtime/Sql.md).
+    explicit Session(Engine& engine, Clock::time_point deadline = Clock::time_point::max(), bool read_only = false);
     ~Session() override;
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
@@ -248,6 +253,7 @@ private:
     std::map<std::int64_t, Lease> leases_;
     std::map<std::int64_t, OpenCursor> cursors_;
     std::int64_t next_handle_ = 1;
+    bool read_only_ = false;
 };
 
 // The in-process SQL of `neura run` and `neura test` --sql-pool: one engine

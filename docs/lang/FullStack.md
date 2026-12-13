@@ -370,14 +370,19 @@ the [contract design](../design/Components030.md#contracts). The `.Server` modul
 Send `Neura-Version` on every request. A missing, repeated or different version yields 409 before validation.
 A GET of the sample inventory uses `/api/parts/` including the trailing slash. A POST to
 `/api/parts/1/restock` takes a JSON object such as `{"amount":12}`. Each named input is required once.
-Invalid parameters give 400. HEAD puts percent-encoded JSON in `Neura-Result`. Streams use
+Invalid parameters give 400. HEAD puts the whole percent-encoded JSON result in the `Neura-Result` response
+header, which the header-size limits of clients and proxies bound (often 8 to 16 KiB) and which proxies
+and access logs may record: keep a HEAD result small and free of private data. Streams use
 `application/x-ndjson` and cannot use HEAD. The server host's request deadline and response limits still apply.
 The client escapes the empty string, dot and double dot in a path as `!`, `!.` and `!..` to avoid URL normalization.
 A literal exclamation mark is percent-encoded.
 
 Every endpoint declares `.Public` or declares or inherits `.Auth`. An anonymous public call has an
 empty principal. A protected call requires the policy's principal before its validator and body run.
-For managed sessions configure `sessions.origin` in the host. The application supplies its verifier
+Set the host's `origin` to the deployment's origins so that a state-changing call's `Origin` is checked
+against them rather than against the request's `Host` ([Origins](../runtime/ServerHost.md#origins-and-host-names)).
+A GET or HEAD handler's SQL connections are read-only at the database whatever its code does
+([Sql](../runtime/Sql.md#read-only-requests)). For managed sessions configure `sessions.origin` in the host. The application supplies its verifier
 to `context.login_with(policy, verify)`. The host issues and validates opaque HttpOnly cookies,
 rotates them on login and renewal and revokes them on logout. The host checks the origin of cookie
 actions. See [endpoint sessions](../runtime/ServerHost.md#endpoint-sessions) for HTTPS, loopback
@@ -469,7 +474,7 @@ and native Windows deployment qualification remain open.
 | One origin | The server host serves a verified web bundle with history fallback beside the API; a `fullstack` target builds both. | The `fullstack` template's page and API answer on one origin in headless Chromium and Firefox, with no Python on the path. |
 | Development server | `neura dev` runs the web and server targets together on one port. | An edit to a page, a stylesheet and an endpoint is picked up in one session, each checked in the browsers. |
 | Standalone build | One executable holding the host, the server image, the web bundle and the migrations. | It runs on a clean container image and serves the example. |
-| Isolation | Workers reused under a proved reset of the NVM, beside today's process per request; long-lived connections for streams. | Repeated runs under load, with injected traps, show no state from one request in the next and the same responses as process-per-request workers. |
+| Isolation | Workers reused under a proved reset of the NVM, beside today's process per request; long-lived connections for streams. Status: `--worker-requests` reuses workers opt-in with a fresh NVM per request but no proved reset, and gives up per-request process isolation ([ServerHost](../runtime/ServerHost.md#reusing-worker-processes)). | Repeated runs under load, with injected traps, show no state from one request in the next and the same responses as process-per-request workers. |
 | Server rendering | The server writes a page's first HTML; the browser takes it over without rendering it again. | The rendered HTML matches the browser's first commit for every page of the example. |
 | Browser runtime | A smaller release runtime, and commits that touch only the holes a signal change reaches. | Budgets B-W1, B-W5 and B-W6 of [Apps030](../design/Apps030.md#budgets) are met in headless Chromium and Firefox. |
 | Authentication | Sessions, cookies and principals behind `.Auth`. | A request without a principal never reaches an `.Auth` body; cross-site actions are refused. |

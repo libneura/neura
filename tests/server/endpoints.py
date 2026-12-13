@@ -349,7 +349,12 @@ def exercise(host):
         send("POST", "9", 400, bad, **auth)
     assert send("POST", "9", 200, '{"amount":7}', **auth)[0] == b"16"
     assert send("POST", "9", 200, '{"amount":-7}', **auth)[0] == b"0"
-    assert send("DELETE", "123?enabled=true", 200, Cookie="neura_session=known")[0] == b'"alice"'
+    # The legacy cookie is an ambient credential: a state-changing request it
+    # authorizes must prove its origin, as with the managed cookie.
+    send("DELETE", "123?enabled=true", 403, Cookie="neura_session=known")
+    own = f"http://127.0.0.1:{host.port}"
+    send("DELETE", "123?enabled=true", 403, Cookie="neura_session=known", Origin="https://unrelated.example")
+    assert send("DELETE", "123?enabled=true", 200, Cookie="neura_session=known", Origin=own)[0] == b'"alice"'
     send("DELETE", "123?enabled=1", 400, **auth)
     send("PUT", "9", 404)
 

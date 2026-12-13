@@ -410,7 +410,9 @@ void send_all(Socket fd, std::string_view data) {
 void respond(Socket fd, int status, std::string_view reason, std::string_view type, std::string_view body, bool head) {
     std::string response = "HTTP/1.1 " + std::to_string(status) + " " + std::string(reason) + "\r\n" +
                            "Content-Type: " + std::string(type) + "\r\nContent-Length: " + std::to_string(body.size()) +
-                           "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+                           "\r\nCache-Control: no-store\r\nConnection: close\r\n" +
+                           // The page is never framed by another site.
+                           (type.starts_with("text/html") ? "X-Frame-Options: DENY\r\n" : "") + "\r\n";
     if (!head) response += body;
     send_all(fd, response);
 }
@@ -623,6 +625,10 @@ int develop(const Options& options) {
         close_listener(listener);
         listener = no_socket;
     }
+    // A development server answers only loopback names: a page elsewhere
+    // whose name resolves to 127.0.0.1 (DNS rebinding) reaches nothing.
+    if (kind == TargetKind::Server || kind == TargetKind::Fullstack)
+        host_arguments.insert(host_arguments.begin(), "--local-hosts");
     if ((kind == TargetKind::Server || kind == TargetKind::Fullstack) && options.port_given) {
         const auto port = stack_port ? bound : options.port;
         host_arguments.insert(host_arguments.begin(), {"--listen", "127.0.0.1:" + std::to_string(port)});

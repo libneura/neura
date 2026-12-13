@@ -42,6 +42,10 @@ async function fetchVerified(path, digest) {
 async function continuation(config, history) {
     const script = element('neura-resume');
     if (!script || dom.localName(script) !== 'script' || !globalThis.crypto?.subtle) return null;
+    // Only a page the server rendered resumes: its mount carries the marker and follows the block at once
+    // (page_render.cpp). A resume block planted elsewhere on a page the client renders is ignored.
+    const app = element('app');
+    if (!app || dom.getAttribute(app, 'data-neura-ssr') === null || dom.nextSibling(script) !== app) return null;
     try {
         const data = script.textContent;
         if (data.length > 5592408 || data.length % 4) return null;

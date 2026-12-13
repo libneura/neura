@@ -130,9 +130,9 @@ std::optional<std::string> SqlHost::prepare(bool apply_all, std::vector<std::str
     return std::nullopt;
 }
 
-std::shared_ptr<sql::Session> SqlHost::session(std::chrono::steady_clock::time_point deadline) {
+std::shared_ptr<sql::Session> SqlHost::session(std::chrono::steady_clock::time_point deadline, bool read_only) {
     if (!enabled()) return nullptr;
-    return std::make_shared<sql::Session>(*engine_, deadline);
+    return std::make_shared<sql::Session>(*engine_, deadline, read_only);
 }
 
 std::vector<std::uint8_t> SqlHost::answer(sql::Session* session, std::span<const std::uint8_t> body) {
@@ -186,7 +186,7 @@ SqlHost::SqlHost(const std::vector<std::string>& pool_options, std::map<std::str
 SqlHost::~SqlHost() = default;
 bool SqlHost::enabled() const { return false; }
 std::optional<std::string> SqlHost::prepare(bool, std::vector<std::string>&) { return std::nullopt; }
-std::shared_ptr<sql::Session> SqlHost::session(std::chrono::steady_clock::time_point) { return nullptr; }
+std::shared_ptr<sql::Session> SqlHost::session(std::chrono::steady_clock::time_point, bool) { return nullptr; }
 
 std::vector<std::uint8_t> SqlHost::answer(sql::Session*, std::span<const std::uint8_t> body) {
     std::uint32_t number = 0;

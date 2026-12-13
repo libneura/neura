@@ -598,6 +598,10 @@ export let Routing = module (
         if (path.byte_length == 0 || path.byte_at(0) != 47) {
             trap_with_message("invalid route path '" + path + "': a path begins with '/'");
         }
+        // A second '/' or a '\' after the first would make the link scheme-relative: another site.
+        if (path.byte_length > 1 && (path.byte_at(1) == 47 || path.byte_at(1) == 92)) {
+            trap_with_message("invalid route path '" + path + "': a path does not begin with '//' or '/\\'");
+        }
         if (path.byte_length > 8192) {
             trap_with_message("invalid route path: a path is at most 8 KiB");
         }

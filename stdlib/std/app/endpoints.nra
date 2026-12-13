@@ -61,11 +61,33 @@ export const Endpoints = module (
     export const accepts = func(request: app.Request, version: string) -> bool =>
         unique_header(request, "neura-version") == version;
 
+    const listed = func(origins: string, origin: string) -> bool {
+        for (const entry in strings.split(origins, ",")) {
+            if (strings.trim(entry) == origin) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    /// @brief Whether a request may come from this application's own pages. With the host setting `origin`
+    /// (the deployment's origins, comma-separated), an Origin header must be one of them; without it, the
+    /// request's scheme and Host header stand for the origin, which a name that resolves to this host
+    /// (DNS rebinding) also satisfies. Deployments set `origin` (docs/runtime/ServerHost.md).
     export const same_origin = func(request: app.Request) -> bool {
         last site = unique_header(request, "sec-fetch-site");
         last origin = unique_header(request, "origin");
-        return (site == "" || site == "same-origin" || site == "none") &&
-            (origin == "" || origin == request.scheme + "://" + unique_header(request, "host"));
+        if (site != "" && site != "same-origin" && site != "none") {
+            return false;
+        }
+        if (origin == "") {
+            return true;
+        }
+        last own = request.scheme + "://" + unique_header(request, "host");
+        return match (server.config("origin")) {
+            server.ConfigOutcome.Ok(found) => if (found[0]) listed(found[1], origin) else origin == own,
+            server.ConfigOutcome.Error(_) => origin == own,
+        };
     };
 
     /// @brief Resolve the principal against the assigned request in the host. Fail closed.

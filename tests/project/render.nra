@@ -1,3 +1,4 @@
+import Std.Collections.Frozen as frozen;
 import Std.Ui as ui;
 import Std.Web as web;
 import Std.Ui.Routing as routing;
@@ -14,9 +15,22 @@ const Routes = table<Page, string>(
 
 const active = func(tab: string?) -> string => if (tab != nil) tab else "Overview";
 
+// The page's continuation holds narrow negative numbers in globals, frame
+// slots, objects and lists. Each is written width-canonical, as the browser
+// requires of a continuation; otherwise the page would lose its server frame.
+let offset: int32 = -7;
+let scale: float32 = -0.25;
+
 .Component
 const Catalog = func() -> ui.View {
     last router = new routing.Router<Page>();
+    offset -= 1;
+    scale -= 0.25;
+    last small: int8 = -1;
+    last numbers = ui.signal(frozen.of<int32>(-1, offset));
+    last bytes = ui.signal(frozen.of<int8>(small, -128));
+    last fractions = ui.signal(frozen.of<float32>(-0.5, scale));
+    last pairs = ui.signal(frozen.of<(int16, float32)>((-3 as int16, -1.25 as float32)));
     let page = html() {
         <a href={Page.Part { name: "a/b", tab: "stock" }}>Show item</a>
         @match (router.page.get()) {

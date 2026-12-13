@@ -56,7 +56,23 @@ export const Accounts = module (
     .[Endpoint("GET /leaked"), Public]
     export const leaked = func(context: app.RequestContext) -> Result<bool> =>
         Result<bool>.Ok(context.config("auth.staff.token") != nil || context.config("sessions.directory") != nil ||
-            context.request.header("cookie") != nil);
+            context.request.header("cookie") != nil || context.request.header("authorization") != nil);
+
+    // Logs what the request carries. The host replaces only a credential's
+    // value in the record; a client cannot blank the record.
+    .[Endpoint("GET /probe"), Public]
+    export const probe = func(context: app.RequestContext) -> Result<bool> {
+        context.log(app.LogLevel.Info, "probe-marker authorization=" + (context.request.header("authorization") ?? "") +
+            " cookie=" + (context.request.header("cookie") ?? "") + " end-marker");
+        return Result<bool>.Ok(true);
+    };
+
+    .[Endpoint("POST /ping"), Public]
+    export const ping = func(context: app.RequestContext) -> Result<bool> => Result<bool>.Ok(true);
+
+    .[Endpoint("POST /touch")]
+    export const touch = func(context: app.RequestContext) -> Result<string> =>
+        Result<string>.Ok(context.principal);
 
     .[Endpoint("GET /write"), Public]
     export const write = func(context: app.RequestContext) -> Result<bool> {

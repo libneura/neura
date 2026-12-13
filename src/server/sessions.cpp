@@ -78,8 +78,9 @@ bool valid_identity(std::string_view value) {
 }
 
 bool matches(std::string_view given, std::string_view expected) {
-    if (given.empty() || given.size() != expected.size()) return false;
-    // Compare fixed-size digests so no prefix of the configured credential
+    if (given.empty() || expected.empty()) return false;
+    // Compare fixed-size digests of both sides, whatever their lengths, so
+    // neither the configured credential's length nor any prefix of it
     // influences the number of bytes examined.
     const auto a = util::sha256_hex(given);
     const auto b = util::sha256_hex(expected);
@@ -102,13 +103,34 @@ bool same_origin(const nvm::ServerRequest& request, std::string_view origin, boo
 }
 #endif
 
+// The origin proof of a state-changing request that an ambient credential
+// (the legacy neura_session cookie) authorizes: a browser sends that cookie
+// on cross-site requests too. The same proof as the managed cookie's action
+// path: one Origin among the expected ones, a same-origin Sec-Fetch-Site when
+// present, and a Neura-Version header, which a cross-site form cannot set.
+bool ambient_origin(const nvm::ServerRequest& request, const std::vector<std::string>& expected) {
+    const auto source = header(request, "origin");
+    const auto site = header(request, "sec-fetch-site");
+    const auto version = header(request, "neura-version");
+    if (site.count && (site.count != 1 || site.value != "same-origin")) return false;
+    if (source.count != 1 || version.count != 1 || version.value.empty()) return false;
+    if (!expected.empty()) return std::ranges::find(expected, source.value) != expected.end();
+    const auto host = header(request, "host");
+    return host.count == 1 && source.value == request.scheme + "://" + std::string(host.value);
+}
+
+std::string lower(std::string_view text) {
+    std::string out(text);
+    for (auto& c : out) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return out;
+}
+
 std::uint32_t read32(std::span<const std::uint8_t> data) {
     std::uint32_t value = 0;
     for (unsigned i = 0; i < 4; ++i) value |= static_cast<std::uint32_t>(data[i]) << (8 * i);
     return value;
 }
 
-#ifdef NEURA_HAS_SQL
 bool valid_origin(std::string_view origin, bool secure) {
     const std::string_view scheme = secure ? "https://" : "http://";
     if (!origin.starts_with(scheme)) return false;
@@ -126,6 +148,15 @@ bool valid_origin(std::string_view origin, bool secure) {
         return host.size() > 2 && host.substr(1, host.size() - 2).find_first_not_of("0123456789abcdef:") == host.npos;
     return !host.empty() && host.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789.-") == host.npos;
 }
+
+// An entry of the `origin` setting: an HTTPS origin, or an HTTP one with any
+// host name (a deployment behind a TLS proxy, or on a private network).
+bool valid_site_origin(std::string_view origin) {
+    if (origin.starts_with("https://")) return valid_origin(origin, true);
+    return origin.starts_with("http://") && valid_origin("https://" + std::string(origin.substr(7)), true);
+}
+
+#ifdef NEURA_HAS_SQL
 
 std::int64_t seconds_now() {
     return std::chrono::duration_cast<std::chrono::seconds>(
@@ -232,6 +263,22 @@ public:
             Statement expire(db, "DELETE FROM sessions WHERE expires<=?");
             expire.bind(1, now);
             expire.execute();
+            // One principal holds at most per_principal sessions: its oldest
+            // (earliest expiry) make room, so an account that never sends its
+            // cookie back cannot fill the table for everyone else.
+            Statement held(db, "SELECT count(*) FROM sessions WHERE policy=? AND principal=?");
+            held.bind(1, policy);
+            held.bind(2, identity);
+            if (!held.row()) return 503;
+            const auto excess = held.number(0) - static_cast<std::int64_t>(settings.per_principal_) + 1;
+            if (excess > 0) {
+                Statement evict(db, "DELETE FROM sessions WHERE digest IN (SELECT digest FROM sessions "
+                                    "WHERE policy=? AND principal=? ORDER BY expires, rowid LIMIT ?)");
+                evict.bind(1, policy);
+                evict.bind(2, identity);
+                evict.bind(3, excess);
+                evict.execute();
+            }
             Statement count(db, "SELECT count(*) FROM sessions");
             if (!count.row() || count.number(0) >= static_cast<std::int64_t>(settings.capacity_)) return 503;
             token = platform::unique_name("") + platform::unique_name("");
@@ -261,7 +308,23 @@ class SessionHost::Store {};
 
 #endif
 
-SessionHost::SessionHost(const Config& config, const std::filesystem::path& base) : config_(config) {
+SessionHost::SessionHost(const Config& config, const std::filesystem::path& base, bool open_store) : config_(config) {
+    // `origin`: the deployment's own origins, comma-separated. The host
+    // answers only requests whose Host names one of them (ServerHost.md).
+    if (const auto site = config.find("origin"); site != config.end()) {
+        std::string_view rest = site->second;
+        while (true) {
+            const auto comma = rest.find(',');
+            const auto entry = trim(rest.substr(0, comma));
+            if (!valid_site_origin(entry))
+                throw std::runtime_error("origin must list HTTP or HTTPS origins (scheme://host[:port]), "
+                                         "separated by commas");
+            origins_.emplace_back(entry);
+            hosts_.push_back(lower(entry.substr(entry.find("://") + 3)));
+            if (comma == rest.npos) break;
+            rest.remove_prefix(comma + 1);
+        }
+    }
     const auto origin = config.find("sessions.origin");
     if (origin == config.end()) {
         for (const auto& [key, value] : config)
@@ -273,6 +336,8 @@ SessionHost::SessionHost(const Config& config, const std::filesystem::path& base
     secure_ = origin_.starts_with("https://");
     if (!valid_origin(origin_, secure_))
         throw std::runtime_error("sessions.origin requires an HTTPS origin or a loopback HTTP origin");
+    if (!origins_.empty() && std::ranges::find(origins_, origin_) == origins_.end())
+        throw std::runtime_error("sessions.origin must be one of the origins in origin");
     std::string path = ":memory:";
     for (const auto& [key, value] : config) {
         if (!key.starts_with("sessions.") || key == "sessions.origin") continue;
@@ -296,15 +361,17 @@ SessionHost::SessionHost(const Config& config, const std::filesystem::path& base
         std::int64_t number = 0;
         const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), number);
         if (ec != std::errc{} || end != value.data() + value.size() || number < 1 || number > 31536000)
-            throw std::runtime_error("invalid numeric session setting");
+            throw std::runtime_error("invalid numeric session setting " + key);
         if (key == "sessions.ttl") ttl_ = number;
         else if (key == "sessions.lifetime") lifetime_ = number;
         else if (key == "sessions.capacity" && number <= 1000000) capacity_ = static_cast<std::size_t>(number);
-        else throw std::runtime_error("unknown or out-of-range session setting");
+        else if (key == "sessions.per_principal" && number <= 1000000) per_principal_ = static_cast<std::size_t>(number);
+        else throw std::runtime_error("unknown or out-of-range session setting " + key);
     }
-    store_ = std::make_unique<Store>(path);
+    if (open_store) store_ = std::make_unique<Store>(path);
 #else
     (void)base;
+    (void)open_store;
     throw std::runtime_error("sessions.origin requires a build with SQLite");
 #endif
 }
@@ -313,20 +380,41 @@ SessionHost::~SessionHost() = default;
 
 SessionHost::Request::Request(SessionHost& host, const nvm::ServerRequest& request) : host_(host), request_(request) {}
 
-nvm::ServerRequest SessionHost::assignment(const nvm::ServerRequest& request) {
+bool SessionHost::allowed_host(std::string_view host) const {
+    if (hosts_.empty()) return true;
+    return std::ranges::find(hosts_, lower(host)) != hosts_.end();
+}
+
+bool SessionHost::static_token(std::string_view value) const {
+    // Every configured token is compared, so the time taken does not tell
+    // which one (if any) matched.
+    bool found = false;
+    for (const auto& [key, token] : config_)
+        if (key.starts_with("auth.") && key.ends_with(".token") && matches(value, token)) found = true;
+    return found;
+}
+
+nvm::ServerRequest SessionHost::assignment(const nvm::ServerRequest& request) const {
     auto assigned = request;
     for (auto& [name, value] : assigned.headers) {
-        if (name != "cookie" || (value.find(secure_cookie) == value.npos &&
-                                 value.find(local_cookie) == value.npos)) continue;
+        if (name != "cookie") continue;
         std::string kept;
-        cookies(value, [&](auto key, auto, auto part) {
+        cookies(value, [&](auto key, auto token, auto part) {
             if (key == secure_cookie || key == local_cookie) return;
+            // A legacy cookie that carries a configured static token.
+            if (key == "neura_session" && static_token(token)) return;
             if (!kept.empty()) kept += "; ";
             kept += part;
         });
         value = std::move(kept);
     }
-    std::erase_if(assigned.headers, [](const auto& pair) { return pair.first == "cookie" && pair.second.empty(); });
+    // A Bearer credential that is a configured static token: the host has
+    // what it needs to validate it; application code never sees it.
+    std::erase_if(assigned.headers, [&](const auto& pair) {
+        if (pair.first == "cookie") return pair.second.empty();
+        return pair.first == "authorization" && pair.second.starts_with("Bearer ") &&
+               static_token(std::string_view(pair.second).substr(7));
+    });
     return assigned;
 }
 
@@ -366,6 +454,7 @@ std::uint32_t SessionHost::Request::apply(Operation op, std::string_view policy,
     const auto legacy = cookie(request_, "neura_session");
     const auto token = cookie(request_, host_.secure_ ? secure_cookie : local_cookie);
     if (token.count > 1 || auth.count > 1 || legacy.count > 1) return error::permission_denied;
+    const bool action = request_.method != "GET" && request_.method != "HEAD";
     if (op == Operation::Validate) {
         checked_ = true;
         if (auth.count || legacy.count) {
@@ -376,13 +465,21 @@ std::uint32_t SessionHost::Request::apply(Operation op, std::string_view policy,
             if (found == host_.config_.end() ||
                 !matches(auth.count ? auth.value.substr(7) : legacy.value, found->second))
                 return error::permission_denied;
+            // The legacy cookie is an ambient credential: a state-changing
+            // request it authorizes needs the managed cookie's origin proof.
+            // A Bearer header is not ambient and needs none.
+            if (legacy.count && action &&
+                !ambient_origin(request_, !host_.origin_.empty() ? std::vector<std::string>{host_.origin_}
+                                                                 : host_.origins_)) {
+                forbidden_ = true;
+                return error::permission_denied;
+            }
             const auto user = host_.config_.find(prefix + ".principal");
             principal = user == host_.config_.end() ? std::string(policy) : user->second;
             return valid_identity(principal) ? 0 : error::permission_denied;
         }
     }
 #ifdef NEURA_HAS_SQL
-    const bool action = request_.method != "GET" && request_.method != "HEAD";
     if (!host_.store_) return error::permission_denied;
     if (!same_origin(request_, host_.origin_, host_.secure_, action)) {
         forbidden_ = true;

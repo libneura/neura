@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -69,6 +70,9 @@ struct RunOptions {
         std::string trap_class;
     };
     Ending* ending = nullptr;
+    // Told why --record writes no trace (a trace would hold a credential,
+    // ServerHost.md); unset, the reason goes to standard error.
+    std::function<void(const std::string&)> record_refused;
 };
 
 // Writes scheduler events as JSON lines (docs/lang/Concurrency.md section

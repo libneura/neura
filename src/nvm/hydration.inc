@@ -12,6 +12,19 @@ constexpr std::uint64_t ui_cells = 1u << 22;
 // Metadata records can occupy substantially more memory than their varints.
 constexpr std::uint64_t ui_controls = 1u << 16;
 
+// A numeric slot holds a width-canonical value, as a host completion must
+// ("numeric completion exceeds its width"); Bool holds zero or one.
+bool ui_scalar(const nvr::Type& type, std::uint64_t value) {
+    switch (type.kind) {
+    case nvr::TypeKind::Bool: return value <= 1;
+    case nvr::TypeKind::Unsigned:
+    case nvr::TypeKind::Signed:
+    case nvr::TypeKind::Float:
+    case nvr::TypeKind::BFloat: return (value & ~mask(type.width)) == 0;
+    default: return true;
+    }
+}
+
 #ifndef NEURA_WASM_RUNTIME
 struct UiWriter {
     std::size_t limit;
@@ -94,26 +107,39 @@ std::string Execution::suspend_ui(std::size_t limit) {
         out.put(s.heap_.type(ref));
         if (kind == EntryKind::Object) {
             out.put(s.heap_.identity(ref));
+            const auto& fields = s.image_.layouts.at(s.heap_.type(ref)).fields;
             for (std::uint32_t i = 0; i < s.heap_.field_count(ref); ++i) {
                 out.put(s.heap_.initialized(ref, i));
-                if (s.heap_.initialized(ref, i)) out.put(s.heap_.field(ref, i));
+                if (!s.heap_.initialized(ref, i)) continue;
+                // The consumer accepts only canonical scalars (resume_ui).
+                check_ui(ui_scalar(s.type(fields.at(i)), s.heap_.field(ref, i)));
+                out.put(s.heap_.field(ref, i));
             }
         } else if (kind == EntryKind::Text || kind == EntryKind::Bytes) {
             out.text(s.heap_.text(ref));
         } else {
             if (kind == EntryKind::List) out.put(s.heap_.version(ref));
             out.put(s.heap_.length(ref));
-            for (std::size_t i = 0; i < s.heap_.length(ref); ++i) out.put(s.heap_.element(ref, i));
+            const auto type = s.heap_.type(ref);
+            const auto* components = s.components_of(type);
+            for (std::size_t i = 0; i < s.heap_.length(ref); ++i) {
+                const auto element = components ? (*components)[i % components->size()] : s.type(type).reference;
+                check_ui(ui_scalar(s.type(element), s.heap_.element(ref, i)));
+                out.put(s.heap_.element(ref, i));
+            }
         }
     });
     out.put(0);
-    const auto slots = [&](auto values, auto initialized, std::size_t count) {
+    const auto slots = [&](auto values, auto initialized, std::size_t count, auto type_of) {
         for (std::size_t i = 0; i < count; ++i) {
             out.put(initialized[i]);
-            if (initialized[i]) out.put(values[i]);
+            if (!initialized[i]) continue;
+            check_ui(ui_scalar(s.type(type_of(i)), values[i]));
+            out.put(values[i]);
         }
     };
-    slots(s.globals_.data(), s.global_initialized_.data(), s.globals_.size());
+    slots(s.globals_.data(), s.global_initialized_.data(), s.globals_.size(),
+          [&](std::size_t i) { return s.image_.globals[i].type; });
     out.put(s.frames_.size());
     for (std::size_t i = 0; i < s.frames_.size(); ++i) {
         const auto frame = s.frames_[i];
@@ -122,7 +148,8 @@ std::string Execution::suspend_ui(std::size_t limit) {
         out.put(frame.block);
         out.put(frame.return_slot);
         out.put(frame.return_block);
-        slots(frame.slots, frame.initialized, s.image_.functions.at(frame.function).frame_types.size());
+        const auto& types = s.image_.functions.at(frame.function).frame_types;
+        slots(frame.slots, frame.initialized, types.size(), [&](std::size_t j) { return types[j]; });
     }
     out.put(s.pending_->import);
     out.put(s.region_serial_);
@@ -179,7 +206,12 @@ void Execution::resume_ui(std::string_view bytes) try {
         const auto kind = static_cast<EntryKind>(in.take(static_cast<unsigned>(EntryKind::Bytes)));
         const auto type = static_cast<std::uint32_t>(in.take(UINT32_MAX));
         if (kind == EntryKind::Object) {
-            const auto fields = s.image_.layouts.at(type).fields.size();
+            // Any layout of the image: a UI heap holds the program's own
+            // classes, which are mostly not transferable between tasks, so
+            // the parallel-transfer table cannot bound it. Fields are
+            // checked below like every other slot.
+            check_ui(type < s.image_.layouts.size());
+            const auto fields = s.image_.layouts[type].fields.size();
             charge(1 + fields);
             heap.create_object(type, fields);
             const auto ref = heap.find(handle);
@@ -306,7 +338,7 @@ void Execution::resume_ui(std::string_view bytes) try {
     // use and can never become an alias for a future allocation.
     const auto validate = [&](std::uint32_t type, std::uint64_t value) {
         const auto kind = s.type(type).kind;
-        if (kind == nvr::TypeKind::Bool) check_ui(value <= 1);
+        check_ui(ui_scalar(s.type(type), value));
         if (!value || !nvr::is_reference(kind)) return;
         check_ui(value <= last);
         if (const auto target = heap.find(value)) check_ui(s.compatible(target, type));

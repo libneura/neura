@@ -271,9 +271,11 @@ export class UiHost {
     }
 }
 
-// Paths are absolute, at most 8 KiB, without control characters.
+// Paths are absolute, at most 8 KiB, without control characters. A path that begins with '//' or '/\' would be a
+// scheme-relative reference to another site.
 function validPath(path) {
-    return typeof path === 'string' && path.startsWith('/') && path.length <= 8192 && !/[\u0000-\u001f\u007f]/u.test(path);
+    return typeof path === 'string' && path.startsWith('/') && !/^\/[/\\]/u.test(path) && path.length <= 8192 &&
+        !/[\u0000-\u001f\u007f]/u.test(path);
 }
 
 // Decodes a URL's path text; a malformed escape leaves the text as it is.

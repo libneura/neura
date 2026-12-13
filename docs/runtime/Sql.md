@@ -204,6 +204,17 @@ The host keeps a session per request. When the request ends, by a response, an e
 
 A handle is a number valid in one execution; a number the session did not hand out, or one already released, is `InvalidInput`.
 
+### Read-only requests
+
+Under `neura-server-host`, every connection a GET or HEAD request leases is read-only at the database, whatever
+the handler's code does: the compile-time rule that a query cannot write ([E1043](../diagnostics/E1043.md)) does
+not see a statement's text or a closure stored in a global. On SQLite the host sets `PRAGMA query_only=1` for the
+lease, refuses a statement that changes `query_only`, begins transactions as `BEGIN DEFERRED`, and restores
+the connection when the lease ends. On PostgreSQL it sets `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY`,
+which the reset's `DISCARD ALL` undoes; SQL text can set it back, so for a hard guarantee give the pool a role
+with only the privileges reads need. A write then fails (`PermissionDenied` on SQLite) and the handler's error is
+the usual 500. The startup check and the host's managed-session store, a separate database, are not affected.
+
 ## Files and session state on SQLite
 
 An SQLite pool reaches one file: the database its URL names, with its `-wal` and `-shm` files beside it. A statement cannot open, create or write any other file, whatever capabilities the program has, because the `sql` group grants a database and not the file system:

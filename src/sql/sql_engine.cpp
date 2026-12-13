@@ -370,7 +370,8 @@ constexpr std::size_t argument_counts[] = {0, 1, 2, 1, 1, 1, 1, 6, 7, 6, 2, 1};
 
 } // namespace
 
-Session::Session(Engine& engine, Clock::time_point deadline) : engine_(engine), deadline_(deadline) {}
+Session::Session(Engine& engine, Clock::time_point deadline, bool read_only)
+    : engine_(engine), deadline_(deadline), read_only_(read_only) {}
 
 Session::~Session() { end(); }
 
@@ -447,6 +448,13 @@ SqlAnswer Session::call(SqlOperation operation, const std::vector<HostValue>& ar
         std::unique_ptr<Connection> connection;
         const auto status = pool->acquire(wait, limit, connection);
         if (!status.ok()) return answer(status);
+        if (read_only_) {
+            // A connection that cannot be made read-only is not lent.
+            if (const auto made = connection->set_read_only(wait); !made.ok()) {
+                pool->give_back(std::move(connection), true);
+                return answer(made);
+            }
+        }
         const auto handle = next_handle_++;
         leases_[handle] = Lease{pool, std::move(connection), false, 0};
         return answer_value(HostValue{static_cast<std::uint64_t>(handle), {}, {}});

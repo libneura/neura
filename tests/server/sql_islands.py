@@ -5,6 +5,7 @@ import hashlib
 import http.client
 import json
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -220,7 +221,13 @@ def serving(args, server, web, digest, postgres):
         assert request(host, action, "POST", auth, b'{"amount":12}')[0] == b"1"
         assert json.loads(request(host, path, headers=version)[0])[0]["quantity"] == 12
         page, headers = request(host, "/")
-        assert page == (web / "index.html").read_bytes() and headers["Content-Security-Policy"] == ui["csp"]
+        # The header policy adds what a <meta> policy cannot carry.
+        assert page == (web / "index.html").read_bytes()
+        assert headers["Content-Security-Policy"] == ui["csp"] + "; frame-ancestors 'none'"
+        assert headers["X-Frame-Options"] == "DENY" and headers["ETag"]
+        cached, again = request(host, "/", headers={"If-None-Match": headers["ETag"]}, status=304)
+        assert cached == b"" and again["ETag"] == headers["ETag"]
+        request(host, "/", headers={"If-None-Match": '"other"'})
         assert request(host, "/parts/42?view=history")[0] == page
         for path in ("/files/a.b", "/files/foo%2Fbar"):
             assert request(host, path, headers={"Accept": "text/html"})[0] == page
@@ -249,6 +256,36 @@ def serving(args, server, web, digest, postgres):
         host.stop()
 
 
+def read_only(neura, args, source):
+    """A GET or HEAD request's SQL leases are read-only at the database."""
+    image, database = args.work / "read-only.nvr", args.work / "read-only.sqlite3"
+    run(neura, "build", "--app-target=server", source / "tests/server/fixtures/read-only.nra", "-o", image)
+    with sqlite3.connect(database) as db:
+        db.execute("CREATE TABLE items (id INTEGER PRIMARY KEY)")
+        db.executemany("INSERT INTO items VALUES (?)", [(1,), (2,), (3,)])
+
+    def rows():
+        with sqlite3.connect(database) as db:
+            return [row[0] for row in db.execute("SELECT id FROM items ORDER BY id")]
+
+    host = Host(args, image, "--sql-pool", f"main=sqlite:{database}", "--config", "sql.main.max_connections=1",
+                "--worker-requests=4", "--ready-workers=1")
+    try:
+        version = {"Neura-Version": "1"}
+        for path in ("/api/raw/1", "/api/stored/1", "/api/pragma/1"):
+            request(host, path, headers=version, status=500)
+        request(host, "/api/head/1", "HEAD", headers=version, status=500)
+        assert rows() == [1, 2, 3], rows()
+        assert request(host, "/api/read", headers=version)[0] == b"0"
+        # The connection the GETs used is writable again for an action.
+        assert request(host, "/api/remove/1", "POST", version)[0] == b"1"
+        assert rows() == [2, 3], rows()
+        request(host, "/api/raw/2", headers=version, status=500)
+        assert rows() == [2, 3], rows()
+    finally:
+        host.stop()
+
+
 def main(neura, host, source):
     with tempfile.TemporaryDirectory(prefix="neura-sql-islands-") as directory:
         work = Path(directory)
@@ -261,6 +298,7 @@ def main(neura, host, source):
         web = make_web(neura, work, source)
         args = SimpleNamespace(host=host, work=work)
         serving(args, server, web, digest, postgres)
+        read_only(neura, args, source)
 
 
 if __name__ == "__main__":

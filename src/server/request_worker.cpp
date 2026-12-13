@@ -45,10 +45,10 @@ class ChannelExchange final : public nvm::ServerExchange {
 public:
     ChannelExchange(Channel& channel, nvm::ServerRequest request, Clock::time_point deadline)
         : channel_(channel), request_(std::move(request)), deadline_(deadline) {
-        for (const auto& [name, value] : request_.headers) {
-            if (name == "neura-sensitive") sensitive_ = true;
-            credentials_.collect(name, value);
-        }
+        // A client's Neura-Sensitive header suppresses trace recording
+        // (runner.cpp) but never switches the log off: client input must
+        // not be able to blank the request's log records.
+        for (const auto& [name, value] : request_.headers) credentials_.collect(name, value);
     }
 
     std::optional<nvm::ServerRequest> next() override { return request_; }
@@ -129,16 +129,18 @@ public:
     }
 
     void log(std::uint32_t level, std::string_view message, const nvm::HeaderPairs& fields) override {
-        // An application verifier can fail with a message derived from its
-        // input. Never pass that message or its fields on to the log sink.
-        if (sensitive_ || credentials_.mentions(message) ||
-            std::ranges::any_of(fields, [&](const auto& field) {
-                return credentials_.mentions(field.first) || credentials_.mentions(field.second);
-            })) {
+        // A login, renewal or logout the application itself started can
+        // log what its verifier was given: keep none of that record.
+        if (sensitive_) {
             std::cerr << json_log_line(level, request_.request_id, "[redacted]", {}) << std::flush;
             return;
         }
-        std::cerr << json_log_line(level, request_.request_id, message, fields) << std::flush;
+        // A handler can copy a credential of the request into a message or
+        // a field. Replace only that value; keep the rest of the record.
+        nvm::HeaderPairs kept;
+        kept.reserve(fields.size());
+        for (const auto& [name, value] : fields) kept.emplace_back(credentials_.redact(name), credentials_.redact(value));
+        std::cerr << json_log_line(level, request_.request_id, credentials_.redact(message), kept) << std::flush;
     }
 
     // An SQL call (operation 2): the Return body after its identifier and
@@ -458,6 +460,10 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
         if (options.jit && !jit::parse_mode(*options.jit, run_options.limits.jit)) return 70;
         if (options.record_directory) {
             run_options.record = *options.record_directory / (request.request_id + ".trace");
+            const auto id = request.request_id;
+            run_options.record_refused = [id](const std::string& reason) {
+                std::cerr << json_log_line(2, id, "no trace recorded", {{"reason", reason}}) << std::flush;
+            };
         }
         const std::vector<std::string> arguments;
 #ifdef _WIN32

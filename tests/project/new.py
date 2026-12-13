@@ -128,7 +128,8 @@ def rendered_pages(project, env):
                 continue
             check('<div id="app" data-neura-ssr>' in body and '<h1>Welcome</h1>' in body and
                   'href="/items/a%2Fb?tab=stock"' in body and headers['Cache-Control'] == 'no-store' and
-                  headers['Content-Security-Policy'] and not headers.get('ETag'), 'the root renders with typed links')
+                  headers['Content-Security-Policy'].endswith("; frame-ancestors 'none'") and
+                  headers['X-Frame-Options'] == 'DENY' and not headers.get('ETag'), 'the root renders with typed links')
             for path, text in [('/items/a%2Fb?tab=stock', '<h1>a/b</h1><p>stock</p>'),
                                ('/items/%3Cscript%3E?tab=hi%26bye', '<h1>&lt;script&gt;</h1><p>hi&amp;bye</p>'),
                                ('/items/%CE%BB', '<h1>λ</h1><p>Overview</p>'),
@@ -261,7 +262,9 @@ def main():
             check(body == 'Bolt\nNut\nWasher\n', 'fullstack server lists the starting parts')
             with urllib.request.urlopen(f'http://127.0.0.1:{port}/', timeout=2) as response:
                 check(response.read() == (bundle / 'web/index.html').read_bytes() and
-                      response.headers['Content-Security-Policy'] == json.loads((bundle / 'web/bundle.json').read_text())['csp'],
+                      response.headers['Content-Security-Policy'] ==
+                      json.loads((bundle / 'web/bundle.json').read_text())['csp'] + "; frame-ancestors 'none'" and
+                      response.headers['X-Frame-Options'] == 'DENY',
                       'the server sends the verified page and its policy on the same origin')
             for url in ('server.json', paired['image']['path'], '__neura/dev'):
                 try:

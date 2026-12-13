@@ -147,25 +147,46 @@ for BodyEnd before starting a bodyless request. A cancelled request's
 mailbox credit stays physical until its scoped App work ends and the
 worker sends the terminal frame, or until process loss is confirmed by
 reaping. The worker never receives client descriptors or credentials.
-EOF with live routed work is a failure, not a successful drain; an idle
-supervisor close can end the waiting service lanes cleanly.
+An EOF with live routed work is a failure, not a successful drain; an idle
+supervisor close can end the waiting service lanes cleanly. To close an
+active instance, the supervisor first stops mailbox admission, then sends
+a typed drain on the reserved control stream. That acknowledgment is not a
+request completion. Already-admitted scopes retain their original deadline
+and ownership; only after they retire do the idle lanes close. A supervisor
+watchdog still reaps a non-cooperating child rather than releasing live
+physical assignments prematurely.
 
-This fixture's anchor sample happens before the supervisor receives its
-bank. The supervisor subtracts that receipt time from the original host
-deadline for the grant, so time spent waiting after receipt does not
-spuriously charge a new request twice, and the grant still cannot extend
-the original deadline under the same-kernel elapsed-rate contract. This
-receipt-clock policy is local to the scoped fixture; the installed serial
-preview continues to use its existing clock policy.
+The fixture supports rolling banks in the **same** authenticated process.
+One bounded NWM2 stream slot is reserved solely for typed renew and drain
+envelopes; its generations retire independently from the three App slots.
+The supervisor never sends a new old-bank Assign after committing a renew
+command and waits for the complete new-bank response before assigning again.
+The child's already-admitted scopes keep their original deadlines; replies,
+BodyEnd, and cancellation for them still flow. Each renewed bank contains
+eight new monotonically allocated single-use anchors. An expired bank or
+exhausted credit therefore pauses new admission until renewal rather than
+cycling the App. Format and policy are selected by a distinct test-profile
+readiness marker; neither the installed preview nor v1 receives that
+control stream.
 
-Isolated tests exercise live responses during a held request, stateful
-requests on an unchanged keep-alive connection, original deadline and TCP reset cancellation, clean finite and idle drain, and
-fatal-worker reaping before a 502. A separately restarted child begins
-with fresh state.
+In each bank the child's clock sample happens before the supervisor
+receives its complete bank. Subtracting this receipt time from the
+original host deadline can only shorten the effective child deadline under
+the same-kernel elapsed-rate contract. This avoids subtracting time after
+the receipt twice. Route identity and deadline validation precede App
+admission, and no anchor grants a new lease on work already in flight.
 
-Only one finite incarnation is qualified: at most eight single-use
-grants, a short anchor validity window, and a finite child execution
-budget. Full-lifetime refresh, non-idle coordinated drain commands,
-arbitrary providers, native operations, public configuration, and
-production qualification are unresolved. A replacement starts a fresh
-heap; no state transfer, replay, or automatic request retry is implied.
+Isolated tests use one PID and heap for more than eight requests, keep
+state on an unchanged HTTP keep-alive connection, renew with an active
+scope, resume after real idle time beyond a bank's validity, revoke a TCP
+reset, drain active work, and discard staged successes when a trapped
+process is reaped. Before triggering the fatal case a fixture witness checks
+that its peer's actual VM permit is still parked, rather than assuming that
+separate HTTP connections are admitted in socket-connect order. A separately restarted child begins with fresh state.
+
+There is no preset request count and no fixture-imposed fixed lifetime
+for a healthy child, but this is still a bounded private reference
+experiment. Aggregate VM step and heap bounds remain, the test supervisor
+has a watchdog, and there is no renewable per-request execution budget,
+package capability expansion, public configuration, durable state or
+automatic request retry.

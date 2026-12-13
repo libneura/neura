@@ -33,8 +33,8 @@ namespace {
 using namespace std::chrono_literals;
 constexpr std::size_t max_image_bytes = 32 * 1024 * 1024;
 constexpr auto ready_magic = std::array<std::uint8_t, 4>{'N', 'M', '2', 'R'};
-constexpr auto scoped_magic = std::array<std::uint8_t, 4>{'N', 'S', '1', 'R'};
-constexpr std::string_view scoped_fixture = "scoped-reference-fixture-v1";
+constexpr auto scoped_magic = std::array<std::uint8_t, 4>{'N', 'S', '2', 'R'};
+constexpr std::string_view scoped_fixture = "scoped-reference-fixture-v2";
 constexpr std::uint64_t max_requests = MuxClock::anchor_count;
 constexpr MuxLimits limits{3, 2048, 6144, 8, 24, 2, 1024};
 constexpr int seals = F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL;
@@ -414,7 +414,9 @@ int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped) {
             throw std::runtime_error("prepared scoped fixture kernel policy did not activate");
         child->check_ready(boot_deadline);
         send_ready(ready_fd, actual, boot_deadline, scoped_magic);
-        return child->run(Clock::now() + 15s) ? 0 : 70;
+        // The fixture supervisor owns its overall watchdog and drives
+        // graceful shutdown. Do not roll the prepared App at a fixed age.
+        return child->run(Clock::time_point::max()) ? 0 : 70;
     }
     WorkerMuxLoop loop(channel.take(), limits, 1024, 256, image, requests,
                        WorkerMuxLoop::Profile::BodylessApp, WorkerMuxLoop::Deadlines::Conservative);

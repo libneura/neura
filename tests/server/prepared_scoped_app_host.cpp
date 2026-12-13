@@ -1,7 +1,9 @@
 #include "prepared_scoped_fixture.hpp"
+#include "prepared_scoped_relay.hpp"
 #include "http_writer_mailbox_fixture.hpp"
 #include "util/sha256.hpp"
 
+#include <csignal>
 #include <fstream>
 #include <iostream>
 #include <sys/wait.h>
@@ -27,15 +29,15 @@ ImageDigest pin(const char* image) {
 
 class Child {
 public:
-    Child(const PreparedMuxImage& image, std::size_t requests)
-        : process(PreparedMuxProcess::start_scoped_fixture("/proc/self/exe", image, requests, Clock::now() + 3s)),
+    explicit Child(const PreparedMuxImage& image)
+        : process(PreparedMuxProcess::start_scoped_fixture("/proc/self/exe", image, MuxClock::anchor_count, Clock::now() + 3s)),
           original_pid(process.pid()),
           mailbox(std::make_shared<HttpWriterMailbox>(3, 1024, 1024, credits())),
           anchors(process.receive_anchors(Clock::now() + 2s)), anchor_received(MuxClock::now().value()),
-          relay(process.release_socket(), mailbox, anchors, limits, anchor_received),
+          relay(process.release_socket(), mailbox, anchors, anchor_received),
           reactor([&] {
               try {
-                  relay.run(Clock::now() + 6s);
+                  relay.run(Clock::now() + 24s);
               } catch (...) {
                   failure = std::current_exception();
                   try {
@@ -47,6 +49,7 @@ public:
           }) {}
 
     void exited(bool graceful) {
+        if (graceful) relay.begin_drain();
         reactor.join();
         if (graceful) {
             if (failure) std::rethrow_exception(failure);
@@ -59,7 +62,7 @@ public:
     std::shared_ptr<HttpWriterMailbox> mailbox;
     MuxClock::Anchors anchors;
     const std::uint64_t anchor_received;
-    tcp::Relay relay;
+    testing::PreparedScopedRelay relay;
     std::exception_ptr failure{};
     std::jthread reactor;
 
@@ -71,11 +74,10 @@ private:
         return nvm::ResourceBudget(cap);
     }
 
-    static constexpr MuxLimits limits{3, 2048, 6144, 8, 24, 2, 1024};
 };
 
 void succeeds(const PreparedMuxImage& image) {
-    Child child(image, 6);
+    Child child(image);
     sockaddr_in at{};
     auto listener = tcp::listen(at);
     std::vector<std::jthread> responders;
@@ -91,12 +93,16 @@ void succeeds(const PreparedMuxImage& image) {
         const auto started_by = Clock::now() + 500ms;
         while (child.relay.assigned < 2 && Clock::now() < started_by) std::this_thread::sleep_for(1ms);
         check(child.relay.assigned == 2, "worker hold scope was not sent");
+        // Renew an aged bank while the isolated child is still waiting
+        // in an actual request scope, not only at quiescent boundaries.
+        std::this_thread::sleep_for(testing::scoped_wire::bank_refresh);
         {
             auto r = req("/?peer");
             check(tcp::reply(r.value) == std::pair<int, std::string>{200, "peer:12"},
                   "other scope could not progress using the same isolated heap");
         }
         check(tcp::reply(held.value).first == 504, "worker hold exceeded the original HTTP deadline");
+        check(child.relay.renewed >= 1, "aged bank did not renew alongside a held scope");
     }
     {
         constexpr std::string_view following = "GET /?after-deadline HTTP/1.1\r\nHost: localhost\r\n\r\n";
@@ -124,12 +130,95 @@ void succeeds(const PreparedMuxImage& image) {
         check(tcp::reply(r.value) == std::pair<int, std::string>{200, "late:14"},
               "same authenticated worker did not retain service state");
     }
+    auto send_same_connection = [&](std::string target) {
+        const std::string head = "GET " + target + " HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        check(::send(keepalive.value, head.data(), head.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(head.size()),
+              "could not continue on exact keep-alive socket");
+        return tcp::reply(keepalive.value);
+    };
+    for (int i = 1; i <= 33; ++i) {
+        const auto name = "rolling-" + std::to_string(i);
+        check(send_same_connection("/?" + name) == std::pair<int, std::string>{200, name + ":" + std::to_string(14 + i)},
+              "rolling admission lost persistent App state or request scope identity");
+    }
+    check(child.relay.renewed >= 4 && ::kill(actual, 0) == 0, "bank exhaustion restarted the prepared child");
+    // The old bank actually expires. Demand, not a fabricated timestamp,
+    // wakes the same App incarnation and requests an authenticated refresh.
+    std::this_thread::sleep_for(5100ms);
+    check(send_same_connection("/?after-idle") == std::pair<int, std::string>{200, "after-idle:48"},
+          "expired bank did not re-open rolling admission in the same heap");
+    {
+        auto held = req("/?hold-worker");
+        const auto accepted = Clock::now() + 500ms;
+        while (child.relay.assigned < 41 && Clock::now() < accepted) std::this_thread::sleep_for(1ms);
+        check(child.relay.assigned == 41, "drain did not have a real active scope");
+        child.relay.begin_drain();
+        auto rejected = req("/?after-drain");
+        check(tcp::reply(rejected.value).first == 503, "draining worker admitted new HTTP work");
+        check(tcp::reply(held.value).first == 504, "drain changed the already-admitted root deadline");
+    }
     child.exited(true);
     platform::close_socket(keepalive.take());
     for (auto& responder : responders) responder.join();
-    check(child.relay.assigned == 6 && child.relay.retired == 6 && child.mailbox->active() == 0,
-          "bounded worker session leaked physical credits");
+    check(child.relay.drain_acked && child.relay.assigned == 41 && child.relay.retired == 41 && child.mailbox->active() == 0,
+          "rolling worker session leaked physical credits or did not acknowledge drain");
     check(::waitpid(actual, nullptr, WNOHANG) == -1 && errno == ECHILD, "worker child not reaped");
+}
+
+void rejects_old_bank(const PreparedMuxImage& image) {
+    using testing::scoped_wire::Control;
+    auto child = PreparedMuxProcess::start_scoped_fixture("/proc/self/exe", image, MuxClock::anchor_count, Clock::now() + 3s);
+    const auto old = child.receive_anchors(Clock::now() + 2s);
+    WorkerMuxSocket wire(child.release_socket(), PeerRole::Host, testing::scoped_wire::limits, 1024, 128);
+    const auto until = Clock::now() + 2s;
+    const auto send = [&](const MuxPacket& packet) {
+        check(wire.queue(packet) == MuxResult::Accepted, "could not write prepared fixture protocol check");
+        while (wire.writing() && Clock::now() < until) {
+            const auto progress = wire.write_once();
+            check(progress != MuxIo::Closed && progress != MuxIo::Error && progress != MuxIo::Protocol,
+                  "unexpected scoped fixture close before test grant");
+            if (progress != MuxIo::Progress) std::this_thread::sleep_for(1ms);
+        }
+        check(!wire.writing(), "prepared fixture protocol write timed out");
+    };
+    const MuxKey renewal{testing::scoped_wire::control_slot, 1};
+    const auto request = testing::scoped_wire::encode(Control::Renew);
+    send({renewal, Direction::HostToWorker, 0, FrameKind::Assign, request});
+    send({renewal, Direction::HostToWorker, 1, FrameKind::BodyEnd, {}});
+    std::vector<std::uint8_t> bank;
+    bool done = false;
+    while (!done && Clock::now() < until) {
+        const auto event = wire.read_once();
+        check(event != MuxIo::Closed && event != MuxIo::Error && event != MuxIo::Protocol,
+              "child refused a valid control renewal");
+        if (auto key = wire.received()) {
+            check(*key == renewal, "rolling bank escaped its control generation");
+            auto frame = wire.pop(*key);
+            check(frame.has_value(), "missing control reply frame");
+            if (frame->kind == FrameKind::BodyChunk)
+                bank.insert(bank.end(), frame->body.begin(), frame->body.end());
+            if (frame->kind == FrameKind::Done) done = true;
+        } else if (event != MuxIo::Progress) std::this_thread::sleep_for(1ms);
+    }
+    const auto fresh = MuxClock::decode_anchor(bank);
+    check(done && wire.retire(renewal) && fresh && fresh->front() > old.back(),
+          "fixture did not actually publish a distinct modern clock bank");
+    nvm::ServerRequest app;
+    app.method = "GET";
+    app.target = "/?old-anchor";
+    app.scheme = "http";
+    const auto assignment = encode_assign(app);
+    send({MuxKey{0, 1}, Direction::HostToWorker, 0, FrameKind::Assign, assignment,
+          MuxDeadline{1'000'000'000, MuxDeadline::anchor_device, old.front()}});
+    bool closed = false;
+    while (!closed && Clock::now() < until) {
+        const auto event = wire.read_once();
+        check(!wire.received(), "child acted on a replaced bank's obsolete grant");
+        closed = event == MuxIo::Closed || event == MuxIo::Protocol || event == MuxIo::Error;
+        if (!closed) std::this_thread::sleep_for(1ms);
+    }
+    check(closed && !child.reap_until(Clock::now() + 1s) && child.pid() < 0,
+          "obsolete prior-bank grant did not fail closed");
 }
 
 void closes_idle(const PreparedMuxImage& image) {
@@ -142,18 +231,23 @@ void closes_idle(const PreparedMuxImage& image) {
 }
 
 void crashes(const PreparedMuxImage& image) {
-    Child child(image, 2);
+    Child child(image);
     sockaddr_in at{};
     const auto listener = tcp::listen(at);
     std::vector<std::jthread> responders;
     {
-        auto held = tcp::connect(at, listener.value, "/?hold-worker", child.mailbox, responders);
+        auto held = tcp::connect(at, listener.value, "/?hold-worker", child.mailbox, responders, 4s);
+        {
+            auto witness = tcp::connect(at, listener.value, "/?observe-held", child.mailbox, responders, 3s);
+            check(tcp::reply(witness.value) == std::pair<int, std::string>{200, "observe-held:11"},
+                  "fatal fixture did not establish the independent parked VM scope");
+        }
         auto trigger = tcp::connect(at, listener.value, "/?trap", child.mailbox, responders);
         check(tcp::reply(trigger.value).first == 502, "trapped scoped worker published a staged HTTP success");
         check(tcp::reply(held.value).first == 502, "loss of whole worker did not fail its independent owned HTTP scope");
     }
     child.exited(false);
-    Child replacement(image, 1);
+    Child replacement(image);
     {
         auto next = tcp::connect(at, listener.value, "/?restart", replacement.mailbox, responders);
         check(tcp::reply(next.value) == std::pair<int, std::string>{200, "restart:11"},
@@ -181,7 +275,7 @@ int main(int argc, char** argv) {
         }};
         for (const auto& [exe, image] : forbidden) {
             try {
-                (void)PreparedMuxProcess::start_scoped_fixture(exe, *image, 1, Clock::now() + 3s);
+                (void)PreparedMuxProcess::start_scoped_fixture(exe, *image, MuxClock::anchor_count, Clock::now() + 3s);
                 throw std::logic_error("wrong image or installed host accepted the internal scoped fixture profile");
             } catch (const std::runtime_error& e) {
                 check(std::string_view(e.what()).find("authenticate") != std::string_view::npos,
@@ -190,6 +284,7 @@ int main(int argc, char** argv) {
         }
         succeeds(good);
         closes_idle(good);
+        rejects_old_bank(good);
         crashes(good);
         return 0;
     } catch (const std::exception& e) {

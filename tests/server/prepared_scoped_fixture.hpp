@@ -5,7 +5,7 @@
 #include "server/bodyless_app_exchange.hpp"
 #include "server/prepared_mux_worker.hpp"
 #include "server/scoped_app_registry.hpp"
-#include "server/worker_mux_socket.hpp"
+#include "prepared_scoped_wire.hpp"
 #include "nvm/reactor_wakeup.hpp"
 
 #include <poll.h>
@@ -20,7 +20,7 @@ class PreparedScopedWorker final : public w::PreparedScopedFixture {
     using Receipt = ScopedAppRegistry::Receipt;
     using Clock = w::Clock;
     static constexpr unsigned lanes = 2;
-    static constexpr w::MuxLimits wire_limits{3, 2048, 6144, 8, 24, 2, 1024};
+    using Control = scoped_wire::Control;
 
     class Signature final : public nvm::HostService {
     public:
@@ -40,13 +40,15 @@ class PreparedScopedWorker final : public w::PreparedScopedFixture {
         unsigned phase = 0;
         bool incoming_done = false, cancel = false;
         std::optional<ScopedAppRegistry::Reply> reply{};
+        std::optional<Receipt> held_permit{};
     };
 
 public:
     PreparedScopedWorker(int fd, std::shared_ptr<const nvr::Image> program, std::size_t limit)
-        : stream_(fd, w::PeerRole::Worker, wire_limits, 1024, 256), wake_(1),
-          image_(std::move(program)), limit_(limit), modes_(image_ ? image_->imports.size() : 0, 2),
-          vm_(check_image(image_), std::span<const std::string>{}, limits()), scopes_(vm_, wire_limits.slots) {
+        : stream_(fd, w::PeerRole::Worker, scoped_wire::limits, 1024, 256), wake_(1),
+          image_(std::move(program)), modes_(image_ ? image_->imports.size() : 0, 2),
+          vm_(check_image(image_), std::span<const std::string>{}, limits()), scopes_(vm_, scoped_wire::app_slots) {
+        if (limit != w::MuxClock::anchor_count) throw std::invalid_argument("scoped fixture needs the bounded rolling bank size");
         const nvm::HostType u64{nvr::TypeKind::Unsigned, 64}, u32{nvr::TypeKind::Unsigned, 32}, text{nvr::TypeKind::Text};
         Signature receive({"neura.service.scoped.receive", 1, {}, {nvr::TypeKind::Object, {u64, text}}, u32});
         Signature permit({"neura.service.scoped.permit", 1, {u64}, {}, u32});
@@ -82,14 +84,15 @@ public:
     }
 
     bool run(Clock::time_point end) override {
-        send_anchors(end);
+        activate_fresh_bank();
+        send_initial_bank(end);
         while (Clock::now() < end) {
             bool progress = false;
             scopes_.expire();
             if (!eof_) {
                 const auto result = stream_.read_once();
                 if (result == w::MuxIo::Closed) {
-                    if (physical()) return false; // Unacknowledged outcomes are discarded.
+                    if (physical() || control_.slot.route) return false; // Unacknowledged outcomes are discarded.
                     eof_ = true;
                 } else if (result == w::MuxIo::Protocol || result == w::MuxIo::Error) return false;
                 if (const auto key = stream_.received()) {
@@ -112,7 +115,22 @@ public:
                 }
             }
 
-            const bool draining = (eof_ || assigned_ == limit_) && !physical();
+            // Fixture witness can progress only while a different actual
+            // request scope is still parked at its typed permit. The parent
+            // uses this as a barrier before injecting a fatal guest fault.
+            const bool have_holder = std::ranges::any_of(slots_, [&](const auto& slot) {
+                return slot.target == "/?hold-worker" && slot.held_permit &&
+                       vm_.scoped_host_request_scope(slot.held_permit->owner.task, slot.held_permit->sequence)
+                           == slot.held_permit->owner.scope;
+            });
+            if (have_holder) for (auto& slot : slots_) {
+                if (slot.target == "/?observe-held" && slot.held_permit && scopes_.settle(*slot.held_permit)) {
+                    slot.held_permit.reset();
+                    progress = true;
+                }
+            }
+
+            const bool draining = (eof_ || draining_) && !physical() && !control_.slot.route;
             if (draining) scopes_.begin_drain(Clock::now());
             for (auto it = waiting_.begin(); it != waiting_.end();) {
                 if (auto receipt = scopes_.assign(*it)) {
@@ -155,8 +173,9 @@ public:
                 const auto result = stream_.write_once();
                 if (result == w::MuxIo::Protocol || result == w::MuxIo::Error || result == w::MuxIo::Closed) return false;
                 progress |= result == w::MuxIo::Progress || result == w::MuxIo::Retry;
-                for (auto& slot : slots_) if (slot.route && slot.phase == 4 && stream_.retire(*slot.route)) {
-                    slot = Slot{};
+                for (auto& slot : slots_) if (retire(slot)) progress = true;
+                if (retire(control_.slot)) {
+                    control_.operation.reset();
                     progress = true;
                 }
             }
@@ -199,17 +218,24 @@ private:
         return l;
     }
 
-    void send_anchors(Clock::time_point hard) {
+    void activate_fresh_bank() {
         const auto sample = w::MuxClock::now();
         if (!sample) throw std::runtime_error("scoped fixture needs a monotonic clock");
-        for (std::size_t i = 0; i < tokens_.size(); ++i) {
-            unsigned retries = 0;
-            do {
-                if (++retries > 32 || ::getrandom(&tokens_[i], sizeof(tokens_[i]), GRND_NONBLOCK) != sizeof(tokens_[i]))
-                    throw std::runtime_error("scoped fixture could not obtain deadline tokens");
-            } while (!tokens_[i] || std::ranges::find(tokens_.begin(), tokens_.begin() + i, tokens_[i]) != tokens_.begin() + i);
+        if (!next_token_) {
+            // One per-incarnation random seed is enough for this authenticated
+            // channel. A checked monotonically increasing range cannot repeat
+            // a token at a rolling-bank boundary.
+            if (::getrandom(&next_token_, sizeof(next_token_), GRND_NONBLOCK) != sizeof(next_token_))
+                throw std::runtime_error("scoped fixture could not obtain deadline tokens");
+            next_token_ = (next_token_ & 0x00ff'ffff'ffff'ffffULL) + 1;
         }
+        if (next_token_ > UINT64_MAX - tokens_.size())
+            throw std::overflow_error("scoped grant identities exhausted");
+        for (auto& token : tokens_) token = next_token_++;
         anchor_ = *sample;
+    }
+
+    void send_initial_bank(Clock::time_point hard) {
         const auto bytes = w::MuxClock::encode_anchor(tokens_);
         std::size_t sent = 0;
         const auto end = std::min(hard, Clock::now() + 500ms);
@@ -226,9 +252,10 @@ private:
     }
 
     bool input(w::MuxKey key, w::Frame packet, std::optional<w::MuxDeadline> grant) {
+        if (key.slot == scoped_wire::control_slot) return input_control(key, packet, grant);
         auto& slot = slots_.at(key.slot);
         if (packet.kind == w::FrameKind::Assign) {
-            if (slot.route || !grant || assigned_ == limit_) return false;
+            if (slot.route || !grant || draining_ || control_.slot.route) return false;
             auto request = w::decode_assign(packet.body);
             const auto clock_before = Clock::now();
             const auto observed = w::MuxClock::now();
@@ -239,7 +266,6 @@ private:
             slot.route = key;
             slot.deadline = clock_before + std::chrono::nanoseconds(remaining);
             slot.target = std::move(request->target);
-            ++assigned_;
             return true;
         }
         if (slot.route != key) return false;
@@ -256,6 +282,32 @@ private:
         else {
             slot.request = scopes_.enqueue(slot.target, slot.deadline);
             if (!slot.request) slot.reply = ScopedAppRegistry::Reply{503, {}};
+        }
+        return true;
+    }
+
+    bool input_control(w::MuxKey key, const w::Frame& packet, std::optional<w::MuxDeadline> grant) {
+        auto& slot = control_.slot;
+        if (packet.kind == w::FrameKind::Assign) {
+            if (slot.route || draining_) return false;
+            auto operation = scoped_wire::decode(packet, grant);
+            if (!operation) return false;
+            slot.route = key;
+            control_.operation = operation;
+            if (*operation == Control::Drain) draining_ = true;
+            return true;
+        }
+        if (packet.kind != w::FrameKind::BodyEnd || slot.route != key || slot.incoming_done || !control_.operation)
+            return false;
+        slot.incoming_done = true;
+        if (*control_.operation == Control::Drain) {
+            slot.reply = ScopedAppRegistry::Reply{204, {}};
+        } else {
+            // FIFO on the authenticated stream: every old-bank Assign is
+            // already parsed. Existing scopes retain their admitted deadlines.
+            activate_fresh_bank();
+            const auto body = w::MuxClock::encode_anchor(tokens_);
+            slot.reply = ScopedAppRegistry::Reply{200, std::string(body.begin(), body.end())};
         }
         return true;
     }
@@ -286,7 +338,8 @@ private:
             else {
                 const auto slot = std::ranges::find_if(slots_, [&](const auto& slot) { return slot.request == receipt->request; });
                 if (slot == slots_.end()) throw std::logic_error("scoped permit lost its NWM2 route");
-                if (slot->target != "/?hold-worker" && !scopes_.settle(*receipt)) scopes_.expire();
+                if (slot->target == "/?hold-worker" || slot->target == "/?observe-held") slot->held_permit = *receipt;
+                else if (!scopes_.settle(*receipt)) scopes_.expire();
             }
             return;
         }
@@ -304,37 +357,54 @@ private:
         return std::ranges::any_of(slots_, [](const auto& slot) { return slot.route.has_value(); });
     }
 
+    bool retire(Slot& slot) {
+        if (!slot.route || slot.phase != 4 || !stream_.retire(*slot.route)) return false;
+        slot = Slot{};
+        return true;
+    }
+
+    bool write_slot(Slot& slot, bool control) {
+        if (!slot.route || !slot.incoming_done || !slot.reply || slot.phase == 4) return false;
+        w::FrameKind kind;
+        std::vector<std::uint8_t> body;
+        auto next = slot.phase + 1;
+        switch (slot.phase) {
+        case 0: {
+            nvm::HeaderPairs headers;
+            if (!control) headers.emplace_back("Content-Type", "text/plain; charset=utf-8");
+            kind = w::FrameKind::Head;
+            body = w::encode_head({slot.reply->status, std::move(headers),
+                                   static_cast<std::int64_t>(slot.reply->body.size())});
+            if (slot.reply->body.empty()) next = 2;
+            break;
+        }
+        case 1:
+            kind = w::FrameKind::BodyChunk;
+            body.assign(slot.reply->body.begin(), slot.reply->body.end());
+            break;
+        case 2: kind = w::FrameKind::BodyEnd; break;
+        case 3: kind = w::FrameKind::Done; break;
+        default: throw std::logic_error("invalid scoped worker send phase");
+        }
+        const auto result = stream_.queue({*slot.route, w::Direction::WorkerToHost, slot.sequence, kind, body});
+        if (result == w::MuxResult::Backpressure) return false;
+        if (result != w::MuxResult::Accepted) throw std::runtime_error("scoped response failed NWM2 validation");
+        ++slot.sequence;
+        slot.phase = next;
+        return true;
+    }
+
     bool output() {
         if (stream_.writing()) return false;
+        // Control responses are at most four bounded frames, so prompt
+        // renewal does not make existing App outcomes wait indefinitely.
+        if (write_slot(control_.slot, true)) return true;
         for (std::size_t i = 0; i < slots_.size(); ++i) {
             const auto index = (output_cursor_ + i) % slots_.size();
-            auto& slot = slots_[index];
-            if (!slot.route || !slot.incoming_done || !slot.reply || slot.phase == 4) continue;
-            w::FrameKind kind;
-            std::vector<std::uint8_t> body;
-            auto next = slot.phase + 1;
-            switch (slot.phase) {
-            case 0:
-                kind = w::FrameKind::Head;
-                body = w::encode_head({slot.reply->status, {{"Content-Type", "text/plain; charset=utf-8"}},
-                                      static_cast<std::int64_t>(slot.reply->body.size())});
-                if (slot.reply->body.empty()) next = 2;
-                break;
-            case 1:
-                kind = w::FrameKind::BodyChunk;
-                body.assign(slot.reply->body.begin(), slot.reply->body.end());
-                break;
-            case 2: kind = w::FrameKind::BodyEnd; break;
-            case 3: kind = w::FrameKind::Done; break;
-            default: throw std::logic_error("invalid scoped worker send phase");
+            if (write_slot(slots_[index], false)) {
+                output_cursor_ = (index + 1) % slots_.size();
+                return true;
             }
-            const auto result = stream_.queue({*slot.route, w::Direction::WorkerToHost, slot.sequence, kind, body});
-            if (result == w::MuxResult::Backpressure) continue;
-            if (result != w::MuxResult::Accepted) throw std::runtime_error("scoped response failed NWM2 validation");
-            ++slot.sequence;
-            slot.phase = next;
-            output_cursor_ = (index + 1) % slots_.size();
-            return true;
         }
         return false;
     }
@@ -342,16 +412,19 @@ private:
     w::WorkerMuxSocket stream_;
     nvm::ReactorWakeup wake_;
     const std::shared_ptr<const nvr::Image> image_;
-    const std::size_t limit_;
     const std::vector<std::uint8_t> modes_;
     nvm::Execution vm_;
     ScopedAppRegistry scopes_;
     std::vector<Receipt::Kind> kinds_;
     std::vector<nvm::Event> waiting_;
-    std::array<Slot, wire_limits.slots> slots_{};
+    std::array<Slot, scoped_wire::app_slots> slots_{};
+    struct {
+        Slot slot{};
+        std::optional<Control> operation{};
+    } control_;
     w::MuxClock::Anchors tokens_{};
-    std::uint64_t anchor_ = 0;
-    std::size_t assigned_ = 0, output_cursor_ = 0;
-    bool eof_ = false;
+    std::uint64_t anchor_ = 0, next_token_ = 0;
+    std::size_t output_cursor_ = 0;
+    bool eof_ = false, draining_ = false;
 };
 } // namespace neura::testing

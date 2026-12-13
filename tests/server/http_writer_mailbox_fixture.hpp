@@ -223,14 +223,15 @@ inline Fd listen(sockaddr_in& address) {
 }
 
 inline Fd connect(const sockaddr_in& address, int listener, std::string_view target,
-                  const std::shared_ptr<HttpWriterMailbox>& box, std::vector<std::jthread>& responders) {
+                  const std::shared_ptr<HttpWriterMailbox>& box, std::vector<std::jthread>& responders,
+                  std::chrono::milliseconds request_timeout = 1200ms) {
     Fd client(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0));
     if (::connect(client.value, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0)
         throw std::system_error(errno, std::generic_category(), "HTTP fixture client");
     Fd server(::accept4(listener, nullptr, nullptr, SOCK_CLOEXEC));
-    responders.emplace_back([socket = std::move(server), box]() mutable {
+    responders.emplace_back([socket = std::move(server), box, request_timeout]() mutable {
         http::ConnectionLimits limits;
-        limits.request_timeout = 1200ms;
+        limits.request_timeout = request_timeout;
         const auto fd = socket.take();
         (void)http::serve_tcp_connection(fd, [box, fd](const http::RequestHead& head, http::RequestBody&,
              http::ResponseWriter& writer, http::ConnectionClock::time_point deadline) {

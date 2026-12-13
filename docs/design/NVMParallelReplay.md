@@ -524,3 +524,29 @@ insufficient recording capacity and incompatible profiles are rejected.
 A separate fixture branch exercises a rejected channel close. The
 observer verifies what the actual authority committed; it never applies
 an archived result to the VM or invokes a provider.
+
+### One ordinary authoritative select
+
+The test-only select profile extends the channel archive in a separate
+manifest domain. It admits precisely two **distinct**, open signed-32
+buffered receive arms that are already ready, with no queued senders,
+default arm, timers, or cancelled context. The normal select rotation
+still chooses the winner. The recorder observes its winning channel
+dequeue, then a typed select record emitted after the authority writes the
+committed result. The record binds the selecting task, arm index, both
+logical channel identities, decision tick, and select occurrence. It
+does not encode probes, and replay neither manufactures a choice nor
+registers a losing arm. The normal scheduler's cancellation, timeout,
+and general multi-object selection paths are unchanged without this
+observer; the diagnostic rejects those configurations before consuming
+any value instead of guessing their outcomes.
+
+The installed SDK fixture gives the arms value 41 and value 59. It
+verifies exactly one choice, reads 41 from the winning arm, and then
+reads the still-buffered 59 from the losing channel in a later ordinary
+receive. The recorded order is checked at queued widths 2, 4, and 8
+and in workerless, one-worker, and original-width replays. A wrong
+choice, missing or reordered commit, and duplicate-channel select are
+rejected. This is not general select replay: parked selects, multiple
+send arms, cancellation races, join and request arms, and timer
+competition remain outside the typed profile.

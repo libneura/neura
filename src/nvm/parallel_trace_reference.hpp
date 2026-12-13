@@ -22,6 +22,7 @@ struct Profile {
     // scope. The wider logical workload is bound to the archive manifest.
     bool wide_scalar_fixture = false;
     bool archive_channel_commits = false;
+    bool archive_select_commits = false;
 };
 
 struct Report {
@@ -35,6 +36,7 @@ struct Report {
     Manifest scheduler_digest{};
     std::uint64_t archived_scheduler_events = 0;
     std::uint64_t archived_channel_commits = 0;
+    std::uint64_t archived_select_commits = 0;
     bool operator==(const Report&) const = default;
 };
 

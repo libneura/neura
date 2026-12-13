@@ -334,6 +334,63 @@ void check_channel_archive(const char* path) {
                  "1 cancelled receiver; widths 2/4/8 record and workerless/1/original replay passed\n";
 }
 
+void check_select_archive(const char* path) {
+    const auto image = read_image(path);
+    const ref::Profile profile{100'000, 4096, 1, 7, true, true, true, true};
+    const auto oracle = ref::record_overlap(image, profile);
+    check(oracle.report.archived_select_commits == 1 && oracle.report.archived_channel_commits == 12 &&
+          oracle.report.outcome == 11, "only one select arm may consume either queued value");
+    for (const auto width : {2U, 4U, 8U}) {
+        const auto capture = ref::record_overlap_queued(image, profile, width);
+        check(capture.capture.bytes == oracle.bytes && capture.capture.report == oracle.report &&
+              capture.evidence.applied_transitions > 0 &&
+              ref::replay_overlap(image, profile, capture.capture.bytes) == oracle.report &&
+              ref::replay_overlap_queued(image, profile, capture.capture.bytes, 1).report == oracle.report &&
+              ref::replay_overlap_queued(image, profile, capture.capture.bytes, width).report == oracle.report,
+              "queued replay changed the select decision or losing receive");
+    }
+    trace::Manifest manifest;
+    std::copy_n(oracle.bytes.begin() + 8, manifest.size(), manifest.begin());
+    const auto archive = trace::decode(oracle.bytes, manifest, profile.max_events);
+    std::vector<trace::Operation> ops;
+    std::size_t selected = 0;
+    for (const auto& event : archive.events) {
+        const auto& op = event.operation;
+        if (op.kind == trace::Kind::select_commit) {
+            check(selected == 0 && op.site == 0, "the ready first arm commits once");
+            selected = ops.size();
+        }
+        ops.push_back(op);
+    }
+    check(selected > 0 && selected + 1 < ops.size(), "select has source and later observations");
+    const auto winner = ops[selected].object;
+    const auto loser = static_cast<std::uint32_t>(ops[selected].input);
+    check(ops[selected - 1].kind == trace::Kind::channel_commit && ops[selected - 1].object == winner &&
+          ops[selected - 1].result == 41, "select follows exactly one winning dequeue");
+    check(std::ranges::any_of(std::span(ops).subspan(selected + 1), [&](const auto& op) {
+        return op.kind == trace::Kind::channel_commit && op.object == loser &&
+               op.site == static_cast<unsigned>(trace::ChannelEvent::buffered_receive) && op.result == 59;
+    }), "losing queue remains intact for a later ordinary receive");
+    for (unsigned fault = 0; fault < 3; ++fault) {
+        auto edited = ops;
+        if (fault == 0) edited[selected].site = 1;
+        if (fault == 1) edited.erase(edited.begin() + selected);
+        if (fault == 2) std::swap(edited[selected], edited[selected - 1]);
+        trace::Journal journal(manifest, edited.size());
+        for (const auto& op : edited) {
+            auto ticket = journal.reserve();
+            check(ticket && ticket->commit([&]() noexcept { return op; }), "construct edited select archive");
+        }
+        check(journal.finish(archive.outcome), "seal edited select archive");
+        expect(ref::Failure::diverged, [&] { ref::replay_overlap_queued(image, profile, journal.encode(), 1); });
+    }
+    auto duplicate = profile;
+    duplicate.overlap_variant = 5;
+    expect(ref::Failure::unsupported, [&] { ref::record_overlap(image, duplicate); });
+    std::cout << "typed select: one winning dequeue (41), losing buffer intact (59), "
+                 "widths 2/4/8 plus workerless/1/original replay passed\n";
+}
+
 void check_overlap_corpus(const char* path, unsigned repeats) {
     const auto image = read_image(path);
     constexpr unsigned variants = 8;
@@ -511,5 +568,6 @@ int main(int argc, char** argv) {
         check_authoritative_events(argv[2]);
         check_queued_archive(argv[2]);
         check_channel_archive(argv[2]);
+        check_select_archive(argv[2]);
     }
 }

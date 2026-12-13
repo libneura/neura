@@ -66,7 +66,7 @@ export let ReferenceSleep = module:program.Entry (
                 }
             }
         }
-        let traced_channels = args.length == 5 && args[4] == "channels";
+        let traced_channels = args.length >= 5 && args[4] == "channels";
         if (traced_channels) {
             let direct = channels.open<int>(0);
             if (args[0] == "0" && args[1] == "1" && args[2] == "1") {
@@ -81,6 +81,31 @@ export let ReferenceSleep = module:program.Entry (
                     },
                     _ => { return program.ExitCode.Status(94); },
                 }
+            }
+        }
+        if (args.length == 6 && args[5] == "select") {
+            let a = channels.open<int>(1);
+            let b = channels.open<int>(1);
+            a[0].send(41);
+            b[0].send(59);
+            let second = if (args[1] == "0") a[1] else b[1];
+            let winner = 0;
+            select {
+                let first_value = a[1].receive() => {
+                    match (first_value) {
+                        channels.Received.Value(value) => { winner = value; },
+                        _ => {},
+                    }
+                },
+                let second_value = second.receive() => {
+                    match (second_value) {
+                        channels.Received.Value(value) => { winner = value; },
+                        _ => {},
+                    }
+                },
+            }
+            if (winner != 41 || read_code(b[1].try_receive()) != 59) {
+                return program.ExitCode.Status(93);
             }
         }
         let pending_receive = channels.open<int>(0);

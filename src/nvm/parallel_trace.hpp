@@ -18,7 +18,7 @@ namespace neura::nvm::parallel_trace {
 // Experimental internal v5 envelope. No CLI support, scheduler integration,
 // provider dispatch, or semantic replay. A compatible caller supplies stable
 // identities and validates operations before committing.
-enum class Kind : std::uint8_t { spawn = 1, wait, resolve, shared, intent, answer, terminal, limit, scheduler, channel_commit };
+enum class Kind : std::uint8_t { spawn = 1, wait, resolve, shared, intent, answer, terminal, limit, scheduler, channel_commit, select_commit };
 // Stable site codes within Kind::scheduler; VM observer enum values,
 // source positions, and diagnostic strings are intentionally not on wire.
 enum class SchedulerEvent : std::uint8_t {

@@ -115,6 +115,9 @@ class ChannelCommitObserver {
 public:
     virtual ~ChannelCommitObserver() = default;
     virtual void committed(const ChannelCommit& event) = 0;
+    virtual bool allows_immediate_select() const { return false; }
+    // Exactly two distinct ready buffered receive arms, one committed.
+    virtual void selected(std::uint64_t, std::uint64_t, std::uint32_t, std::uint64_t, std::uint64_t) {}
 };
 
 // Bounds a run enforces. Exhaustion traps at the operation that would exceed

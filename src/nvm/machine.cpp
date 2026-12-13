@@ -4874,7 +4874,10 @@ private:
             break;
         }
         case Op::Select: {
-            require_no_channel_observer("unrepresented select transaction");
+            auto* const select_observer = limits_.channel_commit_observer;
+            if (select_observer && !select_observer->allows_immediate_select()) {
+                require_no_channel_observer("unrepresented select transaction");
+            }
             if (task.selects == std::numeric_limits<std::uint64_t>::max())
                 fault(TrapKind::StepLimit, "select registration generations exhausted");
             auto arms = select_arms(exit, arguments);
@@ -4901,6 +4904,24 @@ private:
                 case nvr::SelectArm::Request:
                     if (arm.handle != 0) owned_request(arm.handle);
                     break;
+                }
+            }
+            // Validate the restricted diagnostic profile before dequeuing
+            // anything. Cancellation and timers retain their default path
+            // when this observer is absent; this profile won't approximate them.
+            if (select_observer) {
+                if (arms.size() != 2 || (exit.target & 1U) != 0 ||
+                    arms[0].kind != nvr::SelectArm::Receive || arms[1].kind != nvr::SelectArm::Receive ||
+                    arms[0].handle == arms[1].handle || cancelled(task.context)) {
+                    require_no_channel_observer("unrepresented select arm combination");
+                }
+                for (const auto& arm : arms) {
+                    const auto& source = channel(arm.handle);
+                    const auto& element = type(source.type);
+                    if (source.closed || source.buffer.empty() || !source.senders.empty() ||
+                        element.kind != nvr::TypeKind::Signed || element.width != 32) {
+                        require_no_channel_observer("unrepresented select readiness or payload");
+                    }
                 }
             }
             // The first ready arm in rotation order commits.
@@ -4982,7 +5003,14 @@ private:
                 }
             }
             if (committed) {
-                commit_select(self, task, static_cast<std::uint32_t>(committed->first), committed->second);
+                const auto winner = static_cast<std::uint32_t>(committed->first);
+                commit_select(self, task, winner, committed->second);
+                if (select_observer) {
+                    if (winner > 1 || committed->second != Outcome::Done)
+                        require_no_channel_observer("unrepresented select outcome");
+                    select_observer->selected(scheduler_->ticks, self, winner,
+                        channel(arms[winner].handle).number, channel(arms[1 - winner].handle).number);
+                }
                 break;
             }
             // Park on every arm. The first operation another task or the

@@ -166,6 +166,56 @@ eventual resolution for waits that require external input. Idle workers alone
 are not a deadlock witness. Report internal wait cycles separately from
 pending providers, timers, budget starvation and replay dependencies.
 
+## Detached channel core
+
+[ParallelChannel](../../src/nvm/parallel_channel.hpp) is an experimental
+single-channel synchronization core. It is not called by the machine.
+Its constructor allocates a fixed-size buffer and a fixed number of waiter
+records; it never allocates from an operation under its mutex. The buffer is
+FIFO; registered waits are served by non-reused registration sequence, not
+physical slot order. The initial implementation scans at most the configured
+wait bound rather than claiming a queue complexity or throughput target.
+
+The mutex serializes each linearization point:
+
+- An immediate send commits by inserting into the buffer or storing its
+  value and success in the oldest receiver's outcome. A receive commits by
+  popping the oldest buffered value (refilling from the oldest pending sender
+  in the same transaction when possible), or by committing with the oldest
+  pending sender when the buffer is empty.
+- Registration claims a free record only after checking readiness and the
+  caller's cancellation indication. Nonblocking operations never register.
+  Waiter-limit or sequence exhaustion fails admission without a partial
+  registration. An unconsumed outcome remains charged to the waiter budget.
+- Cancellation changes only a matching pending record. Close disables
+  sends, commits closed outcomes for pending waits and leaves buffered
+  records alone. Close cannot undo any committed send or receive. A closed
+  channel drains its buffer before reporting closure to receives.
+- An outcome is taken once by (channel incarnation, registration sequence).
+  Taking a pending record does not consume it; taking a completed record
+  clears it. Physical record reuse cannot make a duplicate ticket valid.
+
+Values are detached scalars only. No VM handle, transfer graph, hidden root,
+callback or worker is stored. The core neither schedules a wake nor blocks
+a worker on a channel condition. Plain matched operations return a peer
+ticket; close has bounded fan-out but no notification hook. Callers must
+arrange eventual result consumption and destroy the channel only when no
+call can still reach it. They must provide lifetime-unique incarnations for
+the completion routing domain. Before NVM integration, coordinate scope
+cancellation with registration, reserve ticket and trace capacity before
+commit under the run transition lock, use a rooted result representation,
+and translate readiness to generation-validated scheduler wakeups outside
+the channel lock. Multi-object select needs an outer commit protocol; the
+standalone methods cannot atomically select across multiple channel locks.
+
+The standalone [channel tests](../../tests/model/parallel_channel.cpp) can
+be compiled with `c++ -std=c++20 -O2 -pthread -Isrc tests/model/parallel_channel.cpp`.
+They enumerate all orders of close, cancellation and a competing transfer
+for sender/receiver waits at capacity zero and one, and run those races
+with real threads. These checks are bounded and do not verify actual task
+routing, replay, system shutdown, memory ordering outside the channel
+mutex, or managed object lifetime.
+
 ## Executable check and limits
 
 From the repository root:

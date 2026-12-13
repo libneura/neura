@@ -1949,6 +1949,11 @@ if(BUILD_TESTING AND NEURA_SDK)
             "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/reference-clock-replay"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/replay/reference-profile.cmake")
         set_tests_properties(nvm-internal-reference-replay PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
+
+        add_test(NAME nvm-reference-root-audit COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/vm-root-audit.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}")
+        set_tests_properties(nvm-reference-root-audit PROPERTIES TIMEOUT 180 FIXTURES_REQUIRED stdlib)
     endif()
 
     # Compare execution tiers at each quantum, including recorded scheduler

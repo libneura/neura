@@ -17,6 +17,71 @@ void check(bool condition, const char* message) {
     std::abort();
 }
 
+void verify_exclusive_wide_store() {
+    nvr::Image image;
+    image.types = {{nvr::TypeKind::Unsigned, 64, 0}, {nvr::TypeKind::Array, 0, 0}};
+    Heap heap;
+    const std::array<std::uint64_t, 3> data{12, 0xaa7700ffee000001ULL, 91};
+    const auto make = [&](ElementWidth width, bool region) {
+        const auto id = heap.create_collection(EntryKind::Array, 1, width, data);
+        if (region) heap.set_region(heap.find(id));
+        return id;
+    };
+    const auto dest = make(ElementWidth::W8, true), neighbor = make(ElementWidth::W8, true);
+    const auto outside = make(ElementWidth::W8, false), wrong_width = make(ElementWidth::W4, true);
+    using Gate = PrivateHeapReadGate;
+    using Store = Gate::Store;
+    const auto try_store = [&](std::uint64_t object, std::uint64_t request_receiver, std::uint64_t slot,
+                               std::uint64_t word, bool reacquire, bool omit_root, bool wrong_value) {
+        ParallelWorkers native(1, 1, ParallelWorkers::Ownership::StrictClaims);
+        const auto ticket = native.submit(19);
+        check(ticket.has_value(), "could not mint strict wide-store ticket");
+        const ManagedRoot root{object, 1, EntryKind::Array};
+        const std::array packet{omit_root ? ManagedRoot{neighbor, 1, EntryKind::Array} : root};
+        Gate gate(heap, native, image, 1, 1, Gate::ReaderMode::Exclusive,
+                  Gate::WideStorePermit{*ticket, root, slot, word});
+        check(!gate.request(), "a write-enabled gate admitted a collector");
+        auto owner = native.take_claim(0);
+        check(owner && owner->initial_tenure(), "first wide-store owner was not minted");
+        if (reacquire) {
+            const auto stale = *owner;
+            check(native.yield_local(0, stale), "could not yield the old native write owner");
+            owner = native.take_claim(0);
+            check(owner && owner->immediately_after(stale) && !gate.begin(0, stale, packet) &&
+                  !gate.begin(0, *owner, packet) && native.complete_claim(0, *owner),
+                  "a yielded/reacquired or stale write capability entered the Heap");
+            return Store::Refused;
+        }
+        check(gate.begin(0, *owner, packet), "valid first wide-store owner failed admission");
+        check(!gate.park(0, *owner), "writable registration escaped into a parked continuation");
+        auto writable = gate.borrow(0, *owner);
+        check(writable.has_value(), "writable exact root did not get a borrow");
+        const auto result = writable->store_wide(request_receiver, 1, slot, wrong_value ? word - 1 : word);
+        check(writable->store_wide(object, 1, slot, word) == Store::Refused, "a borrower wrote twice");
+        writable.reset();
+        auto repeated = gate.borrow(0, *owner);
+        check(repeated && repeated->store_wide(object, 1, slot, word) == Store::Refused,
+              "a new borrow replayed a consumed capability");
+        repeated.reset();
+        check(gate.finish(0, *owner) && native.complete_claim(0, *owner), "wide-store gate did not release custody");
+        return result;
+    };
+    check(try_store(dest, dest, 0, 44, true, false, false) == Store::Refused &&
+          try_store(dest, neighbor, 0, 44, false, false, false) == Store::Refused &&
+          try_store(dest, dest, 0, 44, false, false, true) == Store::Refused &&
+          try_store(dest, dest, 0, 44, false, true, false) == Store::Refused &&
+          try_store(outside, outside, 0, 44, false, false, false) == Store::Refused &&
+          try_store(wrong_width, wrong_width, 0, 44, false, false, false) == Store::Refused &&
+          try_store(dest, dest, 99, 44, false, false, false) == Store::Bounds,
+          "unauthorized wide store reached storage or lost checked bounds");
+    check(try_store(dest, dest, 1, 0, false, false, false) == Store::Written &&
+          heap.element(heap.find(dest), 0) == data[0] && heap.element(heap.find(dest), 1) == 0 &&
+          heap.element(heap.find(dest), 2) == data[2] && heap.element(heap.find(neighbor), 0) == data[0] &&
+          heap.element(heap.find(outside), 0) == data[0] && heap.element(heap.find(wrong_width), 0) == data[0],
+          "private wide store changed another real cell or failed to preserve zero");
+    std::cout << "exclusive_live_wide_store=1 stale_or_wrong_authorizations_refused=6\n";
+}
+
 void verify_shared_readers() {
     nvr::Image image;
     image.types = {{nvr::TypeKind::Signed, 64, 0}, {nvr::TypeKind::Array, 0, 0}};
@@ -117,6 +182,7 @@ void verify_shared_readers() {
 }
 
 int main() {
+    verify_exclusive_wide_store();
     nvr::Image image;
     image.types = {{nvr::TypeKind::Unsigned, 64, 0}, {nvr::TypeKind::Array, 0, 0}};
     const std::array<std::uint64_t, 2> first{7, 91}, second{11, 62}, global{8, 4}, trash{9, 3};

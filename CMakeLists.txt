@@ -1721,6 +1721,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             "-DCHECK=$<TARGET_FILE:neura_live_private_read_test>"
             "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/live-read.nra"
             "-DGC_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/live-read-gc.nra"
+            "-DWRITE_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/live-write.nra"
             "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/live-private-read"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/check.cmake")
         set_tests_properties(nvm-live-private-read PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)

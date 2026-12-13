@@ -7,6 +7,7 @@
 #include <array>
 #include <mutex>
 #include <shared_mutex>
+#include <stdexcept>
 #include <utility>
 #include <variant>
 
@@ -28,6 +29,16 @@ public:
     static constexpr std::size_t root_capacity = 128;
     enum class Status { Read, Bounds, Refused };
     enum class ReaderMode { Exclusive, Shared };
+    enum class Store { Written, Bounds, Refused };
+
+    // A single already charged store, authorized by the VM after proving
+    // exact private-region ownership and rejecting aliases.
+    struct WideStorePermit {
+        ParallelWorkers::Task ticket;
+        ManagedRoot receiver;
+        std::uint64_t index;
+        std::uint64_t bits;
+    };
 
     struct Word {
         Status status = Status::Refused;
@@ -41,7 +52,7 @@ public:
         RendezvousRoots::ContinuationKey key_;
     };
 
-    // One bounded load at most. No view or Ref escapes. A Borrow is
+    // At most one bounded read or armed store. No view or Ref escapes. A Borrow is
     // thread-affine and must be destroyed before poll, park or finish.
     class Borrow {
     public:
@@ -64,6 +75,14 @@ public:
             return gate_->load(gate_->workers_[worker_], handle, type, index);
         }
 
+        Store store_wide(std::uint64_t handle, std::uint32_t type,
+                         std::uint64_t index, std::uint64_t bits) {
+            if (!gate_ || gate_->workers_[worker_].thread != std::this_thread::get_id() ||
+                !std::holds_alternative<Exclusive>(lock_) || std::exchange(attempted_, true))
+                return Store::Refused;
+            return gate_->store_wide(gate_->workers_[worker_], handle, type, index, bits);
+        }
+
     private:
         friend class PrivateHeapReadGate;
         using Exclusive = std::unique_lock<std::shared_mutex>;
@@ -84,15 +103,20 @@ public:
     };
 
     PrivateHeapReadGate(Heap& heap, ParallelWorkers& scheduler, const nvr::Image& verified,
-                        std::size_t workers, std::size_t tasks, ReaderMode mode = ReaderMode::Exclusive)
+                        std::size_t workers, std::size_t tasks, ReaderMode mode = ReaderMode::Exclusive,
+                        std::optional<WideStorePermit> write = {})
         : heap_(heap), scheduler_(scheduler), types_(verified.types), workers_(workers),
-          roots_(workers, root_capacity, tasks), mode_(mode) {}
+          roots_(workers, root_capacity, tasks), mode_(mode), write_(write) {
+        if (write_ && (mode_ != ReaderMode::Exclusive || workers != 1 || tasks != 1))
+            throw std::invalid_argument("a native wide store requires one exclusive owner and no collector");
+    }
 
     // The publisher retains all original roots until begin has succeeded.
     // Packet correctness is the caller's responsibility; insufficient or
     // physically invalid views must not permit collection.
     bool begin(std::size_t worker, const Claim& claim, std::span<const ManagedRoot> complete) {
-        if (complete.size() > root_capacity || !current(worker, claim)) return false;
+        if (complete.size() > root_capacity || !current(worker, claim) ||
+            (write_ && (claim.task() != write_->ticket || !claim.initial_tenure()))) return false;
         if (!roots_.enter(worker)) return false;
         const auto task = roots_.bind_task(worker);
         if (!task) {
@@ -138,6 +162,7 @@ public:
     }
 
     std::optional<Parked> park(std::size_t worker, const Claim& claim) {
+        if (write_) return std::nullopt;
         auto* view = owner(worker, claim);
         if (!view) return std::nullopt;
         const auto key = roots_.park_task(worker, view->task, packet(*view));
@@ -184,7 +209,7 @@ public:
 
     std::optional<Epoch> request() {
         std::lock_guard lock(phase_mutex_);
-        if (stopped_ || pending_) return std::nullopt;
+        if (stopped_ || pending_ || write_) return std::nullopt;
         pending_ = roots_.request();
         return pending_;
     }
@@ -273,18 +298,22 @@ private:
         return std::span(worker.packet).first(worker.count);
     }
 
+    bool scalar_wide_array(std::uint32_t type) const {
+        if (type >= types_.size()) return false;
+        const auto& array = types_[type];
+        if (array.kind != nvr::TypeKind::Array || array.reference >= types_.size()) return false;
+        const auto& element = types_[array.reference];
+        return element.width == 64 &&
+               (element.kind == nvr::TypeKind::Signed || element.kind == nvr::TypeKind::Unsigned);
+    }
+
     Word load(const Worker& worker, std::uint64_t handle, std::uint32_t type, std::uint64_t index) const {
         // Shared mode admits only these const reads. Heap::find reads the
         // handle table; shape/length/width read the fixed entry header; the
         // scalar load memcpy reads initialized backing bytes. None update
         // stats, allocator/trace metadata, inline caches or slot bits.
         const Heap& heap = heap_;
-        if (type >= types_.size()) return {};
-        const auto& array = types_[type];
-        if (array.kind != nvr::TypeKind::Array || array.reference >= types_.size()) return {};
-        const auto& element = types_[array.reference];
-        if (element.width != 64 || (element.kind != nvr::TypeKind::Signed &&
-                                    element.kind != nvr::TypeKind::Unsigned)) return {};
+        if (write_ || !scalar_wide_array(type)) return {};
         const auto root = std::ranges::find_if(packet(worker), [&](const ManagedRoot& root) {
             return root.handle == handle && root.heap_type == type && root.kind == EntryKind::Array;
         });
@@ -293,6 +322,29 @@ private:
         if (heap.declared_width(entry) != ElementWidth::W8) return {};
         if (index >= heap.length(entry)) return {Status::Bounds, 0};
         return {Status::Read, heap.element(entry, static_cast<std::size_t>(index))};
+    }
+
+    Store store_wide(const Worker& worker, std::uint64_t handle, std::uint32_t type,
+                     std::uint64_t index, std::uint64_t bits) {
+        // Only reached under the unique Heap lock, by the initial exact
+        // native tenure. The one-shot outlives any Borrow or root re-entry.
+        if (!write_ || !worker.claim || worker.claim->task() != write_->ticket ||
+            !worker.claim->initial_tenure() || std::exchange(write_spent_, true)) return Store::Refused;
+        const auto& expected = write_->receiver;
+        if (handle != expected.handle || type != expected.heap_type || expected.kind != EntryKind::Array ||
+            index != write_->index || bits != write_->bits || !scalar_wide_array(type) ||
+            heap_.has_storage_aliases()) return Store::Refused;
+        if (!std::ranges::any_of(packet(worker), [&](const auto& root) {
+                return root.handle == handle && root.heap_type == type && root.kind == expected.kind;
+            }) || !expected.matches_live(heap_)) return Store::Refused;
+        const auto entry = heap_.find(handle);
+        if (!heap_.in_region(entry) || heap_.declared_width(entry) != ElementWidth::W8 ||
+            heap_.elements(entry).width != ElementWidth::W8) return Store::Refused;
+        if (index >= heap_.length(entry)) return Store::Bounds;
+        // Physically W8 storage cannot widen, allocate, publish a
+        // managed edge, change shape or retain a raw address.
+        heap_.set_element(entry, static_cast<std::size_t>(index), bits);
+        return Store::Written;
     }
 
     Heap& heap_;
@@ -304,6 +356,8 @@ private:
     // The collector always takes exclusive ownership after root rendezvous.
     std::shared_mutex heap_mutex_;
     const ReaderMode mode_;
+    const std::optional<WideStorePermit> write_;
+    bool write_spent_ = false;
     std::optional<Epoch> pending_;
     bool collecting_ = false;
     bool stopped_ = false;

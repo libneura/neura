@@ -34,6 +34,7 @@ public:
     class Claim {
     public:
         const Task& task() const { return task_; }
+        bool initial_tenure() const { return tenure_ == 1; }
         bool operator==(const Claim&) const = default;
         bool immediately_after(const Claim& prior) const {
             return task_ == prior.task_ && tenure_ > prior.tenure_ && tenure_ - prior.tenure_ == 1;

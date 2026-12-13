@@ -303,6 +303,10 @@ struct WorkerHeapReadEvidence {
     unsigned paired_collector_other_roots = 0;
     unsigned paired_collection_scheduler_resources = 0;
     unsigned paired_collection_admission_refusals = 0;
+    bool verify_private_writes = false;
+    unsigned private_writes = 0;
+    unsigned private_write_bounds = 0;
+    unsigned private_write_refused = 0;
 };
 
 struct RunLimits {

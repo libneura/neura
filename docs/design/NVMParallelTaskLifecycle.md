@@ -690,3 +690,33 @@ stacks. A post-stop secondary receipt uses the new epoch and otherwise
 follows the same exact ordered chooser and normal precharge. This is a
 bounded stopped-world proof with two readers, not a collector running
 concurrently with mutators or a general authorization to collect mid-block.
+
+### One exclusive private W8 store
+
+A separate Tier-0 diagnostic can give the already chosen and charged
+`WriteElement` operation to one fresh strict native claimant. The authority
+must prove task-owned region membership and reject inbound or storage
+aliases before registering the full frame roots and handing off the actual
+stack. The claimant resolves the same initialized receiver, index and
+scalar replacement in its own scratch. A one-shot authorization names the
+exact queue generation, initial tenure, physical array type, handle, index
+and replacement. It cannot move to a resumed claim, migrate, be requested
+under a shared Heap lease, or be spent again under another borrow.
+
+The mutation runs only under the unique Heap lease and only on an existing
+exact 64-bit scalar region array with physically eight-byte elements. It
+writes existing backing bytes without allocation, widening, layout or
+handle changes, new reference edges, GC/log barriers, or application
+callbacks. The authority performs no Heap access, collector request or
+scheduler work while the worker owns the stack. A declined or out-of-bounds
+operation has no effect and follows the ordinary checked interpreter.
+After a successful write the authority restores the stack and advances
+through the same opcode without repeating the store; an internal custody
+failure is fatal to the diagnostic, not a retry of an irreversible effect.
+
+This does not admit simultaneous managed mutators, a shared Heap writer,
+allocation in a borrowed worker, or coexistence with paired read/collection,
+native providers, task hooks, and the scoped App host budget. Future
+independent writers need a separate per-region storage ownership protocol
+and audited coordination for any shared allocator or tracer metadata. There
+is no CLI setting, default change or throughput claim.

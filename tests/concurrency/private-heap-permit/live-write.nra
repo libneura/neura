@@ -1,0 +1,42 @@
+import Std.Program as program;
+import Std.Io.Console as console;
+
+const write_cells = func(seed: uint64, index: uint64, replacement: uint64) -> uint64 {
+    let cells: uint64[] = [seed, seed + 7, seed + 19];
+    let total: uint64 = 0;
+    for (let i = 0; i < 64; i++) {
+        let selected = index;
+        if (i < 3) { selected = 1; }
+        cells[selected] = replacement;
+        total += cells[selected] + (i as uint64);
+    }
+    return total + cells[0];
+};
+
+const write_narrow = func(seed: uint32, index: uint64, replacement: uint32) -> uint32 {
+    let cells: uint32[] = [seed, seed + 7, seed + 19];
+    for (let i = 0; i < 4; i++) {
+        cells[index] = replacement;
+    }
+    return cells[index] + cells[0];
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        if (args.length == 2) {
+            scope {
+                let narrow = spawn write_narrow(6, 1, 25);
+                console.print_line(narrow.join().to_string());
+            }
+            return program.ExitCode.Ok;
+        }
+        let index = (1 + args.length * 5) as uint64;
+        scope {
+            let a = spawn write_cells(1099511627776, index, 1099511628000);
+            let b = spawn write_cells(1099511627777, index, 0);
+            let c = spawn write_cells(1099511627778, index, 42);
+            console.print_line(a.join().to_string() + " " + b.join().to_string() + " " + c.join().to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

@@ -54,7 +54,7 @@ nvm::RunLimits settings(unsigned quantum, std::uint64_t cap) {
 
 Output run(const nvr::Image& image, unsigned quantum, std::uint64_t cap,
            bool worker, unsigned scenario, bool alternate = false, bool paired = false,
-           bool collect = false) {
+           bool collect = false, bool write = false) {
     Output output;
     Observer observer;
     Alternate chooser;
@@ -72,6 +72,7 @@ Output run(const nvr::Image& image, unsigned quantum, std::uint64_t cap,
     if (worker) limits.worker_heap_read_evidence = &output.evidence;
     output.evidence.verify_paired_reads = paired;
     output.evidence.verify_paired_read_collection = collect;
+    output.evidence.verify_private_writes = write;
     const std::array<std::string, 2> args{"outside the array", "unsupported narrow element"};
     output.result = nvm::run(image, nvm::bind(image, providers), std::span(args).first(scenario), limits);
     output.events = std::move(observer.events);
@@ -106,7 +107,8 @@ void same(const Output& a, const Output& b) {
           "live read changed task events, schedule or output");
     const auto& e = b.evidence;
     check(e.handoffs <= e.max_reads && e.handoffs == e.settled &&
-          e.handoffs == e.frame_migrations && e.handoffs == e.reads + e.bounds && !e.refused,
+          e.handoffs == e.frame_migrations &&
+          e.handoffs == e.reads + e.bounds + e.private_writes + e.private_write_bounds && !e.refused,
           "worker read did not settle each strict borrow exactly once");
 }
 
@@ -406,6 +408,58 @@ void verify_paired_gc_scheduler_sources(const nvr::Image& compiled) {
     std::cout << "stops_with_scheduler_roots=" << actual << " scheduler_root_refusals=" << refused << '\n';
 }
 
+void verify_live_writes(const nvr::Image& image) {
+    unsigned writes = 0, write_bounds = 0, near_limit = 0;
+    for (auto quantum : {1U, 2U, 7U, 1024U}) {
+        for (auto scenario : {0U, 1U}) {
+            for (bool alternate : {false, true}) {
+                for (auto cap : {1U, 240U, 100'000U}) {
+                    const auto baseline = run(image, quantum, cap, false, scenario, alternate);
+                    const auto native = run(image, quantum, cap, true, scenario, alternate, false, false, true);
+                    same(baseline, native);
+                    const auto& e = native.evidence;
+                    writes += e.private_writes;
+                    write_bounds += e.private_write_bounds;
+                    if (cap == 1) check(!e.private_writes, "uncharged native store committed");
+                    if (cap == 240 && native.result.trap.kind == nvm::TrapKind::StepLimit)
+                        near_limit += e.private_writes;
+                    if (cap == 100'000 && scenario == 0)
+                        check(native.result.completed && e.private_writes &&
+                              native.text == "71468255821792 1099511629793 1099511632482\n",
+                              "native store did not change the correct private wide words");
+                    if (cap == 100'000 && scenario == 1)
+                        check(native.result.trap.kind == nvm::TrapKind::IndexOutOfBounds && e.private_write_bounds == 1,
+                              "native bounds receipt did not resume the canonical fault");
+                }
+            }
+        }
+        const auto narrow = run(image, quantum, 100'000, true, 2, false, false, false, true);
+        same(run(image, quantum, 100'000, false, 2), narrow);
+        check(narrow.result.completed && !narrow.evidence.private_writes && narrow.text == "31\n",
+              "a narrow store entered the private W8 profile");
+
+        const auto serial_limits = settings(quantum, 100'000);
+        auto native_limits = serial_limits;
+        nvm::WorkerHeapReadEvidence evidence;
+        evidence.verify_private_writes = true;
+        native_limits.worker_heap_read_evidence = &evidence;
+        const std::array<std::string, 1> invalid{"invalid write"};
+        for (auto args : {std::span<const std::string>{}, std::span<const std::string>{invalid}}) {
+            const auto before = evidence.private_writes;
+            const auto serial = record(image, serial_limits, args);
+            const auto native = record(image, native_limits, args);
+            const auto after = evidence.private_writes;
+            check(after > before && nvm::write_trace(serial) == nvm::write_trace(native) &&
+                  nvm::replay(image, serial, args, native_limits).matches &&
+                  nvm::replay(image, native, args, serial_limits).matches && evidence.private_writes > after,
+                  "native store or its bounds trap changed trace bytes or cross replay");
+        }
+    }
+    check(writes && write_bounds && near_limit, "missing native store, checked bounds or tight credit evidence");
+    std::cout << "exclusive_live_stores=" << writes << " live_store_bounds=" << write_bounds
+              << " stores_before_step_limit=" << near_limit << '\n';
+}
+
 void reject_configuration(const nvr::Image& image) {
     nvm::WorkerHeapReadEvidence evidence;
     nvm::ScalarPairEvidence other;
@@ -425,7 +479,7 @@ void reject_configuration(const nvr::Image& image) {
 
 int main(int argc, char** argv) {
     try {
-        check(argc == 2 || argc == 3, "expected compiled live read and optional GC fixtures");
+        check(argc >= 2 && argc <= 4, "expected compiled live read and optional GC/store fixtures");
         std::ifstream file(argv[1], std::ios::binary);
         check(static_cast<bool>(file), "cannot open compiled live read fixture");
         const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), {});
@@ -435,11 +489,17 @@ int main(int argc, char** argv) {
         verify_nested_hooks(image);
         verify_paired(image);
         verify_paired_collections(image);
-        if (argc == 3) {
+        if (argc >= 3) {
             std::ifstream mixed(argv[2], std::ios::binary);
             check(static_cast<bool>(mixed), "cannot open compiled scheduler-root GC fixture");
             const std::vector<std::uint8_t> varied((std::istreambuf_iterator<char>(mixed)), {});
             verify_paired_gc_scheduler_sources(nvr::load(varied));
+        }
+        if (argc == 4) {
+            std::ifstream writing(argv[3], std::ios::binary);
+            check(static_cast<bool>(writing), "cannot open compiled live-wide-store fixture");
+            const std::vector<std::uint8_t> varied((std::istreambuf_iterator<char>(writing)), {});
+            verify_live_writes(nvr::load(varied));
         }
         return 0;
     } catch (const std::exception& error) {

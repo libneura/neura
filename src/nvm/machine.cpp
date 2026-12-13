@@ -1236,7 +1236,10 @@ public:
                 (limits_.worker_heap_read_evidence->verify_paired_read_collection &&
                     !limits_.worker_heap_read_evidence->verify_paired_reads) ||
                 (limits_.worker_heap_read_evidence->verify_paired_reads &&
-                    (limits_.host_scope_tracking || limits_.scoped_app_request_steps)))
+                    (limits_.host_scope_tracking || limits_.scoped_app_request_steps)) ||
+                (limits_.worker_heap_read_evidence->verify_private_writes &&
+                    (limits_.worker_heap_read_evidence->verify_paired_reads || limits_.host_scope_tracking ||
+                     limits_.scoped_app_request_steps)))
                 throw std::invalid_argument("worker heap read proof requires an isolated native tier-0 task run");
 #endif
         }
@@ -7552,16 +7555,21 @@ private:
         ScalarOperand index;
     };
 
+    static std::optional<std::uint64_t> resolve_scalar_slot(const FrameStack& frames, ScalarOperand operand) {
+        if (operand.kind == nvr::ValueKind::Constant) return operand.constant;
+        const auto top = frames.size() - 1;
+        if (operand.kind != nvr::ValueKind::Slot || !frames.initialized(top)[operand.index])
+            return std::nullopt;
+        return frames.slots(top)[operand.index];
+    }
+
     static std::optional<std::array<std::uint64_t, 2>> resolve_frame_read(
             const FrameStack& frames, ReadOperandPlan plan) {
         const auto top = frames.size() - 1;
-        const auto* initialized = frames.initialized(top);
-        const auto* slots = frames.slots(top);
-        if (!initialized[plan.source]) return std::nullopt;
-        if (plan.index.kind == nvr::ValueKind::Constant)
-            return std::array{slots[plan.source], plan.index.constant};
-        if (plan.index.kind != nvr::ValueKind::Slot || !initialized[plan.index.index]) return std::nullopt;
-        return std::array{slots[plan.source], slots[plan.index.index]};
+        if (!frames.initialized(top)[plan.source]) return std::nullopt;
+        if (const auto index = resolve_scalar_slot(frames, plan.index))
+            return std::array{frames.slots(top)[plan.source], *index};
+        return std::nullopt;
     }
 
     struct DualLiveReadBarrier {
@@ -7898,16 +7906,18 @@ private:
         return std::nullopt;
     }
 
-    std::optional<std::uint64_t> try_worker_heap_read(const nvr::Exit& exit,
+    std::optional<std::uint64_t> try_worker_heap_access(const nvr::Exit& exit,
                                                     std::span<const std::uint64_t> args) {
         auto& evidence = *limits_.worker_heap_read_evidence;
+        const bool writing = exit.operation == nvr::StateOp::WriteElement;
+        if (writing && (!evidence.verify_private_writes || heap_log_ || gc_journal_)) return std::nullopt;
         if (!scheduler_ || scheduler_->current == 0 || frames_.empty() ||
             !scheduler_->deadlines.empty() || pending_request_count() || gc_journal_active()) {
             discard_future_heap_read();
             return std::nullopt;
         }
         const auto turn = reference_turn();
-        if (cancelled(turn.task.context)) {
+        if (cancelled(turn.task.context) || (writing && !turn.frames.hooks.empty())) {
             discard_future_heap_read();
             return std::nullopt;
         }
@@ -7933,10 +7943,17 @@ private:
         if (!permit) return std::nullopt;
         const ReadOperandPlan plan{exit.arguments[0].index, type_index, operands.index};
         if (!permits_heap_read(*permit, plan, handle)) return std::nullopt;
-        if (evidence.verify_paired_reads && turn.frames.hooks.empty()) {
+        if (!writing && evidence.verify_paired_reads && turn.frames.hooks.empty()) {
             const auto waves = evidence.paired_waves;
             const auto observed = try_dual_live_read(turn, plan, *permit, {handle, index});
             if (observed || evidence.paired_waves != waves) return observed;
+        }
+        if (writing) {
+            const auto entry = heap_.find(handle);
+            if (!entry || heap_.elements(entry).width != ElementWidth::W8) {
+                ++evidence.private_write_refused;
+                return std::nullopt;
+            }
         }
         // Publish every live frame/region root before moving the actual
         // continuation. While it is fenced there is no VM turn/GC work.
@@ -7944,16 +7961,21 @@ private:
         publication.first = register_escrow_roots(turn.id, worker_heap_read_attempts_, turn.frames);
         if (!publication.first) return std::nullopt;
         const auto* packet = find_escrow_roots(*publication.first);
-        if (!packet) throw std::logic_error("worker heap read proof lost its root packet");
+        if (!packet) throw std::logic_error("worker heap access proof lost its root packet");
         const auto roots = std::span(packet->roots).first(packet->count);
 
         ParallelWorkers native(1, 1, ParallelWorkers::Ownership::StrictClaims);
-        PrivateHeapReadGate gate(heap_, native, image_, 1, 1);
         const auto ticket = native.submit(turn.id);
-        if (!ticket) throw std::logic_error("worker heap read proof lost its reservation");
+        if (!ticket) throw std::logic_error("worker heap access proof lost its reservation");
+        std::optional<PrivateHeapReadGate::WideStorePermit> write;
+        if (writing) write = PrivateHeapReadGate::WideStorePermit{*ticket,
+            {handle, type_index, EntryKind::Array}, index, args[2]};
+        PrivateHeapReadGate gate(heap_, native, image_, 1, 1, PrivateHeapReadGate::ReaderMode::Exclusive, write);
 
         PrivateHeapReadGate::Word receipt;
+        auto stored = PrivateHeapReadGate::Store::Refused;
         std::optional<std::array<std::uint64_t, 2>> resolved;
+        std::optional<std::uint64_t> replacement;
         const auto charged = turn.frames.charged;
         const auto granted = turn.frames.remaining_steps();
         const auto hooks = turn.frames.hooks;
@@ -7967,22 +7989,27 @@ private:
             // It resolves the statically verified slot/constant descriptors
             // into operation-local scratch, not State's argument buffer.
             try {
-                std::jthread worker([&gate, &native, &receipt, &settled, &worker_error, &resolved,
-                                     &worker_hooks, &held = fence.held, expected = *ticket, roots,
-                                     source = exit.arguments[0].index, operand = operands.index, type_index] {
+                std::jthread worker([&gate, &native, &receipt, &stored, &settled, &worker_error, &resolved,
+                                     &replacement, &worker_hooks, &held = fence.held, expected = *ticket,
+                                     roots, plan, value_operand = operands.replacement] {
                     try {
                         const auto claim = native.take_claim(0);
                         if (!claim || claim->task() != expected)
-                            throw std::logic_error("worker heap read proof acquired the wrong task");
+                            throw std::logic_error("worker heap access proof acquired the wrong task");
                         if (gate.begin(0, *claim, roots)) {
                             worker_hooks = held.hooks.size();
-                            resolved = resolve_frame_read(held, {source, type_index, operand});
+                            resolved = resolve_frame_read(held, plan);
+                            if (value_operand) replacement = resolve_scalar_slot(held, *value_operand);
                             if (resolved) {
-                                if (auto borrow = gate.borrow(0, *claim))
-                                    receipt = borrow->load((*resolved)[0], type_index, (*resolved)[1]);
+                                if (auto borrow = gate.borrow(0, *claim)) {
+                                    const auto& actual = *resolved;
+                                    if (!value_operand) receipt = borrow->load(actual[0], plan.type, actual[1]);
+                                    else if (replacement)
+                                        stored = borrow->store_wide(actual[0], plan.type, actual[1], *replacement);
+                                }
                             }
                             if (!gate.finish(0, *claim))
-                                throw std::logic_error("worker heap read proof lost root ownership");
+                                throw std::logic_error("worker heap access proof lost root ownership");
                         }
                         settled = native.complete_claim(0, *claim);
                     } catch (...) {
@@ -7990,7 +8017,8 @@ private:
                     }
                 });
             } catch (const std::system_error&) {
-                ++evidence.refused;
+                if (writing) ++evidence.private_write_refused;
+                else ++evidence.refused;
                 return std::nullopt;
             }
         }
@@ -8000,8 +8028,9 @@ private:
             turn.frames.back().block != packet->block || turn.frames.back().function != packet->function ||
             turn.frames.size() != packet->frame_depth || turn.frames.charged != charged ||
             turn.frames.remaining_steps() != granted || turn.frames.hooks != hooks ||
-            (resolved && (worker_hooks != hooks.size() || *resolved != std::array{handle, index})))
-            throw std::logic_error("worker heap read proof did not return to the same authority continuation");
+            (resolved && (worker_hooks != hooks.size() || *resolved != std::array{handle, index})) ||
+            (writing && replacement && *replacement != args[2]))
+            throw std::logic_error("worker heap access proof did not return to the same authority continuation");
         // Resume authority only after the worker released its root/heap
         // claim and the original frame (including open hooks) returned.
         unregister_escrow_roots(*publication.first);
@@ -8009,6 +8038,17 @@ private:
         ++evidence.settled;
         if (resolved) ++evidence.frame_migrations;
         if (resolved && worker_hooks >= 2) ++evidence.nested_hook_migrations;
+        if (writing) {
+            // Once the unique borrower makes this irreversible store, the
+            // authority must not retry the canonical setter.
+            if (stored == PrivateHeapReadGate::Store::Written) {
+                ++evidence.private_writes;
+                return 0;
+            }
+            if (stored == PrivateHeapReadGate::Store::Bounds) ++evidence.private_write_bounds;
+            else ++evidence.private_write_refused;
+            return std::nullopt;
+        }
         if (receipt.status == PrivateHeapReadGate::Status::Read) {
             ++evidence.reads;
             return receipt.bits;
@@ -9509,7 +9549,7 @@ private:
         case nvr::StateOp::ReadElement: {
 #ifndef NEURA_WASM_RUNTIME
             if (limits_.worker_heap_read_evidence) [[unlikely]] {
-                if (const auto observed = try_worker_heap_read(exit, args)) return *observed;
+                if (const auto observed = try_worker_heap_access(exit, args)) return *observed;
             }
 #endif
             const auto item = typed_entry(args[0], types[0].type);
@@ -9517,6 +9557,11 @@ private:
             return heap_.element(item, index);
         }
         case nvr::StateOp::WriteElement: {
+#ifndef NEURA_WASM_RUNTIME
+            if (limits_.worker_heap_read_evidence && limits_.worker_heap_read_evidence->verify_private_writes) [[unlikely]] {
+                if (try_worker_heap_access(exit, args)) return 0;
+            }
+#endif
             const auto item = typed_entry(args[0], types[0].type);
             const auto index = checked_index(item, args[1]);
             if (gc_journal_active() && nvr::is_reference(type(type(types[0].type).reference).kind))

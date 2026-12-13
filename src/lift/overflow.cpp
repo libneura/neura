@@ -4,10 +4,8 @@
 
 #include <algorithm>
 #include <array>
-#include <functional>
 #include <bit>
 #include <limits>
-#include <map>
 #include <numeric>
 #include <optional>
 
@@ -77,18 +75,20 @@ bool add_fits(std::int64_t a, std::int64_t b, std::int64_t& result) {
 std::optional<Interval> scale(std::int64_t k, const Interval& interval) {
     std::int64_t a = 0;
     std::int64_t b = 0;
-    if (!checked_multiply(k, interval.lo, a) || !checked_multiply(k, interval.hi, b)) return std::nullopt;
+    if (!multiply_fits(k, interval.lo, a) || !multiply_fits(k, interval.hi, b)) return std::nullopt;
     return Interval{std::min(a, b), std::max(a, b)};
 }
 
 class Analysis {
 public:
     Analysis(const nvr::Graph& graph, OverflowProof& proof, std::uint64_t* budget = nullptr,
-             const ProofAdvice* advice = nullptr, AdviceUse use = AdviceUse::none)
-        : graph_(graph), proof_(proof), values_(std::size_t{graph.input_lanes} + graph.nodes.size(), 0),
-          budget_(budget), advice_(advice), decisive_(use == AdviceUse::decisive) {
-        if (proof_.group_of.size() != values_.size()) proof_.group_of.assign(values_.size(), nvr::absent);
-        const auto wires = values_.size();
+             const ProofAdvice* advice = nullptr, AdviceUse use = AdviceUse::none, bool refine = true)
+        : graph_(graph), proof_(proof), budget_(budget), advice_(advice), decisive_(use == AdviceUse::decisive) {
+        const auto wires = std::size_t{graph.input_lanes} + graph.nodes.size();
+        if (proof_.group_of.size() != wires) proof_.group_of.assign(wires, nvr::absent);
+        // Step pairs and grouped sums do not use the case-analysis buffers.
+        if (!refine) return;
+        values_.assign(wires, 0);
         cone_marks_.assign(wires, 0);
         start_marks_.assign(wires, 0);
         cone_position_.assign(wires, -1);
@@ -112,13 +112,15 @@ public:
     // names a wire or instance the graph does not have, or nests too deep,
     // or names too many wires. The cut is only where range() starts; it
     // decides nothing by itself.
-    std::optional<std::vector<std::uint32_t>> advice_cut(std::initializer_list<std::uint32_t> wires) const {
-        if (!advice_) return std::nullopt;
+    // The returned cut lives until the next advice_cut() on this analysis.
+    const std::vector<std::uint32_t>* advice_cut(std::initializer_list<std::uint32_t> wires) {
+        if (!advice_) return nullptr;
         const auto& advice = *advice_;
         const auto count = static_cast<std::uint32_t>(values_.size());
         const auto inputs = graph_.input_lanes;
-        if (advice.instance.size() != graph_.nodes.size()) return std::nullopt;
-        std::vector<std::uint32_t> cut;
+        if (advice.instance.size() != graph_.nodes.size()) return nullptr;
+        auto& cut = advice_cut_;
+        cut.clear();
         const auto instance_of = [&](std::uint32_t wire) -> std::uint32_t {
             if (wire < inputs || wire >= count) return nvr::absent;
             const auto i = advice.instance[wire - inputs];
@@ -126,8 +128,9 @@ public:
         };
         bool valid = true;
         // Each instance adds its inputs once.
-        std::vector<std::uint32_t> seen;
-        const std::function<void(std::uint32_t, int)> add = [&](std::uint32_t instance, int depth) {
+        auto& seen = advice_seen_;
+        seen.clear();
+        const auto add = [&](auto&& self, std::uint32_t instance, int depth) -> void {
             if (std::find(seen.begin(), seen.end(), instance) != seen.end()) return;
             seen.push_back(instance);
             if (seen.size() > advice_instances) {
@@ -152,7 +155,7 @@ public:
                     if (signal.size() == 1 || group || inner == nvr::absent || depth >= advice_depth) {
                         if (std::find(cut.begin(), cut.end(), wire) == cut.end()) cut.push_back(wire);
                     } else {
-                        add(inner, depth + 1);
+                        self(self, inner, depth + 1);
                     }
                     if (!valid || cut.size() > advice_wires) {
                         valid = false;
@@ -163,13 +166,13 @@ public:
         };
         for (const auto wire : wires) {
             const auto instance = instance_of(wire);
-            if (instance == nvr::absent) return std::nullopt;
-            add(instance, 0);
-            if (!valid) return std::nullopt;
+            if (instance == nvr::absent) return nullptr;
+            add(add, instance, 0);
+            if (!valid) return nullptr;
         }
         std::sort(cut.begin(), cut.end());
         cut.erase(std::unique(cut.begin(), cut.end()), cut.end());
-        return cut;
+        return &cut;
     }
 
     // Whether the advice names different gadget instances for wires a and
@@ -190,7 +193,7 @@ public:
     std::optional<Interval> pair_range(const nvr::Node& sum, std::uint32_t a, std::uint32_t b) {
         const auto cut = advice_cut({a, b});
         if (!cut) return std::nullopt;
-        return range(sum, advice_budget, decisive_ ? 1 : advice_rounds, &*cut);
+        return range(sum, advice_budget, decisive_ ? 1 : advice_rounds, cut);
     }
 
     // The kept result for key_ (with its hash), if any.
@@ -243,16 +246,47 @@ public:
     // multiplier digits are such differences.
     void find_step_pairs() {
         const auto inputs = graph_.input_lanes;
-        std::map<std::vector<std::pair<std::uint32_t, std::int64_t>>, std::vector<std::uint32_t>> by_edges;
+        // Index existing edge lists instead of copying each one into a tree.
+        // The last source usually distinguishes adjacent gadgets. Compare
+        // every source and weight on ties, then retain ascending wire order.
+        struct Entry {
+            std::uint32_t last;
+            std::uint32_t wire;
+        };
+        std::vector<Entry> order;
+        order.reserve(graph_.nodes.size());
         for (std::uint32_t n = 0; n < graph_.nodes.size(); ++n) {
             const auto& current = graph_.nodes[n];
-            if (current.activation != nvr::Activation::Relu || current.edges.empty()) continue;
-            std::vector<std::pair<std::uint32_t, std::int64_t>> key;
-            key.reserve(current.edges.size());
-            for (const auto& edge : current.edges) key.emplace_back(edge.source, edge.weight);
-            auto& same = by_edges[std::move(key)];
+            if (current.activation == nvr::Activation::Relu && !current.edges.empty()) {
+                order.push_back({current.edges.back().source, inputs + n});
+            }
+        }
+        if (order.size() < 2) return;
+        std::sort(order.begin(), order.end(), [&](Entry a, Entry b) {
+            if (a.last != b.last) return a.last < b.last;
+            const auto& x = node(a.wire).edges;
+            const auto& y = node(b.wire).edges;
+            if (x.size() != y.size()) return x.size() < y.size();
+            for (std::size_t i = 0; i < x.size(); ++i) {
+                if (x[i].source != y[i].source) return x[i].source < y[i].source;
+                if (x[i].weight != y[i].weight) return x[i].weight < y[i].weight;
+            }
+            return a.wire < b.wire;
+        });
+        // Start each search at its run of identical edge lists. Visit the
+        // readers in graph order so ambiguous pairs and group IDs are
+        // identical to an online first-match search.
+        std::vector<std::uint32_t> first(graph_.nodes.size(), nvr::absent);
+        for (std::uint32_t i = 0, run = 0; i < order.size(); ++i) {
+            if (i && node(order[i].wire).edges != node(order[i - 1].wire).edges) run = i;
+            if (i != run) first[order[i].wire - inputs] = run;
+        }
+        for (std::uint32_t n = 0; n < first.size(); ++n) {
+            if (first[n] == nvr::absent) continue;
             const auto wire = inputs + n;
-            for (const auto other : same) {
+            const auto& current = graph_.nodes[n];
+            for (auto i = first[n]; order[i].wire != wire; ++i) {
+                const auto other = order[i].wire;
                 if (proof_.group_of[other] != nvr::absent) continue;
                 const auto other_bias = node(other).bias;
                 std::uint32_t upper = nvr::absent;
@@ -269,7 +303,6 @@ public:
                     break;
                 }
             }
-            same.push_back(wire);
         }
     }
 
@@ -332,7 +365,7 @@ public:
                 }
             }
             if (!term) term = scale(edge.weight, proof_.wires[edge.source]);
-            if (!term || !checked_add(lo, term->lo, lo) || !checked_add(hi, term->hi, hi)) return std::nullopt;
+            if (!term || !add_fits(lo, term->lo, lo) || !add_fits(hi, term->hi, hi)) return std::nullopt;
         }
         return Interval{lo, hi};
     }
@@ -374,7 +407,12 @@ public:
         // moves down), so the cone below is the computed wires, which
         // enumerate() reads as cone_marks_ == 2.
         auto& mark = cone_marks_;
-        std::vector<std::uint32_t> touched;
+        auto& touched = range_.touched;
+        auto& cut = range_.cut;
+        auto& cone = range_.cone;
+        touched.clear();
+        cut.clear();
+        cone.clear();
         struct Reset {
             std::vector<std::uint8_t>& mark;
             const std::vector<std::uint32_t>& touched;
@@ -382,8 +420,6 @@ public:
                 for (const auto wire : touched) mark[wire] = 0;
             }
         } reset{mark, touched};
-        std::vector<std::uint32_t> cut;
-        std::vector<std::uint32_t> cone;
         const auto add_cut = [&](std::uint32_t wire) {
             if (mark[wire] != 0) return;
             mark[wire] = 1;
@@ -397,7 +433,8 @@ public:
         };
         if (start) {
             for (const auto wire : *start) start_marks_[wire] = 1;
-            std::vector<std::uint32_t> pending;
+            auto& pending = range_.pending;
+            pending.clear();
             for (const auto& edge : top.edges) pending.push_back(edge.source);
             bool too_large = false;
             while (!pending.empty()) {
@@ -423,10 +460,10 @@ public:
             for (const auto& edge : top.edges) add_cut(edge.source);
         }
         std::optional<Interval> best;
-        std::vector<Variable> variables;
-        std::vector<std::uint32_t> groups;
-        std::vector<std::uint64_t> depends;
-        std::vector<std::vector<std::size_t>> term_variables;
+        auto& variables = range_.variables;
+        auto& groups = range_.groups;
+        auto& depends = range_.depends;
+        auto& term_variables = range_.term_variables;
         for (int round = 0; round < rounds; ++round) {
             // The cut in ascending order, without the wires expanded since.
             std::erase_if(cut, [&](std::uint32_t wire) { return mark[wire] != 1; });
@@ -515,9 +552,11 @@ public:
                 }
             }
             for (const auto wire : cut) variable_of_[wire] = -1;
-            std::vector<std::size_t> all_terms(top.edges.size());
+            auto& all_terms = range_.all_terms;
+            all_terms.resize(top.edges.size());
             for (std::size_t k = 0; k < all_terms.size(); ++k) all_terms[k] = k;
-            std::vector<std::uint8_t> fixed(variables.size(), 0);
+            auto& fixed = range_.fixed;
+            fixed.assign(variables.size(), 0);
             const auto sum = sum_range(top, all_terms, term_variables, variables, fixed, budget, 0);
             std::int64_t lo = top.bias;
             std::int64_t hi = top.bias;
@@ -1512,6 +1551,18 @@ private:
     std::vector<std::uint8_t> start_marks_;
     std::vector<std::int32_t> cone_position_;
     std::vector<std::int32_t> group_slot_;
+    // A range call only recurses in sum_range, which has its own scratch
+    // per depth. Reuse these vectors within one graph, not across proofs.
+    struct RangeScratch {
+        std::vector<std::uint32_t> touched, cut, cone, pending;
+        std::vector<Variable> variables;
+        std::vector<std::uint32_t> groups;
+        std::vector<std::uint64_t> depends;
+        std::vector<std::vector<std::size_t>> term_variables;
+        std::vector<std::size_t> all_terms;
+        std::vector<std::uint8_t> fixed;
+    } range_;
+    std::vector<std::uint32_t> advice_cut_, advice_seen_;
     std::array<SumScratch, max_depth + 1> sums_;
     // enumerate()'s buffers: wires visited in the current epoch; each free
     // carrier's variable and each evaluated node's position, all -1
@@ -1664,7 +1715,7 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
         proof.group_of = resume->group_of;
         first = resume->node;
     }
-    Analysis analysis(graph, proof, work, refine ? advice : nullptr, use);
+    Analysis analysis(graph, proof, work, refine ? advice : nullptr, use, refine);
     if (!resuming) analysis.find_step_pairs();
     auto& wires = proof.wires;
     wires.reserve(std::size_t{graph.input_lanes} + graph.nodes.size());
@@ -1679,11 +1730,13 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
         // every product and every partial sum checked.
         std::int64_t lo = node.bias;
         std::int64_t hi = node.bias;
+        bool reads_group = false;
         for (const auto& edge : node.edges) {
+            reads_group |= proof.group_of[edge.source] != nvr::absent;
             const auto term = scale(edge.weight, wires[edge.source]);
             // Every partial sum reachable at this step lies in [lo, hi], so
             // proving both ends in range proves every reachable sum is.
-            if (!term || !checked_add(lo, term->lo, lo) || !checked_add(hi, term->hi, hi)) {
+            if (!term || !add_fits(lo, term->lo, lo) || !add_fits(hi, term->hi, hi)) {
                 proof.node = n;
                 proof.wires.clear();
                 return proof;
@@ -1713,8 +1766,11 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
         // halves built far apart): in a small node whose range is still
         // wider than a bit, any two ReLU sources read with equal weights
         // are tried the same way.
+        // With no grouped sources the already checked interval is exactly
+        // the grouped sum. Otherwise compute it once per group change.
+        auto grouped = reads_group || proof.groups.size() != groups_before ? analysis.grouped_sum(node)
+                                                                          : std::optional{Interval{lo, hi}};
         const auto settled = [&] {
-            const auto grouped = analysis.grouped_sum(node);
             if (!grouped) return false;
             const auto low = node.activation == nvr::Activation::Relu ? std::max<std::int64_t>(grouped->lo, 0)
                                                                      : grouped->lo;
@@ -1740,13 +1796,14 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
                 if (!(range && within_bits(*range))) range = analysis.exact_range(sum, 256, 3);
                 if (range && within_bits(*range)) {
                     analysis.add_group({{a, 1}, {b, 1}}, *range);
+                    grouped = analysis.grouped_sum(node);
                     is_settled = settled();
                 }
             }
         }
         // The final sum once more, with each group read whole as k * its
         // range. Each bound is sound, so their intersection is.
-        if (const auto grouped = analysis.grouped_sum(node)) {
+        if (grouped) {
             lo = std::max(lo, grouped->lo);
             hi = std::min(hi, grouped->hi);
         }
@@ -1768,7 +1825,7 @@ OverflowProof prove_no_overflow(const nvr::Graph& graph, bool refine, std::uint6
             bool advised = false;
             if (const auto cut = analysis.advice_cut({static_cast<std::uint32_t>(graph.input_lanes + n)})) {
                 const auto rounds = analysis.decisive() ? 1 : advice_rounds;
-                if (const auto range = analysis.range(node, advice_budget, rounds, &*cut)) {
+                if (const auto range = analysis.range(node, advice_budget, rounds, cut)) {
                     wires.back().lo = std::max(wires.back().lo, range->lo);
                     wires.back().hi = std::min(wires.back().hi, range->hi);
                     advised = analysis.decisive();
@@ -1836,7 +1893,7 @@ bool lanes_are_bits(const OverflowProof& proof, const nvr::Graph& graph, std::sp
             }
             const auto& top = graph.nodes[wire - graph.input_lanes];
             if (const auto cut = cases->advice_cut({wire})) {
-                const auto range = cases->range(top, std::uint64_t{1} << 14, advice_rounds, &*cut);
+                const auto range = cases->range(top, std::uint64_t{1} << 14, advice_rounds, cut);
                 if (cases->exhausted()) return false;
                 if (range && within_bits(*range)) {
                     if (evidence) ++evidence->cases;

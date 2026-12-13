@@ -1161,6 +1161,20 @@ NEURA_TEST(overflow, exclusive_indicators_sum_to_a_bit) {
           "the carry is a step pair");
     const std::vector<std::uint32_t> both{0, 1};
     check(lift::lanes_are_bits(proof, adder, both), "the sum and carry lanes are bits");
+
+    // Two matching biases for wire 6: pair it with the earliest available
+    // identical edge list (2), not the nearer 4. Wire 5 has a different
+    // weight. The pair on input 0 is completed second despite sorting first.
+    nvr::Graph interleaved;
+    interleaved.input_lanes = 2;
+    interleaved.nodes = {{nvr::Activation::Relu, 0, {{1, 1}}},  {nvr::Activation::Relu, 0, {{0, 1}}},
+                         {nvr::Activation::Relu, -2, {{1, 1}}}, {nvr::Activation::Relu, -1, {{1, 2}}},
+                         {nvr::Activation::Relu, -1, {{1, 1}}}, {nvr::Activation::Relu, -1, {{0, 1}}},
+                         {nvr::Activation::Relu, -1, {{1, 1}}}};
+    proof = lift::prove_no_overflow(interleaved, false);
+    check(proof.safe && proof.group_of == std::vector<std::uint32_t>{nvr::absent, nvr::absent, 0, 1, 2,
+                                                                      nvr::absent, 0, 1, 2},
+          "step pairs preserve first-match order and compare every edge weight");
 }
 
 NEURA_TEST(execute, operations_match_the_reference) {

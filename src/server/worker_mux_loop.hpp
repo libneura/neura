@@ -63,6 +63,8 @@ public:
         }
     }
 
+    int wake_descriptor() const { return watch_.descriptor(); }
+
     Outcome run(Clock::time_point deadline) {
         if (used_) throw std::logic_error("worker loop can only run once");
         used_ = true;

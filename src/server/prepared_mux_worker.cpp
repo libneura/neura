@@ -4,20 +4,25 @@
 
 #include "project/lock.hpp"
 #include "server/process_confinement.hpp"
+#include "server/prepared_mux_confinement.hpp"
 #include "server/worker_mux_loop.hpp"
 #include "util/sha256.hpp"
 
 #include <charconv>
+#include <csignal>
 #include <cstring>
 #include <fcntl.h>
 #include <spawn.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/sysmacros.h>
 #include <sys/wait.h>
 #include <thread>
 
 #if defined(__GLIBC__) && defined(__GLIBC_PREREQ)
-#if __GLIBC_PREREQ(2, 34)
+#if __GLIBC_PREREQ(2, 34) && defined(SYS_close_range) && defined(SYS_seccomp) && defined(SECCOMP_FILTER_FLAG_TSYNC) && \
+    ((defined(__x86_64__) && !defined(__ILP32__)) || defined(__AARCH64EL__))
 #define NEURA_PREPARED_MUX_SPAWN
 #endif
 #endif
@@ -145,6 +150,27 @@ void receive_ready(int fd, pid_t pid, const ImageDigest& approved, Clock::time_p
     if (::setsockopt(fd, SOL_SOCKET, SO_PASSCRED, &off, sizeof(off)) != 0) fail_errno("disable startup credentials");
 }
 
+bool default_child_reaping() {
+    struct sigaction policy{};
+    return ::sigaction(SIGCHLD, nullptr, &policy) == 0 && policy.sa_handler == SIG_DFL &&
+           !(policy.sa_flags & SA_NOCLDWAIT);
+}
+
+bool approved_descriptors() {
+#ifdef SYS_close_range
+    if (::syscall(SYS_close_range, 5u, UINT32_MAX, 0u) != 0) return false;
+#else
+    return false;
+#endif
+    for (int fd = 0; fd < 3; ++fd) {
+        struct stat state{};
+        if (::fstat(fd, &state) != 0 || !S_ISCHR(state.st_mode) || major(state.st_rdev) != 1 || minor(state.st_rdev) != 3)
+            return false;
+    }
+    return platform::set_no_inherit(PreparedMuxProcess::socket_fd) &&
+           platform::set_no_inherit(PreparedMuxProcess::image_fd);
+}
+
 void startup_check(std::shared_ptr<const nvr::Image> image, Clock::time_point end) {
     nvm::ServerRequest check;
     check.kind = nvm::ServerRequest::startup_check;
@@ -189,8 +215,8 @@ PreparedMuxProcess PreparedMuxProcess::start(const std::filesystem::path& execut
                                               std::size_t requests, Clock::time_point deadline) {
 #ifdef NEURA_PREPARED_MUX_SPAWN
     if (!executable.is_absolute() || !requests || requests > max_requests || Clock::now() >= deadline ||
-        ::getuid() != ::geteuid() || ::getgid() != ::getegid())
-        throw std::invalid_argument("unsupported prepared worker launch policy");
+        ::getuid() != ::geteuid() || ::getgid() != ::getegid() || !default_child_reaping())
+        throw std::invalid_argument("unsupported prepared worker launch or child-reaping policy");
 
     Fd source{::open(image.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)};
     if (source.value < 0) fail_errno("open approved App image");
@@ -295,7 +321,8 @@ int run_prepared_mux_worker(int argc, char** argv) {
     std::error_code error;
     auto parent = platform::peer_pid(PreparedMuxProcess::socket_fd, error);
     if (!parent || *parent != ::getppid()) throw std::invalid_argument("prepared worker lacks its supervisor socket");
-    if (::environ && ::environ[0]) throw std::invalid_argument("prepared worker environment must be empty");
+    if ((::environ && ::environ[0]) || !approved_descriptors())
+        throw std::invalid_argument("prepared worker environment/descriptors did not pass confinement");
     confinement::confine_worker(true);
     rlimit core{};
     if (::prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1 || ::prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) != 0 ||
@@ -312,10 +339,12 @@ int run_prepared_mux_worker(int argc, char** argv) {
     std::vector<std::uint8_t>{}.swap(bytes);
     (void)::close(image_fd.take());
     const auto boot_deadline = Clock::now() + 5s;
-    startup_check(image, boot_deadline);
     const auto ready_fd = channel.value;
-    WorkerMuxLoop loop(channel.take(), limits, 1024, 256, std::move(image), requests,
+    WorkerMuxLoop loop(channel.take(), limits, 1024, 256, image, requests,
                        WorkerMuxLoop::Profile::BodylessApp, WorkerMuxLoop::Deadlines::Conservative);
+    if (!confinement::restrict_prepared_mux(ready_fd, loop.wake_descriptor()))
+        throw std::runtime_error("prepared App kernel policy did not activate");
+    startup_check(std::move(image), boot_deadline);
     send_ready(ready_fd, actual, boot_deadline);
     const auto outcome = loop.run(Clock::now() + 15s);
     return outcome.reason == WorkerMuxLoop::Stop::Drained ? 0 : 70;

@@ -12,6 +12,7 @@
 #include <iterator>
 #include <spawn.h>
 #include <sys/wait.h>
+#include <sys/mman.h>
 #include <thread>
 #include <unistd.h>
 
@@ -646,6 +647,72 @@ ImageDigest image_pin(const char* image) {
     return sha.finish();
 }
 
+void direct_child_discards_descriptors(const char* host_binary, const char* image, const ImageDigest& pin) {
+    Pair worker, stray;
+    const auto bytes = [&] {
+        std::ifstream stream(image, std::ios::binary);
+        return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(stream), {});
+    }();
+    HttpFixture::Fd snapshot(::memfd_create("direct-sealed-test", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+    check(::write(snapshot.value, bytes.data(), bytes.size()) == static_cast<ssize_t>(bytes.size()) &&
+          ::fcntl(snapshot.value, F_ADD_SEALS, F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL) == 0,
+          "direct fixture could not seal image");
+    HttpFixture::Fd zero(::open("/dev/null", O_RDWR | O_CLOEXEC));
+    HttpFixture::Fd null_source(::fcntl(zero.value, F_DUPFD_CLOEXEC, 16));
+    HttpFixture::Fd socket_source(::fcntl(worker.fd[1], F_DUPFD_CLOEXEC, 16));
+    HttpFixture::Fd image_source(::fcntl(snapshot.value, F_DUPFD_CLOEXEC, 16));
+    HttpFixture::Fd stray_source(::fcntl(stray.fd[1], F_DUPFD_CLOEXEC, 16));
+    struct Actions {
+        posix_spawn_file_actions_t value;
+        Actions() { check(::posix_spawn_file_actions_init(&value) == 0, "direct spawn actions"); }
+        ~Actions() { (void)::posix_spawn_file_actions_destroy(&value); }
+    } actions;
+    for (int fd = 0; fd < 3; ++fd)
+        check(::posix_spawn_file_actions_adddup2(&actions.value, null_source.value, fd) == 0, "direct stdio");
+    check(::posix_spawn_file_actions_adddup2(&actions.value, socket_source.value, PreparedMuxProcess::socket_fd) == 0 &&
+          ::posix_spawn_file_actions_adddup2(&actions.value, image_source.value, PreparedMuxProcess::image_fd) == 0 &&
+          ::posix_spawn_file_actions_adddup2(&actions.value, stray_source.value, 73) == 0, "direct mapped descriptors");
+    auto digest = std::string(project::Sha256Digest::from_bytes(pin).hex());
+    auto parent = std::to_string(::getpid());
+    char command[] = "--nwm2-prepared-worker";
+    char one[] = "1";
+    char* args[] = {const_cast<char*>(host_binary), command, digest.data(), one, parent.data(), nullptr};
+    char* env[] = {nullptr};
+    struct Reap {
+        pid_t pid = -1;
+        ~Reap() {
+            if (pid > 0) {
+                (void)::kill(pid, SIGKILL);
+                while (::waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {}
+            }
+        }
+    } child;
+    check(::posix_spawn(&child.pid, host_binary, &actions.value, nullptr, args, env) == 0,
+          "could not launch direct test child");
+    platform::close_socket(stray.take(1));
+    platform::close_socket(stray_source.take());
+    platform::close_socket(worker.take(1));
+    constexpr auto ready_size = ImageDigest{}.size() + 4;
+    std::array<std::uint8_t, ready_size> ready{};
+    std::size_t consumed = 0;
+    const auto until = Clock::now() + 4s;
+    while (consumed < ready.size() && Clock::now() < until) {
+        const auto n = ::recv(worker.fd[0], ready.data() + consumed, ready.size() - consumed, MSG_DONTWAIT);
+        if (n > 0) consumed += static_cast<std::size_t>(n);
+        else if (n == 0 || (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)) break;
+        else {
+            pollfd wait{worker.fd[0], POLLIN, 0};
+            (void)::poll(&wait, 1, 10);
+        }
+    }
+    const std::array<std::uint8_t, 4> prefix{'N', 'M', '2', 'R'};
+    check(consumed == ready.size() && std::equal(prefix.begin(), prefix.end(), ready.begin()) &&
+          std::equal(pin.begin(), pin.end(), ready.begin() + prefix.size()), "direct worker did not finish actual activation");
+    char junk;
+    check(::recv(stray.fd[0], &junk, 1, MSG_DONTWAIT) == 0,
+          "direct-entry activation failed to close an unexpected descriptor");
+}
+
 void prepared_worker_checks(const char* launcher, const char* host_binary, const char* image) {
     if (!PreparedMuxProcess::spawn_supported()) {
         std::cout << "prepared worker activation unavailable on this libc; no launcher fallback\n";
@@ -658,6 +725,24 @@ void prepared_worker_checks(const char* launcher, const char* host_binary, const
         (void)PreparedMuxProcess::start(host_binary, image, wrong, 1, Clock::now() + 2s);
         throw std::logic_error("wrong digest launched a worker");
     } catch (const std::invalid_argument&) {}
+
+    // Own exact-PID reaping instead of relying on global SIGCHLD or
+    // automatic discard of exit status.
+    {
+        struct Restore {
+            struct sigaction old{};
+            ~Restore() { (void)::sigaction(SIGCHLD, &old, nullptr); }
+        } restore;
+        struct sigaction automatic{};
+        automatic.sa_handler = SIG_IGN;
+        ::sigemptyset(&automatic.sa_mask);
+        check(::sigaction(SIGCHLD, &automatic, &restore.old) == 0, "could not prepare auto-reaping fixture");
+        try {
+            (void)PreparedMuxProcess::start(host_binary, image, pin, 1, Clock::now() + 2s);
+            throw std::logic_error("an auto-reaped worker was launched");
+        } catch (const std::invalid_argument&) {}
+    }
+    direct_child_discards_descriptors(host_binary, image, pin);
 
     // The helper intentionally forwards the inherited socket to a
     // grandchild, so SO_PEERCRED alone would match the socket creator.

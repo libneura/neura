@@ -181,7 +181,9 @@ the pin, seals the snapshot against writing and resizing, and passes only
 that descriptor and a dedicated AF_UNIX stream. On supported Linux/glibc,
 `posix_spawn` file actions give the child null standard streams and use
 `closefrom` after the two intended descriptor mappings. No ambient
-environment is inherited. The child checks its supervisor socket and
+environment is inherited. The child independently closes every descriptor
+above the two approved fds, requires Linux null stdio and marks the
+approved descriptors close-on-exec. It checks its supervisor socket and
 parent, requires the image seals and matching digest, applies the
 existing worker confinement protections (and checks they took effect),
 verifies the App ABI, and runs a bounded, isolated App startup check
@@ -193,8 +195,8 @@ image digest. The supervisor accepts it only with Linux kernel
 expected UID/GID. The socketpair's creator identity alone is not
 sufficient to authenticate the child's reply. Readiness has a bounded
 deadline, the child aborts on unsupported input, and the supervisor owns
-its reaping. Real requests still require bounded NWM2 transport and its
-subsequent valid deadline anchor on the same channel.
+its exact-PID reaping. Real requests still require bounded NWM2
+transport and a subsequent valid deadline anchor on the same channel.
 
 Tests verify wrong pins and unsupported-but-pinned images are rejected,
 an otherwise-valid Ready sent by a grandchild is not authenticated,
@@ -206,3 +208,23 @@ termination, production provider policy, or an enabled HTTP route.
 The process is deliberately finite and this activation path fails closed
 when the required spawn, sealing, credentials or confinement facilities
 are unavailable.
+
+Before running the App startup check, the prepared worker installs a
+Linux TSYNC seccomp allowlist on supported x86-64 and little-endian
+AArch64. The policy permits anonymous non-executable memory, clock,
+basic synchronization and process exit; the existing AF_UNIX socket
+can receive or send to its connected peer, and the existing eventfd can
+be read or signaled. The worker checks kernel denials for file opening,
+Internet-socket creation and exec. No general open, socket creation,
+connect, exec, descriptor transfer, filesystem traversal or runtime
+code generation is allowed in the App phase. Setup still loads an
+explicitly approved image and builds immutable metadata before this
+filter; the policy is not a general tenant sandbox or a loader audit.
+
+The supervisor rejects a non-default or auto-reaping SIGCHLD policy.
+The existing v1 Host reaper and Linux zygote wait only for their exact
+registered PIDs. The prepared child is not registered with either.
+The caller must never race its exact-PID wait with a global
+`waitpid(-1)` or transfer the child to a second reaper. A direct-entry
+fixture passes a deliberately inheritable extra fd without supervisor
+closefrom and verifies it is closed before Ready.

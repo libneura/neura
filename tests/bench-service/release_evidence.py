@@ -62,7 +62,7 @@ def required_files(kind):
         return ("plan", *(f"{engine}-{item}" for engine in ENGINES
                            for item in ("started", "completed", "arrivals", "controls")))
     return tuple(f"{engine}-{item}" for engine in ENGINES
-                 for item in ("plan", "run", "arrivals", "gauges", "lifecycle"))
+                 for item in ("plan", "run", "started", "completed", "arrivals", "gauges", "lifecycle"))
 
 
 class Bundle:
@@ -292,8 +292,11 @@ class Bundle:
             check(plan["settings"]["neura_revision"] == self.commit, "W10 Neura revision mismatch")
             check(plan["profile"] == json_file(soak.PROFILE) and plan["profile_sha256"] == digest(soak.PROFILE),
                   "W10 requires the exact 24-hour profile")
-            raw = [soak.read_ndjson(files[f"{engine}-{kind}"]) for kind in ("arrivals", "gauges", "lifecycle")]
-            report = soak.audit(plan, json_file(files[f"{engine}-run"]), *raw)
+            raw = [soak.read_ndjson(files[f"{engine}-{kind}"]) for kind in ("gauges", "lifecycle")]
+            report = soak.audit_journal(plan, json_file(files[f"{engine}-run"]), digest(files[f"{engine}-plan"]),
+                                        soak.read_receipt(files[f"{engine}-started"]),
+                                        soak.read_receipt(files[f"{engine}-completed"]),
+                                        files[f"{engine}-arrivals"], *raw)
             check(report["qualifies"], "W10 evidence does not qualify")
             outcomes[engine] = plan, report
         soak.paired(*outcomes["neura"], *outcomes["java"])

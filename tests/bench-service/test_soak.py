@@ -1,11 +1,14 @@
 import copy
+import hashlib
+import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).with_name("w10")))
 from mixed_contract import HOUR_SLOTS, case  # noqa: E402
-from soak import DOMAINS, NS, PROFILE, audit, audit_arrivals, paired, read  # noqa: E402
+from soak import DOMAINS, NS, PROFILE, audit, audit_arrivals, audit_journal, paired, read  # noqa: E402
 from stream_contract import BLOCK_BYTES  # noqa: E402
 
 
@@ -81,12 +84,65 @@ class Soak(unittest.TestCase):
         self.assertTrue(any("retention" in message for message in report["failures"]))
         self.assertTrue(any("restart" in message for message in report["failures"]))
 
-    def test_pair_refuses_nonmatching_budgets(self):
+    def test_durable_driver_binding_is_checked_on_short_offline_fixture(self):
+        plan, run, arrivals, gauges, lifecycle = self.fixture()
+        origin = run["measurement_start_ns"]
+        common = dict(mode="sustained", epoch="1" * 32, plan_sha256="exact")
+        started = dict(common, measurement_start_ns=origin, scheduled=400, rate=10, port=18081)
+        raw = "".join(json.dumps(entry, separators=(",", ":")) + "\n" for entry in arrivals).encode()
+        completed = dict(common, rows=400, raw_sha256=hashlib.sha256(raw).hexdigest(), raw_bytes=len(raw),
+                         outcomes={"correct": 400}, max_live_sockets=1, wire_read_bytes=1,
+                         max_wire_write_bytes_reserved=1, measurement_start_ns=origin,
+                         measurement_end_ns=run["measurement_end_ns"], drain_end_ns=run["drain_end_ns"])
+        with tempfile.TemporaryDirectory() as staging:
+            filename = Path(staging) / "arrivals.ndjson"
+            filename.write_bytes(raw)
+            args = plan, run, "exact", started, completed, filename, gauges, lifecycle
+            report = audit_journal(*args)
+            self.assertFalse(report["qualifies"])
+            self.assertEqual(report["driver"]["raw_sha256"], completed["raw_sha256"])
+            for marker, change in ((started, {"mode": "smoke"}), (started, {"plan_sha256": "other"}),
+                                   (completed, {"epoch": "2" * 32}), (completed, {"max_live_sockets": 65}),
+                                   (completed, {"outcomes": {"correct": True}}),
+                                   (completed, {"raw_bytes": len(raw) + 1})):
+                with self.subTest(change=change):
+                    old = dict(marker)
+                    marker.update(change)
+                    try:
+                        with self.assertRaises(ValueError):
+                            audit_journal(*args)
+                    finally:
+                        marker.clear()
+                        marker.update(old)
+            filename.write_bytes(raw.replace(b'"response_id":"0"', b'"response_id":"z"', 1))
+            with self.assertRaisesRegex(ValueError, "durable driver completion"):
+                audit_journal(*args)
+
+    def test_pair_exclusion_rules(self):
         neura, *_ = self.fixture()
         java = copy.deepcopy(neura)
         java["engine"] = "java"
-        n, j = (dict(engine=key, qualifies=True) for key in ("neura", "java"))
-        self.assertIn("engine_reports", paired(neura, n, java, j))
+        for index, role in enumerate(DOMAINS):
+            neura["baseline"]["roots"][role] = 1 + index
+            java["baseline"]["roots"][role] = 1 + index
+            java["domains"][role]["pid"] += 100
+        # Control-plane-only fixtures; neither represents a measured pass.
+        n = dict(engine="neura", qualifies=True, driver={"epoch":"a"},
+                 cold=dict(first_domain_start_ns=100, last_domain_event_ns=200))
+        j = dict(engine="java", qualifies=True, driver={"epoch":"b"},
+                 cold=dict(first_domain_start_ns=201, last_domain_event_ns=300))
         java["baseline"]["downstream"]["memory_bytes"] += 1024
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "budgets differ"):
+            paired(neura, n, java, j)
+        java["baseline"]["downstream"]["memory_bytes"] -= 1024
+        j["cold"]["first_domain_start_ns"] = 200
+        with self.assertRaisesRegex(ValueError, "lifetimes overlap"):
+            paired(neura, n, java, j)
+        j["cold"]["first_domain_start_ns"] = 201
+        j["driver"]["epoch"] = "a"
+        with self.assertRaisesRegex(ValueError, "epochs must be independent"):
+            paired(neura, n, java, j)
+        j["driver"]["epoch"] = "b"
+        java["domains"]["downstream"]["pid"] = neura["domains"]["downstream"]["pid"]
+        with self.assertRaisesRegex(ValueError, "reused a live process"):
             paired(neura, n, java, j)

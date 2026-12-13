@@ -3,8 +3,10 @@
 
 import argparse
 from collections import Counter, defaultdict
+import hashlib
 import json
 import math
+import re
 from pathlib import Path
 import statistics
 import sys
@@ -18,6 +20,12 @@ from stream_contract import BLOCK_BYTES  # noqa: E402
 PROFILE = Path(__file__).with_name("profile.json")
 NS = 1_000_000_000
 DOMAINS = ("service", "generator", "downstream")
+# Qualification and the live driver enforce the same evidence limits.
+MAX_SOCKET_COUNT = 64
+MAX_WIRE_READ = 16 * 1024**3
+MAX_WIRE_SENT = 4 * 1024**3
+MAX_DISK = 512 * 1024**2
+MAX_ROW_BYTES = 1024
 OUTCOMES = {"correct", "rejected", "timeout", "failed", "cancelled", "incomplete", "incorrect", "late"}
 
 
@@ -267,12 +275,15 @@ def audit_lifecycle(plan, run, lifecycle):
     summary = Counter()
     failures = []
     previous = 0
+    first_start = None
     for event in lifecycle:
         ts = nanoseconds(event, "monotonic_ns")
         role, kind = event["domain"], event["event"]
         if role not in DOMAINS or ts < previous:
             raise ValueError("invalid lifecycle chronology")
         previous = ts
+        if kind == "start" and first_start is None:
+            first_start = ts
         if event.get("pid") != plan["domains"][role]["pid"] or kind not in ("start", "stop"):
             failures.append(f"{role}: unexpected PID, restart or lifecycle event")
         if (kind == "start" and ts > begin) or (
@@ -282,7 +293,8 @@ def audit_lifecycle(plan, run, lifecycle):
     if any(summary[(role, kind)] != 1 for role in DOMAINS for kind in ("start", "stop")):
         failures.append("lifecycle journal incomplete or repeated service generation")
     return dict(ready_ms=(ready - launch) / 1e6, first_correct_ms=(first - launch) / 1e6,
-                drain_ms=(drain - end) / 1e6, observed_events=sum(summary.values())), failures
+                drain_ms=(drain - end) / 1e6, observed_events=sum(summary.values()),
+                first_domain_start_ns=first_start, last_domain_event_ns=previous), failures
 
 
 def audit(plan, run, arrivals, gauges, lifecycle):
@@ -303,6 +315,71 @@ def audit(plan, run, arrivals, gauges, lifecycle):
                 complete_duration_seconds=profile["duration_seconds"], failures=failures,
                 qualifies=not failures and profile["duration_seconds"] == 86400,
                 notice="Limited W10 HTTP-mix operational soak only, not production qualification or a benchmark ratio.")
+
+
+def read_receipt(path):
+    with Path(path).open("rb") as stream:
+        entry = stream.read(65537)
+    if len(entry) > 65536:
+        raise ValueError("unbounded W10 driver receipt")
+    value = json.loads(entry)
+    if not isinstance(value, dict):
+        raise ValueError("W10 driver receipt must be an object")
+    return value
+
+
+def audit_journal(plan, run, plan_hash, started, completed, arrivals, gauges, lifecycle):
+    """Bind result rows to the single-owner sustained driver, not its smoke mode."""
+    profile = plan["profile"]
+    slots = profile["duration_seconds"] * profile["rate_per_second"]
+    origin = nanoseconds(run, "measurement_start_ns")
+    if any(marker.get("mode") != "sustained" or marker.get("plan_sha256") != plan_hash
+           for marker in (started, completed)):
+        raise ValueError("W10 requires sustained driver receipts for this exact plan")
+    epoch = started.get("epoch")
+    if not isinstance(epoch, str) or not re.fullmatch(r"[a-f0-9]{32}", epoch) or completed.get("epoch") != epoch:
+        raise ValueError("W10 start and completion are not from the same driver epoch")
+    if (nanoseconds(started, "measurement_start_ns") != origin or
+            nanoseconds(started, "scheduled") != slots or nanoseconds(started, "rate") != profile["rate_per_second"] or
+            not 1 <= nanoseconds(started, "port") <= 65535 or nanoseconds(completed, "rows") != slots):
+        raise ValueError("W10 driver start, count or rate differs from the frozen run")
+    for key in ("measurement_start_ns", "measurement_end_ns", "drain_end_ns"):
+        if nanoseconds(completed, key) != nanoseconds(run, key):
+            raise ValueError(f"W10 run chronology differs from durable completion: {key}")
+    for key, cap in (("raw_bytes", MAX_DISK), ("wire_read_bytes", MAX_WIRE_READ),
+                     ("max_wire_write_bytes_reserved", MAX_WIRE_SENT), ("max_live_sockets", MAX_SOCKET_COUNT)):
+        if nanoseconds(completed, key) > cap:
+            raise ValueError(f"W10 driver evidence exceeds reserved limit: {key}")
+
+    sha = hashlib.sha256()
+    counts = Counter()
+    size = 0
+    last_terminal = 0
+
+    def witnessed():
+        nonlocal size, last_terminal
+        with Path(arrivals).open("rb") as stream:
+            while line := stream.readline(MAX_ROW_BYTES + 1):
+                size += len(line)
+                if len(line) > MAX_ROW_BYTES or size > MAX_DISK or not line.endswith(b"\n"):
+                    raise ValueError("unbounded or incomplete W10 raw journal")
+                sha.update(line)
+                row = json.loads(line)
+                counts[row["outcome"]] += 1
+                last_terminal = max(last_terminal, nanoseconds(row, "terminal_ns"))
+                yield row
+
+    report = audit(plan, run, witnessed(), gauges, lifecycle)
+    if max(run["measurement_end_ns"], last_terminal) != run["drain_end_ns"]:
+        raise ValueError("W10 durable drain disagrees with the raw terminal time")
+    final_counts = completed.get("outcomes")
+    if (sha.hexdigest() != completed.get("raw_sha256") or size != completed["raw_bytes"] or
+            not isinstance(final_counts, dict) or
+            any(type(n) is not int or n <= 0 for n in final_counts.values()) or
+            dict(counts) != final_counts):
+        raise ValueError("W10 raw journal does not match the durable driver completion")
+    report["driver"] = dict(epoch=epoch, raw_sha256=sha.hexdigest(), raw_bytes=size)
+    return report
 
 
 def paired(neura_plan, neura_report, java_plan, java_report):
@@ -326,6 +403,16 @@ def paired(neura_plan, neura_report, java_plan, java_report):
         keys = ("cpus", "quota_us", "period_us", "memory_bytes", "swap_bytes")
         if any(a[name][key] != b[name][key] for key in keys):
             raise ValueError(f"paired {name} budgets differ")
+    if neura_report["driver"]["epoch"] == java_report["driver"]["epoch"]:
+        raise ValueError("paired W10 driver epochs must be independent")
+    previous, following = sorted((neura_report["cold"], java_report["cold"]),
+                                 key=lambda epoch: epoch["first_domain_start_ns"])
+    if previous["last_domain_event_ns"] >= following["first_domain_start_ns"]:
+        raise ValueError("paired W10 service lifetimes overlap")
+    def roots(plan):
+        return {(plan["domains"][name]["pid"], plan["baseline"]["roots"][name]) for name in DOMAINS}
+    if roots(neura_plan) & roots(java_plan):
+        raise ValueError("paired W10 runs reused a live process generation")
     return dict(engine_reports=reports, notice="Matched fixed-offer W10 operational soak; no throughput ratio.",
                 lifecycle_policies={name: plan["settings"]["isolation"] for name, plan in plans.items()})
 
@@ -353,7 +440,7 @@ def main():
     for item in ("neura-plan", "neura-report", "java-plan", "java-report", "output"):
         p.add_argument(f"--{item}", required=True)
     p = commands.add_parser("audit")
-    for item in ("plan", "run", "arrivals", "gauges", "lifecycle", "output"):
+    for item in ("plan", "run", "started", "completed", "arrivals", "gauges", "lifecycle", "output"):
         p.add_argument(f"--{item}", required=True)
     args = parser.parse_args()
     try:
@@ -374,10 +461,13 @@ def main():
             frozen = read(args.plan)
             if frozen["profile"] != read(PROFILE) or frozen["profile_sha256"] != digest(PROFILE):
                 raise ValueError("unsupported soak profile or 24-hour duration")
-            report = audit(frozen, read(args.run), *(read_ndjson(getattr(args, key)) for key in
-                                                    ("arrivals", "gauges", "lifecycle")))
+            plan_hash = digest(args.plan)
+            report = audit_journal(frozen, read(args.run), plan_hash, read_receipt(args.started),
+                                   read_receipt(args.completed), args.arrivals,
+                                   read_ndjson(args.gauges), read_ndjson(args.lifecycle))
             report["evidence_sha256"] = {key: digest(getattr(args, key))
-                                          for key in ("plan", "run", "arrivals", "gauges", "lifecycle")}
+                                          for key in ("run", "started", "completed", "gauges", "lifecycle")}
+            report["evidence_sha256"].update(plan=plan_hash, arrivals=report["driver"]["raw_sha256"])
             write(args.output, report)
             return int(not report["qualifies"])
     except (OSError, ValueError, KeyError, TypeError) as error:

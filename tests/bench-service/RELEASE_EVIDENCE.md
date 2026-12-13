@@ -102,8 +102,12 @@ and raw signed or access-controlled original logs for human review.
   manifest/observations in this bundle, not a copied rate. The
   checker reruns journal normalization and the unchanged recovery
   gates for each engine.
-- **W10:** `<engine>-plan`, `<engine>-run`, `<engine>-arrivals`,
-  `<engine>-gauges`, `<engine>-lifecycle`, for both engines. Each
+- **W10:** `<engine>-plan`, `<engine>-run`, `<engine>-started`,
+  `<engine>-completed`, `<engine>-arrivals`, `<engine>-gauges`,
+  `<engine>-lifecycle`, for both engines. The start and completion
+  receipts must bind the original raw driver journal to the same
+  sustained epoch and exact plan. Diagnostic, partial and overlapping
+  comparison runs cannot satisfy this check. Each
   plan pins the seven mandatory artifacts and `settings.neura_revision`.
   The checker reruns the exact 24-hour auditor and matches hardware,
   generator, service and dependency domains. The present HTTP mix

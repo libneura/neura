@@ -30,7 +30,8 @@ class ReleaseEvidence(unittest.TestCase):
             result.index({})
             report = result.report()
             for expected in ("artifacts.nvm", "artifacts.sdk", "receipts.deterministic.parallel-replay",
-                             "receipts.w2.samples", "receipts.w7.manifest", "receipts.w10.java-lifecycle"):
+                             "receipts.w2.samples", "receipts.w7.manifest", "receipts.w10.java-lifecycle",
+                             "receipts.w10.neura-started", "receipts.w10.java-completed"):
                 self.assertIn(expected, report["missing_or_ineligible"])
             self.assertFalse(report["production_qualified"])
             self.assertEqual(report["headline"], "withheld")

@@ -72,7 +72,10 @@ to disjoint physical cores, finite CPU and memory budgets and zero
 swap. Verify requester and downstream spare capacity, preserve full
 application, helper and kernel socket accounting, and use the same
 peer inputs, profiles, readiness probes and resource controls. Run
-each engine in isolation. Do **not** run a 24-hour test on the shared
+each engine in isolation. Start fresh service, downstream and generator
+processes for the second engine only after all three from the first have
+stopped. Reusing a PID is only valid if its Linux start ticks differ.
+Do **not** run a 24-hour test on the shared
 development sandbox; it does not expose qualifying cgroup controls.
 
 ```sh
@@ -145,17 +148,24 @@ object per line. Provide `run.json` with `engine`, `profile_sha256`,
 
 ```sh
 python3 tests/bench-service/w10/soak.py audit --plan neura-plan.json \
-  --run run.json --arrivals arrivals.ndjson --gauges gauges.ndjson \
+  --run run.json --started new-journal/started.json --completed new-journal/completed.json \
+  --arrivals new-journal/arrivals.ndjson --gauges gauges.ndjson \
   --lifecycle lifecycle.ndjson --output neura-report.json
 python3 tests/bench-service/w10/soak.py pair --neura-plan neura-plan.json \
   --neura-report neura-report.json --java-plan java-plan.json \
   --java-report java-report.json --output paired.json
 ```
 
-The auditor hashes supplied evidence and rejects missing coverage;
+The auditor requires sustained-mode start and completion from the same
+fresh driver epoch and exact plan, matches its frozen time window and
+limits, and recomputes the original raw journal SHA-256, length and
+outcome counters while reading the rows. Do not normalize those arrival
+lines before audit. Earlier loose evidence without both receipts is
+diagnostic only. This consistency gate is not trusted attestation:
 it cannot validate unobserved or fabricated telemetry. Pairing
 requires matching artifact/profile digests, service/generator/dependency
-budgets and hardware settings. The output contains no W10
+budgets and hardware settings, disjoint lifecycle windows, and fresh
+process generations. The output contains no W10
 throughput ratio, Java parity, NPI or production-readiness claim.
 
 ## Bounded open-loop driver

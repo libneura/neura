@@ -20,21 +20,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from auth_contract import read_keys  # noqa: E402
 from matrix import digest, read, write  # noqa: E402
 from mixed_contract import HOUR_SLOTS, RATE, STREAM_BLOCKS, case, check_json, request_for  # noqa: E402
-from soak import PROFILE, resource_capture  # noqa: E402
+from soak import (MAX_DISK, MAX_ROW_BYTES, MAX_SOCKET_COUNT, MAX_WIRE_READ, MAX_WIRE_SENT,
+                  PROFILE, resource_capture)  # noqa: E402
 from stream_contract import BLOCK_BYTES, require_block  # noqa: E402
 
 NS = 1_000_000_000
 MAX_DURATION = 86_400
-MAX_SOCKET_COUNT = 64
 MAX_PENDING = 128
 SPOOL_CAPACITY = 128
 MAX_HEADER = 16_384
 MAX_WIRE_PER_SOCKET = 160 * 1024
 MAX_REQUEST = 8192
-MAX_WIRE_READ = 16 * 1024**3
-MAX_WIRE_SENT = 4 * 1024**3
-MAX_DISK = 512 * 1024**2
-MAX_ROW_BYTES = 1024
 SMOKE_SLOTS = 22
 
 
@@ -552,7 +548,7 @@ async def driver(args):
         await spool.begin()
         if mode == "sustained" and time.monotonic_ns() >= origin:
             raise ValueError("start window went stale during preflight")
-        write(directory / "started.json", dict(mode=mode, plan_sha256=plan_digest, port=args.port,
+        write(directory / "started.json", dict(mode=mode, epoch=nonce, plan_sha256=plan_digest, port=args.port,
                                                measurement_start_ns=origin, scheduled=slots, rate=RATE))
         # Freeze the wall-clock boundary too. Large generator stalls produce
         # an explicitly incomplete journal instead of a prolonged replay.
@@ -563,7 +559,7 @@ async def driver(args):
             await spool.finish()
         if spool.rows != slots:
             raise ValueError("not every scheduled arrival is present in the finalized raw journal")
-        write(directory / "completed.json", result | dict(mode=mode, rows=spool.rows, raw_sha256=spool.sha256,
+        write(directory / "completed.json", result | dict(mode=mode, epoch=nonce, rows=spool.rows, raw_sha256=spool.sha256,
                                                            raw_bytes=spool.size, plan_sha256=plan_digest))
         return int(mode == "smoke" and result["outcomes"].get("correct") != slots)
     except asyncio.CancelledError:

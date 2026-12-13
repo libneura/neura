@@ -1135,10 +1135,16 @@ private:
 
     // A plain join parks at most once for a given child: after the child
     // finishes, any later join is immediate. IDs are not recycled in a run.
-    // In the reference machine the parent record supplies the wait owner.
+    // The parent record supplies the wait owner. This short-lived typed
+    // view uses that task's wait fields; it is never stored or queued.
     struct JoinWait {
-        std::uint64_t child = 0;
-        std::uint32_t destination = nvr::absent;
+        std::uint64_t& child;
+        std::uint32_t& destination;
+
+        void register_child(std::uint64_t child_id, std::uint32_t slot) {
+            child = child_id;
+            destination = slot;
+        }
 
         struct Result {
             std::uint32_t destination;
@@ -1167,11 +1173,13 @@ private:
         TaskState state = TaskState::Running;
         FrameStack frames;
         std::vector<TaskScope> scopes;
-        JoinWait join_wait;
-        // Channel or timer object, guard, or host request sequence.
+        // Mutually exclusive parked operations share this storage: a
+        // child ID, channel, timer, guard, or host request sequence.
         std::uint64_t waiting_for = 0;
-        // The result slot of the parked operation.
         std::uint32_t join_slot = nvr::absent;
+
+        JoinWait plain_join_wait() { return {waiting_for, join_slot}; }
+        std::uint64_t plain_join_child() const { return waiting_for; }
         bool close_on_wake = false;
         // Sending: the value in flight.
         std::uint64_t wait_value = 0;
@@ -2826,7 +2834,7 @@ private:
             const auto& task = found->second;
             text += (id == 0 ? " task " : " -> task ") + std::to_string(id) + " (" + wait_text(id, task) + ")";
             if (task.state == TaskState::Joining) {
-                id = task.join_wait.child;
+                id = task.plain_join_child();
             } else if (task.state == TaskState::GuardWait && scheduler_->guards.contains(task.waiting_for)) {
                 id = scheduler_->guards.at(task.waiting_for).holder;
             } else if (task.state == TaskState::LeavingScope && !task.scopes.empty()) {
@@ -3873,7 +3881,7 @@ private:
             if (child.state == TaskState::Finished) {
                 write_result(frame, exit.result_slot, child.result);
             } else {
-                task.join_wait = JoinWait{arguments.front(), exit.result_slot};
+                task.plain_join_wait().register_child(arguments.front(), exit.result_slot);
                 park(TaskState::Joining);
             }
             break;
@@ -4373,7 +4381,7 @@ private:
             remove_live_cells(task_record_cells);
         }
         if (parent.state == TaskState::Joining) {
-            if (auto ready = parent.join_wait.complete(id, result)) {
+            if (auto ready = parent.plain_join_wait().complete(id, result)) {
                 // The single reference owner can deliver to the suspended
                 // frame at commit. Preserve roots and the Wake event at the
                 // same boundary; a parallel worker must not write this frame.
@@ -6252,7 +6260,7 @@ std::string Execution::State::wait_text(std::uint64_t id, const Task& task) cons
     case TaskState::Runnable:
         return "runnable";
     case TaskState::Joining:
-        return "parked: join of task " + std::to_string(task.join_wait.child);
+        return "parked: join of task " + std::to_string(task.plain_join_child());
     case TaskState::LeavingScope: {
         const auto live = task.scopes.empty() ? 0 : task.scopes.back().live_children;
         return "parked: scope exit, waiting for " + std::to_string(live) + (live == 1 ? " task" : " tasks");

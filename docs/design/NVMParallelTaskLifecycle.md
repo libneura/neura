@@ -9,7 +9,8 @@ is required by this protocol. The plain join token is wired into the reference
 machine; it consumes a child completion once and installs the result before
 enqueue, at the original root and Wake boundary. This is not a parallel
 handoff: the reference owner can still write suspended frames. It does not
-change select joins or any provider.
+change select joins or any provider. The token is a short-lived typed view
+of the existing wait fields, not additional per-task storage.
 
 ## Boundary in the reference implementation
 

@@ -383,6 +383,24 @@ struct ReferencePairReservationEvidence {
     unsigned native_join_reissue_stolen_tenures = 0;
 };
 
+// Private Tier-0 proof: prepare bounded scalar Spawn storage separately from
+// the single canonical authority's allocation-free publication.
+struct PreparedSpawnEvidence {
+    bool reject_first_after_preparation = false;
+    unsigned prepared = 0;
+    unsigned committed = 0;
+    unsigned unjoinable_commits = 0;
+    unsigned fieldless_authority_bindings = 0;
+    unsigned preparation_refusals = 0;
+    unsigned scalar_refusals = 0;
+    unsigned size_refusals = 0;
+    unsigned spent_refusals = 0;
+    unsigned canonical_capacity_collections = 0;
+    unsigned canonical_heap_traps = 0;
+    unsigned canonical_task_traps = 0;
+    std::atomic<bool>* allocation_fence = nullptr;
+};
+
 struct RunLimits {
     // Block evaluations, counting every block entered.
     std::uint64_t max_steps = 100'000'000;
@@ -517,6 +535,8 @@ struct RunLimits {
     // Optional independent executable-credit window. A zero count cannot
     // renew; the private owner names every permitted idle Receive lane.
     std::size_t scoped_app_credit_lanes = 0;
+    // Null for ordinary execution. Never stages managed operands.
+    PreparedSpawnEvidence* prepared_spawn_evidence = nullptr;
 };
 
 // Chooses among the runnable tasks at a scheduling decision

@@ -1410,6 +1410,20 @@ public:
         if (image_.transferable_layouts && limits_.task_quantum == 0) {
             throw std::invalid_argument("task quantum must be positive");
         }
+        if (limits_.prepared_spawn_evidence) {
+#ifdef NEURA_WASM_RUNTIME
+            throw std::invalid_argument("prepared spawn proof requires a native run");
+#else
+            if (limits_.tier != 0 || limits_.graph_device || limits_.jit == jit::Mode::On ||
+                limits_.tier_shadow || tier_shadow_enabled() || limits_.parallel_workers != 1 ||
+                !image_.transferable_layouts || !image_.callbacks.empty() || image_.native_library ||
+                std::ranges::any_of(image_.imports, [](const auto& import) { return import.name.starts_with("neura.ffi."); }) ||
+                limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence ||
+                limits_.reference_pair_reservation || limits_.background_heap_release ||
+                limits_.verify_background_mark || limits_.host_scope_tracking || limits_.scoped_app_request_steps)
+                throw std::invalid_argument("prepared spawn proof requires an isolated tier-0 task run");
+#endif
+        }
         if (limits_.reference_pair_reservation) {
 #ifdef NEURA_WASM_RUNTIME
             throw std::invalid_argument("reference pair reservation proof requires a native run");
@@ -1499,6 +1513,8 @@ public:
     void initialize(FleetHeapCells& heap) {
         if (limits_.verify_concurrent_object_mark)
             throw std::invalid_argument("concurrent object mark verification is unavailable inside a fleet");
+        if (limits_.prepared_spawn_evidence)
+            throw std::invalid_argument("prepared spawn proof is unavailable inside a fleet");
         if (limits_.reference_pair_reservation)
             throw std::invalid_argument("reference pair reservation is unavailable inside a fleet");
         if (limits_.worker_heap_read_evidence)
@@ -5853,6 +5869,7 @@ private:
             break;
         case Op::Spawn:
             if (scheduler_->live >= limits_.max_tasks || scheduler_->next_id == std::numeric_limits<std::uint64_t>::max()) {
+                if (auto* proof = limits_.prepared_spawn_evidence) ++proof->canonical_task_traps;
                 fault(TrapKind::TaskLimit, "spawning another task");
             }
             if (limits_.max_frames == 0) fault(TrapKind::FrameLimit, "starting a task frame");
@@ -5908,7 +5925,17 @@ private:
             for (const auto& [slot, value] : assignments) {
                 if (nvr::is_reference(type(types[slot]).kind)) roots.push_back(value);
             }
-            ensure_heap_cells(cells, "task allocation of ", roots);
+            if (auto* proof = limits_.prepared_spawn_evidence; proof && exit.scheduler == Op::Spawn) {
+                const auto before = collections_;
+                try {
+                    ensure_heap_cells(cells, "task allocation of ", roots);
+                } catch (const Fault& failure) {
+                    if (failure.trap.kind == TrapKind::HeapLimit) ++proof->canonical_heap_traps;
+                    proof->canonical_capacity_collections += static_cast<unsigned>(collections_ - before);
+                    throw;
+                }
+                proof->canonical_capacity_collections += static_cast<unsigned>(collections_ - before);
+            } else ensure_heap_cells(cells, "task allocation of ", roots);
         }
     }
 
@@ -5928,6 +5955,163 @@ private:
         if (layout < names.size() && !names[layout].empty()) return names[layout];
         return policy == 0 ? std::string("no policy") : "layout " + std::to_string(layout);
     }
+
+    void initialize_spawn_child(Task& child, const ReferenceTurn& turn, const nvr::Exit& exit,
+                                std::span<const std::uint64_t> arguments,
+                                std::uint32_t function, std::uint32_t block) {
+        child.parent = turn.id;
+        child.parent_scope = turn.task.scopes.size() - 1;
+        child.context = turn.task.scopes.back().id;
+        child.spawn_function = function;
+        child.spawn_block = block;
+        child.result_type = image_.functions[exit.target].result_type;
+        make_frame(child.continuation.suspended(), exit.target, arguments, nvr::absent, 0);
+        child.state = TaskState::Runnable;
+        child.since_tick = scheduler_->ticks;
+        child.unjoinable = exit.result_slot == nvr::absent;
+    }
+
+#ifndef NEURA_WASM_RUNTIME
+    bool exact_empty_spawn_envelope(std::uint32_t type_id, std::uint64_t handle) const {
+        const auto& declared = type(type_id);
+        if (!handle || declared.kind != nvr::TypeKind::Object) return false;
+        const auto layout = declared.reference;
+        if (!std::ranges::binary_search(*image_.transferable_layouts, layout)) return false;
+        // The compiler's invocation layout can derive from a fieldless
+        // function base. Reject a field on *any* ancestor and do not walk
+        // unbounded ancestry. Nothing from the envelope is read by staging.
+        auto cursor = layout;
+        for (unsigned depth = 0; cursor != nvr::absent; ++depth) {
+            if (depth == 8 || cursor >= image_.layouts.size()) return false;
+            const auto& shape = image_.layouts[cursor];
+            if (!shape.fields.empty()) return false;
+            cursor = shape.parent;
+        }
+        const auto ref = heap_.find(handle);
+        return ref && heap_.kind(ref) == EntryKind::Object && heap_.type(ref) == layout &&
+            !heap_.in_region(ref) && !heap_.is_storage_handle(handle) && heap_.field_count(ref) == 0;
+    }
+
+    // Within the original Spawn operation, after all canonical checks and
+    // before any child exists. A source Spawn passes one compiler-created
+    // function envelope; admit only an exact fieldless object as an
+    // authority bound argument. No reference enters staging storage. The
+    // ordinary scalar NVR path can prepare its actual words directly.
+    // There is never a foreign callback, collector, or second worker here.
+    std::optional<std::uint64_t> try_prepared_spawn(const ReferenceTurn& turn, const nvr::Exit& exit,
+                                                     std::span<const std::uint64_t> arguments,
+                                                     std::uint32_t function, std::uint32_t block,
+                                                     PreparedSpawnEvidence& proof) {
+        constexpr std::size_t max_parameters = 8, max_frame_slots = 64, max_queue = 32;
+        const auto& target = image_.functions[exit.target];
+        const auto word = [&](std::uint32_t id) {
+            const auto& scalar = type(id);
+            return scalar.kind == nvr::TypeKind::Bool ||
+                ((scalar.kind == nvr::TypeKind::Signed || scalar.kind == nvr::TypeKind::Unsigned) &&
+                 scalar.width <= 64);
+        };
+        if (arguments.size() != target.parameter_count || !target.more_results.empty() ||
+            !word(target.result_type)) {
+            ++proof.scalar_refusals;
+            return std::nullopt;
+        }
+        const auto envelope_handle = arguments.size() == 1 && exit.arguments[0].type == target.frame_types[0] &&
+            exact_empty_spawn_envelope(target.frame_types[0], arguments[0]) ? arguments[0] : 0;
+        const bool envelope = envelope_handle != 0;
+        for (std::size_t i = 0; i < arguments.size(); ++i)
+            if (!envelope && (!word(target.frame_types[i]) || exit.arguments[i].type != target.frame_types[i])) {
+                ++proof.scalar_refusals;
+                return std::nullopt;
+            }
+        auto& schedule = *scheduler_;
+        auto& scope = turn.task.scopes.back();
+        if (arguments.size() > max_parameters || target.frame_types.size() > max_frame_slots ||
+            schedule.runnable.size() >= max_queue || scope.children.size() >= max_queue ||
+            schedule.tasks.size() >= max_queue || proof.prepared >= 1024) {
+            ++proof.size_refusals;
+            return std::nullopt;
+        }
+        const auto cells = task_record_cells + frame_cells(exit.target);
+        const auto id = schedule.next_id, tick = schedule.ticks, scope_id = scope.id;
+        const auto live = schedule.live, peak = schedule.peak_live, heap_cells = live_cells_;
+        const auto live_children = scope.live_children;
+        const auto child_count = scope.children.size(), queue_count = schedule.runnable.size();
+        const auto step = steps_, collection = collections_;
+        const bool joinable = exit.result_slot != nvr::absent;
+        struct Prepared {
+            decltype(schedule.tasks)::node_type node;
+            std::deque<std::uint64_t> queue;
+            std::vector<std::uint64_t> children;
+        };
+        std::optional<Prepared> stage;
+        try {
+            decltype(schedule.tasks) staging;
+            auto& child = staging.try_emplace(id).first->second;
+            initialize_spawn_child(child, turn, exit, envelope ? std::span<const std::uint64_t>{} : arguments,
+                                   function, block);
+            stage.emplace(Prepared{staging.extract(staging.begin()), schedule.runnable,
+                                   joinable ? scope.children : std::vector<std::uint64_t>{}});
+            stage->queue.push_back(id);
+            if (joinable) stage->children.push_back(id);
+        } catch (const std::bad_alloc&) {
+            ++proof.preparation_refusals;
+            return std::nullopt;
+        }
+        ++proof.prepared;
+        const auto authority_matches = [&] {
+            return !stage->node.empty() && stage->node.key() == id &&
+                schedule.next_id == id && schedule.ticks == tick && schedule.current == turn.id &&
+                !schedule.deciding && &current_task() == &turn.task && turn.task.state == TaskState::Running &&
+                turn.frames.back().function == function && turn.frames.back().block == exit.resume &&
+                scope.id == scope_id && scope.frame_depth == turn.frames.size();
+        };
+        const auto unchanged = [&] {
+            return schedule.live == live && schedule.peak_live == peak && live_cells_ == heap_cells &&
+                scope.live_children == live_children && step == steps_ && collection == collections_ &&
+                child_count == scope.children.size() && queue_count == schedule.runnable.size() &&
+                !schedule.tasks.contains(id) &&
+                std::equal(schedule.runnable.begin(), schedule.runnable.end(), stage->queue.begin()) &&
+                (!joinable || std::equal(scope.children.begin(), scope.children.end(), stage->children.begin()));
+        };
+        if (!authority_matches() || !unchanged()) std::terminate();
+        if (proof.reject_first_after_preparation && !proof.preparation_refusals) {
+            ++proof.preparation_refusals;
+            return std::nullopt;
+        }
+        auto entry_frame = stage->node.mapped().continuation.suspended().back();
+        if (envelope && (entry_frame.initialized[0] || entry_frame.slots[0] ||
+                         arguments[0] != envelope_handle ||
+                         !exact_empty_spawn_envelope(target.frame_types[0], envelope_handle)))
+            std::terminate();
+        const auto commit = [&]() noexcept {
+            if (proof.allocation_fence) proof.allocation_fence->store(true, std::memory_order_release);
+            // Only the authoritative publisher binds the real fieldless
+            // argument. No collector/callback/worker sees this in transit.
+            if (envelope) write_result(entry_frame, 0, envelope_handle);
+            // Same-allocator node insert and container swaps do not grow
+            // storage. No fallback is legal after the grant.
+            const auto inserted = schedule.tasks.insert(std::move(stage->node));
+            if (!inserted.inserted) std::terminate();
+            ++schedule.next_id;
+            ++scope.live_children;
+            if (joinable) scope.children.swap(stage->children);
+            schedule.peak_live = std::max(schedule.peak_live, ++schedule.live);
+            schedule.runnable.swap(stage->queue);
+            add_live_cells(cells);
+            if (proof.allocation_fence) proof.allocation_fence->store(false, std::memory_order_release);
+        };
+        commit();
+        if (authority_matches() || schedule.runnable.back() != id ||
+            scope.children.size() != child_count + static_cast<unsigned>(joinable) ||
+            (joinable && scope.children.back() != id) || live_cells_ != heap_cells + cells)
+            std::terminate();
+        ++proof.spent_refusals;
+        ++proof.committed;
+        if (envelope) ++proof.fieldless_authority_bindings;
+        if (!joinable) ++proof.unjoinable_commits;
+        return id;
+    }
+#endif
 
     void scheduler_exit(const nvr::Exit& exit, const std::vector<std::uint64_t>& arguments) {
         if (!nvr::is_request_operation(exit.scheduler)) {
@@ -6011,23 +6195,24 @@ private:
             else park(TaskState::LeavingScope);
             break;
         case Op::Spawn: {
-            const auto id = scheduler_->next_id++;
-            auto& child = scheduler_->tasks.try_emplace(id).first->second;
-            child.parent = self;
-            child.parent_scope = task.scopes.size() - 1;
-            child.context = task.scopes.back().id;
-            child.spawn_function = frame.function;
-            child.spawn_block = block;
-            child.result_type = image_.functions[exit.target].result_type;
-            make_frame(child.continuation.suspended(), exit.target, arguments, nvr::absent, 0);
-            child.state = TaskState::Runnable;
-            child.since_tick = scheduler_->ticks;
-            child.unjoinable = exit.result_slot == nvr::absent;
-            ++task.scopes.back().live_children;
-            if (!child.unjoinable) task.scopes.back().children.push_back(id);
-            scheduler_->peak_live = std::max(scheduler_->peak_live, ++scheduler_->live);
-            scheduler_->runnable.push_back(id);
-            add_live_cells(task_record_cells + frame_cells(exit.target));
+            std::optional<std::uint64_t> prepared;
+#ifndef NEURA_WASM_RUNTIME
+            if (auto* proof = limits_.prepared_spawn_evidence) [[unlikely]]
+                prepared = try_prepared_spawn(turn, exit, arguments, frame.function, block, *proof);
+#endif
+            std::uint64_t id;
+            if (prepared) {
+                id = *prepared;
+            } else {
+                id = scheduler_->next_id++;
+                auto& child = scheduler_->tasks.try_emplace(id).first->second;
+                initialize_spawn_child(child, turn, exit, arguments, frame.function, block);
+                ++task.scopes.back().live_children;
+                if (!child.unjoinable) task.scopes.back().children.push_back(id);
+                scheduler_->peak_live = std::max(scheduler_->peak_live, ++scheduler_->live);
+                scheduler_->runnable.push_back(id);
+                add_live_cells(task_record_cells + frame_cells(exit.target));
+            }
             write_result(frame, exit.result_slot, id);
             emit(TaskEvent::Kind::Spawn, self, id, [] { return std::string(); },
                  limits_.observer ? task_location(frame.function, block) : std::string());

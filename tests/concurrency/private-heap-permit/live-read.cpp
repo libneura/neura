@@ -1160,6 +1160,110 @@ void verify_native_join_reissue(const nvr::Image& compiled, unsigned width) {
     }
 }
 
+void verify_prepared_spawn(const nvr::Image& compiled, const nvr::Image& managed) {
+    const auto execute = [](const nvr::Image& image, nvm::RunLimits limits) {
+        Output result;
+        Observer observer;
+        limits.observer = &observer;
+        limits.schedule = &result.schedule;
+        nvm::StringSink out, error;
+        nvm::StringSource input("");
+        nvm::ConsoleWriteLine console(out);
+        nvm::StandardServices services(out, error, input, {});
+        nvm::HostRegistry providers;
+        services.register_all(providers);
+        providers.add(console);
+        result.result = nvm::run(image, nvm::bind(image, providers), {}, limits);
+        result.events = std::move(observer.events);
+        result.text = out.contents();
+        return result;
+    };
+    for (unsigned quantum : {1U, 2U}) {
+        for (bool reject : {false, true}) {
+            auto plain = settings(quantum, 100'000);
+            auto opt = plain;
+            nvm::PreparedSpawnEvidence proof;
+            proof.reject_first_after_preparation = reject;
+            proof.allocation_fence = &native_allocation_fence;
+            opt.prepared_spawn_evidence = &proof;
+            const auto a = execute(compiled, plain), b = execute(compiled, opt);
+            same(a, b);
+            check(b.result.completed && b.text == "168\n", "compiled scalar Spawn or genuine Join changed output");
+            const auto events = [&](nvm::TaskEvent::Kind kind, std::uint64_t task) {
+                return std::ranges::count_if(b.events, [&](const EventKey& event) {
+                    return std::get<0>(event) == kind && std::get<2>(event) == task;
+                });
+            };
+            unsigned child_runs = 0;
+            for (const auto& event : b.events) {
+                if (std::get<0>(event) != nvm::TaskEvent::Kind::Spawn) continue;
+                const auto child = std::get<3>(event);
+                check(events(nvm::TaskEvent::Kind::Start, child) == 1 &&
+                      events(nvm::TaskEvent::Kind::Finish, child) == 1,
+                      "a real spawned child had a missing or duplicate lifetime");
+                ++child_runs;
+            }
+            check(child_runs == 7 && proof.committed == child_runs - static_cast<unsigned>(reject) &&
+                  proof.prepared == child_runs && proof.spent_refusals == proof.committed &&
+                  proof.fieldless_authority_bindings == proof.committed &&
+                  proof.preparation_refusals == static_cast<unsigned>(reject) &&
+                  !proof.scalar_refusals && proof.unjoinable_commits == static_cast<unsigned>(!reject),
+                  "ordinary scalar Spawn did not publish an exact one-shot prepared child");
+            const auto trace_plain = record(compiled, plain, {});
+            nvm::PreparedSpawnEvidence record_proof;
+            record_proof.reject_first_after_preparation = reject;
+            record_proof.allocation_fence = &native_allocation_fence;
+            opt.prepared_spawn_evidence = &record_proof;
+            const auto trace_opt = record(compiled, opt, {});
+            check(nvm::write_trace(trace_plain) == nvm::write_trace(trace_opt) &&
+                  nvm::replay(compiled, trace_plain, {}, opt).matches &&
+                  nvm::replay(compiled, trace_opt, {}, plain).matches,
+                  "ordinary prepared Spawn changed byte-oriented legacy cross replay");
+            std::cout << "prepared_spawn_quantum=" << quantum << " canonical_children=" << child_runs
+                      << " published=" << proof.committed << " rolled_back=" << proof.preparation_refusals
+                      << " spent_refusals=" << proof.spent_refusals << '\n';
+        }
+    }
+
+    auto plain = settings(1, 100'000);
+    auto opt = plain;
+    nvm::PreparedSpawnEvidence proof;
+    proof.allocation_fence = &native_allocation_fence;
+    opt.prepared_spawn_evidence = &proof;
+    same(execute(managed, plain), execute(managed, opt));
+    check(proof.scalar_refusals == 16 && !proof.prepared && !proof.committed,
+          "managed channel operands entered the scalar Spawn preparation");
+
+    plain.max_tasks = opt.max_tasks = 1;
+    proof = {};
+    const auto cap_plain = execute(compiled, plain), cap_prepared = execute(compiled, opt);
+    same(cap_plain, cap_prepared);
+    check(cap_prepared.result.trap.kind == nvm::TrapKind::TaskLimit && proof.canonical_task_traps == 1 &&
+          !proof.prepared && !proof.committed, "prepared Spawn bypassed canonical task capacity");
+
+    plain.max_tasks = opt.max_tasks = 65'536;
+    bool heap_trap = false, swept = false;
+    unsigned heap_trap_cap = 0;
+    // Do not assume the same frame size in optimized and unoptimized images.
+    for (std::uint64_t cap = 64; cap <= 1024 && !(heap_trap && swept); cap += 8) {
+        plain.max_heap_cells = opt.max_heap_cells = cap;
+        proof = {};
+        const auto b = execute(compiled, opt);
+        if (!proof.canonical_capacity_collections) continue;
+        const auto a = execute(compiled, plain);
+        same(a, b);
+        swept = true;
+        if (proof.canonical_heap_traps) {
+            check(b.result.trap.kind == nvm::TrapKind::HeapLimit,
+                  "prepared Spawn changed failure precedence in the canonical collector");
+            heap_trap = true;
+            heap_trap_cap = static_cast<unsigned>(cap);
+        }
+    }
+    check(heap_trap && swept, "fixture did not enter canonical Spawn collection then HeapLimit");
+    std::cout << "prepared_spawn_managed_denied task_cap_precedes_preparation heap_cap=" << heap_trap_cap << '\n';
+}
+
 void verify_native_pool_destruction(const nvr::Image& image) {
     nvm::ReferencePairReservationEvidence evidence;
     evidence.verify_native_stores = true;
@@ -1401,7 +1505,7 @@ int main(int argc, char** argv) {
             resident_replay::verify(nvr::load(bytes), std::string_view(argv[1]) == "--resident-host-replay");
             return 0;
         }
-        check(argc >= 2 && argc <= 8, "expected compiled live read and optional GC/store/cancellation/wide/Join fixtures");
+        check(argc >= 2 && argc <= 9, "expected compiled live read and optional GC/store/cancellation/wide/Join/Spawn fixtures");
         std::ifstream file(argv[1], std::ios::binary);
         check(static_cast<bool>(file), "cannot open compiled live read fixture");
         const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), {});
@@ -1458,6 +1562,12 @@ int main(int argc, char** argv) {
             const auto compiled = nvr::load(varied);
             verify_native_join_parking(compiled, 2);
             verify_native_join_reissue(compiled, 2);
+            if (argc >= 9) {
+                std::ifstream spawn(argv[8], std::ios::binary);
+                check(static_cast<bool>(spawn), "cannot open compiled fieldless Spawn fixture");
+                const std::vector<std::uint8_t> fieldless((std::istreambuf_iterator<char>(spawn)), {});
+                verify_prepared_spawn(nvr::load(fieldless), compiled);
+            }
         }
         return 0;
     } catch (const std::exception& error) {

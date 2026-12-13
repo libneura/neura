@@ -1,4 +1,5 @@
 #include "machine.hpp"
+#include "observable_stream.hpp"
 
 #include "addressable.hpp"
 #include "graph_device.hpp"
@@ -996,6 +997,7 @@ public:
         else validate_utf8_arguments(arguments);
         arguments_.assign(arguments.begin(), arguments.end());
         plan_shadow(true);
+        if (limits_.observable_stream) limits_.observable_stream->attach();
     }
 
     State(const nvr::Image& image, std::uint32_t function, std::span<const std::uint64_t> arguments, RunLimits limits)
@@ -1019,6 +1021,7 @@ public:
     }
 
     ~State() {
+        if (limits_.observable_stream && !finished_) limits_.observable_stream->abandon();
 #ifndef NEURA_WASM_RUNTIME
         stop_reference_native_workers();
         stop_exclusive_scalar_pool();
@@ -1299,8 +1302,48 @@ public:
         if (times_) times_->enter(category);
     }
 
+    void check_observable_profile() const {
+        if (!limits_.observable_stream) return;
+#ifdef NEURA_WASM_RUNTIME
+        throw std::invalid_argument("observable stream requires native reference execution");
+#endif
+        if (!image_.transferable_layouts || image_.native_library || !image_.callbacks.empty() ||
+            !image_.imports.empty() || entry_ || start_function_ || item_ || limits_.tier != 0 ||
+            limits_.jit != jit::Mode::Off || limits_.graph_device || limits_.parallel_workers != 1 ||
+            limits_.tier_shadow || tier_shadow_enabled() || limits_.observer || limits_.chooser ||
+            limits_.block_observer || limits_.task_dump || limits_.channel_commit_observer ||
+            limits_.join_commit_observer || limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence ||
+            limits_.reference_pair_reservation || limits_.host_scope_tracking || limits_.scoped_app_request_steps ||
+            limits_.background_heap_release || limits_.verify_background_mark)
+            throw std::invalid_argument("unsupported observable stream execution profile");
+        using Op = nvr::SchedulerOp;
+        for (const auto& fn : image_.functions) for (const auto& block : fn.blocks) for (const auto& exit : block.exits) {
+            if (exit.kind != nvr::ExitKind::Scheduler) continue;
+            switch (exit.scheduler) {
+            case Op::ScopeEnter:
+                if (exit.arguments.empty()) break;
+                [[fallthrough]];
+            default:
+                throw std::invalid_argument("scheduler operation outside observable stream profile");
+            case Op::ScopeExit:
+            case Op::ScopeCancel:
+            case Op::ScopeIsCancelled:
+            case Op::TaskCancelled:
+            case Op::Spawn:
+            case Op::Join:
+            case Op::IsFinished:
+            case Op::ChannelOpen:
+            case Op::ChannelSend:
+            case Op::ChannelReceive:
+            case Op::Take:
+                break;
+            }
+        }
+    }
+
     // A concurrent image needs a positive quantum; reject it before any run state exists.
     void check_task_settings() const {
+        check_observable_profile();
         if (image_.transferable_layouts && limits_.task_quantum == 0) {
             throw std::invalid_argument("task quantum must be positive");
         }
@@ -2663,6 +2706,10 @@ private:
         if (!limits_.keep_regions_at_end) release_all_regions();
         finished_ = std::move(event);
         stop_tracking_heap();
+        if (auto* stream = limits_.observable_stream) {
+            if (finished_->kind == Event::Kind::Completed) stream->complete(static_cast<std::uint32_t>(finished_->status));
+            else stream->abandon(); // Trap/effect virtualization is outside this first profile.
+        }
     }
 
     // A fault becomes the run's trap: the event, and the task dump that
@@ -4620,11 +4667,40 @@ private:
         if (limits_.channel_commit_observer) throw std::invalid_argument(message);
     }
 
+    class ObservableTransaction {
+    public:
+        ObservableTransaction(ObservableStream* stream, const ObservableEvent& event) : stream_(stream) {
+            if (stream_) stream_->prepare(event);
+        }
+        ObservableTransaction(const ObservableTransaction&) = delete;
+        ~ObservableTransaction() { if (stream_) stream_->abandon(); }
+        void publish() {
+            if (stream_) stream_->published();
+            stream_ = nullptr;
+        }
+    private:
+        ObservableStream* stream_;
+    };
+
+    [[noreturn]] void unsupported_observable(const char* reason) const {
+        limits_.observable_stream->abandon();
+        throw std::invalid_argument(reason);
+    }
+
+    bool observable_rendezvous(const Channel& channel) const {
+        const auto& element = type(channel.type);
+        return !channel.closed && channel.capacity == 0 && channel.buffer.empty() && channel.senders.empty() &&
+               element.kind == nvr::TypeKind::Signed && element.width == 32;
+    }
+
     enum class Attempt { Done, Closed, Blocked };
 
     // Sends without parking. A parked receiver takes the value directly;
     // otherwise it is buffered if there is room.
     Attempt try_send(const ReferenceTurn& turn, std::uint64_t handle, Channel& target, std::uint64_t value) {
+        auto* const stream = limits_.observable_stream;
+        if (stream && (!observable_rendezvous(target) || target.receivers.empty() || value > UINT32_MAX))
+            unsupported_observable("the observable profile requires a ready unbuffered receiver");
         if (target.closed) return Attempt::Closed;
         auto* const observer = limits_.channel_commit_observer;
         const bool checked_handoff = observer && observer->checks_plain_handoff(target.number);
@@ -4632,7 +4708,7 @@ private:
             require_no_channel_observer("checked channel must be an ordinary unbuffered rendezvous");
         // This strict profile does not remove stale select registrations
         // as a side effect while validating ordinary FIFO eligibility.
-        if (!checked_handoff) discard_stale_selections(target.receivers);
+        if (!checked_handoff && !stream) discard_stale_selections(target.receivers);
         if (!target.receivers.empty()) {
             const auto waiter = target.receivers.front();
             if (checked_handoff) {
@@ -4647,12 +4723,21 @@ private:
                 observer->before_plain_handoff({scheduler_->ticks, turn.id, waiter.task, target.number,
                                                receiver.since_tick, static_cast<std::uint32_t>(value)});
             }
+            if (stream) {
+                const auto& receiver = scheduler_->tasks.at(waiter.task);
+                if (waiter.select_arm() || !waiter.generation || waiter.task == turn.id ||
+                    receiver.state != TaskState::Receiving || receiver.waiting_for != handle || cancelled(receiver.context))
+                    unsupported_observable("stale observable receiver generation");
+            }
+            ObservableTransaction evidence(stream, {ObservableEvent::Kind::HandoffSend, turn.id, scheduler_->ticks,
+                                                     target.number, waiter.task, waiter.generation, value});
             target.receivers.pop_front();
             stash(scheduler_->tasks.at(waiter.task), value, target.type);
             emit(TaskEvent::Kind::Send, turn.id, target.number);
             emit(TaskEvent::Kind::Receive, waiter.task, target.number);
             complete_waiter(waiter, nvr::SchedulerOutcome::Done);
             channel_commit(ChannelCommitKind::HandOffSend, target, turn.id, value, waiter.task);
+            evidence.publish();
             return Attempt::Done;
         }
         if (target.buffer.size() < target.capacity) {
@@ -4676,6 +4761,8 @@ private:
     // Buffered values come first, in order, and the longest-parked sender's
     // value takes the place a receive frees.
     Attempt try_receive(const ReferenceTurn& turn, Channel& source) {
+        if (limits_.observable_stream && !observable_rendezvous(source))
+            unsupported_observable("observable receiver cannot complete reverse or buffered delivery");
         if (limits_.channel_commit_observer && limits_.channel_commit_observer->checks_plain_handoff(source.number) &&
             (source.capacity != 0 || !source.buffer.empty() || !source.senders.empty()))
             require_no_channel_observer("checked channel does not represent reverse or buffered delivery");
@@ -4788,11 +4875,40 @@ private:
         }
     }
 
+    ObservableEvent observable_cancel(std::uint64_t id) {
+        constexpr auto no_waiter = std::numeric_limits<std::uint64_t>::max();
+        ObservableEvent event{ObservableEvent::Kind::ScopeCancel, scheduler_->current, scheduler_->ticks,
+                              0, no_waiter, 0, id};
+        if (!limits_.observable_stream) return event;
+        for (const auto& [task_id, task] : scheduler_->tasks) {
+            if (!task_id || task.state == TaskState::Finished || !within(task.context, id)) continue;
+            if (task.state == TaskState::Receiving) {
+                auto& target = channel(task.waiting_for);
+                const auto matches = [&](const Waiter& wait) {
+                    return wait.task == task_id && !wait.select_arm() && wait.generation != 0;
+                };
+                const auto found = std::ranges::find_if(target.receivers, matches);
+                if (event.waiter != no_waiter || !observable_rendezvous(target) || found == target.receivers.end() ||
+                    std::ranges::count_if(target.receivers, matches) != 1 || cancelled(task.context))
+                    unsupported_observable("scope cancellation does not have one exact observable wait");
+                event.channel = target.number;
+                event.waiter = task_id;
+                event.generation = found->generation;
+            } else if (task.state == TaskState::Sending || task.state == TaskState::Selecting ||
+                       task.state == TaskState::HostWait || task.state == TaskState::TimerWait ||
+                       task.state == TaskState::GuardWait) {
+                unsupported_observable("unrepresented scope cancellation wake-up");
+            }
+        }
+        return event;
+    }
+
     // Requests cancellation of a scope's tasks and all their descendants.
     // Idempotent. A running task is not interrupted; it asks.
     void cancel_scope(std::uint64_t id) {
         auto& scope = scheduler_->scopes.at(id);
         if (scope.cancelled) return;
+        ObservableTransaction evidence(limits_.observable_stream, observable_cancel(id));
         scope.cancelled = true;
         scope.cancelled_tick = scheduler_->ticks;
         emit(TaskEvent::Kind::Cancel, scope.owner, id, [&] {
@@ -4809,6 +4925,7 @@ private:
                           scheduler_->cancellations.end());
             }
         }
+        evidence.publish();
     }
 
     // Reads the arms of a select from its exit: a kind, then its operands.
@@ -5390,6 +5507,24 @@ private:
         // Parks the task on an object's queue, unless its context is
         // already cancelled: then the operation reports that instead.
         const auto wait_on = [&](TaskState state, std::deque<Waiter>& queue) {
+            if (auto* stream = limits_.observable_stream) {
+                if (state != TaskState::Receiving || !self || !task.context || cancelled(task.context) ||
+                    observable_wait_generation_ == std::numeric_limits<std::uint64_t>::max())
+                    unsupported_observable("unrepresented observable wait registration");
+                const auto generation = observable_wait_generation_ + 1;
+                const auto& source = channel(arguments.front());
+                if (std::ranges::any_of(queue, [&](const Waiter& waiter) { return waiter.task == self; }))
+                    unsupported_observable("observable VM wait already registered");
+                ObservableTransaction evidence(stream, {ObservableEvent::Kind::ReceiveWait, self, scheduler_->ticks,
+                                                         source.number, self, generation, task.context});
+                queue.push_back({self, nvr::absent, generation});
+                task.waiting_for = arguments.front();
+                task.join_slot = exit.result_slot;
+                park(turn, state);
+                observable_wait_generation_ = generation;
+                evidence.publish();
+                return;
+            }
             if (cancelled(task.context)) {
                 if (state == TaskState::Sending || state == TaskState::Receiving)
                     require_no_channel_observer("unrepresented immediate channel cancellation");
@@ -5503,6 +5638,9 @@ private:
             break;
         }
         case Op::ChannelOpen: {
+            if (limits_.observable_stream &&
+                (arguments[1] != 0 || type(exit.target).kind != nvr::TypeKind::Signed || type(exit.target).width != 32))
+                unsupported_observable("observable profile requires signed i32 unbuffered channels");
             auto& opened = scheduler_->channels[arguments[0]];
             opened.number = scheduler_->next_channel++;
             opened.type = exit.target;
@@ -11409,6 +11547,7 @@ private:
         return t.kind == nvr::TypeKind::Aggregate;
     });
     RunLimits limits_;
+    std::uint64_t observable_wait_generation_ = 0;
     // The step ceiling without scope budgets (docs/runtime/NVR.md, "Scheduler
     // operations"): the whole-run limit, lowered while a host callback runs
     // under its own budget. limits_.max_steps is the least of this, any

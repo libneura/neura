@@ -26,6 +26,7 @@ struct RunResult;
 struct TaskDumpRequest;
 class ScheduleChooser;
 class TaskObserver;
+class ObservableStream;
 
 // Test hooks of the shadow-run oracle of NEURA_TIER_CHECK=2
 // (docs/runtime/NVM.md, "Controls"; src/nvm/tier_shadow.inc). A run given
@@ -485,6 +486,9 @@ struct RunLimits {
     bool host_scope_tracking = false;
     // Internal diagnostic only; do not re-enter the VM from the callback.
     JoinCommitObserver* join_commit_observer = nullptr;
+    // Internal bounded v5 reference-authority profile, never used by old
+    // trace modes. The stream and its owner must outlive this Execution.
+    ObservableStream* observable_stream = nullptr;
     WorkerHeapReadEvidence* worker_heap_read_evidence = nullptr;
     // Internal Tier-0 reference App only. A fresh request authority debits
     // this many logical steps from its structured scope and descendants.

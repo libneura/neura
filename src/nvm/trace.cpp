@@ -267,6 +267,7 @@ Trace record(const nvr::Image& image, const Bindings& bindings, std::span<const 
              RunLimits limits, TaskClock* clock) {
     if (limits.verify_concurrent_object_mark)
         throw std::invalid_argument("concurrent object mark verification is not available while recording");
+    if (limits.observable_stream) throw std::invalid_argument("v1-v4 recording cannot own an experimental observable stream");
     if (image.transferable_layouts) return record_tasks(image, bindings, arguments, limits, clock);
     Execution execution(image, arguments, limits);
     Recorder recorder(execution, bindings);
@@ -583,6 +584,7 @@ Replay replay(const nvr::Image& image, const Trace& expected, std::span<const st
               RunLimits limits, const std::function<void(const TraceEntry&)>& answered) {
     if (limits.verify_concurrent_object_mark)
         throw std::invalid_argument("concurrent object mark verification is not available while replaying");
+    if (limits.observable_stream) throw std::invalid_argument("v1-v4 replay cannot own an experimental observable stream");
     if (image.transferable_layouts) return replay_tasks(image, expected, arguments, limits, answered);
     Execution execution(image, arguments, limits);
     Replayer replayer(image, execution, answered);

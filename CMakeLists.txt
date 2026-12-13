@@ -1502,6 +1502,16 @@ if(TARGET neura_server_worker)
 endif()
 
 if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(neura_reactor_wakeup_tests
+        src/nvm/reactor_wakeup.cpp tests/backend/reactor_wakeup_tests.cpp)
+    target_include_directories(neura_reactor_wakeup_tests PRIVATE src)
+    target_link_libraries(neura_reactor_wakeup_tests PRIVATE Threads::Threads)
+    neura_target_defaults(neura_reactor_wakeup_tests)
+    add_test(NAME nvm-reactor-wakeup COMMAND neura_reactor_wakeup_tests)
+    set_tests_properties(nvm-reactor-wakeup PROPERTIES TIMEOUT 15)
+endif()
+
+if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(neura_dns_blocking_tests tests/backend/dns_blocking_tests.cpp)
     target_link_libraries(neura_dns_blocking_tests PRIVATE neura_nvm Threads::Threads)
     target_include_directories(neura_dns_blocking_tests PRIVATE src)

@@ -2981,6 +2981,13 @@ private:
     void collect_live(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
                       const PublishedRoots* published = nullptr) {
         const TierTimes::Scope timing(times_, TierTimes::Category::Collection);
+#ifndef NEURA_WASM_RUNTIME
+        // A normal allocation in the authority task may collect while
+        // other detached workers evaluate scalar copies. Their packets
+        // are the only representation of those continuations' frame roots.
+        const auto escrow_probe = (!published && escrow_root_table_)
+            ? before_ordinary_escrow_collection() : std::nullopt;
+#endif
         ++collections_;
 #ifndef NEURA_WASM_RUNTIME
         auto snapshot = prepare_mark_probe(temporary_roots, allocation);
@@ -3017,6 +3024,9 @@ private:
             remove_live_cells(cells);
         }, background_release);
         if (times_) times_->collection_sweep(TierTimes::Clock::now() - phase_start);
+#ifndef NEURA_WASM_RUNTIME
+        if (escrow_probe) after_ordinary_escrow_collection(*escrow_probe);
+#endif
         if (times_ && retired != 0) times_->retired_bytes(retired);
         // A soft cell is not a root: one that nothing reaches is swept, and
         // its registration goes with it. Handles are never reused.
@@ -6691,6 +6701,80 @@ private:
             frames->header(frames->size() - 1).block != packet->block) std::terminate();
         (*escrow_root_table_)[key.slot].reset();
         if (limits_.scalar_pair_evidence) ++limits_.scalar_pair_evidence->escrow_packets_unpinned;
+    }
+
+    struct EscrowCollectionProbe {
+        struct Slot {
+            EscrowRootKey key{};
+            std::array<bool, EscrowRootPacket::max_roots> live{};
+            std::size_t count = 0;
+        };
+        std::array<std::optional<Slot>, 2> packets;
+        std::uint64_t before = 0;
+    };
+
+    std::optional<EscrowCollectionProbe> before_ordinary_escrow_collection() const {
+        EscrowCollectionProbe proof;
+        proof.before = collections_;
+        std::size_t packets = 0;
+        for (std::size_t i = 0; i < escrow_root_table_->size(); ++i) {
+            const auto& slot = (*escrow_root_table_)[i];
+            if (!slot) continue;
+            const auto& packet = *slot;
+            if (proof.before == std::numeric_limits<std::uint64_t>::max() ||
+                packet.key.slot != i || find_escrow_roots(packet.key) != &packet ||
+                packet.registered_collection > proof.before || packet.count > packet.roots.size())
+                throw std::logic_error("ordinary escrow collection: invalid root packet epoch or ticket");
+            const auto* authority = escrow_authority_frames(packet.key.task);
+            if (!authority || !authority->empty() || packet.key.task == scheduler_->current)
+                throw std::logic_error("ordinary escrow collection: detached task still has authority frames");
+            auto& saved = proof.packets[i].emplace();
+            saved.key = packet.key;
+            saved.count = packet.count;
+            for (std::size_t j = 0; j < packet.count; ++j) {
+                const auto& root = packet.roots[j];
+                if (root.handle == 0 || root.handle > heap_.last_handle())
+                    throw std::logic_error("ordinary escrow collection: unissued escrow root");
+                const auto ref = heap_.find(root.handle);
+                if (!ref && !packet.region_owned[j]) {
+                    // An already explicitly destroyed alias is not made live
+                    // by a stack release. Match ordinary root semantics.
+                    continue;
+                }
+                if (!root.matches_live(heap_) || (packet.region_owned[j] && !heap_.in_region(ref)))
+                    throw std::logic_error("ordinary escrow collection: invalid typed or region-owned root");
+                saved.live[j] = true;
+            }
+            ++packets;
+        }
+        if (packets == 0) return std::nullopt;
+        return proof;
+    }
+
+    void after_ordinary_escrow_collection(const EscrowCollectionProbe& proof) {
+        if (collections_ != proof.before + 1)
+            throw std::logic_error("ordinary escrow collection: reentrant collection epoch");
+        unsigned rooted = 0, surviving = 0;
+        for (const auto& saved : proof.packets) {
+            if (!saved) continue;
+            const auto* packet = find_escrow_roots(saved->key);
+            if (!packet || packet->count != saved->count)
+                throw std::logic_error("ordinary escrow collection: packet revoked during collection");
+            bool live = false;
+            for (std::size_t i = 0; i < saved->count; ++i) {
+                if (!saved->live[i]) continue;
+                if (!packet->roots[i].matches_live(heap_))
+                    throw std::logic_error("ordinary escrow collection: sweep lost an escrow root");
+                ++surviving;
+                live = true;
+            }
+            rooted += live;
+        }
+        if (auto* evidence = limits_.scalar_pair_evidence) {
+            ++evidence->escrow_ordinary_collections;
+            if (rooted == 2) ++evidence->escrow_ordinary_both_rooted;
+            evidence->escrow_ordinary_surviving_roots += surviving;
+        }
     }
 
     struct ScopedEscrowRoots {

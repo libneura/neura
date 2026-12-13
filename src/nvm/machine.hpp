@@ -209,6 +209,11 @@ struct ScalarPairEvidence {
     unsigned overlap_verified = 0;
     unsigned overlap_frames_dispatched = 0;
     unsigned overlap_budget_revocations = 0;
+    // Ordinary allocation/limit-triggered sweeps, separate from the
+    // optional pre-worker diagnostic collection.
+    unsigned escrow_ordinary_collections = 0;
+    unsigned escrow_ordinary_both_rooted = 0;
+    unsigned escrow_ordinary_surviving_roots = 0;
 };
 
 struct RunLimits {

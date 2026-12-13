@@ -48,10 +48,15 @@ The `server-request-dispatcher` test parks two NVM executions on host
 sequence zero and resumes them in reverse order. It also checks bounded
 admission, credit return, cancellation, failure, fairness and early wakes.
 This does not qualify multiplexed HTTP. The worker channel still carries
-one assignment at a time; the runner installs process-wide task dump
-state; synchronous provider calls can occupy a worker. Before routing
-traffic, separate those lifetimes, establish request-tagged nonblocking
-transport and provider queues, guarantee bounded slices across supported
+one assignment at a time, and synchronous provider calls can occupy a worker.
+The runner accepts an execution-owned `RunLimits::task_dump` with a local sink.
+That path does not install, replace or consume process signals. Existing
+foreground invocations still use one process signal adapter; the asynchronous
+handler only sets a process-lifetime flag and the VM writes at its normal
+diagnostic boundary. Multiplexed workers will need independent sinks and a
+supervisor policy for targeting requests. The HTTP worker has not changed mode.
+Before routing traffic, establish request-tagged nonblocking transport and
+provider queues, guarantee bounded slices across supported
 tiers, and verify cancellation, recording, failure containment and
 resource accounting. No benchmark or isolation claim follows from this
 component test.

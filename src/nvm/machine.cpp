@@ -2805,8 +2805,7 @@ private:
     // run as it was.
     void serve_dump_request() const {
         auto* request = limits_.task_dump;
-        if (!request || !request->requested.load(std::memory_order_relaxed)) return;
-        request->requested.store(false, std::memory_order_relaxed);
+        if (!request || !request->take_requested()) return;
         if (request->write) request->write(dump_tasks(request->format));
     }
 

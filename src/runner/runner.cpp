@@ -31,6 +31,7 @@
 #include "platform/error.hpp"
 #include "platform/file.hpp"
 #include "platform/text.hpp"
+#include "platform/windows.hpp"
 
 #include <string_view>
 #endif
@@ -40,25 +41,20 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// The request SIGQUIT sets. A handler may only store to a lock-free atomic.
-std::atomic<nvm::TaskDumpRequest*> signalled_request{nullptr};
-
-#ifdef SIGQUIT
+// The async handler publishes only to process-lifetime, lock-free storage.
+// It must never dereference the stack-owned request, even during teardown.
+std::atomic_flag signal_owner{};
+std::atomic_flag signal_pending{};
+#ifndef _WIN32
+struct sigaction previous_dump_action{};
 extern "C" void request_task_dump(int) {
-    if (auto* request = signalled_request.load(std::memory_order_relaxed)) {
-        request->requested.store(true, std::memory_order_relaxed);
-    }
+    signal_pending.test_and_set(std::memory_order_relaxed);
 }
-#elif defined(SIGBREAK)
-// Ctrl+Break, the C runtime's SIGBREAK, is the counterpart of SIGQUIT's
-// Ctrl+\ (W10). The C runtime calls the handler on the console's control
-// thread after resetting the signal to SIG_DFL, so the handler installs
-// itself again while a TaskDumps lives.
-extern "C" void request_task_dump(int) {
-    if (auto* request = signalled_request.load(std::memory_order_relaxed)) {
-        std::signal(SIGBREAK, request_task_dump);
-        request->requested.store(true, std::memory_order_relaxed);
-    }
+#else
+BOOL WINAPI request_task_dump(DWORD event) {
+    if (event != CTRL_BREAK_EVENT) return FALSE;
+    signal_pending.test_and_set(std::memory_order_relaxed);
+    return TRUE;
 }
 #endif
 
@@ -86,12 +82,25 @@ TaskDumps::TaskDumps(std::optional<nvm::TaskDumpFormat> on_trap) {
         }
         std::cerr.flush();
     };
-    signalled_request.store(&request_, std::memory_order_relaxed);
-#ifdef SIGQUIT
-    std::signal(SIGQUIT, request_task_dump);
-#elif defined(SIGBREAK)
-    std::signal(SIGBREAK, request_task_dump);
+    if (signal_owner.test_and_set(std::memory_order_acquire))
+        throw std::logic_error("two runs requested process task-dump signals");
+    signal_pending.clear(std::memory_order_relaxed);
+#ifndef _WIN32
+    struct sigaction action{};
+    action.sa_handler = request_task_dump;
+    ::sigemptyset(&action.sa_mask);
+    action.sa_flags = SA_RESTART;
+    const bool installed = ::sigaction(SIGQUIT, &action, &previous_dump_action) == 0;
+#else
+    const bool installed = ::SetConsoleCtrlHandler(request_task_dump, TRUE) != 0;
 #endif
+    if (!installed) {
+        signal_owner.clear(std::memory_order_release);
+        // Noninteractive deployments may lack a console. Trap dumps
+        // continue to work without process-directed diagnostics.
+        return;
+    }
+    request_.process_signal = &signal_pending;
 }
 
 struct TraceEvents::Output {
@@ -191,14 +200,13 @@ void TraceEvents::event(const nvm::TaskEvent& event) {
 }
 
 TaskDumps::~TaskDumps() {
-#ifdef SIGQUIT
-    std::signal(SIGQUIT, SIG_DFL);
-#elif defined(SIGBREAK)
-    // First, so that a handler running now does not install itself again.
-    signalled_request.store(nullptr, std::memory_order_relaxed);
-    std::signal(SIGBREAK, SIG_DFL);
+    if (!request_.process_signal) return;
+#ifndef _WIN32
+    (void)::sigaction(SIGQUIT, &previous_dump_action, nullptr);
+#else
+    (void)::SetConsoleCtrlHandler(request_task_dump, FALSE);
 #endif
-    signalled_request.store(nullptr, std::memory_order_relaxed);
+    signal_owner.clear(std::memory_order_release);
 }
 
 Host::Host(const nvm::Capabilities& capabilities, nvm::ServerExchange* exchange, std::uint64_t response_bytes,
@@ -513,9 +521,14 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
     if (options.tier_stats && times_runs(options.limits)) {
         times.emplace(options.started.value_or(std::chrono::steady_clock::now()));
     }
-    TaskDumps dumps(options.task_dump);
     auto limits = options.limits;
-    limits.task_dump = dumps.request();
+    std::optional<TaskDumps> dumps;
+    if (!limits.task_dump) {
+        dumps.emplace(options.task_dump);
+        limits.task_dump = dumps->request();
+    } else if (options.task_dump) {
+        throw std::invalid_argument("a local task-dump request already configures trap dumps");
+    }
     if (times) limits.tier_times = &*times;
     // One cache of lifted blocks for the run, so that its statistics can be
     // reported; the run would otherwise keep its own.

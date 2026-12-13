@@ -40,6 +40,9 @@ struct Host {
 };
 
 struct RunOptions {
+    // An embedder can supply a run-owned limits.task_dump to opt out of
+    // process signal handling. Keep it alive through run(), use a separate
+    // request and sink per context, and set its trap dump policy directly.
     nvm::RunLimits limits;
     bool stats = false;
     std::optional<std::filesystem::path> record;
@@ -96,7 +99,7 @@ private:
 // section 14.1). SIGQUIT (Ctrl+Break, the C runtime's SIGBREAK, on Windows)
 // asks the running image for a dump on standard error and the run
 // continues; `on_trap` adds the full dump when a task traps. Pass request()
-// in RunLimits::task_dump. One at a time per process.
+// in RunLimits::task_dump. One signal-enabled adapter at a time per process.
 class TaskDumps {
 public:
     explicit TaskDumps(std::optional<nvm::TaskDumpFormat> on_trap);

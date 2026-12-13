@@ -285,6 +285,17 @@ struct TaskDumpRequest {
     bool on_trap = false;
     // Receives each dump. The text is empty for an image without tasks.
     std::function<void(const std::string&)> write;
+    // Set by the runner's single process-signal adapter only. The handler
+    // touches this process-lifetime flag, never an execution or its sink.
+    std::atomic_flag* process_signal = nullptr;
+
+    bool take_requested() {
+        const auto order = std::memory_order_relaxed;
+        const bool local = requested.load(order) && requested.exchange(false, order);
+        const bool signal = process_signal && process_signal->test(order);
+        if (signal) process_signal->clear(order);
+        return local || signal;
+    }
 };
 
 enum class TrapKind {

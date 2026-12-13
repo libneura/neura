@@ -69,7 +69,7 @@ public:
     virtual ~BlockTables() = default;
     virtual const nvr::Type& type(std::uint32_t index) const = 0;
     virtual std::uint32_t constant(std::uint32_t type, std::vector<std::uint8_t> payload) = 0;
-    virtual std::uint32_t graph(const nvr::Graph& graph) = 0;
+    virtual std::uint32_t graph(nvr::Graph graph) = 0;
 };
 
 // Little-endian payload of an immediate of scalar type `type`.

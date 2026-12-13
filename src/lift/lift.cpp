@@ -51,7 +51,7 @@ std::string prove_graph(const nvr::Graph& graph, std::uint64_t work, double* pro
         // settled every node and ran out on the lanes, take its intervals.
         const auto* resume = earlier && earlier->advice_use == use ? earlier : nullptr;
         const auto* given = use == AdviceUse::none ? nullptr : advice;
-        const auto overflow =
+        auto overflow =
             resume && resume->safe ? *resume : prove_no_overflow(graph, true, &left, resume, given, use);
         std::string failure;
         if (overflow.exhausted) {
@@ -66,12 +66,14 @@ std::string prove_graph(const nvr::Graph& graph, std::uint64_t work, double* pro
             // The use's allowance ran out, not the caller's work.
             failure = "the advice did not settle the graph";
         } else {
-            if (partial && (overflow.exhausted || overflow.safe)) {
-                *partial = std::make_shared<const OverflowProof>(overflow);
-            }
             if (overflow.exhausted && progress) {
                 *progress = static_cast<double>(overflow.node) /
                             static_cast<double>(std::max<std::size_t>(graph.nodes.size(), 1));
+            }
+            // Only a work-limited verdict can be resumed; a settled verdict
+            // is cached without the wire and group tables.
+            if (partial && failure == exhausted_work) {
+                *partial = std::make_shared<const OverflowProof>(std::move(overflow));
             }
             if (failure.empty() || failure == exhausted_work || use == AdviceUse::none) return failure;
         }

@@ -38,8 +38,8 @@ public:
         return missing;
     }
 
-    std::uint32_t graph(const nvr::Graph& graph) override {
-        graph_ = graph;
+    std::uint32_t graph(nvr::Graph graph) override {
+        graph_ = std::move(graph);
         return missing;
     }
 
@@ -380,7 +380,7 @@ std::optional<nvr::Block> replay(const nvr::Image& image, const nvr::Block& orig
         return std::nullopt;
     }
     block.graph = original.graph;
-    graph = tables.graph_;
+    graph = std::move(tables.graph_);
     if (advice) *advice = synth.circuit().gadget_advice();
     return block;
 }

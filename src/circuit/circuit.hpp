@@ -124,6 +124,10 @@ private:
         Signal input;
     };
 
+    // An opaque instance keeps its nested neurons. Decide before copying
+    // the input signals of a gadget that will not be recorded.
+    bool record_instance() const { return recording_ && (open_.empty() || !open_.back().second); }
+
     // Records the instance of the neuron just created.
     void created();
 

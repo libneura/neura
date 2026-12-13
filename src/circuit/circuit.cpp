@@ -44,7 +44,7 @@ Signal operator-(std::int64_t left, const Signal& right) { return Signal::of(lef
 
 Circuit::Gadget::Gadget(Circuit& circuit, std::initializer_list<const Signal*> inputs, bool opaque)
     : circuit_(&circuit) {
-    if (!circuit.recording_) return;
+    if (!circuit.record_instance()) return;
     std::vector<Signal> signals;
     signals.reserve(inputs.size());
     for (const auto* input : inputs) signals.push_back(*input);
@@ -52,14 +52,12 @@ Circuit::Gadget::Gadget(Circuit& circuit, std::initializer_list<const Signal*> i
 }
 
 Circuit::Gadget::Gadget(Circuit& circuit, const std::vector<Signal>& inputs, bool opaque) : circuit_(&circuit) {
-    if (!circuit.recording_) return;
+    if (!circuit.record_instance()) return;
     open(inputs, opaque);
 }
 
 void Circuit::Gadget::open(std::vector<Signal> inputs, bool opaque) {
     auto& c = *circuit_;
-    // Inside an opaque instance, its neurons stay its own.
-    if (!c.open_.empty() && c.open_.back().second) return;
     c.open_.emplace_back(static_cast<std::uint32_t>(c.instances_.size()), opaque);
     c.instances_.push_back(std::move(inputs));
     open_ = true;
@@ -99,8 +97,10 @@ GadgetAdvice Circuit::gadget_advice() const {
     advice.inputs.reserve(instances_.size());
     for (const auto& inputs : instances_) {
         auto& mapped = advice.inputs.emplace_back();
+        mapped.reserve(inputs.size());
         for (const auto& signal : inputs) {
             auto& wires = mapped.emplace_back();
+            wires.reserve(signal.terms.size());
             for (const auto& [wire, weight] : signal.terms) {
                 const auto final = (wire & neuron_wire) == 0 ? wire : position[wire & ~neuron_wire];
                 if (final != nvr::absent) wires.push_back(final);
@@ -306,12 +306,14 @@ nvr::Graph Circuit::finish() const {
         nvr::Node node;
         node.activation = neurons_[i].activation;
         node.bias = neurons_[i].input.constant;
+        node.edges.reserve(neurons_[i].input.terms.size());
         // Renumbering preserves order, so edges stay sorted by source.
         for (const auto& [wire, weight] : neurons_[i].input.terms) {
             node.edges.push_back({final_wire(wire), weight});
         }
         graph.nodes.push_back(std::move(node));
     }
+    graph.outputs.reserve(outputs_.size());
     for (auto wire : outputs_) {
         graph.outputs.push_back(final_wire(wire));
     }

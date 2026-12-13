@@ -466,7 +466,7 @@ public:
     FunctionOrigin collection_function(const IrType& collection, const Span& span);
     std::pair<IrType, Span> collection_type(SymbolId id) const { return value_types_.at(id); }
     std::uint32_t global(SymbolId global, const Span& where);
-    std::uint32_t graph(const nvr::Graph& graph) override;
+    std::uint32_t graph(nvr::Graph graph) override;
     // The import that an external function is bound to, or nothing when the
     // function has no runtime binding.
     std::optional<std::uint32_t> external_import(SymbolId function, const Span& where);
@@ -1198,7 +1198,7 @@ std::uint32_t Converter::global(SymbolId id, const Span& where) {
     return index;
 }
 
-std::uint32_t Converter::graph(const nvr::Graph& graph) {
+std::uint32_t Converter::graph(nvr::Graph graph) {
     // Deduplicate by encoding, so that blocks with identical circuits share
     // one graph record.
     std::string key;
@@ -1224,7 +1224,7 @@ std::uint32_t Converter::graph(const nvr::Graph& graph) {
     }
     auto [it, inserted] = graphs_.emplace(std::move(key), static_cast<std::uint32_t>(image_.graphs.size()));
     if (inserted) {
-        image_.graphs.push_back(graph);
+        image_.graphs.push_back(std::move(graph));
     }
     return it->second;
 }

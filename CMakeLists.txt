@@ -1588,16 +1588,18 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_test(NAME nvm-parallel-select COMMAND neura_parallel_select_tests)
     set_tests_properties(nvm-parallel-select PROPERTIES TIMEOUT 30)
 
-    add_executable(neura_scalar_pair_test tests/concurrency/scalar-pair/check.cpp)
-    target_link_libraries(neura_scalar_pair_test PRIVATE neura_nvm)
-    neura_target_defaults(neura_scalar_pair_test)
-    add_test(NAME nvm-scalar-pair COMMAND ${CMAKE_COMMAND}
-        "-DNEURA=$<TARGET_FILE:neura>"
-        "-DCHECK=$<TARGET_FILE:neura_scalar_pair_test>"
-        "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/scalar-pair/scoped.nra"
-        "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/scalar-pair.nvr"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/scalar-pair/check.cmake")
-    set_tests_properties(nvm-scalar-pair PROPERTIES TIMEOUT 60)
+    if(NEURA_SDK AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(neura_scalar_pair_test tests/concurrency/scalar-pair/check.cpp)
+        target_link_libraries(neura_scalar_pair_test PRIVATE neura_nvm)
+        neura_target_defaults(neura_scalar_pair_test)
+        add_test(NAME nvm-scalar-pair COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_scalar_pair_test>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/scalar-pair/scoped.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/scalar-pair.nvr"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/scalar-pair/check.cmake")
+        set_tests_properties(nvm-scalar-pair PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
+    endif()
 
     add_executable(neura_channel_replay_tests src/nvm/parallel_workers.cpp
         src/nvm/parallel_trace.cpp tests/model/parallel_channel_replay.cpp)

@@ -144,7 +144,143 @@ void Lowering::prepare_evaluation(const IrNode& op, std::set<SymbolId>& seen, bo
         for (const auto& child : *region) prepare_evaluation(child, seen, direct);
 }
 
-IrNode Lowering::fold(IrNode input, const Span& at, bool discard, const std::vector<Names>* arms) {
+namespace {
+
+// The lowered size of unrolled `comptime for` copies in one build, counted
+// in statements and expressions of the copied bodies (E1503). It bounds the
+// compiler's memory whatever the host has.
+constexpr std::size_t max_unrolled_size = 100'000;
+
+std::size_t syntax_size(const Expr& e);
+std::size_t syntax_size(const std::vector<Statement>& list);
+
+std::size_t syntax_size(const MatchArm& arm) {
+    return (arm.guard ? syntax_size(*arm.guard) : 0) + (arm.value ? syntax_size(*arm.value) : 0) +
+           syntax_size(arm.body);
+}
+
+std::size_t syntax_size(const Expr& e) {
+    std::size_t size = 1;
+    for (const auto& child : e.operands) size += syntax_size(child);
+    if (e.projection) size += syntax_size(*e.projection);
+    if (e.match) {
+        for (const auto& subject : e.match->expressions) size += syntax_size(subject);
+        for (const auto& arm : e.match->arms) size += syntax_size(arm);
+    }
+    if (e.lambda) size += syntax_size(e.lambda->body);
+    return size;
+}
+
+std::size_t syntax_size(const std::vector<Statement>& list) {
+    std::size_t size = 0;
+    for (const auto& stmt : list) {
+        size += 1 + syntax_size(stmt.initializer) + syntax_size(stmt.body) + syntax_size(stmt.step) +
+                syntax_size(stmt.alternative);
+        for (const auto& expr : stmt.expressions) size += syntax_size(expr);
+        for (const auto& arm : stmt.arms) size += syntax_size(arm);
+        if (stmt.declaration) {
+            if (stmt.declaration->initializer) size += syntax_size(*stmt.declaration->initializer);
+            size += syntax_size(stmt.declaration->body);
+        }
+    }
+    return size;
+}
+
+// The text NVM gives a program trap (src/nvm/machine.cpp, reason_text), so
+// a compile-time trap carries the message the run-time trap does.
+std::string trap_text(std::uint32_t reason) {
+    switch (reason) {
+    case 1: return "source arithmetic failure (trap reason 1)";
+    case 2: return "source bounds failure (trap reason 2)";
+    case 3: return "explicit program failure (trap reason 3)";
+    case 4: return "invalid dispatch (trap reason 4)";
+    case 5: return "collection modified during iteration (trap reason 5)";
+    case 8: return "absent optional value (trap reason 8)";
+    default: return {};
+    }
+}
+
+} // namespace
+
+// Embedding is evaluated only outside generic code and functions with
+// comptime parameters (Comptime.md, Std.Comptime), at any depth of calls.
+bool Lowering::in_specialization(const Context& ctx) const {
+    if (ctx.dependent) return true;
+    for (auto id = ctx.function != no_symbol ? ctx.function : ctx.owner; id != no_symbol; id = symbol(id).owner) {
+        const auto& item = symbol(id);
+        if (instances_.contains(id) || abstract_.contains(id)) return true;
+        if (item.kind == SymbolKind::Function && !item.generics.empty()) return true;
+        if (item.kind == SymbolKind::File) break;
+    }
+    return false;
+}
+
+std::optional<Span> Lowering::const_keyword(SymbolId id) const {
+    if (const auto found = const_spans_.find(id); found != const_spans_.end()) return found->second;
+    // An exported or static binding: the first `const` word of its
+    // declaration, after `export` and `static`.
+    const auto& at = symbol(id).span;
+    const auto source = SourceMap::global().find(at.file);
+    if (!source || at.file.empty()) return std::nullopt;
+    const auto text = source->text().substr(at.offset, at.length);
+    for (std::size_t i = text.find("const"); i != std::string_view::npos; i = text.find("const", i + 1)) {
+        const bool start = i == 0 || !(std::isalnum(static_cast<unsigned char>(text[i - 1])) || text[i - 1] == '_');
+        const bool end = i + 5 >= text.size() ||
+                         !(std::isalnum(static_cast<unsigned char>(text[i + 5])) || text[i + 5] == '_');
+        if (!start || !end) continue;
+        // `static` may not modify comptime (E0274), and a comptime member
+        // is the class's own: the fix replaces `static const` as one word.
+        auto first = i;
+        if (const auto before = text.substr(0, i); before.ends_with(' ')) {
+            const auto word = before.find_last_not_of(" \t");
+            if (word != std::string_view::npos && word + 1 >= 6 && before.substr(word - 5, 6) == "static" &&
+                (word < 6 || !(std::isalnum(static_cast<unsigned char>(before[word - 6])) || before[word - 6] == '_')) &&
+                before.substr(word + 1).find('\n') == std::string_view::npos)
+                first = word - 5;
+        }
+        const auto length = i + 5 - first;
+        i = first;
+        Span keyword = at;
+        keyword.offset = at.offset + static_cast<unsigned>(i);
+        keyword.length = static_cast<unsigned>(length);
+        keyword.column = at.column;
+        // Columns count bytes on the line of the keyword.
+        const auto before = text.substr(0, i);
+        const auto newline = before.rfind('\n');
+        if (newline == std::string_view::npos) keyword.column = at.column + static_cast<unsigned>(i);
+        else {
+            keyword.line = at.line + static_cast<unsigned>(std::count(before.begin(), before.end(), '\n'));
+            keyword.column = static_cast<unsigned>(i - newline);
+        }
+        return keyword;
+    }
+    return std::nullopt;
+}
+
+// E1500's fix applies when the binding's initializer is itself a
+// compile-time expression: it evaluates with only compile-time inputs.
+bool Lowering::compile_time_initializer(SymbolId id) {
+    if (id >= entries_.size() || !entries_[id].declaration || !trial_bindings_.insert(id).second) return false;
+    struct Leave {
+        std::set<SymbolId>& trial;
+        SymbolId id;
+        ~Leave() { trial.erase(id); }
+    } leave{trial_bindings_, id};
+    const auto& decl = *entries_[id].declaration;
+    if (!decl.constant || decl.comptime || decl.last || !decl.initializer || decl.kind != DeclKind::Binding)
+        return false;
+    SpeculativeDiagnostics speculative(SpeculativeDiagnostics::Discard::All);
+    try {
+        auto ctx = context(symbol(id).owner);
+        const auto expected = decl.type ? std::optional{type(*decl.type, ctx)} : std::nullopt;
+        evaluate(*decl.initializer, ctx, expected ? &*expected : nullptr);
+        return true;
+    } catch (const Diagnostic&) {
+        return false;
+    }
+}
+
+IrNode Lowering::fold(IrNode input, const Span& at, bool discard, const std::vector<Names>* arms, bool specializing) {
     std::set<SymbolId> seen;
     prepare_evaluation(input, seen, true);
     reference::Limits limits;
@@ -170,7 +306,13 @@ IrNode Lowering::fold(IrNode input, const Span& at, bool discard, const std::vec
         parts.operands = {std::move(kind), std::move(name), std::move(qualified)};
         return parts;
     };
-    limits.embed = [&](SymbolId id, const std::string& argument, const Span& site) {
+    limits.embed = [&, specializing](SymbolId id, const std::string& argument, const Span& site) {
+        // Through any chain of compile-time helpers: a specialization
+        // reads the importer's build, so it never embeds a file.
+        if (specializing)
+            throw Diagnostic(at, "embedding is not allowed inside a specialization").with_code("E1507")
+                .label(site, "embedding requested here")
+                .note("embed the file in a comptime binding outside generic code and pass its value in");
         return embedded_file(id, argument, site);
     };
     limits.depth = 1024;
@@ -180,16 +322,39 @@ IrNode Lowering::fold(IrNode input, const Span& at, bool discard, const std::vec
     auto outcome = evaluator.evaluate(input);
     if (outcome.status != reference::Status::Returned || !outcome.result) {
         const bool binding = outcome.binding != no_symbol;
-        auto error = Diagnostic(binding ? outcome.location : at, "compile-time evaluation failed: " + outcome.reason)
+        if (binding && abstract_inputs_.contains(outcome.binding)) ++dependent_failures_;
+        auto reason = outcome.reason;
+        // A trap reads as the run-time trap does, then the evaluator's
+        // detail when it adds one.
+        if (outcome.status == reference::Status::Trapped && !trap_text(outcome.trap_reason).empty())
+            reason = trap_text(outcome.trap_reason) + (reason.empty() ? "" : ": " + reason);
+        auto error = Diagnostic(binding ? outcome.location : at, "compile-time evaluation failed: " + reason)
             .with_code("E1502");
+        if (outcome.status == reference::Status::Unsupported && !binding) {
+            error = Diagnostic(at, "invalid compile-time operation: " + reason).with_code("E1501");
+        }
         if (binding) error.with_code("E1500");
         if (outcome.status == reference::Status::LimitReached) error.with_code("E1503");
-        if (binding && constant_candidates_.contains(outcome.binding) && const_spans_.contains(outcome.binding))
-            error.suggest("declare this binding comptime", const_spans_.at(outcome.binding), "comptime",
-                          Applicability::MachineApplicable);
+        if (binding && trial_bindings_.empty()) {
+            if (constant_candidates_.contains(outcome.binding) || compile_time_initializer(outcome.binding)) {
+                if (const auto keyword = const_keyword(outcome.binding))
+                    error.suggest("declare this binding comptime", *keyword, "comptime",
+                                  Applicability::MachineApplicable);
+            }
+        }
         if (!outcome.location.file.empty()) error.label(outcome.location, "evaluation stopped here");
-        for (const auto& [id, site] : outcome.stack)
-            error.label(site, "while evaluating " + symbol(id).name);
+        // A deep stack keeps its outermost and innermost frames.
+        constexpr std::size_t kept = 4;
+        const auto& stack = outcome.stack;
+        for (std::size_t i = 0; i < stack.size(); ++i) {
+            if (stack.size() > 2 * kept + 1 && i == kept) {
+                error.note(std::to_string(stack.size() - 2 * kept) + " more frames of the evaluation stack are "
+                           "not shown");
+                i = stack.size() - kept - 1;
+                continue;
+            }
+            error.label(stack[i].second, "while evaluating " + symbol(stack[i].first).name);
+        }
         error.note("evaluation started here at " + at.file + ":" + std::to_string(at.line));
         throw error;
     }
@@ -226,11 +391,13 @@ IrNode Lowering::evaluate(const Expr& expr, Context ctx, const IrType* expected,
         auto trap = node(IrOp::TrapMessage, expr.span);
         trap.operands.push_back(value(expr.operands[1], ctx, &string_type));
         if (ctx.untaken) return node(IrOp::Block, expr.span);
-        return fold(std::move(trap), expr.span, true);
+        return fold(std::move(trap), expr.span, true, nullptr, in_specialization(ctx));
     }
+    if (ctx.abstract && depends(expr, ctx))
+        dependent_use(expr.span, "this compile-time expression depends on a template parameter");
     auto input = discard ? expression(expr, ctx) : value(expr, ctx, expected);
     if (ctx.untaken || input.op == IrOp::Reflect) return input;
-    return fold(std::move(input), expr.span, discard);
+    return fold(std::move(input), expr.span, discard, nullptr, in_specialization(ctx));
 }
 
 // Local bindings and prefixed expressions have no storage declaration.
@@ -341,7 +508,11 @@ void Lowering::check_arm_names(const MatchArm& arm, Context& ctx, BoundNames nam
 }
 
 void Lowering::check_names(const std::vector<Statement>& list, Context& ctx, BoundNames names) {
-    for (const auto& stmt : list) {
+    for (const auto& stmt : list) check_statement_names(stmt, ctx, names);
+}
+
+void Lowering::check_statement_names(const Statement& stmt, Context& ctx, BoundNames& names) {
+    {
         const Nest nest(*this, stmt.span);
         auto inner = names;
         check_names(stmt.initializer, ctx, inner);
@@ -400,8 +571,11 @@ bool Lowering::depends(const Expr& expr, Context& ctx) {
     if (!ctx.dependent) return false;
     const auto parameter = [&](const std::string& name) {
         const auto id = find(name, ctx, expr.span);
-        return id != no_symbol && instances_.contains(symbol(id).owner) &&
-               (constants_.contains(id) || symbol(id).kind == SymbolKind::Alias);
+        if (id == no_symbol) return false;
+        if (abstract_inputs_.contains(id) || (ctx.abstract && abstract_names_.contains(name))) return true;
+        return instances_.contains(symbol(id).owner) &&
+               (constants_.contains(id) || symbol(id).kind == SymbolKind::Alias ||
+                (symbol(id).kind == SymbolKind::TypeParameter && abstract_.contains(symbol(id).owner)));
     };
     const auto nested = [&](auto&& self, const TypeSyntax& t) -> bool {
         if (parameter(t.name) || (t.value_argument && depends(*t.value_argument, ctx))) return true;
@@ -423,6 +597,8 @@ bool Lowering::depends(const Expr& expr, Context& ctx) {
 
 IrNode Lowering::compile_statement(const Statement& stmt, Context& ctx) {
     auto result = node(IrOp::Block, stmt.span);
+    if (ctx.abstract && !stmt.expressions.empty() && depends(stmt.expressions.front(), ctx))
+        dependent_use(stmt.span, "this comptime statement depends on a template parameter");
     if (stmt.kind == StmtKind::Expression) {
         evaluate(stmt.expressions.at(0), ctx, nullptr, true);
     } else if (stmt.kind == StmtKind::If) {
@@ -467,9 +643,17 @@ IrNode Lowering::compile_statement(const Statement& stmt, Context& ctx) {
             };
             check_control(check_control, stmt.body);
         }
+        // Each copy is lowered code, so the copies are charged by their
+        // size against a fixed budget, whatever the host's memory.
+        const auto size = syntax_size(stmt.body);
         for (const auto& item : items.operands) {
             if (++copies_ > build_.steps)
                 throw Diagnostic(stmt.span, "comptime for step budget exhausted").with_code("E1503");
+            unrolled_ += size;
+            if (unrolled_ > max_unrolled_size)
+                throw Diagnostic(stmt.span, "comptime for unrolls more than " + std::to_string(max_unrolled_size) +
+                                            " statements and expressions in this build").with_code("E1503")
+                    .note("each copy of the body counts its statements and expressions");
             auto iteration = ctx;
             iteration.unroll_depth = ctx.loops;
             const auto id = add(SymbolKind::Local, decl.name, decl.span, ctx.owner);
@@ -610,7 +794,7 @@ IrNode Lowering::compile_match(const Statement& stmt, Context& ctx, bool produce
     }
     // Reuse the actual pattern locals, including a nested or reordered
     // payload. This also evaluates a subject and its guards exactly once.
-    const auto choice = fold(std::move(selector), stmt.span, false, &scopes);
+    const auto choice = fold(std::move(selector), stmt.span, false, &scopes, in_specialization(ctx));
     const auto index = std::stoull(choice.text);
     if (!produces && !ctx.untaken) decisions_[ctx.function][&stmt].push_back(index);
     const auto& arm = stmt.arms.at(index);
@@ -659,8 +843,12 @@ IrNode Lowering::project(const Expr& expr, Context& ctx) {
     }
     if (position.type.kind != TypeKind::Integer || position.text.starts_with('-'))
         throw Diagnostic(expr.span, "expected a compile-time tuple index or field descriptor").with_code("E1505");
-    if (value(expr.operands.front(), ctx).type.kind != TypeKind::Tuple)
+    const auto subject = value(expr.operands.front(), ctx).type;
+    if (subject.kind != TypeKind::Tuple)
         throw Diagnostic(expr.span, "integer projection requires a tuple").with_code("E1505");
+    if (std::stoull(position.text) >= subject.arguments.size())
+        throw Diagnostic(expr.span, "tuple index " + position.text + " is out of range for a tuple of " +
+                                    std::to_string(subject.arguments.size()) + " elements").with_code("E1505");
     Expr access = expr;
     access.projection.reset();
     access.kind = ExprKind::Index;
@@ -678,7 +866,8 @@ namespace {
 struct TemplateUse {
     bool dependent = false;
     std::vector<const Expr*> embeddings;
-    std::set<std::string> callees;
+    // Every array length written in the declaration (F9: their types).
+    std::vector<const Expr*> lengths;
 
     void inspect(const TypeSyntax& t) {
         if (t.value_argument) {
@@ -687,6 +876,7 @@ struct TemplateUse {
         }
         for (const auto& length : t.lengths) if (length) {
             dependent = true;
+            lengths.push_back(length.get());
             inspect(*length);
         }
         for (const auto& nested : t.arguments) inspect(nested);
@@ -699,8 +889,6 @@ struct TemplateUse {
         if (expr.projection) inspect(*expr.projection);
         if (expr.kind == ExprKind::Call) {
             const auto& callee = expr.operands.front();
-            if (callee.kind == ExprKind::Name || callee.kind == ExprKind::Member)
-                callees.insert(callee.text);
             if (callee.text == "embed_bytes" || callee.text == "embed_text") embeddings.push_back(&callee);
         }
         for (const auto& operand : expr.operands) inspect(operand);
@@ -736,6 +924,74 @@ struct TemplateUse {
     }
 };
 
+// Whether syntax names one of `names`: a name, the root of a type's name
+// or of a member access, anywhere inside.
+struct Mentions {
+    const std::set<std::string>& names;
+
+    bool type(const TypeSyntax& t) const {
+        if (names.contains(t.name.substr(0, t.name.find('.')))) return true;
+        if (t.value_argument && expr(*t.value_argument)) return true;
+        for (const auto& length : t.lengths) if (length && expr(*length)) return true;
+        for (const auto& argument : t.arguments) if (type(argument)) return true;
+        return false;
+    }
+
+    bool expr(const Expr& e) const {
+        if (e.kind == ExprKind::Name && names.contains(e.text)) return true;
+        if (e.type && type(*e.type)) return true;
+        for (const auto& t : e.type_arguments) if (type(t)) return true;
+        if (e.projection && expr(*e.projection)) return true;
+        for (const auto& child : e.operands) if (expr(child)) return true;
+        if (e.match && statement(*e.match)) return true;
+        if (e.lambda && declaration(*e.lambda)) return true;
+        return false;
+    }
+
+    bool arm(const MatchArm& a) const {
+        if (a.guard && expr(*a.guard)) return true;
+        if (a.value && expr(*a.value)) return true;
+        if (a.pattern && pattern(*a.pattern)) return true;
+        return statements(a.body);
+    }
+
+    bool pattern(const PatternSyntax& p) const {
+        if (p.type && type(*p.type)) return true;
+        for (const auto& part : p.elements) if (pattern(part)) return true;
+        return false;
+    }
+
+    bool statement(const Statement& stmt) const {
+        for (const auto& e : stmt.expressions) if (expr(e)) return true;
+        if (stmt.declaration && declaration(*stmt.declaration)) return true;
+        for (const auto* list : {&stmt.body, &stmt.alternative, &stmt.initializer, &stmt.step})
+            if (statements(*list)) return true;
+        for (const auto& a : stmt.arms) if (arm(a)) return true;
+        return false;
+    }
+
+    bool statements(const std::vector<Statement>& list) const {
+        return std::ranges::any_of(list, [&](const Statement& stmt) { return statement(stmt); });
+    }
+
+    bool declaration(const Declaration& decl) const {
+        if (decl.type && type(*decl.type)) return true;
+        for (const auto& p : decl.parameters) {
+            if (type(p.type) || (p.default_value && expr(*p.default_value))) return true;
+        }
+        for (const auto& g : decl.generics)
+            for (const auto& bound : g.bounds) if (type(bound)) return true;
+        if (decl.initializer && expr(*decl.initializer)) return true;
+        return statements(decl.body);
+    }
+};
+
+// The names a statement binds in its enclosing block.
+void declared_names(const Statement& stmt, std::set<std::string>& names) {
+    if (stmt.declaration) names.insert(stmt.declaration->name);
+    for (const auto& binding : stmt.bindings) names.insert(binding.text);
+}
+
 // Length-prefixed parts distinguish arbitrary string bytes and nested
 // aggregate shapes. Source locations do not affect identity.
 void key_part(std::string& key, const std::string& s) {
@@ -756,68 +1012,237 @@ void key_value(std::string& key, const IrNode& value) {
 
 } // namespace
 
-// A generic wrapper may forward an argument to a value template without
-// spelling any compile-time form itself. Propagate that dependence before
-// resolving signatures, including mutually recursive wrappers.
-void Lowering::discover_templates(const std::vector<ParsedFile>& files) {
-    std::set<std::string> names;
-    for (auto id : templates_) names.insert(symbol(id).name);
-    std::map<const Declaration*, std::set<std::string>> calls;
-    const auto inspect = [&](auto&& self, const Declaration& decl) -> void {
-        // A non-generic method can still inspect the type parameter of
-        // its enclosing class. The class must be concrete before we fold
-        // a structural reflection call inside that method.
-        if (!decl.generics.empty() && decl.kind == DeclKind::Class) {
-            for (const auto& method : decl.members) {
-                if (method.kind != DeclKind::Function || !method.has_body ||
-                    !std::ranges::any_of(method.tags, [](const auto& tag) { return tag.name == "Pure"; }))
-                    continue;
-                TemplateUse use;
-                use.inspect(method);
-                if (use.callees.contains("of")) forwarded_.insert(&decl);
-            }
-        }
-        if (needs_specialization(decl)) names.insert(decl.name);
-        else if (decl.kind == DeclKind::Function && decl.has_body && !decl.generics.empty()) {
-            TemplateUse use;
-            use.inspect(decl);
-            if (use.callees.contains("of") && std::ranges::any_of(decl.tags, [](const auto& t) {
-                    return t.name == "Pure";
-                })) {
-                forwarded_.insert(&decl);
-                names.insert(decl.name);
-            }
-            calls.emplace(&decl, std::move(use.callees));
-        }
-        for (const auto& child : decl.members) self(self, child);
-    };
-    for (const auto& file : files) {
-        if (!file.library_path.empty()) continue;
-        for (const auto& statement : file.statements)
-            if (statement.declaration) inspect(inspect, *statement.declaration);
-    }
-    bool changed;
-    do {
-        changed = false;
-        for (const auto& [decl, callees] : calls) {
-            if (forwarded_.contains(decl)) continue;
-            if (std::ranges::any_of(callees, [&](const auto& name) { return names.contains(name); })) {
-                forwarded_.insert(decl);
-                changed |= names.insert(decl->name).second;
-            }
-        }
-    } while (changed);
-}
-
-bool Lowering::needs_specialization(const Declaration& decl) const {
-    if (forwarded_.contains(&decl)) return true;
+// A declaration becomes a template only for a reason in its own code:
+// a comptime or value parameter, or (Comptime.md, Untaken branches) a
+// compile-time construct that depends on one of its type parameters. A
+// function decides it from resolved symbols when its signature resolves,
+// including a call of another template with arguments that depend on its
+// type parameters and, in a `.Pure` function, a reflection of one of them.
+bool Lowering::needs_specialization(const Declaration& decl, SymbolId id) {
     for (const auto& p : decl.parameters) if (p.comptime) return true;
     for (const auto& p : decl.generics) if (p.comptime) return true;
     if (decl.generics.empty()) return false;
     if (decl.comptime) return true;
+    if (decl.kind == DeclKind::Function) return depends_on_generics(decl, id);
     TemplateUse use;
     use.inspect(decl);
-    return use.dependent;
+    if (use.dependent) return true;
+    // A class whose `.Pure` method reflects on a type: its type
+    // parameters are known only in each instance. The reflection is the
+    // `of` member of the module that an import of the class's file names.
+    if (decl.kind != DeclKind::Class) return false;
+    for (const auto& method : decl.members) {
+        if (method.kind != DeclKind::Function || !method.has_body ||
+            std::ranges::none_of(method.tags, [](const auto& tag) { return tag.name == "Pure"; }))
+            continue;
+        bool reflects = false;
+        const auto visit = [&](auto&& self, const Expr& e) -> void {
+            if (e.kind == ExprKind::Call && !e.type_arguments.empty()) {
+                const auto& callee = e.operands.front();
+                if (callee.kind == ExprKind::Member && !callee.projection && callee.text == "of" &&
+                    callee.operands.front().kind == ExprKind::Name &&
+                    reflection_import(callee.operands.front().text, decl.span.file))
+                    reflects = true;
+            }
+            for (const auto& child : e.operands) self(self, child);
+            if (e.match) {
+                for (const auto& subject : e.match->expressions) self(self, subject);
+                for (const auto& arm : e.match->arms) {
+                    if (arm.value) self(self, *arm.value);
+                    if (arm.guard) self(self, *arm.guard);
+                }
+            }
+        };
+        const auto walk = [&](auto&& self, const std::vector<Statement>& list) -> void {
+            for (const auto& stmt : list) {
+                for (const auto& e : stmt.expressions) visit(visit, e);
+                if (stmt.declaration && stmt.declaration->initializer) visit(visit, *stmt.declaration->initializer);
+                for (const auto* nested : {&stmt.body, &stmt.alternative, &stmt.initializer, &stmt.step})
+                    self(self, *nested);
+                for (const auto& arm : stmt.arms) self(self, arm.body);
+            }
+        };
+        walk(walk, method.body);
+        if (method.initializer) visit(visit, *method.initializer);
+        if (reflects) return true;
+    }
+    return false;
+}
+
+// Whether `name`, bound in `file`, imports Std.Reflect.Type.TypeDescriptor.
+bool Lowering::reflection_import(const std::string& name, const std::string& file) const {
+    const auto source = std::ranges::find(*files_, file, &ParsedFile::file);
+    if (source == files_->end()) return false;
+    for (const auto& stmt : source->statements) {
+        if (!stmt.declaration || stmt.declaration->name != name || !stmt.declaration->initializer ||
+            stmt.declaration->initializer->kind != ExprKind::Import)
+            continue;
+        const auto& init = *stmt.declaration->initializer;
+        for (const auto& import : source->imports) {
+            if (import.name != init.text || import.artifact_path != init.import_path.value_or("") || import.artifact)
+                continue;
+            const auto target = std::ranges::find(*files_, import.file, &ParsedFile::file);
+            return target != files_->end() && target->library_path == "std/reflect/type/type-descriptor.nra";
+        }
+    }
+    return false;
+}
+
+// Whether `id`, a function, is or will be a template. Mutually recursive
+// generic functions without another reason are not.
+bool Lowering::template_callee(SymbolId id) {
+    if (templates_.contains(id)) return true;
+    if (id >= entries_.size() || !entries_[id].declaration || symbol(id).kind != SymbolKind::Function ||
+        instances_.contains(id) || entries_[id].resolution == Resolution::Resolved)
+        return false;
+    const auto& decl = *entries_[id].declaration;
+    if (decl.kind != DeclKind::Function) return false;
+    if (const auto known = template_decisions_.find(&decl); known != template_decisions_.end()) return known->second;
+    if (deciding_.contains(&decl)) {
+        // Assumed not a template while it is being decided: a function
+        // decided meanwhile keeps no answer unless it has its own reason.
+        provisional_ = true;
+        return false;
+    }
+    return needs_specialization(decl, id);
+}
+
+bool Lowering::depends_on_generics(const Declaration& decl, SymbolId id) {
+    if (const auto known = template_decisions_.find(&decl); known != template_decisions_.end()) return known->second;
+    if (!deciding_.insert(&decl).second) {
+        provisional_ = true;
+        return false;
+    }
+    const bool outer_provisional = std::exchange(provisional_, false);
+    struct Leave {
+        std::set<const Declaration*>& deciding;
+        const Declaration* decl;
+        ~Leave() { deciding.erase(decl); }
+    } leave{deciding_, &decl};
+    // The type parameters, and the parameters and comptime locals whose
+    // types or values are written with them.
+    std::set<std::string> names;
+    for (const auto& p : decl.generics) names.insert(p.name);
+    const Mentions mentions{names};
+    for (const auto& p : decl.parameters) if (mentions.type(p.type)) names.insert(p.name);
+    const bool pure = std::ranges::any_of(decl.tags, [](const auto& tag) { return tag.name == "Pure"; });
+    auto scope = context(symbol(id).owner);
+    // Names the function binds itself, which hide outer declarations.
+    std::set<std::string> own;
+    for (const auto& p : decl.parameters) own.insert(p.name);
+    for (const auto& p : decl.generics) own.insert(p.name);
+    const auto lookup = [&](const Expr& callee) -> SymbolId {
+        SpeculativeDiagnostics speculative(SpeculativeDiagnostics::Discard::All);
+        const auto& base_name = callee.kind == ExprKind::Member && !callee.operands.empty() &&
+                                        callee.operands.front().kind == ExprKind::Name
+                                    ? callee.operands.front().text
+                                    : callee.text;
+        if (own.contains(base_name)) return no_symbol;
+        try {
+            if (callee.kind == ExprKind::Name) return find(callee.text, scope, callee.span);
+            if (callee.kind != ExprKind::Member || callee.projection || callee.operands.front().kind != ExprKind::Name)
+                return no_symbol;
+            const auto base = find(callee.operands.front().text, scope, callee.span);
+            if (base == no_symbol) return no_symbol;
+            resolve(base);
+            if (symbol(base).type.kind != TypeKind::Module) return no_symbol;
+            return member(symbol(base).type.symbol, callee.text, true);
+        } catch (const Diagnostic&) {
+            return no_symbol;
+        }
+    };
+    bool dependent = false;
+    std::function<void(const std::vector<Statement>&)> nested_body;
+    const auto type_use = [&](auto&& self, const TypeSyntax& t) -> void {
+        for (const auto& length : t.lengths) if (length && mentions.expr(*length)) dependent = true;
+        if (t.value_argument && mentions.expr(*t.value_argument)) dependent = true;
+        for (const auto& argument : t.arguments) self(self, argument);
+        if (dependent || t.arguments.empty() || !mentions.type(t)) return;
+        // A type template applied to this function's type parameters.
+        SpeculativeDiagnostics speculative(SpeculativeDiagnostics::Discard::All);
+        try {
+            const auto target = find(t.name.substr(0, t.name.find('.')), scope, t.span);
+            if (target != no_symbol && t.name.find('.') == std::string::npos && templates_.contains(target))
+                dependent = true;
+        } catch (const Diagnostic&) {
+        }
+    };
+    const auto visit = [&](auto&& self, const Expr& e) -> void {
+        if (dependent) return;
+        if ((e.comptime || e.projection) && mentions.expr(e)) dependent = true;
+        if (e.type) type_use(type_use, *e.type);
+        for (const auto& t : e.type_arguments) type_use(type_use, t);
+        if (e.kind == ExprKind::Call && mentions.expr(e)) {
+            const auto callee = lookup(e.operands.front());
+            if (callee != no_symbol) {
+                const auto file = source_file(program_, callee);
+                const bool reflection = file != no_symbol &&
+                    symbol(file).library_path == "std/reflect/type/type-descriptor.nra" && symbol(callee).name == "of";
+                if ((reflection && pure) || template_callee(callee)) dependent = true;
+            }
+        }
+        for (const auto& child : e.operands) self(self, child);
+        if (e.projection) self(self, *e.projection);
+        if (e.lambda) {
+            for (const auto& p : e.lambda->parameters) own.insert(p.name);
+            nested_body(e.lambda->body);
+        }
+        if (e.match) {
+            if (e.match->comptime && mentions.statement(*e.match)) dependent = true;
+            for (const auto& subject : e.match->expressions) self(self, subject);
+            for (const auto& arm : e.match->arms) {
+                if (arm.guard) self(self, *arm.guard);
+                if (arm.value) self(self, *arm.value);
+            }
+        }
+    };
+    const auto walk = [&](auto&& self, const std::vector<Statement>& list) -> void {
+        for (const auto& stmt : list) {
+            if (dependent) return;
+            if (stmt.comptime) {
+                // The condition, subject or collection, and match guards.
+                for (const auto& e : stmt.expressions) if (mentions.expr(e)) dependent = true;
+                for (const auto& arm : stmt.arms) if (arm.guard && mentions.expr(*arm.guard)) dependent = true;
+                if (stmt.kind == StmtKind::Match && std::ranges::any_of(stmt.arms, [&](const MatchArm& arm) {
+                        return arm.pattern && mentions.pattern(*arm.pattern);
+                    }))
+                    dependent = true;
+            }
+            for (const auto& e : stmt.expressions) visit(visit, e);
+            if (stmt.declaration) {
+                const auto& d = *stmt.declaration;
+                if (d.type) type_use(type_use, *d.type);
+                const bool mentioned = (d.type && mentions.type(*d.type)) ||
+                                       (d.initializer && mentions.expr(*d.initializer));
+                if (d.comptime && mentioned) dependent = true;
+                if (mentioned) names.insert(d.name);
+                own.insert(d.name);
+                if (d.initializer) visit(visit, *d.initializer);
+                for (const auto& p : d.parameters) type_use(type_use, p.type);
+                self(self, d.body);
+            }
+            for (const auto* nested : {&stmt.initializer, &stmt.body, &stmt.alternative, &stmt.step})
+                self(self, *nested);
+            for (const auto& arm : stmt.arms) {
+                if (arm.guard) visit(visit, *arm.guard);
+                if (arm.value) visit(visit, *arm.value);
+                self(self, arm.body);
+            }
+        }
+    };
+    nested_body = [&](const std::vector<Statement>& list) { walk(walk, list); };
+    if (decl.type) type_use(type_use, *decl.type);
+    for (const auto& p : decl.parameters) {
+        type_use(type_use, p.type);
+        if (p.default_value) visit(visit, *p.default_value);
+    }
+    walk(walk, decl.body);
+    if (decl.initializer) visit(visit, *decl.initializer);
+    // A negative answer that assumed a function still being decided is
+    // final only for the outermost decision.
+    if (dependent || !provisional_ || deciding_.size() == 1) template_decisions_[&decl] = dependent;
+    provisional_ = outer_provisional || (provisional_ && deciding_.size() > 1);
+    return dependent;
 }
 
 // A later parameter's type or default can refer to earlier inputs.
@@ -870,7 +1295,9 @@ void Lowering::check_inputs(const Declaration& decl, const std::map<std::string,
     std::size_t size = 0;
     const auto check_size = [&](auto&& self, const IrType& t, std::size_t depth) -> void {
         if (depth > limits.max_depth || ++size > limits.max_type_size)
-            throw Diagnostic(at, "comptime type argument exceeds specialization limits").with_code("E1503");
+            throw Diagnostic(at, "the type arguments of '" + decl.name + "' exceed the limits of generic "
+                                 "specialization: deeper than " + std::to_string(limits.max_depth) + " levels or more than " +
+                                 std::to_string(limits.max_type_size) + " parts").with_code("E0808");
         for (const auto& a : t.arguments) self(self, a, depth + 1);
         if (const auto instance = instance_inputs_.find(t.symbol); instance != instance_inputs_.end())
             for (const auto& a : instance->second) self(self, a.type, depth + 1);
@@ -1048,7 +1475,9 @@ IrNode Lowering::specialize_call(const Expr& expr, Context& ctx, IrNode callee, 
     auto [slot, fresh] = specializations_.try_emplace({target, key}, no_symbol);
     if (fresh) {
         if (specializations_.size() > SpecializationLimits{}.max_instances)
-            throw Diagnostic(expr.span, "comptime specialization limit exceeded").with_code("E1503");
+            throw Diagnostic(expr.span, "generic specialization creates more than " +
+                                        std::to_string(SpecializationLimits{}.max_instances) + " instances")
+                .with_code("E0808").label("instantiates '" + decl.name + "'");
         auto id = add(SymbolKind::Function, decl.name + "$" + std::to_string(specializations_.size()),
                       decl.span, symbol(target).owner);
         slot->second = id;
@@ -1312,7 +1741,7 @@ std::optional<IrNode> Lowering::build_call(const Expr& expr, Context& ctx, Symbo
         return literal(found->second.second);
     }
     if (name != "embed_text" && name != "embed_bytes") return {};
-    if (ctx.dependent || (ctx.function != no_symbol && !symbol(ctx.function).generics.empty()))
+    if (in_specialization(ctx))
         throw Diagnostic(at, "embedding is not allowed inside a specialization").with_code("E1507");
     if (ctx.untaken || (compile_only_.contains(ctx.function) && !ctx.evaluating &&
                         expr.operands[1].kind != ExprKind::String)) {
@@ -1418,7 +1847,7 @@ void Lowering::save_template(SymbolId id, const Declaration& decl) {
     auto scope = context(symbol(id).owner);
     // A template with no callers still has lexical scope. Resolve its
     // independent names before storing unselected code in the artifact.
-    if (decl.kind == DeclKind::Function && !forwarded_.contains(&decl)) {
+    if (decl.kind == DeclKind::Function) {
         for (const auto& p : decl.generics)
             for (const auto& bound : p.bounds) check_names(bound, scope, names);
         for (const auto& p : decl.parameters) {
@@ -1427,6 +1856,22 @@ void Lowering::save_template(SymbolId id, const Declaration& decl) {
         }
         if (decl.type) check_names(*decl.type, scope, names);
         check_names(decl.body, scope, names);
+    }
+    // An array length is a compile-time int32 (Comptime.md, Fixed-size
+    // arrays): a value parameter of another type cannot be one.
+    std::map<std::string, const TypeSyntax*> inputs;
+    for (const auto& p : decl.generics) if (p.comptime && p.bounds.size() == 1) inputs[p.name] = &p.bounds.front();
+    for (const auto& p : decl.parameters) if (p.comptime) inputs[p.name] = &p.type;
+    for (const auto* length : use.lengths) {
+        if (length->kind != ExprKind::Name || !inputs.contains(length->text)) continue;
+        const auto& declared = *inputs.at(length->text);
+        if (!declared.suffixes.empty() || !declared.arguments.empty()) continue;
+        const auto written = primitive(declared.name);
+        if (written && *written != int32_type)
+            throw Diagnostic(length->span, "array length '" + length->text + "' is declared " + describe(*written) +
+                                           ", but an array length is a compile-time int32").with_code("E1506")
+                .label(declared.span, "declared " + describe(*written) + " here")
+                .help("declare '" + length->text + "' as int32");
     }
     for (const auto* callee : use.embeddings) {
         const auto& base = callee->kind == ExprKind::Member ? callee->operands.front() : *callee;
@@ -1703,7 +2148,9 @@ void Lowering::load_comptime(SymbolId id) {
             (item.kind != SymbolKind::Function && item.kind != SymbolKind::Alias))
             throw Diagnostic(item.span, "invalid comptime template in imported NeuraIR").with_code("E0706");
         const auto& decl = *parsed.statements.front().declaration;
-        if (decl.host_binding || (decl.generics.empty() && !needs_specialization(decl)) ||
+        if (decl.host_binding || (decl.generics.empty() && !decl.comptime && std::ranges::none_of(decl.parameters, [](const Parameter& p) {
+                                      return p.comptime.has_value();
+                                  })) ||
             (item.kind == SymbolKind::Alias && decl.kind != DeclKind::Class && decl.kind != DeclKind::Enum &&
              decl.kind != DeclKind::Interface))
             throw Diagnostic(item.span, "invalid comptime declaration in imported NeuraIR").with_code("E0706");
@@ -1768,10 +2215,14 @@ SymbolId Lowering::specialize_type(SymbolId target, const std::vector<TypeSyntax
             bind_inputs(scope, target, at, types, values);
             auto expected = type(p.bounds[0], scope);
             const auto v = evaluate(value_argument(arg), ctx, &expected);
+            if (ctx.abstract && !constant_tree(v))
+                dependent_use(arg.span, "a value argument here depends on a template parameter");
             values.emplace(p.name, v);
             key_value(key, v);
         } else {
             auto t = type(arg, ctx);
+            if (ctx.abstract && has_type_parameter(t))
+                dependent_use(arg.span, "a type argument here depends on a template parameter");
             key_part(key, type_identity(t));
             types.emplace(p.name, std::move(t));
         }
@@ -1781,7 +2232,9 @@ SymbolId Lowering::specialize_type(SymbolId target, const std::vector<TypeSyntax
     auto [slot, fresh] = specializations_.try_emplace({target, key}, no_symbol);
     if (!fresh) return slot->second;
     if (specializations_.size() > SpecializationLimits{}.max_instances)
-        throw Diagnostic(at, "comptime specialization limit exceeded").with_code("E1503");
+        throw Diagnostic(at, "generic specialization creates more than " +
+                             std::to_string(SpecializationLimits{}.max_instances) + " instances")
+            .with_code("E0808").label("instantiates '" + decl.name + "'");
     std::string display = decl.name + "<";
     for (const auto& p : decl.generics) {
         if (display.back() != '<') display += ", ";
@@ -2081,4 +2534,189 @@ void Lowering::provide_contract(SymbolId id, const Declaration& decl) {
         const auto expected = type(*requirement->type, scope);
         if (expected != symbol(target).type) throw mismatch();
     }
+}
+
+// A function template is type-checked at its declaration (Comptime.md,
+// Untaken branches): its body is lowered once into a discarded copy whose
+// type parameters are opaque, as an ordinary generic's are, and whose
+// comptime and value parameters are typed locals with no value. Nothing is
+// evaluated. A statement that needs one of those values, or a type made
+// from them, and that names one of them (or a local computed from them) is
+// only name-checked here; it is type-checked in each specialization.
+// Return and definite-assignment analysis see only selected code, so they
+// run per specialization too.
+void Lowering::check_template(SymbolId id, const Declaration& decl) {
+    if (decl.kind != DeclKind::Function || !decl.has_body || decl.generator) return;
+    if (decl.initializer && decl.initializer->html_factory) return;
+    const auto file = source_file(program_, id);
+    if (file == no_symbol || !symbol(file).library_path.empty()) return;
+    const auto symbol_mark = program_.symbols.size();
+    SpeculativeDiagnostics warnings;
+    struct Restore {
+        Lowering& self;
+        BoundNames names, typed;
+        bool result;
+        SymbolId opaque;
+        ~Restore() {
+            self.abstract_names_ = std::move(names);
+            self.abstract_typed_ = std::move(typed);
+            self.abstract_result_ = result;
+            self.abstract_opaque_ = opaque;
+        }
+    } restore{*this, abstract_names_, abstract_typed_, abstract_result_, abstract_opaque_};
+    // A template checked while another one is (lowering its declaration on
+    // demand) starts with no names of its own.
+    abstract_names_.clear();
+    abstract_typed_.clear();
+    abstract_result_ = false;
+    const auto check = add(SymbolKind::Function, "$check$" + decl.name, decl.span, symbol(id).owner);
+    abstract_.insert(check);
+    instances_.insert(check);
+    symbol(check).constant = true;
+    symbol(check).has_body = true;
+    symbol(check).attributes = symbol(id).attributes;
+    std::erase_if(symbol(check).attributes, [](const auto& attr) { return attr.id == AttributeId::ComptimeTemplate; });
+    entries_[check].declaration = &decl;
+    entries_[check].resolution = Resolution::Pending;
+    abstract_opaque_ = add(SymbolKind::TypeParameter, "$dependent", decl.span, check);
+    symbol(abstract_opaque_).type = {TypeKind::TypeParameter, "$dependent", abstract_opaque_, {}};
+    auto scope = context(check);
+    scope.scopes.emplace_back();
+    const auto bind = [&](const std::string& name, SymbolId input, bool typed) {
+        entries_[check].names.emplace(name, input);
+        scope.scopes.back()[name] = input;
+        abstract_names_.insert(name);
+        if (typed) abstract_typed_.insert(name);
+    };
+    const auto input = [&](const std::string& name, const TypeSyntax& syntax, const Span& at) {
+        const auto local = add(SymbolKind::Local, name, at, check);
+        symbol(local).constant = true;
+        symbol(local).type = abstract_type(syntax, scope, name);
+        abstract_inputs_.insert(local);
+        bind(name, local, false);
+    };
+    for (const auto& p : decl.generics) {
+        if (p.comptime) {
+            if (p.bounds.size() == 1) input(p.name, p.bounds.front(), p.span);
+            continue;
+        }
+        const auto generic = add(SymbolKind::TypeParameter, p.name, p.span, check);
+        symbol(generic).type = {TypeKind::TypeParameter, p.name, generic, {}};
+        bind(p.name, generic, true);
+    }
+    for (const auto& p : decl.generics) {
+        if (p.comptime) continue;
+        const auto generic = entries_[check].names.at(p.name);
+        for (const auto& syntax : p.bounds) {
+            SpeculativeDiagnostics speculative(SpeculativeDiagnostics::Discard::All);
+            try {
+                auto bound = type(syntax, scope);
+                if (bound.kind != TypeKind::Object) continue;
+                if (!symbol(generic).bound) symbol(generic).bound = std::move(bound);
+                else symbol(generic).additional_bounds.push_back(std::move(bound));
+            } catch (const Diagnostic&) {
+            }
+        }
+    }
+    for (const auto& p : decl.parameters) if (p.comptime) input(p.name, p.type, p.span);
+    // Its opaque types stay inside a generic declaration, as an unused
+    // generic function's do, and so do those of the closures it makes.
+    symbol(check).generics.push_back(abstract_opaque_);
+    for (const auto& p : decl.generics)
+        if (!p.comptime) symbol(check).generics.push_back(entries_[check].names.at(p.name));
+    // A parameter written with a template parameter depends on it.
+    const Mentions mentions{abstract_names_};
+    std::vector<std::string> typed;
+    for (const auto& p : decl.parameters) if (!p.comptime && mentions.type(p.type)) typed.push_back(p.name);
+    abstract_names_.insert(typed.begin(), typed.end());
+    abstract_typed_.insert(typed.begin(), typed.end());
+    resolve(check);
+    auto ctx = context(check);
+    ctx.function = check;
+    body(decl.body, ctx);
+    // The copy is discarded: a function it created keeps an empty body, as
+    // the template itself does, and nothing reaches the image.
+    // A declaration elsewhere that the copy resolved is the program's own.
+    const auto closures = std::string(stable_closure_prefix) + closure_owner_name(check);
+    const auto inside = [&](SymbolId item) {
+        for (std::set<SymbolId> seen; item != no_symbol && seen.insert(item).second; item = symbol(item).owner) {
+            if (item == check) return true;
+            if (item >= symbol_mark && symbol(item).kind == SymbolKind::Class && symbol(item).name.starts_with(closures))
+                return true;
+        }
+        return false;
+    };
+    std::erase_if(program_.bodies, [&](const IrBody& item) { return item.owner >= symbol_mark && inside(item.owner); });
+    const auto opaque = [&](auto&& self, const IrType& t) -> bool {
+        if (t.kind == TypeKind::TypeParameter && t.symbol != no_symbol && inside(t.symbol)) return true;
+        return std::ranges::any_of(t.arguments, [&](const IrType& part) { return self(self, part); });
+    };
+    for (auto created = symbol_mark; created < program_.symbols.size(); ++created) {
+        if (!inside(created)) {
+            // An input bound for a callee's signature check.
+            if (opaque(opaque, symbol(created).type)) symbol(created).type = void_type;
+            continue;
+        }
+        compile_only_.erase(created);
+        type_functions_.erase(created);
+        auto& item = symbol(created);
+        if (item.kind != SymbolKind::Function) continue;
+        item.type = void_type;
+        item.parameters.clear();
+        if (item.has_body) program_.bodies.push_back({created, {}});
+    }
+}
+
+// A type of the template check, or an opaque type parameter when it needs
+// a template input's value. A parameter of that type depends on it.
+IrType Lowering::abstract_type(const TypeSyntax& syntax, const Context& ctx, const std::string& name) {
+    SpeculativeDiagnostics speculative(SpeculativeDiagnostics::Discard::All);
+    try {
+        return type(syntax, ctx);
+    } catch (const Diagnostic&) {
+        if (name.empty()) {
+            abstract_result_ = true;
+        } else {
+            abstract_names_.insert(name);
+            abstract_typed_.insert(name);
+        }
+        return symbol(abstract_opaque_).type;
+    }
+}
+
+// A statement that fails needs a template input when it used one's value
+// (dependent_use), or when it names a type parameter, a parameter written
+// with a template parameter, or a local computed from those: the error is
+// then left to each specialization. Any other error is the template's own.
+void Lowering::abstract_statement(std::vector<IrNode>& instructions, const Statement& stmt, Context& context) {
+    const bool typed = Mentions{abstract_typed_}.statement(stmt) ||
+                       (abstract_result_ && stmt.kind == StmtKind::Return);
+    const auto depth = context.scopes.size();
+    const auto size = instructions.size();
+    const auto failures = dependent_failures_;
+    SpeculativeDiagnostics speculative(SpeculativeDiagnostics::Discard::All);
+    try {
+        append_statement(instructions, stmt, context);
+    } catch (const Diagnostic&) {
+        if (!typed && dependent_failures_ == failures) {
+            speculative.commit();
+            throw;
+        }
+        while (context.scopes.size() > depth) context.scopes.pop_back();
+        instructions.resize(size);
+        check_statement_names(stmt, context, abstract_names_);
+        declared_names(stmt, abstract_names_);
+        declared_names(stmt, abstract_typed_);
+        return;
+    }
+    speculative.commit();
+    if (typed) {
+        declared_names(stmt, abstract_names_);
+        declared_names(stmt, abstract_typed_);
+    }
+}
+
+void Lowering::dependent_use(const Span& at, const std::string& message) {
+    ++dependent_failures_;
+    throw Diagnostic(at, message).with_code("E1501");
 }

@@ -438,6 +438,10 @@ struct IrProgram {
     // carries after specialization. Set by specialization; not part of a
     // .nir file, which holds IR as lowered.
     std::vector<std::pair<SymbolId, IrType>> pointer_pointees{};
+    // Compile-time specializations lowering made (Comptime.md): they count
+    // against the instance limit of generic specialization (E0808). Not
+    // part of a .nir file.
+    std::size_t comptime_instances = 0;
     // Set by erase_reference_optionals, never written to .nir: the symbols
     // whose declared type was a C? that the pass made one word (its type is
     // now C), ascending. The converter records them as possibly nil in the

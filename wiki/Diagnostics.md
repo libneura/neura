@@ -489,6 +489,14 @@ Errors reported by the law checker. Some codes are reserved for later phases of 
 | [E1419](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1419.md) | independent proof checker disagrees with the compiler |
 | [E1420](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1420.md) | axiom declared outside the trusted standard library |
 | [E1421](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1421.md) | law feature unavailable |
+| [E1500](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1500.md) | missing compile-time value |
+| [E1501](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1501.md) | invalid compile-time operation |
+| [E1502](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1502.md) | compile-time evaluation failed |
+| [E1503](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1503.md) | compile-time evaluation limit exceeded |
+| [E1504](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1504.md) | invalid compile-time value |
+| [E1505](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1505.md) | invalid static projection |
+| [E1506](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1506.md) | invalid fixed array length or index |
+| [E1507](https://github.com/libneura/neura/blob/main/docs/diagnostics/E1507.md) | invalid compile-time build input |
 
 ## Warnings
 

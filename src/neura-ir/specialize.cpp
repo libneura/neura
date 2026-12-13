@@ -528,7 +528,7 @@ private:
             error.note("each instantiation here instantiates a deeper one, so specialization would never finish");
             throw error;
         }
-        if (instances_.size() >= limits_.max_instances) {
+        if (instances_.size() + program_.comptime_instances >= limits_.max_instances) {
             auto error = Diagnostic(where, "generic specialization creates more than " +
                                                std::to_string(limits_.max_instances) + " instances")
                 .with_code("E0808").label("instantiates '" + name + "'");

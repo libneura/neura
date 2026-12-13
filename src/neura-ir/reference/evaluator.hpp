@@ -13,8 +13,21 @@
 
 namespace neura::reference {
 
-// A reference evaluator for NeuraIR, written independently of the optimizer
+// A reference evaluator for NeuraIR, written separately from the optimizer
 // and the converter so that each can be compared with it on the same inputs.
+// It is also the compiler's compile-time evaluator (Comptime.md): with
+// Limits::cells set it charges steps and heap cells, refuses what compile-time
+// code may not do, and runs the bodies lowering supplies. It is therefore no
+// longer independent of the compiler for compile-time results. The check that
+// compile-time results agree with run time is differential instead:
+// tests/comptime/differential.py computes each boundary expression once as a
+// `comptime` binding and once in the built image, and requires identical text
+// and trap messages.
+//
+// Its value members (value_equals, value_text) follow the backend's aggregate
+// members (compile_value_member in src/backend/converter.cpp): a char is a
+// 32-bit code point and its text is its UTF-8 encoding; enums with payloads,
+// records and optionals compare and print as run time does.
 //
 // Modeled: bool; integer literals, arithmetic, comparisons, remainders,
 // unary minus, and checked conversions on int8..int64 and uint8..uint64;

@@ -316,6 +316,9 @@ struct Context {
     bool type_value = false;
     bool dependent = false;
     bool untaken = false;
+    // Inside the declaration check of a template (check_template): the
+    // template's type, value and comptime parameters are opaque.
+    bool abstract = false;
     std::optional<unsigned> unroll_depth{};
 };
 
@@ -414,6 +417,7 @@ private:
     void check_names(const TypeSyntax&, Context&, const BoundNames&);
     void check_names(const Expr&, Context&, const BoundNames&);
     void check_names(const std::vector<Statement>&, Context&, BoundNames);
+    void check_statement_names(const Statement&, Context&, BoundNames&);
     void check_arm_names(const MatchArm&, Context&, BoundNames);
     void check_type_result(const Expr&, Context&);
     std::set<SymbolId> constant_candidates_;
@@ -446,7 +450,16 @@ private:
     IrNode share_constant(IrNode, const Context&, const Span&, SymbolId = no_symbol);
     bool depends(const Expr&, Context&);
     IrNode evaluate(const Expr&, Context, const IrType* expected = nullptr, bool discard = false);
-    IrNode fold(IrNode, const Span&, bool discard = false, const std::vector<Names>* arms = nullptr);
+    IrNode fold(IrNode, const Span&, bool discard = false, const std::vector<Names>* arms = nullptr,
+                bool specializing = false);
+    bool in_specialization(const Context&) const;
+    // A const binding whose initializer evaluates at compile time, for the
+    // E1500 fix; and the span of its `const` keyword.
+    bool compile_time_initializer(SymbolId);
+    std::optional<Span> const_keyword(SymbolId) const;
+    std::set<SymbolId> trial_bindings_;
+    // Lowered size of unrolled comptime for bodies in this build (E1503).
+    std::size_t unrolled_ = 0;
     void bind_inputs(Context&, SymbolId, const Span&, const std::map<std::string, IrType>&,
                      const std::map<std::string, IrNode>&);
     IrNode constant_node(const reference::Value&, const IrType&, const reference::Heap&, const Span&);
@@ -472,9 +485,25 @@ private:
     IrNode embedded_file(SymbolId, const std::string&, const Span&);
     std::set<std::string> source_files_;
     IrNode specialize_call(const Expr&, Context&, IrNode, const IrType*);
-    bool needs_specialization(const Declaration&) const;
-    std::set<const Declaration*> forwarded_;
-    void discover_templates(const std::vector<ParsedFile>&);
+    bool needs_specialization(const Declaration&, SymbolId);
+    bool depends_on_generics(const Declaration&, SymbolId);
+    bool template_callee(SymbolId);
+    bool reflection_import(const std::string& name, const std::string& file) const;
+    std::map<const Declaration*, bool> template_decisions_;
+    std::set<const Declaration*> deciding_;
+    bool provisional_ = false;
+    // The declaration check of a function template (check_template).
+    void check_template(SymbolId, const Declaration&);
+    void abstract_statement(std::vector<IrNode>&, const Statement&, Context&);
+    IrType abstract_type(const TypeSyntax&, const Context&, const std::string& name);
+    std::set<SymbolId> abstract_, abstract_inputs_;
+    // Names of the template inputs and of what depends on them; of those,
+    // the names whose types are not known exactly.
+    BoundNames abstract_names_, abstract_typed_;
+    std::size_t dependent_failures_ = 0;
+    [[noreturn]] void dependent_use(const Span&, const std::string&);
+    bool abstract_result_ = false;
+    SymbolId abstract_opaque_ = no_symbol;
 
     // Every type argument written in this compilation, for E0580 (frozen.hpp).
     std::vector<WrittenTypeArgument> written_type_arguments_;
@@ -1725,7 +1754,7 @@ SymbolId Lowering::declare(const Declaration& decl, SymbolId owner, SymbolKind k
         (decl.static_member && kind == SymbolKind::Global && symbol(lexical).kind == SymbolKind::Interface);
     symbol(id).exported = decl.exported || symbol(lexical).kind == SymbolKind::Interface;
     symbol(id).has_body = decl.has_body;
-    if (instance.empty() && kind != SymbolKind::Function && !decl.generics.empty() && needs_specialization(decl)) {
+    if (instance.empty() && kind != SymbolKind::Function && !decl.generics.empty() && needs_specialization(decl, id)) {
         save_template(id, decl);
         symbol(id).kind = SymbolKind::Alias;
         symbol(id).type = int32_type;
@@ -2317,6 +2346,12 @@ IrType Lowering::written_type(const TypeSyntax& syntax, const Context& context) 
             throw Diagnostic(syntax.span, "void is not a collection element type").with_code("E0416");
         result = collection_type(suffix == TypeSuffix::Array ? TypeKind::Array : TypeKind::List, result);
         if (i < syntax.lengths.size() && syntax.lengths[i]) {
+            // In a template's declaration check a length that depends on
+            // its inputs is unknown: the array has any length there.
+            if (context.abstract) {
+                auto probe = context;
+                if (depends(*syntax.lengths[i], probe)) continue;
+            }
             const auto length = evaluate(*syntax.lengths[i], context, &int32_type);
             if (context.untaken && length.op != IrOp::Integer) continue;
             if (length.op != IrOp::Integer || length.text.starts_with('-'))
@@ -2592,6 +2627,14 @@ Context Lowering::context(SymbolId owner) {
         if (class_or_interface(symbol(id).kind) || symbol(id).kind == SymbolKind::Module) {
             result.receiver = id;
             break;
+        }
+    }
+    if (!abstract_.empty()) {
+        for (auto id = owner; id != no_symbol; id = symbol(id).owner) {
+            if (abstract_.contains(id)) {
+                result.abstract = result.untaken = result.dependent = true;
+                break;
+            }
         }
     }
     return result;
@@ -3189,13 +3232,15 @@ void Lowering::resolve(SymbolId id) {
             compile_only_.insert(id);
             set_attribute(symbol(id), AttributeId::ComptimeOnly, attribute_bool(true));
         }
-        if (!instances_.contains(id) && needs_specialization(decl)) {
+        if (!instances_.contains(id) && needs_specialization(decl, id)) {
             save_template(id, decl);
             symbol(id).type = void_type;
         } else {
             if (!instances_.contains(id)) resolve_generics(id, decl, ctx);
             if (decl.comptime && decl.type->name == "type") {
                 symbol(id).type = int32_type;
+            } else if (abstract_.contains(id)) {
+                symbol(id).type = abstract_type(*decl.type, ctx, {});
             } else {
                 symbol(id).type = type(*decl.type, ctx);
             }
@@ -3203,7 +3248,8 @@ void Lowering::resolve(SymbolId id) {
             resolve_mut_method(id, decl);
             for (const auto& parameter : decl.parameters) {
                 if (parameter.comptime) continue;
-                auto argument_type = parameter_type(parameter, ctx);
+                auto argument_type = abstract_.contains(id) && !parameter.variadic
+                    ? abstract_type(parameter.type, ctx, parameter.name) : parameter_type(parameter, ctx);
                 if (argument_type.kind == TypeKind::Void)
                     throw Diagnostic(parameter.span, "a parameter cannot have type void").with_code("E0416");
                 auto arg = add(SymbolKind::Parameter, parameter.name, parameter.span, id);
@@ -9103,7 +9149,8 @@ std::vector<IrNode> Lowering::body(const std::vector<Statement>& stmts, Context&
             std::vector<ChainStatement>& statements;
             ~Pop() { statements.pop_back(); }
         } pop{chain_statements_};
-        append_statement(instructions, stmt, context);
+        if (context.abstract) abstract_statement(instructions, stmt, context);
+        else append_statement(instructions, stmt, context);
     }
     context.scopes.pop_back();
     return instructions;
@@ -9198,6 +9245,7 @@ void Lowering::lower_declaration(SymbolId id) {
     if (declaration.kind == DeclKind::Function) {
         if (templates_.contains(id)) {
             program_.bodies.push_back({id, {}});
+            check_template(id, declaration);
             return;
         }
         check_overloads(id);
@@ -9475,7 +9523,6 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     const auto linked_bodies = program_.bodies.size();
     for (SymbolId id = 0; id < linked_symbols; ++id) load_comptime(id);
     for (SymbolId id = 0; id < linked_symbols; ++id) load_instance(id);
-    discover_templates(files);
     for (const auto& file : files)
         for (const auto& stmt : file.statements)
             if (stmt.kind == StmtKind::Binding) check_closed_declarations(*stmt.declaration, nullptr);
@@ -9662,6 +9709,7 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     // Warnings that #Deny made errors, and the retired forms reported on the
     // way (report_retired_form), end lowering here: a program with either is
     // never returned.
+    program_.comptime_instances = specializations_.size();
     lowering_reached_end = true;
     if (auto* sink = DiagnosticSink::current()) {
         sink->deduplicate(warning_mark);

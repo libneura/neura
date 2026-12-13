@@ -1550,8 +1550,14 @@ if(BUILD_TESTING AND NEURA_SDK)
     # Project builds end to end: every target kind, two paths compared, the refusals of
     # docs/design/Projects030.md and `neura run` of a bundle (tests/project/build.py).
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    # Compile-time evaluation (docs/lang/Comptime.md): check.py through the
+    # public tools, and differential.py comparing compile-time results and
+    # trap messages with the built image's.
     add_test(NAME comptime COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/comptime/check.py"
              "$<TARGET_FILE:neura>")
+    add_test(NAME comptime-differential COMMAND "${Python3_EXECUTABLE}"
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/comptime/differential.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(comptime comptime-differential PROPERTIES TIMEOUT 600)
     add_test(NAME project-build COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/project/build.py"
         "$<TARGET_FILE:neura>" "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/project-build-tests")
     set_tests_properties(project-build PROPERTIES TIMEOUT 900)

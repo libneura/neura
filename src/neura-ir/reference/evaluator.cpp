@@ -8,6 +8,7 @@
 #include "neura-ir/nominal.hpp"
 #include "neura-ir/reference_storage.hpp"
 #include "neura-ir/value_record.hpp"
+#include "neura-ir/optional_layout.hpp"
 
 #include "kernel_binding.hpp"
 
@@ -703,6 +704,13 @@ private:
         throw Stop{Status::Trapped, std::move(description), node.span, reason};
     }
 
+    // At compile time the message carries NVM's detail, so the error and
+    // the run-time trap read the same (src/nvm/machine.cpp).
+    std::string bounds_failure(U64 index, std::size_t length) const {
+        if (!limits_.cells) return "index out of bounds";
+        return "index out of bounds: index " + std::to_string(index) + " for length " + std::to_string(length);
+    }
+
     [[noreturn]] static void fault(const IrNode& node, std::string description) {
         throw Stop{Status::Faulted, std::move(description), node.span};
     }
@@ -766,7 +774,18 @@ private:
                 if (name == "warning" || name == "note") {
                     auto message = Diagnostic::warning(limits_.context, "comptime-" + name, arguments.front().text);
                     if (name == "note") message.edit().severity = Severity::Note;
-                    for (const auto& [id, call] : stack_) message.label(call, "while evaluating " + symbol(id).name);
+                    // A deep stack keeps its outermost and innermost frames,
+                    // as lowering's errors do (fold).
+                    constexpr std::size_t kept = 4;
+                    for (std::size_t i = 0; i < stack_.size(); ++i) {
+                        if (stack_.size() > 2 * kept + 1 && i == kept) {
+                            message.note(std::to_string(stack_.size() - 2 * kept) +
+                                         " more frames of the evaluation stack are not shown");
+                            i = stack_.size() - kept - 1;
+                            continue;
+                        }
+                        message.label(stack_[i].second, "while evaluating " + symbol(stack_[i].first).name);
+                    }
                     report_warning(std::move(message));
                     stack_.pop_back();
                     return {};
@@ -1047,9 +1066,14 @@ private:
     Value evaluate(const IrNode& node, Frame& frame) {
         if (limits_.cells) {
             spend(node.span);
-            if (node.op == IrOp::Spawn || node.op == IrOp::SchedulerCall || node.op == IrOp::ClassHash ||
-                node.op == IrOp::ClassText || node.op == IrOp::CallClosure)
-                unsupported(node, "operation forbidden at compile time");
+            // Comptime.md, Determinism: the operations compile-time code
+            // may not perform, named as the user wrote them.
+            if (node.op == IrOp::Spawn || node.op == IrOp::SchedulerCall)
+                unsupported(node, "tasks and scheduler operations are not available at compile time");
+            if (node.op == IrOp::ClassHash || node.op == IrOp::ClassText)
+                unsupported(node, "object identity is not available at compile time");
+            if (node.op == IrOp::CallClosure || node.op == IrOp::MakeClosure)
+                unsupported(node, "a function value is not available at compile time");
         }
         switch (node.op) {
         case IrOp::Pending:
@@ -1114,6 +1138,8 @@ private:
             if (target.kind == SymbolKind::Import && target.type.kind == TypeKind::Module) {
                 return module_value(target.type.symbol);
             }
+            if (limits_.cells && (target.kind == SymbolKind::Function || target.kind == SymbolKind::Global))
+                unsupported(node, "a function value is not available at compile time");
             unsupported(node, "reference to a non-value symbol");
         }
         case IrOp::Receiver:
@@ -1403,7 +1429,7 @@ private:
             const auto text = evaluate(node.operands.at(0), frame);
             const auto index = evaluate(node.operands.at(1), frame);
             if (index.negative) trap(node, 2, "negative index");
-            if (index.magnitude >= text.text.size()) fault(node, "index out of bounds");
+            if (index.magnitude >= text.text.size()) fault(node, bounds_failure(index.magnitude, text.text.size()));
             return integer_value(node.type, false, static_cast<unsigned char>(text.text[index.magnitude]));
         }
         case IrOp::TextSlice: {
@@ -1529,7 +1555,11 @@ private:
             return float_value(node.type, floats::encode(std::strtod(text.c_str(), nullptr), format));
         }
         default:
-            unsupported(node, "expression operation");
+            if (limits_.cells)
+                unsupported(node, "the operation '" + std::string(ir_op_spelling(node.op)) +
+                                  "' is not available at compile time");
+            unsupported(node, "the operation '" + std::string(ir_op_spelling(node.op)) +
+                              "' is not supported by the reference evaluator");
         }
     }
 
@@ -1692,7 +1722,7 @@ private:
             trap(node, 2, "negative index");
         }
         if (index.magnitude >= item.elements.size()) {
-            fault(node, "index out of bounds");
+            fault(node, bounds_failure(index.magnitude, item.elements.size()));
         }
         return static_cast<std::size_t>(index.magnitude);
     }
@@ -1825,6 +1855,7 @@ private:
         }
         std::vector<Value> elements;
         elements.reserve(bytes.size());
+        allocate(node, 1 + bytes.size());
         for (const auto byte : bytes) elements.push_back(integer_value(type.arguments[0], false, byte));
         heap_.entries.push_back({HeapEntry::Kind::List, no_symbol, {}, std::move(elements), 0, false, 0});
         return reference_to(heap_.entries.size() - 1, type);
@@ -2029,6 +2060,7 @@ private:
             }
             fields.push_back(scalar_value(Kind::I64, offset, result_type.arguments[1]));
             if (result_type.arguments.size() == 3) fields.push_back(make_value(result_type.arguments[2], error));
+            allocate(node, 1 + fields.size());
             heap_.entries.push_back({HeapEntry::Kind::Tuple, no_symbol, {}, std::move(fields), 0, false, 0});
             return reference_to(heap_.entries.size() - 1, result_type);
         }
@@ -2219,10 +2251,46 @@ private:
         case TypeKind::Integer: return (value.negative ? "-" : "") + std::to_string(value.magnitude);
         case TypeKind::Float: return float_text(value.magnitude, float_of(type, node));
         case TypeKind::String: return value.text;
-        case TypeKind::Enum:
-            if (value.kind != Value::Kind::Variant || !value.payload.empty())
-                unsupported(node, "value text of an enum with payloads");
-            return symbol(value.symbol).name;
+        case TypeKind::Char: return utf8_text(value.magnitude);
+        case TypeKind::Enum: {
+            // As the backend's aggregate to_string writes it
+            // (compile_value_member): an optional as nil, its payload's
+            // text, or Some(...) around a payload absent at its innermost
+            // layer; another variant as `Name`, `Name(a, b)` or
+            // `Name{x: a, y: b}`.
+            if (value.kind == Value::Kind::Reference && value.handle == nil_handle) return "nil";
+            if (value.kind != Value::Kind::Variant) unsupported(node, "the text of an enum value that is not a variant");
+            std::optional<IrType> optional;
+            if (is_library_optional(program_, type.symbol) && type.arguments.size() == 1) optional = type.arguments[0];
+            else optional = library_optional_payload(program_, type.symbol);
+            if (optional) {
+                if (value.payload.empty()) return "nil";
+                const auto& inner = value.payload.front();
+                const auto text = value_text(inner, *optional, node);
+                return absent_innermost(inner, *optional) ? "Some(" + text + ")" : text;
+            }
+            const auto& variant = symbol(value.symbol);
+            if (value.payload.empty()) return variant.name;
+            const bool named = !variant.payload_names.empty();
+            std::string text = variant.name + (named ? "{" : "(");
+            for (std::size_t i = 0; i < value.payload.size(); ++i) {
+                if (i) text += ", ";
+                if (named && i < variant.payload_names.size()) text += variant.payload_names[i] + ": ";
+                text += value_text(value.payload[i], value.payload[i].type, node);
+            }
+            return text + (named ? "}" : ")");
+        }
+        case TypeKind::Record: {
+            // `Name(x: 1, y: 2)`, with the record's qualified name.
+            const auto fields = record_fields(program_, type.symbol);
+            const auto components = record_component_types(program_, type);
+            std::string text = record_qualified_name(program_, type.symbol) + "(";
+            for (std::size_t i = 0; i < fields.size(); ++i) {
+                const Value component = object(value, node).fields.at(fields[i]);
+                text += (i ? ", " : "") + symbol(fields[i]).name + ": " + value_text(component, components[i], node);
+            }
+            return text + ")";
+        }
         case TypeKind::Tuple:
         case TypeKind::Array:
         case TypeKind::List: {
@@ -2244,8 +2312,40 @@ private:
             if (value.handle == nil_handle) return "nil";
             return class_member(value, "to_string", {}, node).text;
         default:
-            unsupported(node, "value text of " + type.name);
+            unsupported(node, "the text of a value of type " + type.name);
         }
+    }
+
+    // Whether an optional's payload is absent at its innermost layer.
+    bool absent_innermost(const Value& value, const IrType& type) const {
+        if (value.kind == Value::Kind::Reference && value.handle == nil_handle) return true;
+        if (type.kind != TypeKind::Enum || value.kind != Value::Kind::Variant) return false;
+        std::optional<IrType> inner;
+        if (is_library_optional(program_, type.symbol) && type.arguments.size() == 1) inner = type.arguments[0];
+        else inner = library_optional_payload(program_, type.symbol);
+        if (!inner) return false;
+        if (value.payload.empty()) return true;
+        return absent_innermost(value.payload.front(), *inner);
+    }
+
+    static std::string utf8_text(U64 code) {
+        std::string text;
+        if (code < 0x80) {
+            text += static_cast<char>(code);
+        } else if (code < 0x800) {
+            text += static_cast<char>(0xc0 | (code >> 6));
+            text += static_cast<char>(0x80 | (code & 0x3f));
+        } else if (code < 0x10000) {
+            text += static_cast<char>(0xe0 | (code >> 12));
+            text += static_cast<char>(0x80 | ((code >> 6) & 0x3f));
+            text += static_cast<char>(0x80 | (code & 0x3f));
+        } else {
+            text += static_cast<char>(0xf0 | (code >> 18));
+            text += static_cast<char>(0x80 | ((code >> 12) & 0x3f));
+            text += static_cast<char>(0x80 | ((code >> 6) & 0x3f));
+            text += static_cast<char>(0x80 | (code & 0x3f));
+        }
+        return text;
     }
 
     // Shortest decimal text that reads back as the same value (Stdlib.md

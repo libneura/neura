@@ -251,6 +251,8 @@ pointer-polls
 pointer-qualification
 pointer-unused-import
 program-fuzz
+comptime
+comptime-differential
 project-build
 project-bundle
 project-dev

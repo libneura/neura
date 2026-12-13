@@ -294,3 +294,111 @@ comptime check(Point(1, 2) == Point(1, 2));
     assert "while evaluating fail" in failure, failure
     failure = reject("const X = 1; .Pure const f = func() -> int => X; comptime Y = f();", "E1500")
     assert "while evaluating f" in failure, failure
+
+    # A template is type-checked at its declaration (Comptime.md, Untaken
+    # branches): code that needs no template input is checked without a call.
+    for source, reason in [
+        ("const f = func(comptime n: int) -> int { let s: string = 5; return n; };", "E0403"),
+        ("const g = func<T>(x: T) -> int { comptime if (true) { } let s: string = 5; return 1; };", "E0403"),
+        ("const h = func<T>(x: T) -> int { let s: string = 5; "
+         "comptime match (T) { int => { return 1; }, _ => { return 0; }, } };", "E0403"),
+        ("const k = func(comptime n: int) -> int { return missing(n); };", "unknown name"),
+        ("const m = func(comptime n: int) -> int { comptime if (n > 1) { return n; } let s: string = n; return 0; };",
+         "E0403"),
+        ("const Holder = class (export const scaled = func(comptime k: int, x: int) -> int "
+         "{ let s: string = x; return x * k; };);", "E0403"),
+    ]:
+        reject(source, reason)
+    # Code that needs a template input waits for the specialization.
+    run("check", write("const f = func(comptime n: int) -> int { comptime if (n == 0) { return 1; } "
+                       "else { let s: string = 5; return 2; } }; "
+                       "const g = func<T>(x: T) -> int { comptime match (T) { int => { return x; }, "
+                       "_ => { let s: string = x; return 0; }, } };"))
+    images(write("""import Std.Io.Console as console;
+import Std.Program as program;
+const assign = func(comptime n: int) -> int {
+    last r: int;
+    comptime if (n > 2) { r = 1; } else { r = 0; }
+    return r;
+};
+const sized = func(comptime n: int) -> int { let a: int[n] = [1, 2, 3]; return a[2]; };
+const pick = func(comptime n: int) -> string { const t = (1, "two", 3.5); return $"{t.(n)}"; };
+const adder = func(comptime n: int) -> int { const add = func(x: int) -> int => x + n; return add(1); };
+let Main = module:program.Entry (
+    export override let main = func(args: string[]) -> program.ExitCode {
+        console.print_line($"{assign(3)} {assign(1)} {sized(3)} {pick(1)} {adder(4)}");
+        return program.ExitCode.Ok;
+    };
+);"""), "1 0 3 two 5\n")
+    # A function is a template only for a reason found from resolved names:
+    # a generic calling a user function named `of` stays an ordinary generic,
+    # checked at its declaration and stored as lowered IR.
+    reject(".Pure const of = func(x: int) -> int => x; "
+           ".Pure const h = func<T>(x: T) -> int { let s: string = 5; return of(1); };", "E0403")
+    library = write("""import Std.Reflect.Type.TypeDescriptor as types;
+let Lib = module (
+    export const of = func(x: int) -> int => x;
+    .Pure
+    export const calls_of = func<T>(x: T) -> int => of(1);
+    .Pure
+    export const reflects = func<T>(x: T) -> string => types.of<T>().name;
+    export const forwards = func<T>(x: T) -> int => picks(x);
+    export const picks = func<T>(x: T) -> int { comptime match (T) { int => { return 1; }, _ => { return 0; }, } };
+    export const plain = func<T>(x: T) -> int { comptime if (true) { } return 1; };
+);""", "lib.nra")
+    run("emit-ir", library, "-o", root / "lib.nir")
+    stored = (root / "lib.nir").read_bytes()
+    for name, template in [("calls_of", False), ("reflects", True), ("forwards", True), ("picks", True),
+                           ("plain", False)]:
+        assert ((b"const " + name.encode() + b" = func") in stored) == template, name
+
+    # Embedding through a compile-time helper inside a specialization (E1507).
+    for source in [
+        'import Std.Comptime as c; comptime load = func(p: string) -> string => c.embed_text(p); '
+        'const f = func<T>(x: T) -> string { comptime text = load("data.bin"); return text; }; const U = f(1);',
+        'import Std.Comptime as c; comptime load = func(p: string) -> string => c.embed_text(p); '
+        'const f = func(comptime n: int) -> string { return comptime load("data.bin"); }; const U = f(1);',
+    ]:
+        assert "embedding is not allowed inside a specialization" in reject(source, "E1507")
+
+    # Readable reasons: a function value, and run time's trap text.
+    for source, reason in [
+        (".Pure const make = func() -> int { const g = func(x: int) -> int => x + 1; return 3; }; comptime S = make();",
+         "a function value is not available at compile time"),
+        (".Pure const add = func(x: int) -> int => x + 1; comptime F = add;",
+         "a function value is not available at compile time"),
+        ("comptime X: int8 = 127 + 1;", "source arithmetic failure (trap reason 1)"),
+        ("comptime X = [1, 2][2];", "index out of bounds: index 2 for length 2"),
+    ]:
+        assert "expression operation" not in reject(source, reason)
+
+    # Limits: unrolled size (E1503), tuple projection (E1505), int64 array
+    # lengths (E1506), and a stack printed with its middle elided.
+    reject("const f = func() -> int { let t = 0; comptime for (let i in 0 .. 20000) { t = t + i; t = t - 1; } "
+           "return t; };", "comptime for unrolls more than 100000")
+    reject('const t = (1, "a"); const f = func() -> int => t.(2);', "tuple index 2 is out of range for a tuple of 2")
+    reject("const f = func<comptime N: int64>(x: int[N]) -> int => 1;", "declared int64")
+    failure = reject("comptime r = func(n: int) -> int => if (n == 0) 0 else r(n - 1) + 1; comptime X = r(5000);",
+                     "E1503")
+    assert "more frames of the evaluation stack are not shown" in failure, failure
+    assert failure.count("while evaluating r") <= 8, failure
+
+    # E1500's fix for exported and static bindings.
+    for source, fixed in [
+        ("comptime Size = 4; .Pure const sq = func(x: int) -> int => x * x; export const R = sq(Size); "
+         "comptime T = R + 1;", "export comptime R"),
+        ("comptime Size = 4; .Pure const sq = func(x: int) -> int => x * x; "
+         "const A = class (export static const R = sq(Size);); comptime T = A.R + 1;", "export comptime R"),
+    ]:
+        reject(source, "declare this binding comptime")
+        run("check", root / "check.nra", "--fix")
+        assert fixed in (root / "check.nra").read_text(), (root / "check.nra").read_text()
+        run("check", root / "check.nra")
+
+    # Compile-time specializations share generic specialization's instance
+    # limit (E0808).
+    calls = "".join(f"    t = t + f({i});\n" for i in range(4090))
+    probes = "".join(f"    let _ = g({value});\n" for value in ['1', '"a"', "1.5", "true", "(1, 2)", "2 as int8",
+                                                             "3 as uint8", "4 as int64"])
+    reject("const f = func(comptime n: int) -> int => n;\nconst g = func<T>(x: T) -> T => x;\n"
+           "const Sum = func() -> int {\n    let t = 0;\n" + calls + probes + "    return t;\n};", "E0808")

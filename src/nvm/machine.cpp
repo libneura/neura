@@ -1107,8 +1107,8 @@ public:
         using Op = nvr::StateOp;
         // Positive allowlist: anything with another route to managed
         // writes, object identities/aliases or retention is ineligible.
-        if (item_ || image_.native_library || !image_.callbacks.empty() || !image_.imports.empty() || !image_.kernels.empty() || limits_.tier != 0 ||
-            limits_.jit != jit::Mode::Off || limits_.tier_shadow || limits_.graph_device ||
+        if (item_ || image_.native_library || !image_.callbacks.empty() || !image_.imports.empty() ||
+            !image_.kernels.empty() || limits_.tier != 0 || limits_.jit != jit::Mode::Off || limits_.tier_shadow || limits_.graph_device ||
             limits_.parallel_workers != 1 || limits_.background_heap_release || limits_.verify_background_mark ||
             limits_.chooser || limits_.channel_commit_observer || limits_.join_commit_observer ||
             limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence || limits_.reference_pair_reservation ||
@@ -1118,7 +1118,7 @@ public:
         for (const auto& function : image_.functions) for (const auto& block : function.blocks)
             for (const auto& exit : block.exits) {
                 switch (exit.kind) {
-                case Kind::Continue: case Kind::Call: case Kind::Return: case Kind::Trap:
+                case Kind::Continue: case Kind::Call: case Kind::Return: case Kind::Trap: case Kind::MessageTrap:
                     continue;
                 case Kind::Scheduler:
                     switch (exit.scheduler) {
@@ -3419,32 +3419,34 @@ private:
     void update_concurrent_object_card(std::uint64_t handle, bool new_entry, bool typed_mutation = false) {
         auto& proof = *concurrent_object_probe_;
         if (!proof.active()) return;
-        const auto ref = heap_.find(handle);
-        if (!ref || heap_.has_storage_aliases() || !soft_cells_.empty()) { proof.fallback(); return; }
-        std::array<ObjectMark::Id, ObjectMark::max_edges> row{};
-        std::size_t used = 0;
-        const auto kind = heap_.kind(ref);
-        if (kind == EntryKind::Object || kind == EntryKind::Array) {
-            // The only collection admitted here is the read-only startup
-            // argument array; there is no mutation path for it in the profile.
-            if ((kind == EntryKind::Array && !new_entry) || heap_.length(ref) > row.size()) {
+        try {
+            const auto ref = heap_.find(handle);
+            if (!ref || heap_.has_storage_aliases() || !soft_cells_.empty()) { proof.fallback(); return; }
+            std::array<ObjectMark::Id, ObjectMark::max_edges> row{};
+            std::size_t used = 0;
+            const auto kind = heap_.kind(ref);
+            if (kind == EntryKind::Object || kind == EntryKind::Array) {
+                // The only collection admitted here is the read-only startup
+                // argument array; there is no mutation path for it in the profile.
+                if ((kind == EntryKind::Array && !new_entry) || heap_.length(ref) > row.size()) {
+                    proof.fallback();
+                    return;
+                }
+                bool valid = true;
+                visit_heap_edges(ref, [&](std::uint64_t id) {
+                    if (!id) return;
+                    if (id > UINT32_MAX || used == row.size()) valid = false;
+                    else row[used++] = static_cast<ObjectMark::Id>(id);
+                });
+                if (!valid) { proof.fallback(); return; }
+            } else if (kind != EntryKind::Text && kind != EntryKind::Bytes) {
                 proof.fallback();
                 return;
             }
-            bool valid = true;
-            visit_heap_edges(ref, [&](std::uint64_t id) {
-                if (!id) return;
-                if (id > UINT32_MAX || used == row.size()) valid = false;
-                else row[used++] = static_cast<ObjectMark::Id>(id);
-            });
-            if (!valid) { proof.fallback(); return; }
-        } else if (kind != EntryKind::Text && kind != EntryKind::Bytes) {
-            proof.fallback();
-            return;
-        }
-        const auto edges = std::span(row).first(used);
-        if (new_entry) proof.publish(handle, edges);
-        else proof.write(handle, edges, typed_mutation, scheduler_ && scheduler_->current != 0);
+            const auto edges = std::span(row).first(used);
+            if (new_entry) proof.publish(handle, edges);
+            else proof.write(handle, edges, typed_mutation, scheduler_ && scheduler_->current != 0);
+        } catch (const std::bad_alloc&) { proof.fallback(); }
     }
 
     void start_concurrent_object_probe(std::span<const std::uint64_t> temporary, const Heap::Builder* allocation) {

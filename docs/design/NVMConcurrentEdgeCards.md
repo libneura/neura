@@ -69,7 +69,7 @@ that an arbitrary heap is concurrently collectible.
 
 ## Experimental VM shadow verifier
 
-Use `neura-run --tier=0 --jit=off --gc=verify-concurrent-object-mark IMAGE`.
+Use `neura-run --tier=0 --jit=off --gpu=off --gc=verify-concurrent-object-mark IMAGE`.
 Only one direct live run is supported. Recording, replay, daemon dispatch,
 fleet runs, optimizer/AOT code, and foreign providers are refused. The
 loader's verified image must use the listed Tier-0 object operations and

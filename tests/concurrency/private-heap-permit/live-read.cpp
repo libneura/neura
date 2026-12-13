@@ -538,12 +538,13 @@ struct SlicedReservation {
 SlicedReservation run_reserved_slices(const nvr::Image& image, std::uint64_t allowance, bool reserve,
                                       bool rollback = false, bool custom = false, unsigned quantum = 1,
                                       bool refuse_capacity = false, bool native = false, bool withdraw = false,
-                                      unsigned worker_start_limit = 2, bool scalar = false) {
+                                      unsigned worker_start_limit = 8, bool scalar = false, unsigned scalar_width = 2) {
     SlicedReservation result;
     result.evidence.rollback_first = rollback;
     result.evidence.reject_capacity_first = refuse_capacity;
     result.evidence.verify_native_stores = native;
     result.evidence.verify_native_scalar_fragments = scalar;
+    result.evidence.native_scalar_width = scalar_width;
     result.evidence.withdraw_first_native_owner = withdraw;
     result.evidence.native_worker_start_limit = worker_start_limit;
     if (native || scalar) result.evidence.allocation_fence = &native_allocation_fence;
@@ -699,6 +700,106 @@ void verify_resident_scalar_fragments(const nvr::Image& compiled) {
               << " worker_graph_steps=" << result.scalar_graph_steps
               << " short_slice_refusals=" << short_slice.evidence.budget_refusals
               << " managed_transfer_refused=1 dynamic_refusals=" << evidence.scalar_trap_refusals << '\n';
+}
+
+void verify_wide_scalar_fragments(const nvr::Image& compiled, const nvr::Image& cancelled) {
+    const auto image = fifo_scalar_image(compiled);
+    const auto trapping = fifo_scalar_image(compiled, true);
+    const auto call_limited = fifo_scalar_image(compiled, false, false, 70);
+    const auto shape_refused = fifo_scalar_image(compiled, false, true);
+    const auto cancel_image = fifo_scalar_image(cancelled);
+    const auto parity = [](const auto& a, const auto& b) {
+        return a.steps == b.steps && a.tick == b.tick && a.schedule == b.schedule &&
+               a.function_steps == b.function_steps && a.task_sites == b.task_sites &&
+               a.peak_heap == b.peak_heap && a.peak_stack == b.peak_stack &&
+               a.output == b.output && a.status == b.status;
+    };
+    for (const unsigned width : {1U, 2U, 4U, 8U}) {
+        const auto budget = width * 3;
+        const auto reference = run_reserved_slices(image, budget, false);
+        const auto run = [&](const nvr::Image& tested, unsigned allowance, unsigned start_cap = 8) {
+            return run_reserved_slices(tested, allowance, true, false, false, 1, false, false, false,
+                                       start_cap, true, width);
+        };
+        const auto wide = run(image, budget);
+        const auto short_run = run(image, budget - 1);
+        const auto partial = run(image, budget, width - 1);
+        const auto& found = wide.evidence;
+        check(parity(reference, wide) && parity(reference, short_run) && parity(reference, partial),
+              "wide pure FIFO fragment changed authoritative schedule or application results");
+        check(found.scalar_fragment_grants > 1 && found.scalar_peak_wave == width &&
+              found.scalar_graph_steps == 2 * width * found.scalar_fragment_grants &&
+              found.scalar_root_packet_migrations == width * found.scalar_fragment_grants &&
+              found.scalar_root_handles >= found.scalar_root_packet_migrations &&
+              found.scalar_fragments_overlapped == (width > 1 ? width * found.scalar_fragment_grants : 0) &&
+              found.retired_steps == budget * found.scalar_fragment_grants &&
+              found.native_worker_starts == width && found.native_worker_joins == width &&
+              found.native_worker_park_cycles == width * (1 + found.scalar_fragment_grants) &&
+              found.native_reused_waves + 1 == found.scalar_fragment_grants &&
+              found.stale_native_claim_refusals == width * found.native_reused_waves,
+              "configured width did not execute independent rooted frames across exact resident claims");
+        check(short_run.evidence.budget_refusals && !short_run.evidence.reserved_steps &&
+              !short_run.evidence.native_worker_starts &&
+              partial.evidence.native_worker_starts == width - 1 &&
+              partial.evidence.native_worker_joins == width - 1 &&
+              partial.evidence.returned_steps == partial.evidence.reserved_steps &&
+              partial.evidence.reserved_steps && !partial.evidence.scalar_fragment_grants,
+              "wide budget or partial startup allowed an invalid scalar wave");
+        const auto rejected = run(shape_refused, budget);
+        check(parity(run_reserved_slices(shape_refused, budget, false), rejected) &&
+              !rejected.evidence.reserved_steps, "wide pure admission accepted a managed slot");
+
+        const auto baseline = settings(1, 100'000);
+        auto enabled = baseline;
+        nvm::ReferencePairReservationEvidence trace_proof;
+        trace_proof.verify_native_scalar_fragments = true;
+        trace_proof.native_scalar_width = width;
+        enabled.reference_pair_reservation = &trace_proof;
+        for (const auto* tested : {&image, &trapping, &call_limited}) {
+            const auto a = record(*tested, baseline, {});
+            const auto b = record(*tested, enabled, {});
+            check(a.steps == b.steps && nvm::write_trace(a) == nvm::write_trace(b) &&
+                  nvm::replay(*tested, a, {}, enabled).matches &&
+                  nvm::replay(*tested, b, {}, baseline).matches, "wide scope changed trace or checked trap");
+            if (tested == &trapping) check(b.trap.kind == nvm::TrapKind::NonBinaryLane, "missing graph trap");
+            if (tested == &call_limited) check(b.trap.kind == nvm::TrapKind::StepLimit, "missing frame-call trap");
+        }
+        const auto prior_grants = trace_proof.scalar_fragment_grants;
+        const auto ca = record(cancel_image, baseline, {});
+        const auto cb = record(cancel_image, enabled, {});
+        check(ca.outcome.completed && cb.outcome.completed && ca.steps == cb.steps &&
+              nvm::write_trace(ca) == nvm::write_trace(cb) &&
+              nvm::replay(cancel_image, ca, {}, enabled).matches &&
+              trace_proof.scalar_cancel_refusals && trace_proof.scalar_fragment_grants == prior_grants,
+              "cancelled scope issued a wide native scalar grant or changed cancellation outcome");
+        auto capped = baseline;
+        auto enabled_capped = enabled;
+        capped.max_steps = enabled_capped.max_steps = 300;
+        const auto ga = record(image, capped, {});
+        const auto gb = record(image, enabled_capped, {});
+        check(gb.trap.kind == nvm::TrapKind::StepLimit && ga.steps == gb.steps &&
+              nvm::write_trace(ga) == nvm::write_trace(gb) && nvm::replay(image, ga, {}, enabled_capped).matches,
+              "wide scalar reservation changed cumulative step exhaustion");
+        check(trace_proof.scalar_fragment_grants && trace_proof.scalar_peak_wave == width &&
+              trace_proof.native_worker_starts == trace_proof.native_worker_joins,
+              "wide trace did not exercise native commits and final worker shutdown");
+        std::cout << "wide_scalar_worker_count=" << width << " grants=" << found.scalar_fragment_grants
+                  << " overlap=" << found.scalar_fragments_overlapped
+                  << " rooted_frames=" << found.scalar_root_packet_migrations
+                  << " rooted_handles=" << found.scalar_root_handles
+                  << " graph_steps=" << found.scalar_graph_steps
+                  << " partial_start_joins=" << partial.evidence.native_worker_joins
+                  << " cancelled_refusals=" << trace_proof.scalar_cancel_refusals << '\n';
+    }
+    nvm::ReferencePairReservationEvidence invalid;
+    invalid.verify_native_scalar_fragments = true;
+    invalid.native_scalar_width = 3;
+    auto enabled = settings(1, 100'000);
+    enabled.reference_pair_reservation = &invalid;
+    bool refused = false;
+    try { static_cast<void>(record(image, enabled, {})); }
+    catch (const std::invalid_argument&) { refused = true; }
+    check(refused && !invalid.native_worker_starts, "unsupported scalar worker width did not fail closed");
 }
 
 void verify_scalar_cancellation(const nvr::Image& compiled) {
@@ -870,7 +971,7 @@ void reject_configuration(const nvr::Image& image) {
 
 int main(int argc, char** argv) {
     try {
-        check(argc >= 2 && argc <= 5, "expected compiled live read and optional GC/store/cancellation fixtures");
+        check(argc >= 2 && argc <= 6, "expected compiled live read and optional GC/store/cancellation/wide fixtures");
         std::ifstream file(argv[1], std::ios::binary);
         check(static_cast<bool>(file), "cannot open compiled live read fixture");
         const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), {});
@@ -895,11 +996,19 @@ int main(int argc, char** argv) {
             verify_reference_pair_reservations(image_write);
             verify_resident_scalar_fragments(image_write);
         }
-        if (argc == 5) {
+        std::optional<nvr::Image> cancelled;
+        if (argc >= 5) {
             std::ifstream cancel(argv[4], std::ios::binary);
             check(static_cast<bool>(cancel), "cannot open compiled scalar cancellation fixture");
             const std::vector<std::uint8_t> varied((std::istreambuf_iterator<char>(cancel)), {});
-            verify_scalar_cancellation(nvr::load(varied));
+            cancelled = nvr::load(varied);
+            verify_scalar_cancellation(*cancelled);
+        }
+        if (argc >= 6) {
+            std::ifstream wide(argv[5], std::ios::binary);
+            check(static_cast<bool>(wide), "cannot open compiled wide scalar fixture");
+            const std::vector<std::uint8_t> varied((std::istreambuf_iterator<char>(wide)), {});
+            verify_wide_scalar_fragments(nvr::load(varied), *cancelled);
         }
         return 0;
     } catch (const std::exception& error) {

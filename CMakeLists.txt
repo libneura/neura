@@ -1725,6 +1725,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             "-DGC_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/live-read-gc.nra"
             "-DWRITE_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/live-write.nra"
             "-DSCALAR_CANCEL_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/live-scalar-cancel.nra"
+            "-DSCALAR_WIDTH_SOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/live-scalar-wide.nra"
             "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/live-private-read"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/check.cmake")
         set_tests_properties(nvm-live-private-read PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)

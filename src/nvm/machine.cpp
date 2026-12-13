@@ -1228,8 +1228,10 @@ public:
 #ifdef NEURA_WASM_RUNTIME
             throw std::invalid_argument("reference pair reservation proof requires a native run");
 #else
-            if ((limits_.reference_pair_reservation->verify_native_stores &&
-                 limits_.reference_pair_reservation->verify_native_scalar_fragments) ||
+            const auto& pair = *limits_.reference_pair_reservation;
+            const auto width = pair.native_scalar_width;
+            if ((pair.verify_native_stores && pair.verify_native_scalar_fragments) ||
+                (pair.verify_native_scalar_fragments && width != 1 && width != 2 && width != 4 && width != 8) ||
                 limits_.tier != 0 || limits_.graph_device || limits_.jit == jit::Mode::On ||
                 limits_.tier_shadow || tier_shadow_enabled() || limits_.parallel_workers != 1 ||
                 !image_.transferable_layouts || !image_.callbacks.empty() || image_.native_library ||
@@ -7997,19 +7999,22 @@ private:
             start, start + backing.length * 8};
     }
 
-    // Two resident worker indices and one bounded mailbox. A submitted
+    // Bounded resident worker indices and one fixed-capacity mailbox. A submitted
     // stack payload remains pinned until both exact generation receipts
     // have drained and the workers returned to their wait predicate.
-    class NativeFifoPairWorkers {
+    class NativeFifoWorkers {
     public:
         using OldClaim = std::optional<ParallelWorkers::Claim>;
         struct Wave { std::uint64_t generation; };
+        static constexpr unsigned maximum = 8;
 
-        ~NativeFifoPairWorkers() { stop(); }
+        explicit NativeFifoWorkers(unsigned width) : width_(width), all_((1U << width) - 1U) {}
+
+        ~NativeFifoWorkers() { stop(); }
 
         bool start(unsigned start_limit) {
             try {
-                while (starts_ < workers_.size() && starts_ < start_limit) {
+                while (starts_ < width_ && starts_ < start_limit) {
                     const auto worker = starts_;
                     workers_[worker] = std::jthread([this, worker] { resident(worker); });
                     ++starts_;
@@ -8019,19 +8024,19 @@ private:
             } catch (const std::bad_alloc&) {
                 // Same bounded startup rollback as an OS refusal.
             }
-            if (starts_ != workers_.size()) {
+            if (starts_ != width_) {
                 stop();
                 return false;
             }
             std::unique_lock lock(mutex_);
-            ready_.wait(lock, [&] { return parked_ == both; });
+            parked_ready_.wait(lock, [&] { return parked_ == all_; });
             return true;
         }
 
         template<class Work>
         std::optional<Wave> submit(const Work& work) {
             std::lock_guard lock(mutex_);
-            if (stopping_ || payload_ || parked_ != both ||
+            if (stopping_ || payload_ || parked_ != all_ ||
                 generation_ == std::numeric_limits<std::uint64_t>::max()) return std::nullopt;
             claimed_ = completed_ = 0;
             payload_ = &work;
@@ -8046,7 +8051,7 @@ private:
         bool drain(Wave wave) noexcept {
             std::unique_lock lock(mutex_);
             if (!payload_ || generation_ != wave.generation) return false;
-            ready_.wait(lock, [&] { return completed_ == both && parked_ == both; });
+            parked_ready_.wait(lock, [&] { return completed_ == all_ && parked_ == all_; });
             payload_ = nullptr;
             invoke_ = nullptr;
             return true;
@@ -8068,6 +8073,7 @@ private:
 
         unsigned starts() const noexcept { return starts_; }
         unsigned joins() const noexcept { return joins_; }
+        unsigned width() const noexcept { return width_; }
 
         // A real old wave presented while a newer stack payload is still
         // selected must not acknowledge either resident worker.
@@ -8092,7 +8098,7 @@ private:
             std::unique_lock lock(mutex_);
             for (;;) {
                 parked_ |= bit;
-                ready_.notify_all();
+                if (parked_ == all_) parked_ready_.notify_one();
                 ready_.wait(lock, [&] { return stopping_ || (payload_ && generation_ != seen); });
                 if (stopping_) return;
                 parked_ &= ~bit;
@@ -8108,10 +8114,12 @@ private:
             }
         }
 
-        static constexpr unsigned both = 3;
+        const unsigned width_;
+        const unsigned all_;
         std::mutex mutex_;
         std::condition_variable ready_;
-        std::array<std::jthread, 2> workers_;
+        std::condition_variable parked_ready_;
+        std::array<std::jthread, maximum> workers_;
         const void* payload_ = nullptr;
         void (*invoke_)(const void*, std::size_t, OldClaim&) noexcept = nullptr;
         std::uint64_t generation_ = 0;
@@ -8123,10 +8131,11 @@ private:
         bool stopping_ = false;
     };
 
-    NativeFifoPairWorkers* reference_native_workers(ReferencePairReservationEvidence& evidence) {
+    NativeFifoWorkers* reference_native_workers(ReferencePairReservationEvidence& evidence, unsigned width = 2) {
         if (reference_native_start_refused_) return nullptr;
-        if (reference_native_workers_) return reference_native_workers_.get();
-        auto pool = std::make_unique<NativeFifoPairWorkers>();
+        if (reference_native_workers_)
+            return reference_native_workers_->width() == width ? reference_native_workers_.get() : nullptr;
+        auto pool = std::make_unique<NativeFifoWorkers>(width);
         const bool ready = pool->start(evidence.native_worker_start_limit);
         evidence.native_worker_starts += pool->starts();
         if (!ready) {
@@ -8134,7 +8143,7 @@ private:
             reference_native_start_refused_ = true;
             return nullptr;
         }
-        evidence.native_worker_park_cycles += 2;
+        evidence.native_worker_park_cycles += width;
         reference_native_workers_ = std::move(pool);
         return reference_native_workers_.get();
     }
@@ -8237,7 +8246,7 @@ private:
         {
             ScalarFrameEscrow hold_a(one), hold_b(two);
             const std::array<const FrameStack*, 2> detached{&hold_a.held, &hold_b.held};
-            const auto work = [&](std::size_t worker, NativeFifoPairWorkers::OldClaim& previous) noexcept {
+            const auto work = [&](std::size_t worker, NativeFifoWorkers::OldClaim& previous) noexcept {
                 unsigned bit = 0;
                 try {
                     const auto claim = native.take_claim(worker);
@@ -8419,13 +8428,13 @@ private:
         retire_reserved_fifo_poll(admitted.task, task, admitted.function, admitted.poll, admitted.resume);
     }
 
-    bool reserve_fifo_publication(ReferencePairReservationEvidence& evidence) {
+    bool reserve_fifo_publication(ReferencePairReservationEvidence& evidence, unsigned decisions = 2) {
         try {
             if (evidence.reject_capacity_first && !evidence.capacity_refusals) throw std::bad_alloc{};
             if (auto* history = limits_.schedule) {
                 const auto size = history->size();
-                if (history->max_size() - size < 2) throw std::bad_alloc{};
-                const auto needed = size + 2;
+                if (history->max_size() - size < decisions) throw std::bad_alloc{};
+                const auto needed = size + decisions;
                 if (history->capacity() < needed) {
                     const auto grow = std::min(history->capacity() / 2, history->max_size() - needed);
                     history->reserve(needed + grow);
@@ -8502,32 +8511,50 @@ private:
         }
     }
 
-    bool evaluate_fifo_scalars(std::array<FifoScalarFragment, 2>& pair,
+    bool evaluate_fifo_scalars(std::span<FifoScalarFragment> wave_fragments,
                                ReferencePairReservationEvidence& evidence) {
-        auto* pool = reference_native_workers(evidence);
+        const auto width = static_cast<unsigned>(wave_fragments.size());
+        auto* pool = reference_native_workers(evidence, width);
         if (!pool) return false;
-        auto& a = pair[0].owner->continuation.suspended();
-        auto& b = pair[1].owner->continuation.suspended();
-        ScopedEscrowRoots roots(*this);
-        roots.first = register_escrow_roots(pair[0].task, reference_pair_attempts_, a);
-        if (!roots.first) return false;
-        roots.second = register_escrow_roots(pair[1].task, reference_pair_attempts_, b);
-        if (!roots.second) return false;
-        ParallelWorkers native(2, 2, ParallelWorkers::Ownership::StrictClaims);
-        const auto first = native.submit(pair[0].task);
-        const auto second = native.submit(pair[1].task);
-        if (!first || !second) return false;
-        const std::array tickets{*first, *second};
-        std::array<std::thread::id, 2> ids;
+        const auto all = (1U << width) - 1U;
+        static_assert(NativeFifoWorkers::maximum <= max_escrow_root_packets);
+        using Slots = std::array<std::optional<EscrowRootKey>, NativeFifoWorkers::maximum>;
+        struct Roots {
+            State& state;
+            Slots tickets{};
+            ~Roots() {
+                for (auto& key : tickets)
+                    if (key) state.unregister_escrow_roots(*key);
+            }
+        } roots{*this};
+        std::array<FrameStack*, NativeFifoWorkers::maximum> source{};
+        // Every root packet must be complete before moving any frame. Any
+        // rejected publication leaves all original continuations in place.
+        for (unsigned i = 0; i < width; ++i) {
+            auto& fragment = wave_fragments[i];
+            source[i] = &fragment.owner->continuation.suspended();
+            roots.tickets[i] = register_escrow_roots(fragment.task, reference_pair_attempts_, *source[i]);
+            if (!roots.tickets[i]) return false;
+        }
+        ParallelWorkers native(width, width, ParallelWorkers::Ownership::StrictClaims);
+        std::array<ParallelWorkers::Task, NativeFifoWorkers::maximum> tickets{};
+        for (unsigned i = 0; i < width; ++i) {
+            const auto ticket = native.submit(wave_fragments[i].task);
+            if (!ticket) return false;
+            tickets[i] = *ticket;
+        }
+        const auto selected = std::span(tickets).first(width);
+        std::array<std::thread::id, NativeFifoWorkers::maximum> ids{};
         std::atomic<unsigned> checkpoint{0}, positives{0}, stale{0};
         {
-            ScalarFrameEscrow one(a), two(b);
-            const std::array<const FrameStack*, 2> held{&one.held, &two.held};
-            const auto work = [&](std::size_t worker, NativeFifoPairWorkers::OldClaim& previous) noexcept {
+            std::array<std::optional<ScalarFrameEscrow>, NativeFifoWorkers::maximum> held;
+            for (unsigned i = 0; i < width; ++i) held[i].emplace(*source[i]);
+            const auto work = [&](std::size_t worker, NativeFifoWorkers::OldClaim& previous) noexcept {
                 const auto claim = native.take_claim(worker);
                 if (!claim) std::terminate();
-                const unsigned i = claim->task() == tickets[0] ? 0 : 1;
-                if (claim->task() != tickets[i]) std::terminate();
+                const auto found = std::ranges::find(selected, claim->task());
+                if (found == selected.end()) std::terminate();
+                const auto i = static_cast<unsigned>(found - selected.begin());
                 const auto bit = 1U << i;
                 if (previous) {
                     if (native.owns_claim(worker, *previous) || native.complete_claim(worker, *previous))
@@ -8536,9 +8563,9 @@ private:
                 }
                 previous = *claim;
                 ids[i] = std::this_thread::get_id();
-                auto& fragment = pair[i];
+                auto& fragment = wave_fragments[i];
                 auto& job = fragment.work;
-                const auto& frames = *held[i];
+                const auto& frames = held[i]->held;
                 const auto top = frames.size() - 1;
                 if (frames.empty() || frames.header(top).function != fragment.function ||
                     frames.header(top).block != fragment.start || frames.charged != fragment.charged ||
@@ -8556,7 +8583,7 @@ private:
                 job.advance(fragment.blocks, [&]() noexcept {
                     positives.fetch_or(bit, std::memory_order_acq_rel);
                     announce();
-                    for (auto seen = checkpoint.load(std::memory_order_acquire); seen != 3;
+                    for (auto seen = checkpoint.load(std::memory_order_acquire); seen != all;
                          seen = checkpoint.load(std::memory_order_acquire))
                         checkpoint.wait(seen, std::memory_order_acquire);
                 });
@@ -8570,14 +8597,14 @@ private:
                 ++evidence.stale_wave_refusals;
             }
             if (!pool->drain(*wave)) std::terminate();
-            evidence.native_worker_park_cycles += 2;
+            evidence.native_worker_park_cycles += width;
             if (wave->generation > 1) {
-                if (stale.load() != 3) std::terminate();
+                if (stale.load() != all) std::terminate();
                 ++evidence.native_reused_waves;
-                evidence.stale_native_claim_refusals += 2;
+                evidence.stale_native_claim_refusals += width;
             }
         }
-        for (const auto& fragment : pair) {
+        for (const auto& fragment : wave_fragments) {
             const auto& job = fragment.work;
             if (job.evaluated != fragment.blocks || job.cursor != fragment.poll) {
                 ++evidence.scalar_trap_refusals;
@@ -8593,7 +8620,16 @@ private:
             }
             if (cursor != fragment.poll) std::terminate();
         }
-        if (positives.load() != 3 || ids[0] == ids[1]) std::terminate();
+        if (positives.load() != all) std::terminate();
+        for (unsigned i = 0; i < width; ++i)
+            for (unsigned j = 0; j < i; ++j)
+                if (ids[i] == ids[j]) std::terminate();
+        for (unsigned i = 0; i < width; ++i) {
+            const auto* packet = find_escrow_roots(*roots.tickets[i]);
+            if (!packet) std::terminate();
+            evidence.scalar_root_handles += static_cast<unsigned>(packet->count);
+        }
+        evidence.scalar_root_packet_migrations += width;
         return true;
     }
 
@@ -8618,21 +8654,33 @@ private:
     }
 
     bool run_fifo_scalar_reservation(std::uint64_t allowance, ReferencePairReservationEvidence& evidence) {
-        std::array<FifoScalarFragment, 2> pair;
+        const auto width = evidence.native_scalar_width;
+        if (width != 1 && width != 2 && width != 4 && width != 8) return false;
         auto& ready = scheduler_->runnable;
+        if (width > ready.size() || scheduler_->ticks > std::numeric_limits<std::uint64_t>::max() - width)
+            return false;
+        std::array<FifoScalarFragment, NativeFifoWorkers::maximum> fragments;
+        auto selected = std::span(fragments).first(width);
+        unsigned credits = width; // Each task also retires one ordinary poll.
+        bool call_short = false;
         try {
-            if (!prepare_fifo_scalar(ready[0], pair[0], evidence) ||
-                !prepare_fifo_scalar(ready[1], pair[1], evidence) || pair[0].task == pair[1].task) return false;
+            for (unsigned i = 0; i < width; ++i) {
+                auto& fragment = selected[i];
+                if (!prepare_fifo_scalar(ready[i], fragment, evidence) ||
+                    std::ranges::any_of(selected.first(i), [&](const auto& prior) {
+                        return prior.task == fragment.task;
+                    })) return false;
+                credits += fragment.blocks;
+                call_short |= fragment.call_steps <= fragment.blocks;
+            }
         } catch (const std::bad_alloc&) {
             return false;
         }
-        const unsigned credits = pair[0].blocks + pair[1].blocks + 2;
-        if (allowance < credits || limits_.max_steps - std::min(steps_, limits_.max_steps) < credits ||
-            pair[0].call_steps <= pair[0].blocks || pair[1].call_steps <= pair[1].blocks) {
+        if (allowance < credits || limits_.max_steps - std::min(steps_, limits_.max_steps) < credits || call_short) {
             ++evidence.budget_refusals;
             return false;
         }
-        if (!reserve_fifo_publication(evidence)) return false;
+        if (!reserve_fifo_publication(evidence, width)) return false;
         ++evidence.reservations;
         evidence.reserved_steps += credits;
         const auto before = steps_, tick = scheduler_->ticks, collection = collections_;
@@ -8644,7 +8692,7 @@ private:
             ++evidence.forced_rollbacks;
         } else {
             try {
-                evaluated = evaluate_fifo_scalars(pair, evidence);
+                evaluated = evaluate_fifo_scalars(selected, evidence);
             } catch (const std::bad_alloc&) {
                 // Allocation belongs only to bounded preparation, not retirement.
             }
@@ -8657,16 +8705,16 @@ private:
             return false;
         }
         pair_publication(evidence, true);
-        retire_fifo_scalar(pair[0]);
-        retire_fifo_scalar(pair[1]);
+        for (const auto& fragment : selected) retire_fifo_scalar(fragment);
         pair_publication(evidence, false);
-        if (steps_ != before + credits || scheduler_->ticks != tick + 2 ||
+        if (steps_ != before + credits || scheduler_->ticks != tick + width ||
             collections_ != collection || ready.size() != size) std::terminate();
         for (std::size_t i = 0; i < size; ++i)
-            if (ready[i] != original[(i + 2) % size]) std::terminate();
+            if (ready[i] != original[(i + width) % size]) std::terminate();
         evidence.retired_steps += credits;
-        evidence.scalar_graph_steps += credits - 2;
-        evidence.scalar_fragments_overlapped += 2;
+        evidence.scalar_graph_steps += credits - width;
+        if (width > 1) evidence.scalar_fragments_overlapped += width;
+        evidence.scalar_peak_wave = std::max(evidence.scalar_peak_wave, width);
         ++evidence.scalar_fragment_grants;
         ++evidence.completed;
         return true;
@@ -10894,7 +10942,7 @@ private:
     unsigned worker_heap_read_attempts_ = 0;
     unsigned reference_pair_attempts_ = 0;
     bool reference_native_start_refused_ = false;
-    std::unique_ptr<NativeFifoPairWorkers> reference_native_workers_;
+    std::unique_ptr<NativeFifoWorkers> reference_native_workers_;
     std::optional<FutureHeapRead> future_heap_read_;
     std::unique_ptr<detail::MarkProbe> mark_probe_;
     bool verify_vm_roots_ = false;

@@ -897,8 +897,8 @@ general NVR execution, and does not broaden the admitted store profile.
 
 ### Opt-in resident scalar fragments
 
-A separate diagnostic profile grants two consecutive reference FIFO
-turns at quantum one for a narrow pure fragment: two or three verified
+A separate diagnostic profile grants consecutive reference FIFO turns
+at quantum one for a narrow pure fragment: two or three verified
 Tier-0 scalar graph blocks with unconditional, nonpolling continuations,
 followed by an empty ordinary poll. No store, read, host operation,
 call, branch, shared transition, or managed input/destination belongs to
@@ -920,3 +920,23 @@ arithmetic, nonbinary graph outputs, scope behavior, and exhausted step
 budgets. The separately qualified private-store option is not mixed
 with this profile. There is no change to the default scheduler or
 performance claim.
+
+The scalar-only profile accepts an explicit resident width of 1, 2, 4,
+or 8, separate from the two-writer profile. One wave selects that many
+distinct ready tasks from the real FIFO head, never claims a prefix of
+an unsupported wave, and checks every frame's call budget and the
+cumulative and caller-slice ceilings before native admission. An
+ordinary terminal poll requires at least one other runnable task, even
+at width one. Any cancellation, allocation failure, incomplete typed
+root publication, or refused graph receipt declines the whole wave
+before changing real slots. Retirement rotates existing FIFO slots in
+order and allocates no storage.
+
+The resident pool starts once per execution at its admitted width.
+Every worker blocks when no mailbox generation is available; a
+separate condition reports completed, parked workers to the authority
+without waking idle peers. A startup failure joins the started
+subset before any frame moves, and a different width cannot reuse a
+live pool. The profile does not add support for general bytecode,
+concurrent shared-heap mutation, or deployment as the default
+scheduler.

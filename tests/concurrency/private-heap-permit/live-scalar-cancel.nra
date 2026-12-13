@@ -13,6 +13,16 @@ export let Main = module : program.Entry (
         scope (group) {
             spawn work(1099511627776, 1, 1099511628000);
             spawn work(1099511627777, 1, 0);
+            spawn work(1099511627778, 1, 4);
+            spawn work(1099511627779, 1, 6);
+            spawn work(1099511627780, 1, 8);
+            spawn work(1099511627781, 1, 10);
+            spawn work(1099511627782, 1, 12);
+            spawn work(1099511627783, 1, 14);
+            spawn work(1099511627784, 1, 16);
+            spawn work(1099511627785, 1, 18);
+            spawn work(1099511627786, 1, 20);
+            spawn work(1099511627787, 1, 22);
             group.cancel();
         }
         return program.ExitCode.Ok;

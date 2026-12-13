@@ -1,0 +1,55 @@
+import Std.Program as program;
+import Std.Concurrent.Guarded as guarded;
+import Std.Service.ScopedApp as wire;
+
+const Totals = class (
+    let remaining: int;
+    export const init = func() { remaining = 90; };
+    export const consume = func() -> int { remaining -= 2; return remaining; };
+);
+const make_totals = func -> Totals => new Totals();
+const consume = func(totals: Totals) -> int => totals.consume();
+
+const handle = func(totals: guarded.Guarded<Totals>, request: (uint64, string)) {
+    match (wire.permit(request[0])) {
+        wire.Done.Ok => {
+            last current = totals.with<int>(consume);
+            let _ = wire.respond(request[0], 200 as uint32, "reviewed:" + current.to_string() + ":" + request[1]);
+        },
+        wire.Done.Error(_) => {},
+    }
+};
+
+const accepted = func(totals: guarded.Guarded<Totals>, request: (uint64, string)) -> bool {
+    handle(totals, request);
+    return true;
+};
+
+const respond_once = func(totals: guarded.Guarded<Totals>) -> bool => match (wire.receive()) {
+    wire.Assigned.Ok(request) => accepted(totals, request),
+    wire.Assigned.Error(_) => false,
+};
+
+const serve_requests = func(totals: guarded.Guarded<Totals>) -> bool {
+    let open = true;
+    while (open) {
+        scope {
+            last request = spawn respond_once(totals);
+            open = request.join();
+        }
+    }
+    return true;
+};
+
+let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last totals = guarded.create<Totals>(make_totals);
+        scope {
+            last first = spawn serve_requests(totals);
+            last second = spawn serve_requests(totals);
+            let _ = first.join();
+            let _ = second.join();
+        }
+        return program.ExitCode.Ok;
+    };
+);

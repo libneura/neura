@@ -5,6 +5,7 @@
 #include "project/lock.hpp"
 #include "server/process_confinement.hpp"
 #include "server/prepared_mux_confinement.hpp"
+#include "server/scoped_app_profile.hpp"
 #include "server/worker_mux_loop.hpp"
 #include "util/sha256.hpp"
 
@@ -34,6 +35,7 @@ using namespace std::chrono_literals;
 constexpr std::size_t max_image_bytes = 32 * 1024 * 1024;
 constexpr auto ready_magic = std::array<std::uint8_t, 4>{'N', 'M', '2', 'R'};
 constexpr auto scoped_magic = std::array<std::uint8_t, 4>{'N', 'S', '2', 'R'};
+constexpr auto reviewed_magic = std::array<std::uint8_t, 4>{'N', 'S', 'A', '1'};
 constexpr std::string_view scoped_fixture = "scoped-reference-fixture-v2";
 constexpr std::uint64_t max_requests = MuxClock::anchor_count;
 constexpr MuxLimits limits{3, 2048, 6144, 8, 24, 2, 1024};
@@ -261,6 +263,11 @@ PreparedMuxProcess PreparedMuxProcess::start_scoped_fixture(const std::filesyste
     return start_profile(executable, image, requests, deadline, {}, Profile::ScopedFixture);
 }
 
+PreparedMuxProcess PreparedMuxProcess::start_reviewed_scoped_app(const PreparedMuxImage& image,
+                                                                 Clock::time_point deadline, std::stop_token cancel) {
+    return start_profile("/proc/self/exe", image, MuxClock::anchor_count, deadline, cancel, Profile::ReviewedScopedApp);
+}
+
 PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path& executable, const PreparedMuxImage& image,
                                                       std::size_t requests, Clock::time_point deadline,
                                                       std::stop_token cancel, Profile profile) {
@@ -305,9 +312,9 @@ PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path
     auto owner = std::to_string(::getpid());
     std::string option(command);
     auto program = executable.string();
-    std::string fixture(scoped_fixture);
+    std::string role(profile == Profile::ReviewedScopedApp ? std::string_view(reviewed_scoped_role) : scoped_fixture);
     char* argv[] = {program.data(), option.data(), digest.data(), request_count.data(), owner.data(),
-                    profile == Profile::ScopedFixture ? fixture.data() : nullptr, nullptr};
+                    profile != Profile::BodylessApp ? role.data() : nullptr, nullptr};
     char* env[] = {nullptr};
     pid_t pid = -1;
     if (Clock::now() >= deadline || cancel.stop_requested())
@@ -323,7 +330,8 @@ PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path
     (void)::close(null.take());
     PreparedMuxProcess worker(host.take(), pid);
     receive_ready(worker.channel_, pid, image.digest_, deadline, cancel,
-                  profile == Profile::ScopedFixture ? scoped_magic : ready_magic);
+                  profile == Profile::ReviewedScopedApp ? reviewed_magic
+                    : profile == Profile::ScopedFixture ? scoped_magic : ready_magic);
     return worker;
 #endif
     (void)executable; (void)image; (void)requests; (void)deadline; (void)cancel; (void)profile;
@@ -377,13 +385,15 @@ void PreparedMuxProcess::terminate() noexcept {
 }
 
 namespace {
-int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped) {
-    const bool scoped = make_scoped != nullptr;
+int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, PreparedReviewedAppFactory make_reviewed) {
+    const bool scoped = make_scoped || make_reviewed;
+    const auto role = make_reviewed ? std::string_view(PreparedMuxProcess::reviewed_scoped_role) : scoped_fixture;
     if (!PreparedMuxProcess::spawn_supported() || argc != (scoped ? 6 : 5) ||
-        (scoped && std::string_view(argv[5]) != scoped_fixture))
+        (scoped && std::string_view(argv[5]) != role))
         throw std::invalid_argument("prepared worker needs supported spawn and dedicated inherited descriptors");
     const auto requests = number(argv[3]), expected_parent = number(argv[4]);
-    if (requests > max_requests || expected_parent != static_cast<std::uint64_t>(::getppid()) ||
+    if (requests > max_requests || (make_reviewed && requests != MuxClock::anchor_count) ||
+        expected_parent != static_cast<std::uint64_t>(::getppid()) ||
         ::getuid() != ::geteuid() || ::getgid() != ::getegid() || !MuxClock::local_stream(PreparedMuxProcess::socket_fd))
         throw std::invalid_argument("invalid prepared worker supervisor or profile");
     std::error_code error;
@@ -409,11 +419,15 @@ int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped) {
     const auto boot_deadline = Clock::now() + 5s;
     const auto ready_fd = channel.value;
     if (scoped) {
-        auto child = make_scoped(channel.take(), std::move(image), requests);
+        std::unique_ptr<PreparedScopedFixture> child;
+        if (make_reviewed) {
+            auto app = ScopedAppProfileV1::verify(std::move(image));
+            child = make_reviewed(channel.take(), std::move(app), requests);
+        } else child = make_scoped(channel.take(), std::move(image), requests);
         if (!child || !confinement::restrict_prepared_mux(ready_fd, child->wake_descriptor()))
             throw std::runtime_error("prepared scoped fixture kernel policy did not activate");
         child->check_ready(boot_deadline);
-        send_ready(ready_fd, actual, boot_deadline, scoped_magic);
+        send_ready(ready_fd, actual, boot_deadline, make_reviewed ? reviewed_magic : scoped_magic);
         // The fixture supervisor owns its overall watchdog and drives
         // graceful shutdown. Do not roll the prepared App at a fixed age.
         return child->run(Clock::time_point::max()) ? 0 : 70;
@@ -429,11 +443,16 @@ int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped) {
 }
 } // namespace
 
-int run_prepared_mux_worker(int argc, char** argv) { return run_prepared(argc, argv, nullptr); }
+int run_prepared_mux_worker(int argc, char** argv) { return run_prepared(argc, argv, nullptr, nullptr); }
 
 int run_prepared_scoped_fixture(int argc, char** argv, PreparedScopedFactory factory) {
     if (!factory) throw std::invalid_argument("missing prepared scoped test fixture");
-    return run_prepared(argc, argv, factory);
+    return run_prepared(argc, argv, factory, nullptr);
+}
+
+int run_prepared_reviewed_scoped_app(int argc, char** argv, PreparedReviewedAppFactory factory) {
+    if (!factory) throw std::invalid_argument("missing reviewed scoped App factory");
+    return run_prepared(argc, argv, nullptr, factory);
 }
 
 } // namespace neura::server::worker

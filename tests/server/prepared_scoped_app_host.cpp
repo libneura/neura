@@ -20,12 +20,15 @@ void check(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
 
-ImageDigest pin(const char* image) {
+std::vector<std::uint8_t> sdk_image_bytes(const char* image) {
     std::ifstream file(image, std::ios::binary);
     check(static_cast<bool>(file), "missing prepared scoped SDK image");
-    const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>{});
+    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>{}};
+}
+
+ImageDigest pin(const char* image) {
     util::Sha256 digest;
-    digest.update(bytes);
+    digest.update(sdk_image_bytes(image));
     return digest.finish();
 }
 
@@ -33,8 +36,12 @@ class Child {
 public:
     explicit Child(const PreparedMuxImage& image, std::uint32_t ingress_slots = testing::scoped_wire::app_slots,
                    std::function<void()> before_reap = {})
-        : process(PreparedMuxProcess::start_scoped_fixture("/proc/self/exe", image, MuxClock::anchor_count, Clock::now() + 3s)),
-          original_pid(process.pid()),
+        : Child(PreparedMuxProcess::start_scoped_fixture("/proc/self/exe", image, MuxClock::anchor_count, Clock::now() + 3s),
+                ingress_slots, std::move(before_reap)) {}
+
+    explicit Child(PreparedMuxProcess launched, std::uint32_t ingress_slots = testing::scoped_wire::app_slots,
+                   std::function<void()> before_reap = {})
+        : process(std::move(launched)), original_pid(process.pid()),
           mailbox(std::make_shared<HttpWriterMailbox>(ingress_slots, 1024, 1024, credits(ingress_slots))),
           anchors(process.receive_anchors(Clock::now() + 2s)), anchor_received(MuxClock::now().value()),
           relay(process.release_socket(), mailbox, anchors, anchor_received),
@@ -408,14 +415,89 @@ void crashes(const PreparedMuxImage& image) {
     replacement.exited(true);
 }
 
+void reviewed_app(const char* path, const std::array<const char*, 4>& refused) {
+    // Permission is the explicit pin, not simply passing the ABI check.
+    auto wrong_digest = pin(path);
+    wrong_digest[0] ^= 1;
+    try {
+        (void)PreparedMuxImage::pin(path, wrong_digest);
+        throw std::logic_error("reviewed launch accepted an unapproved image digest");
+    } catch (const std::invalid_argument&) {}
+
+    const auto profile = [](const char* candidate) {
+        return ScopedAppProfileV1::verify(std::make_shared<const nvr::Image>(nvr::load(sdk_image_bytes(candidate))));
+    };
+    // A one-lane image is structurally eligible but must still fail the
+    // child startup probe. The other SDK cases have distinct static faults.
+    (void)profile(refused.back());
+    const std::array<std::string_view, 3> rejection{
+        "without foreign bindings", "does not match the signature", "scheduler operation",
+    };
+    for (std::size_t i = 0; i < refused.size(); ++i) {
+        const auto* candidate = refused[i];
+        if (i < rejection.size()) {
+            try {
+                (void)profile(candidate);
+                throw std::logic_error("incompatible image passed reviewed App preflight");
+            } catch (const std::exception& e) {
+                if (std::string_view(e.what()).find(rejection[i]) == std::string_view::npos)
+                    throw std::runtime_error("unexpected reviewed App diagnostic for " + std::string(candidate) + ": " + e.what());
+            }
+        }
+        const auto image = PreparedMuxImage::pin(candidate, pin(candidate));
+        try {
+            (void)PreparedMuxProcess::start_reviewed_scoped_app(image, Clock::now() + 3s);
+            throw std::logic_error("reviewed role admitted an incompatible image or startup contract");
+        } catch (const std::runtime_error& e) {
+            check(std::string_view(e.what()).find("authenticate") != std::string_view::npos,
+                  "reviewed role failed after becoming ready instead of refusing at startup");
+        }
+    }
+
+    const auto app = PreparedMuxImage::pin(path, pin(path));
+    Child child(PreparedMuxProcess::start_reviewed_scoped_app(app, Clock::now() + 3s));
+    sockaddr_in at{};
+    const auto listener = tcp::listen(at);
+    std::vector<std::jthread> responders;
+    auto keep = tcp::connect(at, listener.value, "/?hold-worker", child.mailbox, responders);
+    check(tcp::reply(keep.value) == std::pair<int, std::string>{200, "reviewed:88:/?hold-worker"},
+          "reviewed role incorrectly interpreted an ordinary URL as a fixture hold");
+    const auto send = [&](std::string_view target, int total) {
+        const std::string head = "GET " + std::string(target) + " HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        check(::send(keep.value, head.data(), head.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(head.size()),
+              "reviewed App did not keep its HTTP connection");
+        check(tcp::reply(keep.value) ==
+              std::pair<int, std::string>{200, "reviewed:" + std::to_string(total) + ":" + std::string(target)},
+              "reviewed role lost the app's own state or treated a URL as host control");
+    };
+    send("/?observe-held", 86);
+    send("/?external-hold", 84);
+    for (int i = 0; i < 9; ++i) send("/?regular", 82 - 2 * i);
+    check(child.relay.renewed >= 1 && ::kill(child.original_pid, 0) == 0,
+          "reviewed App silently rolled to a new process");
+    child.exited(true);
+    platform::close_socket(keep.take());
+    for (auto& responder : responders) responder.join();
+    check(child.relay.drain_acked && child.relay.assigned == 12 && child.relay.retired == 12 &&
+          child.mailbox->active() == 0 && ::waitpid(child.original_pid, nullptr, WNOHANG) == -1 && errno == ECHILD,
+          "reviewed App did not retire credits and reap");
+}
+
 int main(int argc, char** argv) {
     try {
+        if (argc == 6 && std::string_view(argv[1]) == PreparedMuxProcess::command &&
+            std::string_view(argv[5]) == PreparedMuxProcess::reviewed_scoped_role) {
+            return run_prepared_reviewed_scoped_app(argc, argv, [](int fd, ScopedAppProfileV1 program,
+                                                                 std::size_t limit) -> std::unique_ptr<PreparedScopedFixture> {
+                return std::make_unique<testing::PreparedScopedWorker>(fd, std::move(program), limit);
+            });
+        }
         if (argc >= 2 && std::string_view(argv[1]) == PreparedMuxProcess::command)
             return run_prepared_scoped_fixture(argc, argv, [](int fd, std::shared_ptr<const nvr::Image> program,
                                                             std::size_t requests) -> std::unique_ptr<PreparedScopedFixture> {
                 return std::make_unique<testing::PreparedScopedWorker>(fd, std::move(program), requests);
             });
-        check(argc == 4, "expected dynamic App image, serial App image and installed host");
+        check(argc == 8, "expected dynamic and serial Apps, installed host, and four reviewed App cases");
         if (!PreparedMuxProcess::spawn_supported()) {
             std::cout << "prepared scope fixture unavailable with this kernel build\n";
             return 0;
@@ -440,6 +522,7 @@ int main(int argc, char** argv) {
         supervisor_owns_graceful_eof(good);
         rejects_old_bank(good);
         crashes(good);
+        reviewed_app(argv[4], {argv[2], argv[5], argv[6], argv[7]});
         testing::prepared_detached_receipt_matrix<Child>(good);
         return 0;
     } catch (const std::exception& e) {

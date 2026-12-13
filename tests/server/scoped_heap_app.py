@@ -51,7 +51,42 @@ def main():
             serial = root / "serial.nvr"
             subprocess.run([bin_dir / "neura", "build", args.fixtures / "mux-bodyless-app.nra", "-o", serial],
                            check=True, timeout=20)
-            subprocess.run([args.fixture, image, serial, args.prepared_host], check=True, timeout=20)
+
+            def build_reviewed(source_file, name):
+                compiled = root / (name + ".nvr")
+                subprocess.run([bin_dir / "neura", "build", source_file, "-o", compiled],
+                               check=True, timeout=20)
+                return compiled
+
+            reviewed_source = args.fixtures / "reviewed-scoped-app.nra"
+            reviewed = build_reviewed(reviewed_source, "reviewed")
+            code = reviewed_source.read_text()
+            # Each negative is a genuine SDK image, not hand-crafted
+            # invalid NVR. It owns the exact features it is rejected for.
+            one_lane_source = root / "one-lane.nra"
+            one_lane_source.write_text(code
+                .replace("            last second = spawn serve_requests(totals);\n", "", 1)
+                .replace("            let _ = second.join();\n", "", 1))
+            one_lane = build_reviewed(one_lane_source, "one-lane")
+
+            timer_source = root / "timer.nra"
+            timer_source.write_text("import Std.Concurrent.Timer as timers;\n" + code.replace(
+                "last totals = guarded.create<Totals>(make_totals);",
+                """last totals = guarded.create<Totals>(make_totals);
+        last timer = new timers.Timer(1 as int64);
+        let _ = timer.wait();""", 1))
+            timer = build_reviewed(timer_source, "timer")
+
+            # Type the alternate private import successfully, then prove
+            # the reviewed host rejects that incompatible structural ABI.
+            binding = preview.read_text()
+            preview.write_text(binding.replace("permit = func(ticket: uint64)", "permit = func(ticket: uint32)", 1))
+            wrong_abi_source = root / "wrong-abi.nra"
+            wrong_abi_source.write_text(code.replace("wire.permit(request[0])", "wire.permit(request[0] as uint32)", 1))
+            wrong_abi = build_reviewed(wrong_abi_source, "wrong-abi")
+            preview.write_text(binding)
+            subprocess.run([args.fixture, image, serial, args.prepared_host,
+                            reviewed, wrong_abi, timer, one_lane], check=True, timeout=35)
         else:
             subprocess.run([args.fixture, image], check=True, timeout=10)
 

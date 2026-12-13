@@ -4,6 +4,7 @@
 // one long-lived verified App heap under the unchanged kernel allowlist.
 #include "server/bodyless_app_exchange.hpp"
 #include "server/prepared_mux_worker.hpp"
+#include "server/scoped_app_profile.hpp"
 #include "server/scoped_app_registry.hpp"
 #include "prepared_scoped_wire.hpp"
 #include "prepared_scoped_permits.hpp"
@@ -19,17 +20,8 @@ using server::ScopedAppRegistry;
 class PreparedScopedWorker final : public w::PreparedScopedFixture {
     using Receipt = ScopedAppRegistry::Receipt;
     using Clock = w::Clock;
-    static constexpr unsigned lanes = 2;
+    static constexpr unsigned lanes = server::ScopedAppProfileV1::lanes;
     using Control = scoped_wire::Control;
-
-    class Signature final : public nvm::HostService {
-    public:
-        explicit Signature(nvm::HostSignature s) : signature_(std::move(s)) {}
-        const nvm::HostSignature& signature() const override { return signature_; }
-        nvm::HostCompletion invoke(const nvm::HostRequest&) override { throw std::logic_error("scoped event adapter invoked directly"); }
-    private:
-        nvm::HostSignature signature_;
-    };
 
     struct Slot {
         std::optional<w::MuxKey> route{};
@@ -45,31 +37,14 @@ class PreparedScopedWorker final : public w::PreparedScopedFixture {
 
 public:
     PreparedScopedWorker(int fd, std::shared_ptr<const nvr::Image> program, std::size_t limit)
-        : stream_(fd, w::PeerRole::Worker, scoped_wire::limits, 1024, 256),
-          image_(std::move(program)), modes_(image_ ? image_->imports.size() : 0, 2),
-          vm_(check_image(image_), std::span<const std::string>{}, limits()), scopes_(vm_, scoped_wire::app_slots), permits_(scopes_) {
-        if (limit != w::MuxClock::anchor_count) throw std::invalid_argument("scoped fixture needs the bounded rolling bank size");
-        const nvm::HostType u64{nvr::TypeKind::Unsigned, 64}, u32{nvr::TypeKind::Unsigned, 32}, text{nvr::TypeKind::Text};
-        Signature receive({"neura.service.scoped.receive", 1, {}, {nvr::TypeKind::Object, {u64, text}}, u32});
-        Signature permit({"neura.service.scoped.permit", 1, {u64}, {}, u32});
-        Signature respond({"neura.service.scoped.respond", 1, {u64, u32, text}, {}, u32});
-        nvm::HostRegistry registry;
-        registry.add(receive);
-        registry.add(permit);
-        registry.add(respond);
-        for (const auto* service : nvm::bind(*image_, registry).services) {
-            if (service == &receive) kinds_.push_back(Receipt::Kind::Assign);
-            else if (service == &permit) kinds_.push_back(Receipt::Kind::Permit);
-            else if (service == &respond) kinds_.push_back(Receipt::Kind::Respond);
-            else throw std::logic_error("unsupported scoped provider");
-        }
-        if (kinds_.size() != 3 || !std::ranges::all_of(std::array{Receipt::Kind::Assign, Receipt::Kind::Permit, Receipt::Kind::Respond},
-                [&](auto kind) { return std::ranges::count(kinds_, kind) == 1; }))
-            throw std::invalid_argument("scoped profile needs the exact three typed imports");
-        waiting_.reserve(lanes);
-    }
+        : PreparedScopedWorker(fd, server::ScopedAppProfileV1::verify(std::move(program)), limit, true) {}
 
-    int wake_descriptor() const override { return permits_.descriptor(); }
+    PreparedScopedWorker(int fd, server::ScopedAppProfileV1 profile, std::size_t limit)
+        : PreparedScopedWorker(fd, std::move(profile), limit, false) {}
+
+    int wake_descriptor() const override {
+        return test_permits_ ? test_permits_->descriptor() : plain_wake_->watch().descriptor();
+    }
 
     void check_ready(Clock::time_point end) override {
         while (Clock::now() < end && waiting_.size() < lanes) {
@@ -103,7 +78,7 @@ public:
             }
             // Control and original VM deadlines win before queued provider
             // readiness is allowed to reach the owner's commit edge.
-            permits_.service();
+            if (test_permits_) test_permits_->service();
 
             for (auto& slot : slots_) {
                 if (slot.request) {
@@ -121,7 +96,7 @@ public:
             // Fixture witness can progress only while a different actual
             // request scope is still parked at its typed permit. The parent
             // uses this as a barrier before injecting a fatal guest fault.
-            const bool have_holder = std::ranges::any_of(slots_, [&](const auto& slot) {
+            const bool have_holder = test_permits_ && std::ranges::any_of(slots_, [&](const auto& slot) {
                 return slot.target == "/?hold-worker" && slot.held_permit &&
                        vm_.scoped_host_request_scope(slot.held_permit->owner.task, slot.held_permit->sequence)
                            == slot.held_permit->owner.scope;
@@ -134,7 +109,10 @@ public:
             }
 
             const bool draining = (eof_ || draining_) && !physical() && !control_.slot.route;
-            if (draining) permits_.drain();
+            if (draining) {
+                if (test_permits_) test_permits_->drain();
+                else scopes_.begin_drain(Clock::now());
+            }
             for (auto it = waiting_.begin(); it != waiting_.end();) {
                 if (auto receipt = scopes_.assign(*it)) {
                     if (!scopes_.settle(*receipt)) scopes_.expire();
@@ -167,7 +145,8 @@ public:
                     progress = true;
                     break;
                 case nvm::Event::Kind::Cancel:
-                    if (!permits_.cancellation_event(*event)) return false;
+                    if (!(test_permits_ ? test_permits_->cancellation_event(*event) : scopes_.cancellation_event(*event)))
+                        return false;
                     progress = true;
                     break;
                 case nvm::Event::Kind::Poll:
@@ -201,17 +180,16 @@ public:
     }
 
 private:
-    static const nvr::Image& check_image(const std::shared_ptr<const nvr::Image>& image) {
-        if (!image || !image->transferable_layouts || image->native_library || !image->callbacks.empty())
-            throw std::invalid_argument("scoped prepared fixture requires a task image without native bindings");
-        using Op = nvr::SchedulerOp;
-        for (const auto& function : image->functions) for (const auto& block : function.blocks)
-            for (const auto& exit : block.exits) if (exit.kind == nvr::ExitKind::Scheduler &&
-                (nvr::is_request_operation(exit.scheduler) || exit.scheduler == Op::TimerOpen ||
-                 exit.scheduler == Op::TimerWait || exit.scheduler == Op::ScopeSetDeadline || exit.scheduler == Op::Select ||
-                 exit.scheduler == Op::ParallelStart || exit.scheduler == Op::ParallelFinish))
-                throw std::invalid_argument("scoped prepared fixture does not support started I/O, timers or nested parallelism");
-        return *image;
+    PreparedScopedWorker(int fd, server::ScopedAppProfileV1 profile, std::size_t limit, bool fixture)
+        : stream_(fd, w::PeerRole::Worker, scoped_wire::limits, 1024, 256),
+          profile_(std::move(profile)), modes_(profile_.imports(), 2),
+          vm_(profile_.image(), std::span<const std::string>{}, limits()), scopes_(vm_, scoped_wire::app_slots) {
+        if (limit != w::MuxClock::anchor_count) throw std::invalid_argument("scoped App needs the bounded rolling bank size");
+        // The reviewed role never constructs the fixture's detached
+        // receipt provider. Ordinary request URLs never select it.
+        if (fixture) test_permits_.emplace(scopes_);
+        else plain_wake_.emplace(1);
+        waiting_.reserve(lanes);
     }
 
     nvm::RunLimits limits() const {
@@ -283,7 +261,10 @@ private:
         if (slot.route != key) return false;
         if (packet.kind == w::FrameKind::Cancel) {
             slot.cancel = true;
-            if (slot.request) permits_.cancel(*slot.request);
+            if (slot.request) {
+                if (test_permits_) test_permits_->cancel(*slot.request);
+                else scopes_.cancel(*slot.request);
+            }
             return true;
         }
         if (packet.kind != w::FrameKind::BodyEnd || slot.incoming_done) return false;
@@ -325,9 +306,15 @@ private:
     }
 
     Receipt::Kind which(const nvm::Event& event) const {
-        if (event.request.import >= kinds_.size() || !vm_.scoped_host_request_scope(event.task, event.request.sequence))
+        if (!vm_.scoped_host_request_scope(event.task, event.request.sequence))
             throw std::runtime_error("scoped worker refused host event without exact live authority");
-        return kinds_[event.request.import];
+        using enum server::ScopedAppProfileV1::Operation;
+        switch (profile_.operation(event.request.import)) {
+        case Receive: return Receipt::Kind::Assign;
+        case Permit: return Receipt::Kind::Permit;
+        case Respond: return Receipt::Kind::Respond;
+        }
+        throw std::logic_error("unmapped scoped App operation");
     }
 
     static nvm::HostCompletion cancelled() { return nvm::HostCompletion::failed({nvm::host_error::cancelled, {}, {}}); }
@@ -350,9 +337,10 @@ private:
             else {
                 const auto slot = std::ranges::find_if(slots_, [&](const auto& slot) { return slot.request == receipt->request; });
                 if (slot == slots_.end()) throw std::logic_error("scoped permit lost its NWM2 route");
-                if (PreparedScopedPermits::handles(slot->target)) {
-                    permits_.permit(*receipt, slot->target);
-                } else if (slot->target == "/?hold-worker" || slot->target == "/?observe-held") slot->held_permit = *receipt;
+                if (test_permits_ && PreparedScopedPermits::handles(slot->target))
+                    test_permits_->permit(*receipt, slot->target);
+                else if (test_permits_ && (slot->target == "/?hold-worker" || slot->target == "/?observe-held"))
+                    slot->held_permit = *receipt;
                 else if (!scopes_.settle(*receipt)) scopes_.expire();
             }
             return;
@@ -424,12 +412,12 @@ private:
     }
 
     w::WorkerMuxSocket stream_;
-    const std::shared_ptr<const nvr::Image> image_;
+    const server::ScopedAppProfileV1 profile_;
     const std::vector<std::uint8_t> modes_;
     nvm::Execution vm_;
     ScopedAppRegistry scopes_;
-    PreparedScopedPermits permits_;
-    std::vector<Receipt::Kind> kinds_;
+    std::optional<PreparedScopedPermits> test_permits_;
+    std::optional<nvm::ReactorWakeup> plain_wake_;
     std::vector<nvm::Event> waiting_;
     std::array<Slot, scoped_wire::app_slots> slots_{};
     struct {

@@ -207,3 +207,42 @@ physical mailbox; a failed child must be reaped before the supervisor
 recovers capacity. A fresh authenticated child starts with no retained
 permit credit or App state. No external I/O effects or replay are enabled
 by these fixture controls.
+
+## Reviewed App ABI prototype
+
+The internal reviewed role can load a separately built App without
+attaching the fixture's URL controls or detached receipt provider. Its
+launcher self-executes only the dedicated embedding executable and
+requires an already pinned, explicitly approved SHA-256. The child verifies
+the sealed bytes, applies the NVR loader, and checks the closed scoped
+profile before constructing its execution. Readiness authenticates the
+exact child PID, digest, and reviewed role only after confinement and two
+distinct live receive scopes. An image passing static checks is not
+necessarily ready. The installed worker entry does not accept this role.
+
+The private v1 bindings require each of these imports exactly once, with
+the listed types and interface version 1. The import order is image-local.
+
+| Operation | Parameters | Success | Error |
+| --- | --- | --- | --- |
+| `neura.service.scoped.receive` | none | `(uint64, string)` | `uint32` |
+| `neura.service.scoped.permit` | `uint64` | no value | `uint32` |
+| `neura.service.scoped.respond` | `uint64, uint32, string` | no value | `uint32` |
+
+The profile requires verified task metadata, explicitly admits only
+known scheduler operations, and excludes foreign bindings, timers,
+started host operations, select, and nested parallel work. The operation
+types do not give the guest routing authority: the runtime still validates
+the exact live structured scope, receipt and buffered reply on each call.
+Ordinary URL input cannot hold a provider, act as a witness, or enter the
+supervisor's separate authenticated control stream.
+
+A second SDK App with different shared state exercises the reviewed role,
+including ordinary responses to the fixture's reserved-looking URLs,
+rolling deadline banks, and bounded drain and reap. Additional SDK images
+exercise refusal of the serial ABI, a wrong permit width, timer operations,
+and a structurally eligible image with only one ready scope. These SDK
+bindings are still installed only in a private test overlay. There is no
+new shipped module, user-facing deployment mode, untrusted-image guarantee,
+or production M7 qualification. Aggregate execution budgets and existing
+process constraints still apply.

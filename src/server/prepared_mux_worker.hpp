@@ -9,6 +9,8 @@
 #include <stop_token>
 #include <sys/types.h>
 
+namespace neura::server { class ScopedAppProfileV1; }
+
 namespace neura::server::worker {
 
 // A reviewed image frozen once in a sealed descriptor. An authenticated
@@ -34,6 +36,7 @@ class PreparedMuxProcess {
 public:
     static constexpr int socket_fd = 3, image_fd = 4;
     static constexpr auto command = "--nwm2-prepared-worker";
+    static constexpr auto reviewed_scoped_role = "scoped-reference-reviewed-v1";
 
     static bool spawn_supported() noexcept;
     static PreparedMuxProcess start(const std::filesystem::path& host_executable, const std::filesystem::path& image,
@@ -43,6 +46,11 @@ public:
                                     std::size_t requests, Clock::time_point deadline, std::stop_token cancel = {});
     static PreparedMuxProcess start_scoped_fixture(const std::filesystem::path& test_executable, const PreparedMuxImage&,
                                                    std::size_t requests, Clock::time_point deadline);
+
+    // Internal self-exec only, with separately authenticated readiness.
+    // The caller must already hold an explicitly authorized sealed digest.
+    static PreparedMuxProcess start_reviewed_scoped_app(const PreparedMuxImage&,
+                                                        Clock::time_point deadline, std::stop_token cancel = {});
 
     ~PreparedMuxProcess();
     PreparedMuxProcess(PreparedMuxProcess&& other) noexcept;
@@ -57,7 +65,7 @@ public:
     void terminate() noexcept;
 
 private:
-    enum class Profile { BodylessApp, ScopedFixture };
+    enum class Profile { BodylessApp, ScopedFixture, ReviewedScopedApp };
     static PreparedMuxProcess start_profile(const std::filesystem::path&, const PreparedMuxImage&,
                                              std::size_t, Clock::time_point, std::stop_token, Profile);
     PreparedMuxProcess(int channel, pid_t pid) : channel_(channel), pid_(pid) {}
@@ -79,6 +87,12 @@ public:
 using PreparedScopedFactory = std::unique_ptr<PreparedScopedFixture>(*)(
     int channel, std::shared_ptr<const nvr::Image>, std::size_t request_limit);
 int run_prepared_scoped_fixture(int argc, char** argv, PreparedScopedFactory);
+
+using PreparedReviewedAppFactory = std::unique_ptr<PreparedScopedFixture>(*)(
+    int channel, ScopedAppProfileV1, std::size_t request_limit);
+// Only a dedicated internal entry calls this function. The serial
+// installed entry remains unable to activate either scoped role.
+int run_prepared_reviewed_scoped_app(int argc, char** argv, PreparedReviewedAppFactory);
 
 
 } // namespace neura::server::worker

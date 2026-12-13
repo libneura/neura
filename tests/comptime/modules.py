@@ -142,9 +142,18 @@ const Chess = module:Rule (
 );
 """
     images(write(program(opaque + """comptime Inside = Chess.inside();
-comptime Outside = comptime match (Chess.Piece) { int => "int", _ => "hidden", };""",
-                         '$"{Inside} {Outside} {Chess.kind()}"'), "opaque.nra"),
-           "int32 hidden int\n")
+comptime Outside = comptime match (Chess.Piece) { int => "int", _ => "hidden", };
+comptime Held: type = Chess.Piece;
+comptime Copied: type = Held;
+comptime ThroughValue = comptime match (Copied) { int => "int", _ => "hidden", };
+.Pure
+const kind = func<T>() -> string => comptime match (T) { int => "int", _ => "hidden", };
+comptime ThroughGeneric = kind<Chess.Piece>();""",
+                         '$"{Inside} {Outside} {ThroughValue} {ThroughGeneric} {Chess.kind()}"'), "opaque.nra"),
+           "int32 hidden hidden hidden int\n")
+    # A type value holding the opaque type is refused as the type itself is.
+    reject(opaque + "comptime Held: type = Chess.Piece; comptime Name = types.of<Held>().name;",
+           "E0403", "cannot be a type argument of 'of' outside its module")
     reject(opaque + "comptime Name = types.of<Chess.Piece>().name;",
            "E0403", "cannot be a type argument of 'of' outside its module")
     reject(opaque + "const describe = func<T>() -> string => types.of<T>().name; comptime D = describe<Chess.Piece>();",
@@ -190,5 +199,18 @@ const caller = func(x: int) -> int => limited(x) * 2;
     reject(limited + "comptime Direct = limited(3);", "E1501", "runs under .MaxSteps(steps: 1000)")
     reject(limited + "comptime Indirect = caller(3);", "E1501", "while evaluating limited")
     images(write(program(limited, '$"{caller(3)}"'), "limited.nra"), "8\n")
+    # Also when the limited function is a provider's fulfilment, reached by
+    # the open module's default through the module receiver.
+    reject("""let Stepper = module (
+    .Pure
+    export let step = func(x: int) -> int;
+    .Pure
+    export let twice = func(x: int) -> int => step(x) * 2;
+);
+const Bounded = module:Stepper (
+    .[Pure, MaxSteps(steps: 100)]
+    export const step = func(x: int) -> int => x + 1;
+);
+comptime Dispatched = Bounded.twice(1);""", "E1501", "'step' runs under .MaxSteps(steps: 100)", "while evaluating twice")
 
 print("comptime modules: ok")

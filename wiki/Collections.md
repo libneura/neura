@@ -21,17 +21,6 @@ Read array suffixes from left to right: each `[]` wraps the type to its left. Ne
 
 `List` is a [built-in type name](Types#built-in-type-names), as `string` is: `List<T>` is always the built-in list, and no class, record, interface, tagged union, type alias, type parameter or import of a type in any scope may be named `List` ([E0589](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0589.md)). A C struct named `List` is imported as `List_`. `List` takes exactly one type argument, its element type (`E0417` otherwise), and the element cannot be a primitive reference (`E0428`). A built-in list is not an instance of an interface: where a `Std.Collections` interface such as `ListView<T>` is expected, adopt it without copying with `ArrayList.wrap(list)`. Messages, `typeof` and reflection names write the type as `List<T>`, and the debugger writes `List<T>` with the element type the image names (a class element shows as `List<tuple>` or `List<object>`). The suffix spelling `T[list]` of 0.3.0 is retired: it is [E0297](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0297.md), and `neura check --fix` writes `List<T>`. Written as a type, the suffix is reported with the file's syntax errors, all at once, and the file's name and type errors wait until none remains; inside `typeof(...)`, where the parser reads `int[list]` as an index, it is reported only when the checking of names and types reaches it, which another error in the file can prevent.
 
-## Tables
-
-A [table](Module-Interfaces#tables) has one value for each `bool` or non-generic enum key. Lookup by an enum uses only its variant. The compiler checks coverage and rejects duplicates. A final `_` arm covers the remaining keys. Each arm value is evaluated once in written order, including a default shared by multiple keys. The table supports lookup only. A [compile-time table](https://github.com/libneura/neura/blob/main/docs/lang/Comptime.md#values-that-cross-to-run-time) whose values can cross to run time becomes a constant of its words, and a lookup at compile time and at run time give the same value.
-
-<!-- example: check -->
-```neura
-const Page = enum (Home, Part(int), Info);
-comptime Labels = table<Page, string> (Page.Part => "part", _ => "other");
-comptime PartName = Labels[Page.Part(3)];
-```
-
 ## Construction and length
 
 A bracketed literal constructs an array using the expected type. Its elements must be assignable to that type's element type. An empty literal requires an expected type. A list is constructed with `new`: `new([1, 2, 3])` where the list type is known from context, `new List<int>([1, 2, 3])` with the type written, `new` alone for an empty list of a known type, and `new(0 .. count)` or `new List<int>(0 .. count)` from a range. The elements, or the range's bounds, are evaluated once, in written order, straight into the list. A bare literal or range where a list is expected is the error `E0450`, and `neura check --fix` inserts the `new` and keeps the literal, its comments and its order. A nested list needs its own `new`, and a list that is already a value, such as the result of a call, needs none. For example:
@@ -134,6 +123,15 @@ last path = Paths[Page.Part { id: 7 }];
 ```
 
 The compiler checks coverage and rejects duplicate arms. Values run once, in source order. The final wildcard supplies the same saved value to every remaining entry. The table is immutable and supports lookup only. Its entries are stored inline in variant order, subject to the [64-word limit](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0449.md): a table holds at most 64 value words in all, so at most 64 keys for a one-word value and fewer for a wider value type. This is a stated limit of 0.3.1 ([Status](Status#outside-this-release)). A lookup reads the key's ordinal once and selects the entry with a balanced comparison tree, at most ⌈log₂ n⌉ comparisons for `n` keys.
+
+A table bound with [`comptime`](https://github.com/libneura/neura/blob/main/docs/lang/Comptime.md#values-that-cross-to-run-time) is a compile-time value. Its values that cross to run time become a constant of its words, and a lookup at compile time and the same lookup at run time give the same value:
+
+<!-- example: check -->
+```neura
+const Page = enum (Home, Part(int), Info);
+comptime Labels = table<Page, string> (Page.Part => "part", _ => "other");
+comptime PartName = Labels[Page.Part(3)];
+```
 
 ## Map and Set
 

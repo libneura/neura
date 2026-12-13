@@ -104,9 +104,12 @@ let Lib = module (
     assert b"schema.txt" not in nir.read_bytes()
     outdated = root / "old.nir"
     data = bytearray(nir.read_bytes())
-    data[6] = 24
-    outdated.write_bytes(data)
-    run("emit-ir", outdated, success=False)
+    for earlier in [24, 25]:
+        # 1.25 carries module interfaces but no compile-time metadata.
+        data[6] = earlier
+        outdated.write_bytes(data)
+        refused = run("emit-ir", outdated, success=False).stderr
+        assert "requires NeuraIR format 1.26" in refused, (earlier, refused)
     lib.unlink()
     schema.unlink()
     binary.unlink()

@@ -271,6 +271,16 @@ struct ScalarPairEvidence {
     unsigned worker_join_cancelled_leases = 0;
 };
 
+// Internal one-operation native heap-read receipt, not a supported mode.
+struct WorkerHeapReadEvidence {
+    static constexpr unsigned max_reads = 32;
+    unsigned handoffs = 0;
+    unsigned reads = 0;
+    unsigned bounds = 0;
+    unsigned refused = 0;
+    unsigned settled = 0;
+};
+
 struct RunLimits {
     // Block evaluations, counting every block entered.
     std::uint64_t max_steps = 100'000'000;
@@ -386,6 +396,7 @@ struct RunLimits {
     bool host_scope_tracking = false;
     // Internal diagnostic only; do not re-enter the VM from the callback.
     JoinCommitObserver* join_commit_observer = nullptr;
+    WorkerHeapReadEvidence* worker_heap_read_evidence = nullptr;
 };
 
 // Chooses among the runnable tasks at a scheduling decision

@@ -17,6 +17,7 @@
 #include "driver.hpp"
 #include "parallel_workers.hpp"
 #include "private_array_transaction.hpp"
+#include "private_heap_read_gate.hpp"
 #include "rendezvous_roots.hpp"
 #include "worker_array_arena.hpp"
 #include <future>
@@ -1054,7 +1055,8 @@ public:
         if (const auto* mode = std::getenv("NEURA_VERIFY_VM_ROOTS"); mode && std::string_view(mode) == "1") {
             if (item_ || limits_.parallel_workers != 1 || limits_.graph_device ||
                 limits_.background_heap_release || limits_.verify_background_mark ||
-                limits_.scalar_pair_evidence || limits_.tier_shadow || tier_shadow_enabled() || tier_check_enabled()) {
+                limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence ||
+                limits_.tier_shadow || tier_shadow_enabled() || tier_check_enabled()) {
                 throw std::invalid_argument("NEURA_VERIFY_VM_ROOTS requires a serial interpreter without device or shadow execution");
             }
             verify_vm_roots_ = true;
@@ -1174,6 +1176,19 @@ public:
         if (image_.transferable_layouts && limits_.task_quantum == 0) {
             throw std::invalid_argument("task quantum must be positive");
         }
+        if (limits_.worker_heap_read_evidence) {
+#ifdef NEURA_WASM_RUNTIME
+            throw std::invalid_argument("worker heap read proof requires native threads");
+#else
+            if (!image_.transferable_layouts || !image_.callbacks.empty() || image_.native_library ||
+                image_.types.size() > 4096 ||
+                std::ranges::any_of(image_.imports, [](const auto& import) { return import.name.starts_with("neura.ffi."); }) ||
+                limits_.tier != 0 || limits_.graph_device || limits_.jit == jit::Mode::On ||
+                limits_.tier_shadow || tier_shadow_enabled() || limits_.parallel_workers != 1 ||
+                limits_.background_heap_release || limits_.verify_background_mark || limits_.scalar_pair_evidence)
+                throw std::invalid_argument("worker heap read proof requires an isolated native tier-0 task run");
+#endif
+        }
         if (limits_.scalar_pair_evidence) {
 #ifdef NEURA_WASM_RUNTIME
             throw std::invalid_argument("scalar-pair lookahead requires native threads");
@@ -1218,6 +1233,8 @@ public:
     }
 
     void initialize(FleetHeapCells& heap) {
+        if (limits_.worker_heap_read_evidence)
+            throw std::invalid_argument("worker heap read proof is unavailable inside a fleet");
         if (limits_.scalar_pair_evidence)
             throw std::invalid_argument("scalar-pair lookahead is unavailable inside a fleet");
         if (started_) return;
@@ -7380,6 +7397,90 @@ private:
         return packet;
     }
 
+    std::optional<std::uint64_t> try_worker_heap_read(const nvr::Exit& exit,
+                                                    std::span<const std::uint64_t> args) {
+        auto& evidence = *limits_.worker_heap_read_evidence;
+        if (worker_heap_read_attempts_ == WorkerHeapReadEvidence::max_reads || !scheduler_ ||
+            scheduler_->current == 0 || frames_.empty() || !scheduler_->deadlines.empty() ||
+            pending_request_count() || gc_journal_active()) return std::nullopt;
+        const auto turn = reference_turn();
+        if (cancelled(turn.task.context)) return std::nullopt;
+        const auto frame = turn.frames.back();
+        const auto& fn = image_.functions[frame.function];
+        // Reuse the checked identity graph/read shape, but do not capture
+        // values for native evaluation. All operands have already passed
+        // the ordinary Tier-0 read/initialization checks.
+        if (private_read_exit(fn, frame.block) != &exit) return std::nullopt;
+        const auto handle = args[0];
+        const auto index = args[1];
+        const auto type_index = exit.arguments[0].type;
+        const auto& element = type(type(type_index).reference);
+        if (element.width != 64 || (element.kind != nvr::TypeKind::Signed &&
+                                    element.kind != nvr::TypeKind::Unsigned)) return std::nullopt;
+        ++worker_heap_read_attempts_;
+        const auto permit = task_heap_permit(turn.id, turn.frames, true);
+        if (!permit) return std::nullopt;
+        if (!std::ranges::any_of(std::span(permit->roots).first(permit->count), [&](const auto& root) {
+                return root.cell.handle == handle && root.cell.heap_type == type_index &&
+                       root.cell.kind == EntryKind::Array;
+            })) return std::nullopt;
+        // Capture all frame/region roots, not only the permit's private
+        // subset. No VM pointer or live heap reference is put in the job.
+        const auto packet = capture_escrow_roots({}, turn.frames);
+        if (!packet) return std::nullopt;
+        const auto roots = std::span(packet->roots).first(packet->count);
+
+        ParallelWorkers native(1, 1, ParallelWorkers::Ownership::StrictClaims);
+        PrivateHeapReadGate gate(heap_, native, image_, 1, 1);
+        const auto ticket = native.submit(turn.id);
+        if (!ticket) throw std::logic_error("worker heap read proof lost its reservation");
+
+        PrivateHeapReadGate::Word receipt;
+        bool settled = false;
+        std::exception_ptr worker_error;
+        // No authority activity or GC until join. The frame remains rooted
+        // in the VM, immutable for this whole window. The worker owns only
+        // this read and drops its exclusive Heap borrow before publishing a
+        // scalar receipt. It cannot change cursors, budgets, or execution.
+        try {
+            std::jthread worker([&gate, &native, &receipt, &settled, &worker_error,
+                                 expected = *ticket, roots, handle, type_index, index] {
+                try {
+                    const auto claim = native.take_claim(0);
+                    if (!claim || claim->task() != expected)
+                        throw std::logic_error("worker heap read proof acquired the wrong task");
+                    if (gate.begin(0, *claim, roots)) {
+                        if (auto borrow = gate.borrow(0, *claim)) receipt = borrow->load(handle, type_index, index);
+                        if (!gate.finish(0, *claim))
+                            throw std::logic_error("worker heap read proof lost root ownership");
+                    }
+                    settled = native.complete_claim(0, *claim);
+                } catch (...) {
+                    worker_error = std::current_exception();
+                }
+            });
+        } catch (const std::system_error&) {
+            ++evidence.refused;
+            return std::nullopt;
+        }
+        ++evidence.handoffs;
+        if (worker_error) std::rethrow_exception(worker_error);
+        if (!settled || collections_ != permit->collection ||
+            scheduler_->current != turn.id || turn.frames.back().block != packet->block ||
+            turn.frames.back().function != packet->function || turn.frames.size() != packet->frame_depth)
+            throw std::logic_error("worker heap read proof did not return to the same authority turn");
+        ++evidence.settled;
+        if (receipt.status == PrivateHeapReadGate::Status::Read) {
+            ++evidence.reads;
+            return receipt.bits;
+        }
+        // Out-of-bounds and all refused profiles use the existing checked
+        // interpreter path. Only the authority reports canonical faults.
+        if (receipt.status == PrivateHeapReadGate::Status::Bounds) ++evidence.bounds;
+        else ++evidence.refused;
+        return std::nullopt;
+    }
+
     const EscrowRootPacket* find_escrow_roots(EscrowRootKey key) const {
         if (!escrow_root_table_ || key.slot >= escrow_root_table_->size()) return nullptr;
         const auto& slot = escrow_root_table_->at(key.slot);
@@ -8860,6 +8961,11 @@ private:
             return length(item);
         }
         case nvr::StateOp::ReadElement: {
+#ifndef NEURA_WASM_RUNTIME
+            if (limits_.worker_heap_read_evidence) [[unlikely]] {
+                if (const auto observed = try_worker_heap_read(exit, args)) return *observed;
+            }
+#endif
             const auto item = typed_entry(args[0], types[0].type);
             const auto index = checked_index(item, args[1]);
             return heap_.element(item, index);
@@ -9334,6 +9440,7 @@ private:
     // is reclaimed. The table only holds entries that have not been freed.
     Heap heap_;
 #ifndef NEURA_WASM_RUNTIME
+    unsigned worker_heap_read_attempts_ = 0;
     std::unique_ptr<detail::MarkProbe> mark_probe_;
     bool verify_vm_roots_ = false;
     bool verify_parked_relay_ = false;

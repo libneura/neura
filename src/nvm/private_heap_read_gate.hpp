@@ -10,7 +10,9 @@
 
 namespace neura::nvm {
 
-// Isolated read-only boundary for a genuine Heap, not wired into Execution.
+// Isolated read-only boundary for a genuine Heap. The Tier-0 Execution
+// diagnostic uses a synchronous single-operation handoff; the concurrent
+// collection and migration APIs below are not used by that diagnostic.
 // The heap and strict coordinator outlive joined callers. While workers are
 // admitted, only this gate may access the Heap; the authority supplies the
 // complete other-root snapshot and production tracer at world stop. The

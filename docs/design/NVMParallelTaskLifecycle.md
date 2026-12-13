@@ -606,3 +606,27 @@ across a host return, or into a queued wait. Selection still installs the
 reference VM's single active frame stack; heap and scheduler objects are
 still serial-authority only. This separates actor identity from one set of
 interpreter effects without making the active stack safe for shared mutation.
+
+### Actual checked private array read with authority suspended
+
+The internal `WorkerHeapReadEvidence` diagnostic can transfer one actual
+Tier-0 `ReadElement` dereference to a strict native worker. Only an already
+selected ordinary child task with a verified identity input graph and an
+exact private scalar W8 region array qualifies. The argument reads and
+logical block charge still occur in the ordinary interpreter. All complete
+live typed frame/region roots are published; the narrower inbound-alias
+permit must cover the requested receiver. The authority's frame stays
+unchanged and rooted; the worker borrows the real Heap through the read gate
+with one strict claim. No interpreter scratch, frame address, managed result
+or raw Heap reference is handed back. The thread drops the raw borrow and
+retires its root publication before the authority resumes the same block
+and writes the scalar result. A bounds receipt or a declined profile follows
+the ordinary interpreter trap path.
+
+This is a serialized one-operation custody transfer, capped at 32 eligibility
+attempts per run, not a general worker interpreter or an optimization. It does
+not overlap with authority GC, live timers, pending host requests or other
+worker proofs. It has no CLI/default setting or trace format change. Actual
+multi-reader and concurrent-collection integration still needs end-to-end
+VM verification of the collector's other roots and legal poll/dispatch
+ordering while a worker can hold the borrow.

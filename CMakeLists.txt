@@ -1701,6 +1701,13 @@ if(BUILD_TESTING AND NEURA_SDK)
     add_test(NAME module-parameters COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/modules/parameters.py" "$<TARGET_FILE:neura>")
     set_tests_properties(module-parameters PROPERTIES TIMEOUT 300)
+    # The signing fixture and verification helper invoke the host CLI by name.
+    find_program(NEURA_TEST_OPENSSL NAMES openssl PATHS ENV PATH NO_DEFAULT_PATH)
+    if(NEURA_TEST_OPENSSL)
+        add_test(NAME module-signatures COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/modules/signatures.py" "$<TARGET_FILE:neura>")
+        set_tests_properties(module-signatures PROPERTIES TIMEOUT 300)
+    endif()
 
     add_test(NAME parser-if-initializers COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/if_initializers.py" "$<TARGET_FILE:neura>")

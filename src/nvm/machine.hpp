@@ -397,6 +397,12 @@ struct RunLimits {
     // Internal diagnostic only; do not re-enter the VM from the callback.
     JoinCommitObserver* join_commit_observer = nullptr;
     WorkerHeapReadEvidence* worker_heap_read_evidence = nullptr;
+    // Internal Tier-0 reference App only. A fresh request authority debits
+    // this many logical steps from its structured scope and descendants.
+    // The existing cumulative max_steps remains an independent ceiling.
+    std::uint64_t scoped_app_request_steps = 0;
+    // Image-local ordinal bound by the embedding's typed Receive ABI.
+    std::uint32_t scoped_app_receive_import = nvr::absent;
 };
 
 // Chooses among the runnable tasks at a scheduling decision
@@ -713,6 +719,10 @@ public:
     // Returns zero if untracked, mismatched, ended, cancelled or a started call.
     std::uint64_t scoped_host_request_scope(std::uint64_t task, std::uint64_t sequence) const;
     bool cancel_scoped_host_task(std::uint64_t task, std::uint64_t scope);
+    // Called by the owner just before delivering an admitted Receive.
+    // Disabled budgets are a no-op; enabled budgets require one exact
+    // live receipt and never replenish an existing scope's allowance.
+    bool start_scoped_app_request_budget(std::uint64_t task, std::uint64_t sequence);
     bool scoped_host_run_failed() const;
 
     // The portable checkpoint of an isolated browser image at its first

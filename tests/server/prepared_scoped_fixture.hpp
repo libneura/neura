@@ -182,7 +182,7 @@ public:
 private:
     PreparedScopedWorker(int fd, server::ScopedAppProfileV1 profile, std::size_t limit, bool fixture)
         : stream_(fd, w::PeerRole::Worker, scoped_wire::limits, 1024, 256),
-          profile_(std::move(profile)), modes_(profile_.imports(), 2),
+          profile_(std::move(profile)), modes_(profile_.imports(), 2), reviewed_(!fixture),
           vm_(profile_.image(), std::span<const std::string>{}, limits()), scopes_(vm_, scoped_wire::app_slots) {
         if (limit != w::MuxClock::anchor_count) throw std::invalid_argument("scoped App needs the bounded rolling bank size");
         // The reviewed role never constructs the fixture's detached
@@ -200,6 +200,12 @@ private:
         l.host_scope_tracking = true;
         l.host_modes = &modes_;
         l.max_steps = 2'000'000;
+        if (reviewed_) {
+            l.scoped_app_request_steps = 4'096;
+            for (std::uint32_t i = 0; i < profile_.imports(); ++i)
+                if (profile_.operation(i) == server::ScopedAppProfileV1::Operation::Receive)
+                    l.scoped_app_receive_import = i;
+        }
         l.max_frames = 256;
         l.max_heap_cells = 65'536;
         l.max_tasks = 8;
@@ -414,6 +420,7 @@ private:
     w::WorkerMuxSocket stream_;
     const server::ScopedAppProfileV1 profile_;
     const std::vector<std::uint8_t> modes_;
+    const bool reviewed_;
     nvm::Execution vm_;
     ScopedAppRegistry scopes_;
     std::optional<PreparedScopedPermits> test_permits_;

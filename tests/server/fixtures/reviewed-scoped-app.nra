@@ -10,11 +10,37 @@ const Totals = class (
 const make_totals = func -> Totals => new Totals();
 const consume = func(totals: Totals) -> int => totals.consume();
 
+const calculate = func(rounds: int) -> int {
+    let i = 0;
+    let sum = 0;
+    while (i < rounds) {
+        sum += i % 5;
+        i += 1;
+    }
+    return sum;
+};
+
+const descendant_work = func(rounds: int) -> int {
+    scope {
+        last child = spawn calculate(rounds);
+        return child.join();
+    }
+};
+
 const handle = func(totals: guarded.Guarded<Totals>, request: (uint64, string)) {
     match (wire.permit(request[0])) {
         wire.Done.Ok => {
             last current = totals.with<int>(consume);
-            let _ = wire.respond(request[0], 200 as uint32, "reviewed:" + current.to_string() + ":" + request[1]);
+            let reply = "reviewed:" + current.to_string() + ":" + request[1];
+            if (request[1] == "/?bounded-work") {
+                reply += ":" + descendant_work(320).to_string();
+            }
+            let _ = wire.respond(request[0], 200 as uint32, reply);
+            if (request[1] == "/?over-budget" && descendant_work(30000) == 60000) {
+                // The first reply is still staged. The expensive child's
+                // steps must exhaust its request before either is exposed.
+                let _ = wire.respond(request[0], 500 as uint32, "unexpected extra response");
+            }
         },
         wire.Done.Error(_) => {},
     }

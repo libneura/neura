@@ -36,8 +36,10 @@ private:
 
 class Driver {
 public:
-    explicit Driver(const nvr::Image& image, bool track = true)
-        : modes_(image.imports.size(), 2), vm(image, std::span<const std::string>{}, limits(track)),
+    explicit Driver(const nvr::Image& image, bool track = true, std::uint64_t request_steps = 0,
+                    std::uint64_t run_steps = 200'000, int tier = 0)
+        : modes_(image.imports.size(), 2),
+          vm(image, std::span<const std::string>{}, limits(image, track, request_steps, run_steps, tier)),
           routes(vm, 2) {
         check(image.transferable_layouts.has_value() && !image.native_library && image.callbacks.empty(),
               "fixture needs a non-native scoped application");
@@ -107,8 +109,10 @@ public:
                 check(routes.cancellation_event(*event), "VM cancellation did not match scoped receipt");
             ++cancels;
             break;
-        case nvm::Event::Kind::Poll:
         case nvm::Event::Kind::Waiting:
+            ++waits;
+            [[fallthrough]];
+        case nvm::Event::Kind::Poll:
             check(!event->timer, "unsupported timer in shared heap profile");
             break;
         case nvm::Event::Kind::Completed:
@@ -118,6 +122,7 @@ public:
         case nvm::Event::Kind::Trapped:
             check(allow_trap, "unexpected SDK App service trap");
             failed = true;
+            fault = event->trap;
             break;
         }
     }
@@ -137,15 +142,21 @@ public:
         return std::move(*out);
     }
 
-    nvm::RunLimits limits(bool track) const {
+    nvm::RunLimits limits(const nvr::Image& image, bool track, std::uint64_t request_steps,
+                          std::uint64_t run_steps, int tier) const {
         nvm::RunLimits result;
-        result.tier = 0;
+        result.tier = tier;
         result.jit = jit::Mode::Off;
         result.tier_check_off = "scoped internal App fixture";
         result.max_tasks = 4;
         result.max_pending_requests = 4;
         result.max_heap_cells = 65536;
-        result.max_steps = 200000;
+        result.max_steps = run_steps;
+        result.scoped_app_request_steps = request_steps;
+        if (request_steps)
+            for (std::uint32_t i = 0; i < image.imports.size(); ++i)
+                if (image.imports[i].name == "neura.service.scoped.receive")
+                    result.scoped_app_receive_import = i;
         result.host_modes = &modes_;
         result.host_scope_tracking = track;
         return result;
@@ -167,7 +178,8 @@ public:
     std::unique_ptr<server::ScopedAppExternalPermits> external;
     std::vector<server::ScopedAppExternalPermits::Admission> admissions;
 #endif
-    unsigned responses = 0, cancels = 0;
+    unsigned responses = 0, cancels = 0, waits = 0;
+    nvm::Trap fault;
     bool completed = false, allow_trap = false, failed = false;
 };
 
@@ -470,6 +482,46 @@ void detached_synthetic_refusal(const nvr::Image& image) {
 }
 #endif
 
+void request_step_boundaries(const nvr::Image& image) {
+    const auto exhaust = [&](std::uint64_t request_steps, std::uint64_t run_steps,
+                             std::uint64_t spent, std::string detail) {
+        Driver driver(image, true, request_steps, run_steps);
+        driver.allow_trap = true;
+        const auto a = driver.enqueue("/?budget-a");
+        const auto b = driver.enqueue("/?budget-b");
+        driver.until([&] { return driver.receive.size() == 2 && driver.waits != 0; });
+        const auto steps = driver.vm.steps();
+        const auto& first = driver.receive.front();
+        const auto& other = driver.receive.back();
+        check(!driver.vm.start_scoped_app_request_budget(other.owner.task, first.sequence) &&
+              !driver.vm.start_scoped_app_request_budget(first.owner.task, first.sequence + 1000),
+              "another parked task or stale sequence acquired request step credit");
+        check(driver.routes.settle(first) &&
+              !driver.vm.start_scoped_app_request_budget(first.owner.task, first.sequence),
+              "completed assignment did not consume the grant authority exactly once");
+        driver.until([&] { return driver.failed; });
+        if (driver.vm.steps() != steps + spent || driver.fault.kind != nvm::TrapKind::StepLimit ||
+            !driver.fault.detail.starts_with(detail + " (task ") || !driver.permits.empty() || driver.responses != 0)
+            throw std::runtime_error("unexpected pre-effect step boundary: spent " +
+                std::to_string(driver.vm.steps() - steps) + " expected " + std::to_string(spent) +
+                ", " + driver.fault.detail);
+
+        check(driver.fetch(a).result == Registry::Result::Fault && driver.fetch(b).result == Registry::Result::Fault,
+              "hard exhausted run exposed a staged outcome");
+        return steps;
+    };
+
+    const auto before = exhaust(1, 200'000, 1, "1 logical steps of a scoped App request");
+    exhaust(4, before + 2, 2, std::to_string(before + 2) + " steps");
+
+    for (const auto track : {false, true}) {
+        bool refused = false;
+        try { Driver unsupported(image, track, 1, 200'000, track ? 1 : 0); }
+        catch (const std::invalid_argument&) { refused = true; }
+        check(refused, "step budget silently accepted disabled tracking or an unsupported tier");
+    }
+}
+
 int main(int argc, char** argv) {
     try {
         check(argc == 2, "expected compiled SDK App fixture");
@@ -477,6 +529,7 @@ int main(int argc, char** argv) {
         check(static_cast<bool>(file), "could not read SDK App fixture");
         const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>{});
         const auto image = nvr::load(bytes);
+        request_step_boundaries(image);
         shared_heap(image, Stop::None);
         shared_heap(image, Stop::Cancel);
         shared_heap(image, Stop::Timeout);

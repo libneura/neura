@@ -976,6 +976,12 @@ class Execution::State {
     struct OverlappingEscrowSlot;
 #endif
 
+    struct ScopedStepBudget {
+        std::uint64_t scope = 0;
+        std::uint64_t remaining = 0;
+    };
+    using ScopedStepBudgets = std::array<ScopedStepBudget, 8>;
+
 public:
     State(const nvr::Image& image, std::span<const std::string> arguments, RunLimits limits,
           std::optional<std::uint32_t> entry = {})
@@ -1045,10 +1051,44 @@ public:
         }
     }
 
+    void setup_scoped_app_budgets() {
+        if (!limits_.scoped_app_request_steps) {
+            if (limits_.scoped_app_receive_import != nvr::absent)
+                throw std::invalid_argument("scoped App Receive ordinal requires a positive request budget");
+            return;
+        }
+#ifdef NEURA_WASM_RUNTIME
+        throw std::invalid_argument("scoped App step budgets require a native reference execution");
+#endif
+        if (!limits_.host_scope_tracking || !image_.transferable_layouts || !image_.callbacks.empty() ||
+            image_.native_library || item_ || start_function_ || entry_ || limits_.tier != 0 ||
+            limits_.jit != jit::Mode::Off || limits_.graph_device || limits_.scalar_pair_evidence ||
+            limits_.worker_heap_read_evidence || limits_.parallel_workers != 1 || limits_.tier_shadow || tier_shadow_enabled() ||
+            limits_.chooser || limits_.observer || limits_.schedule || limits_.channel_commit_observer ||
+            limits_.join_commit_observer || !limits_.host_modes || limits_.background_heap_release ||
+            limits_.verify_background_mark || limits_.scoped_app_request_steps > ceiling_steps_ ||
+            limits_.scoped_app_receive_import >= image_.imports.size() ||
+            limits_.scoped_app_receive_import >= limits_.host_modes->size() ||
+            (*limits_.host_modes)[limits_.scoped_app_receive_import] != 2) {
+            throw std::invalid_argument("scoped App step budgets require a private Tier-0 reference run");
+        }
+        // These operations can charge detached steps or outlive the
+        // structured receipt; neither belongs to this initial profile.
+        using Op = nvr::SchedulerOp;
+        for (const auto& function : image_.functions) for (const auto& block : function.blocks)
+            for (const auto& exit : block.exits)
+                if (exit.kind == nvr::ExitKind::Scheduler && (nvr::is_request_operation(exit.scheduler) ||
+                    nvr::selects_a_request(image_, exit) || exit.scheduler == Op::ParallelStart ||
+                    exit.scheduler == Op::ParallelFinish))
+                    throw std::invalid_argument("scoped App step budgets do not support detached execution or started I/O");
+        scoped_step_budgets_ = std::make_unique<ScopedStepBudgets>();
+    }
+
     // Tier 1 runs without a graph device, below the process's ceiling. A
     // run without a shared cache keeps its own and gives it to its parallel
     // items.
     void setup_tier() {
+        setup_scoped_app_budgets();
         // Setting up an execution is part of loading for --tier-stats.
         time_as(TierTimes::Category::Load);
 #ifndef NEURA_WASM_RUNTIME
@@ -1235,6 +1275,8 @@ public:
     void initialize(FleetHeapCells& heap) {
         if (limits_.worker_heap_read_evidence)
             throw std::invalid_argument("worker heap read proof is unavailable inside a fleet");
+        if (scoped_step_budgets_)
+            throw std::invalid_argument("scoped App step budgets are unavailable inside a fleet");
         if (limits_.scalar_pair_evidence)
             throw std::invalid_argument("scalar-pair lookahead is unavailable inside a fleet");
         if (started_) return;
@@ -1306,6 +1348,21 @@ public:
         const auto& owner = found->second;
         return owner.state == TaskState::HostWait && !owner.started_wait && owner.waiting_for == sequence &&
                scheduler_->scopes.contains(owner.context) && !cancelled(owner.context) ? owner.context : 0;
+    }
+
+    bool start_scoped_app_request_budget(std::uint64_t task, std::uint64_t sequence) {
+        if (!scoped_step_budgets_) return true;
+        const auto scope = scoped_host_request_scope(task, sequence);
+        if (!scope || inherited_scoped_budget(scope)) return false; // No nested or repeated mint.
+        const auto& child = scheduler_->tasks.at(task);
+        if (child.pending.import != limits_.scoped_app_receive_import) return false;
+        const auto& parent = scheduler_->tasks.at(child.parent);
+        const auto& nursery = parent.scopes.at(child.parent_scope);
+        if (nursery.id != scope || nursery.live_children != 1) return false;
+        const auto free = std::ranges::find(*scoped_step_budgets_, std::uint64_t{0}, &ScopedStepBudget::scope);
+        if (free == scoped_step_budgets_->end()) return false;
+        *free = {scope, limits_.scoped_app_request_steps};
+        return true;
     }
 
     bool scoped_host_run_failed() const {
@@ -3685,6 +3742,26 @@ private:
         frames_.charged += cost;
     }
 
+    ScopedStepBudget* inherited_scoped_budget(std::uint64_t scope) {
+        while (scope) {
+            const auto found = std::ranges::find(*scoped_step_budgets_, scope, &ScopedStepBudget::scope);
+            if (found != scoped_step_budgets_->end()) return &*found;
+            // The creation-ordered parent is the authoritative task
+            // context, also used by cooperative cancellation.
+            scope = scheduler_->scopes.at(scope).parent;
+        }
+        return nullptr;
+    }
+
+    void charge_scoped_app_steps(std::uint64_t cost) {
+        const auto budget = inherited_scoped_budget(current_task().context);
+        if (!budget) return;
+        if (cost > budget->remaining)
+            fault(TrapKind::StepLimit, std::to_string(limits_.scoped_app_request_steps) +
+                                       " logical steps of a scoped App request");
+        budget->remaining -= cost;
+    }
+
     std::uint64_t frame_cells(std::uint32_t function) const {
         return 1 + std::uint64_t{image_.functions[function].frame_types.size()};
     }
@@ -3829,6 +3906,10 @@ private:
 
     void close_scope(Task& task) {
         const auto& scope = task.scopes.back();
+        if (scoped_step_budgets_) {
+            const auto found = std::ranges::find(*scoped_step_budgets_, scope.id, &ScopedStepBudget::scope);
+            if (found != scoped_step_budgets_->end()) *found = {};
+        }
         if (scheduler_->budgets.erase(scope.id)) refresh_step_limit();
         for (const auto child : scope.children) {
             const auto found = scheduler_->tasks.find(child);
@@ -5916,6 +5997,7 @@ private:
             fault(TrapKind::StepLimit, step_limit_detail());
         }
         charge_call_steps(1);
+        if (scoped_step_budgets_) charge_scoped_app_steps(1);
         ++steps_;
         const auto frame = frames_.back();
         if (limits_.block_observer) limits_.block_observer(frame.function, frame.block);
@@ -9179,6 +9261,7 @@ private:
             stop_overlapping_escrows();
         }
 #endif
+        if (scoped_step_budgets_) charge_scoped_app_steps(cost);
         charge_auxiliary_steps(cost);
         tier_steps_.kernel += cost;
     }
@@ -9431,6 +9514,7 @@ private:
     // every open scope's budget. The per-call budgets of .MaxSteps (frames_)
     // are separate and never change either.
     std::uint64_t ceiling_steps_ = 0;
+    std::unique_ptr<ScopedStepBudgets> scoped_step_budgets_;
     std::optional<std::uint32_t> entry_;
     std::vector<std::string> arguments_;
     std::optional<std::uint32_t> start_function_;
@@ -10200,6 +10284,9 @@ std::uint64_t Execution::scoped_host_request_scope(std::uint64_t task, std::uint
 }
 bool Execution::cancel_scoped_host_task(std::uint64_t task, std::uint64_t scope) {
     return state_->cancel_scoped_host_task(task, scope);
+}
+bool Execution::start_scoped_app_request_budget(std::uint64_t task, std::uint64_t sequence) {
+    return state_->start_scoped_app_request_budget(task, sequence);
 }
 bool Execution::scoped_host_run_failed() const { return state_->scoped_host_run_failed(); }
 std::string Execution::dump_tasks(TaskDumpFormat format) const { return state_->dump_tasks(format); }

@@ -246,3 +246,33 @@ bindings are still installed only in a private test overlay. There is no
 new shipped module, user-facing deployment mode, untrusted-image guarantee,
 or production M7 qualification. Aggregate execution budgets and existing
 process constraints still apply.
+
+### Internal request step ceiling
+
+The reviewed profile reserves an independent allowance when its owner
+delivers an admitted Receive. The reservation must match the typed
+Receive import, exact parked host sequence, and a dedicated spawn scope
+with one live child at admission. An obsolete, repeated, or nested grant
+cannot refresh an allowance. The fixed ledger has eight entries, reserved
+before guest evaluation starts. A reservation survives parking and
+cancellation and releases only when its structured scope closes.
+
+The VM charges logical blocks and built-in kernel costs before executing
+the charged operation. A task's descendants inherit the same ceiling;
+later admitted scopes get independent allowances. An idle wait uses no
+logical steps. Supervisor or App-root work outside a request's structured
+ancestry still counts toward the unchanged cumulative run ceiling, and
+wall time, memory and external resources are separate budgets. The
+reviewed fixture enables 4,096 logical steps per request and retains the
+2,000,000-step aggregate cap. Optimized, externally scheduled, shadow,
+fleet, started-I/O and detached execution configurations cannot silently
+select this budget profile.
+
+This first ceiling is fail-closed, not request-local recovery. If a
+charge cannot fit, the confined VM traps before the prohibited operation
+and the supervisor withholds staged successes until it has reaped the
+failed process. Previously committed App state changes are not rolled
+back. A cooperative cancellation threshold with a cleanup allowance and
+replay of budget outcomes are separate work; no renewable process-wide
+budget, production service policy, or latency guarantee follows from
+this prototype.

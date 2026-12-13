@@ -462,25 +462,37 @@ void reviewed_app(const char* path, const std::array<const char*, 4>& refused) {
     auto keep = tcp::connect(at, listener.value, "/?hold-worker", child.mailbox, responders);
     check(tcp::reply(keep.value) == std::pair<int, std::string>{200, "reviewed:88:/?hold-worker"},
           "reviewed role incorrectly interpreted an ordinary URL as a fixture hold");
-    const auto send = [&](std::string_view target, int total) {
+    const auto send = [&](std::string_view target, int total, std::string_view suffix = {}) {
         const std::string head = "GET " + std::string(target) + " HTTP/1.1\r\nHost: localhost\r\n\r\n";
         check(::send(keep.value, head.data(), head.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(head.size()),
               "reviewed App did not keep its HTTP connection");
         check(tcp::reply(keep.value) ==
-              std::pair<int, std::string>{200, "reviewed:" + std::to_string(total) + ":" + std::string(target)},
+              std::pair<int, std::string>{200, "reviewed:" + std::to_string(total) + ":" + std::string(target) + std::string(suffix)},
               "reviewed role lost the app's own state or treated a URL as host control");
     };
     send("/?observe-held", 86);
     send("/?external-hold", 84);
-    for (int i = 0; i < 9; ++i) send("/?regular", 82 - 2 * i);
+    // A real descendant loop takes at least one block per iteration.
+    // Twenty independent scopes each finish beneath the 4096 budget
+    // although their combined work necessarily exceeds it.
+    for (int i = 0; i < 20; ++i) send("/?bounded-work", 82 - 2 * i, ":640");
     check(child.relay.renewed >= 1 && ::kill(child.original_pid, 0) == 0,
           "reviewed App silently rolled to a new process");
     child.exited(true);
     platform::close_socket(keep.take());
     for (auto& responder : responders) responder.join();
-    check(child.relay.drain_acked && child.relay.assigned == 12 && child.relay.retired == 12 &&
+    check(child.relay.drain_acked && child.relay.assigned == 23 && child.relay.retired == 23 &&
           child.mailbox->active() == 0 && ::waitpid(child.original_pid, nullptr, WNOHANG) == -1 && errno == ECHILD,
           "reviewed App did not retire credits and reap");
+
+    Child limited(PreparedMuxProcess::start_reviewed_scoped_app(app, Clock::now() + 3s));
+    {
+        auto excessive = tcp::connect(at, listener.value, "/?over-budget", limited.mailbox, responders);
+        check(tcp::reply(excessive.value) == std::pair<int, std::string>{502, ""} &&
+              ::waitpid(limited.original_pid, nullptr, WNOHANG) == -1 && errno == ECHILD,
+              "descendant exhausted its request budget but exposed a staged success or unreaped failure");
+    }
+    limited.exited(false);
 }
 
 int main(int argc, char** argv) {

@@ -49,6 +49,13 @@ or edge-width refusal cancels an active job. Any unrepresented mutation
 path must explicitly invalidate the epoch before execution proceeds
 without its barrier. No partial mark is usable after cancellation.
 
+A native fixture drives actual Neura `Heap` object stores and a physical
+object free, using explicit typed barriers in the fixture. A live
+helper must still recover the old typed path without touching freed
+storage. A scalar word equal to a real handle must not become an edge.
+The fixture also exercises differential graphs, epochs, and hard
+cancellation. There are no production heap wrappers in this change.
+
 A future VM embedding needs a complete, single-owner typed edge tracker
 for initialization, all stores and bulk mutation paths, aliasing,
 retirement, and scheduler-owned edges; an exact execution root packet

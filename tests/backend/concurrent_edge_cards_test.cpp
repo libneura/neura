@@ -1,4 +1,5 @@
 #include "nvm/concurrent_edge_cards.hpp"
+#include "nvm/heap.hpp"
 
 #include <array>
 #include <exception>
@@ -63,6 +64,63 @@ void mutation_during_mark() {
     auto second = graph.finish(following);
     check(second && second->retained_before_images == 0, "old snapshots leaked across epoch reuse");
     expect(*second, {1, 2, *published});
+}
+
+// Exercise this prerequisite with real Neura Object storage. The fixture
+// explicitly mediates all mutations; this is not a production Heap barrier.
+// In particular, the helper must finish after actual Heap storage disappears.
+void actual_heap_handoff() {
+    neura::nvm::Heap heap;
+    Index cards(8);
+    const auto create = [&] {
+        const auto handle = heap.create_object(0, 2);
+        const auto card = cards.publish({});
+        check(card && *card == handle, "fixture ran out of exact heap/card registrations");
+        return *card;
+    };
+    const auto first = create(), mid = create(), old = create(), leaf = create(), coincidental_scalar = create();
+    const auto store_reference = [&](Id owner, Id replacement) {
+        const auto entry = heap.find(owner);
+        if (!entry || !cards.replace(owner, std::array<Id, 1>{replacement})) return false;
+        heap.set_field(entry, 0, replacement);
+        return true;
+    };
+    check(store_reference(first, mid) && store_reference(mid, old) && store_reference(old, leaf),
+          "actual Heap graph could not be initialized");
+    heap.set_field(heap.find(first), 1, coincidental_scalar); // This slot is scalar.
+    std::vector<Id> initial{first};
+    const std::array<std::size_t, 1> typed_fields{0};
+    for (std::size_t i = 0; i < initial.size(); ++i) {
+        heap.visit_fields_reverse(heap.find(initial[i]), typed_fields, [&](std::uint64_t value) {
+            const auto id = static_cast<Id>(value);
+            if (id && std::ranges::find(initial, id) == initial.end()) initial.push_back(id);
+        });
+    }
+    check(initial.size() == 4, "fixture's real typed heap walk was wrong");
+
+    auto job = cards.begin(std::array{first});
+    std::latch started(1), changed(1);
+    Mark initial_step = Mark::Cancelled, end = Mark::Cancelled;
+    std::jthread helper([&] {
+        initial_step = job->step(1);
+        started.count_down();
+        changed.wait();
+        while ((end = job->step(1)) == Mark::Pending) {}
+    });
+    started.wait();
+    // Publication and retirement go through the tested barrier first.
+    // No helper has a Heap pointer. Neither of these recycled payloads
+    // may get read by the marker after the storage was destroyed.
+    const bool rewired = store_reference(mid, 0);
+    const bool retired = cards.retire(old);
+    if (retired) heap.free(old);
+    heap.set_field(heap.find(first), 1, leaf);
+    changed.count_down();
+    helper.join();
+    auto result = cards.finish(job);
+    check(rewired && retired && !heap.find(old) && initial_step == Mark::Pending && end == Mark::Complete &&
+          result && result->retained_before_images == 2, "actual Heap mutation did not overlap a valid mark epoch");
+    expect(*result, std::move(initial));
 }
 
 // Independently compute reachability, then race real first/repeated writes
@@ -152,6 +210,7 @@ void refusal_and_lifetime() {
 int main() {
     try {
         mutation_during_mark();
+        actual_heap_handoff();
         repeated_concurrent_differential();
         refusal_and_lifetime();
         std::cout << "concurrent edge cards: timed witness, 16 differential epochs, bounded cancellation\n";

@@ -8828,14 +8828,18 @@ private:
         static constexpr unsigned credits = 4; // Two ordinary Tier-0 steps per turn.
         if (!scheduler_ || !scheduler_->deciding || !frames_.empty() || limits_.task_quantum != 1 ||
             reference_pair_attempts_ == 1024 || limits_.chooser || limits_.observer || limits_.block_observer || limits_.task_dump ||
-            times_ || scoped_step_budgets_ || limits_.channel_commit_observer || limits_.join_commit_observer || gc_journal_ || heap_log_ ||
+            times_ || scoped_step_budgets_ || limits_.join_commit_observer || gc_journal_ || heap_log_ ||
             pending_ || scheduler_->runnable.size() < 2 || scheduler_->runnable.size() > 32 ||
             !scheduler_->deadlines.empty() || !scheduler_->requests.empty() ||
             !scheduler_->started.empty() || !scheduler_->cancellations.empty() || !scheduler_->budgets.empty() ||
             scheduler_->ticks > std::numeric_limits<std::uint64_t>::max() - 2) return false;
         ++reference_pair_attempts_;
         auto& evidence = *limits_.reference_pair_reservation;
+        // Pure graph fragments and their final eligible poll cannot publish
+        // a channel effect. A later authoritative reference turn still
+        // invokes the specialized channel observer at the normal boundary.
         if (evidence.verify_native_scalar_fragments) return run_fifo_scalar_reservation(allowance, evidence);
+        if (limits_.channel_commit_observer) return false;
         auto& ready = scheduler_->runnable;
         std::optional<ReservedReferenceTurn> one, two;
         try {

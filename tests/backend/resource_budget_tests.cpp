@@ -70,6 +70,56 @@ void maximum_and_lifetime() {
     orphan.reset();
 }
 
+void reparent_with_full_root() {
+    const ResourceBudget process(amounts(2, 1));
+    const auto service = process.child(ResourceBudget::unlimited());
+    const auto parent = service.child(amounts(2, 1));
+    const auto task = parent.child(amounts(2, 1));
+    const auto sibling = service.child(amounts(2, 1));
+    const ResourceBudget foreign(ResourceBudget::unlimited());
+    auto charge = task.try_reserve(amounts(1, 1));
+    auto obstruction = sibling.try_reserve(amounts(1, 0));
+    require(charge.has_value() && obstruction.has_value(), "initial reparent fixture reservations refused");
+    require(!charge->reparent(foreign), "cross-run move allowed");
+    require(!charge->reparent(sibling.child(amounts(2, 0))), "destination cap bypassed");
+    require(task.snapshot().reserved == amounts(1, 1), "failed move took source capacity");
+    require(sibling.snapshot().reserved == amounts(1, 0), "failed move changed destination");
+    require(service.snapshot().reserved == amounts(2, 1), "failed move changed parent");
+    require(charge->reparent(sibling), "full common ancestor charged twice");
+    require(task.snapshot().reserved == ResourceAmounts{}, "transfer did not free former leaf");
+    require(sibling.snapshot().reserved == amounts(2, 1), "transfer did not charge destination");
+    require(process.snapshot().reserved == amounts(2, 1), "transfer changed common root charge");
+    require(charge->commit() && charge->reparent(service), "committed transfer to ancestor failed");
+    require(sibling.snapshot().retained == ResourceAmounts{}, "move to ancestor retained child charge");
+    require(service.snapshot().retained == amounts(1, 1), "move to ancestor released common charge");
+    require(charge->reparent(task) && charge->reparent(task), "move back through ancestor failed");
+    require(task.snapshot().retained == amounts(1, 1), "task charge not restored");
+    charge.reset();
+    obstruction.reset();
+    require(process.snapshot().retained == ResourceAmounts{}, "moved charge leaked on release");
+    require(process.snapshot().reserved == ResourceAmounts{}, "unrelated sibling reservation leaked");
+}
+
+void compete_to_reparent() {
+    const ResourceBudget process(amounts(2, 0));
+    const auto a = process.child(amounts(1, 0));
+    const auto b = process.child(amounts(1, 0));
+    const auto destination = process.child(amounts(1, 0));
+    auto left = a.try_reserve(amounts(1, 0));
+    auto right = b.try_reserve(amounts(1, 0));
+    require(left.has_value() && right.has_value() && left->commit() && right->commit(), "fixture charge missing");
+    std::barrier ready(2);
+    bool first = false;
+    bool second = false;
+    {
+        std::jthread move_left([&] { ready.arrive_and_wait(); first = left->reparent(destination); });
+        std::jthread move_right([&] { ready.arrive_and_wait(); second = right->reparent(destination); });
+    }
+    require(first != second, "competing transfers duplicated or lost destination credit");
+    require(destination.snapshot().retained == amounts(1, 0), "destination accounting differs");
+    require(process.snapshot().retained == amounts(2, 0), "competing transfers changed the shared charge");
+}
+
 void siblings_compete_for_last_credit() {
     constexpr int workers = 8;
     constexpr int rounds = 200;
@@ -104,6 +154,8 @@ void siblings_compete_for_last_credit() {
 int main() {
     hierarchy();
     maximum_and_lifetime();
+    reparent_with_full_root();
+    compete_to_reparent();
     siblings_compete_for_last_credit();
     std::cout << "resource budget: hierarchical rollback, lifetime, overflow and contention pass\n";
 }

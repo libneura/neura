@@ -79,10 +79,62 @@ public:
             return true;
         }
 
+        // Reparent this reservation or live charge within the same run's
+        // hierarchy. The common ancestors already account for the resource,
+        // including when they have no unused capacity. The caller still
+        // owns the resource until its separate publication commit succeeds.
+        bool reparent(const ResourceBudget& destination) {
+            const auto source = leaf_;
+            const auto target = destination.node_;
+            if (!source || !target || source->domain != target->domain) return false;
+            if (source == target) return true;
+            const auto* shared = common_ancestor(source.get(), target.get());
+            const std::lock_guard guard(source->domain->mutex);
+            for (auto* n = target.get(); n != shared; n = n->parent.get()) {
+                for (std::size_t i = 0; i < amount_.size(); ++i) {
+                    if (amount_[i] > n->limit[i] - n->reserved[i] - n->retained[i]) return false;
+                }
+            }
+            for (auto* n = source.get(); n != shared; n = n->parent.get()) {
+                auto& counts = retained_ ? n->retained : n->reserved;
+                for (std::size_t i = 0; i < amount_.size(); ++i) counts[i] -= amount_[i];
+            }
+            for (auto* n = target.get(); n != shared; n = n->parent.get()) {
+                auto& counts = retained_ ? n->retained : n->reserved;
+                for (std::size_t i = 0; i < amount_.size(); ++i) counts[i] += amount_[i];
+            }
+            // source keeps the old path alive until after guard releases.
+            leaf_ = target;
+            return true;
+        }
+
     private:
         friend class ResourceBudget;
         Lease(std::shared_ptr<Node> leaf, const ResourceAmounts& amount)
             : leaf_(std::move(leaf)), amount_(amount) {}
+
+        static const Node* common_ancestor(const Node* a, const Node* b) {
+            const auto depth = [](const Node* p) {
+                std::size_t levels = 0;
+                for (; p; p = p->parent.get()) ++levels;
+                return levels;
+            };
+            auto left = depth(a);
+            auto right = depth(b);
+            while (left > right) {
+                a = a->parent.get();
+                --left;
+            }
+            while (right > left) {
+                b = b->parent.get();
+                --right;
+            }
+            while (a != b) {
+                a = a->parent.get();
+                b = b->parent.get();
+            }
+            return a;
+        }
 
         void release() {
             if (!leaf_) return;

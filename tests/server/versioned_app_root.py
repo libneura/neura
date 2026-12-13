@@ -27,7 +27,8 @@ def main():
         shutil.copytree(args.stdlib, library)
         preview = library / "std" / "service" / "preview-root.nra"
         preview.parent.mkdir(parents=True, exist_ok=True)
-        assert not preview.exists(), "test binding must not shadow a shipped SDK module"
+        if preview.exists():
+            raise RuntimeError("test binding must not shadow a shipped SDK module")
         shutil.copy2(args.fixtures / "versioned-app-root-binding.nra", preview)
         image = root / "app.nvr"
         subprocess.run([bin_dir / "neura", "build", args.fixtures / "versioned-app-root.nra", "-o", image],

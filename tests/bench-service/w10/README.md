@@ -157,3 +157,113 @@ it cannot validate unobserved or fabricated telemetry. Pairing
 requires matching artifact/profile digests, service/generator/dependency
 budgets and hardware settings. The output contains no W10
 throughput ratio, Java parity, NPI or production-readiness claim.
+
+## Bounded open-loop driver
+
+`drive.py` is the single-owner W10 generator. It only connects to the
+explicitly confirmed target at **127.0.0.1**, not DNS names, arbitrary
+addresses, external dependencies, redirects or ambient proxies. It opens
+one HTTP/1.1 connection per scheduled request. The sustained driver pins
+this exact generator source as the plan's `generator` artifact; pin the
+imported case/oracle modules in the workload bundle too. Its receive loop
+has no background socket reader during paced pauses.
+
+First run the correctness probe above. A secondary **short-only** check:
+
+```sh
+python3 tests/bench-service/w10/drive.py smoke --port PORT --keys "$fixture/keys" \
+  --confirm-owned-loopback --output-dir new-smoke-journal
+```
+
+The journal preserves 22 scheduled results, including both deliberate
+fault modes and reader modes, at 10 offers/s and a maximum of four live
+sockets. This is not a W10 sustained evidence stream. The measurements
+from that mode must not be fed to a 24-hour audit.
+
+### Explicit start handshake
+
+Only use the following on a dedicated, authorized Linux host, after
+provisioning the three accounted cgroups and agreeing to the 24-hour
+run. The Java listener must use IPv4 sockets (use
+`-Djava.net.preferIPv4Stack=true`); the driver verifies a unique
+127.0.0.1 listener owned by the actual planned service PID using procfs.
+The sustained driver is not enabled by smoke mode or the presence of
+a plan file alone. Its hard bounds are the exact 10/s, 86,400-second
+offer window, one-second deadline from each scheduled arrival, at most
+64 simultaneously live request sockets, 128 pending ordered results
+plus the bounded disk queue, 8 KiB per outgoing request, 160 KiB
+per inbound HTTP response on the wire, 16 GiB inbound/4 GiB
+reserved outbound total and 512 MiB raw disk. It stops collecting
+a run if the send/drain/disk-finalization window cannot complete
+within two seconds after the scheduled interval. It does not
+automatically extend a run to make its sample count look complete.
+
+1. Start the already-validated application service and downstream
+   in their pinned CPU, memory and process domains. Observe readiness,
+   first valid response and independent control/calibration with live
+   monitors; carry out the prescribed warmup before authorizing the
+   measured start.
+2. Start this process in the **generator** cgroup, with a new empty
+   output directory path, absent plan file path and absent start file
+   path. The command waits for the remaining setup, without requests.
+   Each waiting phase is bounded at ten minutes.
+
+   ```sh
+   python3 tests/bench-service/w10/drive.py run --port PORT --keys "$fixture/keys" \
+     --confirm-owned-loopback --authorize-controlled-24h \
+     --plan planned.json --start-file new-start.json --output-dir new-journal
+   ```
+
+3. Read `new-journal/prepared.json`, take its **actual** PID, and
+   create `planned.json` using the W10 plan command above. Use
+   `--artifact generator=tests/bench-service/w10/drive.py`.
+   The driver checks all three live cgroup domains, PID generations,
+   resources, pinned plan and listener ownership and then publishes
+   `new-journal/armed.json`. A different process cannot resume the
+   old plan by presenting only an old file.
+4. Have the controller create `new-start.json` **atomically** only
+   after it observes the current `armed.json` and all gates. Include
+   that file's `nonce`, `plan_sha256`, `port` and a
+   `measurement_start_ns` on the same host's monotonic clock, from
+   0.25 to 30 seconds ahead. Align the gauges and lifecycle journal to
+   this timestamp. The driver opens no socket before its own scheduled
+   arrival. A stale/mismatched authorization does not start traffic.
+5. Keep periodic gauges, readiness, process transitions and cold-start
+   evidence as described above; the driver writes arrivals only. Align
+   the normalized run JSON's measurement start/end/drain timestamps
+   to `completed.json` after verifying the actual capture and echo
+   its exact frozen metadata. The journal uses absolute
+   `due_ns`, `dispatch_ns`, `terminal_ns` and first observed payload
+   timestamp, plus the full status and bounded, independent oracle
+   outcome. Saturated socket admission or expired dispatch becomes
+   an explicit incomplete slot, not a postponed or reoffered request.
+   Preserve all records for the audit, including controlled rejection,
+   timeout, failed and late statuses. Counters include bytes read and
+   outbound bytes *reserved* (partially sent data after disconnect is
+   not reported as an exact transmission total).
+
+A bounded single writer appends ordered NDJSON and periodically
+flushes/fsyncs; it never holds the entire run in memory. A slow disk can
+delay dispatch, which is visible as lateness rather than hidden by a
+closed-loop schedule. SIGINT/SIGTERM cancels pending I/O and closes live
+sockets; evidence may end at the durable prefix. A failed or interrupted
+run has no complete marker. Preserve the incomplete journal rather than
+joining it with a later measured epoch.
+
+```sh
+python3 tests/bench-service/w10/drive.py inspect --directory new-journal
+```
+
+Inspection is the **only** resume operation: it reads and bounds-checks
+the durable prefix, validates a matching checksum when available, and
+does not modify the journal, reopen sockets or resume measurement.
+Use a fresh plan, nonce and directory for any new run.
+
+The raw journal uses the same scheduled/dispatch/terminal accounting
+boundary as the W1 matrix and W6 recovery tools. In a supported
+normalizer, W10's on-time `correct` can become `ok` only when that
+workload's oracle accepts the response; do not treat all HTTP 4xx/5xx
+as successes. Incomplete slots, late completions, and server-sent
+429/503 remain distinct. This driver implements only W10's frozen
+case/rate sequence; it cannot be repurposed as a W6 load run or a
+general-purpose traffic generator.

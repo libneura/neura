@@ -980,3 +980,15 @@ between verified waves. An empty poll cannot conceal a store, callback,
 or observer. The compiled proof uses ordinary scopes and joins, checks
 all intermediate polls and physical steals against reference output,
 timing counters and replay, and declines cancelled or underfunded turns.
+
+The separate disjoint W8 profile can also reserve complete turns at
+quanta one through four, but its admitted shape remains exactly one
+checked private write followed by that many empty polling blocks per
+task. It accepts no scalar graph or effect between the write and those
+polls. Both owners arm before the authority makes both whole-turn
+budgets irrevocable; loss of a prepared owner returns the complete
+reservation with both old words intact. The authority alone retires the
+write charge and the intervening poll charges, rotating only at the
+terminal poll. No worker count above two, alias-bearing buffer,
+arbitrary shared mutation, or production default is enabled by this
+profile.

@@ -359,6 +359,8 @@ struct ReferencePairReservationEvidence {
     unsigned scalar_stale_steal_claim_refusals = 0;
     unsigned scalar_poll_steps = 0;
     unsigned scalar_interior_polls = 0;
+    unsigned wide_store_poll_steps = 0;
+    unsigned wide_store_interior_polls = 0;
 };
 
 struct RunLimits {

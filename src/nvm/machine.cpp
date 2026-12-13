@@ -7937,11 +7937,13 @@ private:
         return std::nullopt;
     }
 
+    static constexpr unsigned fifo_max_proof_quantum = 4;
+
     struct ReservedReferenceTurn {
         std::uint64_t task;
         std::uint32_t function;
         std::uint32_t store;
-        std::uint32_t poll;
+        std::array<std::uint32_t, fifo_max_proof_quantum> polls;
         std::uint32_t resume;
         Task* owner;
         ReadOperandPlan input;
@@ -7964,13 +7966,19 @@ private:
         const auto& fn = image_.functions[frame.function];
         const auto* store = private_read_exit(fn, frame.block);
         if (!store || store->operation != nvr::StateOp::WriteElement) return std::nullopt;
-        const auto& next = fn.blocks[store->resume];
-        const auto& zero = image_.graphs[next.graph];
-        if (next.exits.size() != 1 || !next.inputs.empty() || zero.input_lanes ||
-            !zero.nodes.empty() || !zero.outputs.empty()) return std::nullopt;
-        const auto& poll = next.exits.front();
-        if (poll.kind != nvr::ExitKind::Continue || !poll.poll || !poll.assignments.empty() ||
-            !poll.arguments.empty() || poll.resume >= fn.blocks.size()) return std::nullopt;
+        std::array<std::uint32_t, fifo_max_proof_quantum> polls{};
+        auto resume = store->resume;
+        for (unsigned i = 0; i < limits_.task_quantum; ++i) {
+            const auto& next = fn.blocks[resume];
+            const auto& zero = image_.graphs[next.graph];
+            if (next.exits.size() != 1 || !next.inputs.empty() || zero.input_lanes ||
+                !zero.nodes.empty() || !zero.outputs.empty()) return std::nullopt;
+            const auto& poll = next.exits.front();
+            if (poll.kind != nvr::ExitKind::Continue || !poll.poll || !poll.assignments.empty() ||
+                !poll.arguments.empty() || poll.resume >= fn.blocks.size()) return std::nullopt;
+            polls[i] = resume;
+            resume = poll.resume;
+        }
         const auto type_index = store->arguments[0].type;
         const auto& element = type(type(type_index).reference);
         if (element.width != 64 || (element.kind != nvr::TypeKind::Unsigned &&
@@ -7995,7 +8003,7 @@ private:
         const auto start = reinterpret_cast<std::uintptr_t>(backing.data);
         if (backing.width != ElementWidth::W8 || (*resolved)[1] >= backing.length ||
             backing.length > (std::numeric_limits<std::uintptr_t>::max() - start) / 8) return std::nullopt;
-        return ReservedReferenceTurn{id, frame.function, frame.block, store->resume, poll.resume, &task,
+        return ReservedReferenceTurn{id, frame.function, frame.block, polls, resume, &task,
             plan, *inputs.replacement, frames.remaining_steps(), (*resolved)[0], (*resolved)[1], *replacement,
             start, start + backing.length * 8};
     }
@@ -8330,9 +8338,9 @@ private:
                     if (!one.empty() || !two.empty() || lanes[0].thread == lanes[1].thread) std::terminate();
                     granted = gate.grant_prepared_pair();
                     if (granted) {
-                        // Four reserved logical credits are irrevocable at
-                        // this point. The fixed authority ledger retires
-                        // them in reference order after both stores return.
+                        // Both full turns' reserved logical credits are
+                        // irrevocable. The authority retires them in
+                        // reference order after both stores return.
                         pair_publication(evidence, true);
                         send(Commit);
                     } else send(Abort);
@@ -8428,8 +8436,11 @@ private:
         if (!native_wrote &&
             !heap_.store_existing_wide_region_word(heap_.find(admitted.handle), admitted.index, admitted.replacement))
             std::terminate();
-        frames_.back().block = admitted.poll;
-        retire_reserved_fifo_poll(admitted.task, task, admitted.function, admitted.poll, admitted.resume);
+        frames_.back().block = admitted.polls.front();
+        for (unsigned i = 0; i < limits_.task_quantum; ++i) {
+            const auto next = i + 1 == limits_.task_quantum ? admitted.resume : admitted.polls[i + 1];
+            retire_reserved_fifo_poll(admitted.task, task, admitted.function, admitted.polls[i], next);
+        }
     }
 
     bool reserve_fifo_publication(ReferencePairReservationEvidence& evidence, unsigned decisions = 2) {
@@ -8453,15 +8464,13 @@ private:
         }
     }
 
-    static constexpr unsigned scalar_fifo_max_quantum = 4;
-
     struct FifoScalarFragment {
         struct Step {
             std::uint32_t block = 0;
             std::uint32_t resume = 0;
             bool poll = false;
         };
-        static constexpr std::size_t max_steps = ScalarSliceJob::max_blocks - 1 + scalar_fifo_max_quantum;
+        static constexpr std::size_t max_steps = ScalarSliceJob::max_blocks - 1 + fifo_max_proof_quantum;
         ScalarSliceJob work;
         std::array<Step, max_steps> trail{};
         std::array<bool, ScalarSliceJob::max_slots> scalar{};
@@ -8865,11 +8874,9 @@ private:
     }
 
     bool run_reference_pair_reservation(std::uint64_t allowance) {
-        static constexpr unsigned credits = 4; // Two ordinary Tier-0 steps per W8 turn.
         auto& evidence = *limits_.reference_pair_reservation;
         const bool scalar = evidence.verify_native_scalar_fragments;
-        if (!scheduler_ || !scheduler_->deciding || !frames_.empty() ||
-            (scalar ? limits_.task_quantum > scalar_fifo_max_quantum : limits_.task_quantum != 1) ||
+        if (!scheduler_ || !scheduler_->deciding || !frames_.empty() || limits_.task_quantum > fifo_max_proof_quantum ||
             reference_pair_attempts_ == 1024 || limits_.chooser || limits_.observer || limits_.block_observer || limits_.task_dump ||
             times_ || scoped_step_budgets_ || limits_.join_commit_observer || gc_journal_ || heap_log_ ||
             pending_ || scheduler_->runnable.size() < 2 || scheduler_->runnable.size() > 32 ||
@@ -8882,6 +8889,7 @@ private:
         // invokes the specialized channel observer at the normal boundary.
         if (scalar) return run_fifo_scalar_reservation(allowance, evidence);
         if (limits_.channel_commit_observer) return false;
+        const auto credits = 2U * (1U + static_cast<unsigned>(limits_.task_quantum)); // Two store-and-poll turns.
         auto& ready = scheduler_->runnable;
         std::optional<ReservedReferenceTurn> one, two;
         try {
@@ -8955,6 +8963,8 @@ private:
         for (std::size_t i = 0; i < count; ++i)
             if (ready[i] != original[(i + 2) % count]) std::terminate();
         evidence.retired_steps += credits;
+        evidence.wide_store_poll_steps += credits - 2;
+        evidence.wide_store_interior_polls += credits - 4;
         ++evidence.completed;
         return true;
     }

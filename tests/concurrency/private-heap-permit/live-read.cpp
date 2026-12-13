@@ -489,7 +489,7 @@ void verify_live_writes(const nvr::Image& image) {
               << " stores_before_step_limit=" << near_limit << '\n';
 }
 
-nvr::Image poll_bounded_store_image(nvr::Image image) {
+nvr::Image poll_bounded_store_image(nvr::Image image, unsigned quantum = 1) {
     const auto graph = std::ranges::find_if(image.graphs, [](const auto& g) {
         return !g.input_lanes && g.nodes.empty() && g.outputs.empty();
     });
@@ -509,13 +509,17 @@ nvr::Image poll_bounded_store_image(nvr::Image image) {
             for (auto& from : fn.blocks)
                 for (auto& edge : from.exits)
                     if (edge.resume == pc) edge.resume = pre;
-            store.resume = pre + 1;
+            store.resume = pre + quantum;
             nvr::Exit poll;
             poll.poll = true;
-            poll.resume = pc;
-            fn.blocks.push_back({empty, {}, 0, {poll}});
-            poll.resume = original_resume;
-            fn.blocks.push_back({empty, {}, 0, {poll}});
+            for (unsigned i = 0; i < quantum; ++i) {
+                poll.resume = i + 1 == quantum ? pc : static_cast<std::uint32_t>(fn.blocks.size()) + 1;
+                fn.blocks.push_back({empty, {}, 0, {poll}});
+            }
+            for (unsigned i = 0; i < quantum; ++i) {
+                poll.resume = i + 1 == quantum ? original_resume : static_cast<std::uint32_t>(fn.blocks.size()) + 1;
+                fn.blocks.push_back({empty, {}, 0, {poll}});
+            }
             return nvr::load(nvr::encode(image));
         }
     }
@@ -1062,6 +1066,68 @@ void verify_reference_pair_reservations(const nvr::Image& compiled) {
               << " partial_start_joins=" << partial_start.evidence.native_worker_joins << '\n';
 }
 
+void verify_native_store_quantum(const nvr::Image& compiled) {
+    const auto parity = [](const auto& a, const auto& b) {
+        return a.steps == b.steps && a.tick == b.tick && a.schedule == b.schedule &&
+               a.function_steps == b.function_steps && a.task_sites == b.task_sites &&
+               a.peak_heap == b.peak_heap && a.peak_stack == b.peak_stack &&
+               a.output == b.output && a.status == b.status;
+    };
+    for (unsigned q : {2U, 3U, 4U}) {
+        const auto image = poll_bounded_store_image(compiled, q);
+        const auto budget = 2 * (q + 1);
+        const auto reference = run_reserved_slices(image, 127, false, false, false, q);
+        const auto run = [&](unsigned allowance, bool lose_owner = false) {
+            return run_reserved_slices(image, allowance, true, false, false, q, false, true, lose_owner);
+        };
+        const auto granted = run(127);
+        const auto refused = run(budget - 1);
+        const auto lost = run(127, true);
+        const auto& proof = granted.evidence;
+        if (!proof.native_grants || !refused.evidence.budget_refusals)
+            std::cerr << "W8 quantum " << q << ": native grants=" << proof.native_grants
+                      << " short budget refusals=" << refused.evidence.budget_refusals << '\n';
+        check(parity(reference, granted) && parity(reference, refused) && parity(reference, lost) &&
+              proof.native_grants > 1 && proof.native_grants == proof.completed &&
+              proof.native_writes == 2 * proof.native_grants &&
+              proof.both_live_borrows == proof.native_grants && proof.high_words && proof.zero_words &&
+              proof.verified_untouched_neighbors &&
+              proof.wide_store_poll_steps == 2 * q * proof.native_grants &&
+              proof.wide_store_interior_polls == 2 * (q - 1) * proof.native_grants &&
+              proof.retired_steps == budget * proof.native_grants &&
+              !refused.evidence.reserved_steps && refused.evidence.budget_refusals &&
+              lost.evidence.lost_owner_aborts == 1 && lost.evidence.returned_steps == budget &&
+              lost.evidence.native_grants > 0,
+              "W8 store did not retire the complete canonical quantum or safely refuse");
+        auto baseline = settings(q, 100'000);
+        auto enabled = baseline;
+        nvm::ReferencePairReservationEvidence trace;
+        trace.verify_native_stores = true;
+        trace.allocation_fence = &native_allocation_fence;
+        enabled.reference_pair_reservation = &trace;
+        const std::array<std::string, 1> bad_index{"bounds"};
+        for (auto args : {std::span<const std::string>{}, std::span<const std::string>{bad_index}}) {
+            const auto a = record(image, baseline, args);
+            const auto b = record(image, enabled, args);
+            check(a.steps == b.steps && nvm::write_trace(a) == nvm::write_trace(b) &&
+                  nvm::replay(image, a, args, enabled).matches &&
+                  nvm::replay(image, b, args, baseline).matches &&
+                  (args.empty() ? b.outcome.completed : b.trap.kind == nvm::TrapKind::IndexOutOfBounds),
+                  "multi-poll native store changed the authoritative bounds trap or replay");
+        }
+        check(trace.native_grants && trace.wide_store_interior_polls && trace.native_worker_starts == trace.native_worker_joins,
+              "multi-poll native store was not exercised during reference trace and cross replay");
+        std::cout << "native_store_quantum=" << q << " live_store_pairs=" << proof.native_grants
+                  << " exact_interior_polls=" << proof.wide_store_interior_polls
+                  << " rollback_credits=" << lost.evidence.returned_steps << '\n';
+    }
+    const auto unsupported = poll_bounded_store_image(compiled, 5);
+    const auto ordinary = run_reserved_slices(unsupported, 127, false, false, false, 5);
+    const auto attempted = run_reserved_slices(unsupported, 127, true, false, false, 5, false, true);
+    check(parity(ordinary, attempted) && !attempted.evidence.reserved_steps && !attempted.evidence.native_worker_starts,
+          "unsupported quantum entered the native managed-store proof");
+}
+
 void reject_configuration(const nvr::Image& image) {
     nvm::WorkerHeapReadEvidence evidence;
     nvm::ScalarPairEvidence other;
@@ -1111,6 +1177,7 @@ int main(int argc, char** argv) {
             const auto image_write = nvr::load(varied);
             verify_live_writes(image_write);
             verify_reference_pair_reservations(image_write);
+            verify_native_store_quantum(image_write);
             verify_resident_scalar_fragments(image_write);
         }
         std::optional<nvr::Image> cancelled;

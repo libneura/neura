@@ -310,6 +310,9 @@ set(neura_nvm_sources
     src/nvm/http_fetch_provider.cpp
     src/nvm/hpack_provider.cpp
 )
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND neura_nvm_sources src/nvm/blocking_pool.cpp src/nvm/dns_blocking.cpp)
+endif()
 set(neura_nvm_common_sources
     src/nvm/driver.cpp
     src/nvm/environment.cpp
@@ -1496,6 +1499,24 @@ if(TARGET neura_server_worker)
     else()
         target_sources(neura_server_worker PRIVATE src/server/sessions.cpp)
     endif()
+endif()
+
+if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(neura_dns_blocking_tests tests/backend/dns_blocking_tests.cpp)
+    target_link_libraries(neura_dns_blocking_tests PRIVATE neura_nvm Threads::Threads)
+    target_include_directories(neura_dns_blocking_tests PRIVATE src)
+    target_link_options(neura_dns_blocking_tests PRIVATE -Wl,--wrap=getaddrinfo)
+    neura_target_defaults(neura_dns_blocking_tests)
+    add_test(NAME nvm-dns-blocking COMMAND neura_dns_blocking_tests)
+
+    add_executable(neura_dns_blocking_unsupported_tests tests/backend/dns_blocking_tests.cpp
+        src/nvm/dns_blocking.cpp src/nvm/blocking_pool.cpp)
+    target_include_directories(neura_dns_blocking_unsupported_tests PRIVATE src)
+    target_link_libraries(neura_dns_blocking_unsupported_tests PRIVATE Threads::Threads)
+    target_compile_definitions(neura_dns_blocking_unsupported_tests PRIVATE NEURA_NUMERIC_ADDRESSES_ONLY)
+    neura_target_defaults(neura_dns_blocking_unsupported_tests)
+    add_test(NAME nvm-dns-blocking-unsupported COMMAND neura_dns_blocking_unsupported_tests)
+    set_tests_properties(nvm-dns-blocking nvm-dns-blocking-unsupported PROPERTIES TIMEOUT 15)
 endif()
 
 if(BUILD_TESTING AND NOT EMSCRIPTEN)

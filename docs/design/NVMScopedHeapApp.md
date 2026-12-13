@@ -271,8 +271,11 @@ select this budget profile.
 This first ceiling is fail-closed, not request-local recovery. If a
 charge cannot fit, the confined VM traps before the prohibited operation
 and the supervisor withholds staged successes until it has reaped the
-failed process. Previously committed App state changes are not rolled
-back. A cooperative cancellation threshold with a cleanup allowance and
+failed process. The host stages its bounded Receive payload before
+reserving the allowance. If copying that payload into the parked VM
+frame hits a managed allocation limit, the consumed receipt is never
+reused and no guest step resumes. Previously committed App state changes
+are not rolled back. A cooperative cancellation threshold with a cleanup allowance and
 replay of budget outcomes are separate work; no renewable process-wide
 budget, production service policy, or latency guarantee follows from
 this prototype.

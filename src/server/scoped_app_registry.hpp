@@ -153,9 +153,12 @@ public:
         nvm::HostCompletion completion;
         switch (receipt.kind) {
         case Receipt::Kind::Assign:
+            // Stage the bounded host payload first. Mint immediately
+            // before retiring this authoritative receipt and delivering
+            // it; the scope must already own its allowance if it wakes.
+            completion = nvm::HostCompletion::ok({0, {}, {{slot->order, {}, {}}, {0, slot->target, {}}}});
             if (!vm_.start_scoped_app_request_budget(receipt.owner.task, receipt.sequence))
                 throw std::runtime_error("scoped App request could not reserve its exact execution allowance");
-            completion = nvm::HostCompletion::ok({0, {}, {{slot->order, {}, {}}, {0, slot->target, {}}}});
             slot->state = State::Delivered;
             slot->target.clear();
             break;

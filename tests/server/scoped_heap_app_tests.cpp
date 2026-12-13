@@ -37,9 +37,9 @@ private:
 class Driver {
 public:
     explicit Driver(const nvr::Image& image, bool track = true, std::uint64_t request_steps = 0,
-                    std::uint64_t run_steps = 200'000, int tier = 0)
+                    std::uint64_t run_steps = 200'000, int tier = 0, std::uint64_t heap_cells = 65'536)
         : modes_(image.imports.size(), 2),
-          vm(image, std::span<const std::string>{}, limits(image, track, request_steps, run_steps, tier)),
+          vm(image, std::span<const std::string>{}, limits(image, track, request_steps, run_steps, tier, heap_cells)),
           routes(vm, 2) {
         check(image.transferable_layouts.has_value() && !image.native_library && image.callbacks.empty(),
               "fixture needs a non-native scoped application");
@@ -143,14 +143,14 @@ public:
     }
 
     nvm::RunLimits limits(const nvr::Image& image, bool track, std::uint64_t request_steps,
-                          std::uint64_t run_steps, int tier) const {
+                          std::uint64_t run_steps, int tier, std::uint64_t heap_cells) const {
         nvm::RunLimits result;
         result.tier = tier;
         result.jit = jit::Mode::Off;
         result.tier_check_off = "scoped internal App fixture";
         result.max_tasks = 4;
         result.max_pending_requests = 4;
-        result.max_heap_cells = 65536;
+        result.max_heap_cells = heap_cells;
         result.max_steps = run_steps;
         result.scoped_app_request_steps = request_steps;
         if (request_steps)
@@ -522,6 +522,37 @@ void request_step_boundaries(const nvr::Image& image) {
     }
 }
 
+void request_resume_heap_fault(const nvr::Image& image) {
+    const std::string large_target = "/" + std::string(255, 'x');
+    const auto park = [&](Driver& driver) {
+        const auto a = driver.enqueue(large_target);
+        const auto b = driver.enqueue("/peer");
+        driver.until([&] { return driver.receive.size() == 2 && driver.waits != 0; });
+        return std::array{a, b};
+    };
+
+    Driver probe(image);
+    (void)park(probe);
+    // Admit the app's actual startup allocation, but leave no guarantee
+    // that the large host result can materialize into its parked frame.
+    Driver limited(image, true, 512, 200'000, 0, probe.vm.peak_heap_cells());
+    limited.allow_trap = true;
+    const auto keys = park(limited);
+    const auto steps = limited.vm.steps();
+    const auto first = limited.receive.front();
+    check(first.request == keys[0] && limited.routes.settle(first) && limited.vm.scoped_host_run_failed(),
+          "materialization fault did not terminate the VM at assignment settlement");
+    limited.until([&] { return limited.failed; });
+    check(limited.fault.kind == nvm::TrapKind::HeapLimit && limited.vm.steps() == steps &&
+          limited.responses == 0 && limited.permits.empty() && !limited.routes.settle(first) &&
+          !limited.vm.start_scoped_app_request_budget(first.owner.task, first.sequence) &&
+          !limited.routes.enqueue("/after-failed-resume", Registry::Clock::now() + 1s),
+          "failed resume scheduled guest work, reused admission, or reissued a retired allowance");
+    for (const auto key : keys)
+        check(limited.fetch(key).result == Registry::Result::Fault,
+              "failed assignment materialization allowed a staged scope result");
+}
+
 int main(int argc, char** argv) {
     try {
         check(argc == 2, "expected compiled SDK App fixture");
@@ -530,6 +561,7 @@ int main(int argc, char** argv) {
         const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>{});
         const auto image = nvr::load(bytes);
         request_step_boundaries(image);
+        request_resume_heap_fault(image);
         shared_heap(image, Stop::None);
         shared_heap(image, Stop::Cancel);
         shared_heap(image, Stop::Timeout);

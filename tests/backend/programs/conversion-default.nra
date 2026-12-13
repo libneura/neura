@@ -19,7 +19,7 @@ let Own = class implements Described (
 );
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(new Plain() as string);
         console.print_line(new Own() as string);
         let described: Described = new Plain();

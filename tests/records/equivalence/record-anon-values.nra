@@ -21,7 +21,7 @@ const total = func(p: record (y: int, x: int)) -> int => p.x + p.y;
 const wide = func() -> record (n: int64, name: string?) => record { name: nil, n: 1 };
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let p = record { y: note("y", 2), x: note("x", 1) };
         console.print_line(log);
         console.print_line(p.to_string());

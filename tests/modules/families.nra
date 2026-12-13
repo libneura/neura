@@ -1,0 +1,40 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let Rulebook = module (
+    export const Position: type;
+    export let initial = func() -> Position;
+    export let moves = func(position: Position) -> Position[];
+    let seed = func<T>(ignored: T) -> Position => initial();
+    let raw = func() -> int => moves(seed<bool>(true)).length;
+    export let count = func() -> int => raw();
+);
+
+const Classic = module:Rulebook (
+    // This namesake must not replace the private helper in Rulebook.
+    export const raw = func() -> int => 42;
+    export const Position = int;
+    export const initial = func() -> Position => 1;
+    export const moves = func(position: Position) -> Position[] => [position, position + 1];
+);
+
+const Other = module:Rulebook (
+    export const Position = bool;
+    export const initial = func() -> Position => true;
+    export const moves = func(position: Position) -> Position[] => [!position];
+);
+
+const opening_count = func(selected: module<Rulebook>) -> int {
+    last rules: module<Rulebook>;
+    rules = selected;
+    last start: rules.Position = rules.initial();
+    last count = func() -> int => rules.moves(start).length;
+    return count();
+};
+
+let App = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.println("{} {} {}", opening_count(Classic), opening_count(Other), Classic.count());
+        return program.ExitCode.Ok;
+    };
+);

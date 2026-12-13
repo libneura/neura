@@ -699,7 +699,7 @@ NEURA_TEST(vm, list_versions_count_structural_changes) {
     std::ofstream(path) << R"(import Std.Io.Console as console;
 import Std.Program as program;
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let values: List<int32> = new([1, 2]);
         let seen: int32 = 0;
         for (let value in values) {
@@ -755,7 +755,7 @@ NEURA_TEST(vm, string_chains_allocate_once) {
             << "const sixteen = func(a: string, b: string) -> string => "
             << chain({"a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b", "a", "b"}) << ";\n\n"
             << "export let Main = module : program.Entry (\n"
-            << "    export override let main = func(args: string[]) -> program.ExitCode {\n"
+            << "    export let main = func(args: string[]) -> program.ExitCode {\n"
             << "        if (two(\"ab\", \"\u00e9\") != \"ab\u00e9\") { return program.ExitCode.Failure; }\n"
             << "        if (four(\"a\", \"\", \"bc\", \"d\") != \"abcd\") { return program.ExitCode.Failure; }\n"
             << "        if (sixteen(\"x\", \"yz\") != \"xyzxyzxyzxyzxyzxyzxyzxyz\") { return program.ExitCode.Failure; }\n"
@@ -797,7 +797,7 @@ const note = func(text: string, label: string) -> string {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let block = "0123456789012345678901234567890123456789012345678901234567890123";
         let result = note(block, "first") + note(block, "second") + note(block, "third") + block + block + block
             + block + block + block + block + block + block + block + block + block + block;
@@ -1138,7 +1138,7 @@ NEURA_TEST(vm, hand_built_images_are_refused_where_the_loader_or_the_runtime_che
 }
 
 // Record descriptors (NVR 1.17): an image with the section is written as
-// the newest minor, and the described image loads and runs; such an image
+// 1.18, and the described image loads and runs; such an image
 // without the section loads, and a RECD section of an image of a minor 0.3.0
 // released is opaque.
 NEURA_TEST(vm, record_descriptors_load_from_1_17_and_stay_opaque_before) {
@@ -1146,15 +1146,15 @@ NEURA_TEST(vm, record_descriptors_load_from_1_17_and_stay_opaque_before) {
     std::ifstream file(path);
     const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     const auto bytes = nvr::encode(decompiler::assemble(text));
-    check(bytes[6] == nvr::minor_version && bytes[7] == 0, "an image with RECD is written as the newest minor");
+    check(bytes[6] == nvr::first_post_030_minor && bytes[7] == 0, "an image with RECD is written as 1.18");
     const auto image = nvr::load(bytes);
-    check(image.minor_version == nvr::minor_version, "the described image loads as the newest minor");
+    check(image.minor_version == nvr::first_post_030_minor, "the described image loads as 1.18");
     // The section is metadata: a 1.17 image without it loads.
     auto stripped = image;
     std::erase_if(stripped.other_sections,
                   [](const nvr::RawSection& raw) { return raw.tag == nvr::record_descriptors_tag; });
     const auto stripped_bytes = nvr::encode(stripped);
-    check(stripped_bytes[6] == nvr::minor_version, "the image without RECD keeps the newest minor");
+    check(stripped_bytes[6] == nvr::first_post_030_minor, "the image without RECD keeps 1.18");
     check(!nvr::decode_record_descriptors(nvr::load(stripped_bytes)), "an image of it without RECD loads");
     auto older = bytes;
     older[6] = nvr::released_minor_version;
@@ -1401,7 +1401,7 @@ struct ParallelProgram {
         fs::create_directories(path.parent_path());
         std::ofstream(path) << "import Std.Program as program;\nimport Std.Concurrent.Parallel as parallel;\n\n"
                             << worker << "\nlet Main = module : program.Entry (\n"
-                            << "    export override let main = func(args: string[]) -> program.ExitCode {\n"
+                            << "    export let main = func(args: string[]) -> program.ExitCode {\n"
                             << main_body << "        return program.ExitCode.Ok;\n    };\n);\n";
         return path;
     }

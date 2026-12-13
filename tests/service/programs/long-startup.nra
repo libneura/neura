@@ -4,20 +4,20 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 const fill = func -> List<int> {
-    last table: List<int> = new;
+    last items: List<int> = new;
     let i = 0;
     while (i < 2000000) {
-        table.append((i * 7) % 1000);
+        items.append((i * 7) % 1000);
         i = i + 1;
     }
-    return table;
+    return items;
 };
 
-last table = fill();
+last items = fill();
 
 export let LongStartup = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
-        console.print_line(table[12345].to_string());
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(items[12345].to_string());
         return program.ExitCode.Ok;
     };
 );

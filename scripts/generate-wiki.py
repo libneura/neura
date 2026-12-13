@@ -56,6 +56,7 @@ GENERATED: dict[str, str] = {
     "docs/lang/ForeignInterop.md": "ForeignInterop",
     "docs/lang/GpuExecution.md": "GpuExecution",
     "docs/lang/Modules.md": "Modules",
+    "docs/lang/ModuleInterfaces.md": "Module-Interfaces",
     "docs/lang/Laws.md": "Laws",
     "docs/lang/Numbers.md": "Numbers",
     "docs/lang/ObjectLifecycle.md": "ObjectLifecycle",
@@ -96,7 +97,6 @@ REPOSITORY_ONLY = (
     "docs/Wiki.md",
     # Proposals for 0.3.1-rc.2: on the site, and in the wiki once implemented.
     "docs/lang/Comptime.md",
-    "docs/lang/ModuleInterfaces.md",
     "docs/lang/FullStack.md",
     "docs/Site.md",
     "docs/SiteDesign.md",

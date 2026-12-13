@@ -1052,6 +1052,7 @@ struct Addresses {
 
 // The error of a failed resolution, or nothing when `out` holds addresses.
 std::optional<std::uint32_t> resolve(const std::string& host, std::int32_t port, bool passive, Addresses& out) {
+    if (padded_ipv4(host)) return host_error::not_found;
     std::vector<const char*> candidates;
     if (host.empty() && passive) {
         candidates = {"0.0.0.0", "::"};

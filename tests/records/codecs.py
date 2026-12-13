@@ -196,7 +196,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 import * from Std.Core.Result;
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         match (m.KeyJson.encode(m.Key(8))) {{
             Result.Ok(text) => {{ console.print_line(text); }},
             Result.Err(_) => {{ return program.ExitCode.Failure; }},
@@ -221,7 +221,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 let C = derive j.Codec<m.Flag> {{ field m.Flag.Named.value: "v"; }};
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         match (C.encode(m.Flag.Named {{ value: 8 }})) {{
             Result.Ok(text) => {{ console.print_line(text); }},
             Result.Err(_) => {{ return program.ExitCode.Failure; }},

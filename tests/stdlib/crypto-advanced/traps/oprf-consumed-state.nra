@@ -6,7 +6,7 @@ import Std.Program as program;
 import Std.Test as test;
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let nonce: List<uint8> = new([1]);
         for (let i = 1; i < 32; i++) {
             nonce.append(0);

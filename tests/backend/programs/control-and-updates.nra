@@ -101,7 +101,7 @@ let Main = module:program.Entry (
         test.assert(!(a == b));
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         verify_loops();
         verify_updates();
         verify_selection_and_equality();

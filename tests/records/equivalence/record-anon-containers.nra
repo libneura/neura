@@ -17,7 +17,7 @@ const key = func(x: int) -> record (y: int, x: int) => record { x: x, y: x * 2 }
 const Holder = record (point: record (x: int, y: int), count: int);
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(Shape.Dot(record { x: 3, y: 4 }).to_string());
         let pair = record { a: 1, b: "one" };
         console.print_line(first(pair).to_string() + " " + swap(pair).to_string() + " " + typeof(swap(pair)).to_string());

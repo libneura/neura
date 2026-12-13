@@ -278,7 +278,7 @@ let Tier3Heap = module:program.Entry (
         return sum;
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let kind = "objects";
         let size = 100;
         if (args.length > 0) {

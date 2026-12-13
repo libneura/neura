@@ -1,0 +1,6 @@
+let Claims = module (
+    let Fails = law (
+        no_trap: 1 / 0;
+    );
+        | proof: {==};
+);

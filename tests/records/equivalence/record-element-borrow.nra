@@ -54,7 +54,7 @@ const pick = func() -> int {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let xs: List<P> = new([P(1, Inner(1)), P(2, Inner(2))]);
         console.print_line(watch(&xs[0], xs));
         console.print_line(xs[0].to_string() + " " + xs[1].to_string());

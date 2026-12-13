@@ -20,6 +20,7 @@ namespace {
 // is an argument, already asked about. So Gen<int> of
 // Gen = enum<T> (A(&int), B(T)) holds frame storage through A.
 bool frame_owned_in(const IrProgram& program, const IrType& type, std::set<SymbolId>& expanded) {
+    if (type.kind == TypeKind::Table) return frame_owned_in(program, type.arguments.back(), expanded);
     if (type.kind == TypeKind::Array || is_primitive_reference(type)) return true;
     if (type.kind != TypeKind::Tuple && type.kind != TypeKind::Enum && type.kind != TypeKind::Record) return false;
     if (std::ranges::any_of(type.arguments,

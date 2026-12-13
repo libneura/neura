@@ -21,7 +21,7 @@ const kind = func(l: Letter) -> string => match (l) {
 };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let a = Letter('a', 1);
         console.print_line($"{a == Letter('a', 1)} {a != Letter('b', 1)} {a == Letter('b', 1)} {a != Letter('a', 1)}");
         console.print_line($"{Letter('\u{e9}', 2) == Letter('\u{e9}', 2)} {Letter('e', 2) == Letter('\u{e9}', 2)}");

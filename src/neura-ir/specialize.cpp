@@ -1,4 +1,5 @@
 #include "specialize.hpp"
+#include "aggregate.hpp"
 #include "comparison.hpp"
 #include "value_record.hpp"
 #include "optional_layout.hpp"
@@ -20,6 +21,7 @@
 #include "purity.hpp"
 #include "task_analysis.hpp"
 #include "nominal.hpp"
+#include "module_intrinsics.hpp"
 #include "tags.hpp"
 #include "util/source_map.hpp"
 #include "util/work_counts.hpp"
@@ -186,6 +188,8 @@ IrNode native_argument_failure(const IrType& type, const Span& span) {
     return result;
 }
 
+#include "specialize_modules.inc"
+
 class Specializer {
     // Static requirements (docs/design/Records030.md): by requirement and
     // type key, the function that implements it.
@@ -211,6 +215,10 @@ public:
             const auto owner = program_.symbols[id].owner;
             if (owner != no_symbol) {
                 members_[owner].push_back(id);
+                const auto& item = symbol(id);
+                if (item.kind == SymbolKind::Function && !item.generics.empty() &&
+                    symbol(owner).kind == SymbolKind::Module && item.overrides != no_symbol)
+                    module_defaults_[item.overrides].push_back(id);
             }
         }
         for (std::size_t i = 0; i < original_bodies_; ++i) {
@@ -292,6 +300,14 @@ private:
     }
 
     bool in_template(SymbolId id) const {
+        // Abstract associated types are placeholders just like generic
+        // parameters. They persist only on the original declaration.
+        if (id < original_symbols_) {
+            const auto& item = program_.symbols[id];
+            if (item.kind == SymbolKind::Import && item.type.kind == TypeKind::Module &&
+                !item.type.arguments.empty()) return true;
+            if (dependent_declaration(program_, item.type)) return true;
+        }
         for (auto scope = id; scope != no_symbol && scope < original_symbols_;
              scope = program_.symbols[scope].owner) {
             const auto& item = program_.symbols[scope];
@@ -622,7 +638,15 @@ private:
 
     IrType type(const IrType& original, const Context& context, const Span& where) {
         if (original.kind == TypeKind::TypeParameter) {
+            if (!context.substitution) return original;
             const auto found = context.substitution->find(original.symbol);
+            if (found != context.substitution->end() && family_projection(program_, original)) {
+                const auto selected = provider_type(program_, original.arguments.front(), found->second.symbol);
+                if (module_alias(program_, selected))
+                    throw Diagnostic(where, "module argument leaves associated type '" + selected.name +
+                                             "' unbound").with_code("E0434");
+                return type(selected, context, where);
+            }
             return found == context.substitution->end() ? original : found->second;
         }
         // Built from the substituted arguments, not from a copy of
@@ -644,7 +668,8 @@ private:
             if (concrete(referent)) return borrow_box(referent, where, context);
             return result;
         }
-        if ((result.kind == TypeKind::Object || result.kind == TypeKind::Enum || result.kind == TypeKind::Record) &&
+        if ((result.kind == TypeKind::Object || result.kind == TypeKind::Enum ||
+             result.kind == TypeKind::Module || result.kind == TypeKind::Record) &&
             result.symbol < original_symbols_ &&
             !program_.symbols[result.symbol].generics.empty() && !result.arguments.empty() &&
             std::ranges::all_of(result.arguments, concrete)) {
@@ -924,7 +949,8 @@ private:
                     payload = type(payload, inner, item.span);
                 }
                 member_map_[instance][member] = add(std::move(variant));
-            } else if (item.kind == SymbolKind::Field) {
+            } else if (item.kind == SymbolKind::Field ||
+                       (kind == TypeKind::Module && item.kind == SymbolKind::Global)) {
                 IrSymbol field = item;
                 field.owner = instance;
                 field.type = type(item.type, inner, item.span);
@@ -1021,6 +1047,11 @@ private:
         inner.origin = origin;
         inner.instance = instance_of_.contains(owner) ? owner : no_symbol;
         const auto function = clone_function(generic, owner, substitution, display_name, inner);
+        if (module_intrinsic(program_, generic, "inject")) {
+            if (!injection_target(program_, arguments))
+                throw Diagnostic(where, "Std.Modules.inject requires an injectable module handle").with_code("E0418");
+            injections_.emplace(function, arguments.front().symbol);
+        }
         record_instantiation(function, generic, context);
         instances_.emplace(name, function);
         return function;
@@ -1101,7 +1132,8 @@ private:
         }
         const auto owner = program_.symbols[member].owner;
         return owner != no_symbol && owner < original_symbols_ &&
-               class_or_interface(program_.symbols[owner].kind) && !program_.symbols[owner].generics.empty();
+               (class_or_interface(program_.symbols[owner].kind) ||
+                program_.symbols[owner].kind == SymbolKind::Module) && !program_.symbols[owner].generics.empty();
     }
 
     // Whether a specialized type names a managed pointer, as
@@ -1369,7 +1401,12 @@ private:
             break;
         case IrOp::Reference:
         case IrOp::EnumConstruct:
-            if (result.type.kind == TypeKind::Enum) {
+            if (result.type.kind == TypeKind::ModuleHandle && module_parameter(program_, node.symbol)) {
+                result.symbol = context.substitution->at(node.symbol).symbol;
+            } else if (result.type.kind == TypeKind::Module &&
+                       (module_parameter(program_, node.symbol) || !node.type.arguments.empty())) {
+                result.symbol = result.type.symbol;
+            } else if (result.type.kind == TypeKind::Enum) {
                 result.symbol = member_of(node.symbol, result.type.symbol);
             }
             break;
@@ -1392,6 +1429,11 @@ private:
             } else if (owned_by_generic_class(node.symbol)) {
                 result.symbol = member_of(node.symbol, context.instance);
             }
+            break;
+        case IrOp::Load:
+            if (!result.operands.empty() && result.operands.front().type.kind == TypeKind::Module &&
+                owned_by_generic_class(node.symbol))
+                result.symbol = member_of(node.symbol, result.operands.front().type.symbol);
             break;
         case IrOp::Field:
             if (owned_by_generic_class(node.symbol) && !result.operands.empty()) {
@@ -1434,8 +1476,26 @@ private:
             break;
         case IrOp::Call:
         case IrOp::VirtualCall: {
-            const auto target = node.symbol;
+            auto target = node.symbol;
             SymbolId owner = program_.symbols[target].owner;
+            if (const auto copies = module_defaults_.find(target);
+                copies != module_defaults_.end() && !result.operands.empty()) {
+                // The default is generic both in its own arguments and
+                // in the receiver's associated types. Pick the concrete
+                // copy when known. An inherited call that still has an
+                // open receiver dispatches among the specialized copies.
+                const auto receiver = result.operands.front().type.symbol;
+                for (const auto copy : copies->second) {
+                    const auto provider = symbol(copy).owner;
+                    if (module_derives(program_, receiver, provider)) {
+                        target = copy;
+                        owner = provider;
+                        break;
+                    }
+                    if (module_derives(program_, provider, receiver))
+                        function_instance(copy, provider, result.type_arguments, node.span, context);
+                }
+            }
             if (owned_by_generic_class(target) && node.op == IrOp::VirtualCall && !result.operands.empty()) {
                 if (symbol(owner).kind == SymbolKind::Interface) {
                     // The receiver's instance of the interface. A class may
@@ -1679,15 +1739,18 @@ public:
     // Where the program instantiated each instance and copied body: the
     // start of its chain of instantiations.
     const std::map<SymbolId, Span>& instantiation_sites() const { return sites_; }
+    const std::map<SymbolId, SymbolId>& injections() const { return injections_; }
 
 private:
     std::map<SymbolId, Span> sites_;
+    std::map<SymbolId, SymbolId> injections_;
     IrProgram& program_;
     SpecializationLimits limits_;
     const std::size_t original_symbols_;
     const std::size_t original_bodies_;
     std::map<SymbolId, std::vector<SymbolId>> members_;
     std::map<SymbolId, std::size_t> body_of_;
+    std::map<SymbolId, std::vector<SymbolId>> module_defaults_;
     std::map<std::string, SymbolId> instances_;
     // Borrow boxes: each box's `$value`, and the box of each borrowed type.
     mutable std::map<SymbolId, SymbolId> box_values_;
@@ -2132,8 +2195,11 @@ void specialize(IrProgram& program, const SpecializationLimits& limits) {
     // at its declaration, before an instance of it, which may grow without
     // end (E0808), is made.
     check_generic_record_containment(program);
+    ModuleInstances modules(program, limits);
+    modules.prepare();
     Specializer specializer(program, limits);
     specializer.run();
+    modules.finish(specializer.injections());
     const auto origins = specializer.origins();
     program.instantiation_sites = specializer.instantiation_sites();
     erase_generic_borrow_boxes(program);

@@ -6,7 +6,7 @@ import * from Std.Crypto.Core.SecretBytes;
 import Std.Program as program;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         new SecretBytes(new([1])).lock();
         return program.ExitCode.Ok;
     };

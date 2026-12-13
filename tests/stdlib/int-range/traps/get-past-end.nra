@@ -5,7 +5,7 @@ import Std.Program as program;
 import Std.Core.IntRange as ranges;
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(ranges.of(0, 3).get(2).to_string());
         console.print_line(ranges.of(0, 3).get(3).to_string());
         console.print_line("unreachable");

@@ -10,7 +10,7 @@ const take = func<T: class>(o: T?) -> T => o as T;
 let Box = class ( export let size: int = 1; );
 
 let UnwrapAbsentBoundClass = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let present: class? = new Box();
         let absent: class? = nil;
         console.print_line((take<class>(present) is Box).to_string());

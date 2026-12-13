@@ -34,7 +34,7 @@ const text_of = func(value: Result<string>) -> string => match (value) {
 };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last glyph = Glyph('\u{E9}', ('\u{1F600}', 7));
         last encoded = text_of(GlyphJson.encode(glyph));
         console.print_line(encoded);

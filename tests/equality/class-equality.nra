@@ -38,7 +38,7 @@ const same_bounded = func<T: Key>(a: T, b: T) -> bool => a == b;
 const same_never = func<T: Never>(a: T, b: T) -> bool => a == b;
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let a = new Key(1);
         let b = new Key(1);
         let c = new Key(2);

@@ -44,7 +44,7 @@ const number_label = func(n: int) -> string => describe<int>(n) + " " + in_array
 const size_label = func(n: int) -> string => describe<Size>(new Size(n)) + " " + in_tuple<Size>(new Size(n));
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(describe<int>(3) + " " + describe<Size>(new Size(4)));
         let fives: int[] = [5];
         let sixes: Size[] = [new Size(6)];

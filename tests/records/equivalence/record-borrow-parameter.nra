@@ -32,7 +32,7 @@ const grow = func(b: &B<string>) { b.v += "!"; };
 const pass_on = func(p: &P) { shift(&p, 1000); };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let p = P(1, 2);
         shift(&p, 3);
         console.print_line(p.to_string());

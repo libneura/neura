@@ -14,7 +14,7 @@ const churn = func {
 };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         place();
         churn();
         if (score() != 39) { return program.ExitCode.Failure; }

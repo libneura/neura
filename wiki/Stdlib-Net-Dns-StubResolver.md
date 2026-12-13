@@ -66,7 +66,7 @@ The following public declarations are taken from the module source; each links t
   The hosts table.
 - **StubResolver.StubResolver** · [`export last cache: caches.DnsCache`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L165)
   The answer cache.
-- **StubResolver.StubResolver** · [`export const init = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache, upstreams: List<Upstream>, random: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L176)
+- **StubResolver.StubResolver** · [`export const init = func(settings: resolv_confs.ResolvConf, host_file: hosts_files.HostsFile, store: caches.DnsCache, upstreams: List<Upstream>, random: RandomSource)`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L176)
   A resolver. With no servers every network lookup fails with `dns.no_servers`.
 - **StubResolver.StubResolver** · [`export const add_route = func(suffix: string, upstreams: List<Upstream>) -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L186)
   Sends names within `suffix` to `upstreams` (split horizon). Err when the suffix does not parse.
@@ -84,7 +84,7 @@ The following public declarations are taken from the module source; each links t
   Text such as "StubResolver(2 servers, 1 routes)".
 - **StubResolver** · [`export let upstreams_for = func(settings: resolv_confs.ResolvConf) -> List<Upstream>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L528)
   One `Upstream` per name server of `settings` (`effective_nameservers`, port 53): UDP first, TCP for truncated answers, each waiting `timeout_seconds`. The UDP half needs the `neura.net.udp.*` services. Tagged `.NoDiscard`.
-- **StubResolver** · [`export let from_config = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache, random: RandomSource) -> StubResolver`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L540)
+- **StubResolver** · [`export let from_config = func(settings: resolv_confs.ResolvConf, host_file: hosts_files.HostsFile, store: caches.DnsCache, random: RandomSource) -> StubResolver`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L540)
   A resolver whose servers come from `settings` through `upstreams_for`. Tagged `.NoDiscard`.
 - **StubResolver** · [`export let check_match = func(query: messages.Message, response: messages.Message) -> Result<int>`](https://github.com/libneura/neura/blob/main/stdlib/std/net/dns/stub-resolver.nra#L547)
   Checks that a response answers a query: QR set, the same ID and the same single question. Err (Custom `dns.mismatch`) otherwise. Tagged `.NoDiscard`.

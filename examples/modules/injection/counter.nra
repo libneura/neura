@@ -1,0 +1,12 @@
+.Injectable(id: "counter@1")
+export let Counter = module (
+    export let add = func(delta: int32) -> int32;
+
+    .Pure
+    export let invert = func(value: bool) -> bool;
+
+    export let Involution = law (
+        for value: bool;
+        claim: { invert(invert(value)) == value : bool };
+    );
+);

@@ -198,14 +198,14 @@ export let UnicodeCase = module (
     };
 
     /// @brief Appends a scalar's mapped values from a fixed-stride table if a record exists.
-    let append_mapping = func(result: string_builder.StringBuilder, table: string, stride: int, scalar: uint32) {
-        last offset = mapping_offset(table, stride, scalar);
+    let append_mapping = func(result: string_builder.StringBuilder, rows: string, stride: int, scalar: uint32) {
+        last offset = mapping_offset(rows, stride, scalar);
         if (offset < 0) {
             let _ = result.append_scalar(scalar);
             return;
         }
         for (let i = 4; i < stride; i += 4) {
-            last mapped = unpack(table, offset + i);
+            last mapped = unpack(rows, offset + i);
             if (mapped == 0) {
                 return;
             }
@@ -214,13 +214,13 @@ export let UnicodeCase = module (
     };
 
     /// @brief Binary-searches sorted mapping keys and returns a record's byte offset or -1.
-    let mapping_offset = func(table: string, stride: int, scalar: uint32) -> int {
+    let mapping_offset = func(rows: string, stride: int, scalar: uint32) -> int {
         let low = 0;
-        let high = table.byte_length / stride;
+        let high = rows.byte_length / stride;
         while (low < high) {
             last middle = low + (high - low) / 2;
             last offset = middle * stride;
-            last key = unpack(table, offset);
+            last key = unpack(rows, offset);
             if (key == scalar) {
                 return offset;
             }
@@ -234,12 +234,12 @@ export let UnicodeCase = module (
     };
 
     /// @brief Tests membership in a generated table of property ranges.
-    let contains_property = func(table: string, scalar: uint32) -> bool {
+    let contains_property = func(rows: string, scalar: uint32) -> bool {
         let low = 0;
-        let high = table.byte_length / 4;
+        let high = rows.byte_length / 4;
         while (low < high) {
             last middle = low + (high - low) / 2;
-            if (unpack(table, middle * 4) <= scalar) {
+            if (unpack(rows, middle * 4) <= scalar) {
                 low = middle + 1;
             } else {
                 high = middle;
@@ -249,9 +249,9 @@ export let UnicodeCase = module (
     };
 
     /// @brief Decodes one scalar or property boundary from four printable ASCII bytes.
-    let unpack = func(table: string, offset: int) -> uint32 =>
-        (digit(table.byte_at(offset)) << 18) | (digit(table.byte_at(offset + 1)) << 12) |
-        (digit(table.byte_at(offset + 2)) << 6) | digit(table.byte_at(offset + 3));
+    let unpack = func(rows: string, offset: int) -> uint32 =>
+        (digit(rows.byte_at(offset)) << 18) | (digit(rows.byte_at(offset + 1)) << 12) |
+        (digit(rows.byte_at(offset + 2)) << 6) | digit(rows.byte_at(offset + 3));
 
     /// @brief Decodes one digit of the compact case-data alphabet.
     let digit = func(byte: uint8) -> uint32 {

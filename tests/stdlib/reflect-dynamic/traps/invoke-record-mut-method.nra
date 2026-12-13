@@ -11,7 +11,7 @@ const Counter = record (let count: int32) (
 );
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let held = variants.of(Counter(1));
         console.print_line("invocable: " + (held.descriptor().method("bump")?.invocable ?? true).to_string());
         held.invoke_named("bump", new([]));

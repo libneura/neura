@@ -1,13 +1,25 @@
 error[E0273]: the dot modifier 'rewrite.rev' is retired; write 'reverse rewrite'
- --> $DIR/retired-law-dots.nra:9:13
+ --> $DIR/retired-law-dots.nra:8:13
   |
-9 |             rewrite.rev identity in { true == _ : bool };
+8 |             rewrite.rev identity in { true == _ : bool };
   |             ^^^^^^^^^^^ retired modifier form
   |
   = note: 'reverse' stands before 'rewrite'
 help: write 'reverse' before 'rewrite'
   |
-9 |             reverse rewrite identity in { true == _ : bool };
+8 |             reverse rewrite identity in { true == _ : bool };
   |             ++++++++
+
+error[E0273]: the dot modifier 'law.invariant' is retired; write 'invariant law'
+  --> $DIR/retired-law-dots.nra:16:17
+   |
+16 |     let Ready = law.invariant (
+   |                 ^^^^^^^^^^^^^ retired modifier form
+   |
+   = note: 'invariant' stands before 'law'
+help: write 'invariant' before 'law'
+   |
+16 |     let Ready = invariant law (
+   |                 ++++++++++
 
 For more information about this error, try `neura explain E0273`.

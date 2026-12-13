@@ -83,7 +83,7 @@ const show = func(label: string, outcome: Result<int>) -> void {
 };
 
 let UsingImmutable = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         show("falls", falls());
         console.print_line("closes " + closes.to_string());
         show("propagates", propagates());

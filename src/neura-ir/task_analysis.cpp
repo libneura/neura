@@ -463,6 +463,8 @@ bool TaskAnalysis::transferable_in(const IrType& type, bool item) const {
     case TypeKind::Float:
     case TypeKind::String:
         return true;
+    case TypeKind::Table:
+        return transferable_in(type.arguments.back(), item);
     case TypeKind::Tuple:
         return std::ranges::all_of(type.arguments, [&](const IrType& part) { return transferable_in(part, item); });
     case TypeKind::Enum: {
@@ -619,7 +621,9 @@ void TaskAnalysis::item_cause(Diagnostic& error, const IrType& type) const {
             if (inner || transferable_in(candidate, true)) return;
             inner = candidate;
         };
-        if (part.kind == TypeKind::Tuple) {
+        if (part.kind == TypeKind::Table) {
+            blocking(part.arguments.back());
+        } else if (part.kind == TypeKind::Tuple) {
             for (const auto& element : part.arguments) blocking(element);
         } else if (part.kind == TypeKind::Record && valid(part.symbol)) {
             const auto fields = all_fields(part.symbol);

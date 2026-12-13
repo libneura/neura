@@ -63,32 +63,32 @@ NEURA_TAG(NoDiscard, 9, Correctness, Callables | Class | Interface | Enum, imple
           "0.2.0", "discarding the result of a call warns (W0003); on a type, any call that returns it", "")
 NEURA_TAG(Final, 10, Correctness, Class | Method, implemented, false, "", "0.2.0",
           "a class that no class may extend, or a method that no method may override", "")
-NEURA_TAG(Sealed, 11, Correctness, Class | Interface, implemented, false, "", "0.2.0",
+NEURA_TAG(Sealed, 11, Correctness, Class | Interface | Module, implemented, false, "", "0.2.0",
           "extended or implemented only inside the module or file that declares it", "")
 NEURA_TAG(Immutable, 12, Correctness, Class, implemented, false, "", "0.2.0",
           "every field is last or const of an immutable type, and so is every subclass's; tasks may share instances",
           "")
 NEURA_TAG(Pure, 13, Correctness, Callables, implemented, false, "", "0.2.0",
           "checked: no observable effect, and the same result or trap for the same arguments (E0917)", "")
-NEURA_TAG(Total, 14, Correctness, Callables, reserved, false, "", "0.2.0",
-          "returns normally for every argument: never traps or loops forever",
-          "document the guarantee and test it; no analysis proves it yet")
-NEURA_TAG(NoTrap, 15, Correctness, Callables, reserved, false, "", "0.2.0", "never traps",
-          "document the guarantee and test the boundary values; no analysis proves it yet")
-NEURA_TAG(Idempotent, 16, Correctness, Callables, reserved, false, "", "0.2.0",
-          "calling it twice has the effect of calling it once", "document the property in the doc comment")
-NEURA_TAG(Commutative, 17, Correctness, Callables, reserved, false, "", "0.2.0",
-          "the two arguments may be swapped", "document the property in the doc comment")
-NEURA_TAG(Associative, 18, Correctness, Callables, reserved, false, "", "0.2.0",
-          "grouping of repeated calls does not matter", "document the property in the doc comment")
+NEURA_TAG(Total, 14, Correctness, Function, implemented, false, "", "0.2.0",
+          "checked to return normally for every argument, given unbounded frame depth and heap; "
+          "never holds under .MaxSteps",
+          "")
+NEURA_TAG(NoTrap, 15, Correctness, Function, implemented, false, "", "0.2.0",
+          "checked to never trap, given unbounded frame depth and heap; never holds under .MaxSteps", "")
+NEURA_TAG(Idempotent, 16, Correctness, Function, implemented, false, "", "0.2.0",
+          "a law checks f(f(x)) == f(x), or f(x, x) == x for a binary operation", "")
+NEURA_TAG(Commutative, 17, Correctness, Function, implemented, false, "", "0.2.0",
+          "a law checks that the two arguments may be swapped", "")
+NEURA_TAG(Associative, 18, Correctness, Function, implemented, false, "", "0.2.0",
+          "a law checks that grouping of repeated calls does not matter", "")
 NEURA_TAG(Unsafe, 19, Correctness, Callables | Class | Module, reserved, false, "reason:t=", "0.2.0",
           "callers must uphold a rule the compiler cannot check",
           "Neura has no unchecked operations; state the rule in the doc comment")
-NEURA_TAG(Requires, 20, Correctness, Callables, reserved, true, "condition:t", "0.2.0",
-          "a precondition checked on entry",
-          "check the condition at the start of the body and call trap_with_message")
-NEURA_TAG(Ensures, 21, Correctness, Callables, reserved, true, "condition:t", "0.2.0",
-          "a postcondition checked on return", "check the condition before each return")
+NEURA_TAG(Requires, 20, Correctness, Function, implemented, true, "condition:t", "0.2.0",
+          "a boolean precondition checked on entry", "")
+NEURA_TAG(Ensures, 21, Correctness, Function, implemented, true, "condition:t", "0.2.0",
+          "a boolean postcondition checked before each normal return", "")
 NEURA_TAG(Invariant, 22, Correctness, Class, reserved, true, "condition:t", "0.2.0",
           "a condition that holds between method calls",
           "write a validate() method and call it in tests")
@@ -212,9 +212,8 @@ NEURA_TAG(Expect, 72, Diagnostics, Declarations & ~Variant, reserved, true, "war
           "silences the named warnings and reports when none occurs", "use .Allow")
 
 // Security
-NEURA_TAG(RequiresCapability, 73, Security, Callables | Module, reserved, true, "capability:n+", "0.2.0",
-          "callers need the named runtime capability",
-          "capabilities are granted per run (`neura run --deny-*`); document the requirement")
+NEURA_TAG(RequiresCapability, 73, Security, Callables | Module, implemented, true, "capability:n+", "0.2.0",
+          "an isolated provider requires the named runtime capability", "")
 NEURA_TAG(Sensitive, 74, Security, Values | Local | Parameter | Class, informational, false, "", "0.2.0",
           "a secret: on a field or class, Std.Reflect.Codec writes a placeholder instead of the value; on other "
           "declarations it is only recorded, and to_string, traces and dumps do not read it",
@@ -242,10 +241,10 @@ NEURA_TAG(SerialDefault, 80, Serialization, Field, reserved, false, "value:a", "
 NEURA_TAG(Resource, 81, Resources, Class, reserved, false, "", "0.2.0",
           "instances must be destroyed before they become unreachable",
           "destroy the instance explicitly or bind it in a scope block")
-NEURA_TAG(NoAlloc, 82, Resources, Callables, reserved, false, "", "0.2.0", "never allocates heap cells",
-          "measure peak_heap_cells with `neura run --stats`")
-NEURA_TAG(MaxSteps, 83, Resources, Callables, reserved, false, "steps:i", "0.2.0",
-          "a step budget for each call", "bound the whole run with --max-steps")
+NEURA_TAG(NoAlloc, 82, Resources, Function, implemented, false, "", "0.2.0",
+          "checked to never allocate heap cells; a call may still use frames", "")
+NEURA_TAG(MaxSteps, 83, Resources, Callables, implemented, false, "steps:i", "0.2.0",
+          "a step budget for each call", "")
 
 // Numerics
 NEURA_TAG(Unit, 84, Numerics, Values | Local | Parameter | Callables, informational, false, "name:t", "0.2.0",
@@ -264,5 +263,13 @@ NEURA_TAG(Frozen, 87, Correctness, Class | Field, implemented, false, "", "0.3.0
           "standard library only: on a class, its type arguments are deeply immutable (E0580); on a last list "
           "field, storage assigned once from a list the constructor created and never exposed (E0581)",
           "")
+
+NEURA_TAG(Tested, 110, Testing, Law, implemented, false, "cases:i", "0.3.1",
+          "sample the law with a fixed seed in neura test, without issuing a certificate", "")
+
+NEURA_TAG(Opaque, 88, Correctness, Global, implemented, false, "", "0.3.1",
+          "hide a module alias's representation outside its declaring module", "")
+NEURA_TAG(Injectable, 90, Security, Module, implemented, false, "id:t", "0.3.1",
+          "declare a versioned module contract for loading providers", "")
 
 #undef NEURA_TAG

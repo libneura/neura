@@ -4,7 +4,10 @@ inline constexpr std::uint32_t law_wildcard_arm = law_no_binding - 1;
 
 enum class LawTermKind : std::uint8_t {
     Variable, Boolean, Nil, Constructor, Call, Project, If, Not, And, Or, BooleanEqual,
-    Equal, All, Either, Empty, Implies, Exists, Forall, NullableForall, Hole, Constant, Construct
+    Equal, All, Either, Empty, Implies, Exists, Forall, NullableForall, Hole, Constant, Construct,
+    Integer, IntegerOp, NoTrap, Traps, Outcome, String, TextLength, Float, FloatCompare, FloatOp, TableLookup,
+    // NeuraIR 1.25. A leading type operand of Call or Apply, never a value.
+    TypeArgument
 };
 
 struct LawTerm {
@@ -20,12 +23,17 @@ struct LawTerm {
     // A binder, literal value, or projection index, according to kind.
     std::uint32_t index = 0;
     std::vector<LawTerm> terms{};
+    // A literal, operator or arithmetic trap class (1.25).
+    std::string text{};
 };
 
 enum class LawProofKind : std::uint8_t {
     Assumption, Apply, Refl, Block, Rewrite, RewriteReverse, Have, Match, Arm, If,
     Absurd, Contradiction, Inject, Split, Witness, Intro, ChooseLeft, ChooseRight,
-    Sym, Trans, Cong, Decide, Calc, Local
+    Sym, Trans, Cong, Decide, Calc, Local,
+    // NeuraIR 1.25. Measure wraps a certificate with its ordered rank
+    // expressions. LoopInduct binds loop state in three subproofs.
+    Measure, LoopInduct
 };
 
 struct LawProof {
@@ -42,7 +50,7 @@ struct LawProof {
     std::vector<LawProof> proofs{};
 };
 
-enum class LawStatus : std::uint8_t { Abstract, Proven, TrustedAxiom };
+enum class LawStatus : std::uint8_t { Abstract, Proven, TrustedAxiom, Tested };
 
 struct IrLawAbbreviation {
     std::string name;
@@ -53,7 +61,7 @@ struct IrLawAbbreviation {
 
 struct IrLawRecord {
     SymbolId law_symbol = no_symbol;
-    // Declaring module or, for let.proof, the module supplying the proof.
+    // Declaring module or class, or the module supplying an inherited proof.
     SymbolId owner = no_symbol;
     LawStatus status = LawStatus::Abstract;
     // Number of leading for/given binders introduced implicitly at the start

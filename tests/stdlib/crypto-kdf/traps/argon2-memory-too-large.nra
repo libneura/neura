@@ -5,7 +5,7 @@ import Std.Program as program;
 
 // 16 GiB of memory is more words than one list holds: refused when the parameters are made.
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let _ = new argon2.Argon2Params(16777216, 1, 1, 32);
         return program.ExitCode.Ok;
     };

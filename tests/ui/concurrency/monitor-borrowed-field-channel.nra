@@ -15,7 +15,7 @@ synchronized let Counter = class (
 );
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let (sender, receiver, closer) = channels.open<Counter>(1);
         let _ = sender.send(new Counter());
         return program.ExitCode.Ok;

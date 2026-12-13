@@ -51,7 +51,7 @@ let OptionalHashRoutes = module:program.Entry (
         return direct.to_string() + " " + agree.to_string();
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let absent_int: int? = nil;
         let absent_text: string? = nil;
         let absent_box: Box? = nil;

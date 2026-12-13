@@ -12,7 +12,7 @@ let Alias = module:program.Entry (
         values.append(first);
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let numbers: List<int32> = new([1, 2, 3]);
         let total: int32 = 0;
         let alias: List<int32> = numbers;

@@ -8,7 +8,7 @@ import c("collisions.h", "libcollisions.a") as c;
 // and read by C, then filled by C and read back, so each name addresses the
 // offset of its C field.
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let arena = arenas.of_confined();
 
         // Fields called read, of, layout, write_to, segment, neura_index, two aliases, the class and a C name.

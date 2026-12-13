@@ -30,7 +30,7 @@ const ask = func(port: int, server_name: string, ca_file: string, ready: channel
 };
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let port = result.expect<int>(int.parse(args[0]), "port");
         const (ready, started, closer) = channels.open<string>(1);
         scope (group) {

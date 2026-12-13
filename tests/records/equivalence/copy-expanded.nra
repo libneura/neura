@@ -19,7 +19,7 @@ const reorder = func(user: User, id: int64, active: bool) -> User {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let user = User(7, "Ada", true);
         console.print_line(rename(user, "Grace").to_string());
         console.print_line(reorder(user, 8, false).to_string());

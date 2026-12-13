@@ -79,6 +79,7 @@
     struct ShadowCall {
         std::string name;
         std::uint32_t version = 0;
+        std::optional<std::uint64_t> step_budget;
         std::vector<HostValue> arguments;
         std::vector<std::unique_ptr<ShadowRequest>> requests;
         std::optional<HostValue> result;
@@ -342,8 +343,10 @@
     // shadow makes the same callback with the recorded answers.
     NEURA_SHADOW_PATH std::optional<HostValue> shadow_invoke_callback(std::string_view name, std::uint32_t version,
                                                     const std::vector<HostValue>& arguments,
-                                                    const Execution::HostHandler& host) {
+                                                    const Execution::HostHandler& host,
+                                                    std::optional<std::uint64_t> step_budget) {
         auto call = std::make_unique<ShadowCall>();
+        call->step_budget = step_budget;
         call->name = std::string(name);
         call->version = version;
         call->arguments = arguments;
@@ -364,7 +367,7 @@
             made.completion = host(request);
             return made.completion;
         };
-        recorded->result = invoke_callback(name, version, arguments, recording);
+        recorded->result = invoke_callback(name, version, arguments, recording, step_budget);
         if (outermost && shadow_) {
             std::string difference;
             const auto result = shadow_replay(*shadow_->state, *call, difference);
@@ -416,7 +419,7 @@
                     }
                 }
                 return made.completion;
-            });
+            }, call.step_budget);
         if (difference.empty() && next != call.requests.size()) {
             difference = "callback " + call.name + " host requests: " + std::to_string(call.requests.size()) +
                          " in the run, " + std::to_string(next) + " in the shadow";
@@ -731,6 +734,15 @@
                     return true;
                 }
             }
+        }
+        if (d.differs(mine.budgets.size(), theirs.budgets.size(), [&] { return prefix() + "call step limits"; }) ||
+            d.differs(mine.charged, theirs.charged, [&] { return prefix() + "call steps"; })) return true;
+        for (std::size_t i = 0; i < mine.budgets.size(); ++i) {
+            const auto& a = mine.budgets[i];
+            const auto& b = theirs.budgets[i];
+            if (d.differs(a.depth, b.depth, [&] { return prefix() + "step limit depth"; }) ||
+                d.differs(a.limit, b.limit, [&] { return prefix() + "step limit"; }) ||
+                d.differs(a.deadline, b.deadline, [&] { return prefix() + "step deadline"; })) return true;
         }
         // The storage regions the task has open (NVR 1.7): each one's token,
         // owning frame and the handles it owns.

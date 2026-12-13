@@ -33,7 +33,7 @@ const call = func(first: int64, second: int64, third: int64 = 0) {
 };
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         call(second: new Reading("second", false) as int64, first: new Reading("first", true) as int64,
             third: new Reading("third", false) as int64);
         return program.ExitCode.Ok;

@@ -25,7 +25,7 @@ const show = func(value: Spread?) -> string {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let holder = new Holder();
         console.print_line(show(holder.maybe) + " " + show(holder.outer.inner));
         holder.maybe = Spread(1, "x", 2);

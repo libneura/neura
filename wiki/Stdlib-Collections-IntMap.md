@@ -19,7 +19,7 @@ The following public declarations are taken from the module source; each links t
 
 - **IntMap** · [`export let IntMap = class<V> implements MutableMap<int, V>`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L22)
   A mutable hash table that visits entries in insertion order. Tagged `.NotThreadSafe`.
-- **IntMap.IntMap** · [`export let init = func(seal: Seal, table: hash_core.HashCore)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L33)
+- **IntMap.IntMap** · [`export let init = func(seal: Seal, hash_table: hash_core.HashCore)`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L33)
   Initializes a map over the empty table supplied by the module factory.
 - **IntMap.IntMap** · [`export let size = func -> int`](https://github.com/libneura/neura/blob/main/stdlib/std/collections/int-map.nra#L38)
   Returns the number of entries.

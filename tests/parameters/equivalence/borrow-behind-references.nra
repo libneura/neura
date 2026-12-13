@@ -32,7 +32,7 @@ const replace_record = func(a: &int, h: H) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let p = P(1, new C());
         both(&p, &p.c.count);
         console.print_line("both " + p.x.to_string() + " " + p.c.count.to_string());

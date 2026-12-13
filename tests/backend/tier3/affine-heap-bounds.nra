@@ -28,7 +28,7 @@ const drive = func(values: List<int>, reps: int, last_: int16) -> int {
 };
 
 let P = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let values: List<int> = new;
         let limit = 33200;
         if (args[0] == "short") {

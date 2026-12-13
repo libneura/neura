@@ -2090,8 +2090,8 @@ NEURA_TEST(concurrency, request_operations_assemble_losslessly_and_need_nvr_1_14
                        "request-operations.nvra");
     const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     const auto image = nvr::load(nvr::encode(decompiler::assemble(text)));
-    check_equal(image.minor_version, nvr::minor_version,
-                "an image with request operations, which need 1.14, is written as the newest minor");
+    check_equal(image.minor_version, nvr::first_post_030_minor,
+                "an image with request operations, which need 1.14, is written as 1.18");
     check(decompiler::assemble(decompiler::disassemble(image)) == image, "assembly round-trips the operations");
     const auto disassembly = decompiler::disassemble(image);
     for (const auto* name : {"request-start target 0", "request-wait", "request-take target 4", "request-cancel"}) {
@@ -2168,8 +2168,8 @@ NEURA_TEST(concurrency, request_operations_assemble_losslessly_and_need_nvr_1_14
     }
     arm_only.minor_version = 5;
     const auto arm_bytes = nvr::encode(arm_only);
-    check_equal(nvr::load(arm_bytes).minor_version, nvr::minor_version,
-                "a request arm, which needs 1.14, is written as the newest minor");
+    check_equal(nvr::load(arm_bytes).minor_version, nvr::first_post_030_minor,
+                "a request arm, which needs 1.14, is written as 1.18");
     refuses_as_released(arm_bytes, "a request select arm");
     // An image without them keeps its version.
     auto without = arm_only;

@@ -20,7 +20,7 @@ let Loud = class (
 const in_tuple = func<T>(x: T) -> string => $"{(x, 1)}";
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(in_tuple<int>(1));
         console.print_line(in_tuple<Loud>(new Loud(2)));
         return program.ExitCode.Ok;

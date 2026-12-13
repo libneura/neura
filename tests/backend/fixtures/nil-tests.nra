@@ -42,7 +42,7 @@ let Chain = module (
 );
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let node = new Chain.Node();
         node.next = new Chain.Node();
         console.print_line($"{Chain.linked(node)} {Chain.length(node)} {Chain.weight(node.next)}");

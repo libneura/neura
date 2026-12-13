@@ -39,7 +39,7 @@ const build = func(count: int) -> int {
 };
 
 let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let results = parallel.map([4000000], build, parallel.limits(1000000000, 100000000000));
         return program.ExitCode.Ok;
     };

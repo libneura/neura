@@ -94,7 +94,7 @@ Each tag has one of three statuses:
 
 - **Implemented.** The compiler checks or does what the tag says, as described [below](#implemented-tags).
 - **Informational.** The compiler validates the tag, records it, and shows it in `neura docs`, but the program behaves as if it were not there. `.Hot`, `.Cold`, `.Likely`, and `.Unlikely` are hints that no pass reads yet.
-- **Reserved.** The tag names a promise, such as purity or memoization, that the compiler does not keep or check yet. Its targets and arguments are validated, and then it is error `E0908`, which names what to write instead. A reserved tag is rejected rather than ignored so that no program, and no reader of one, relies on a guarantee that does not hold.
+- **Reserved.** The tag names a promise, such as memoization, that the compiler does not keep or check yet. Its targets and arguments are validated, and then it is error `E0908`, which names what to write instead. A reserved tag is rejected rather than ignored so that no program, and no reader of one, relies on a guarantee that does not hold.
 
 No tag that the optimizer or the runtime relies on is merely trusted: such a property is checked or derived by the compiler, and the tag is reserved until that check exists. There is deliberately no tag that disables bounds checks or overflow checks.
 
@@ -196,7 +196,7 @@ const save = func() -> void {
 
 ### Final and Sealed
 
-A class declared `const` forbids every subclass (`E0912`); a method declared `const` forbids every override (`E0913`) ([closed and open declarations](CoreLanguage#closed-and-open-declarations)). The tag `.Final` that said this is retired ([E0234](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0234.md)): `neura check --fix` removes it and writes `const` as the declaration's introducer. The [modifier](CoreLanguage#modifiers) `sealed`, written before `let`, on a class or interface allows subclasses and implementations only inside the module that declares it, or inside its file when it is declared at the top of a file (`E0914`), so that every subtype is known where the type is declared. A class cannot be both `const` and `sealed`. [Polymorphism](Polymorphism) describes inheritance and overriding.
+A class declared `const` forbids every subclass (`E0912`); a method declared `const` forbids every override (`E0913`) ([closed and open declarations](CoreLanguage#closed-and-open-declarations)). The tag `.Final` that said this is retired ([E0234](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0234.md)): `neura check --fix` removes it and writes `const` as the declaration's introducer. The [modifier](CoreLanguage#modifiers) `sealed`, written before `let`, on a module, class or interface permits derivation and implementation only inside the module that declares it, or inside its file when it is declared at the top of a file (`E0914`), so that every subtype is known where the type is declared. A module or class cannot be both `const` and `sealed`. [Polymorphism](Polymorphism) describes inheritance and overriding.
 
 ### Pure
 
@@ -225,6 +225,29 @@ const squares = func(count: int32) -> List<int64> {
 ```
 
 The optimizer uses the property the compiler infers, so an untagged pure function benefits as much as a tagged one; the tag turns "not pure" into an error ([IR optimization](IrOptimization#pure-calls)). A function of a prebuilt `.nir` module counts as pure only when it carries `.Pure`, which was checked when the module was compiled: the tag is part of the module's interface, and a later version of the module cannot make a caller's `.Pure` false without changing that interface.
+
+### Module contracts
+
+A provider inherits conditions and correctness obligations from its requirements and from replaced implementations. The [law checker](Laws#module-inheritance) checks `.Commutative`, `.Associative` and `.Idempotent` over a module operation. Use `proof let combine.Commutative: ...;` to prove an inherited tag when the domain cannot be enumerated.
+
+The compiler checks `.NoAlloc`, `.NoTrap` and `.Total` conservatively from the operations the function can reach. An unknown effect fails the check. For a pure function known to be allocation-free, the law checker can also establish that an operation such as division by two is safe for every input. A global read during startup may still fail and a possible trap must be ruled out for each provider. `.Total` requires purity and a proof of termination without trapping. An unbounded loop or recursion without structural descent fails this check. `no_trap`, `.NoTrap`, `.Total` and law equalities are claims about the language semantics with unbounded frame depth and heap: a call can still stop at the machine's frame-depth, heap or whole-run step limit, but the per-call limit of a function under `.MaxSteps` is part of its meaning and counts as a possible trap. So `.NoTrap` and `.Total` fail on a function under `.MaxSteps`, or one that calls such a function, with a note that names it ([Resource limits](Laws#resource-limits)). `.NoAlloc` says nothing about frames: a call still uses them, up to the frame-depth limit.
+
+`.Requires` and `.Ensures` accept a string containing a read-only Boolean expression over the parameters. A postcondition of a function that returns a value can also use `result`. A condition may use literals, comparisons, arithmetic, Boolean operations, casts and direct field or index reads. Calls, updates and references to surrounding bindings are unavailable. Each condition runs in declaration order, from the base down to the provider. A false condition traps with its text. A return expression runs once before its postconditions. These checks remain in the executable and supply no proof certificate.
+
+<!-- example: check -->
+```neura
+let Limits = module (
+    .Requires("value >= 0")
+    .Ensures("result <= value")
+    export let halve = func(value: int32) -> int32;
+);
+
+const Whole = module:Limits (
+    export const halve = func(value: int32) -> int32 => value / 2;
+);
+```
+
+See [module interfaces](Module-Interfaces) for `.Opaque` aliases and `.Injectable` contracts, and [laws](Laws) for `.Tested`.
 
 ### Immutable
 
@@ -297,7 +320,7 @@ let Compatibility = module (
 
 ## Catalogue
 
-Each table gives a tag's signature, the declarations it applies to, its status, and its meaning; a reserved tag also gives what to write instead. "Declarations" are modules, classes, interfaces, enums, variants, functions, methods, fields, and file and module bindings, but not locals or parameters.
+Each table gives a tag's signature, the declarations it applies to, its status, and its meaning; a reserved tag also gives what to write instead. "Declarations" are modules, classes, interfaces, enums, variants, functions, methods, laws, fields, and file and module bindings, but not locals or parameters.
 
 ### API lifecycle
 
@@ -318,17 +341,18 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | --- | --- | --- | --- |
 | `.NoDiscard(reason: string = "")` | classes, interfaces, enums, functions, methods | implemented | Discarding the result of a call warns (W0003); on a type, any call that returns it. |
 | `.Final` | classes, methods | implemented | Written as the introducer `const`; the tag itself is retired ([E0234](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0234.md)). A class that no class may extend, or a method that no method may override. |
-| `.Sealed` | classes, interfaces | implemented | Written as the [modifier](CoreLanguage#modifiers) `sealed`; the tag itself is retired ([E0294](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0294.md)). Extended or implemented only inside the module or file that declares it. |
+| `.Sealed` | modules, classes, interfaces | implemented | Written as the [modifier](CoreLanguage#modifiers) `sealed`; the tag itself is retired ([E0294](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0294.md)). Extended or implemented only inside the module or file that declares it. |
 | `.Immutable` | classes | implemented | Every instance field is `last` or `const` of an immutable type, and every base and subclass is `.Immutable` (E0918-E0920); tasks may share the instances. |
 | `.Pure` | functions, methods | implemented | Checked: no observable effect, and the same result or trap for the same arguments and state; may allocate and trap (E0917). |
-| `.Total` | functions, methods | reserved | Returns normally for every argument: never traps or loops forever. Instead: document the guarantee and test it; no analysis proves it yet. |
-| `.NoTrap` | functions, methods | reserved | Never traps. Instead: document the guarantee and test the boundary values; no analysis proves it yet. |
-| `.Idempotent` | functions, methods | reserved | Calling it twice has the effect of calling it once. Instead: document the property in the doc comment. |
-| `.Commutative` | functions, methods | reserved | The two arguments may be swapped. Instead: document the property in the doc comment. |
-| `.Associative` | functions, methods | reserved | Grouping of repeated calls does not matter. Instead: document the property in the doc comment. |
+| `.Opaque` | module aliases | implemented | Gives an alias a distinct type outside its module. |
+| `.Total` | functions | implemented | Checks that a pure function returns normally for every argument, given unbounded frame depth and heap; never holds under `.MaxSteps`. |
+| `.NoTrap` | functions | implemented | Checks that a call cannot trap, given unbounded frame depth and heap; never holds under `.MaxSteps`. |
+| `.Idempotent` | module functions | implemented | Checks `f(f(x)) == f(x)` or `f(x, x) == x`. |
+| `.Commutative` | module functions | implemented | Checks `f(x, y) == f(y, x)`. |
+| `.Associative` | module functions | implemented | Checks `f(f(x, y), z) == f(x, f(y, z))`. |
 | `.Unsafe(reason: string = "")` | modules, classes, functions, methods | reserved | Callers must uphold a rule the compiler cannot check. Instead: Neura has no unchecked operations; state the rule in the doc comment. |
-| `.Requires(condition: string)` | functions, methods | reserved, repeatable | A precondition checked on entry. Instead: check the condition at the start of the body and call trap_with_message. |
-| `.Ensures(condition: string)` | functions, methods | reserved, repeatable | A postcondition checked on return. Instead: check the condition before each return. |
+| `.Requires(condition: string)` | functions | implemented, repeatable | Checks a precondition on entry. |
+| `.Ensures(condition: string)` | functions | implemented, repeatable | Checks a postcondition before each normal return. |
 | `.Invariant(condition: string)` | classes | reserved, repeatable | A condition that holds between method calls. Instead: write a validate() method and call it in tests. |
 | `.Frozen` | classes, fields | implemented | Standard library only: on a class, its type arguments are deeply immutable (E0580); on a `last` list field, storage assigned once from a list the constructor created and never exposed (E0581). |
 
@@ -369,6 +393,7 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
+| `.Tested(cases: integer)` | laws | implemented | Checks a fixed sample in `neura test`. Samples never count as proofs. |
 | `.Test(name: string = "")` | functions, methods | reserved | A test case. Instead: declare tests with Std.Test as docs/lang/Testing.md describes. |
 | `.Ignore(reason: string = "")` | functions, methods | reserved | A test that is skipped. Instead: leave the test out of the suite and say why in a comment. |
 | `.Benchmark` | functions, methods | reserved | A benchmark. Instead: measure with `neura run --stats` or the tests/bench-wall harness. |
@@ -416,7 +441,8 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
-| `.RequiresCapability(capability: name...)` | modules, functions, methods | reserved, repeatable | Callers need the named runtime capability. Instead: capabilities are granted per run (`neura run --deny-*`); document the requirement. |
+| `.Injectable(id: string)` | open modules | implemented | Names a versioned contract for loading providers. |
+| `.RequiresCapability(capability: name...)` | modules, functions, methods | implemented, repeatable | Declares capabilities an isolated provider needs from the host. |
 | `.Sensitive` | classes, fields, file and module bindings, locals, parameters | informational | A secret: on a field or class, [`Std.Reflect.Codec`](Stdlib-Design#22-stdreflect) writes a placeholder instead of the value. On other declarations it is only recorded; `to_string`, traces, `--record` and `--task-dump` do not read the tag. |
 | `.Untrusted` | functions, methods, fields, file and module bindings, parameters | reserved | Data from outside the program that must be validated before use. Instead: validate the value where it enters the program. |
 | `.ConstantTime` | functions, methods | reserved | Runs in time independent of secret inputs. Instead: write the comparison without early exits; no analysis proves it yet. |
@@ -435,9 +461,17 @@ Each table gives a tag's signature, the declarations it applies to, its status, 
 | Tag | Applies to | Status | Meaning |
 | --- | --- | --- | --- |
 | `.Resource` | classes | reserved | Instances must be destroyed before they become unreachable. Instead: destroy the instance explicitly or bind it in a scope block. |
-| `.NoAlloc` | functions, methods | reserved | Never allocates heap cells. Instead: measure peak_heap_cells with `neura run --stats`. |
-| `.MaxSteps(steps: integer)` | functions, methods | reserved | A step budget for each call. Instead: bound the whole run with --max-steps. |
+| `.NoAlloc` | functions | implemented | Checks that a call cannot allocate heap cells; it may still use frames. |
+| `.MaxSteps(steps: integer)` | functions, methods | implemented | A step budget for each call. |
 | `.HostEffects(allocates: bool = true, traps: bool = true, scheduler: bool = true, retains: bool = true)` | functions | implemented | What a call of this host binding may do; an omitted argument says it may (E0923). |
+
+Each invocation of a function with `.MaxSteps` starts a fresh budget. Supply a positive integer, or the compiler reports `E0905`. A fulfilment or override keeps any limit on the inherited declaration and may impose a smaller one. Nested calls also spend the caller's budget. The first step beyond a limit traps with the [NVM step limit](NVM#per-call-step-limits). The whole-run limit still applies. This counts steps in the compiled program, so optimization can change how many steps a call needs. [Direct certified injection](Module-Interfaces#direct-certified-injection) additionally requires the static bound of each operation to fit its declared limit. A declaration alone does not establish a bound. The law checker establishes none either: a law, a trap claim, `.NoTrap` and `.Total` treat each call of a function under `.MaxSteps` as one that may trap ([Resource limits](Laws#resource-limits)). The budget counts the steps of the calling task's own frame stack: a task that a budgeted function spawns runs on its own stack and is not charged, so `.MaxSteps` is not a resource bound for concurrent code. An image that contains any function under `.MaxSteps` runs without tier-2 function programs and tier-3 native code, which push and pop frames without the per-call accounting; tier-2 regions still run ([Execution tiers](NVM#execution-tiers)).
+
+<!-- example: check -->
+```neura
+.MaxSteps(steps: 100)
+const twice = func(value: int) -> int => value * 2;
+```
 
 ### Numerics
 

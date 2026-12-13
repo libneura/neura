@@ -30,8 +30,8 @@ export let IntMap = module (
         let printing: bool = false;
 
         /// @brief Initializes a map over the empty table supplied by the module factory.
-        export let init = func(seal: Seal, table: hash_core.HashCore) {
-            core = table;
+        export let init = func(seal: Seal, hash_table: hash_core.HashCore) {
+            core = hash_table;
         };
 
         /// @brief Returns the number of entries.
@@ -478,11 +478,11 @@ export let IntMap = module (
         let position: int = 0;
 
         /// @brief Captures the current entry storage and table version.
-        export let init = func(table: hash_core.HashCore, keys: List<int>, values: List<V>) {
-            core = table;
+        export let init = func(hash_table: hash_core.HashCore, keys: List<int>, values: List<V>) {
+            core = hash_table;
             source_keys = keys;
             source_values = values;
-            expected = table.modifications;
+            expected = hash_table.modifications;
         };
 
         /// @brief Reports whether another element remains. Traps with `collection modified during iteration` after a structural change.

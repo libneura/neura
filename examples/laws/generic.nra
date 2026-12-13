@@ -1,0 +1,22 @@
+export let GenericLaws = module (
+    .Pure
+    export const identity = func<T>(value: T) -> T => value;
+
+    export let Identity = law<T> (
+        for value: T;
+        claim: { identity<T>(value) == value : T };
+    );
+        | proof: {==};
+
+    export let Twice = law<T> (
+        for value: T;
+        claim: { identity<T>(identity<T>(value)) == value : T };
+    );
+        | proof: trans(Identity<T>(identity<T>(value)), Identity<T>(value));
+
+    export let BooleanExample = law (
+        for flag: bool;
+        claim: { identity<bool>(identity<bool>(flag)) == flag : bool };
+    );
+        | proof: Twice<bool>(flag);
+);

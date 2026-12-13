@@ -275,7 +275,7 @@ let WideCalls = module:program.Entry (
         return text.byte_length as int64;
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let which = if (args.length > 0) args[0] else "all";
         if (which == "order" || which == "all") {
             console.print_line("order " + in_order().to_string());

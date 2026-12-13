@@ -17,7 +17,7 @@ let Defaults = class (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line("start");
         console.print_line(Defaults.seen.to_string());
         return program.ExitCode.Ok;

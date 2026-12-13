@@ -30,7 +30,7 @@ const Maybe = enum (Nothing, Just(Box));
 const pick = func(i: int, b: Box) -> {result} => if (i % 3 == 0) {absent} else {present};
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         let b = new Box();
         let t = 0;
         let i = 0;

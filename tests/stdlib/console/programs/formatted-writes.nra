@@ -6,7 +6,7 @@ import Std.Test as test;
 import Std.Core.Unit as unit;
 
 export let FormattedWrites = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print("{}: ", "value");
         console.println("{:#x} {{ok}}", 31);
         console.eprint("error {}", 7);

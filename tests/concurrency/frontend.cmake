@@ -15,7 +15,7 @@ import Std.Program as program;
 ]=])
 set(entry_open [=[
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
 ]=])
 set(entry_close [=[
         return program.ExitCode.Ok;
@@ -473,10 +473,10 @@ import Std.Text.Regex as regex;
 import Std.Random.Random as random;
 import Std.Encoding.Json as json;
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
-        let table = maps.create<string, int>();
-        table.set(\"a\", 1);
-        console.print_line(table.to_string());
+    export let main = func(args: string[]) -> program.ExitCode {
+        let items = maps.create<string, int>();
+        items.set(\"a\", 1);
+        console.print_line(items.to_string());
         return program.ExitCode.Ok;
     };
 );

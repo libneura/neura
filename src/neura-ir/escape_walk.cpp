@@ -21,7 +21,7 @@ void EscapeWalker::walk(const std::vector<IrNode>& region, std::size_t first, co
     inner_ = scoped;
     task_scopes_ = 0;
     report_ = false;
-    for (std::size_t before = 0; before != scoped_.size();) {
+    for (std::size_t before = no_symbol; before != scoped_.size();) {
         before = scoped_.size();
         for (auto i = first; i < region.size(); ++i) statement(region[i]);
     }
@@ -50,6 +50,7 @@ bool EscapeWalker::can_hold(const IrType& type) {
     case TypeKind::Char:
     case TypeKind::Float:
     case TypeKind::String:
+    case TypeKind::ModuleHandle:
     case TypeKind::Module:
         return false;
     default:
@@ -338,6 +339,9 @@ bool EscapeWalker::expression(const IrNode& node) {
         // must not keep it: its receiver is what it captured.
         bool held = false;
         for (const auto& operand : node.operands) held = expression(operand) || held;
+        if (policy_.family_binding != no_symbol && std::ranges::any_of(node.type_arguments, [&](const IrType& arg) {
+                return arg.kind == TypeKind::TypeParameter && arg.symbol == policy_.family_binding;
+            })) return true;
         if (!held || node.symbol >= program_.symbols.size()) return held;
         if (kept_by_closure(program_.symbols[node.symbol].owner)) escape(Escape::KeptByClosure, node.span);
         capture(node, program_.symbols[node.symbol].owner);

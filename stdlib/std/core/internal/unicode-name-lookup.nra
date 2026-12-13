@@ -360,13 +360,13 @@ export let UnicodeNameLookup = module (
 
     /// @brief The four-digit number at a byte offset.
     .Pure
-    let number = func(table: string, offset: int) -> int =>
-        (digit(table, offset) << 18) | (digit(table, offset + 1) << 12) | (digit(table, offset + 2) << 6) |
-        digit(table, offset + 3);
+    let number = func(rows: string, offset: int) -> int =>
+        (digit(rows, offset) << 18) | (digit(rows, offset + 1) << 12) | (digit(rows, offset + 2) << 6) |
+        digit(rows, offset + 3);
 
     /// @brief The one-digit number at a byte offset.
     .Pure
-    let digit = func(table: string, offset: int) -> int => (table.byte_at(offset) as int) - 48;
+    let digit = func(rows: string, offset: int) -> int => (rows.byte_at(offset) as int) - 48;
 
     /// @brief Text number `index` of a joined list with four-digit offsets.
     .Pure

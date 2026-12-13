@@ -392,13 +392,13 @@ export let CapnProtoWire = module (
         if (count > (MaxSegments as int64)) {
             return Result<CapnpStruct>.Err(failure(0, "more than 512 segments"));
         }
-        last table = ((4 + count * 4 + 7) / 8) * 8;
-        if (table > (bytes.length as int64)) {
+        last header_size = ((4 + count * 4 + 7) / 8) * 8;
+        if (header_size > (bytes.length as int64)) {
             return Result<CapnpStruct>.Err(truncated(0, "segment table past the end"));
         }
         last starts: List<int> = new;
         last sizes: List<int> = new;
-        let at = table;
+        let at = header_size;
         for (let i = 0; i < (count as int); i++) {
             last words = uint_at(bytes, 4 + i * 4, 4) as int64;
             if (at + words * 8 > (bytes.length as int64)) {
@@ -409,7 +409,7 @@ export let CapnProtoWire = module (
             at = at + words * 8;
         }
         if (sizes[0] < 1) {
-            return Result<CapnpStruct>.Err(truncated(table as int, "no root pointer"));
+            return Result<CapnpStruct>.Err(truncated(header_size as int, "no root pointer"));
         }
         last message = new CapnpMessage(bytes, starts, sizes, traversal_words);
         return match (struct_at_pointer(message, 0, 0, 0)?) {

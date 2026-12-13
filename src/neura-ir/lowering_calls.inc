@@ -157,7 +157,7 @@ void Lowering::named_arguments(IrNode& call, const Expr& expr, std::size_t first
     for (std::size_t i = 0; i < map.parameter.size(); ++i) {
         const auto index = map.parameter[i] + leading;
         const auto& parameter = symbol(symbol(target).parameters[index]);
-        auto expected = substitute(parameter.type, replacements);
+        auto expected = visible_type(substitute(parameter.type, replacements), lexical_owner(context));
         if (!parameter.span.file.empty()) {
             expected_origin_ = ExpectedOrigin{parameter.span, "parameter '" + parameter.name + "' is declared here",
                 function && index < function->parameters.size() ? &function->parameters[index].type : nullptr,
@@ -253,10 +253,6 @@ std::vector<IrNode> Lowering::named_call_prelude(IrNode& invocation) {
 // function from a prebuilt .nir module gives its defaults to its callers.
 
 namespace {
-
-bool mentions_type_parameter(const IrType& type) {
-    return type.kind == TypeKind::TypeParameter || std::ranges::any_of(type.arguments, mentions_type_parameter);
-}
 
 // A literal, a negated numeric literal, nil, or a qualified name that may
 // name a variant; lowering decides the last.

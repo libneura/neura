@@ -27,7 +27,7 @@ const describe = func(value: class) -> string {
 };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(describe(Shapes.hidden()));
         console.print_line(describe(Shapes.written()));
         return program.ExitCode.Ok;

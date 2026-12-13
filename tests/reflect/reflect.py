@@ -67,7 +67,7 @@ export let Main = module : program.Entry (
         return pin.attributes[0].name;
     }};
 
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         let account = new accounts.Account();
         account.owner = accounts.Owner("Ada", 36);
         account.balance = 12;
@@ -176,7 +176,7 @@ def public_names():
 
 WALK = '''
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         for (let i: int = 0; i < registry.count(); i++) {
             console.print_line(registry.at(i).identity);
         }
@@ -189,7 +189,7 @@ export let Main = module:program.Entry (
 SEAL_IMPORT = '''import Std.Program as program;
 import {module} as sealing;
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         let seal = sealing.Seal.Library;
         return program.ExitCode.Ok;
     }};
@@ -209,7 +209,7 @@ import Std.Net.Quic.QuicStream as quic_stream;
 let held: List<pending.Pending<int>> = new;
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line("held " + held.length.to_string());
         for (let i: int = 0; i < registry.count(); i++) {
             last d = registry.at(i);
@@ -265,7 +265,7 @@ let Paths = class implements walks.ReflectVisitor (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(types.of<Optional<int32>>().standard_optional.to_string() + " " +
             types.of<Mode>().standard_optional.to_string() + " " + types.of<int32?>().standard_optional.to_string());
         console.print_line(variants.of(Optional<int32>.None).is_nil().to_string() + " " +
@@ -319,7 +319,7 @@ import Std.Reflect.Type.TypeDescriptor as types;
 import Optional as fake;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last value = fake.Optional<int>.None;
         console.print_line(types.of_value(value).identity + " " + types.of_value(value).standard_optional.to_string() +
             " " + variants.of(value).is_nil().to_string() + " " + bridge.encode(variants.of(value)));
@@ -344,7 +344,7 @@ import Std.Reflect.Type.TypeDescriptor as types;
 import {source} as shapes;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         last box: shapes.Box = bridge.decode_as<shapes.Box>("{{\\"height\\":2}}");
         console.print_line(box.width.to_string() + " " + box.height.to_string() + " " + box.label);
         for (let field in types.of<shapes.Box>().fields) {{
@@ -392,7 +392,7 @@ import Std.Program as program;
 import Std.Reflect.Dynamic.Variant as variants;
 let Button = class (export press: func() -> int32);
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         let read = variants.of(new Button(func -> int32 => 1)).field_named("press");
         console.print_line("after");
@@ -424,7 +424,7 @@ let Button = class (export press: func() -> int32) (
     export let handler = func -> func() -> int32 => press;
 );
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         let result = variants.of(new Button(func -> int32 => 1)).invoke_named("handler", new);
         console.print_line("after");
@@ -443,7 +443,7 @@ let Recorder = class implements proxies.InvocationHandler (
     export let invoke = func(context: proxies.MethodCallContext) -> variants.Variant => variants.of(1 as int32);
 );
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let clicks: Clicks = proxies.create<Clicks>(new Recorder());
         console.print_line("before");
         let result = clicks.on_click(func -> int32 => 1);
@@ -484,7 +484,7 @@ let Shape = class (
     export let init = func {{}};
 );
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         last shape = variants.of(new Shape());
         console.print_line("number " + shape.field_named("number").to_string());
         console.print_line("twice " + shape.invoke_named("twice", new([variants.of(3 as int32)])).to_string());

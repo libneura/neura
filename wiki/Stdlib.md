@@ -423,6 +423,12 @@ The networking contracts, TCP streams and listeners, and the packages added in 0
 | --- | --- | --- |
 | [`Std.App`](Stdlib-App) | [Contracts](Stdlib-App#detailed-contracts) | [Declarations](Stdlib-App#exported-declarations) |
 
+### `Std.Modules`
+
+| Module | Detailed contracts | Exported declarations |
+| --- | --- | --- |
+| [`Std.Modules`](Stdlib-Modules) | [Contracts](Stdlib-Modules#detailed-contracts) | [Declarations](Stdlib-Modules#exported-declarations) |
+
 ### `Std.Program`
 
 | Module | Detailed contracts | Exported declarations |

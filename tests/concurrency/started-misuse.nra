@@ -43,7 +43,7 @@ const abandon_inside = func(guard: guarded.Guarded<pending.Pending<result.Result
     guard.with<bool>(abandon_it);
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         if (args.length > 0 && args[0] == "join") {
             scope {
                 last task = spawn start();

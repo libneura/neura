@@ -3,6 +3,7 @@
 #include "ir.hpp"
 
 #include <map>
+#include <span>
 #include <string_view>
 
 namespace neura {
@@ -28,6 +29,7 @@ std::vector<SymbolId> link_ir(IrProgram& destination, IrProgram incoming, const 
 SymbolId legacy_overload_group(std::string_view name);
 
 // Remove proof-only declarations and keep the order of executable symbols.
-void erase_laws(IrProgram& program);
+// Remap any entry points the caller selected before erasure.
+void erase_laws(IrProgram& program, std::span<SymbolId> entries = {});
 
 } // namespace neura

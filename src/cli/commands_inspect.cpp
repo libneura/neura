@@ -1,4 +1,6 @@
 #include "commands.hpp"
+#include "runner/module_archive.hpp"
+#include "runner/module_bounds.hpp"
 
 #include "launcher/container.hpp"
 #include "platform/text.hpp"
@@ -32,6 +34,34 @@ using neura::runner::write_file;
 int inspect(const Options& options) {
     const auto& path = options.files.front();
     const auto bytes = read_file(path);
+    if (path.extension() == ".nmod") {
+        auto archive = modules::decode(bytes);
+        auto image = nvr::load(archive.image);
+        modules::check_image(image, archive.capabilities);
+        std::cout << "NMOD 1  " << archive.id << "  " << archive.provider << "\n"
+                  << "contract " << archive.contract << "\n"
+                  << "Archive digest matches: an integrity check against damage, not authentication\n"
+                  << "Checked image structure and declared imports\n"
+                  << "Recorded " << archive.certified << (archive.certified == 1 ? " certificate and " : " certificates and ")
+                  << archive.tested << (archive.tested == 1 ? " tested law" : " tested laws")
+                  << ", UNVERIFIED until neura prove checks them\n"
+                  << "An isolated session runs this provider as untrusted code, confined by its capabilities and "
+                     "limits; the host must not rely on its laws\n";
+        if (!archive.certificate.empty())
+            std::cout << "Finite certificate present, UNVERIFIED until certified admission or neura prove --verdict "
+                         "checks it\n";
+        try {
+            const auto bounds = modules::static_bounds(image);
+            std::cout << "Static step bound " << bounds.maximum << " (startup " << bounds.start << ")\n";
+            for (const auto& [name, bound] : bounds.operations)
+                std::cout << "  " << name << " at most " << bound << (bound == 1 ? " step\n" : " steps\n");
+        } catch (const std::runtime_error& reason) {
+            std::cout << "No static step bound: " << reason.what() << "\n";
+        }
+        for (const auto& operation : image.callbacks) std::cout << operation.name << "\n";
+        if (options.output) write_file(*options.output, archive.image);
+        return 0;
+    }
     if (!neura::launcher::is_container(bytes) && !neura::launcher::read_descriptor(bytes)) {
         throw std::runtime_error(platform::native_utf8_path(path) + ": not a native executable (no NEURAEXE footer)");
     }

@@ -5,7 +5,7 @@ import Std.Program as program;
 import Std.Core.Result as result;
 
 export let Binary = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last block: List<uint8> = new;
         let i = 0;
         while (i < 65536) {

@@ -100,7 +100,7 @@ const print = func(value: int) {
 };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         print(shared.Counter.Scale);
         console.print_line(second.take(first.make(4)));
         console.print_line(second.take(same_first.make("hello")));
@@ -153,7 +153,7 @@ import "shared.nir" as shared;
 import Std.Io.Console as console;
 import Std.Program as program;
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(bridge.wrapped().to_string());
         console.print_line(shared.single.value.to_string());
         return program.ExitCode.Ok;
@@ -199,7 +199,7 @@ import "defaults.nir" as defaults;
 import Std.Io.Console as console;
 import Std.Program as program;
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(defaults.schedule("a"));
         console.print_line(defaults.schedule(mode: defaults.Mode.Fast, job: "b"));
         return program.ExitCode.Ok;
@@ -238,7 +238,7 @@ import extensions from Texts;
 import Std.Io.Console as console;
 import Std.Program as program;
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line("ready".shout() + " " + texts.shout("set", marks: 2));
         return program.ExitCode.Ok;
     };
@@ -279,7 +279,7 @@ let Loud = class (
     };
 );
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(texts.describe<int>(3));
         @LOUD@
         return program.ExitCode.Ok;
@@ -363,7 +363,7 @@ let Tag = class implements texts.Label (
     };
 );
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(texts.%WHICH%(%ARGUMENT%));
         return program.ExitCode.Ok;
     };
@@ -485,7 +485,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let meter = new gadget.Meter();
         meter.reading = 4;
         meter.reading += 3;
@@ -548,7 +548,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         knobs.settings.level = 3;
         knobs.settings.level += 1;
         console.print_line(knobs.settings.name + " " + knobs.settings.level.to_string());
@@ -597,7 +597,7 @@ import "points.nir".Points as points;
 import Std.Io.Console as console;
 import Std.Program as program;
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let mine = record { x: 5, label: "mine" };
         console.print_line(points.show(mine));
         let back: record (label: string, x: int) = points.make(6);
@@ -630,7 +630,7 @@ import "other-points.nir".OtherPoints as other;
 import Std.Io.Console as console;
 import Std.Program as program;
 let Mixed = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(points.show(other.make()));
         let mine = record { label: "mine", x: 2 };
         console.print_line(points.show(mine));
@@ -674,7 +674,7 @@ import "shape-other.nir".ShapeOther as other;
 import Std.Io.Console as console;
 import Std.Program as program;
 let ShapeApp = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(user.go() + " " + other.go());
         return program.ExitCode.Ok;
     };
@@ -788,7 +788,7 @@ let LocalSub = class:lib.Single (
 const total = func<T: Convertible<int64>>(x: T) -> int64 => x as int64;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let m = new lib.Meters(5);
         let s: string = m.convert();
         let c: Convertible<string> = new lib.Sub(6);

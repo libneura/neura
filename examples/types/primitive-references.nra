@@ -25,7 +25,7 @@ let PrimitiveReferences = module (
 );
 
 let App = module:Entry (
-    export override let main = func(args: string[]) -> ExitCode {
+    export let main = func(args: string[]) -> ExitCode {
         term.println("Hello, World!");
         return ExitCode.Ok;
     };

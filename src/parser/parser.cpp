@@ -231,6 +231,9 @@ private:
     // `mut` marks a method.
     bool record_member_ = false;
     unsigned block_depth_ = 0;
+    // The modules whose bodies enclose the current position, innermost last,
+    // for the advice of a call of a member named `table` (table_expression).
+    std::vector<std::string> enclosing_modules_;
     // Narrowing (docs/design/Expressions030.md): the cursor where the
     // condition of the `if` being parsed starts, and whether the next cast
     // operand may be the subject of a narrowing `x is y: T`. The flag is set
@@ -689,6 +692,15 @@ private:
             result = anonymous_class();
         } else if (match("class")) {
             result.name = "class";
+        } else if (match("module")) {
+            result.name = "module";
+            expect("<");
+            const auto base = cursor_;
+            TypeSyntax contract{};
+            contract.name = qualified_name();
+            contract.span = span_from(base);
+            result.arguments.push_back(std::move(contract));
+            expect(">");
         } else {
             result.name = qualified_name();
             if (!at_shift() && match("<")) {
@@ -875,7 +887,7 @@ private:
         return arguments;
     }
 
-    std::vector<GenericParameter> generic_parameters() {
+    std::vector<GenericParameter> generic_parameters(bool module = false) {
         std::vector<GenericParameter> result;
         if (match("<")) {
             do {
@@ -894,7 +906,7 @@ private:
                 }
                 parameter.span = span_from(start);
                 result.push_back(std::move(parameter));
-            } while (match(","));
+            } while (match(",") && !(module && at(">")));
             expect(">");
         }
         return result;
@@ -1146,7 +1158,7 @@ private:
 
     bool at_declaration(std::size_t offset = 0) const {
         return next_keyword(offset, "export") || next_keyword(offset, "static") || next_keyword(offset, "let") ||
-               next_keyword(offset, "const") || at_last_declaration(offset) || at_modified_declaration(offset) ||
+               next_keyword(offset, "const") || at_comptime_binding(offset) || at_last_declaration(offset) || at_modified_declaration(offset) ||
                at_import_statement(offset);
     }
 
@@ -1174,10 +1186,15 @@ private:
     // No expression statement begins so: every modifier word but `proof` is
     // a keyword or a reserved word, and `proof` before `let` is not an
     // expression either.
+    bool at_comptime_binding(std::size_t offset) const {
+        return next_is_word(offset, "comptime") && cursor_ + offset + 1 < tokens_.size() &&
+               tokens_[cursor_ + offset + 1].kind == TokenKind::Identifier;
+    }
+
     bool at_modified_declaration(std::size_t offset = 0) const {
         auto i = offset;
         while (modifier_word(i)) ++i;
-        return i > offset && (next_keyword(i, "let") || next_keyword(i, "const") || at_last_declaration(i));
+        return i > offset && (next_keyword(i, "let") || next_keyword(i, "const") || at_comptime_binding(i) || at_last_declaration(i));
     }
 
     // A pair of modifiers that do not combine (CoreLanguage.md, Modifiers).
@@ -2543,7 +2560,9 @@ private:
         }
         const auto introducer = cursor_;
         result.introducer = current().span;
-        result.constant = match("const");
+        result.comptime = at_comptime_binding(0);
+        if (result.comptime) advance();
+        result.constant = result.comptime || match("const");
         if (!result.constant && at_last_declaration()) {
             advance();
             result.constant = result.last = true;
@@ -2824,9 +2843,8 @@ private:
                 result.singleton = kind == "singleton";
                 result.kind = kind == "class" || result.singleton ? Declaration::Kind::Class
                             : kind == "interface" ? Declaration::Kind::Interface : Declaration::Kind::Module;
-                if (result.kind != Declaration::Kind::Module && !result.singleton) {
-                    result.generics = generic_parameters();
-                }
+                if (!result.singleton)
+                    result.generics = generic_parameters(result.kind == Declaration::Kind::Module);
                 const auto header_place = cursor_;
                 // A class header (Types.md, Class headers): the first group
                 // after `class` and its generics, when it is not empty and
@@ -2850,6 +2868,8 @@ private:
                 } else if (!result.singleton && match(":")) {
                     result.base = type();
                 }
+                if (result.kind == Declaration::Kind::Module)
+                    result.module_header = span_from(class_token);
                 if ((result.kind == Declaration::Kind::Class || result.kind == Declaration::Kind::Module) &&
                     at("implements")) {
                     // A module's list is a primitive companion's conformance
@@ -2867,6 +2887,13 @@ private:
                 // The body is optional after a header.
                 if (!header || at("(")) {
                     const auto body_open = cursor_;
+                    const bool module = result.kind == Declaration::Kind::Module;
+                    if (module) enclosing_modules_.push_back(result.name);
+                    struct Leave {
+                        std::vector<std::string>& names;
+                        bool active;
+                        ~Leave() { if (active) names.pop_back(); }
+                    } leave{enclosing_modules_, module};
                     declaration_body(result, result.kind == Declaration::Kind::Class       ? "a class"
                                              : result.kind == Declaration::Kind::Interface ? "an interface"
                                                                                            : "a module");
@@ -5625,10 +5652,39 @@ private:
             .label("a stylesheet must be the whole initializer of a module-level 'const'");
     }
 
+    Expr table_expression(std::size_t start) {
+        auto result = make_expression(Expr::Kind::Table, advance().span);
+        if (match("<")) result.type_arguments = type_arguments();
+        result.open = current().span;
+        expect("(");
+        // `table` begins a table literal wherever an expression may start, so
+        // a member named `table` is called through its module there.
+        if (at(")") || (!at("true") && !at("false") && current().kind != TokenKind::Identifier) ||
+            (!next_is(1, "=>") && !next_is(1, "."))) {
+            const auto owner = enclosing_modules_.empty() ? std::string("Module") : enclosing_modules_.back();
+            throw Diagnostic(through(start, current()), "'table' begins a table literal here").with_code("E0284")
+                .label("expected 'key => value' entries")
+                .note("'table' is a reserved word: it names a member only after a '.'")
+                .help("to call a member named 'table', qualify it, as in '" + owner + ".table()'");
+        }
+        do {
+            const auto key = cursor_;
+            if (at("true") || at("false")) result.field_names.push_back(advance().text);
+            else result.field_names.push_back(qualified_name());
+            result.field_spans.push_back(span_from(key));
+            expect("=>");
+            result.operands.push_back(expression());
+        } while (match(",") && !at(")"));
+        expect(")");
+        result.span = span_from(start);
+        return result;
+    }
+
     Expr primary(std::string_view branch_keyword) {
         if (next_is_word(0, "derive") && tokens_[cursor_ + 1].kind == TokenKind::Identifier)
             throw Diagnostic(current().span, "a derivation is a declaration, not an expression").with_code("E0202");
         const auto start = cursor_;
+        if (at_contextual("table") && (next_is(1, "(") || next_is(1, "<"))) return table_expression(start);
         if (match("match")) {
             auto statement = parse_match(true, start);
             auto result = make_expression(Expr::Kind::Match, statement.span);

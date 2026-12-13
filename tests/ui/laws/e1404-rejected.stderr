@@ -1,15 +1,16 @@
-error[E1404]: missing proof for inherited law 'Base.AlwaysTrue'
-  --> $DIR/e1404-rejected.nra:10:22
+error[E1404]: cannot prove 'Derived.Identity' automatically: decide cannot enumerate 'pair' of type (bool, bool) (expected bool or a fieldless enum)
+  --> $DIR/e1404-rejected.nra:11:22
    |
- 5 |     export let AlwaysTrue = law (
-   |     -----------------------------... abstract law declared here
+ 5 |     export let Identity = law (
+   |     ---------------------------... abstract law declared here
 ...
-10 | let Derived = module:Base (
+11 | let Derived = module:Base (
    |                      ^^^^
    |
+   = help: supply an explicit 'proof let Identity: ...;' in the provider
 help: insert a proof skeleton
    |
-13 |     proof let AlwaysTrue: { /* proof */ };
-   |     ++++++++++++++++++++++++++++++++++++++
+14 |     proof let Identity: { /* proof */ };
+   |     ++++++++++++++++++++++++++++++++++++
 
 For more information about this error, try `neura explain E1404`.

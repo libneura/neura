@@ -31,7 +31,7 @@ const received = func(incoming: channels.Receiver<string>) -> string => match (i
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let clock = clocks.create();
         let before = nanos(clock.monotonic());
         clock.sleep(durations.of_hours(2));

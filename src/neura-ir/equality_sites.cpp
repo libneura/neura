@@ -209,9 +209,11 @@ std::string describe_equality_type(const IrProgram& program, const IrType& type)
     case TypeKind::Array: return "array";
     case TypeKind::List: return "list";
     case TypeKind::Module: return "module";
+    case TypeKind::ModuleHandle: return "module_handle:" + name();
     case TypeKind::Callable: return "callable";
     case TypeKind::Any: return "any";
     case TypeKind::Tuple: return "tuple(" + list(type.arguments) + ")";
+    case TypeKind::Table: return "table(" + list(type.arguments) + ")";
     case TypeKind::TypeParameter: {
         std::string out = "tparam:" + quote(type.name);
         if (type.symbol < program.symbols.size()) {

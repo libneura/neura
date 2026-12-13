@@ -15,7 +15,7 @@ import tempfile
 PROGRAM = """import Std.Io.Console as console;
 import Std.Program as program;
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line("library identity");
         return program.ExitCode.Ok;
     };
@@ -41,7 +41,7 @@ import Std.Program as program;
 import "lib.nir".Lib as lib;
 import "other.nir".Other as other;
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(if (other.g() && lib.f(new lib.Flag())) "linked" else "wrong");
         return program.ExitCode.Ok;
     };

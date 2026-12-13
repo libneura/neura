@@ -6,7 +6,7 @@ import Std.Program as program;
 const Bag = record (name: string, items: List<int>);
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let a = Bag("a", new([1, 2, 3]));
         let b = Bag("a", new([1, 2, 3]));
         let c = Bag("a", new([1, 2]));

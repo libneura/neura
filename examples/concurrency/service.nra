@@ -83,15 +83,15 @@ const first_answer = func -> string {
 // refers to the map can leave `with`.
 const count_visit = func(visits: guards.Guarded<maps.Map<string, int>>, page: string, times: int) {
     for (let i: int = 0; i < times; i++) {
-        visits.with<bool>(func(table: maps.Map<string, int>) -> bool {
-            table.set(page, table.get_or(page, 0) + 1);
+        visits.with<bool>(func(counts: maps.Map<string, int>) -> bool {
+            counts.set(page, counts.get_or(page, 0) + 1);
             return true;
         });
     }
 };
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         // State owned by a task.
         const (requests, incoming, requests_closer) = channels.open<Request>(8);
         scope {
@@ -117,8 +117,8 @@ export let Main = module:program.Entry (
             spawn count_visit(visits, "about", 200);
             spawn count_visit(visits, "home", 100);
         }
-        last home = visits.with<int>(func(table: maps.Map<string, int>) -> int => table.get_or("home", 0));
-        last about = visits.with<int>(func(table: maps.Map<string, int>) -> int => table.get_or("about", 0));
+        last home = visits.with<int>(func(counts: maps.Map<string, int>) -> int => counts.get_or("home", 0));
+        last about = visits.with<int>(func(counts: maps.Map<string, int>) -> int => counts.get_or("about", 0));
         console.print_line("home " + home.to_string() + ", about " + about.to_string());
         return program.ExitCode.Ok;
     };

@@ -85,6 +85,9 @@ const Span* instantiation_site(const IrProgram& program, SymbolId id, const std:
 
 std::string describe_shape(const IrProgram& program, const IrType& type) {
     switch (type.kind) {
+    case TypeKind::Table:
+        return "table<" + describe_shape(program, type.arguments.front()) + ", " +
+               describe_shape(program, type.arguments.back()) + ">";
     case TypeKind::Tuple: {
         std::vector<std::string> parts;
         for (const auto& element : type.arguments) parts.push_back(describe_shape(program, element));
@@ -125,7 +128,8 @@ Diagnostic inline_limit_diagnostic(const IrProgram& program, const IrType& type,
                                    const std::string& label) {
     const auto shape = describe_shape(program, type);
     const auto words = ValueLayouts(program).value_words(type);
-    const auto kind = type.kind == TypeKind::Enum ? "the enum " : type.kind == TypeKind::Record ? "the record " : "the tuple ";
+    const auto kind = type.kind == TypeKind::Enum ? "the enum " : type.kind == TypeKind::Record ? "the record " :
+                      type.kind == TypeKind::Table ? "the type " : "the tuple ";
     auto error = Diagnostic(span, kind + shape + " has " + std::to_string(words) +
                                       " value words, more than the inline limit of " + std::to_string(max_inline_words))
                      .with_code("E0449");
@@ -134,6 +138,8 @@ Diagnostic inline_limit_diagnostic(const IrProgram& program, const IrType& type,
         error.help("hold the payloads of the largest variants in a class, which is a reference");
     else if (type.kind == TypeKind::Record)
         error.help("hold some of the components in a class, which is a reference; a record is never boxed");
+    else if (type.kind == TypeKind::Table)
+        error.help("use smaller values or map the keys with a function");
     else
         error.help("hold the elements in a class, which is a reference, or group them in smaller tuples held by a class");
     return error;

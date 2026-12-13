@@ -11,7 +11,7 @@ let Glyph = class (
 );
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line("before");
         variants.of(new Glyph()).set_field_named("mark", variants.of(66 as uint32));
         console.print_line("after");

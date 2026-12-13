@@ -70,7 +70,7 @@ const pass_on = func(x: &int, y: &int) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         const c = new C();
         add(&c.a, &c.b);
         console.print_line("fields " + c.a.to_string() + " " + c.b.to_string());

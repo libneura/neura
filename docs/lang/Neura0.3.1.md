@@ -279,7 +279,7 @@ A class converts to `T` by conforming to `Convertible<T>` from the new module `S
 
 ## Laws
 
-0.3.1 ships Phase 1 of [laws and mathematical proofs](../design/Laws031.md): module-level `law (...)` declarations with `| proof:` and `proof let`, checked at compile time and erased before optimization and circuit conversion. Phases 2 to 4 of that design stay on the roadmap. The design page records the grammar, the proof rules, the NeuraIR revision, the diagnostics, and what 0.3.1 must demonstrate.
+0.3.1 ships module-level [laws](Laws.md) with `| proof:` and `proof let`, checked at compile time and erased before optimization and circuit conversion. A provider can leave a finite proof to `decide`. The checker also supports machine values, arithmetic outcomes and algebraic tags. A law marked `.Tested` runs under `neura test` and supplies no certificate. The [design](../design/Laws031.md) records the proof rules and the remaining work on the later phases.
 
 ## Recursive enums
 
@@ -1335,7 +1335,7 @@ const sum = func(data: ConstPointer<int64>) -> int64 {
 // ---------- Program ----------
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
 
         // ========================================
         // Pointer and ConstPointer

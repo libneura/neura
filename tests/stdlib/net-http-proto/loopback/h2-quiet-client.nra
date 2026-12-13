@@ -44,7 +44,7 @@ const wait = func(client: h2.H2Client) -> result.Result<string> {
 };
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last clock = system_clock.create();
         match (connect(args[0], args[1], result.value_or<int64>(int64s.parse(args[2]), 0), if (args.length > 3) args[3] else "")) {
             result.Result.Ok(client) => {

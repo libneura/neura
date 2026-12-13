@@ -17,7 +17,7 @@ let Keeper = class (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last view = variants.of(new Keeper());
         console.print_line(view.field_named("count").get<int64>().to_string());
         view.field_named("owner");

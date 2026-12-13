@@ -46,7 +46,7 @@ import Std.Program as program;
 import Std.Services as services;
 
 export let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         if (args.length == 1) {
             return program.ExitCode.Failure;
         }
@@ -104,7 +104,7 @@ expect(1 "" "host bindings are only allowed in standard library modules" check "
 file(WRITE "${TEST_DIR}/legacy.nra" [=[
 import SysIo as io;
 export let Legacy = module:io.Entry (
-    export override let main = func(args: string[]) -> Entry.ExitCode {
+    export let main = func(args: string[]) -> Entry.ExitCode {
         return Entry.ExitCode.Ok;
     };
 );
@@ -124,7 +124,7 @@ expect(1 "" "cannot resolve import 'Test': the built-in Test module was removed;
 file(WRITE "${TEST_DIR}/second.nra" [=[
 import Std.Program as program;
 export let Second = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );
@@ -141,7 +141,7 @@ file(WRITE "${TEST_DIR}/bad-binding.nra" [=[
 import Std.Program as program;
 import Std.WrongSignature as wrong;
 export let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         wrong.write(1);
         return program.ExitCode.Ok;
     };
@@ -170,7 +170,7 @@ import Std.Services as services;
 import Std.KernelBindings as kernels;
 
 export let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         services.write(kernels.hex(new([0, 15, 255])));
         services.write(kernels.crc32(new([49, 50, 51, 52, 53, 54, 55, 56, 57])).to_string());
         let items: List<int64> = new([5, -3, 9, 0]);
@@ -250,7 +250,7 @@ import Std.Services as services;
 import Std.KernelFacade as facade;
 
 export let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         services.write(facade.checksum(new([49, 50, 51, 52, 53, 54, 55, 56, 57])));
         return program.ExitCode.Ok;
     };

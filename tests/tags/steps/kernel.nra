@@ -1,0 +1,19 @@
+// A kernel's declared work must fit before its result can be observed.
+import Std.Io.Console as console;
+import Std.Digest.Crc32 as checksums;
+import Std.Program as program;
+
+.MaxSteps(steps: 16)
+const checksum = func(bytes: List<uint8>) -> uint32 => checksums.of(bytes);
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last bytes: List<uint8> = new;
+        console.print_line(checksum(bytes).to_string());
+        for (let i = 0; i < 2048; i++) {
+            bytes.append(1);
+        }
+        console.print_line(checksum(bytes).to_string());
+        return program.ExitCode.Ok;
+    };
+);

@@ -25,7 +25,7 @@ synchronized let Counter = class (
 const work = func(counter: Counter) => counter.add();
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let counter = new Counter();
         scope {
             spawn work(counter);

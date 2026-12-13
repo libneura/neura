@@ -15,7 +15,7 @@ import Std.DynamicForeign.MemorySegment as segments;
 // Structs passed and returned by value, including one with padding, and
 // layout offsets.
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let arena = arenas.of_confined();
         let lib = result.expect<lookups.SymbolLookup>(lookups.library_lookup(args[0], arena), "load libmathops");
         let linker = linkers.native_linker();

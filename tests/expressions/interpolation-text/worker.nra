@@ -22,7 +22,7 @@ const label = func(n: int) -> string {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let starts: int[] = [1, 2, 3];
         last labels = parallel.map<int, string>(starts, label, parallel.limits(100000000, 100000));
         for (let i = 0; i < labels.length; i++) {

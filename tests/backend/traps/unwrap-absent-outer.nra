@@ -8,7 +8,7 @@ import Std.Program as program;
 let Box = class ( export let size: int = 1; );
 
 let UnwrapAbsentOuter = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let inner: Box? = nil;
         let some_nil: Box?? = inner;
         let absent: Box?? = nil;

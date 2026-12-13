@@ -19,7 +19,7 @@ let late = note("late", g + h);
 let i, j = (note("tuple", 9), 10);
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line($"{early} {e} {f} {g} {h} {late} {i} {j}");
         return program.ExitCode.Ok;
     };

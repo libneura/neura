@@ -40,7 +40,7 @@ const shown = func(brush: Brush) -> string =>
     (brush.hold?.to_string() ?? "nil") + " gone=" + (brush.gone?.to_string() ?? "nil");
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(flags(types.of<Paint>()));
         console.print_line(flags(types.of<Brush>()));
         for (let paint in [Paint(1), Paint(2, nil, Optional<int>.Some(3), nil, Tint.Red),

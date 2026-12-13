@@ -1,0 +1,9 @@
+let Switch = class (
+    export let enabled: bool = false;
+
+    let Disabled = invariant law (
+        holds: !enabled;
+    );
+
+    export let is_enabled = func() -> bool => enabled;
+);

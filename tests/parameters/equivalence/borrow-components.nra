@@ -50,7 +50,7 @@ const both = func(v: &int) -> int {
 const fresh = func(i: int) -> P => P(i, i + 1, Q(i * 2, "q"), 0.25, i % 2 == 0);
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let p = fresh(1);
         swap(&p.x, &p.y);
         console.print_line("local " + p.to_string());

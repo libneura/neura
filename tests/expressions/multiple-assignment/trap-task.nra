@@ -19,7 +19,7 @@ const stop = func(text: string) -> int {
 // assignments are written one per statement (trap-task.single.nra), so the
 // two programs run alike.
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         scope {
             last first: tasks.Task<int>;
             last second: int;

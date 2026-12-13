@@ -5,7 +5,7 @@ import Std.Program as program;
 
 // `e as V` on an absent `V?` of a value type has its own reason.
 let UnwrapAbsentValue = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let present: int? = 7;
         let absent: int? = nil;
         console.print_line((present as int).to_string());

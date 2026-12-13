@@ -15,7 +15,7 @@ let EventJson = derive json.Codec<Event> {
 };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last user = User(18446744073709551615, "Ada", true);
         match (UserJson.encode(user)) {
             Result.Ok(text) => { console.print_line(text); },

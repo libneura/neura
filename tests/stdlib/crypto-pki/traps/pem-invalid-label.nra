@@ -4,7 +4,7 @@ import Std.Crypto.Pki.Pem as pem;
 import Std.Program as program;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let _ = pem.encode("-BAD", new([1]));
         return program.ExitCode.Ok;
     };

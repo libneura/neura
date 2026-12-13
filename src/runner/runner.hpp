@@ -1,5 +1,6 @@
 #pragma once
 
+#include "module_services.hpp"
 #include "nvm/app_services.hpp"
 #include "nvm/host.hpp"
 #include "nvm/machine.hpp"
@@ -29,6 +30,7 @@ struct Host {
     nvm::SqlServices sql;
     // neura.memory.lock.*, in the entropy group.
     nvm::SecretServices secrets;
+    ModuleServices modules;
     nvm::HostRegistry registry;
 
     explicit Host(const nvm::Capabilities& capabilities, nvm::ServerExchange* exchange = nullptr,

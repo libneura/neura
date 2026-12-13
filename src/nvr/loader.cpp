@@ -404,15 +404,15 @@ struct KnownSection {
     const char* tag;
     // The directory's required flag for the section.
     bool required;
-    // Whether every image carries the section. CALB, NATV, and TRNS are
+    // Whether every image carries the section. CALB, NATV, STEP and TRNS are
     // required for execution when present.
     bool always = true;
 };
 
-constexpr std::array<KnownSection, 14> known_sections{{
+constexpr std::array<KnownSection, 15> known_sections{{
     {"CALB", true, false}, {"CONS", true}, {"FUNC", true}, {"GLOB", true}, {"GRPH", true}, {"IMPT", true},
     {"KERN", true, false}, {"LAYO", true}, {"META", true}, {"NATV", true, false}, {"NILP", false, false},
-    {"SMAP", false, false},
+    {"SMAP", false, false}, {"STEP", true, false},
     {"TRNS", true, false}, {"TYPE", true},
 }};
 
@@ -2243,7 +2243,8 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
     if (major != major_version || minor > minor_version) {
         fail(Kind::Unsupported, "header: format version " + std::to_string(major) + "." + std::to_string(minor) +
                                     " is not supported; this loader accepts 1.0 through 1." +
-                                    std::to_string(released_minor_version) + " and 1." +
+                                    std::to_string(released_minor_version) + ", 1." +
+                                    std::to_string(first_post_030_minor) + " and 1." +
                                     std::to_string(minor_version));
     }
     if (!readable_minor_version(minor)) {
@@ -2309,7 +2310,7 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
         // Optional tags before their defining minor version round-trip as
         // opaque sections.
         const bool opaque = (name == "NILP" && minor < 2) || (name == "TRNS" && minor < 5) ||
-                            (name == "KERN" && minor < 6);
+                            (name == "KERN" && minor < 6) || (name == "STEP" && minor < step_limits_minor_version);
         const auto* section = opaque && !required ? nullptr : known(entry.tag);
         if (entry.tag == getter_reads_tag && required) {
             fail(Kind::Malformed, "directory: section " + name + " has the wrong required flag");
@@ -2423,6 +2424,23 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
             // the same validation and meaning without it.
             if (error.kind != Kind::Malformed && error.kind != Kind::LimitExceeded) throw;
         }
+    }
+    if (sections.contains("STEP")) {
+        if (minor < step_limits_minor_version) fail(Kind::Malformed, "directory: section STEP requires NVR 1.19");
+        section("STEP", [&](Reader& in) {
+            const auto count = in.count(12, "function step limits");
+            if (!count) fail(Kind::Malformed, "STEP: empty limit table");
+            std::uint32_t previous = 0;
+            for (std::uint32_t i = 0; i < count; ++i) {
+                const auto function = in.u32();
+                const auto steps = in.u64();
+                if (function >= image.functions.size()) fail(Kind::Invalid, "STEP: function index out of range");
+                if (i && function <= previous) fail(Kind::Invalid, "STEP: function indices must increase");
+                if (!steps) fail(Kind::Invalid, "STEP: a step limit must be positive");
+                image.functions[function].max_steps = steps;
+                previous = function;
+            }
+        });
     }
     if (sections.contains("CALB")) {
         section("CALB", [&](Reader& in) {

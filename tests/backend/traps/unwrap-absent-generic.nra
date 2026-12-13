@@ -9,7 +9,7 @@ const take = func<T>(o: T?) -> T => o as T;
 let Box = class ( export let size: int = 1; );
 
 let UnwrapAbsentGeneric = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(take<int>(3).to_string());
         let absent: Box? = nil;
         console.print_line(take<Box>(absent).size.to_string());

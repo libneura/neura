@@ -13,7 +13,7 @@ const bump = func(value: int) -> int => value + 1
     };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let count = 1;
         let alias: &int = &count;
         console.print_line("chosen: " + choose(alias) + " " + choose(&alias));

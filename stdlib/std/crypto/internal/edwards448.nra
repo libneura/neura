@@ -103,14 +103,14 @@ export let Edwards448 = module (
 
         /// @brief k P for a scalar of any limb count, with a fixed 4-bit window.
         export const multiply = func(k: List<uint32>, p: Point) -> Point {
-            last table = window_table(p);
+            last powers = window_table(p);
             let acc = identity();
             for (let window = k.length * 8 - 1; window >= 0; window--) {
                 acc = double(double(double(double(acc))));
                 last digit = (k[window / 8] >> ((window % 8) * 4)) & 15;
                 let chosen = identity();
                 for (let i = 0; i < 16; i++) {
-                    chosen = select_point(mp.eq32(i as uint32, digit), table[i], chosen);
+                    chosen = select_point(mp.eq32(i as uint32, digit), powers[i], chosen);
                 }
                 acc = add(acc, chosen);
             }
@@ -136,13 +136,13 @@ export let Edwards448 = module (
 
         /// @brief [0 P, 1 P, ..., 15 P].
         const window_table = func(p: Point) -> List<Point> {
-            let table: List<Point> = new;
-            table.append(identity());
-            table.append(p);
+            let powers: List<Point> = new;
+            powers.append(identity());
+            powers.append(p);
             for (let i in 2 .. 16) {
-                table.append(if (i % 2 == 0) double(table[i / 2]) else add(table[i - 1], p));
+                powers.append(if (i % 2 == 0) double(powers[i / 2]) else add(powers[i - 1], p));
             }
-            return table;
+            return powers;
         };
 
         /// @brief Whether P is the neutral element (X = 0 and Y = Z).

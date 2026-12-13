@@ -134,7 +134,7 @@ const apply = func(f: func(int) -> int) -> int => f(1)
     or func(f: func(int, int) -> int) -> int => f(1, 2);
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let retired_value = 2;
         let current_value = 2;
         let a = pick(retired_value);
@@ -157,7 +157,7 @@ let current_value = 1;
 let varying_value = 1;
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let a = twice(1) + twice("s") + retired_value;
         let b = VARY;
         return program.ExitCode.Ok;
@@ -173,7 +173,7 @@ let Main = module:program.Entry (
 constexpr std::string_view abandoned_program = R"(import Std.Program as program;
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let retired_value = 2;
         PLACE
         return program.ExitCode.Ok;
@@ -327,7 +327,7 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
                                             "    let retired_value = 1;\n);\n");
     write(directory / "zmain.nra", "import Std.Program as program;\nimport App.Tools as tools;\n"
                                    "let retired_value = 1;\n\nlet Main = module:program.Entry (\n"
-                                   "    export override let main = func(args: string[]) -> program.ExitCode {\n"
+                                   "    export let main = func(args: string[]) -> program.ExitCode {\n"
                                    "        let a = retired_value + tools.get();\n        return program.ExitCode.Ok;\n"
                                    "    };\n);\n");
     const auto files = run({"check", "--color=never", (directory / "zmain.nra").string()}, neura::cli::check);
@@ -410,7 +410,7 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
     const std::string declared_text =
         "import Std.Program as program;\nlet retired_value = 1;\nlet current_value = 1;\n\n"
         "let Main = module:program.Entry (\n"
-        "    export override let main = func(args: string[]) -> program.ExitCode {\n"
+        "    export let main = func(args: string[]) -> program.ExitCode {\n"
         "        let t = typeof(Tools.fresh);\n        return program.ExitCode.Ok;\n    };\n);\n\n"
         "let Tools = module (\n    export let fresh = retired_value + 1;\n);\n";
     write(declared, declared_text);
@@ -438,11 +438,11 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
         if (!ok) std::cout << name << ": status " << result.status << ", visits " << visits << '\n' << result.err;
     };
     const std::string fresh_head = "import Std.Program as program;\nlet retired_value = 1;\nlet current_value = 1;\n\n"
-        "let Main = module:program.Entry (\n    export override let main = func(args: string[]) -> program.ExitCode {\n";
+        "let Main = module:program.Entry (\n    export let main = func(args: string[]) -> program.ExitCode {\n";
     const std::string fresh_tail = "        return program.ExitCode.Ok;\n    };\n);\n\n"
         "let Tools = module (\n    export let fresh = retired_value + 1;\n);\n";
     const std::string alias_head = "import Std.Program as program;\n\n"
-        "let Main = module:program.Entry (\n    export override let main = func(args: string[]) -> program.ExitCode {\n";
+        "let Main = module:program.Entry (\n    export let main = func(args: string[]) -> program.ExitCode {\n";
     const std::string alias_tail = "        return program.ExitCode.Ok;\n    };\n);\n\n"
         "let Tools = module (\n    export let retired_value = class ();\n    export let Alias = retired_value;\n);\n";
     // One report each. typeof makes the source loader lower again, and its
@@ -476,7 +476,7 @@ int retired_suite(const fs::path& directory, const fs::path& library) {
     const auto wrapper = directory / "wrapper.nra";
     write(wrapper, "import Std.Program as program;\nlet retired_value = 1;\nlet current_value = 1;\n\n"
                    "let Main = module:program.Entry (\n"
-                   "    export override let main = func(args: string[]) -> program.ExitCode {\n"
+                   "    export let main = func(args: string[]) -> program.ExitCode {\n"
                    "        let a = retired_value;\n        let v: int16 = 3;\n        let w = v.abs();\n"
                    "        return program.ExitCode.Ok;\n    };\n);\n");
     visits = 0;

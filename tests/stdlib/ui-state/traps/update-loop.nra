@@ -6,7 +6,7 @@ import Std.Program as program;
 import Std.Ui as ui;
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let state = new ui.State<int32>(0);
         state.subscribe(new func(value: int32) {
             console.print_line(value.to_string());

@@ -50,7 +50,7 @@ let Probes = module:program.Entry (
         return text;
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let missing: Shape? = nil;
         let values: any?[] = [nil, missing, 3, "three", new Circle(), new Square(), new Label()];
         for (let value in values) {

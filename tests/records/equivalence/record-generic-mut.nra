@@ -25,7 +25,7 @@ const refill = func<T>(c: &Cell<T>, v: T) { c.put(v); };
 const H = class (export let cell: Cell<string>);
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let n = 1;
         set(&n, 5);
         set_twice(&n, 6);

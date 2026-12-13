@@ -12,7 +12,7 @@ let Base = module (
 
 let Derived = module:Base (
     .Pure
-    export override let value = func() -> bool => true;
+    export let value = func() -> bool => true;
 
     proof let AlwaysTrue: {==};
 );

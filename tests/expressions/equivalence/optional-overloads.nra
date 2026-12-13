@@ -18,7 +18,7 @@ const first_or = func<T>(value: T?, fallback: T) -> T => value ?? fallback;
 const either = func<T>(a: T, b: T) -> T => a;
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let n: int = 9;
         let sub: Sub? = new Sub();
         let none: Box? = nil;

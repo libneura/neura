@@ -9,7 +9,7 @@ import Std.Program as program;
 const Color = enum ( Red, Green );
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let text = "ab";
         console.print_line($"{1 == 1} {1 != 2} {true == true} {text == "a" + "b"} {'x' == 'x'} {Color.Red == Color.Green}");
         let zero = 0.0;

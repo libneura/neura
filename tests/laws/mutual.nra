@@ -1,0 +1,35 @@
+let Traverse = module (
+    .Pure
+    export let first = func(n: uint32) -> bool =>
+        if (n == 0) true else second(n - 1);
+
+    .Pure
+    export let second = func(n: uint32) -> bool =>
+        if (n == 0) true else first(n - 1);
+
+    export let First = law (
+        for n: uint32;
+        measure: n;
+        holds: first(n);
+    );
+        | proof: {
+            if (n == 0) {
+                {==}
+            } else {
+                Second(n - 1)
+            }
+        };
+
+    export let Second = law (
+        for n: uint32;
+        measure: n;
+        holds: second(n);
+    );
+        | proof: {
+            if (n == 0) {
+                {==}
+            } else {
+                First(n - 1)
+            }
+        };
+);

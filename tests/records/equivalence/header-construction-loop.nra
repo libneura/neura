@@ -22,7 +22,7 @@ const Pair = class<T> (export first: T, export second: T) (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let total = 0;
         let pairs = 0;
         let names = 0;

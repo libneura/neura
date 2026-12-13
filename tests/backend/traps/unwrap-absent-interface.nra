@@ -9,7 +9,7 @@ let Shape = interface ( let area = func() -> int; );
 let Square = class implements Shape ( export let area = func() -> int => 4; );
 
 let UnwrapAbsentInterface = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let present: Shape? = new Square();
         let absent: Shape? = nil;
         console.print_line((present as Shape).area().to_string());

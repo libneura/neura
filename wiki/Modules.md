@@ -107,7 +107,7 @@ Without a selector, the compiler chooses the module whose source filename conven
 
 To package a library, write it as an ordinary module and run `neura emit-ir stats.nra -o lib/stats.nir`. The artifact includes its dependencies, compiled code, types, and initializers. It exposes the module's exported members with the same access rules as a source import. During compilation, compatible copies of a shared dependency join into one definition with one type identity and one initialization. Project dependencies share identity when the recorded source paths match. Incompatible copies or a project source included directly and through an artifact produce an error.
 
-The compiler checks bundled standard library definitions against the installed library. Import `Std.*` by its usual source name. Build an importable library without a program entry override when the consuming application defines its own entry.
+The compiler checks bundled standard library definitions against the installed library. Import `Std.*` by its usual source name. Build an importable library without a program entry implementation when the consuming application defines its own entry.
 
 The executable and any newly emitted `.nir` contain the linked program. They can be built or run later without reopening the imported artifacts. [NeuraIR format](NirFormat)
 
@@ -188,20 +188,22 @@ let Logger = module (
 );
 
 let ConsoleLogger = module:Logger (
-    export override let log = func(message: string) -> void {
+    export let log = func(message: string) -> void {
         // Write the message to the console.
     };
 );
 ```
 
-Use `override let` or `override const` when defining an inherited member, including when supplying a body for a base module's bodyless signature. For example, an application entry point uses:
+A plain declaration fulfils a bodyless signature. Use `override let` or `override const` to replace an inherited implementation. An open module can leave requirements for a provider. A `const` module must be complete at its declaration. See [Module interfaces](Module-Interfaces) for sealed modules, associated types, values, laws, module parameters and handles.
+
+An application supplies the body of `main` in a module derived from `program.Entry`.
 
 <!-- example: check -->
 ```neura
 import Std.Program as program;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );
@@ -224,7 +226,7 @@ The constant applies to the binding; it does not by itself establish deep immuta
 
 See `examples/modules/module-interface.nra` for an interface with exported data, a class, a required function, and an inherited implementation.
 
-A module that overrides `main` can leave work to the modules that inherit it, as a library's application module does: its `main` calls a requirement, and the program's own module implements it. The image runs `main` for the one module of that line that no other module inherits, so the call reaches that module's implementation. Two modules that both inherit such a `main` are two entry points (`E0804`), and a requirement that the entry module leaves without a body cannot be called (`E0434`).
+A module that implements `main` can leave work to the modules that inherit it, as a library's application module does: its `main` calls a requirement, and the program's own module implements it. The image runs `main` for the one module of that line that no other module inherits, so the call reaches that module's implementation. Two modules that both inherit such a `main` are two entry points (`E0804`), and a requirement that the entry module leaves without a body cannot be called (`E0434`).
 
 <!-- example: run -->
 ```neura
@@ -234,14 +236,14 @@ import Std.Program as program;
 let Server = module:program.Entry (
     export let serve = func(path: string) -> string;
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(serve("/"));
         return program.ExitCode.Ok;
     };
 );
 
 let Site = module:Server (
-    export override let serve = func(path: string) -> string => "served " + path;
+    export let serve = func(path: string) -> string => "served " + path;
 );
 ```
 
@@ -269,7 +271,7 @@ A program implements the standard library requirement `Std.Program.Entry.main(st
 | `CpuTimeExceeded` | 152 | SIGXCPU: the CPU time limit was exceeded |
 | `FileSizeExceeded` | 153 | SIGXFSZ: the file size limit was exceeded |
 
-SIGXCPU and SIGXFSZ are signals 24 and 25 on Linux for x86, Arm, and RISC-V, and 30 and 31 on MIPS, where a shell reports 158 and 159; Neura always uses 152 and 153. Integer division by zero raises SIGFPE (136), not SIGTRAP (133). `Std.Program.status_of(code)` returns the status a variant stands for, and `Std.Program.Process.exit` accepts either a status or an `ExitCode`. A runtime trap ends the run with the status of the variant that names its class ([Errors](Errors)). A program with more than one entry override is rejected, as is one where two modules inherit the module that overrides `main` and no other module inherits either ([Interfaces and inheritance](#interfaces-and-inheritance)).
+SIGXCPU and SIGXFSZ are signals 24 and 25 on Linux for x86, Arm, and RISC-V, and 30 and 31 on MIPS, where a shell reports 158 and 159; Neura always uses 152 and 153. Integer division by zero raises SIGFPE (136), not SIGTRAP (133). `Std.Program.status_of(code)` returns the status a variant stands for, and `Std.Program.Process.exit` accepts either a status or an `ExitCode`. A runtime trap ends the run with the status of the variant that names its class ([Errors](Errors)). A program with more than one entry implementation is rejected, as is one where two modules inherit the module that implements `main` and no other module inherits either ([Interfaces and inheritance](#interfaces-and-inheritance)).
 
 The former built-in `SysIo` and `Test` modules are retired. Importing either is an error that names the replacement: `Std.Io.Console` and `Std.Program` for `SysIo`, and `Std.Test` for `Test`. Images built while they existed keep running under `neura run` as long as they import only `neura.console.write_line`; images that called the retired assertion services `neura.test.assert` or `neura.test.assert_equal_int32` no longer bind, because the runner no longer provides those services.
 
@@ -347,7 +349,7 @@ let Registry = module (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line("main");
         return program.ExitCode.Ok;
     };

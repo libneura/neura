@@ -39,7 +39,7 @@ const shrink = func(h: H) -> int {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let h = new H(P(1, 2), new([P(3, 4), P(5, 6)]));
         holder(h).p.x = set_y(h);
         console.print_line(trace + " " + h.p.to_string());

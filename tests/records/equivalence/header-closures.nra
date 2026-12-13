@@ -22,7 +22,7 @@ const Tally = class (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let counter = new Counter(3, 4);
         console.print_line(counter.first.to_string() + " " + counter.doubled.to_string() + " " +
                            counter.next(5).to_string());

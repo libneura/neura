@@ -37,7 +37,7 @@ let Quiet = class : Shape (
 );
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let shapes: Shape[] = [new Shape(), new Circle(), new Ring(), new Quiet()];
         for (let shape in shapes) {
             console.print_line(shape.label);

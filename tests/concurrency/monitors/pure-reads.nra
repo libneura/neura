@@ -86,7 +86,7 @@ const reader = func(counter: Counter, requests: channels.Sender<int>, answers: c
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let counter = new Counter();
         let (requests, incoming, closer) = channels.open<int>(0);
         let (answer, answers, answers_closer) = channels.open<int>(0);

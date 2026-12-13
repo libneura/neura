@@ -10,7 +10,7 @@ const read = func(absent: int?) -> int => take<int>(absent);
 let Box = class ( export let size: int = 1; );
 
 let UnwrapAbsentGenericValue = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(take<Box>(new Box()).size.to_string());
         console.print_line(read(nil).to_string());
         return program.ExitCode.Ok;

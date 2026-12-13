@@ -49,7 +49,7 @@ let GeneratorDeopt = module:program.Entry (
         }
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let sum = 0;
         let seen = 0;
         let items = areas(40000, new Square(3), new Strip(4)).iterator();

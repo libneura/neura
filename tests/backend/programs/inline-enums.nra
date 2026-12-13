@@ -146,7 +146,7 @@ let Main = module:program.Entry (
         return chosen;
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         // Locals, parameters and results: every variant, and a local that changes variant.
         for (let i in 0 .. 11) {
             console.print_line(describe(make(i)));

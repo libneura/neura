@@ -16,7 +16,7 @@ const extend = func(xs: List<P>) -> int {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let xs: List<P> = new([P(1)]);
         read(&xs[0], extend(xs));
         return program.ExitCode.Ok;

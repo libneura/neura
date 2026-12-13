@@ -7,7 +7,7 @@ import Std.Net.TcpStream as tcp_stream;
 import Std.Program as program;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         match (tcp_listener.bind("127.0.0.1", 0)) {
             result.Result.Ok(listener) => {
                 console.print_line("own socket id " + listener.started_socket().to_string());

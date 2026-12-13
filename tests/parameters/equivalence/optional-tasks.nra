@@ -15,7 +15,7 @@ const present = func -> Token? => new Token("t");
 const show = func(item: Token?) -> string => if (item == nil) "absent" else (item as Token).name;
 
 let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         for (let made in [absent, present]) {
             let (out, inbox, closer) = channels.open<Token?>(1);
             out.send(made());

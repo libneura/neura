@@ -144,7 +144,7 @@ const report_server = func(lines: channels.Receiver<string>) {
 };
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last certificate = args[0];
         last key = args[1];
         last other_ca = args[2];

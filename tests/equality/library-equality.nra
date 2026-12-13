@@ -72,7 +72,7 @@ let Main = module:program.Entry (
         return buffer;
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let total = 0;
         total = total + check("Duration", func(i: int) -> class => duration.of_nanos((i * 1000003) as int64));
         total = total + check("Instant", func(i: int) -> class => instant.of_epoch_seconds((i * 86401) as int64, i * 7919));

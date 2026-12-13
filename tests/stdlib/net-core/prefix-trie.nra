@@ -11,7 +11,7 @@ let PrefixTrieTests = module (
     let ip = func(text: string) -> ips.IpAddr => test.assert_ok<ips.IpAddr>(ips.parse(text));
 
     // The table of lpm.py; each block maps to its own text.
-    let table = func -> tries.PrefixTrie<string> {
+    let make_trie = func -> tries.PrefixTrie<string> {
         last trie = new tries.PrefixTrie<string>();
         last texts: string[] = ["0.0.0.0/0", "10.0.0.0/8", "10.1.0.0/16", "10.1.2.0/24", "10.1.2.3/32",
             "192.168.0.0/16", "::/0", "2001:db8::/32", "2001:db8::/64", "2001:db8:0:0:8000::/65", "2001:db8::1/128",
@@ -31,7 +31,7 @@ let PrefixTrieTests = module (
     // Generated with python3 -I lpm.py (Python 3.13.5): for each query a it prints the network n of the table with
     // the same version, a in n, and the greatest prefixlen.
     export let test_python_longest_match = func {
-        last trie = table();
+        last trie = make_trie();
         test.assert_equal_int64(12, trie.size() as int64);
         expect_match(trie, "10.1.2.3", "10.1.2.3/32");
         expect_match(trie, "10.1.2.4", "10.1.2.0/24");
@@ -71,7 +71,7 @@ let PrefixTrieTests = module (
     // After removing 10.1.0.0/16 the same brute force gives 10.0.0.0/8 for 10.1.3.1 and 10.1.2.0/24 for 10.1.2.9;
     // after also removing 0.0.0.0/0 and ::/0 it gives None for 11.0.0.0 and 2001:db9::.
     export let test_exact_replace_remove = func {
-        last trie = table();
+        last trie = make_trie();
         test.assert_equal_string("10.1.0.0/16", test.assert_some<string>(trie.exact(block("10.1.0.0/16"))));
         // A path node that holds no value, and a path that does not exist.
         test.assert_none<string>(trie.exact(block("10.1.0.0/17")));

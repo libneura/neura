@@ -51,7 +51,7 @@ const number = func(item: Convertible<int64>) -> int64 => item.convert();
 const text = func(item: Convertible<string>) -> string => item.convert();
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let named = new Named();
         let base: Number = named;
         let direct: int64 = named.convert();

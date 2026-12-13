@@ -1,0 +1,7 @@
+let Store = module (
+    export const Item: type;
+    export const Capacity: int;
+    export let count = func() -> int;
+);
+
+const Empty = module:Store ();

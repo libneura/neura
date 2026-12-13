@@ -39,7 +39,7 @@ const during = func(v: &int, all: List<P>) -> int {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line("arm " + arms(P(0, 3, Q(4))).to_string());
         console.print_line("arm " + arms(P(1, 3, Q(4))).to_string());
         console.print_line("arm " + arms(P(7, 3, Q(4))).to_string());

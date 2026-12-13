@@ -160,7 +160,8 @@ std::optional<IrNode> Lowering::conformance_call(const Expr& expr, Context& cont
         return std::nullopt;
     const auto& qualifier = callee.operands.front();
     const auto parameter = find(qualifier.text, context, qualifier.span);
-    if (parameter == no_symbol || symbol(parameter).kind != SymbolKind::TypeParameter) return std::nullopt;
+    if (parameter == no_symbol || symbol(parameter).kind != SymbolKind::TypeParameter ||
+        module_parameter(program_, parameter)) return std::nullopt;
     const auto found = bound_requirement(parameter, callee.text, callee.span);
     if (!found) {
         auto error = Diagnostic(callee.span, "unknown or inaccessible member '" + callee.text + "' of " +

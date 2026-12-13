@@ -28,7 +28,7 @@ let Holder = class (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         increment(&total);
         global_alias += 1;
         console.print_line("global: " + total.to_string());

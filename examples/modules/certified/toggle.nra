@@ -1,0 +1,10 @@
+.Injectable(id: "toggle@1")
+export let Toggle = module (
+    .Pure
+    export let invert = func(input: bool) -> bool;
+
+    export let Involution = law (
+        for input: bool;
+        claim: { invert(invert(input)) == input : bool };
+    );
+);

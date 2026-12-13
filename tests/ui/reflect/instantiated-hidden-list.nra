@@ -14,7 +14,7 @@ const listed = func<T>(item: T) -> List<T> {
 };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last held = reflectables.cursor(5).value();
         console.print_line(types.of_value(listed((held, 1))).name);
         return program.ExitCode.Ok;

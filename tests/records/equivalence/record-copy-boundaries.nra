@@ -17,7 +17,7 @@ const show = func(label: string, wrap: Wrap) -> string =>
     label + " " + wrap.tag.id.to_string() + wrap.tag.text + " " + wrap.count.to_string();
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         // Channel: the sender keeps and changes its record after the send.
         const (out, inbox, closer) = channels.open<Wrap>(4);
         let sent = Wrap(Tag(1, "a"), 10);

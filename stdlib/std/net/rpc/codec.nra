@@ -156,7 +156,7 @@ export let Codec = module (
         /// @brief A codec for `table_name` from the two functions.
         export const init = func(table_name: string, write: func(T, flat.FlatBuilder) -> int,
             read: func(flat.FlatTable) -> Result<T>) {
-            table = table_name;
+            instance.table = table_name;
             writer = write;
             reader = read;
         };
@@ -174,7 +174,7 @@ export let Codec = module (
         export const subtype = func -> string => "flatbuffers";
 
         /// @brief `FlatBuffersCodec(table)`.
-        export override const to_string = func -> string => "FlatBuffersCodec(" + table + ")";
+        export override const to_string = func -> string => "FlatBuffersCodec(" + instance.table + ")";
     );
 
     /// @brief A type mapped to a Cap'n Proto message through a builder function and a reader function, subtype

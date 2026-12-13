@@ -182,7 +182,7 @@ NEURA_TEST(heap, retained_cell_storage_executes_in_every_tier_and_round_trips) {
     const auto bytes = nvr::encode(image);
     image = nvr::load(bytes);
     check_equal(nvr::required_minor_version(image), nvr::pointer_minor_version, "the retained handle needs NVR 1.11");
-    check_equal(image.minor_version, nvr::minor_version, "which is written as the newest minor");
+    check_equal(image.minor_version, nvr::first_post_030_minor, "which is written as 1.18");
     check(decompiler::assemble(decompiler::disassemble(image)) == image, "assembly round-trips the new operation");
     for (std::uint8_t tier = 0; tier <= 2; ++tier) {
         for (const auto mode : {jit::Mode::Off, jit::Mode::On}) {
@@ -343,7 +343,7 @@ NEURA_TEST(heap, stale_list_pointer_recovers_bounds_trap_class) {
     image.functions.push_back(entry);
     image = nvr::load(nvr::encode(image));
     check_equal(nvr::required_minor_version(image), nvr::pointer_minor_version, "a stale view needs NVR 1.11");
-    check_equal(image.minor_version, nvr::minor_version, "which is written as the newest minor");
+    check_equal(image.minor_version, nvr::first_post_030_minor, "which is written as 1.18");
     const auto run = finish(image);
     check(run.event.kind == nvm::Event::Kind::Trapped && run.event.trap.kind == nvm::TrapKind::IndexOutOfBounds,
           "a stale view is an ordinary bounds-class trap");
@@ -482,7 +482,7 @@ const twice = func(x: int) -> int => x + x;
 const echo = func(text: string) -> string => text + "!";
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let bytes: List<uint8> = new([1, 2, 3]);
         let flags: bool[] = [true, false];
         let reals: List<float64> = new([1.5]);

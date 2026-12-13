@@ -55,7 +55,7 @@ const scoped = func() -> Result<int> {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let result = scoped();
         return program.ExitCode.Ok;
     };
@@ -144,7 +144,7 @@ def main():
             source = scratch / 'width.nra'
             source.write_text('import Std.Program as program;' +
                               ' const take = func(x: (' + ', '.join(['any'] * width) + ')) {};'
-                              ' let App = module:program.Entry (export override let main = func(args: string[])'
+                              ' let App = module:program.Entry (export let main = func(args: string[])'
                               ' -> program.ExitCode => program.ExitCode.Ok;);')
             result = run('build', str(source), '-o', str(scratch / 'width.nvr'))
             if words <= 64:

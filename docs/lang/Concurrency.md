@@ -532,7 +532,7 @@ synchronized let Tally = class (
 const contribute = func(tally: Tally) -> int64 => tally.add_twice(25);
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let tally = new Tally();
         scope {
             for (let i = 0; i < 8; i++) {

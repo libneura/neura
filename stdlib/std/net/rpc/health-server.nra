@@ -135,32 +135,32 @@ export let HealthServer = module (
 
     /// @brief Serving statuses by service name, with subscribers, shared by tasks.
     export synchronized const HealthRegistry = class (
-        last table: guarded.Guarded<Table>;
+        last service_map: guarded.Guarded<Table>;
 
         /// @brief A registry with only the server entry `""` set to SERVING.
         export const init = func {
-            table = guarded.create<Table>(new func -> Table => new Table());
+            service_map = guarded.create<Table>(new func -> Table => new Table());
         };
 
         /// @brief Sets the status of `service` (registering it) and sends a change to its subscribers.
         export const set_status = func(service: string, value: health.ServingStatus) {
-            let _ = table.with<int>(new func(state: Table) -> int => state.set_status(service, value));
+            let _ = service_map.with<int>(new func(state: Table) -> int => state.set_status(service, value));
         };
 
         /// @brief Unregisters `service`; its subscribers get SERVICE_UNKNOWN.
         export const clear_status = func(service: string) {
-            let _ = table.with<int>(new func(state: Table) -> int => state.clear_status(service));
+            let _ = service_map.with<int>(new func(state: Table) -> int => state.clear_status(service));
         };
 
         /// @brief Marks every registered service NOT_SERVING, as a server does when it shuts down.
         export const shutdown = func {
-            let _ = table.with<int>(new func(state: Table) -> int => state.shutdown());
+            let _ = service_map.with<int>(new func(state: Table) -> int => state.shutdown());
         };
 
         /// @brief The status of a registered `service`, or a NOT_FOUND status error.
         .NoDiscard
         export const check = func(service: string) -> Result<health.ServingStatus> {
-            last found = table.with<int>(new func(state: Table) -> int => state.check(service));
+            last found = service_map.with<int>(new func(state: Table) -> int => state.check(service));
             if (found < 0) {
                 return Result<health.ServingStatus>.Err(statuses.error(statuses.Code.NotFound,
                     "unknown service '" + service + "'"));
@@ -171,15 +171,15 @@ export let HealthServer = module (
         /// @brief Sends the current status of `service` to `to` at once (SERVICE_UNKNOWN when not registered),
         /// then every change; returns the subscriber id.
         export const subscribe = func(service: string, to: channels.Sender<health.ServingStatus>) -> int =>
-            table.with<int>(new func(state: Table) -> int => state.subscribe(service, to));
+            service_map.with<int>(new func(state: Table) -> int => state.subscribe(service, to));
 
         /// @brief Removes a subscriber; returns whether it existed.
         export const unsubscribe = func(id: int) -> bool =>
-            table.with<bool>(new func(state: Table) -> bool => state.unsubscribe(id));
+            service_map.with<bool>(new func(state: Table) -> bool => state.unsubscribe(id));
 
         /// @brief The number of registered names.
         export override const to_string = func -> string => "HealthRegistry("
-            + table.with<int>(new func(state: Table) -> int => state.size()).to_string() + " services)";
+            + service_map.with<int>(new func(state: Table) -> int => state.size()).to_string() + " services)";
     );
 
     /// @brief Installs `Check` over `registry` on `server`, and `Watch`, which answers UNIMPLEMENTED with

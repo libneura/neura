@@ -1,0 +1,30 @@
+const Light = enum (Red, Yellow, Green);
+
+let Cycle = module (
+    .Pure
+    export let next = func(light: Light) -> Light;
+
+    .Pure
+    export let previous = func(light: Light) -> Light;
+
+    export let Inverse = law (
+        for light: Light;
+        claim: { previous(next(light)) == light : Light };
+    );
+);
+
+const Traffic = module:Cycle (
+    .Pure
+    export const next = func(light: Light) -> Light => match (light) {
+        Light.Red => Light.Green,
+        Light.Green => Light.Yellow,
+        Light.Yellow => Light.Red,
+    };
+
+    .Pure
+    export const previous = func(light: Light) -> Light => match (light) {
+        Light.Red => Light.Yellow,
+        Light.Yellow => Light.Green,
+        Light.Green => Light.Red,
+    };
+);

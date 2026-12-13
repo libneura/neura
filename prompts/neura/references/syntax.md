@@ -36,7 +36,7 @@ The complete language as of Neura 0.2.0, in the order you need it. The specifica
 
 - Source is UTF-8. `//` starts a line comment; `///` starts a documentation comment. There are no block comments.
 - Identifiers: ASCII letters, digits, and `_`, not starting with a digit.
-- Reserved words include `let`, `const`, `func`, `return`, `if`, `else`, `while`, `do`, `for`, `in`, `break`, `continue`, `module`, `class`, `interface`, `implements`, `enum`, `singleton`, `match`, `new`, `destroy`, `import`, `export`, `static`, `super`, `as`, `is`, `nil`, `true`, `false`, `and`, `or`. `record`, `last`, `virtual`, `extension`, `defer`, `using`, `scope`, `spawn`, `select`, `iterator`, `loop`, `unless`, `with`, `mut`, `sealed`, and `synchronized` are reserved too: they name only a member (after `.`, a member's declared name, or a label naming a member), and any other name spelled so is `E0284` (`neura check --fix` renames it to the word plus `_`). `get`, `set`, and `value` are contextual inside accessor clauses.
+- Reserved words include `let`, `const`, `func`, `return`, `if`, `else`, `while`, `do`, `for`, `in`, `break`, `continue`, `module`, `class`, `interface`, `implements`, `enum`, `singleton`, `match`, `new`, `destroy`, `import`, `export`, `static`, `super`, `as`, `is`, `nil`, `true`, `false`, `and`, `or`. `record`, `last`, `virtual`, `extension`, `defer`, `using`, `scope`, `spawn`, `select`, `iterator`, `loop`, `unless`, `with`, `mut`, `sealed`, `synchronized`, and `table` are reserved too: they name only a member (after `.`, a member's declared name, or a label naming a member), and any other name spelled so is `E0284` (`neura check --fix` renames it to the word plus `_`). `get`, `set`, and `value` are contextual inside accessor clauses.
 - Integer literals are decimal digits only. No hexadecimal, octal, binary, digit separators, or suffixes. A leading `-` belongs to the literal, so `-128` is a valid `int8`.
 - Float literals need a fraction or exponent: `1.5`, `1e3`, `2.5e-4`. There are no literals for infinity or NaN (`1.0 / 0.0` and `0.0 / 0.0` produce them).
 - String literals use double quotes with escapes `\"`, `\\`, `\t`, `\r`, `\n`. Use `+` with `to_string()`, or `Console.format`, to build text.
@@ -372,7 +372,9 @@ const edit = func {
 - Indexing is zero-based and always bounds-checked; a bad index ends the run (status 139).
 - Arrays never change length. Lists support only `append`, `remove_at`, `length`, `version`, indexing, and for-each as built-ins. `remove_at` returns nothing: read the element first if you need it. Insertions, sorting, searching, and copies are in `Std.Collections.Lists`, `Std.Collections.Sorting`, and the collection classes (`ArrayList`, `Map`, ...); see [stdlib.md](stdlib.md).
 - `Std.Collections.Lists.from_array<T>(array)` converts an array to a list; `Lists.filled<T>(count, value)` makes a list of a runtime length.
-- Collections are reference values: assigning one to another binding aliases it.
+- Arrays and lists are reference values. Assigning one to another binding aliases it.
+
+A finite `table<K, V>` is an immutable value with an entry for each `bool` or non-generic enum key. Write `const Labels = table (true => "on", false => "off");` and read `Labels[true]`. Enum keys name qualified variants without payloads. A final `_ => value` supplies missing entries. Values run once, in written order. Tables support lookup only.
 
 ## Strings
 
@@ -842,7 +844,7 @@ let Types = module (
 
 ## Tags
 
-A `#` tag on the lines above a declaration tells the compiler how to treat it; [tags.md](tags.md) has the catalogue.
+A `.` tag on the lines above a declaration tells the compiler how to treat it; [tags.md](tags.md) has the catalogue.
 
 <!-- example: check -->
 ```neura
@@ -860,7 +862,7 @@ const Temperature = class (
 );
 ```
 
-The implemented tags are `#Deprecated`, `#Experimental`, `#Internal`, `#Hidden`, `#NoDiscard`, `#Inline`, `#NoInline`, `#Allow`, `#Deny`, and the checked `#Pure`, `#Immutable`, `#ThreadSafe`, and `#NotThreadSafe`. `sealed` and `synchronized` are modifier words before `let`, not tags. Informational tags such as `#Since`, `#Note`, and `#Unit` change nothing. Reserved tags (`#Memoize`, `#Test`, `#Total`, ...) are error `E0908`. Tags cannot precede statements or destructuring (`E0909`).
+Use `.Pure`, `.NoAlloc`, `.NoTrap` and `.Total` for checked function properties. Use `.MaxSteps(steps: 100)` for a per-call limit. A provider inherits the conditions and laws of its module contract. See [tags.md](tags.md) for the complete list. Write `sealed` and `synchronized` as modifiers before `let`. Reserved tags such as `.Memoize` and `.Test` are `E0908`. Tags cannot precede statements or destructuring (`E0909`).
 
 ## Documentation comments
 

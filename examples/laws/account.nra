@@ -1,0 +1,36 @@
+// The class proves NonNegative on construction and after every update.
+export let Account = class (
+    export let balance: int64 = 0;
+        | get: balance;
+        | set: {
+            if (value >= 0) {
+                balance = value;
+            }
+        };
+
+    export let NonNegative = invariant law (
+        holds: balance >= 0;
+    );
+
+    export let init = func(initial: int64) {
+        if (initial >= 0) {
+            balance = initial;
+        }
+    };
+
+    export let deposit = func(amount: int64) -> bool {
+        if (amount < 0) {
+            return false;
+        }
+        balance += amount;
+        return true;
+    };
+
+    export let withdraw = func(amount: int64) -> bool {
+        if (amount < 0 || amount > balance) {
+            return false;
+        }
+        balance -= amount;
+        return true;
+    };
+);

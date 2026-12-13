@@ -52,7 +52,7 @@ const add = func(total: &int, amount: &int) -> int {
 let G: R = R(0, Q(5, 9));
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let p = P(3, 40);
         const once = add(&p.x, &p.y);
         console.print_line(once.to_string() + " " + p.to_string());
@@ -103,7 +103,7 @@ import "lib.nir".Lib as lib;
 const Q = record (let n: int, let m: int);
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let q = Q(1, 2);
         lib.inc(&q.n);
         lib.swap(&q.n, &q.m);

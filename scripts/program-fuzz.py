@@ -969,12 +969,12 @@ const s${k}_run = func(size: int32, faults: int32) -> int64 {
         }
         acc = mix(acc, (holder.marks[0] as int64) + (if (holder.marks[1]) 11 else 1));
     }
-    let table: $P[] = [$pm0, $pm1, $pm2];
+    let items_by_index: $P[] = [$pm0, $pm1, $pm2];
     let sums: List<$P> = new;
     for (let i: int32 = 0; i < size % 4 + 2; i++) {
         sums.append($pm);
     }
-    for (let x in table) {
+    for (let x in items_by_index) {
         acc = mix(acc, $pr);
     }
     for (let x in sums) {
@@ -990,7 +990,7 @@ const s${k}_run = func(size: int32, faults: int32) -> int64 {
     console.println("s$k tuples {} {} {} {}", holder.rows.length, last_row, holder.cursor, s${k}_global);
     console.println("s$k members {} {} {}", last_row.hash_code(), last_row.equals(holder.cursor),
                     holder.rows.equals(holder.rows));
-    console.println("s$k table {} {}", table, sums.hash_code());
+    console.println("s$k table {} {}", items_by_index, sums.hash_code());
     return mix(acc, (last_row.hash_code() as int64) + (holder.rows.length as int64));
 };
 """, k=k, S=shape, make=make.replace("$a", str(a)).replace("$b", str(b)).replace("$c", str(c)),
@@ -1080,8 +1080,8 @@ const s${k}_run = func(size: int32, faults: int32) -> int64 {
             holder.rows[i / 3] = s${k}_make(i * 2 + 1);
         }
     }
-    let table: $E[] = [s${k}_make(size), s${k}_make(size + 1), s${k}_make(size + 2)];
-    for (let s in table) {
+    let items_by_index: $E[] = [s${k}_make(size), s${k}_make(size + 1), s${k}_make(size + 2)];
+    for (let s in items_by_index) {
         acc = s${k}_read(s, acc);
     }
     for (let s in holder.rows) {
@@ -1298,7 +1298,7 @@ const on = func(faults: int32, bit: int32) -> bool => ((faults >> bit) & 1) == 1
 
 """ + "\n".join(p.declarations) + f"""
 export let Fuzz = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         last size = result.value_or<int32>(int32s.parse(args[0]), 3);
         last faults = result.value_or<int32>(int32s.parse(args[1]), 0);
         let check: int64 = size as int64;
@@ -1728,7 +1728,7 @@ def write_failure(report, failure, neura, script, any_values=True):
 PROBE = """import Std.Program as program;
 
 let Probe = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         return program.ExitCode.Ok;
     };
 );

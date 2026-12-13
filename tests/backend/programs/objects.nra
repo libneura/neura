@@ -80,7 +80,7 @@ let Objects = module:program.Entry (
         };
     );
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let first = new Counter();
         let second = new Counter();
         first.increment();

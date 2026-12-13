@@ -63,7 +63,7 @@ const generic = func<T>(value: T) -> int => match (value) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.println("{} {} {} {}", shape(nil), shape(new Circle()), shape(new Square()), shape(new Shape()));
         console.println("{}, {}, {}, {}, {}", any_value(nil), any_value(3 as any), any_value("x" as any),
                         any_value(new Circle() as any), any_value(true as any));

@@ -126,6 +126,6 @@ let H2FuzzTests = module (
 
 // Each input of the campaigns as a run of its own (support/mutator.nra, `member`).
 let H2FuzzInputs = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode =>
+    export let main = func(args: string[]) -> program.ExitCode =>
         mutator.member(H2FuzzTests.campaigns(), args);
 );

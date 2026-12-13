@@ -12,7 +12,7 @@ let Shapes = module (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(Shapes.hidden(4).to_string());
         return program.ExitCode.Ok;
     };

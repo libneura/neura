@@ -58,7 +58,7 @@ const f = func(xs: List<int>, ys: int[]) -> string {
 };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let xs: List<int> = new([10, 20]);
         let ys: int[] = [30];
         console.print_line(f(xs, ys));

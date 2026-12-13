@@ -17,7 +17,7 @@ const stop = func(text: string) -> int {
 // trap-task.nra with its multiple assignment written one assignment per
 // statement.
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         scope {
             last first: tasks.Task<int>;
             last second: int;

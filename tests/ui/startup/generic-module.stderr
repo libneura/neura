@@ -1,7 +1,9 @@
-error[E0202]: expected '('
- --> $DIR/generic-module.nra:3:21
+error[E0421]: a module parameter needs one module bound
+ --> $DIR/generic-module.nra:2:22
   |
-3 | let Generic = module<T> (
-  |                     ^ expected '(', found '<'
+2 | let Generic = module<T> (
+  |                      ^
+  |
+  = help: write 'module<R: Rulebook>'
 
-For more information about this error, try `neura explain E0202`.
+For more information about this error, try `neura explain E0421`.

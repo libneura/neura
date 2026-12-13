@@ -17,7 +17,7 @@ import Std.DynamicForeign.MethodHandle as methods;
 
 direct_program = imports + """
 let App = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let handle: methods.MethodHandle = new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
         handle.invoke(segments.of_address(2));
         return program.ExitCode.Ok;
@@ -31,7 +31,7 @@ const forward = func<T>(handle: methods.MethodHandle, value: T) {
 };
 
 let App = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let handle: methods.MethodHandle = new(segments.of_address(1), descriptor.of_void(layouts.Address), -1);
         let erased: class = segments.of_address(2) as segments.MemorySegment;
         forward<class>(handle, erased);

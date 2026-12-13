@@ -15,11 +15,11 @@ export let ReferenceCrc32 = module (
     const AllOnes: uint32 = 4294967295;
 
     /// @brief The 256-entry byte table, computed by the first checksum that needs it.
-    let table: List<uint32> = new;
+    let cache: List<uint32> = new;
 
     /// @brief Builds the reflected CRC lookup table on first use and returns it.
     let ready_table = func -> List<uint32> {
-        if (table.length == 0) {
+        if (cache.length == 0) {
             let entries: List<uint32> = new;
             for (let n: uint32 = 0; n < 256; n++) {
                 let c = n;
@@ -32,9 +32,9 @@ export let ReferenceCrc32 = module (
                 }
                 entries.append(c);
             }
-            table = entries;
+            cache = entries;
         }
-        return table;
+        return cache;
     };
 
     /// @brief Advances the running register (kept without the final exclusive-or) over the bytes.

@@ -17,7 +17,7 @@ const scan = func(values: List<int>, n: int) -> int {
 };
 
 let P = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let values: List<int> = new;
         for (let i = 0; i < 2000; i = i + 1) {
             values.append(1);

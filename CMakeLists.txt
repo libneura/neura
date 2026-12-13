@@ -376,9 +376,9 @@ if(WIN32)
     target_link_libraries(neura_nvm PRIVATE bcrypt)
 endif()
 
-set(neura_runner_sources src/runner/runner.cpp src/launcher/container.cpp)
+set(neura_runner_sources src/runner/runner.cpp src/runner/certified.cpp src/runner/module_services.cpp src/launcher/container.cpp)
 add_library(neura_runner STATIC ${neura_runner_sources})
-target_link_libraries(neura_runner PUBLIC neura_nvm neura_platform)
+target_link_libraries(neura_runner PUBLIC neura_nvm neura_platform PRIVATE neura_hash)
 neura_target_defaults(neura_runner)
 
 set(NEURA_STATIC_LAUNCHER "AUTO" CACHE STRING "Fully static Neura launcher: AUTO, ON, or OFF")
@@ -421,7 +421,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             neura_target_defaults(neura_nvm_static)
 
             add_library(neura_runner_static STATIC ${neura_runner_sources})
-            target_link_libraries(neura_runner_static PUBLIC neura_nvm_static)
+            target_link_libraries(neura_runner_static PUBLIC neura_nvm_static PRIVATE neura_hash)
             neura_target_defaults(neura_runner_static)
 
             neura_add_launcher(neura_launcher_static neura-launcher-static 1)
@@ -542,6 +542,7 @@ add_library(neura_compiler STATIC
     src/neura-ir/static_initialization.cpp
     src/neura-ir/initialization_order.cpp
     src/neura-ir/task_analysis.cpp
+    src/neura-ir/module_contract.cpp
     src/neura-ir/module_dispatch.cpp
     src/neura-ir/purity.cpp
     src/neura-ir/dispatch.cpp
@@ -553,6 +554,7 @@ add_library(neura_compiler STATIC
     src/neura-ir/nir_format.cpp
     src/neura-ir/law_core.cpp
     src/neura-ir/law_program.cpp
+    src/neura-ir/independent.cpp
     src/neura-ir/attributes.cpp
     src/neura-ir/tags.cpp
     src/neura-ir/linker.cpp
@@ -1617,6 +1619,13 @@ if(BUILD_TESTING AND NEURA_SDK)
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/frontend.cmake"
     )
 
+    add_test(NAME module-contracts COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/modules/contracts.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(module-contracts PROPERTIES TIMEOUT 300)
+    add_test(NAME module-parameters COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/modules/parameters.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(module-parameters PROPERTIES TIMEOUT 300)
+
     add_test(NAME parser-if-initializers COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/expressions/if_initializers.py" "$<TARGET_FILE:neura>")
     # Each import statement builds the image of the expression form it
@@ -1703,6 +1712,9 @@ if(BUILD_TESTING AND NEURA_SDK)
 
     add_test(NAME parser-dot-tags COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/tags/dot_tags.py" "$<TARGET_FILE:neura>")
+    add_test(NAME tags-step-limits COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/tags/steps" --every-mode)
 
     add_test(NAME source-docs COMMAND "${CMAKE_COMMAND}"
         "-DNEURA=$<TARGET_FILE:neura>"
@@ -2149,6 +2161,8 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/parameters/equivalence.py" "$<TARGET_FILE:neura>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/equivalence" --every-mode)
     set_tests_properties(collections-equivalence PROPERTIES TIMEOUT 300)
+    add_test(NAME collections-tables COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/collections/tables.py" "$<TARGET_FILE:neura>")
     # Equality (docs/lang/Types.md, Equality): each row of the table, in
     # every tier, with the JIT on and off, optimized or not, and from a .nir
     # module, including an 'equals' with an effect, one false for the same
@@ -2481,6 +2495,13 @@ if(BUILD_TESTING AND NEURA_SDK)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/programs/recursive-enum-layers.nra"
         -o "${CMAKE_CURRENT_BINARY_DIR}/recursive-enum-layers.nvr")
     set_tests_properties(value-members-layered-enums PROPERTIES TIMEOUT 60)
+    foreach(feature generic induction invariants rejections)
+        add_test(NAME laws-${feature} COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/laws/${feature}.py" "$<TARGET_FILE:neura>")
+    endforeach()
+    add_test(NAME module-certified COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/modules/certified.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(module-certified PROPERTIES TIMEOUT 300)
     add_test(NAME laws-qualification COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/laws/qualification.py" "$<TARGET_FILE:neura>")
     add_test(NAME laws-proof-core COMMAND "${Python3_EXECUTABLE}"

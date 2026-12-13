@@ -29,7 +29,7 @@ const half = func(n: int) -> P? => if (n % 2 == 0) P("half", n / 2) else nil;
 const again = func(p: P?) -> P? => match (p) { Optional.Some(q) => P(q.name + "!", q.n + 1), nil => nil, };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let numbers: int[] = [4, 7];
         for (let p: P? in parallel.map<int, P?>(numbers, half, parallel.limits(100000, 100000))) {
             console.print_line("parallel result " + show(p));

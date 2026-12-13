@@ -48,7 +48,7 @@ const native = func -> methods.MethodHandle {
 def program(body, declarations=""):
     return POINTER + ENTRY + declarations + """
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
 """ + body + """
         return program.ExitCode.Ok;
     };

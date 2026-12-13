@@ -128,11 +128,17 @@ class EquivalenceTests(unittest.TestCase):
                     records = DIRECTORY.parent.name == 'records' or source.name.startswith(('record-', 'borrow-'))
                     if records or source.name.startswith(('admission-', 'optional-', 'narrowing-', 'pattern-',
                                                           'static-store-reentry', 'tiers-', 'header-')) or EVERY_MODE:
-                        eager = {'NEURA_TIER_EAGER': '1'} if records else {}
+                        budgets = DIRECTORY.parent.name == 'tags' and DIRECTORY.name == 'steps'
+                        eager = {'NEURA_TIER_EAGER': '1'} if records or budgets else {}
                         modes += [(['--tier=1'], {}), (['--tier=2'], {}), (['--jit=off'], eager),
                                   *([(['--jit=on'], eager)] if NATIVE_JIT else []),
                                   ([], {'NEURA_TIER3': 'interp', 'NEURA_TIER_EAGER': '1'}),
                                   (SHADOW_ARGS, SHADOW_ENV)]
+                        if budgets:
+                            # Exercise the budget at scheduler boundaries as well as inside
+                            # native regions. Tier check 1 replays each region block by block.
+                            modes.append((['--tier=2', '--task-quantum', '1', '--parallel-workers', '3'],
+                                          {**eager, 'NEURA_TIER_CHECK': '1'}))
                         modes = [(tier, {**env, 'NEURA_TIER3_VERIFY': '1'}) for tier, env in modes]
                     for tier, env in modes:
                         with self.subTest(program=source.name, build=build, tier=tier, env=env):

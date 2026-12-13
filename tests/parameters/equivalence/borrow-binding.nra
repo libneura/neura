@@ -12,7 +12,7 @@ const P = record (let x: int, let y: int, let q: Q);
 const add = func(total: &int, amount: int) { total += amount; };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let p = P(1, 2, Q(3, "a"));
         let r: &int = &p.x;
         r = 9;

@@ -65,7 +65,10 @@ class LawToolingTests(unittest.TestCase):
         self.assertEqual(json.loads(failure.stdout)["status"], "failed")
         diagnostic = json.loads(failure.stderr.splitlines()[0])
         self.assertEqual(diagnostic["code"], "E1401")
-        for option in ("--laws", "--verdict", "--allow-incomplete"):
+        independent = self.command("prove", "--verdict", self.file, check=False)
+        self.assertEqual(independent.returncode, 1)
+        self.assertIn("E1401", independent.stderr)
+        for option in ("--laws", "--allow-incomplete"):
             with self.subTest(option=option):
                 deferred = self.command("prove", option, self.file, check=False)
                 self.assertEqual(deferred.returncode, 1)

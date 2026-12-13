@@ -8,7 +8,7 @@ const Node = record (value: int, children: List<Node>);
 const User = record (id: int64, name: string, score: float64, pair: (int, bool), owner: Node?);
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let node = Node(1, new([Node(2, new)]));
         let user = User(7, "Ada", 1.5, (3, true), node);
         let same = User(7, "Ada", 1.5, (3, true), Node(1, new([Node(2, new)])));

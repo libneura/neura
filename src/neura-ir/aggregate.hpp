@@ -50,8 +50,10 @@ inline bool supports_value_members(const IrProgram& program, const IrType& type)
     const auto supports = [&](const auto& self, const IrType& item, const Bindings& bindings) -> Answer {
         switch (item.kind) {
         case TypeKind::Void:
+        case TypeKind::ModuleHandle:
         case TypeKind::Module:
         case TypeKind::Callable:
+        case TypeKind::Table:
         case TypeKind::Any:
             return {false, none};
         case TypeKind::TypeParameter: {

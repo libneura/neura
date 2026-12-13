@@ -1,8 +1,8 @@
 error[E0497]: '?' outside a function that returns a Result or an optional
   --> $DIR/propagate-main.nra:10:31
    |
- 9 |     export override let main = func(args: string[]) -> program.ExitCode {
-   |                                                        ---------------- declared here
+ 9 |     export let main = func(args: string[]) -> program.ExitCode {
+   |                                               ---------------- declared here
 10 |         let value = parse("1")?;
    |                               ^ the enclosing function returns ExitCode
    |

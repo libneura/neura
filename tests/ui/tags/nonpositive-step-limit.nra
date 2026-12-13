@@ -1,0 +1,2 @@
+.MaxSteps(steps: 0)
+const identity = func(x: int) -> int => x;

@@ -128,6 +128,7 @@ std::string_view kind_word(const IrProgram& program, SymbolId id) {
     case TagTarget::Method: return "method";
     case TagTarget::Field: return "field";
     case TagTarget::Global: return "binding";
+    case TagTarget::Law: return "law";
     case TagTarget::Local: return "local binding";
     case TagTarget::Parameter: return "parameter";
     }
@@ -201,6 +202,10 @@ IrAttributeValue argument_value(const TagInfo& tag, const TagParameter& paramete
         return attribute_bool(argument.text == "true");
     case 'n':
         if (argument.kind != Kind::Name && argument.kind != Kind::String) throw mismatch();
+        if (tag.id == TagId::RequiresCapability && argument.text != "console" && argument.text != "clock" &&
+            argument.text != "fs" && argument.text != "env" && argument.text != "entropy" &&
+            argument.text != "net" && argument.text != "http_client")
+            throw Diagnostic(argument.span, "unknown module capability " + in_quotes(argument.text)).with_code("E0905");
         return attribute_text(argument.text);
     case 'w': {
         if (argument.kind != Kind::Name && argument.kind != Kind::String) throw mismatch();
@@ -232,6 +237,8 @@ IrAttributeValue argument_value(const TagInfo& tag, const TagParameter& paramete
             if (error != std::errc{} || end != text.data() + text.size())
                 throw Diagnostic(argument.span, "the integer " + text + " does not fit in 64 bits")
                     .with_code("E0905").label("out of range for ." + std::string(tag.name));
+            if (tag.id == TagId::MaxSteps && value <= 0)
+                throw Diagnostic(argument.span, ".MaxSteps requires a positive step limit").with_code("E0905");
             return attribute_signed(value);
         }
         if (parameter.type == 'x' && argument.kind == Kind::Float) return attribute_text(argument.text);
@@ -612,6 +619,7 @@ std::string_view tag_target_name(TagTarget target) {
     case TagTarget::Method: return "method";
     case TagTarget::Field: return "field";
     case TagTarget::Global: return "file or module binding";
+    case TagTarget::Law: return "law";
     case TagTarget::Local: return "local binding";
     case TagTarget::Parameter: return "parameter";
     }
@@ -627,6 +635,7 @@ std::string describe_tag_targets(std::uint32_t mask) {
         {Module, "modules"}, {Class, "classes"}, {Interface, "interfaces"}, {Enum, "enums"},
         {Variant, "enum variants"}, {Function, "functions"}, {Method, "methods"}, {Field, "fields"},
         {Global, "file and module bindings"}, {Local, "local bindings"}, {tag_targets::Parameter, "parameters"},
+        {Law, "laws"},
     };
     std::vector<std::string_view> parts;
     for (const auto& [flag, name] : names)
@@ -675,6 +684,23 @@ void print_tag_catalogue(std::ostream& out) {
 
 bool has_tag(const IrSymbol& symbol, TagId tag) { return !tags_of(symbol, tag).empty(); }
 
+std::uint64_t call_step_limit(const IrProgram& program, SymbolId id) {
+    std::uint64_t limit = 0;
+    for (std::size_t depth = 0; valid(program, id) && depth < program.symbols.size(); ++depth) {
+        const auto& function = program.symbols[id];
+        for (const auto* tag : tags_of(function, TagId::MaxSteps)) {
+            const auto& args = tag->value.items[2].items;
+            if (args.size() != 1 || args[0].items.size() != 2 || args[0].items[0].text != "steps" ||
+                args[0].items[1].kind != AttributeValueKind::Signed || attribute_signed_value(args[0].items[1]) <= 0)
+                throw Diagnostic(function.span, ".MaxSteps requires a positive step limit").with_code("E0905");
+            const auto steps = static_cast<std::uint64_t>(attribute_signed_value(args[0].items[1]));
+            if (!limit || steps < limit) limit = steps;
+        }
+        id = function.overrides;
+    }
+    return limit;
+}
+
 std::optional<std::string> tag_text(const IrSymbol& symbol, TagId tag, std::string_view argument) {
     const auto found = tags_of(symbol, tag);
     if (found.empty()) return std::nullopt;
@@ -713,6 +739,7 @@ TagTarget tag_target(const IrProgram& program, SymbolId id) {
     if (static_owner) owner = program.symbols[owner].owner;
     switch (symbol.kind) {
     case SymbolKind::Module: return TagTarget::Module;
+    case SymbolKind::Law: return TagTarget::Law;
     case SymbolKind::Class: return TagTarget::Class;
     case SymbolKind::Interface: return TagTarget::Interface;
     case SymbolKind::Enum: return TagTarget::Enum;
@@ -938,11 +965,11 @@ void finish_tags(const IrProgram& program, SymbolId first, std::size_t mark,
         for (SymbolId id = first; id < program.symbols.size(); ++id) {
             const auto& item = program.symbols[id];
             if (item.kind != SymbolKind::Class && item.kind != SymbolKind::Interface &&
-                item.kind != SymbolKind::Function)
+                item.kind != SymbolKind::Function && item.kind != SymbolKind::Module)
                 continue;
             const auto declared = spans(id);
             if (!declared) continue;
-            if (item.kind == SymbolKind::Class && valid(program, item.base))
+            if ((item.kind == SymbolKind::Class || item.kind == SymbolKind::Module) && valid(program, item.base))
                 check_supertype(id, item.base, declared->base.value_or(declared->name), true);
             if (item.kind == SymbolKind::Class || item.kind == SymbolKind::Interface) {
                 for (std::size_t i = 0; i < item.interfaces.size(); ++i) {

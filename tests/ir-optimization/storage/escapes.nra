@@ -1,7 +1,7 @@
 // One function for each way that an array or a reference escapes the storage
 // that holds it (docs/design/Storage030.md, "Regions").
 let Escapes = module (
-    let table: int[] = [0];
+    let lookup_data: int[] = [0];
 
     export let Holder = class (
         export let items: int[];
@@ -21,7 +21,7 @@ let Escapes = module (
     );
 
     export let to_global = func(source: int[]) {
-        table = source;
+        lookup_data = source;
     };
 
     export let stored_in_list = func(source: int[], rows: List<int[]>) {
@@ -76,7 +76,7 @@ let Escapes = module (
     };
 
     export let returns_global = func() -> int[] {
-        return table;
+        return lookup_data;
     };
 
     export let returns_field = func(holder: Holder) -> int[] {

@@ -1,0 +1,43 @@
+// A table saves each arm exactly once, including the default. The key's
+// discriminant chooses the value even when the variant has a payload.
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Page = enum (Home, Part { id: int64 }, Help, Search);
+const Pages = table<Page, string> (
+    Page.Part => "/parts/{id}",
+    _ => "/",
+);
+last path = Pages[Page.Part { id: 7 }];
+
+let App = module:program.Entry (
+    let trace = "";
+    let note = func(piece: string) -> string {
+        trace += piece;
+        return piece;
+    };
+
+    let choices = func -> table<Page, string> =>
+        table (Page.Help => note("H"), Page.Home => note("A"), _ => note("D"));
+
+    let pick = func -> Page {
+        trace += "K";
+        return Page.Part { id: 9 };
+    };
+
+    let value_for = func<T>(items: table<bool, T>, key: bool) -> T => items[key];
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(path);
+        console.print_line(choices()[pick()] + " " + trace);
+        last saved = choices();
+        console.print_line(saved[Page.Home] + saved[Page.Search] + saved[Page.Help] + " " + trace);
+        last flags = table (true => "Y", false => "N");
+        console.print_line(value_for<string>(flags, true) + flags[false]);
+        last counts: table<bool, uint8> = table (_ => 255);
+        console.print_line(counts[true].to_string());
+        last pairs = table (false => (false, 7), true => (true, 5));
+        console.print_line(pairs[true][1].to_string());
+        return program.ExitCode.Ok;
+    };
+);

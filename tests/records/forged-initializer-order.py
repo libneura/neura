@@ -35,7 +35,7 @@ const C = class (export a: int) (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let c = new C(3);
         console.print_line($"{c.x} {c.y} {c.s}");
         return program.ExitCode.Ok;

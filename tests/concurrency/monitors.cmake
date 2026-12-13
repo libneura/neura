@@ -215,7 +215,7 @@ const quadruple = func(value: int64) -> int64 => lib.double(lib.double(value));
 const work = func(counter: lib.Counter, point: lib.Point) -> int64 => counter.add(quadruple(point.x));
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let counter = new lib.Counter();
         scope {
             for (let i: int64 = 1; i <= 4; i++) {

@@ -110,3 +110,11 @@ NEURA_ATTRIBUTE(FieldDefault, 33, "field.default", on_field, false, "b")
 // NeuraIR 1.23: a `mut` method of a record (Types.md, Records): the borrow
 // box type `&R` through which the method receives the caller's place.
 NEURA_ATTRIBUTE(FunctionMut, 34, "function.mut", on_function, false, "y")
+// A module requirement with no storage or concrete representation.
+NEURA_ATTRIBUTE(ModuleRequirement, 35, "module.requirement", symbol_kind_bit(SymbolKind::Global) | symbol_kind_bit(SymbolKind::Alias), false, "b")
+// The source type of a declaration whose opaque aliases have been erased.
+NEURA_ATTRIBUTE(PublicType, 36, "module.public_type", on_declarations, false, "y")
+NEURA_ATTRIBUTE(Comptime, 50, "module.comptime", symbol_kind_bit(SymbolKind::Global), false, "b")
+NEURA_ATTRIBUTE(ContractDigest, 51, "module.digest", symbol_kind_bit(SymbolKind::Module), false, "t")
+// Complete source signature when an enum variant has an opaque payload.
+NEURA_ATTRIBUTE(PublicPayload, 52, "module.public_payload", symbol_kind_bit(SymbolKind::Variant), false, "*y")

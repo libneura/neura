@@ -3,7 +3,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let items: List<int> = new([1, 2, 3]);
         items.remove_at(0);
         console.print_line(items.length.to_string());

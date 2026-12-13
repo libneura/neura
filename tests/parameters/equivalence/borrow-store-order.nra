@@ -24,7 +24,7 @@ const incs = func(a: &string) -> int {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let p = P(1, 2, Q(3, "a"));
         let h = new H();
         let acc = 0;

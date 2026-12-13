@@ -19,7 +19,7 @@ const twice = func(p: P) -> P {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let p = P(1, 2, Inner(3, "a"));
         p.x = 10;
         p.x += 5;

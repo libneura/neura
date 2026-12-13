@@ -14,7 +14,7 @@ let Optionals = module:program.Entry (
         return value.hash_code();
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let absent_class: class? = nil;
         let absent_box: Box? = nil;
         let absent_int: int? = nil;

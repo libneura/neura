@@ -41,7 +41,7 @@ const read_frozen = func() -> int => list.get(0);
 def application(declarations, body):
     return PRELUDE + declarations + f"""
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         {body}
         return program.ExitCode.Ok;
     }};

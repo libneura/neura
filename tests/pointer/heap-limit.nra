@@ -79,7 +79,7 @@ const make = func -> SharedPointer<Holder> {
 };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let mode = if (args.length != 0) args[0] else "plain";
         let kept = chain(300);
         let extra: int64 = 0;

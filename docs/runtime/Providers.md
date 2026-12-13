@@ -4,6 +4,20 @@ This page owns the host services and protocols of the application hosts that [th
 
 *Status: implemented in the browser runtime on 2026-11-17 by autonomous agents, awaiting owner confirmation; the desktop section has its own status line.* The model host of `neura run --ui-host=model` is not implemented yet; the server host's services are in [Server host](ServerHost.md). `neura.http.fetch` is served in the browser here and by the native runner under `--allow-http-client` ([Native HTTP client services](NVM.md#http-client-services)).
 
+## Isolated module sessions in the native runner
+
+The runner binds `neura.modules.open` versions 1 and 2 and the version 1 services `neura.modules.call` and `neura.modules.close` for [Std.Modules](../lang/ModuleInterfaces.md#injection). The host passes archive bytes, the expected contract digest, granted capability names and cumulative step and cell budgets. The runner checks the archive before startup and keeps at most 16 live sessions per host. The provider initializes once and suspends on its private `neura.modules.ready` request. Each operation is a version 1 callback named `neura.module.` followed by the exported name. Closing the session or ending the host run drops its state.
+
+Version 2 of `open` takes a final string containing the host's contract descriptions keyed by digest. When an operation is absent, the runner can evaluate the host's portable default with the original session as receiver. This does not change the arguments to `call` or `close`. Version 1 has no host defaults.
+
+A missing session or operation returns error 1. An invalid archive, contract mismatch or invalid argument returns 4. A failed provider or exhausted budget returns 5 and retires the session. A denied capability returns 14. During recording the host request includes the complete archive. Replay compares the request with its record and uses the recorded result.
+
+## Certified module handles in the native runner
+
+The version 1 service `neura.modules.certify` takes archive bytes, a positive `int64` block limit, the expected digest and a string containing the host contract descriptions. It returns a `uint64` selector only after [finite verification](../lang/ModuleInterfaces.md#direct-certified-injection) succeeds. A failed check returns 4. Each run has room for 16 selectors, distinct from its session ids. No provider service is available while checking a circuit.
+
+Version 1 of `neura.modules.lookup` takes the selector, an operation name and a list of `uint32` argument discriminants. It validates arity and ranges and returns the verified `uint32` result discriminant. The host circuit checks the result before constructing the typed value. Both requests participate in record and replay. Ending the run releases all selectors.
+
 ## Browser adapter interface
 
 `nvm.wasm` exports `neura_wasm_interface()`, which returns the interface version, 1. The adapter checks it before any other call and rejects a module with another version, naming both. Version 1 consists of the exports below and the records they use. Every number is little-endian and every pointer is a wasm32 address.

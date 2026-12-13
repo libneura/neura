@@ -22,7 +22,7 @@ const both = func(r: &R, v: &int) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let h = new H();
         const old = h.xs;
         poke(&h.xs[0].x, h);

@@ -116,8 +116,8 @@ export let OrderLedger = module:program.Entry (
         };
     );
 
-    let totals_for = func(table: hash_map.Map<string, Totals>, key: string) -> Totals =>
-        table.get_or_put(key, func() -> Totals => new Totals(key));
+    let totals_for = func(totals_by_key: hash_map.Map<string, Totals>, key: string) -> Totals =>
+        totals_by_key.get_or_put(key, func() -> Totals => new Totals(key));
 
     let by_key = func(a: Totals, b: Totals) -> ordering.Ordering => strings.compare(a.key, b.key);
 
@@ -155,8 +155,8 @@ export let OrderLedger = module:program.Entry (
         return orders;
     };
 
-    let sorted_totals = func(table: hash_map.Map<string, Totals>) -> List<Totals> {
-        last values = table.values();
+    let sorted_totals = func(totals_by_key: hash_map.Map<string, Totals>) -> List<Totals> {
+        last values = totals_by_key.values();
         sorting.sort<Totals>(values, by_key);
         return values;
     };
@@ -179,7 +179,7 @@ export let OrderLedger = module:program.Entry (
         return value;
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         if (args.length != 1) {
             return program.ExitCode.Failure;
         }

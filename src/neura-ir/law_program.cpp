@@ -1,9 +1,15 @@
 #include "law_program.hpp"
 
 #include "law_core.hpp"
+#include "integer.hpp"
+#include "attributes.hpp"
+#include "purity.hpp"
+#include "tags.hpp"
 #include "util/source_map.hpp"
 
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <set>
 #include <tuple>
 
@@ -13,8 +19,8 @@ namespace {
 using LawKey = std::pair<SymbolId, SymbolId>;
 
 bool same_term(const LawTerm& a, const LawTerm& b) {
-    return std::tie(a.kind, a.type, a.symbol, a.receiver, a.index) ==
-               std::tie(b.kind, b.type, b.symbol, b.receiver, b.index) &&
+    return std::tie(a.kind, a.type, a.symbol, a.receiver, a.index, a.text) ==
+               std::tie(b.kind, b.type, b.symbol, b.receiver, b.index, b.text) &&
            std::ranges::equal(a.terms, b.terms, same_term);
 }
 
@@ -38,6 +44,9 @@ const Span& location(const std::map<SymbolId, Span>& spans, SymbolId id, const I
     throw Diagnostic(span, std::move(text)).with_code("E1409");
 }
 
+#include "law_tags.inc"
+#include "law_invariants.inc"
+
 std::vector<SymbolId> lineage(const IrProgram& program, SymbolId module) {
     std::vector<SymbolId> chain;
     std::set<SymbolId> seen;
@@ -50,17 +59,20 @@ std::vector<SymbolId> lineage(const IrProgram& program, SymbolId module) {
     return chain;
 }
 
-bool has_abstract_method(const IrProgram& program, const std::vector<SymbolId>& chain,
+bool has_requirement(const IrProgram& program, const std::vector<SymbolId>& chain,
                          const std::vector<std::vector<SymbolId>>& children) {
     std::set<SymbolId> implemented;
     for (const auto scope : chain) {
         for (const auto id : children[scope]) {
             const auto& member = program.symbols[id];
-            if (member.kind != SymbolKind::Function || !member.exported) continue;
-            if (!member.has_body && !member.external && !implemented.contains(id)) return true;
-            if (!member.has_body && !member.external) continue;
+            if (!member.exported) continue;
+            const bool required = member.kind == SymbolKind::Function
+                ? !member.has_body && !member.external : has_attribute(member, AttributeId::ModuleRequirement);
+            if (required && !implemented.contains(id)) return true;
+            if (required) continue;
             for (auto override_of = member.overrides; override_of != no_symbol;
                  override_of = program.symbols[override_of].overrides) {
+                if (override_of >= program.symbols.size()) invalid_law(member.span, "invalid requirement target");
                 if (!implemented.insert(override_of).second) break;
             }
         }
@@ -116,6 +128,88 @@ std::set<SymbolId> concrete_providers(const IrProgram& program) {
 
 } // namespace
 
+bool has_law_contracts(const IrProgram& program) {
+    if (!program.laws.empty()) return true;
+    for (const auto& item : program.symbols) {
+        if (item.kind == SymbolKind::Law) return true;
+        if (item.kind != SymbolKind::Function || item.attributes.empty()) continue;
+        const auto tagged = [&](TagId id) { return has_tag(item, id); };
+        if (std::ranges::any_of(algebraic_tags, tagged) || std::ranges::any_of(effect_tags, tagged)) return true;
+    }
+    return false;
+}
+
+void lower_law_tags(IrProgram& program, SymbolId first) {
+    auto& symbols = program.symbols;
+    const auto end = symbols.size();
+    for (auto id = first; id < end; ++id) {
+        if (symbols[id].kind != SymbolKind::Function || symbols[id].attributes.empty()) continue;
+        for (const auto tag : algebraic_tags) {
+            if (!has_tag(symbols[id], tag) || repeats_law_tag(program, id, tag)) continue;
+            const auto spec = tag_law(program, id, tag);
+            IrLawRecord record;
+            record.law_symbol = symbols.size();
+            record.owner = symbols[id].owner;
+            record.introductions = spec.count;
+            if (symbols[id].has_body) {
+                record.status = LawStatus::Proven;
+                record.certificate = LawProof{LawProofKind::Decide, spec.span};
+            }
+            IrSymbol law{};
+            law.kind = SymbolKind::Law;
+            law.name = spec.name;
+            law.span = spec.span;
+            law.owner = record.owner;
+            law.type = {TypeKind::Void, "void", no_symbol, {}};
+            law.constant = true;
+            law.exported = symbols[id].exported;
+            symbols.push_back(std::move(law));
+            for (std::uint32_t index = 0; index < spec.count; ++index) {
+                IrSymbol binder{};
+                binder.kind = SymbolKind::Parameter;
+                binder.name = index == 0 ? "x" : index == 1 ? "y" : "z";
+                binder.owner = record.law_symbol;
+                binder.span = spec.span;
+                binder.constant = true;
+                binder.type = spec.input;
+                symbols[record.law_symbol].parameters.push_back(symbols.size());
+                symbols.push_back(std::move(binder));
+            }
+            record.statement = tagged_statement(program, id, tag, spec, symbols[record.law_symbol].parameters);
+            program.laws.push_back(std::move(record));
+        }
+    }
+}
+
+std::size_t tested_cases(const IrSymbol& law) {
+    const auto text = tag_text(law, TagId::Tested, "cases").value_or("");
+    std::size_t count = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), count);
+    if (error != std::errc{} || end != text.data() + text.size() || !count || count > 1000000)
+        invalid_law(tag_span(law, TagId::Tested).value_or(law.span),
+                    ".Tested requires a case count from 1 to 1000000");
+    return count;
+}
+
+std::vector<std::size_t> tested_laws(const IrProgram& program) {
+    std::vector<std::size_t> result;
+    if (program.laws.empty()) return result;
+    std::vector<std::vector<SymbolId>> children(program.symbols.size());
+    for (SymbolId id = 0; id < program.symbols.size(); ++id) {
+        if (const auto owner = program.symbols[id].owner; owner < children.size()) children[owner].push_back(id);
+    }
+    for (std::size_t i = 0; i < program.laws.size(); ++i) {
+        const auto& law = program.laws[i];
+        if (law.status == LawStatus::Tested && !has_requirement(program, lineage(program, law.owner), children))
+            result.push_back(i);
+    }
+    return result;
+}
+
+std::string provider_law_name(const IrProgram& program, const IrLawRecord& record) {
+    return qualified_law_name(program, record.owner) + "." + program.symbols[record.law_symbol].name;
+}
+
 std::string qualified_law_name(const IrProgram& program, SymbolId id) {
     std::string result = program.symbols[id].name;
     for (auto owner = program.symbols[id].owner;
@@ -128,7 +222,7 @@ std::string qualified_law_name(const IrProgram& program, SymbolId id) {
 std::set<SymbolId> law_purity_requirements(const IrProgram& program) {
     std::set<SymbolId> requirements;
     for (const auto& law : program.laws) {
-        if (law.status != LawStatus::Abstract) continue;
+        if (law.status != LawStatus::Abstract && law.status != LawStatus::Tested) continue;
         const auto walk = [&](const auto& self, const LawTerm& term) -> void {
             if (term.kind == LawTermKind::Call && term.symbol < program.symbols.size()) {
                 const auto& function = program.symbols[term.symbol];
@@ -154,7 +248,7 @@ bool same_law_record(const IrLawRecord& a, const IrLawRecord& b) {
 
 void check_program_laws(IrProgram& program, std::size_t fuel, LawCheckOrigin origin,
                         const LawCheckSites& sites) {
-    if (program.laws.empty()) return;
+    if (!has_law_contracts(program)) return;
     const auto& symbols = program.symbols;
     std::map<LawKey, IrLawRecord*> records;
     std::vector<std::vector<SymbolId>> children(symbols.size());
@@ -162,16 +256,57 @@ void check_program_laws(IrProgram& program, std::size_t fuel, LawCheckOrigin ori
         const auto owner = symbols[id].owner;
         if (owner < symbols.size()) children[owner].push_back(id);
     }
+    // Install every implicit proof before checking the first explicit
+    // one. A forward reference to an inherited lemma must see its proof,
+    // and an importer must recheck the recorded proof, never fill a gap.
+    std::set<LawKey> implicit;
+    if (origin == LawCheckOrigin::Source) {
+        std::map<LawKey, std::size_t> existing;
+        for (std::size_t i = 0; i < program.laws.size(); ++i)
+            existing.emplace(LawKey{program.laws[i].law_symbol, program.laws[i].owner}, i);
+        for (SymbolId module = 0; module < symbols.size(); ++module) {
+            if (symbols[module].kind != SymbolKind::Module || symbols[module].base == no_symbol) continue;
+            const auto chain = lineage(program, module);
+            if (!symbols[module].constant && has_requirement(program, chain, children)) continue;
+            for (const auto base : chain) {
+                if (base == module) continue;
+                for (const auto id : children[base]) {
+                    if (symbols[id].kind != SymbolKind::Law || !symbols[id].exported ||
+                        existing.contains({id, module})) continue;
+                    for (const auto parent : chain) {
+                        const auto found = existing.find({id, parent});
+                        if (found == existing.end()) continue;
+                        auto record = program.laws[found->second];
+                        if (record.status == LawStatus::Proven) break;
+                        record.owner = module;
+                        record.footprint.clear();
+                        if (record.status == LawStatus::Abstract) {
+                            record.status = LawStatus::Proven;
+                            record.certificate = LawProof{LawProofKind::Decide,
+                                location(sites.bases, module, symbols[module])};
+                            implicit.emplace(id, module);
+                        }
+                        program.laws.push_back(std::move(record));
+                        break;
+                    }
+                }
+            }
+        }
+    }
     for (auto& law : program.laws) {
         const auto& span = law.statement.span;
         if (law.law_symbol >= symbols.size() || symbols[law.law_symbol].kind != SymbolKind::Law ||
-            law.owner >= symbols.size() || symbols[law.owner].kind != SymbolKind::Module ||
+            law.owner >= symbols.size() ||
+            (symbols[law.owner].kind != SymbolKind::Module && symbols[law.owner].kind != SymbolKind::Class) ||
             !records.emplace(LawKey{law.law_symbol, law.owner}, &law).second)
             invalid_law(span, "invalid or repeated law record");
         if (law.status == LawStatus::TrustedAxiom)
             throw Diagnostic(span, "trusted law axioms are deferred to Phase 2").with_code("E1421");
         if (law.certificate.has_value() != (law.status == LawStatus::Proven))
             invalid_law(span, "law status and proof certificate disagree");
+        if ((law.status == LawStatus::Tested) != has_tag(symbols[law.law_symbol], TagId::Tested))
+            invalid_law(span, "law status and .Tested tag disagree");
+        if (law.status == LawStatus::Tested) (void)tested_cases(symbols[law.law_symbol]);
         std::set<std::string_view> names;
         for (const auto& abbreviation : law.abbreviations)
             if (!names.insert(abbreviation.name).second)
@@ -183,6 +318,8 @@ void check_program_laws(IrProgram& program, std::size_t fuel, LawCheckOrigin ori
         if (!item.constant || !records.contains({id, item.owner}))
             invalid_law(item.span, "law symbol is missing its declaration record");
     }
+    verify_tag_contracts(program, records, fuel);
+    if (program.laws.empty()) return;
     const auto concrete = concrete_providers(program);
     for (const auto& [key, record] : records) {
         const auto& item = symbols[key.first];
@@ -190,7 +327,8 @@ void check_program_laws(IrProgram& program, std::size_t fuel, LawCheckOrigin ori
             if (record->status == LawStatus::Abstract && symbols[key.second].constant)
                 throw Diagnostic(item.span, "closed module cannot declare abstract law '" +
                                             qualified_law_name(program, key.first) + "'").with_code("E1416");
-            if (record->status == LawStatus::Abstract && concrete.contains(key.second))
+            if (record->status == LawStatus::Abstract && concrete.contains(key.second) &&
+                !has_requirement(program, lineage(program, key.second), children))
                 throw Diagnostic(item.span, "concrete module has no proof for '" +
                                             qualified_law_name(program, key.first) + "'").with_code("E1403")
                     .help("add a checked '| proof:' to the declaration");
@@ -199,7 +337,7 @@ void check_program_laws(IrProgram& program, std::size_t fuel, LawCheckOrigin ori
         const auto chain = lineage(program, key.second);
         const auto original = records.find({key.first, item.owner});
         if (!item.exported || original == records.end() ||
-            std::ranges::find(chain, item.owner) == chain.end() || record->status != LawStatus::Proven ||
+            std::ranges::find(chain, item.owner) == chain.end() || record->status == LawStatus::Abstract ||
             record->introductions != original->second->introductions ||
             !std::ranges::equal(record->abbreviations, original->second->abbreviations, same_abbreviation) ||
             !same_term(record->statement, original->second->statement))
@@ -241,9 +379,32 @@ void check_program_laws(IrProgram& program, std::size_t fuel, LawCheckOrigin ori
     LawCheckSession checker(program, fuel, inherited_failure);
     const auto verify = [&](IrLawRecord& law, SymbolId module) {
         try {
+            if (symbols[law.owner].kind == SymbolKind::Class)
+                return InvariantCheck(program, law, fuel).verify();
             return checker.check(law, module);
         } catch (Diagnostic& error) {
-            if (!error.argument("law")) error.arg("law", qualified_law_name(program, law.law_symbol));
+            const auto name = provider_law_name(program, law);
+            if (!error.argument("law")) error.arg("law", name);
+            if (implicit.contains({law.law_symbol, module}) &&
+                (error.code() == "E1415" || (error.code() == "E1409" &&
+                 std::string_view(error.what()).starts_with("decide")))) {
+                const auto& member = symbols[law.law_symbol];
+                const auto& declaration = symbols[module].span;
+                auto failure = Diagnostic(location(sites.bases, module, symbols[module]),
+                                          "cannot prove '" + name + "' automatically: " + error.what())
+                    .with_code("E1404").arg("law", name).label(member.span, "abstract law declared here")
+                    .help("supply an explicit 'proof let " + member.name + ": ...;' in the provider");
+                if (declaration.length >= 2) {
+                    const auto insertion = source_span(declaration.file, declaration.offset + declaration.length - 2, 0);
+                    if (insertion) {
+                        const auto proof = "proof let " + member.name + ": { /* proof */ };";
+                        failure.suggest("insert a proof skeleton", *insertion,
+                                        insertion->column == 1 ? "    " + proof + "\n" : proof + " ",
+                                        Applicability::HasPlaceholders);
+                    }
+                }
+                throw failure;
+            }
             throw;
         }
     };
@@ -258,7 +419,7 @@ void check_program_laws(IrProgram& program, std::size_t fuel, LawCheckOrigin ori
     for (SymbolId module = 0; module < symbols.size(); ++module) {
         if (symbols[module].kind != SymbolKind::Module || symbols[module].base == no_symbol) continue;
         const auto chain = lineage(program, module);
-        const bool abstract = !concrete.contains(module) && has_abstract_method(program, chain, children);
+        const bool abstract = !symbols[module].constant && has_requirement(program, chain, children);
         std::set<SymbolId> seen;
         for (const auto base : chain) {
             if (base == module) continue;
@@ -284,23 +445,10 @@ void check_program_laws(IrProgram& program, std::size_t fuel, LawCheckOrigin ori
                 }
                 if (explicit_proof != records.end()) continue;
                 auto& record = *inherited->second;
-                if (record.status == LawStatus::Abstract) {
-                    if (abstract && !symbols[module].constant) continue;
-                    const auto& span = location(sites.bases, module, symbols[module]);
-                    auto error = Diagnostic(span, "missing proof for inherited law '" +
-                                                  qualified_law_name(program, law_id) + "'").with_code("E1404")
-                        .label(law.span, "abstract law declared here");
-                    const auto& declaration = symbols[module].span;
-                    if (declaration.length >= 2) {
-                        const auto insertion = source_span(declaration.file, declaration.offset + declaration.length - 2, 0);
-                        if (insertion) {
-                            const auto proof = "proof let " + law.name + ": { /* proof */ };";
-                            error.suggest("insert a proof skeleton", *insertion,
-                                          insertion->column == 1 ? "    " + proof + "\n" : proof + " ",
-                                          Applicability::HasPlaceholders);
-                        }
-                    }
-                    throw error;
+                if (record.status == LawStatus::Abstract || record.status == LawStatus::Tested) {
+                    if (abstract) continue;
+                    invalid_law(location(sites.bases, module, symbols[module]),
+                                "missing inherited law record for '" + qualified_law_name(program, law_id) + "'");
                 }
                 // A proof that unfolds no definitions can still depend on the
                 // totality of a call whose implementation was overridden.

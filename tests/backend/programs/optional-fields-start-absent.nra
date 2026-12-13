@@ -35,7 +35,7 @@ let Fields = module:program.Entry (
         export let held: T?;
     );
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let bare = new Bare();
         console.print_line(bare.label + " " + (bare.box == nil).to_string() + " " + (bare.count == nil).to_string());
         let partial = new Partial(3);

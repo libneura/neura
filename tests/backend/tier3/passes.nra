@@ -14,7 +14,7 @@ let Tier3Passes = module:program.Entry (
         console.print_line(label + " " + value.to_string());
     };
 
-    let table = func(size: int32) -> List<int64> {
+    let make_table = func(size: int32) -> List<int64> {
         let values: List<int64> = new;
         for (let i = 0; i < size; i = i + 1) {
             values.append((i * 3) as int64);
@@ -81,7 +81,7 @@ let Tier3Passes = module:program.Entry (
         return fallback;
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let kind = "window";
         if (args.length > 0) {
             kind = args[0];
@@ -89,7 +89,7 @@ let Tier3Passes = module:program.Entry (
         let first = parse(args, 1, 40);
         let second = parse(args, 2, 0);
         if (kind == "window") {
-            report("window", window(table(first), second));
+            report("window", window(make_table(first), second));
         } else if (kind == "count") {
             report("count", count_to(first, second));
         } else if (kind == "digits") {

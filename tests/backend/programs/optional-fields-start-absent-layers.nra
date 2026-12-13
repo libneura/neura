@@ -34,7 +34,7 @@ let Layers = module:program.Entry (
 
     let describe = func<T>(cell: Cell<T>) -> string => if (cell.held == nil) "absent" else "present";
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let derived = new Derived();
         console.print_line(derived.seen);
         let outer = new Cell<Box?>();

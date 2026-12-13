@@ -9,7 +9,7 @@ import Std.Core.Result as result;
 // generation changes between the first and second output, so the generator reseeds from the operating system
 // before the second output and not before the third. The replay fails if the program makes any other request.
 export let ForkSafeReseed = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let generator = result.expect<drbg.ChaCha20Drbg>(drbg.fork_safe(), "fork_safe");
         for (let i in 0 .. 3) {
             console.print_line(hex.encode(generator.fill(16)));

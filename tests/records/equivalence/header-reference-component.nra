@@ -11,7 +11,7 @@ const Cell = class (export slot: &int) (
 let stored = 4;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let cell = new Cell(&stored);
         stored = 10;
         console.print_line(cell.snapshot.to_string() + " " + cell.twice.to_string() + " " +

@@ -27,7 +27,7 @@ const text = func<T: Convertible<string>>(item: T) -> string => item as string;
 const wide = func(value: int64) -> int64 => value;
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let r = new Reading(7);
         let c: Convertible<int64> = r;
         let s: Convertible<string> = r;

@@ -6,7 +6,7 @@ import Std.Program as program;
 import Std.Net.Socket.RawSocket as raw;
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let _ = raw.open(net_address.AddressFamily.Ipv4, 256);
         return program.ExitCode.Ok;
     };

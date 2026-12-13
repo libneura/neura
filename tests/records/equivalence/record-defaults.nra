@@ -74,7 +74,7 @@ const all = func<C: Count>(xs: List<C>) -> string {
 const in_task = func(p: Plain) -> string => p.describe();
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let square = Square(3);
         console.print_line(square.twice().to_string() + " " + square.name() + " " + double(square).to_string() + " " + double(Rect(2, 5)).to_string());
         console.print_line(Rect(2, 5).label() + " " + labelled(Rect(1, 1)));

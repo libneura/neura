@@ -9,7 +9,7 @@ import Std.Core.Result as result;
 // prefix and a link to a directory outside it. Prints ESCAPED when a read
 // returns the text outside, and the counts otherwise.
 let Race = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last reads = match (int.parse(args[0])) {
             result.Result.Ok(count) => count,
             result.Result.Err(_) => 0,

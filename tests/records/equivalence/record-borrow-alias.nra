@@ -27,7 +27,7 @@ const move_int = func(a: &int, b: &int) -> int {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         const a = new H(P(1, 2), 3, Q(P(4, 5), 6), new([P(7, 8)]));
         const b = a;
         console.print_line(move_record(&a.p, &b.p).to_string() + " " + a.p.to_string());

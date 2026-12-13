@@ -129,7 +129,7 @@ const honest = func -> void {
 };
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last mode = if (args.length > 0) args[0] else "typed";
         if (mode == "join-unfinished") {
             let (gate_out, gate, gate_closer) = channels.open<int>(0);

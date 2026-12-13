@@ -17,7 +17,7 @@ export let Main = module:program.Entry (
         return values;
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let items = linked_list.create<List<int>>();
         let total: int64 = 0;
         let round = 0;

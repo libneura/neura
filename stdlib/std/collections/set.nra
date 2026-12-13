@@ -27,8 +27,8 @@ export let Set = module (
         let printing: bool = false;
 
         /// @brief Adopts the empty table and the key operations supplied by the module factory.
-        export let init = func(seal: Seal, table: hash_core.HashCore, hash: func(T) -> uint32, equal: func(T, T) -> bool) {
-            core = table;
+        export let init = func(seal: Seal, hash_table: hash_core.HashCore, hash: func(T) -> uint32, equal: func(T, T) -> bool) {
+            core = hash_table;
             hash_of = hash;
             same = equal;
         };
@@ -361,10 +361,10 @@ export let Set = module (
         let position: int = 0;
 
         /// @brief Captures the current entry storage and table version.
-        export let init = func(table: hash_core.HashCore, values: List<T>) {
-            core = table;
+        export let init = func(hash_table: hash_core.HashCore, values: List<T>) {
+            core = hash_table;
             source = values;
-            expected = table.modifications;
+            expected = hash_table.modifications;
         };
 
         /// @brief Reports whether another element remains. Traps with `collection modified during iteration` after a structural change.

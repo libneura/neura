@@ -9,7 +9,7 @@ import Std.Core.Result as result;
 import Std.Text.Strings as strings;
 
 export let StringsBenchmark = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let n = result.value_or<int32>(int32s.parse(args[0]), 0);
         let text = builders.create();
         let count = 0;

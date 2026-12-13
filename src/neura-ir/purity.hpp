@@ -97,8 +97,11 @@ public:
     std::optional<Impure> render_effect(SymbolId function, const std::set<std::size_t>& ignored = {}) const;
     // Pure, and every call of it returns normally: its body has no loop and no
     // operation that can trap, it takes part in no cycle of calls, and it calls
-    // only total functions directly. The frame and step limits are run limits,
-    // which an optimized program may meet later than an unoptimized one.
+    // only total functions directly, and neither it nor a declaration it
+    // overrides has .MaxSteps, whose per-call limit traps. The whole-run
+    // frame-depth, heap and step limits are not considered: they are limits
+    // of the machine, which an optimized program may meet later than an
+    // unoptimized one (Laws.md, "Resource limits").
     bool total(SymbolId function) const;
     // The bodies a VirtualCall can run (dispatch.hpp); empty for a call
     // through a function value or on a type parameter.

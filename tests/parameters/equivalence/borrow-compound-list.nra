@@ -19,7 +19,7 @@ const grow = func(v: &int, all: List<P>) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let xs: List<P> = new([P(1, 2)]);
         grow(&xs[0].x, xs);
         console.print_line("not reached");

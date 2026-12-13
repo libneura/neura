@@ -78,7 +78,7 @@ Conversion lowers an operation only where the language defines its result. Where
 
 The build stops with a source diagnostic, before any output is written, for:
 
-- Programs without a unique entry override from `Std.Program.Entry`.
+- Programs without a unique entry implementation from `Std.Program.Entry`.
 - A module call that resolves to an interface function without a body.
 - Generic specialization that does not terminate ([Polymorphism](lang/Polymorphism.md#type-arguments-and-specialization)).
 
@@ -119,7 +119,7 @@ These choices follow the existing contracts where they apply. Where the language
 | Floating point | Specified | IEEE 754 with ties-to-even rounding, subnormals, and no traps. Every NaN result is the canonical quiet NaN. The optimizer does not fold float arithmetic. |
 | Conversions | Specified | Checked: out-of-range integer results and float-to-integer conversions of NaN, infinities, and out-of-range values trap with reason 1. |
 | Negative index | Bounds error | A signed index is checked for a negative value in the graph, which traps with reason 2 before the value is converted to the `uint64` index of the state operation. NVM reports an index at or beyond the length as a bounds fault. |
-| Entry point | [Specified](lang/Modules.md) | The unique function that overrides `Std.Program.Entry.main`. The entry maps `Ok`, `Failure`, and checked `Status(int)` to a process status. The built-in `SysIo` entry is retired. |
+| Entry point | [Specified](lang/Modules.md) | The unique function that implements `Std.Program.Entry.main`. The entry maps `Ok`, `Failure`, and checked `Status(int)` to a process status. The built-in `SysIo` entry is retired. |
 | Module receivers | Dispatch by override chain | Static. A module function is converted once for each concrete module through which it is called. Inside it, calls and global accesses on the module receiver resolve in that module's chain. |
 | Module globals | Storage is open | One storage location per declared global. An inherited global that is not overridden is the same storage through the base and the derived module. An override has its own storage. The IR reference evaluator uses the same rule. |
 | Initialization order | [Specified](lang/Modules.md#initialization) | Literal initializers become NVR global initializers. Other initializers and top-level statements run in a generated start function, files after their imports and each file in source order. A read before initialization is an NVM fault. Optimization keeps the root form of every global initializer, so `2 * 3` is not folded into a literal that would change when its global is set. |

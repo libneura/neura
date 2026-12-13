@@ -430,9 +430,7 @@ NEURA_DIAGNOSTIC(E1031, "unknown or incompatible provider")
 NEURA_DIAGNOSTIC(E1032, "dependency not pinned or not found")
 NEURA_DIAGNOSTIC(E1033, "package cannot be built here")
 
-// Laws and proofs (docs/design/Laws031.md). Reserved codes have explain
-// entries now and become active when their phase implements the diagnostic.
-#define NEURA_RESERVED_DIAGNOSTIC(code, title) NEURA_DIAGNOSTIC(code, title)
+// Laws and proofs (docs/design/Laws031.md).
 NEURA_DIAGNOSTIC(E1401, "reflexivity proof does not match its goal")
 NEURA_DIAGNOSTIC(E1402, "rewrite motive does not match its goal")
 NEURA_DIAGNOSTIC(E1403, "proof leaves a goal undischarged")
@@ -444,17 +442,16 @@ NEURA_DIAGNOSTIC(E1408, "invalid witness for a constructor or contradiction proo
 NEURA_DIAGNOSTIC(E1409, "law or proof term has the wrong type")
 NEURA_DIAGNOSTIC(E1410, "law uses an impure or forbidden operation")
 NEURA_DIAGNOSTIC(E1411, "total equality uses an operation that can trap")
-NEURA_RESERVED_DIAGNOSTIC(E1412, "proof does not establish its trap claim")
+NEURA_DIAGNOSTIC(E1412, "proof does not establish its trap claim")
 NEURA_DIAGNOSTIC(E1413, "recursive proof does not decrease")
 NEURA_DIAGNOSTIC(E1414, "law dependencies form a cycle")
 NEURA_DIAGNOSTIC(E1415, "proof normalization fuel exhausted")
 NEURA_DIAGNOSTIC(E1416, "closed unit contains an abstract law")
-NEURA_RESERVED_DIAGNOSTIC(E1417, "class invariant field is writable without its guard")
-NEURA_RESERVED_DIAGNOSTIC(E1418, "mutable reference escapes an invariant field")
-NEURA_RESERVED_DIAGNOSTIC(E1419, "independent proof checker disagrees with the compiler")
+NEURA_DIAGNOSTIC(E1417, "class invariant field is writable without its guard")
+NEURA_DIAGNOSTIC(E1418, "mutable reference escapes an invariant field")
+NEURA_DIAGNOSTIC(E1419, "independent proof checker disagrees with the compiler")
 NEURA_DIAGNOSTIC(E1420, "axiom declared outside the trusted standard library")
 NEURA_DIAGNOSTIC(E1421, "law feature unavailable")
-#undef NEURA_RESERVED_DIAGNOSTIC
 
 // Warnings, NEURA_WARNING(code, name, title). The name is what -W<name>,
 // -Wno-<name>, #Allow, and #Deny accept. W0008-W0009 stay free for later

@@ -17,7 +17,7 @@ const single = func() -> (int32,) => (3,);
 const describe = func<T>(value: T) -> string => typeof(value).name;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let pair: (int32, string) = (1, "a");
         let one: (int32,) = (7,);
         console.print_line(pair.to_string() + " " + one.to_string());

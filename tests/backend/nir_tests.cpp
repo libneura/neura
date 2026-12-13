@@ -492,14 +492,14 @@ NEURA_TEST(nir, minor_version_follows_the_features_used) {
     range[6] = 3;
     expect_nir_error(range, "invalid operation tag 59");
     // A class type is never absent from NeuraIR 1.21 on, so a file that names
-    // one needs 1.21, which the writer writes as the newest minor. A file of
+    // one needs 1.21, which the writer writes as 1.24. A file of
     // a released minor that names one is read as it was written, and
     // whoever links it reads the type as its optional (Revision 1.21). Lazy
     // statics need a class, so the file that shows they need 1.5 is the one
     // an older compiler wrote, at 1.5.
     auto statics = write_nir(lower_files({versions / "statics.nra"}));
-    check_equal(static_cast<int>(statics[6]), static_cast<int>(nir_minor_version),
-                "a class type is written as the newest NeuraIR minor");
+    check_equal(static_cast<int>(statics[6]), static_cast<int>(nir_char_minor),
+                "a class type is written as NeuraIR 1.24");
     statics[6] = nir_released_minor;
     read_nir(statics, "statics.nir");
     auto old_statics = read_bytes(versions / "before-tasks" / "statics.nir");
@@ -679,12 +679,12 @@ NEURA_TEST(nir, started_requests_need_1_20_and_round_trip) {
     });
     check(requests > 0 && request_arms > 0, "request operations and request arms were lowered");
     const auto bytes = write_nir(program);
-    // A program that needs 1.20 is written as the newest minor.
-    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_minor_version),
-                "started requests are written as the newest minor");
+    // A program that needs 1.20 is written as 1.24.
+    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_char_minor),
+                "started requests are written as 1.24");
     std::uint16_t minor = 0;
     const auto read = read_nir(bytes, "started.nir", &minor);
-    check_equal(static_cast<int>(minor), static_cast<int>(nir_minor_version), "minor version read");
+    check_equal(static_cast<int>(minor), static_cast<int>(nir_char_minor), "minor version read");
     check(same_program(program, read), "a 1.20 program round-trips: " + mismatch);
     check(write_nir(read) == bytes, "a 1.20 program is rewritten byte for byte");
 
@@ -696,10 +696,10 @@ NEURA_TEST(nir, started_requests_need_1_20_and_round_trip) {
 
     // Without the starting binding and the request nodes, the file is older.
     const auto plain = lower_files({environment.fixtures() / "concurrency" / "discard.nra"});
-    // (A class type in it makes it the newest minor, which is not about
+    // (A class type in it makes it 1.24, which is not about
     // started requests.)
     const auto plain_minor = write_nir(plain)[6];
-    check(plain_minor < nir_started_minor || plain_minor == nir_minor_version,
+    check(plain_minor < nir_started_minor || plain_minor == nir_char_minor,
           "a program without started requests stays below 1.20");
 
     // A select whose send arm sends the constant 4 is not a request arm.
@@ -723,8 +723,8 @@ NEURA_TEST(nir, started_requests_need_1_20_and_round_trip) {
     select.operands[0].text = "4";
     sends.bodies.front().instructions.front() = select;
     auto arm_bytes = write_nir(sends);
-    check_equal(static_cast<int>(arm_bytes[6]), static_cast<int>(nir_minor_version),
-                "a kind 4 arm needs 1.20, written as the newest minor");
+    check_equal(static_cast<int>(arm_bytes[6]), static_cast<int>(nir_char_minor),
+                "a kind 4 arm needs 1.20, written as 1.24");
     arm_bytes[6] = static_cast<std::uint8_t>(nir_released_minor);
     expect_nir_error(arm_bytes, "a started request operation requires NeuraIR format 1.20");
     // A request scheduler call in a file that claims a released minor is
@@ -735,10 +735,10 @@ NEURA_TEST(nir, started_requests_need_1_20_and_round_trip) {
     wait.type = select.type;
     sends.bodies.front().instructions.front() = wait;
     auto wait_bytes = write_nir(sends);
-    check_equal(static_cast<int>(wait_bytes[6]), static_cast<int>(nir_minor_version),
-                "request.wait needs 1.20, written as the newest minor");
+    check_equal(static_cast<int>(wait_bytes[6]), static_cast<int>(nir_char_minor),
+                "request.wait needs 1.20, written as 1.24");
     check(read_nir(wait_bytes, "wait").bodies.front().instructions.front().text == "request.wait",
-          "it reads in the newest minor");
+          "it reads in 1.24");
     wait_bytes[6] = static_cast<std::uint8_t>(nir_released_minor);
     expect_nir_error(wait_bytes, "a started request operation requires NeuraIR format 1.20");
 }
@@ -996,7 +996,7 @@ export let Forge = module (
     std::ofstream(main, std::ios::binary) << R"(import Std.Program as program;
 import Std.Zz.Forge as forge;
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         forge.forge(2u64).cancel();
         return program.ExitCode.Ok;
     };
@@ -1060,7 +1060,7 @@ NEURA_TEST(nir, task_files_are_rejected_when_malformed_or_newer) {
 
     // The minor after the newest is newer than this reader, which accepts
     // the minors 0.3.0 released and its own.
-    const auto accepted = "this reader accepts 1.0 through 1." + std::to_string(nir_released_minor) + " and 1." +
+    const auto accepted = "this reader accepts 1.0 through 1." + std::to_string(nir_released_minor) + ", 1.24 and 1." +
                           std::to_string(nir_minor_version);
     auto newer = bytes;
     newer[6] = static_cast<std::uint8_t>(nir_minor_version + 1);
@@ -1646,6 +1646,12 @@ NEURA_TEST(nir, attribute_registry_matches_its_documentation) {
         {AttributeId::FieldDefault, 33, "field.default", on_field, false, "b"},
         // Types.md, Records: a `mut` method's borrow box.
         {AttributeId::FunctionMut, 34, "function.mut", on_function, false, "y"},
+        {AttributeId::ModuleRequirement, 35, "module.requirement",
+         symbol_kind_bit(SymbolKind::Global) | symbol_kind_bit(SymbolKind::Alias), false, "b"},
+        {AttributeId::PublicType, 36, "module.public_type", on_declarations, false, "y"},
+        {AttributeId::Comptime, 50, "module.comptime", symbol_kind_bit(SymbolKind::Global), false, "b"},
+        {AttributeId::ContractDigest, 51, "module.digest", symbol_kind_bit(SymbolKind::Module), false, "t"},
+        {AttributeId::PublicPayload, 52, "module.public_payload", symbol_kind_bit(SymbolKind::Variant), false, "*y"},
     };
     check_equal(attribute_registry().size(), rows.size(), "registered attributes");
     for (const auto& row : rows) {
@@ -2321,11 +2327,11 @@ NEURA_TEST(nir, nil_tables_are_refused) {
     expect_nir_error(facts_only, "nil-narrowing facts are not part of NeuraIR format 1." + newest);
 
     // A class result and a narrowed read, which the retired analysis
-    // recorded, are written as the newest minor with neither table.
+    // recorded, are written as 1.24 with neither table.
     const auto program = lower_files({backend_dir(environment) / "nir-versions" / "nil-tables.nra"});
     const auto written = write_nir(program);
-    check_equal(static_cast<int>(written[6]), static_cast<int>(nir_minor_version),
-                "nil-tables.nra is written as the newest minor");
+    check_equal(static_cast<int>(written[6]), static_cast<int>(nir_char_minor),
+                "nil-tables.nra is written as 1.24");
     check(last_tag(written, "NILS") == written.size(), "the writer writes no nil summaries");
     check(last_tag(written, "NNIL") == written.size(), "the writer writes no nil-narrowing facts");
 }
@@ -2380,8 +2386,8 @@ void erase_class_types(IrProgram& program) {
 NEURA_TEST(nir, a_scoped_return_needs_the_any_minor_version_without_class_types) {
     auto program = lower_files({backend_dir(environment) / "nir-versions" / "scoped-return.nra"});
     auto bytes = write_nir(program);
-    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_minor_version),
-                "the linked library makes the file the newest minor");
+    check_equal(static_cast<int>(bytes[6]), static_cast<int>(nir_char_minor),
+                "the linked library makes the file 1.24");
     erase_class_types(program);
     std::erase_if(program.bodies, [&](const IrBody& body) {
         return body.owner >= program.symbols.size() || program.symbols[body.owner].owner != 0;
@@ -2416,7 +2422,7 @@ const make = func() -> Flag {
 const take = func(flag: Flag) -> bool => flag.on;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let holder = new Holder();
         holder.flag = make();
         current = make();
@@ -2510,7 +2516,7 @@ const unbounded = func<T>(x: T) -> T => x;
 const same = func<T: Box>(x: T, y: T) -> bool => x.equals(y);
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let box = new Box();
         console.print_line((by_class(box).size() + by_interface(box).size() + unbounded(1)).to_string());
         console.print_line(same(box, box).to_string());
@@ -2579,7 +2585,7 @@ import Std.Program as program;
 let Box = class (export let size: int = 1;);
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let box: Box? = new Box();
         let count: int? = 2;
         console.print_line(((box as Box).size + (count as int)).to_string());
@@ -2781,7 +2787,7 @@ const proof_spelling = func(present: Box?, absent: Box?) -> int32 {
 };
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let present: Box? = new Box();
         let absent: Box? = nil;
         let other = new Box();
@@ -2827,7 +2833,7 @@ let Holder = class (
 const show = func(b: Box) -> int32 => b.n;
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last none: Box? = nil;
         last some: Box? = new Box();
         if (!some) {
@@ -2865,7 +2871,7 @@ import Std.Program as program;
 import "lib.nir".Lib as lib;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let holder = new lib.Holder();
         let some: lib.Box? = new lib.Box();
         let none: lib.Box? = nil;
@@ -3043,8 +3049,9 @@ std::uint32_t forge_proof(IrProgram& program, std::string_view mutation) {
                 auto store = forged_node(IrOp::Store, IrType{TypeKind::Void, "void", no_symbol, {}}, span);
                 store.operands.push_back(forged_node(IrOp::Load, program.symbols[local].type, span, local));
                 store.operands.push_back(forged_node(IrOp::Load, program.symbols[absent].type, span, absent));
-                items.insert(items.begin() + static_cast<std::ptrdiff_t>(i), std::move(store));
+                // Inserting the store invalidates references into items, including span.
                 line = static_cast<std::uint32_t>(span.line);
+                items.insert(items.begin() + static_cast<std::ptrdiff_t>(i), std::move(store));
                 return true;
             }
             return false;
@@ -3262,7 +3269,7 @@ let Box = class (
 );
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let strong: SharedPointer<Box> = new(new Box());
         let cache: SoftPointer<Box> = new(strong);
         console.print_line(cache.is_available().to_string());
@@ -3348,7 +3355,7 @@ const sum = func<T: Additive<T>>(items: T[]) -> T {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let items: int8[] = [100, 20, 7];
         console.print_line(sum(items).to_string());
         return program.ExitCode.Ok;
@@ -3464,7 +3471,7 @@ const sum = func<T: Additive<T>>(items: T[]) -> T {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let items: int8[] = [100, 20, 7];
         let one: int16 = 1;
         console.print_line(sum(items).to_string() + " " + shadow.add(one, one).to_string());
@@ -3676,7 +3683,7 @@ const page = func(params: routing.Params) -> ui.Component =>
     ui.component<string>(new ui.State<string>("part"), new func(title: string) -> ui.View => page_view(title));
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let router = new routing.Router();
         router.add("/parts/{id}", page);
         return program.ExitCode.Ok;
@@ -3901,7 +3908,7 @@ const twice = func(value: int) -> Result<int> {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         for (let value: int in local(2)) {
             console.print_line(value.to_string());
         }
@@ -4494,9 +4501,9 @@ NEURA_TEST(nir, a_library_copy_without_its_metadata_is_refused_at_any_format_ver
         const auto minor = written_minor(all);
         if (whole) std::cout << "nir strip: " << name << ": written at 1." << minor << " without its metadata\n";
         // A file that names a class type needs 1.21, where it is never
-        // absent, and is written as the newest minor.
+        // absent, and is written as 1.24.
         if (!whole && below_1_6.contains(name))
-            check(minor < 6 || minor == nir_minor_version,
+            check(minor < 6 || minor == nir_char_minor,
                   name + " without any metadata is written at 1." + std::to_string(minor));
         judge(name + " without any metadata (format 1." + std::to_string(minor) + ")", message, removed);
     }
@@ -4696,7 +4703,7 @@ let Timed = class : stopwatches.Stopwatch (
 );
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(random.seeded(1).next_uint64().to_string());
         last maybe = Optional<int32>.Some(3);
         console.print_line((maybe ?? 0).to_string());
@@ -5654,7 +5661,7 @@ import Std.Program as program;
 import "lib.nir".Lib as lib;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(lib.make().next_uint64().to_string());
         return program.ExitCode.Ok;
     };
@@ -5750,7 +5757,7 @@ import Std.Crypto.Core.SecretBytes as secret;
 import LIB as lib;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last box = new lib.Box();
         lib.write_url(ui.url("https://example.org/"), box);
         lib.write_random(random.seeded(1), box);
@@ -6010,7 +6017,7 @@ import Std.Program as program;
 import LIB as lib;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last d = lib.make(9);
         console.print_line("tag " + d.tag.to_string());
         d.start();
@@ -6142,7 +6149,7 @@ import Std.Program as program;
 import LIB as lib;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(lib.run(5).to_string());
         return program.ExitCode.Ok;
     };
@@ -6266,7 +6273,7 @@ let labelled = html(label: string) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let view: ui.View = labelled("n");
         let shown: string = "plain";
         console.print_line(shown);
@@ -6625,7 +6632,8 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
          "    );\n",
          "return new D().value();", to_hid0,
          "a program class without a constructor runs the" + tagged + "'Based.Hid0.init'", {}},
-        {"a function of a tagged module", "", "return kinds.Shown.helper();", {{"Shown.helper", "Hidden.helper"}},
+        {"a function of a tagged module", "", "return kinds.Shown.helper();",
+         {{"Kinds.Shown", "Kinds.Hidden"}, {"Shown.helper", "Hidden.helper"}},
          "a program names the" + tagged + "'Kinds.Hidden.helper'", {}},
         {"a tagged base", "export let D = class:kinds.Plain (\n        export let extra = func -> int => 1;\n    );\n",
          "return new D().extra();", to_secret, "a program declaration names the" + tagged + "'Kinds.Secret'", {}},
@@ -6657,7 +6665,7 @@ NEURA_TEST(nir, a_program_names_no_type_or_constructor_tagged_internal) {
     const auto program_text = [](const std::string& import) {
         return "import Std.Io.Console as console;\nimport Std.Program as program;\nimport " + import +
                " as lib;\n\nexport let Main = module : program.Entry (\n"
-               "    export override let main = func(args: string[]) -> program.ExitCode {\n"
+               "    export let main = func(args: string[]) -> program.ExitCode {\n"
                "        console.print_line(lib.run().to_string());\n        return program.ExitCode.Ok;\n    };\n);\n";
     };
     std::ofstream(directory / "main.nra") << program_text("Lib");
@@ -6858,7 +6866,7 @@ import Std.Program as program;
 import LIB as lib;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last d = lib.make(8);
         console.print_line("total " + d.total.to_string());
         d.start();
@@ -7099,7 +7107,7 @@ import Std.Program as program;
 import "lib.nir".Lib as lib;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let count: int32 = 1;
         lib.bump(&count);
         console.print_line(lib.same(new lib.Box()).to_string() + " " + count.to_string());
@@ -7255,7 +7263,7 @@ import Std.Program as program;
 import LIB as lib;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(lib.mark().show());
         console.print_line(lib.plain().show());
         console.print_line(lib.sub().show());
@@ -7349,7 +7357,7 @@ let G = class<T> (
 export let Main = module : program.Entry (
     let apply = func(f: func(int32) -> string, x: int32) -> string => f(x);
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let prefix = "n=";
         console.print_line(apply(func(x: int32) -> string { return prefix + x.to_string(); }, 4));
         last g = new G<int32>(5);
@@ -7490,7 +7498,7 @@ import Std.Reflect.Type.TypeDescriptor as types;
 import Std.Reflect.Dynamic.Variant as variants;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
 )" << body << R"(        return program.ExitCode.Ok;
     };
 );
@@ -8301,7 +8309,7 @@ NEURA_TEST(nir, deferred_last_locals_stored_again_run_as_stored) {
 import Std.Program as program;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last x: int;
         x = 1;
         const g = func() -> int => x;
@@ -9317,7 +9325,7 @@ NEURA_TEST(nir, record_and_char_formats_are_refused_under_older_minors) {
         const auto source = directory / "records.nra";
         std::ofstream(source) << "const P = record (x: int, y: int);\nexport const run = func() -> int => P(1, 2).x;\n";
         const auto bytes = write_nir(lower_files({source}));
-        check_equal(minor_of(bytes), static_cast<int>(nir_minor_version), "a program with a record is the newest minor");
+        check_equal(minor_of(bytes), static_cast<int>(nir_char_minor), "a program with a record is 1.24");
         expect_nir_error(stamped(bytes, nir_released_minor),
                          "a record type requires NeuraIR format 1." + std::to_string(nir_value_records_minor));
     }
@@ -9353,8 +9361,8 @@ NEURA_TEST(nir, record_and_char_formats_are_refused_under_older_minors) {
             const auto source = directory / "structural.nra";
             std::ofstream(source) << "export const run = func() -> bool => " << body;
             const auto bytes = write_nir(lower_files({source}));
-            check_equal(minor_of(bytes), static_cast<int>(nir_minor_version),
-                        std::string(body) + " is the newest minor");
+            check_equal(minor_of(bytes), static_cast<int>(nir_char_minor),
+                        std::string(body) + " is 1.24");
             expect_nir_error(stamped(bytes, nir_released_minor),
                              "a structural '==' requires NeuraIR format 1." + std::to_string(nir_value_records_minor));
         }
@@ -9564,7 +9572,7 @@ const bump = func(v: &In) {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let o = Out(1, In(2, 3));
         bump(&o.inner);
         let xs: List<Out> = new;

@@ -29,36 +29,36 @@ let HostsTests = module (
     };
 
     export let test_entries_in_file_order = func {
-        last table = sample();
-        test.assert_equal<int>(5, table.size());
-        last first = table.entries()[0];
+        last sample_hosts = sample();
+        test.assert_equal<int>(5, sample_hosts.size());
+        last first = sample_hosts.entries()[0];
         test.assert_equal_string("127.0.0.1 localhost loopback", first.to_string());
         test.assert_equal_string("localhost", first.canonical_name());
         test.assert_equal<int>(2, first.names.length);
         // The trailing dot is dropped; the case is kept.
-        test.assert_equal_string("Web.Example", table.entries()[2].canonical_name());
+        test.assert_equal_string("Web.Example", sample_hosts.entries()[2].canonical_name());
     };
 
     export let test_lookup_both_families_and_case = func {
-        last table = sample();
-        test.assert_equal_string("127.0.0.1,::1", texts(table.lookup("localhost")));
-        test.assert_equal_string("127.0.0.1,::1", texts(table.lookup("LOCALHOST.")));
-        test.assert_equal_string("127.0.0.1", texts(table.lookup_v4("localhost")));
-        test.assert_equal_string("::1", texts(table.lookup_v6("localhost")));
-        test.assert_equal_string("192.0.2.10,192.0.2.11", texts(table.lookup("web.example")));
-        test.assert_equal_string("192.0.2.10", texts(table.lookup("WWW")));
-        test.assert_equal_string("fe80::1%eth0", texts(table.lookup("router.local")));
-        test.assert_equal<int>(0, table.lookup("missing.example").length);
-        test.assert_equal<int>(0, table.lookup("broken").length);
+        last sample_hosts = sample();
+        test.assert_equal_string("127.0.0.1,::1", texts(sample_hosts.lookup("localhost")));
+        test.assert_equal_string("127.0.0.1,::1", texts(sample_hosts.lookup("LOCALHOST.")));
+        test.assert_equal_string("127.0.0.1", texts(sample_hosts.lookup_v4("localhost")));
+        test.assert_equal_string("::1", texts(sample_hosts.lookup_v6("localhost")));
+        test.assert_equal_string("192.0.2.10,192.0.2.11", texts(sample_hosts.lookup("web.example")));
+        test.assert_equal_string("192.0.2.10", texts(sample_hosts.lookup("WWW")));
+        test.assert_equal_string("fe80::1%eth0", texts(sample_hosts.lookup("router.local")));
+        test.assert_equal<int>(0, sample_hosts.lookup("missing.example").length);
+        test.assert_equal<int>(0, sample_hosts.lookup("broken").length);
     };
 
     export let test_reverse = func {
-        last table = sample();
-        last names = table.reverse(test.assert_ok<ips.IpAddr>(ips.parse("::1")));
+        last sample_hosts = sample();
+        last names = sample_hosts.reverse(test.assert_ok<ips.IpAddr>(ips.parse("::1")));
         test.assert_equal<int>(2, names.length);
         test.assert_equal_string("localhost", names[0]);
         test.assert_equal_string("ip6-localhost", names[1]);
-        test.assert_equal<int>(0, table.reverse(test.assert_ok<ips.IpAddr>(ips.parse("10.0.0.1"))).length);
+        test.assert_equal<int>(0, sample_hosts.reverse(test.assert_ok<ips.IpAddr>(ips.parse("10.0.0.1"))).length);
     };
 
     export let test_invalid_lines_reported = func {
@@ -113,9 +113,9 @@ let HostsTests = module (
     };
 
     export let test_crlf_lines = func {
-        last table = hosts.parse("10.0.0.1 a\r\n10.0.0.2 b\r\n");
-        test.assert_equal<int>(2, table.size());
-        test.assert_equal_string("10.0.0.2", texts(table.lookup("b")));
+        last sample_hosts = hosts.parse("10.0.0.1 a\r\n10.0.0.2 b\r\n");
+        test.assert_equal<int>(2, sample_hosts.size());
+        test.assert_equal_string("10.0.0.2", texts(sample_hosts.lookup("b")));
         // A Windows table: CRLF line ends, comment lines, a CR before a comment and a blank CRLF line.
         last windows = hosts.parse("# Copyright\r\n#\r\n\r\n127.0.0.1 localhost\r\n::1 localhost\r # loopback\r\n");
         test.assert_equal<int>(2, windows.size());

@@ -8,29 +8,29 @@
 export let UnicodeLookup = module (
     /// @brief The value of the range holding a code point at most 0x10FFFF.
     .[Pure, ThreadSafe]
-    export let range_value = func(table: string, code_point: uint32) -> int {
+    export let range_value = func(rows: string, code_point: uint32) -> int {
         last key = (code_point << 9) | 511;
         let low = 0;
-        let high = table.byte_length / 5;
+        let high = rows.byte_length / 5;
         while (low < high) {
             last middle = low + (high - low) / 2;
-            if (word5(table, middle * 5) <= key) {
+            if (word5(rows, middle * 5) <= key) {
                 low = middle + 1;
             } else {
                 high = middle;
             }
         }
-        return (word5(table, (low - 1) * 5) & 511) as int;
+        return (word5(rows, (low - 1) * 5) & 511) as int;
     };
 
     /// @brief Tests membership in a boundary table: an odd number of boundaries at or below the code point.
     .[Pure, ThreadSafe]
-    export let contains = func(table: string, code_point: uint32) -> bool {
+    export let contains = func(rows: string, code_point: uint32) -> bool {
         let low = 0;
-        let high = table.byte_length / 4;
+        let high = rows.byte_length / 4;
         while (low < high) {
             last middle = low + (high - low) / 2;
-            if (word4(table, middle * 4) <= code_point) {
+            if (word4(rows, middle * 4) <= code_point) {
                 low = middle + 1;
             } else {
                 high = middle;
@@ -41,10 +41,10 @@ export let UnicodeLookup = module (
 
     /// @brief The unsigned word of `width` digits starting at a byte offset.
     .[Pure, ThreadSafe]
-    export let word = func(table: string, offset: int, width: int) -> uint64 {
+    export let word = func(rows: string, offset: int, width: int) -> uint64 {
         let value: uint64 = 0;
         for (let i in 0 .. width) {
-            value = (value << 6) | ((table.byte_at(offset + i) - 48) as uint64);
+            value = (value << 6) | ((rows.byte_at(offset + i) - 48) as uint64);
         }
         return value;
     };
@@ -107,14 +107,14 @@ export let UnicodeLookup = module (
 
     /// @brief The five-digit word at a byte offset.
     .Pure
-    let word5 = func(table: string, offset: int) -> uint32 =>
-        (((table.byte_at(offset) - 48) as uint32) << 24) | (((table.byte_at(offset + 1) - 48) as uint32) << 18) |
-        (((table.byte_at(offset + 2) - 48) as uint32) << 12) | (((table.byte_at(offset + 3) - 48) as uint32) << 6) |
-        ((table.byte_at(offset + 4) - 48) as uint32);
+    let word5 = func(rows: string, offset: int) -> uint32 =>
+        (((rows.byte_at(offset) - 48) as uint32) << 24) | (((rows.byte_at(offset + 1) - 48) as uint32) << 18) |
+        (((rows.byte_at(offset + 2) - 48) as uint32) << 12) | (((rows.byte_at(offset + 3) - 48) as uint32) << 6) |
+        ((rows.byte_at(offset + 4) - 48) as uint32);
 
     /// @brief The four-digit word at a byte offset.
     .Pure
-    let word4 = func(table: string, offset: int) -> uint32 =>
-        (((table.byte_at(offset) - 48) as uint32) << 18) | (((table.byte_at(offset + 1) - 48) as uint32) << 12) |
-        (((table.byte_at(offset + 2) - 48) as uint32) << 6) | ((table.byte_at(offset + 3) - 48) as uint32);
+    let word4 = func(rows: string, offset: int) -> uint32 =>
+        (((rows.byte_at(offset) - 48) as uint32) << 18) | (((rows.byte_at(offset + 1) - 48) as uint32) << 12) |
+        (((rows.byte_at(offset + 2) - 48) as uint32) << 6) | ((rows.byte_at(offset + 3) - 48) as uint32);
 );

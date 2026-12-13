@@ -18,7 +18,7 @@ let width, height: int = note("width", 640), note("height", 480);
 let count, name = pair();
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line($"{width} {height} {count} {name}");
         let a, _, b: int = note("a", 1), note("dropped", 2), note("b", 3);
         const c: int, d: string = pair();

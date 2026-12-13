@@ -34,7 +34,7 @@ const same = func<T>(a: T, b: T) -> bool => a.equals(b);
 const same_box = func<T>(a: Box<T>, b: Box<T>) -> bool => a == b;
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         // 1. A class component calls its 'equals', in component order.
         let holder = Holder(new Key(1), 2);
         let other = Holder(new Key(1), 2);

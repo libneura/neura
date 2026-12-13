@@ -12,6 +12,10 @@ Optional metadata, the source map (`SMAP`), names (`NAME`) and nullability (`OPT
 
 The `LIFT` section ([NVR](runtime/NVR.md#lift-hints)), which records the operations the converter built each block from, is not evidence either: the decompiler does not read it, keeps proving every lifted block by regenerating it from the circuit, and decompiles an image to the same text with or without it. Like any optional section, `disassemble` writes it as a `section "LIFT"` record of hex bytes and `assemble` reproduces it, so a disassembled and edited image keeps its hints; the runtime proves each hint against the edited graph, and a hint that no longer matches leaves its block on the reference evaluator.
 
+## Provider archives
+
+`neura decompile provider.nmod` checks the archive checksum, image structure and declared imports, then reconstructs the embedded image. Unless `--no-provenance` is set, the header distinguishes these checks from the archive's recorded certificates and test-only laws. For an archive with a finite certificate, the header also reports whether the runner can derive a static block bound. The decompiler leaves the certificate unchecked. Use `neura prove provider.nmod` to check the certificates and reproduce the image with the SDK. Add `--verdict` to check the finite tables against the circuit and independently verify the supported laws. See [Module injection](lang/ModuleInterfaces.md#injection).
+
 ## Assembly: the lossless form
 
 `disassemble` writes every record of every table in table order, each with its index, so the text names every field the encoding holds:

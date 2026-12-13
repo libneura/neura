@@ -56,7 +56,7 @@ let DeferDeopt = module:program.Entry (
         return area % 11;
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let sum = 0;
         let square: Shape = new Square(3);
         let strip: Shape = new Strip(4);

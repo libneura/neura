@@ -29,6 +29,10 @@ struct ConversionOptions {
     // this with the test functions, which take no arguments and return void.
     // The first start function is the image's entry.
     std::vector<SymbolId> entries;
+    // A separate session starts by running initializers, then waits for
+    // calls of these explicitly selected operations on this receiver.
+    SymbolId session_receiver = no_symbol;
+    std::vector<SymbolId> session_operations;
     // Preserve an executable stop boundary after every source statement.
     // Debuggers opt in; ordinary builds retain their existing graphs, step
     // counts and image bytes. SMAP then names the statement whose effects
@@ -110,6 +114,7 @@ struct BuildOptions {
 
 // The pipeline shared by `neura build` from source and from .nir: verify the
 // IR, optimize it unless disabled, and convert it.
+void prepare_for_conversion(IrProgram& program, const BuildOptions& options);
 Conversion build(IrProgram program, const BuildOptions& options = {});
 
 } // namespace neura::backend

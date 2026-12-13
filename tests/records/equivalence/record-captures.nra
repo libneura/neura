@@ -53,7 +53,7 @@ const repeat = func(p: P, times: int) -> func() -> sequence.Sequence<P> => new i
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let local = P(10, "local");
         const show = func() -> string => local.to_string() + " " + origin.y;
         console.print_line(show());

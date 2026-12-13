@@ -10,7 +10,7 @@ const P = record (maybe: C?, let k: int) (
 );
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let p = P(new C(4), 0);
         if (p.maybe != nil) {
             p.bump();

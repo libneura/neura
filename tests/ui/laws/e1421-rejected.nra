@@ -3,5 +3,5 @@ let Example = module (
         for value: T;
         claim: { value == value : T };
     );
-        | proof: {==};
+        | todo;
 );

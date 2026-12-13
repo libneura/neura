@@ -2,6 +2,12 @@
 
 #include "aggregate.hpp"
 #include "attributes.hpp"
+#include "circuit/float_circuit.hpp"
+#include "conformance.hpp"
+#include "float.hpp"
+#include "ir-optimization/integer_folding.hpp"
+#include "law_program.hpp"
+#include "module_parameters.hpp"
 #include "nominal.hpp"
 #include "optional_layout.hpp"
 #include "purity.hpp"
@@ -23,17 +29,24 @@ using Step = LawProofKind;
 using Value = std::size_t;
 inline constexpr Value no_value = std::numeric_limits<Value>::max();
 inline constexpr std::size_t max_depth = 512;
+// The nesting of one checking session, counted across the nested checks of
+// the laws a proof applies, each of which starts a run of its own. Without
+// it, 512 nested runs of 512 levels each could exhaust the native stack.
+inline constexpr std::size_t max_session_depth = 4 * max_depth;
 const IrType bool_type{TypeKind::Bool, "bool", no_symbol, {}};
 const IrType arm_index_type{TypeKind::Integer, "uint32", no_symbol, {}};
 
-enum class Head { Open, Boolean, Constructor, Nil, Call, Project, If, Not, Equal, EnumTag, Index };
+enum class Head {
+    Open, Boolean, Constructor, Nil, Call, Project, If, Not, Equal, EnumTag, Index, Arithmetic,
+    Float, FloatCompare, FloatOp, Text, TextLength, TableLookup
+};
 
 struct Normal {
     Head head;
     IrType type;
     SymbolId symbol = no_symbol;
     SymbolId receiver = no_symbol;
-    std::size_t index = 0;
+    std::uint64_t index = 0;
     std::vector<Value> parts{};
     bool non_nil = false;
 };
@@ -51,6 +64,9 @@ struct Proposition {
     std::uint32_t binder = law_no_binding;
     SymbolId binder_symbol = no_symbol;
     std::map<std::uint32_t, Value> values{};
+    bool trap_claim = false;
+    // Quantified bodies close over their type arguments as well as values.
+    std::size_t instance = 0;
 };
 
 struct Scope {
@@ -59,9 +75,14 @@ struct Scope {
     std::map<std::uint32_t, Proposition> assumptions{};
     std::map<Value, Value> refinements{};
     std::map<Value, Value> parents{};
+    // Non-negative inclusive bounds justified by the current branch.
+    std::map<Value, std::uint64_t> minimum{};
+    std::set<std::pair<Value, Value>> below{};
     // A false constructor test rules out that constructor for its subject.
     std::map<Value, std::set<SymbolId>> excluded{};
     std::set<Value> non_nil{};
+    std::vector<Proposition> unnamed{};
+    std::size_t instance = 0;
 };
 
 struct Execution {
@@ -87,7 +108,7 @@ bool quantifier(Term kind) {
 
 [[noreturn]] void partial(const Span& at, const std::string& operation) {
     throw Diagnostic(at, "a total law cannot use " + operation + " because it may trap")
-        .with_code("E1411").help("use an expression that cannot trap; outcome proofs are deferred to Phase 2");
+        .with_code("E1411").help("use a total expression or a checked arithmetic outcome claim");
 }
 
 void type_key(std::string& key, const IrType& type) {
@@ -129,6 +150,7 @@ struct LawCheckSession::Checker {
         }
     }
 
+    using Instance = std::pair<SymbolId, SymbolId>;
     struct Run {
         explicit Run(Checker& session) : session(session), fuel(session.budget) {}
 
@@ -146,6 +168,7 @@ struct LawCheckSession::Checker {
             SymbolId symbol;
             SymbolId module;
             std::vector<bool> non_nil;
+            std::size_t instance = 0;
             auto operator<=>(const Function&) const = default;
         };
         struct ActiveFunction {
@@ -154,9 +177,11 @@ struct LawCheckSession::Checker {
         };
         std::vector<ActiveFunction> functions;
         std::set<Function> validated;
+#include "law_induction.inc"
+
         struct CallEdge {
             Function target;
-            bool decreasing;
+            Changes arguments;
             Span span;
         };
         std::map<Function, std::vector<CallEdge>> function_edges;
@@ -166,9 +191,20 @@ struct LawCheckSession::Checker {
             Run& run;
             explicit Guard(Run& run, const Span& at) : run(run) {
                 run.tick(at);
-                if (++run.depth > max_depth) run.exhausted(at);
+                if (run.depth >= max_depth) run.exhausted(at);
+                if (run.session.depth >= max_session_depth)
+                    throw Diagnostic(at, "law checking nested deeper than " + std::to_string(max_session_depth) +
+                                         " levels across the laws its proofs apply")
+                        .with_code("E1415")
+                        .note("each applied law is checked inside the proof that applies it, and the levels of "
+                              "every nested check count against one limit");
+                ++run.depth;
+                ++run.session.depth;
             }
-            ~Guard() { --run.depth; }
+            ~Guard() {
+                --run.depth;
+                --run.session.depth;
+            }
         };
 
         [[noreturn]] void exhausted(const Span& at) const {
@@ -207,7 +243,7 @@ struct LawCheckSession::Checker {
 
         Value open(const IrType& type, bool non_nil = false, SymbolId binder = no_symbol) {
             return make({Head::Open, type, binder, no_symbol, next_open++, {},
-                         non_nil && type.kind == TypeKind::Object});
+                         non_nil && (type.kind == TypeKind::Object || type.kind == TypeKind::TypeParameter)});
         }
 
         Value boolean(bool value) {
@@ -217,6 +253,11 @@ struct LawCheckSession::Checker {
         Value number(std::size_t value) {
             return make({Head::Index, arm_index_type, no_symbol, no_symbol, value});
         }
+
+#include "law_generics.inc"
+#include "law_integer.inc"
+#include "law_scalars.inc"
+#include "law_tables.inc"
 
         Value known(Value value, const Scope& scope) const {
             auto found = scope.refinements.find(value);
@@ -270,9 +311,25 @@ struct LawCheckSession::Checker {
 
         bool supported(const IrType& type, std::set<SymbolId>& active, const Span& at) {
             Guard guard(*this, at);
-            if (type == bool_type) return true;
+            if (type == bool_type || law_parameter(type, at)) return true;
+            if (allow_abstract && module_alias(session.program, type)) {
+                const auto& requirement = session.symbol(type.symbol, at);
+                return requirement.type == type && has_attribute(requirement, AttributeId::ModuleRequirement);
+            }
+            if (type.kind == TypeKind::Integer)
+                return type.symbol == no_symbol && type.arguments.empty() && specified_integer_format(type).has_value();
+            if (type.kind == TypeKind::Float)
+                return type.symbol == no_symbol && type.arguments.empty() && float_format(type).has_value();
+            if (type.kind == TypeKind::String)
+                return type.symbol == no_symbol && type.arguments.empty() && type.name == "string";
+            if (type.kind == TypeKind::Table) {
+                if (type.symbol != no_symbol || type.name != "table" || type.arguments.size() != 2) return false;
+                const auto& key = type.arguments.front();
+                return (key == bool_type || (key.kind == TypeKind::Enum && key.arguments.empty())) &&
+                       supported(key, active, at) && supported(type.arguments.back(), active, at);
+            }
             if (type.kind == TypeKind::Tuple) {
-                if (type.symbol != no_symbol) return false;
+                if (type.symbol != no_symbol || !type.name.empty() || type.arguments.empty()) return false;
                 return std::ranges::all_of(type.arguments, [&](const IrType& part) { return supported(part, active, at); });
             }
             if (type.kind != TypeKind::Object && type.kind != TypeKind::Enum) return false;
@@ -286,6 +343,7 @@ struct LawCheckSession::Checker {
             }
             for (const auto& argument : type.arguments)
                 if (!supported(argument, active, at)) return false;
+            if (!type.arguments.empty()) check_type_bounds(type.symbol, type.arguments, at);
             if (!active.insert(type.symbol).second) return true;
             if (required == SymbolKind::Enum) {
                 for (const auto variant : variants(type)) {
@@ -325,7 +383,10 @@ struct LawCheckSession::Checker {
         }
 
         void assume(Scope& scope, std::uint32_t binder, Proposition proposition, const Span& at) {
-            if (binder == law_no_binding) return;
+            if (binder == law_no_binding) {
+                scope.unnamed.push_back(std::move(proposition));
+                return;
+            }
             if (binder == law_wildcard_arm || scope.values.contains(binder) ||
                 !scope.assumptions.try_emplace(binder, std::move(proposition)).second)
                 ill_typed(at, "duplicate or invalid proof binder in law");
@@ -362,7 +423,8 @@ struct LawCheckSession::Checker {
             if ((a.head == Head::Nil && non_nil(right, scope)) || (b.head == Head::Nil && non_nil(left, scope)))
                 return boolean(false);
             if (a.head == b.head) {
-                if (a.head == Head::Boolean || a.head == Head::Index) return boolean(a.index == b.index);
+                if (a.head == Head::Boolean || a.head == Head::Index || a.head == Head::Text)
+                    return boolean(a.index == b.index);
                 if (a.head == Head::Constructor && a.parts.empty() && b.parts.empty()) return boolean(a.symbol == b.symbol);
             }
             return make({Head::Equal, bool_type, no_symbol, no_symbol, 0, {left, right}});
@@ -392,31 +454,60 @@ struct LawCheckSession::Checker {
 
         Value value(const LawTerm& term, const Scope& scope, Value hole = no_value) {
             Guard guard(*this, term.span);
-            require_type(term.type, term.span);
+            const auto resolved = law_type(term.type, scope);
+            require_type(resolved, term.span);
             switch (term.kind) {
+            case Term::Float:
+                shape(term, 0);
+                return floating(resolved, term.text, term.span);
+            case Term::FloatOp: {
+                std::vector<Value> inputs;
+                for (const auto& child : term.terms) inputs.push_back(value(child, scope, hole));
+                return float_operation(term.text, resolved, std::move(inputs), scope, term.span);
+            }
+            case Term::FloatCompare: {
+                shape(term, 2);
+                if (resolved != bool_type) ill_typed(term.span, "float comparison must have a bool result");
+                const auto left = value(term.terms[0], scope, hole);
+                const auto right = value(term.terms[1], scope, hole);
+                return float_compare(term.text, known(left, scope), known(right, scope), term.span);
+            }
+            case Term::String:
+                shape(term, 0);
+                return text_value(resolved, term.text, term.span);
+            case Term::TextLength:
+                shape(term, 1);
+                return text_length(resolved, value(term.terms.front(), scope, hole), term.span);
+            case Term::Integer:
+                shape(term, 0);
+                return machine_integer(resolved, term.text, term.span);
+            case Term::IntegerOp: {
+                std::vector<Value> inputs;
+                for (const auto& child : term.terms) inputs.push_back(value(child, scope, hole));
+                return integer_operation(term.text, resolved, std::move(inputs), scope, term.span);
+            }
             case Term::Variable: {
                 shape(term, 0);
                 const auto found = scope.values.find(term.index);
                 if (found == scope.values.end()) ill_typed(term.span, "unbound value in law");
-                expect(found->second, term.type, term.span);
+                expect(found->second, resolved, term.span);
                 return found->second;
             }
             case Term::Boolean:
                 shape(term, 0);
-                if (term.index > 1 || term.type != bool_type) ill_typed(term.span, "invalid bool literal in law");
+                if (term.index > 1 || resolved != bool_type) ill_typed(term.span, "invalid bool literal in law");
                 return boolean(term.index != 0);
             case Term::Nil:
                 shape(term, 0);
-                if (term.type.kind != TypeKind::Object) ill_typed(term.span, "nil requires a class type in law");
-                return make({Head::Nil, term.type});
+                if (resolved.kind != TypeKind::Object) ill_typed(term.span, "nil requires a class type in law");
+                return make({Head::Nil, resolved});
             case Term::Hole:
                 shape(term, 0);
                 if (hole == no_value) ill_typed(term.span, "a rewrite hole is only valid in a motive");
-                expect(hole, term.type, term.span);
+                expect(hole, resolved, term.span);
                 return hole;
             case Term::Constructor: {
-                const auto types = term.type.kind == TypeKind::Tuple && term.symbol == no_symbol
-                    ? term.type.arguments : payload(term.type, term.symbol, term.span);
+                const auto types = constructor_types(resolved, term.symbol, term.span);
                 shape(term, types.size());
                 std::vector<Value> parts;
                 for (std::size_t i = 0; i < types.size(); ++i) {
@@ -424,20 +515,29 @@ struct LawCheckSession::Checker {
                     expect(part, types[i], term.terms[i].span);
                     parts.push_back(part);
                 }
-                return make({Head::Constructor, term.type, term.symbol, no_symbol, 0, std::move(parts)});
+                return make({Head::Constructor, resolved, term.symbol, no_symbol, 0, std::move(parts)});
+            }
+            case Term::TableLookup: {
+                shape(term, 2);
+                const auto table = value(term.terms[0], scope, hole);
+                const auto key = value(term.terms[1], scope, hole);
+                return table_lookup(resolved, table, key, scope, term.span);
             }
             case Term::Constant:
                 shape(term, 0);
-                return constant(term.symbol, term.receiver, term.type, scope, term.span, true);
+                return constant(term.symbol, term.receiver, resolved, scope, term.span, true);
             case Term::Construct: {
                 std::vector<Value> inputs;
                 for (const auto& child : term.terms) inputs.push_back(value(child, scope, hole));
-                return construct(term.type, term.symbol, inputs, scope, Mode::Validate, term.span);
+                return construct(resolved, term.symbol, inputs, scope, Mode::Validate, term.span);
             }
             case Term::Call: {
+                const auto instance = application_instance(term.symbol, term.terms, scope, term.span);
                 std::vector<Value> inputs;
-                for (const auto& child : term.terms) inputs.push_back(value(child, scope, hole));
-                return call(term.symbol, term.receiver, term.type, std::move(inputs), scope, term.span);
+                for (auto i = type_instances[instance].arguments.size(); i < term.terms.size(); ++i)
+                    inputs.push_back(value(term.terms[i], scope, hole));
+                return call(term.symbol, term.receiver, resolved, std::move(inputs), scope, term.span,
+                            true, true, instance);
             }
             case Term::Project: {
                 shape(term, 1);
@@ -448,15 +548,15 @@ struct LawCheckSession::Checker {
                     const auto found = std::ranges::find(members, term.symbol);
                     if (found == members.end()) ill_typed(term.span, "unknown immutable field in law projection");
                     const auto& field = session.symbol(term.symbol, term.span);
-                    if (term.type != field.type) ill_typed(term.span, "wrong field type in law projection");
-                    return project(input, static_cast<std::size_t>(found - members.begin()), no_symbol, term.type,
+                    if (resolved != field.type) ill_typed(term.span, "wrong field type in law projection");
+                    return project(input, static_cast<std::size_t>(found - members.begin()), no_symbol, resolved,
                                    scope, term.span);
                 }
                 const auto parts = type.kind == TypeKind::Tuple && term.symbol == no_symbol
                     ? type.arguments : payload(type, term.symbol, term.span);
-                if (term.index >= parts.size() || term.type != parts[term.index])
+                if (term.index >= parts.size() || resolved != parts[term.index])
                     ill_typed(term.span, "wrong payload type or index in law projection");
-                return project(input, term.index, term.symbol, term.type, scope, term.span);
+                return project(input, term.index, term.symbol, resolved, scope, term.span);
             }
             case Term::If: {
                 shape(term, 3);
@@ -468,22 +568,22 @@ struct LawCheckSession::Checker {
                 specialize_condition(no, condition, false);
                 const auto when_true = value(term.terms[1], yes, hole);
                 const auto when_false = value(term.terms[2], no, hole);
-                expect(when_true, term.type, term.terms[1].span);
-                expect(when_false, term.type, term.terms[2].span);
+                expect(when_true, resolved, term.terms[1].span);
+                expect(when_false, resolved, term.terms[2].span);
                 return conditional(known(condition, scope), when_true, when_false);
             }
             case Term::Not: {
                 shape(term, 1);
                 const auto operand = value(term.terms.front(), scope, hole);
                 expect(operand, bool_type, term.span);
-                if (term.type != bool_type) ill_typed(term.span, "not has a bool result");
+                if (resolved != bool_type) ill_typed(term.span, "not has a bool result");
                 return negate(known(operand, scope));
             }
             case Term::And:
             case Term::Or:
             case Term::BooleanEqual: {
                 shape(term, 2);
-                if (term.type != bool_type) ill_typed(term.span, "boolean operator must have a bool result");
+                if (resolved != bool_type) ill_typed(term.span, "boolean operator must have a bool result");
                 // Ordinary NeuraIR's comparison may widen a written nil to
                 // the umbrella class type. Only the other operand's static
                 // class matters when testing a reference for nil.
@@ -509,7 +609,8 @@ struct LawCheckSession::Checker {
                     const bool nil_test = type.kind == TypeKind::Object &&
                         (term.terms[0].kind == Term::Nil || term.terms[1].kind == Term::Nil);
                     if (!nil_test && type.kind == TypeKind::Object) session.forbidden(term.span, "uses object identity");
-                    if (!nil_test && type.kind != TypeKind::Bool &&
+                    if (!nil_test && type.kind != TypeKind::Bool && type.kind != TypeKind::Integer &&
+                        type.kind != TypeKind::String &&
                         (type.kind != TypeKind::Enum || has_enum_payload(session.program, type.symbol)))
                         ill_typed(term.span, "runtime equality in a law requires bool, a fieldless enum or a nil test");
                     return value_eq(known(left, scope), known(right, scope), scope);
@@ -530,22 +631,44 @@ struct LawCheckSession::Checker {
 
         Proposition form(const LawTerm& term, const Scope& scope, Value hole = no_value) {
             Guard guard(*this, term.span);
+            const auto resolved = law_type(term.type, scope);
             switch (term.kind) {
+            case Term::NoTrap:
+            case Term::Traps:
+            case Term::Outcome: {
+                shape(term, term.kind == Term::Outcome ? 2 : 1);
+                if (!term.text.empty() && (term.kind != Term::Traps || term.text != "ArithmeticError"))
+                    ill_typed(term.span, "the supported trap class is ArithmeticError");
+                require_type(resolved, term.span);
+                for (const auto& operand : term.terms)
+                    if (law_type(operand.type, scope) != resolved)
+                        ill_typed(operand.span, "wrong operand type in trap claim");
+                const auto left = outcome(term.terms[0], scope, hole);
+                bool holds = left.has_value() == (term.kind == Term::NoTrap);
+                if (term.kind == Term::Outcome) {
+                    const auto right = outcome(term.terms[1], scope, hole);
+                    if (left && right) return equality(*left, *right);
+                    holds = !left && !right;
+                }
+                auto claim = equality(boolean(holds), boolean(true));
+                claim.trap_claim = true;
+                return claim;
+            }
             case Term::Equal: {
                 shape(term, 2);
                 const auto left = value(term.terms[0], scope, hole);
                 const auto right = value(term.terms[1], scope, hole);
-                expect(left, term.type, term.terms[0].span);
-                expect(right, term.type, term.terms[1].span);
+                expect(left, resolved, term.terms[0].span);
+                expect(right, resolved, term.terms[1].span);
                 // A `for?` binder, open and possibly nil, is not a side of an
                 // equality typed at its class until a test proves it present
                 // (Laws.md); lowering reports the same for a source law.
-                if (term.type.kind == TypeKind::Object)
+                if (resolved.kind == TypeKind::Object)
                     for (std::size_t i = 0; i < 2; ++i) {
                         const auto side = i == 0 ? left : right;
                         if (normal(known(side, scope)).head == Head::Open && !non_nil(side, scope))
                             ill_typed(term.terms[i].span,
-                                      "a for? binder compared as a " + show_type(term.type) + " without a test");
+                                      "a for? binder compared as a " + show_type(resolved) + " without a test");
                     }
                 return equality(left, right);
             }
@@ -572,10 +695,10 @@ struct LawCheckSession::Checker {
             case Term::NullableForall:
             case Term::Exists: {
                 shape(term, 1);
-                require_type(term.type, term.span);
-                if (term.kind == Term::NullableForall && term.type.kind != TypeKind::Object)
+                require_type(resolved, term.span);
+                if (term.kind == Term::NullableForall && resolved.kind != TypeKind::Object)
                     ill_typed(term.span, "for? requires an immutable class type");
-                Proposition proposition{term.kind, term.type};
+                Proposition proposition{term.kind, resolved};
                 proposition.binder = term.index;
                 if (term.symbol != no_symbol) {
                     const auto& binding = session.symbol(term.symbol, term.span);
@@ -584,9 +707,9 @@ struct LawCheckSession::Checker {
                     if (!optional && binding.type.arguments.size() == 1 &&
                         is_library_optional(session.program, binding.type.symbol))
                         optional = binding.type.arguments.front();
-                    const bool typed = binding.type == term.type ||
+                    const bool typed = law_type(binding.type, scope) == resolved ||
                                        (term.kind == Term::NullableForall && binding.type.kind == TypeKind::Enum &&
-                                        optional && *optional == term.type);
+                                        optional && *optional == resolved);
                     if (binding.kind != SymbolKind::Parameter || !typed ||
                         session.symbol(binding.owner, term.span).kind != SymbolKind::Law)
                         ill_typed(term.span, "invalid law quantifier name");
@@ -594,9 +717,10 @@ struct LawCheckSession::Checker {
                 }
                 proposition.body = &term.terms.front();
                 proposition.module = scope.module;
+                proposition.instance = scope.instance;
                 proposition.values = scope.values;
                 auto inner = scope;
-                bind(inner, term.index, open(term.type, term.kind != Term::NullableForall), term.span);
+                bind(inner, term.index, open(resolved, term.kind != Term::NullableForall), term.span);
                 form(term.terms.front(), inner, hole);
                 // A motive with a bound proposition would need to close over
                 // its hole as well, so instantiate with the current value.
@@ -610,14 +734,19 @@ struct LawCheckSession::Checker {
 
         Proposition instantiate(const Proposition& quantified, Value input, const Scope& scope, const Span& at) {
             expect(input, quantified.type, at);
-            if (quantified.kind != Term::NullableForall && quantified.type.kind == TypeKind::Object &&
-                !non_nil(input, scope))
+            // The same certificate must remain valid when T is an immutable
+            // class. Never use an unproven possibly-nil witness at opaque T.
+            if (quantified.kind != Term::NullableForall &&
+                (quantified.type.kind == TypeKind::Object || law_parameter(quantified.type, at)) &&
+                !non_nil(input, scope) && !non_nil(whnf(input, scope, at), scope))
                 ill_typed(at, "the quantifier requires a non-nil immutable instance");
             auto inner = scope;
             inner.values = quantified.values;
             inner.module = quantified.module;
+            inner.instance = quantified.instance;
             // The proposition's value bindings have their own lexical scope.
             inner.assumptions.clear();
+            inner.unnamed.clear();
             bind(inner, quantified.binder, input, at);
             return form(*quantified.body, inner, quantified.left);
         }
@@ -628,6 +757,8 @@ struct LawCheckSession::Checker {
             if (condition.type != bool_type || condition.head == Head::Boolean) return;
             refine(scope, subject, boolean(result));
             if (condition.head == Head::Not) specialize_condition(scope, condition.parts[0], !result);
+            if (condition.head == Head::Arithmetic || condition.head == Head::Equal)
+                refine_integer(scope, condition, result);
             if (condition.head != Head::Equal) return;
             auto [left, right] = std::pair{known(condition.parts[0], scope), known(condition.parts[1], scope)};
             if (normal(left).head != Head::EnumTag && normal(right).head == Head::EnumTag) std::swap(left, right);
@@ -700,15 +831,6 @@ struct LawCheckSession::Checker {
             }
         }
 
-        bool decreases(const std::vector<Value>& arguments, const std::vector<Value>& roots, const Scope& scope) const {
-            if (arguments.size() != roots.size()) return false;
-            for (std::size_t i = 0; i < roots.size(); ++i) {
-                if (arguments[i] == roots[i]) continue;
-                return smaller(arguments[i], roots[i], scope);
-            }
-            return false;
-        }
-
         Value enum_tag(Value input, const Scope& scope) {
             const auto receiver = known(input, scope);
             const auto& value = normal(receiver);
@@ -730,7 +852,7 @@ struct LawCheckSession::Checker {
             const bool nil_test = type.kind == TypeKind::Object &&
                 (node.operands[0].op == IrOp::Nil || node.operands[1].op == IrOp::Nil);
             if (!nil_test && type.kind == TypeKind::Object) session.forbidden(node.span, "uses object identity");
-            if (!nil_test && type != bool_type && type != arm_index_type &&
+            if (!nil_test && type != bool_type && type.kind != TypeKind::Integer && type.kind != TypeKind::String &&
                 (type.kind != TypeKind::Enum || has_enum_payload(session.program, type.symbol)))
                 ill_typed(node.span, "this runtime comparison is reserved for Phase 2 laws");
             auto result = value_eq(known(left, scope), known(right, scope), scope);
@@ -746,14 +868,16 @@ struct LawCheckSession::Checker {
             switch (node.op) {
             case IrOp::Boolean:
                 return boolean(node.text == "true");
-            case IrOp::Integer: {
-                // Match lowering uses an internal uint32 arm index. No
-                // machine-number computation participates in Phase 1.
-                const auto index = aggregate_index(node.text);
-                if (node.type == arm_index_type && index && *index <= std::numeric_limits<std::uint32_t>::max())
-                    return number(*index);
-                ill_typed(node.span, "machine numbers in laws are reserved for Phase 2");
-            }
+            case IrOp::Float:
+                return floating(node.type, node.text, node.span);
+            case IrOp::ReinterpretFloat:
+                return float_operation("bits", node.type, {operand(0)}, state.scope, node.span);
+            case IrOp::String:
+                return text_value(node.type, node.text, node.span);
+            case IrOp::TextLength:
+                return text_length(node.type, operand(0), node.span);
+            case IrOp::Integer:
+                return machine_integer(node.type, node.text, node.span);
             case IrOp::Nil:
                 require_type(node.type, node.span);
                 return make({Head::Nil, node.type});
@@ -770,7 +894,7 @@ struct LawCheckSession::Checker {
                 }
                 const auto& declaration = session.symbol(node.symbol, node.span);
                 if (declaration.kind == SymbolKind::Variant && declaration.payload_types.empty())
-                    return make({Head::Constructor, node.type, node.symbol});
+                    return make({Head::Constructor, substituted(node.type, state.scope.instance), node.symbol});
                 if (declaration.kind == SymbolKind::Local || declaration.kind == SymbolKind::Parameter)
                     partial(node.span, "an uninitialized local");
                 if (declaration.kind != SymbolKind::Global)
@@ -792,14 +916,15 @@ struct LawCheckSession::Checker {
                 const auto order = enum_field_order(node.text, parts.size());
                 if (!order) ill_typed(node.span, "malformed constructor fields in law call");
                 for (std::size_t i = 0; i < parts.size(); ++i) parts[(*order)[i]] = operand(i);
-                return make({Head::Constructor, node.type, node.symbol, no_symbol, 0, std::move(parts)});
+                return make({Head::Constructor, substituted(node.type, state.scope.instance), node.symbol,
+                             no_symbol, 0, std::move(parts)});
             }
             case IrOp::Project:
             case IrOp::EnumProject: {
                 const auto index = aggregate_index(node.text);
                 if (!index) ill_typed(node.span, "malformed projection in law call");
                 return project(operand(0), *index, node.op == IrOp::EnumProject ? node.symbol : no_symbol,
-                               node.type, state.scope, node.span);
+                               substituted(node.type, state.scope.instance), state.scope, node.span);
             }
             case IrOp::Field: {
                 const auto receiver = state.initializing_class != no_symbol && !node.operands.empty() &&
@@ -809,15 +934,27 @@ struct LawCheckSession::Checker {
                 const auto found = std::ranges::find(members, node.symbol);
                 if (found == members.end()) ill_typed(node.span, "unknown immutable field in law function");
                 return project(receiver, static_cast<std::size_t>(found - members.begin()), no_symbol,
-                               node.type, state.scope, node.span);
+                               substituted(node.type, state.scope.instance), state.scope, node.span);
             }
             case IrOp::EnumTag:
                 return enum_tag(operand(0), state.scope);
             case IrOp::Unary:
                 if (node.text == "!") return negate(known(operand(0), state.scope));
+                if (node.type.kind == TypeKind::Float)
+                    return float_operation(node.text, node.type, {operand(0)}, state.scope, node.span);
+                if (node.type.kind == TypeKind::Integer)
+                    return integer_operation(node.text, node.type, {operand(0)}, state.scope, node.span);
                 if (node.text == "-") partial(node.span, "checked negation");
                 ill_typed(node.span, "this unary operation is reserved for Phase 2 laws");
+            case IrOp::TextEqual:
             case IrOp::Binary:
+                if (node.operands.size() == 2 && node.operands[0].type.kind == TypeKind::Float) {
+                    const auto left = operand(0);
+                    const auto right = operand(1);
+                    if (node.type.kind == TypeKind::Float)
+                        return float_operation(node.text, node.type, {left, right}, state.scope, node.span);
+                    return float_compare(node.text, known(left, state.scope), known(right, state.scope), node.span);
+                }
                 if (node.text == "==" || node.text == "!=") {
                     if (node.operands.size() != 2) ill_typed(node.span, "malformed comparison in law call");
                     const bool left_nil = node.operands[0].op == IrOp::Nil;
@@ -832,6 +969,8 @@ struct LawCheckSession::Checker {
                     const auto right = operand(1);
                     return simple_eq(node, left, right, state.scope);
                 }
+                if (node.operands.size() == 2 && node.operands.front().type.kind == TypeKind::Integer)
+                    return integer_operation(node.text, node.type, {operand(0), operand(1)}, state.scope, node.span);
                 partial(node.span, "operation '" + node.text + "'");
             case IrOp::Branch:
             case IrOp::SelectValue: {
@@ -868,8 +1007,10 @@ struct LawCheckSession::Checker {
             }
             case IrOp::Call:
             case IrOp::VirtualCall: {
-                if (!node.type_arguments.empty())
-                    ill_typed(node.span, "generic functions in laws are reserved for Phase 3");
+                std::vector<IrType> arguments;
+                for (const auto& type : node.type_arguments)
+                    arguments.push_back(substituted(type, state.scope.instance));
+                const auto instance = type_instance(node.symbol, std::move(arguments), node.span);
                 SymbolId receiver = no_symbol;
                 std::size_t first = 0;
                 if (node.op == IrOp::Call) {
@@ -889,8 +1030,8 @@ struct LawCheckSession::Checker {
                 }
                 std::vector<Value> inputs;
                 for (std::size_t i = first; i < node.operands.size(); ++i) inputs.push_back(operand(i));
-                return call(node.symbol, receiver, node.type, std::move(inputs), state.scope, node.span,
-                            mode == Mode::Validate, false);
+                return call(node.symbol, receiver, substituted(node.type, state.scope.instance), std::move(inputs),
+                            state.scope, node.span, mode == Mode::Validate, false, instance);
             }
             case IrOp::ExternalCall:
             case IrOp::Spawn:
@@ -998,7 +1139,7 @@ struct LawCheckSession::Checker {
                 pure_value(node.operands.front(), state, mode);
                 return remaining(std::move(state));
             case IrOp::Loop:
-                throw Diagnostic(node.span, "imperative loops in laws require Phase 4 loop induction").with_code("E1413");
+                invalid_loop(node.span, "loop induction requires a single top-level loop");
             default:
                 pure_value(node, state, mode);
                 return remaining(std::move(state));
@@ -1091,8 +1232,12 @@ struct LawCheckSession::Checker {
                 : finish(std::move(state));
         }
 
-        Value execute(Function function, const std::vector<Value>& arguments, Scope scope, Mode mode, const Span& at) {
+#include "law_loops.inc"
+
+        Value execute(Function function, const std::vector<Value>& arguments, Scope scope, Mode mode, const Span& at,
+                      const LoopProof* certificate = nullptr) {
             scope.module = function.module;
+            scope.instance = function.instance;
             Execution state{std::move(scope), {}};
             const auto& declaration = session.symbol(function.symbol, at);
             const bool method = session.program.symbols[declaration.owner].kind == SymbolKind::Class;
@@ -1103,11 +1248,24 @@ struct LawCheckSession::Checker {
             if (found == session.bodies.end() || found->second.size() != 1)
                 ill_typed(at, "law call does not have one pure function body");
             const auto& nodes = found->second.front()->instructions;
+            const auto loop = std::ranges::find_if(nodes, [](const IrNode& node) {
+                return node.op == IrOp::Loop || (node.op == IrOp::Block && !node.body.empty() &&
+                                                node.body.back().op == IrOp::Loop);
+            });
+            if (loop != nodes.end()) {
+                if (mode != Mode::Validate && !certificate)
+                    invalid_loop(at, "a loop result requires an induction proof");
+                loop_functions.insert(function.symbol);
+                return execute_loop(nodes, static_cast<std::size_t>(loop - nodes.begin()), std::move(state),
+                                    mode, certificate);
+            }
+            if (certificate) ill_typed(at, "loop_induct refers to a function without a loop");
             const auto fail = [&](Execution) -> Value { partial(at, "a function that may finish without a result"); };
             return statements(nodes, 0, nodes.size(), std::move(state), mode, fail);
         }
 
         bool allow_abstract = false;
+        bool checking_effect = false;
 
         void record_unfold(SymbolId id) {
             ++unfolded[id];
@@ -1127,6 +1285,15 @@ struct LawCheckSession::Checker {
             Guard guard(*this, node.span);
             require_type(node.type, node.span);
             switch (node.op) {
+            case IrOp::ScopedValue:
+                if (node.type.kind == TypeKind::Table) return literal_table(node);
+                break;
+            case IrOp::String:
+                return text_value(node.type, node.text, node.span);
+            case IrOp::Float:
+                return floating(node.type, node.text, node.span);
+            case IrOp::Integer:
+                return machine_integer(node.type, node.text, node.span);
             case IrOp::Boolean:
                 if (node.operands.empty() && (node.text == "true" || node.text == "false"))
                     return boolean(node.text == "true");
@@ -1143,7 +1310,7 @@ struct LawCheckSession::Checker {
                 break;
             case IrOp::Tuple:
             case IrOp::EnumConstruct: {
-                const auto types = node.op == IrOp::Tuple ? node.type.arguments : payload(node.type, node.symbol, node.span);
+                const auto types = constructor_types(node.type, node.symbol, node.span);
                 std::vector<Value> parts(types.size());
                 const auto order = enum_field_order(node.text, parts.size());
                 if (!order || parts.size() != node.operands.size())
@@ -1164,10 +1331,13 @@ struct LawCheckSession::Checker {
         Value constant(SymbolId declared, SymbolId receiver, const IrType& type, const Scope& scope, const Span& at,
                        bool unfold) {
             const auto& item = session.symbol(declared, at);
-            if (item.kind != SymbolKind::Global || !item.constant || item.type != type)
+            if (item.kind != SymbolKind::Global || !item.constant ||
+                provider_type(session.program, item.type, receiver == no_symbol ? scope.module : receiver) != type)
                 session.forbidden(at, "reads storage that is not a compile-time constant");
             const auto static_value = std::ranges::find(session.program.static_constants, declared, &IrStaticConstant::field);
             if (static_value != session.program.static_constants.end()) return literal(static_value->value);
+            // An effect guarantee covers a call during module startup too.
+            if (checking_effect) partial(at, "a global read before initialization");
             SymbolId binding = declared;
             if (session.is_module(item.owner)) {
                 if (receiver == no_symbol)
@@ -1180,6 +1350,8 @@ struct LawCheckSession::Checker {
             if (actual.kind != SymbolKind::Global || !actual.constant || actual.type != type)
                 session.forbidden(at, "reads an overridden binding that is not a compile-time constant");
             const auto initial = session.initializers.find(binding);
+            if (allow_abstract && has_attribute(actual, AttributeId::ModuleRequirement))
+                return open(type, false, binding);
             if (initial == session.initializers.end() || initial->second.size() != 1)
                 session.forbidden(at, "reads a constant without one known initializer");
             const auto result = literal(*initial->second.front());
@@ -1189,21 +1361,28 @@ struct LawCheckSession::Checker {
         }
 
         Value call(SymbolId declared, SymbolId receiver, const IrType& result, std::vector<Value> inputs,
-                   const Scope& scope, const Span& at, bool validate = true, bool require_tag = true) {
+                   const Scope& scope, const Span& at, bool validate = true, bool require_tag = true,
+                   std::size_t instance = 0) {
             const auto& function = session.symbol(declared, at);
             const auto& owner = session.symbol(function.owner, at);
             const bool method = owner.kind == SymbolKind::Class;
             const std::size_t first = method ? 1 : 0;
-            if (function.kind != SymbolKind::Function || !function.generics.empty() ||
-                function.variadic != VariadicKind::None || function.type != result ||
+            const auto provider = receiver == no_symbol ? scope.module : receiver;
+            const auto signature = [&](const IrType& type) {
+                return provider_type(session.program, substituted(type, instance), provider);
+            };
+            if (function.kind != SymbolKind::Function || function.variadic != VariadicKind::None ||
+                (instance ? type_instances[instance].owner != declared : !function.generics.empty()) ||
+                signature(function.type) != result ||
                 function.parameters.size() + first != inputs.size())
                 ill_typed(at, "wrong callable signature in law for '" + function.name + "'");
-            if (require_tag && !has_tag(function, TagId::Pure))
+            if (require_tag && !has_tag(function, TagId::Pure) && !has_tag(function, TagId::Commutative) &&
+                !has_tag(function, TagId::Idempotent) && !has_tag(function, TagId::Associative))
                 session.forbidden(at, "calls '" + function.name + "' without a checked .Pure declaration", declared);
             require_type(result, at);
             for (std::size_t i = 0; i < function.parameters.size(); ++i) {
                 const auto& argument = session.symbol(function.parameters[i], at);
-                expect(inputs[i + first], argument.type, at);
+                expect(inputs[i + first], signature(argument.type), at);
             }
             SymbolId target = declared;
             if (owner.kind == SymbolKind::Module) {
@@ -1231,59 +1410,104 @@ struct LawCheckSession::Checker {
                 ill_typed(at, "this function receiver is not supported in a Phase 1 law");
             }
             const auto& actual = session.symbol(target, at);
-            if (actual.kind != SymbolKind::Function || actual.type != result ||
+            if (actual.kind != SymbolKind::Function || substituted(actual.type, instance) != result ||
                 actual.parameters.size() + first != inputs.size() ||
-                !actual.generics.empty() || actual.variadic != VariadicKind::None)
+                (instance ? target != declared : !actual.generics.empty()) || actual.variadic != VariadicKind::None)
                 ill_typed(at, "overridden function has an incompatible law signature");
             for (std::size_t i = 0; i < actual.parameters.size(); ++i)
-                expect(inputs[i + first], session.symbol(actual.parameters[i], at).type, at);
+                expect(inputs[i + first], substituted(session.symbol(actual.parameters[i], at).type, instance), at);
             if (actual.host_binding || actual.external)
                 session.forbidden(at, "calls external function '" + actual.name + "'", target);
+            // .MaxSteps is a limit the program can observe: a call that
+            // runs out of its steps traps. The checker counts no machine
+            // steps, and their number depends on optimization, so a call
+            // that may meet the limit is a possible trap.
+            if (const auto limit = call_step_limit(session.program, target)) step_limited(at, target, limit);
             if (!actual.has_body) {
                 if (!allow_abstract)
                     partial(at, "the bodyless function '" + actual.name + "' without a termination guarantee");
             } else if (validate) {
-                validate_function(function_key(target, receiver, inputs, scope), inputs, scope, at);
+                validate_function(function_key(target, receiver, inputs, scope, instance), inputs, scope, at);
             }
-            return make({Head::Call, result, target, receiver, 0, std::move(inputs)});
+            return make({Head::Call, result, target, receiver, instance, std::move(inputs)});
         }
 
-        Function function_key(SymbolId symbol, SymbolId module, const std::vector<Value>& inputs, const Scope& scope) const {
-            Function key{symbol, module, {}};
+        [[noreturn]] void step_limited(const Span& at, SymbolId function, std::uint64_t limit) const {
+            const auto name = qualified_law_name(session.program, function);
+            auto error = Diagnostic(at, "a total law cannot use a call of '" + name +
+                                        "' because it may trap at its .MaxSteps limit")
+                .with_code("E1411")
+                .note("'" + name + "' runs under .MaxSteps(steps: " + std::to_string(limit) +
+                      "); no static bound on the steps of its calls is established, so a law, a trap claim, "
+                      "decide and .NoTrap or .Total treat each call as one that may trap")
+                .help("remove .MaxSteps from the function, or state the claim about a function without it");
+            // The limit may come from a declaration the function overrides.
+            std::set<SymbolId> seen;
+            for (auto id = function; id < session.program.symbols.size() && seen.insert(id).second;
+                 id = session.program.symbols[id].overrides) {
+                if (const auto span = tag_span(session.program.symbols[id], TagId::MaxSteps)) {
+                    error.label(*span, ".MaxSteps declared here");
+                    break;
+                }
+            }
+            throw error;
+        }
+
+        Function function_key(SymbolId symbol, SymbolId module, const std::vector<Value>& inputs, const Scope& scope,
+                              std::size_t instance) const {
+            Function key{symbol, module, {}, instance};
             for (const auto input : inputs) key.non_nil.push_back(non_nil(input, scope));
             return key;
         }
 
         void check_termination() {
-            // A non-decreasing edge is admissible only when it cannot take
-            // part in a cycle. Include calls to already visited functions:
-            // otherwise a later path could hide a growing recursive edge.
+            // Check the same argument order on every edge of each recursive
+            // component, including calls to functions already validated.
+            std::map<Function, std::set<Function>> reachable;
             for (const auto& [source, edges] : function_edges) {
-                for (const auto& edge : edges) {
-                    if (edge.decreasing) continue;
-                    std::vector<Function> pending{edge.target};
-                    std::set<Function> visited;
-                    while (!pending.empty()) {
+                auto& seen = reachable[source];
+                std::vector<Function> pending{source};
+                while (!pending.empty()) {
+                    const auto current = pending.back();
+                    pending.pop_back();
+                    if (!seen.insert(current).second) continue;
+                    const auto calls = function_edges.find(current);
+                    if (calls == function_edges.end()) continue;
+                    for (const auto& edge : calls->second) {
                         tick(edge.span);
-                        const auto current = pending.back();
-                        pending.pop_back();
-                        if (current == source)
-                            throw Diagnostic(edge.span, "recursive call to '" + session.name(edge.target.symbol) +
-                                                       "' does not decrease to a structural subterm").with_code("E1413");
-                        if (!visited.insert(current).second) continue;
-                        const auto neighbors = function_edges.find(current);
-                        if (neighbors == function_edges.end()) continue;
-                        for (const auto& next : neighbors->second) pending.push_back(next.target);
+                        pending.push_back(edge.target);
                     }
                 }
+            }
+            std::set<Function> visited;
+            for (const auto& [root, paths] : reachable) {
+                if (visited.contains(root)) continue;
+                std::vector<const Changes*> sites;
+                const CallEdge* last = nullptr;
+                for (const auto& source : paths) {
+                    if (!reachable[source].contains(root)) continue;
+                    visited.insert(source);
+                    for (const auto& edge : function_edges.at(source)) {
+                        if (!reachable[edge.target].contains(root)) continue;
+                        sites.push_back(&edge.arguments);
+                        last = &edge;
+                    }
+                }
+                if (last && !common_order(std::move(sites), last->span))
+                    throw Diagnostic(last->span, "recursive call to '" + session.name(last->target.symbol) +
+                        "' does not decrease a common structural or integer measure").with_code("E1413");
             }
         }
 
         void validate_function(Function key, const std::vector<Value>& inputs, const Scope& scope, const Span& at) {
             if (!functions.empty()) {
                 const auto& caller = functions.back();
-                function_edges[caller.key].push_back({key, decreases(inputs, caller.arguments, scope), at});
+                function_edges[caller.key].push_back({key, changes(inputs, caller.arguments, scope, true), at});
             }
+            if (key.instance && std::ranges::any_of(functions, [&](const ActiveFunction& caller) {
+                    return caller.key.symbol == key.symbol && caller.key.instance != key.instance;
+                }))
+                throw Diagnostic(at, "a recursive law function must preserve its type arguments").with_code("E1413");
             if (validated.contains(key) || std::ranges::find(functions, key, &ActiveFunction::key) != functions.end())
                 return;
             const auto& symbol = session.program.symbols[key.symbol];
@@ -1295,7 +1519,7 @@ struct LawCheckSession::Checker {
                 open_inputs.push_back(open(normal(inputs[i]).type, key.non_nil[i]));
             functions.push_back({key, open_inputs});
             const auto checked = execute(key, open_inputs, Scope{key.module}, Mode::Validate, at);
-            expect(checked, symbol.type, at);
+            expect(checked, substituted(symbol.type, key.instance), at);
             functions.pop_back();
             validated.insert(key);
             if (functions.empty()) check_termination();
@@ -1307,9 +1531,10 @@ struct LawCheckSession::Checker {
             const auto head = normal(id);
             switch (head.head) {
             case Head::Call:
-                if (!session.program.symbols[head.symbol].has_body) return id;
+                if (!session.program.symbols[head.symbol].has_body || loop_functions.contains(head.symbol)) return id;
                 record_unfold(head.symbol);
-                return known(execute(function_key(head.symbol, head.receiver, head.parts, scope), head.parts, scope, Mode::Unfold, at), scope);
+                return known(execute(function_key(head.symbol, head.receiver, head.parts, scope, head.index),
+                                     head.parts, scope, Mode::Unfold, at), scope);
             case Head::If: {
                 const auto condition = whnf(head.parts[0], scope, at);
                 return conditional(condition, head.parts[1], head.parts[2]);
@@ -1323,6 +1548,29 @@ struct LawCheckSession::Checker {
             }
             case Head::EnumTag:
                 return enum_tag(whnf(head.parts[0], scope, at), scope);
+            case Head::Arithmetic: {
+                auto inputs = head.parts;
+                for (auto& input : inputs) input = whnf(input, scope, at);
+                return integer_operation(std::string(integer_operators[head.index]), head.type,
+                                         std::move(inputs), scope, at);
+            }
+            case Head::FloatCompare: {
+                const auto left = whnf(head.parts[0], scope, at);
+                const auto right = whnf(head.parts[1], scope, at);
+                return float_compare(comparisons[head.index], left, right, at);
+            }
+            case Head::FloatOp: {
+                auto inputs = head.parts;
+                for (auto& input : inputs) input = whnf(input, scope, at);
+                return float_operation(float_operators[head.index], head.type, std::move(inputs), scope, at);
+            }
+            case Head::TextLength:
+                return text_length(head.type, whnf(head.parts[0], scope, at), at);
+            case Head::TableLookup: {
+                const auto table = whnf(head.parts[0], scope, at);
+                const auto key = whnf(head.parts[1], scope, at);
+                return table_lookup(head.type, table, key, scope, at);
+            }
             case Head::Project: {
                 const auto receiver = known(head.parts[0], scope);
                 if (normal(receiver).head == Head::Constructor)
@@ -1395,16 +1643,18 @@ struct LawCheckSession::Checker {
             return true;
         }
 
-        std::string show(Value id, const Scope& scope, const Span& at, std::size_t level = 0) {
+        std::string show(Value id, const Scope& scope, const Span& at, std::size_t level = 0, bool reduce = true) {
             if (level >= 16) return "…";
-            const auto value = normal(whnf(id, scope, at));
+            const auto value = normal(reduce ? whnf(id, scope, at) : known(id, scope));
             switch (value.head) {
             case Head::Boolean: return value.index ? "true" : "false";
             case Head::Nil: return "nil";
             case Head::Open:
                 return value.symbol == no_symbol ? "value " + std::to_string(value.index + 1)
                                                  : session.name(value.symbol);
-            case Head::Index: return std::to_string(value.index);
+            case Head::Index: return integer_text(value);
+            case Head::Text: return "\"" + text_values[value.index] + "\"";
+            case Head::Float: return "bits(" + std::to_string(value.index) + ")";
             case Head::Project:
                 // A case refinement can itself contain a projection of the
                 // refined object. Keep that cyclic display shallow.
@@ -1418,11 +1668,16 @@ struct LawCheckSession::Checker {
             else if (value.head == Head::Not) result = "not";
             else if (value.head == Head::Equal) result = "==";
             else if (value.head == Head::EnumTag) result = "tag";
+            else if (value.head == Head::Arithmetic) result = integer_operators[value.index];
+            else if (value.head == Head::FloatCompare) result = comparisons[value.index];
+            else if (value.head == Head::FloatOp) result = float_operators[value.index];
+            else if (value.head == Head::TextLength) result = "byte_length";
+            else if (value.head == Head::TableLookup) result = "lookup";
             if (value.parts.empty()) return result;
             result += '(';
             for (std::size_t i = 0; i < value.parts.size(); ++i) {
                 if (i) result += ", ";
-                result += show(value.parts[i], scope, at, level + 1);
+                result += show(value.parts[i], scope, at, level + 1, reduce);
             }
             return result + ')';
         }
@@ -1468,6 +1723,8 @@ struct LawCheckSession::Checker {
             if (goal.kind != Term::Equal)
                 ill_typed(at, "{==} requires an equality goal, found " + show(goal, scope, at));
             if (equivalent(goal.left, goal.right, scope, at)) return;
+            if (goal.trap_claim)
+                throw Diagnostic(at, "the computed arithmetic outcome contradicts the trap claim").with_code("E1412");
             const auto left = show(goal.left, scope, at);
             const auto right = show(goal.right, scope, at);
             auto error = Diagnostic(at, "reflexivity failed: " + left + " differs from " + right)
@@ -1506,25 +1763,40 @@ struct LawCheckSession::Checker {
             if (!declaration.exported && !session.derives(scope.module, declaration.owner))
                 ill_typed(proof.span, "law '" + declaration.name + "' is private to its declaring module");
             const auto& record = session.find_law(proof.symbol, module, proof.span);
+            if (record.status == LawStatus::Tested)
+                throw Diagnostic(proof.span, "a .Tested law cannot be used as proof: '" + declaration.name + "'")
+                    .with_code("E1404").label(declaration.span, "sampling supplies no certificate");
             const bool recursive = frame.law == proof.symbol && frame.module == module;
             std::optional<std::vector<SymbolId>> inherited_dependencies;
             // Forming the statement also validates the receiver's calls.
             // Check the inherited certificate first so failures name its invalidating override.
-            if (!recursive && module != record.owner && record.status != LawStatus::Abstract)
+            if (!recursive && module != record.owner && record.status != LawStatus::Abstract &&
+                current_measure.empty()) {
+                (void)inductive_edge({proof.symbol, module}, false, proof.span);
                 inherited_dependencies = session.check(record, module, proof.span);
+            }
             auto statement_scope = scope;
             statement_scope.module = module;
+            statement_scope.instance = application_instance(proof.symbol, proof.terms, scope, proof.span);
+            const auto& parameters = type_instances[statement_scope.instance].arguments;
+            if (recursive) {
+                for (std::size_t i = 0; i < parameters.size(); ++i)
+                    if (parameters[i] != session.symbol(declaration.generics[i], proof.span).type)
+                        ill_typed(proof.span, "a recursive proof must preserve its type arguments");
+            }
+            std::size_t used_values = parameters.size();
             statement_scope.values.clear();
             statement_scope.assumptions.clear();
+            statement_scope.unnamed.clear();
             auto goal = form(record.statement, statement_scope);
             std::vector<Value> arguments;
             std::size_t used_proofs = 0;
-            std::size_t used_values = 0;
             for (std::uint32_t i = 0; i < record.introductions; ++i) {
                 if (quantifier(goal.kind)) {
                     if (used_values == proof.terms.size())
                         ill_typed(proof.span, "law '" + declaration.name + "' needs another quantified argument");
                     const auto input = value(proof.terms[used_values++], scope);
+                    bind(statement_scope, goal.binder, input, proof.span);
                     goal = instantiate(goal, input, scope, proof.span);
                     arguments.push_back(input);
                 } else if (goal.kind == Term::Implies) {
@@ -1540,13 +1812,18 @@ struct LawCheckSession::Checker {
             if (used_values != proof.terms.size() || used_proofs != proof.proofs.size())
                 ill_typed(proof.span, "too many arguments for law '" + declaration.name + "'");
             if (recursive) {
-                if (!decreases(arguments, frame.arguments, scope))
-                    throw Diagnostic(proof.span, "recursive law application does not decrease to a structural subterm")
-                        .with_code("E1413").label("a quantified enum argument must be a matched payload subterm");
+                if (!record.certificate) ill_typed(proof.span, "induction requires a certificate");
+                check_induction(*record.certificate, arguments, statement_scope, scope, proof.span);
             } else {
                 if (record.status == LawStatus::Abstract)
                     throw Diagnostic(proof.span, "law '" + declaration.name + "' has no proof in this module")
                         .with_code("E1404").label(declaration.span, "this law requires a proof");
+                if (!inherited_dependencies) {
+                    const bool strict = module == frame.module && record.certificate &&
+                        declaration.generics.empty() && session.symbol(frame.law, proof.span).generics.empty() &&
+                        measure_falls(*record.certificate, statement_scope, scope, proof.span);
+                    if (inductive_edge({proof.symbol, module}, strict, proof.span)) return goal;
+                }
                 const auto dependencies = inherited_dependencies ? std::move(*inherited_dependencies)
                     : session.check(record, module, proof.span);
                 footprint.insert(dependencies.begin(), dependencies.end());
@@ -1638,12 +1915,18 @@ struct LawCheckSession::Checker {
         }
 
         bool contradicts(const Proposition& fact, const Scope& scope, const Span& at) {
+            Guard guard(*this, at);
             if (fact.kind != Term::Equal) return false;
             const auto left = normal(whnf(fact.left, scope, at));
             const auto right = normal(whnf(fact.right, scope, at));
             if (left.head != right.head) return false;
-            if (left.head == Head::Boolean) return left.index != right.index;
-            return left.head == Head::Constructor && left.symbol != right.symbol;
+            if (left.head == Head::Boolean || left.head == Head::Index ||
+                left.head == Head::Text || left.head == Head::Float) return left.index != right.index;
+            if (left.head != Head::Constructor) return false;
+            if (left.symbol != right.symbol) return true;
+            for (std::size_t i = 0; i < std::min(left.parts.size(), right.parts.size()); ++i)
+                if (contradicts(equality(left.parts[i], right.parts[i]), scope, at)) return true;
+            return false;
         }
 
         void proof_match(const LawProof& proof, const Proposition& goal, const Scope& scope) {
@@ -1803,6 +2086,8 @@ struct LawCheckSession::Checker {
             }
         }
 
+#include "law_testing.inc"
+
         void decide(const Proposition& goal, const Scope& scope, std::size_t index, const Span& at) {
             Guard guard(*this, at);
             if (index < frame.arguments.size()) {
@@ -1810,8 +2095,12 @@ struct LawCheckSession::Checker {
                 if (normal(known(argument, scope)).head != Head::Open)
                     return decide(goal, scope, index + 1, at);
                 const auto choices = domain(normal(argument).type);
-                if (choices.empty())
-                    ill_typed(at, "decide requires finite bool or fieldless enum arguments in Phase 1");
+                if (choices.empty()) {
+                    const auto binder = normal(argument).symbol;
+                    const auto label = binder == no_symbol ? std::to_string(index + 1) : session.name(binder);
+                    ill_typed(at, "decide cannot enumerate '" + label + "' of type " +
+                                  show_type(normal(argument).type) + " (expected bool or a fieldless enum)");
+                }
                 for (const auto candidate : choices) {
                     auto branch = scope;
                     refine(branch, argument, candidate);
@@ -1819,20 +2108,7 @@ struct LawCheckSession::Checker {
                 }
                 return;
             }
-            for (const auto& [_, hypothesis] : scope.assumptions)
-                if (closed_truth(hypothesis, scope, at) == false) return;
-            const auto result = closed_truth(goal, scope, at);
-            if (result == true) return;
-            if (!result) ill_typed(at, "decide could not reduce the claim on this finite case");
-            auto error = Diagnostic(at, "decide found a counterexample to the law").with_code("E1401")
-                .note("remaining claim: " + show(goal, scope, at));
-            for (std::size_t i = 0; i < frame.arguments.size(); ++i) {
-                const auto argument = frame.arguments[i];
-                const auto binder = normal(argument).symbol;
-                const auto name = binder == no_symbol ? std::to_string(i + 1) : session.name(binder);
-                error.note("argument " + name + " = " + show(argument, scope, at));
-            }
-            throw error;
+            check_case(goal, scope, at);
         }
 
         void calc(const LawProof& proof, const Proposition& goal, const Scope& scope) {
@@ -1922,6 +2198,9 @@ struct LawCheckSession::Checker {
                 case Step::Match:
                     proof_match(proof, goal, scope);
                     break;
+                case Step::LoopInduct:
+                    proof_loop(proof, goal, scope);
+                    break;
                 case Step::If:
                     proof_if(proof, goal, scope);
                     break;
@@ -1978,7 +2257,8 @@ struct LawCheckSession::Checker {
                     ill_typed(abbreviation.value.span, "law abbreviations are out of order");
                 for (; depth < abbreviation.binders; ++depth) {
                     if (quantifier(binder->kind) || binder->kind == Term::Exists) {
-                        const auto input = open(binder->type, binder->kind != Term::NullableForall);
+                        const auto input = open(provider_type(session.program, binder->type, module),
+                                                binder->kind != Term::NullableForall);
                         bind(scope, binder->index, input, binder->span);
                     } else if (binder->kind != Term::Implies) {
                         ill_typed(abbreviation.value.span, "invalid law abbreviation scope");
@@ -1989,10 +2269,12 @@ struct LawCheckSession::Checker {
             }
         }
 
-        std::vector<SymbolId> check(const IrLawRecord& record, SymbolId module) {
+        std::vector<SymbolId> check(const IrLawRecord& record, SymbolId module, std::size_t cases = 0) {
             const auto& law = session.symbol(record.law_symbol, record.statement.span);
-            allow_abstract = record.status == LawStatus::Abstract;
+            allow_abstract = record.status == LawStatus::Abstract ||
+                (record.status == LawStatus::Tested && module == law.owner && !cases);
             frame = {record.law_symbol, module, {}};
+            check_law_parameters(law, record.status);
             Scope scope{module};
             auto goal = form(record.statement, scope);
             check_abbreviations(record, module);
@@ -2011,12 +2293,17 @@ struct LawCheckSession::Checker {
                     ill_typed(law.span, "invalid leading binder count in law declaration");
                 }
             }
-            if (allow_abstract) {
+            if (record.status == LawStatus::Tested) {
+                if (record.certificate) ill_typed(law.span, "a .Tested law cannot carry a certificate");
+                if (cases) run_samples(goal, scope, cases, law.span);
+            } else if (allow_abstract) {
                 if (record.certificate) ill_typed(law.span, "an abstract law must not carry a certificate");
             } else if (!record.certificate) {
                 incomplete(goal, scope, law.span);
             } else {
-                prove(*record.certificate, goal, scope);
+                const auto& proof = *record.certificate;
+                if (proof.kind == Step::Measure) prepare_measure(proof, scope);
+                prove(proof.kind == Step::Measure ? proof.proofs.front() : proof, goal, scope);
             }
             return {footprint.begin(), footprint.end()};
         }
@@ -2034,9 +2321,12 @@ struct LawCheckSession::Checker {
     std::map<SymbolId, std::vector<const IrBody*>> bodies;
     std::map<SymbolId, std::vector<const IrNode*>> initializers;
     std::map<std::pair<SymbolId, std::string>, std::vector<SymbolId>> members;
-    using Instance = std::pair<SymbolId, SymbolId>;
     std::vector<Instance> active;
+    // The Guard levels open in every run of this session (max_session_depth).
+    std::size_t depth = 0;
     std::map<Instance, std::vector<SymbolId>> results;
+    std::map<Instance, std::map<Instance, bool>> law_edges;
+    bool mutual = false;
 
     const IrSymbol& symbol(SymbolId id, const Span& at) const {
         if (id >= program.symbols.size()) ill_typed(at, "proof references an unknown NeuraIR symbol");
@@ -2262,7 +2552,73 @@ LawCheckSession::~LawCheckSession() = default;
 
 std::vector<SymbolId> LawCheckSession::check(const IrLawRecord& law, SymbolId module) {
     if (module == no_symbol) module = law.owner;
-    return checker_->check(law, module, law.statement.span);
+    const auto checked = checker_->check(law, module, law.statement.span);
+    if (!checker_->mutual) return checked;
+    // A back edge used the induction hypothesis before its callee had
+    // finished. Collect the entire component's footprint once it has.
+    std::set<SymbolId> closure;
+    std::vector<Checker::Instance> pending{{law.law_symbol, module}};
+    std::set<Checker::Instance> seen;
+    while (!pending.empty()) {
+        const auto key = pending.back();
+        pending.pop_back();
+        if (!seen.insert(key).second) continue;
+        const auto& result = checker_->results.at(key);
+        closure.insert(result.begin(), result.end());
+        for (const auto& [next, strict] : checker_->law_edges[key]) pending.push_back(next);
+    }
+    return {closure.begin(), closure.end()};
+}
+
+void LawCheckSession::test(const IrLawRecord& law, std::size_t cases) {
+    if (law.status != LawStatus::Tested) ill_typed(law.statement.span, "expected a .Tested law");
+    // Bound the lifetime of interned values and reductions independently
+    // of the case count. The stream and case numbers continue across runs.
+    constexpr std::size_t batch_size = 256;
+    auto seed = Checker::Run::initial_seed;
+    for (std::size_t first = 0; first < cases; first += batch_size) {
+        Checker::Run run(*checker_);
+        run.seed = seed;
+        run.first_trial = first;
+        run.check(law, law.owner, std::min(batch_size, cases - first));
+        seed = run.seed;
+    }
+}
+
+bool LawCheckSession::total_operation(SymbolId function, std::string* failure) {
+    const auto& symbols = checker_->program.symbols;
+    const auto& item = symbols[function];
+    if (!item.has_body || item.owner >= symbols.size() || item.type.kind == TypeKind::Void ||
+        !item.generics.empty() || item.variadic != VariadicKind::None) return false;
+    const auto validate = [&](SymbolId receiver) {
+        Checker::Run run(*checker_);
+        run.checking_effect = true;
+        std::vector<Value> arguments;
+        for (const auto parameter : item.parameters) {
+            const auto& type = checker_->symbol(parameter, item.span).type;
+            run.require_type(type, item.span);
+            arguments.push_back(run.open(type, true));
+        }
+        (void)run.call(function, receiver, item.type, std::move(arguments), Scope{receiver}, item.span, true, false);
+    };
+    try {
+        if (symbols[item.owner].kind == SymbolKind::File) {
+            validate(no_symbol);
+        } else if (checker_->is_module(item.owner)) {
+            validate(item.owner);
+            for (SymbolId module = 0; module < symbols.size(); ++module) {
+                if (module != item.owner && module_derives(checker_->program, module, item.owner) &&
+                    checker_->target(function, module) == function)
+                    validate(module);
+            }
+        } else {
+            return false;
+        }
+        return true;
+    } catch (const Diagnostic& error) {
+        if (failure) *failure = error.what();
+        return false;
+    }
 }
 
 } // namespace neura

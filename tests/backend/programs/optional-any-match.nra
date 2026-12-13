@@ -33,7 +33,7 @@ let Probes = module:program.Entry (
         return "none";
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let missing: Box? = nil;
         let values: any?[] = [nil, missing, new Box(), 3, new Other()];
         for (let value in values) {

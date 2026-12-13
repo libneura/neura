@@ -58,7 +58,7 @@ const pick = func<T>(x: T, y: T, c: int) -> T {
 const unused = func(c: int) -> bool { for (let d in [0, 1]) { if (c == d) { return true; } } return false; };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line("hi");
         return program.ExitCode.Ok;
     };
@@ -77,7 +77,7 @@ const either = func<T>(flag: bool, x: T, y: T) -> T {
 };
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line((!false).to_string());
         return program.ExitCode.Ok;
     };
@@ -105,7 +105,7 @@ let Point = class (
 );
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(total(3).to_string());
         return program.ExitCode.Ok;
     };
@@ -118,7 +118,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line("made at @a.nra:1:2 and at \\"a.nra\\":3:4 span(\\"a.nra\\":1:2+3)");
         return program.ExitCode.Ok;
     };

@@ -59,7 +59,7 @@ import Std.Program as program;
 let Point = class (export x: int, export y: int);
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let point = new Point(3, 4);
         console.print_line((point.x + point.y).to_string());
         return program.ExitCode.Ok;

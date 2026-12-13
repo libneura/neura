@@ -1,0 +1,15 @@
+error[E0591]: 'read' overrides nothing
+ --> $DIR/fulfilment-override.nra:6:12
+  |
+2 |     export let read = func() -> int;
+  |                ---- required here
+...
+6 |     export override const read = func() -> int => 42;
+  |            ^^^^^^^^ this declaration fulfils a module requirement
+  |
+help: remove 'override'
+  |
+6 |     export override const read = func() -> int => 42;
+  |            ---------
+
+For more information about this error, try `neura explain E0591`.

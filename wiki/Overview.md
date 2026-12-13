@@ -55,7 +55,7 @@ const Account = class (
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let account: Account = new("Ada");
         account.deposit(250);
         last paid = account.withdraw(100);

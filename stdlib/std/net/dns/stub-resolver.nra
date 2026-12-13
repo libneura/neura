@@ -173,10 +173,10 @@ export let StubResolver = module (
         let rotation: int = 0;
 
         /// @brief A resolver. With no servers every network lookup fails with `dns.no_servers`.
-        export const init = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache,
+        export const init = func(settings: resolv_confs.ResolvConf, host_file: hosts_files.HostsFile, store: caches.DnsCache,
             upstreams: List<Upstream>, random: RandomSource) {
             config = settings;
-            hosts = table;
+            hosts = host_file;
             cache = store;
             servers = upstreams;
             ids = random;
@@ -537,9 +537,9 @@ export let StubResolver = module (
 
     /// @brief A resolver whose servers come from `settings` through `upstreams_for`.
     .NoDiscard
-    export let from_config = func(settings: resolv_confs.ResolvConf, table: hosts_files.HostsFile, store: caches.DnsCache,
+    export let from_config = func(settings: resolv_confs.ResolvConf, host_file: hosts_files.HostsFile, store: caches.DnsCache,
         random: RandomSource) -> StubResolver =>
-            new StubResolver(settings, table, store, upstreams_for(settings), random);
+            new StubResolver(settings, host_file, store, upstreams_for(settings), random);
 
     /// @brief Checks that a response answers a query: QR set, the same ID and the same single question. Err
     /// (Custom `dns.mismatch`) otherwise.

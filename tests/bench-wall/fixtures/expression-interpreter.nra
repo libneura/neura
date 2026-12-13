@@ -589,7 +589,7 @@ export let ExpressionInterpreter = module:program.Entry (
         return parser.script();
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         if (args.length != 1) {
             return program.ExitCode.Failure;
         }

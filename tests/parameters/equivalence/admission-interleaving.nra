@@ -48,7 +48,7 @@ const defaults = func(first: int64 = 1, written: int64, last_: string = "d") {
 const accept = func(first: int64 = 5, second: int64) -> int64 => first * 10 + second;
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         call(third: new Reading("third") as int64, first: mark("first", 1), second: new Reading("second") as int64);
         defaults(written: new Reading("written") as int64);
         defaults(last_: "e", written: mark("written", 3), first: new Reading("first") as int64);

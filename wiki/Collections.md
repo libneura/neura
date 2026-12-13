@@ -53,7 +53,7 @@ import Std.Io.Console as console;
 import Std.Program as program;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let digits = 0 ..= 9;                 // [0, 1, ..., 9]
         let countdown = 6 ..= 0 : -3;         // [6, 3, 0]
         let top: uint8[] = 250 ..= 255;       // ends at the uint8 maximum
@@ -108,6 +108,19 @@ A negative index fails with trap reason 2 (bounds failure); an index at or past 
 
 The same loop visits any value that implements `Std.Collections.Iterable<T>`, calling `iterator()` once and then `has_next()` and `next()` ([Core language](CoreLanguage#loops)). Every standard-library collection, `Sequence`, and `Std.Core.IntRange` implement it, and a program's own classes can too. A source that is not an array, list, or `Iterable<T>` is rejected, as is an element annotation that differs from `T`.
 
+## Finite tables
+
+A [`table<K, V>`](Module-Interfaces#tables) holds a value for every key of a finite type. The key type is `bool` or a non-generic enum. An arm names a variant without its payload. Lookup ignores the payload and returns the saved value for that variant.
+
+<!-- example: check -->
+```neura
+const Page = enum (Home, Part { id: int64 }, Help);
+const Paths = table (Page.Part => "/parts/{id}", _ => "/");
+last path = Paths[Page.Part { id: 7 }];
+```
+
+The compiler checks coverage and rejects duplicate arms. Values run once, in source order. The final wildcard supplies the same saved value to every remaining entry. The table is immutable and supports lookup only. Its entries are stored inline in variant order, subject to the [64-word limit](https://github.com/libneura/neura/blob/main/docs/diagnostics/E0449.md): a table holds at most 64 value words in all, so at most 64 keys for a one-word value and fewer for a wider value type. This is a stated limit of 0.3.1 ([Status](Status#outside-this-release)). A lookup reads the key's ordinal once and selects the entry with a balanced comparison tree, at most ⌈log₂ n⌉ comparisons for `n` keys.
+
 ## Map and Set
 
 `Std.Collections.Map<K, V>` and `Std.Collections.Set<T>` are the library's hash collections, classes written in Neura ([Standard library](Stdlib-Design#96-hash-collections)). They were `HashMap` and `HashSet` before 0.3.1; the read-only interfaces they implement are `MapView<K, V>` and `SetView<T>`, as the list interface is `ListView<T>`, so that the short names belong to the classes a program constructs. These are renames only: nothing a program can observe changes but the names.
@@ -152,7 +165,7 @@ const by_name = func(a: string, b: string) -> ordering.Ordering =>
     int32.compare(strings.compare_to(a, b), 0);
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let seen = tree_map.create<string, int>(by_name);
         for (let name: string in ["mallory", "alice", "bob", "alice"]) {
             seen.set(name, seen.get_or(name, 0) + 1);
@@ -178,7 +191,7 @@ import Std.Collections.Frozen as frozen;
 import Std.Program as program;
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let source: string[] = ["bolt", "nut"];
         let parts = frozen.copy_of<string>(source);
         source[0] = "gear";

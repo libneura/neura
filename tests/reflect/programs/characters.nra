@@ -17,7 +17,7 @@ const outcome = func(decoded: result.Result<variants.Variant>) -> string => matc
 };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let glyph = Glyph('\u{E9}', ('\u{1F600}', 7));
         let value = variants.of(glyph);
         console.print_line(value.field(0).to_string() + " " + value.field(1).element(0).to_string());

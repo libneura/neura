@@ -4,6 +4,8 @@
 #include "source_docs.hpp"
 #include "source_loader.hpp"
 #include "fix.hpp"
+#include "neura-ir/attributes.hpp"
+#include "runner/certified.hpp"
 #include "lexer/lexer.hpp"
 #include "parser/syntax.hpp"
 #include "backend/converter.hpp"
@@ -17,6 +19,8 @@
 #include "neura-ir/ir.hpp"
 #include "neura-ir/equality_sites.hpp"
 #include "neura-ir/nir_format.hpp"
+#include "neura-ir/module_contract.hpp"
+#include "neura-ir/independent.hpp"
 #include "neura-ir/reference_storage.hpp"
 #include "neura-ir/specialize.hpp"
 #include "neura-ir/storage.hpp"
@@ -364,6 +368,7 @@ std::vector<std::uint8_t> build_image_bytes(const Options& options, std::vector<
     build_options.source_map = options.source_map;
     build_options.lift_hints = options.lift_hints;
     auto program = load_program(options);
+    if (options.verdict) independent_verdict(program);
     if (files) *files = program.bundle_files;
     if (links) *links = program.stylesheet_links;
     const auto conversion = neura::backend::build(std::move(program), build_options);
@@ -462,7 +467,15 @@ void package_native(const Options& options, std::span<const std::uint8_t> bytes)
     note_denied_imports(image, policy.capabilities);
 }
 
+#include "module_archive.inc"
+
 int build_to_file(const Options& options, benchmark::BuildTiming* timing) {
+    if (options.output && options.output->extension() == ".nmod" && !options.native_executable) {
+        auto bytes = modules::encode(compile_archive(load_program(options), options));
+        modules::decode(bytes);
+        write_file(*options.output, bytes);
+        return 0;
+    }
     std::vector<neura::IrBundleFile> files;
     std::vector<std::string> links;
     const auto bytes = build_image_bytes(options, &files, &links);
@@ -494,6 +507,8 @@ int build_to_file(const Options& options, benchmark::BuildTiming* timing) {
 } // namespace
 
 int build(const Options& options) {
+    if (options.verdict && options.files.size() == 1 && options.files.front().extension() == ".nvr")
+        throw std::runtime_error("--verdict requires source or NeuraIR evidence");
     return build_to_file(options, nullptr);
 }
 
@@ -1003,12 +1018,14 @@ int prove(const Options& options) {
     using neura::tooling::Json;
     const auto format = options.diagnostics.format;
     try {
-        const auto program = load_program(options);
+        const auto program = proof_input(options);
         neura::require_valid_lowered_ir(program, "after proof checking");
+        if (options.verdict) independent_verdict(program, options.proof_fuel.value_or(default_proof_fuel));
         Json::Array verdicts;
         std::int64_t proven = 0;
         std::int64_t abstract = 0;
         std::int64_t axioms = 0;
+        std::int64_t tested = 0;
         for (const auto& law : program.laws) {
             const auto& symbol = program.symbols[law.law_symbol];
             std::string name = symbol.name;
@@ -1022,6 +1039,7 @@ int prove(const Options& options) {
             case neura::LawStatus::Abstract: ++abstract; break;
             case neura::LawStatus::Proven: status = "PROVEN"; ++proven; break;
             case neura::LawStatus::TrustedAxiom: status = "TRUSTED_AXIOM"; ++axioms; break;
+            case neura::LawStatus::Tested: status = "TESTED"; ++tested; break;
             }
             if (format == ErrorFormat::Json) {
                 verdicts.emplace_back(Json::Object{{"name", name}, {"status", status}});
@@ -1032,11 +1050,17 @@ int prove(const Options& options) {
             }
         }
         if (format == ErrorFormat::Json) {
-            std::cout << Json(Json::Object{{"status", "ok"}, {"laws", std::move(verdicts)}, {"proven", proven},
-                                           {"abstract", abstract}, {"axioms", axioms}}).dump() << '\n';
+            Json verdict{{"status", "ok"}, {"laws", std::move(verdicts)}, {"proven", proven},
+                         {"abstract", abstract}, {"axioms", axioms}};
+            if (tested) verdict["tested"] = tested;
+            if (options.verdict) verdict["independently_verified"] = proven;
+            std::cout << verdict.dump() << '\n';
         } else if (format == ErrorFormat::Human) {
+            if (options.verdict)
+                std::cout << "Independently verified " << proven << (proven == 1 ? " proven law\n" : " proven laws\n");
             std::cout << "Verdict: " << proven << " proven, " << abstract << " abstract";
             if (axioms != 0) std::cout << ", " << axioms << " trusted axioms";
+            if (tested != 0) std::cout << ", " << tested << " test-only (run with neura test)";
             std::cout << '\n';
         }
     } catch (const neura::Diagnostic& error) {

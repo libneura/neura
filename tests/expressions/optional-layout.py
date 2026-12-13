@@ -57,7 +57,7 @@ import Std.Program as program;
 import {source} as shelf;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {{
+    export let main = func(args: string[]) -> program.ExitCode {{
         console.print_line(shelf.text(shelf.find("a")) + " " + shelf.text(shelf.find("")));
         console.print_line(shelf.text(shelf.nested(0)) + " " + shelf.text(shelf.nested(1)) + " "
                            + shelf.text(shelf.nested(2)));

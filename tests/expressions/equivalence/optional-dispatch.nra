@@ -24,7 +24,7 @@ const Derived = class:Base (
 const describe = func(entry: Entry?) -> string => if (entry != nil) $"present {entry.ready}" else "absent";
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let providers: List<Provider> = new;
         providers.append(new NilProvider());
         providers.append(new EntryProvider());

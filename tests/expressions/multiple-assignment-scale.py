@@ -62,7 +62,7 @@ def run(*arguments: object, cwd: Path | None = None) -> subprocess.CompletedProc
 
 def entry(body: str, before: str = "") -> str:
     return (HEAD + before + "let Main = module:program.Entry (\n"
-            "    export override let main = func(args: string[]) -> program.ExitCode {\n"
+            "    export let main = func(args: string[]) -> program.ExitCode {\n"
             + body + "        return program.ExitCode.Ok;\n    };\n);\n")
 
 

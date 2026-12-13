@@ -9,7 +9,7 @@ import Std.Test as test;
 import RsaBlindVectors as vectors;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last client = new blind.Client(cases.public_key(), blind.Variant.PssRandomized);
         last rows = vectors.cases;
         last prepared = cases.bytes(rows[3]);

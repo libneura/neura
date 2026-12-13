@@ -156,6 +156,13 @@ ValueLayouts::Counts ValueLayouts::counts(const IrType& type) {
         for (const auto& element : type.arguments) add(result, counts(element));
         return result;
     }
+    if (type.kind == TypeKind::Table) {
+        const auto& key = type.arguments.front();
+        const auto n = key.kind == TypeKind::Bool ? 2u : variants(key.symbol).size();
+        auto entries = counts(type.arguments.back());
+        for (auto& entry : entries) entry.second = std::min(saturated_words, n * entry.second);
+        return entries;
+    }
     if (type.kind == TypeKind::Record) {
         // E0448 leaves no record that holds itself inline.
         enter(type.symbol);

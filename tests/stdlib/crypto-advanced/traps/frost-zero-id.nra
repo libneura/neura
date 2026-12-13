@@ -9,7 +9,7 @@ import Std.Test as test;
 import FrostVectors as vectors;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let _ = frost.identifier(0);
         return program.ExitCode.Ok;
     };

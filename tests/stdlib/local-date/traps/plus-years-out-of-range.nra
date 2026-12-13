@@ -5,7 +5,7 @@ import Std.Time.LocalDate as local_date;
 import Std.Program as program;
 
 export let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let date = local_date.of(2024, 2, 29);
         console.print_line("before");
         console.print_line(date.plus_years(997976).to_string());

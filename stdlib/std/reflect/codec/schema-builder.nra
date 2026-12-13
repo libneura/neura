@@ -59,11 +59,11 @@ export let SchemaBuilder = module (
     /// (8- and 16-bit), `INTEGER` (32-bit), `BIGINT` (64-bit; uint64 values above the BIGINT range do not fit),
     /// `REAL`, `DOUBLE PRECISION`, `TEXT`. Another field type, a `char` included, traps.
     .Since("0.3.0")
-    export let sql_table = func(type: model.TypeDescriptor, table: string) -> string {
+    export let sql_table = func(type: model.TypeDescriptor, table_name: string) -> string {
         if (type.kind != kinds.TypeKind.Class && type.kind != kinds.TypeKind.Record) {
             trap_with_message("invalid argument: a SQL table describes a class or record, not " + type.name);
         }
-        let text = "CREATE TABLE " + table + " (";
+        let text = "CREATE TABLE " + table_name + " (";
         let first = true;
         for (let field in type.fields) {
             if (!attributes.written(field)) {

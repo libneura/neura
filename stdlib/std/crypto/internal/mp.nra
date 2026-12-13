@@ -522,11 +522,11 @@ export let Mp = module (
         /// @brief base^exponent in Montgomery form for a Montgomery `base` and an exponent of any limb count,
         /// with a fixed 4-bit window and a table scan, so that the steps depend only on the exponent's length.
         export const pow = func(base: List<uint32>, exponent: List<uint32>) -> List<uint32> {
-            let table: List<List<uint32>> = new;
-            table.append(one);
-            table.append(base);
+            let powers: List<List<uint32>> = new;
+            powers.append(one);
+            powers.append(base);
             for (let i in 2 .. 16) {
-                table.append(mul(table[i - 1], base));
+                powers.append(mul(powers[i - 1], base));
             }
             let acc = one;
             for (let window = exponent.length * 8 - 1; window >= 0; window--) {
@@ -534,7 +534,7 @@ export let Mp = module (
                 last digit = (exponent[window / 8] >> ((window % 8) * 4)) & 15;
                 let chosen = zeros(n);
                 for (let i = 0; i < 16; i++) {
-                    assign_if(eq32(i as uint32, digit), chosen, table[i]);
+                    assign_if(eq32(i as uint32, digit), chosen, powers[i]);
                 }
                 acc = mul(acc, chosen);
             }

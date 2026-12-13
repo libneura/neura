@@ -37,7 +37,7 @@ const choose = func(p: P, k: int) -> P {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let p = P(1, 2);
         p.swap();
         console.print_line(p.x.to_string() + " " + p.y.to_string());

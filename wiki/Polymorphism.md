@@ -52,7 +52,7 @@ let Derived = class : Base (
 );
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let item = new Derived();
         console.print_line(item.run().to_string() + " " + item.own().to_string());
         return program.ExitCode.Ok;
@@ -83,6 +83,8 @@ let name: string = identity<string>("Neura");
 A bound, written `T:Renderable`, requires the supplied type to be `Renderable` or a subtype and makes the bound's exported interface available inside the generic body. Thus `render_twice<Alert>(alert)` can call `render` while retaining `Alert` as the type argument. The bound is checked at compile time; overridden methods still dispatch using the actual object. Unlike `display`, a function returning `T` can preserve the caller's chosen type rather than returning only the base type.
 
 ### Type arguments and specialization
+
+A function or a module can also have a [module parameter](Module-Interfaces#module-parameters). Its bound is a module. Write the complete provider explicitly, as in `first_moves<Classic>()` or `Opening<Classic>.twice(move)`. Specialization resolves each use of the parameter's associated types to that provider's bindings. A [module handle](Module-Interfaces#module-handles) allows a provider to be chosen at run time.
 
 Uses of generic classes supply their type arguments explicitly, and a call of a generic function either writes all of its type arguments or [infers](#type-argument-inference) them. A class or function can have several type parameters, as in `class<K, V>`. A bound can name one class or interface, as in `<T: Comparable>`, or a bracketed list, as in `<T: [Comparable<T>, Iterable<int>], K: Key>`. A type argument must satisfy every bound on its parameter. Type arguments include enums, collections, function types, and other generic instances such as `Box<Box<int32>>` and `Box<int32>[]`. `Box<int>` and `Box<int32>` are the same type because `int` is an alias.
 

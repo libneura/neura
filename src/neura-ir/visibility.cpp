@@ -248,6 +248,8 @@ private:
                 if (const auto found = internal_value_in(component, records); found != no_symbol) return found;
             return no_symbol;
         }
+        if (type.kind == TypeKind::Table && type.arguments.size() == 2)
+            return internal_value_in(type.arguments.back(), records);
         if (type.kind != TypeKind::Tuple && type.kind != TypeKind::Array) return no_symbol;
         for (const auto& argument : type.arguments)
             if (const auto found = internal_value_in(argument, records); found != no_symbol) return found;

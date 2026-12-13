@@ -808,6 +808,7 @@ Decompilation decompile(const nvr::Image& image, const DecompileOptions& options
             for (const auto word : function.more_results) out << ", " << undeclared(word);
             out << ")";
         }
+        if (function.max_steps) out << " max-steps " << function.max_steps;
         if (names && f < names->functions.size() && !names->functions[f].empty()) {
             out << "  // provenance: " << names->functions[f];
         }

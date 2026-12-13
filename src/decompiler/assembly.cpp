@@ -416,6 +416,7 @@ std::string disassemble(const nvr::Image& image) {
             << function.result_type;
         // Absent for a single word, so every earlier text keeps its bytes.
         if (!function.more_results.empty()) out << " more " << indices(function.more_results);
+        if (function.max_steps) out << " max-steps " << function.max_steps;
         out << " frame " << indices(function.frame_types) << "\n";
         for (std::size_t b = 0; b < function.blocks.size(); ++b) {
             const auto& block = function.blocks[b];
@@ -674,6 +675,12 @@ nvr::Image assemble(std::string_view text) {
                 in.keyword("more");
                 if (image.minor_version < 7) in.error("several result words require NVR 1.7");
                 function.more_results = in.indices("result word type");
+            }
+            if (in.peek("max-steps")) {
+                in.keyword("max-steps");
+                if (image.minor_version < nvr::step_limits_minor_version) in.error("max-steps requires NVR 1.19");
+                function.max_steps = in.number<std::uint64_t>("step limit");
+                if (!function.max_steps) in.error("a step limit must be positive");
             }
             in.keyword("frame");
             function.frame_types = in.indices("frame slot type");

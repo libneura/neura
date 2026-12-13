@@ -115,7 +115,7 @@ import Std.Collections.Map as maps;
 import * from Std.Collections.Map;
 
 let span: Duration = of_minutes(5);
-let table: Map<string, int> = maps.create<string, int>();
+let counts: Map<string, int> = maps.create<string, int>();
 ```
 
 Rules and advice:
@@ -128,7 +128,7 @@ Rules and advice:
 
 ## Module interfaces and inheritance
 
-A bodyless function signature in a module is a *requirement*. Another module inherits it with `module:Base` and implements it with `override let`. The derived module's interface is the base's exports plus its own, and inherited implementations call the derived module's overrides.
+A bodyless function signature in a module is a *requirement*. Another module inherits it with `module:Base` and implements it with `let` or `const`. The derived module's interface is the base's exports plus its own, and inherited implementations call the derived module's overrides.
 
 <!-- example: run -->
 ```neura
@@ -157,19 +157,19 @@ let Logger = module (
 let ConsoleLogger = module:Logger (                           // implements Logger
     export let prefix: string = "stdout";
 
-    export override let log = func(message: string) -> void {
+    export let log = func(message: string) -> void {
         console.print_line(prefix + " -> " + message);
     };
 );
 
 let QuietLogger = module:Logger (
     export override const default_level: string = "WARN";     // override data, constant
-    export override let log = func(message: string) -> void {
+    export let log = func(message: string) -> void {
     };
 );
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         ConsoleLogger.log("started");
         let entry = new Logger.LogEntry();
         entry.message = "inherited " + QuietLogger.default_level;
@@ -185,9 +185,9 @@ stdout -> started
 stdout -> [INFO] inherited WARN
 ```
 
-- `override let` (or `override const` to make the replacement constant) is required for every inherited member you redefine, including when supplying a body for a requirement.
+- Use `override let` or `override const` when replacing an implementation. Write a plain declaration to fulfil a requirement.
 - A module inherits one base. The entry point is the most common use: `module:program.Entry` implements `Std.Program.Entry.main`.
-- Module interfaces are resolved at compile time; modules are not values you can pass. For run-time polymorphism use `interface` and classes ([syntax.md](syntax.md#interfaces)).
+- A `module<Logger>` handle selects a complete provider at run time. A `func<R: Logger>` declaration specializes at compile time.
 - Do not call a base module's requirement directly (`Logger.log(...)`); call it through an implementing module.
 
 ## Constant modules
@@ -236,7 +236,7 @@ import Std.Program as program;
 import Acme.Text.Greeter as greeter;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(greeter.greet("Neura"));
         return program.ExitCode.Ok;
     };
@@ -290,7 +290,7 @@ Inside one file `#Internal` has no effect. Tags are recorded in `.nir` files, so
 
 ## The program entry point
 
-A program has exactly one module that overrides `Std.Program.Entry.main(args: string[]) -> ExitCode`. Without one, `neura build` fails with `the program has no entry point: no module overrides Std.Program.Entry.main`; a second override is rejected.
+A program has exactly one module that implements `Std.Program.Entry.main(args: string[]) -> ExitCode`. Without one, `neura build` fails with `the program has no entry point: no module implements Std.Program.Entry.main`; a second override is rejected.
 
 `args` holds the arguments after `--` on `neura run image.nvr -- a b`, or every argument of a native executable. The returned `ExitCode` sets the process status:
 
@@ -337,7 +337,7 @@ import "lib/stats.nir" as stats;              // the module that matches the fil
 import "lib/stats.nir".Helpers as helpers;    // pick one module of several
 ```
 
-Relative paths are searched beside the importing file and in `-I` roots. For a named import such as `import Stats;`, the compiler tries `stats.nra`, then `stats.nir`. The artifact carries its dependencies; a library meant to be imported must not define its own entry override when the consumer does.
+Relative paths are searched beside the importing file and in `-I` roots. For a named import such as `import Stats;`, the compiler tries `stats.nra`, then `stats.nir`. The artifact carries its dependencies; a library meant to be imported must not define its own entry implementation when the consumer does.
 
 ## The `Std` namespace
 

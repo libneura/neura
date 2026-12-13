@@ -32,7 +32,7 @@ let Entry = module:program.Entry (
         return value;
     };
 
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         last live: Item? = new Item();
         let missing: Item? = nil;
         let iface: Readable? = live;

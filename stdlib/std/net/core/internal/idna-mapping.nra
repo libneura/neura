@@ -58,15 +58,15 @@ export let IdnaMapping = module (
     export let joining_type = func(scalar: uint32) -> uint32 => run_value(data.Joining, scalar, 0);
 
     // Whether a table of first-last pairs has a run holding scalar.
-    let in_run = func(table: string, scalar: uint32) -> bool {
-        last row = lower_row(table, 8, scalar);
-        return row >= 0 && scalar <= field(table, row + 4);
+    let in_run = func(rows: string, scalar: uint32) -> bool {
+        last row = lower_row(rows, 8, scalar);
+        return row >= 0 && scalar <= field(rows, row + 4);
     };
 
     // The value of the first-last-value run holding scalar, or fallback.
-    let run_value = func(table: string, scalar: uint32, fallback: uint32) -> uint32 {
-        last row = lower_row(table, 12, scalar);
-        return if (row >= 0 && scalar <= field(table, row + 4)) field(table, row + 8)
+    let run_value = func(rows: string, scalar: uint32, fallback: uint32) -> uint32 {
+        last row = lower_row(rows, 12, scalar);
+        return if (row >= 0 && scalar <= field(rows, row + 4)) field(rows, row + 8)
             else fallback;
     };
 
@@ -78,17 +78,17 @@ export let IdnaMapping = module (
             else 63;
     };
 
-    let field = func(table: string, index: int) -> uint32 =>
-        (digit(table.byte_at(index)) << 18) | (digit(table.byte_at(index + 1)) << 12)
-        | (digit(table.byte_at(index + 2)) << 6) | digit(table.byte_at(index + 3));
+    let field = func(rows: string, index: int) -> uint32 =>
+        (digit(rows.byte_at(index)) << 18) | (digit(rows.byte_at(index + 1)) << 12)
+        | (digit(rows.byte_at(index + 2)) << 6) | digit(rows.byte_at(index + 3));
 
     // Return the last record whose first field is no greater than scalar.
-    let lower_row = func(table: string, width: int, scalar: uint32) -> int {
+    let lower_row = func(rows: string, width: int, scalar: uint32) -> int {
         let first = 0;
-        let past = table.byte_length / width;
+        let past = rows.byte_length / width;
         while (first < past) {
             last middle = first + (past - first) / 2;
-            if (field(table, middle * width) <= scalar) {
+            if (field(rows, middle * width) <= scalar) {
                 first = middle + 1;
             } else {
                 past = middle;
@@ -98,9 +98,9 @@ export let IdnaMapping = module (
     };
 
     let combining_class = func(scalar: uint32) -> uint32 {
-        last table = data.Combining;
-        last row = lower_row(table, 8, scalar);
-        return if (row >= 0 && field(table, row) == scalar) field(table, row + 4)
+        last rows = data.Combining;
+        last row = lower_row(rows, 8, scalar);
+        return if (row >= 0 && field(rows, row) == scalar) field(rows, row + 4)
             else 0;
     };
 
@@ -129,14 +129,14 @@ export let IdnaMapping = module (
             }
             return;
         }
-        last table = data.Decomposition;
-        last row = lower_row(table, 12, scalar);
-        if (row < 0 || field(table, row) != scalar) {
+        last rows = data.Decomposition;
+        last row = lower_row(rows, 12, scalar);
+        if (row < 0 || field(rows, row) != scalar) {
             append_ordered(output, scalar);
             return;
         }
-        last offset = field(table, row + 4) as int;
-        last length = field(table, row + 8) as int;
+        last offset = field(rows, row + 4) as int;
+        last length = field(rows, row + 8) as int;
         for (let i = 0; i < length; i++) {
             decompose(field(data.Sequences, (offset + i) * 4), output);
         }
@@ -152,16 +152,16 @@ export let IdnaMapping = module (
             && right > TBase && right < TBase + TCount) {
             return left + right - TBase;
         }
-        last table = data.Composition;
+        last rows = data.Composition;
         let first = 0;
-        let past = table.byte_length / 12;
+        let past = rows.byte_length / 12;
         while (first < past) {
             last middle = first + (past - first) / 2;
             last row = middle * 12;
-            last lead = field(table, row);
-            last trail = field(table, row + 4);
+            last lead = field(rows, row);
+            last trail = field(rows, row + 4);
             if (lead == left && trail == right) {
-                return field(table, row + 8);
+                return field(rows, row + 8);
             }
             if (lead < left || (lead == left && trail < right)) {
                 first = middle + 1;

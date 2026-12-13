@@ -46,7 +46,7 @@ const report = func -> int {
 };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(report().to_string());
         return program.ExitCode.Ok;
     };
@@ -82,7 +82,7 @@ const produce = func(out: channels.Sender<int>, closer: channels.Closer<int>, co
 };
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let (sender, receiver, closer) = channels.open<int>(2);   // capacity 2; 0 = rendezvous
         let total = 0;
         scope {
@@ -217,8 +217,8 @@ import Std.Concurrent.Semaphore as semaphores;
 import Std.Collections.Map as maps;
 
 const count_visit = func(visits: guards.Guarded<maps.Map<string, int>>, page: string) {
-    visits.with<bool>(func(table: maps.Map<string, int>) -> bool {   // exclusive access
-        table.set(page, table.get_or(page, 0) + 1);
+    visits.with<bool>(func(counts: maps.Map<string, int>) -> bool {   // exclusive access
+        counts.set(page, counts.get_or(page, 0) + 1);
         return true;
     });
 };
@@ -270,7 +270,7 @@ synchronized let Tally = class (
 const contribute = func(tally: Tally) -> int64 => tally.add_twice(25);
 
 let Main = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let tally: Tally = new;
         scope {
             for (let i = 0; i < 8; i++) {
@@ -342,7 +342,7 @@ const one = func -> int => 1;
 const two = func -> int => 2;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let squares = parallel.map<int, int>([1, 2, 3, 4], square, parallel.limits(100000, 100000));
         console.println("{} {}", squares[3], squares.length);
         let calls: List<(func() -> int)> = new([one, two]);

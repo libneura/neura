@@ -18,7 +18,7 @@ const Wrap = enum ( Held(int?), Empty );
 const show = func<T>(value: T) -> string => value.to_string();
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let node = Node(7);
         let a1: int? = Optional<int>.None;
         let a2: int? = Optional<int>.Some(7);

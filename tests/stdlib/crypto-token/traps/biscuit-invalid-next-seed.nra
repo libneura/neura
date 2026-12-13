@@ -9,7 +9,7 @@ import Std.Test as test;
 import BiscuitMintVectors as samples;
 
 let App = module:program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let root: ed25519.Ed25519PrivateKey = new(test.assert_ok(hex.decode(samples.chain[0])));
         let _ = biscuit.mint_with("", root, new);
         return program.ExitCode.Ok;

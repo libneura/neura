@@ -14,7 +14,7 @@ const h = func() -> int64 {
 };
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let user = User(7, "Ada");
         let zero = args.length;
         let copy = with(user) { name: g(zero), id: h() };

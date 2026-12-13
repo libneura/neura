@@ -74,7 +74,7 @@ let M = module (
 );
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         console.print_line(M.f(true).to_string() + " " + M.f(false).to_string() + " " +
                            M.zero(M.Nat.Zero).to_string() + " " + M.zero(M.Nat.Succ(M.Nat.Zero)).to_string());
         return program.ExitCode.Ok;

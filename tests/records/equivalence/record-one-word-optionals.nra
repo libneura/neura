@@ -54,7 +54,7 @@ const holding_layers = func(h: Holding??) -> string => match (h) {
 const make = func(present: bool) -> Holding? => if (present) Holding(new Counter(), 7) else nil;
 
 export let Main = module : program.Entry (
-    export override let main = func(args: string[]) -> program.ExitCode {
+    export let main = func(args: string[]) -> program.ExitCode {
         let a: Plain? = Plain(1, 2);
         let b: Plain? = nil;
         console.print_line(show_plain(a) + " " + show_plain(b) + " " + (a?.x ?? -1).to_string() + " " +

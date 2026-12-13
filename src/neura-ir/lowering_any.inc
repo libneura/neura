@@ -8,6 +8,9 @@
 void Lowering::reject_erasure(const IrType& actual, const IrType& target, const Span& span) const {
     reject_owner_erasure(actual, target, span);
     if (!scope_bound(actual) || scope_bound(target)) return;
+    if (handle_family(program_, actual))
+        throw Diagnostic(span, "a value of type " + describe(actual) +
+                               " cannot leave its module handle's scope").with_code("E0605");
     if (!class_reference(target) && target.kind != TypeKind::Any) return;
     const auto what = target.kind == TypeKind::Any ? std::string("any")
                     : symbol(receiver_type(target).symbol).kind == SymbolKind::Interface ? "an interface"

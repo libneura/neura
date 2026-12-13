@@ -32,7 +32,7 @@ is listed as milestones, each with its gate.
 | Server | `neura-server-host` runs a fresh worker process for each request; nothing a program holds survives between requests. A server image calls `Std.App.run` and handles one `app.Request`. | [Server host](../runtime/ServerHost.md) |
 | SQL | `Std.Data.Sql` takes SQL as a string with `$1`, `$2` parameters and returns `Row` values read by column name. Statements do not overlap: one holds its execution until it ends. | [SQL](../runtime/Sql.md) |
 | Projects | `neura new --template fullstack` writes `contracts`, `ui`, `server` and `desktop` packages. `neura build --target web` and `--target server` build separate bundles. An import outside a package's closure is [E1030](../diagnostics/E1030.md), and a host service outside a target's capability groups is [E1027](../diagnostics/E1027.md). `neura dev` runs one target. | [Projects and bundles](../apps/Projects.md) |
-| Tags | An unregistered tag is an error. `.Sensitive` is informational: only `Std.Reflect.Codec` reads it. `.Idempotent` and `.MaxSteps` are reserved and rejected. A tag never changes the operations lowering emits ([Project](../Project.md)). | [Tags](Tags.md#catalogue) |
+| Tags | An unregistered tag is an error. `.Sensitive` is informational and only `Std.Reflect.Codec` reads it. `.Idempotent` expresses a law. `.MaxSteps` bounds each call. | [Tags](Tags.md#catalogue) |
 
 Expected failures are `Result<T>` values whose error is the library's `Error` enum ([Errors](Errors.md)). There
 is no second type parameter for a domain error; a program that needs one returns an enum of outcomes.
@@ -295,7 +295,7 @@ Inside the body, SQL strings and comments do not end a hole or the body.
 | `.Validate(validator: name)` | endpoints | Names a `.Pure` function of the endpoint's parameters, without the context, that returns a `T?` of the endpoint's result type. The server calls it before the body: `nil` lets the body run, and a value is the answer. The browser may call the same function before it sends. |
 | `.Bridge(name: string)` | modules | The same partition for a desktop target: the web side calls through the [desktop bridge](../apps/Desktop.md) instead of HTTP. |
 | `.Sensitive` | as today | Today informational. New: rejected in any endpoint's parameters or result. |
-| `.MaxSteps(steps: integer)` | endpoints | Today reserved. New: the server runs the endpoint's call with that step limit, and the call traps past it; for a function that is not an endpoint it stays reserved. |
+| `.MaxSteps(steps: integer)` | functions, methods | The [per-call limit](Tags.md#resource-management) also applies when the server calls an endpoint. |
 
 Tag arguments stay literals and qualified names ([Tags](Tags.md#syntax)): a duration is a number of seconds.
 

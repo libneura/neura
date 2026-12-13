@@ -224,7 +224,7 @@ std::vector<TagSyntax> Lowering::declared_tags(const Declaration& decl, SymbolId
               decl.name != "deinit" &&
               ((owner == SymbolKind::Interface && decl.has_body) || (owner == SymbolKind::Class && !has_tag(symbol(lexical), TagId::Final) &&
                 symbol(lexical).singleton_instance == no_symbol) ||
-               (owner == SymbolKind::Module && !symbol(lexical).constant));
+               (owner == SymbolKind::Module && !symbol(lexical).constant && decl.has_body));
     if (!closes) return decl.tags;
     std::vector<TagSyntax> tags;
     tags.reserve(decl.tags.size() + 1);

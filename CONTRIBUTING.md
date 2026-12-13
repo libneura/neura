@@ -30,6 +30,8 @@ ctest --test-dir build --output-on-failure
 
 The build puts the tool at `build/neura`. It reports its version as `<version>-dev`, and it is not an installation that `neura update` manages ([Install and update](docs/Install.md)).
 
+Without a compiler launcher, Linux GCC builds precompile common standard headers for `neura_compiler`. To check header independence, configure with `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`.
+
 To move Neura to a newer neura-libclang commit, update the submodule in its own commit and describe the header or loader change it brings in:
 
 ```sh

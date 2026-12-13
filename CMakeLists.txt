@@ -537,6 +537,8 @@ neura_target_defaults(neura_lifecycle)
 
 if(NEURA_SDK)
 add_library(neura_compiler STATIC
+    # Start the longest compilation early on generators that follow source order.
+    src/neura-ir/lowering.cpp
     src/c-import/c_import.cpp
     src/cli/diagnostic_render.cpp
     src/cli/source_loader.cpp
@@ -546,7 +548,6 @@ add_library(neura_compiler STATIC
     src/parser/css_stylesheet.cpp
     src/parser/html_template.cpp
     src/parser/parser.cpp
-    src/neura-ir/lowering.cpp
     src/neura-ir/reference/evaluator.cpp
     src/neura-ir/reference/float_reference.cpp
     src/neura-ir/sql_island.cpp
@@ -623,6 +624,15 @@ if(WIN32)
     target_link_libraries(neura_compiler PUBLIC neura_platform)
 endif()
 neura_target_defaults(neura_compiler)
+# Cache frequently parsed standard headers, not project headers: editing a
+# compiler declaration must not invalidate every translation unit. Leave
+# compiler launchers (e.g. ccache) in charge of their own caching policy.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+        AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+    target_precompile_headers(neura_compiler PRIVATE
+        <algorithm> <array> <charconv> <functional> <map> <memory>
+        <optional> <set> <string> <string_view> <utility> <vector>)
+endif()
 
 # The decompiler reads images through the shared loader and lifts their
 # graphs with the lift library, which regenerates them with the converter's

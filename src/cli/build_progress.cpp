@@ -135,16 +135,6 @@ void BuildProgress::event(Stage stage, std::string_view action, std::string_view
     if (!verbose_) {
         if (kind == Kind::Internal || (kind == Kind::File && !user_source(name))) return;
         if (site && !user_source(site->file)) return;
-        // Discovery of imports and primitive wrappers can restart the front
-        // end. Never reopen an earlier row in the compact display.
-        if (stage_ && stage < *stage_) {
-            if (stage_ == Stage::NeuraIR && stage == Stage::Lex) {
-                // A fresh lowering attempt will report its variables again.
-                overview_.clear();
-                examples_ = 0;
-            }
-            return;
-        }
     }
 
     if (name.starts_with(directory_)) name.remove_prefix(directory_.size());
@@ -155,6 +145,16 @@ void BuildProgress::event(Stage stage, std::string_view action, std::string_view
     }
 
     std::lock_guard lock(mutex_);
+    // Discovery of imports and primitive wrappers can restart the front
+    // end. Never reopen an earlier row in the compact display.
+    if (!verbose_ && stage_ && stage < *stage_) {
+        if (stage_ == Stage::NeuraIR && stage == Stage::Lex) {
+            // A fresh lowering attempt will report its variables again.
+            overview_.clear();
+            examples_ = 0;
+        }
+        return;
+    }
     const bool changed = stage_ != stage;
     if (verbose_ || changed) commit(true);
     stage_ = stage;

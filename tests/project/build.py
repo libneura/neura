@@ -164,6 +164,9 @@ def main():
     check(result.returncode == 0 and (first / 'neura.lock').exists(), '--update-lock writes neura.lock')
     check('Run fold-constants' in result.stderr and '\r' not in result.stderr,
           'project builds forward verbose progress to the compiler')
+    result = run('build', '--project', first / 'neura.toml', '--target', 'server', '--progress=bogus', env=env)
+    check(result.returncode == 1 and '--progress expects auto, plain, or never' in result.stderr,
+          'project builds refuse an unknown --progress mode')
     shutil.copy(first / 'neura.lock', second / 'neura.lock')
 
     # Cases 5, 6, 7, 9: every target, the desktop one building its web target; run from a subdirectory with

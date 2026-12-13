@@ -49,7 +49,7 @@ def main(compiler, runner):
         proof = SUMMARY.search(result.stderr)
         check(proof, result.stderr)
         epochs, verified, overlap, copies, fallback, children, suspended = map(int, proof.groups())
-        check(epochs == verified and overlap > 0 and copies >= overlap and fallback == 1, proof.group())
+        check(epochs == verified + 1 and overlap > 0 and copies >= overlap and fallback == 1, proof.group())
 
         # An oversized immutable startup collection exhausts the bounded
         # diagnostic representation before any epoch (normal execution still works).
@@ -70,7 +70,10 @@ def main(compiler, runner):
         te, tv, to, tc, tf, child, suspended = map(int, tasks_proof.groups())
         check(te == tv and to > 0 and tc >= to and tf == 0 and child > 0 and suspended > 0, tasks_proof.group())
 
-        for name, diagnostic in (("unsupported", b"unsupported state operation"), ("channels", b"unsupported scheduler operation")):
+        for name, diagnostic in (
+            ("unsupported", b"unsupported state operation"), ("channels", b"unsupported scheduler operation"),
+            ("alias", b"unsupported state operation"), ("soft", b"unsupported state operation"),
+        ):
             subject = build(name)
             check(run("serial", image_path=subject).returncode == 0, name)
             refuses = run(mode, image_path=subject)

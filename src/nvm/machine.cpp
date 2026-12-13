@@ -1125,14 +1125,24 @@ public:
                     case nvr::SchedulerOp::ScopeEnter: case nvr::SchedulerOp::ScopeExit:
                     case nvr::SchedulerOp::Join: case nvr::SchedulerOp::IsFinished:
                         continue;
-                    case nvr::SchedulerOp::Spawn:
-                        // Numeric task/scope identities, not heap objects.
-                        // Exclude value-graph transfer until separately audited.
-                        if (std::ranges::none_of(exit.arguments, [&](const auto& arg) {
-                                return nvr::is_reference(type(arg.type).kind);
-                            }) && !nvr::is_reference(type(image_.functions[exit.target].result_type).kind))
-                            continue;
+                    case nvr::SchedulerOp::Spawn: {
+                        // The compiler passes a managed closure even for a
+                        // no-capture spawn. A verified fieldless envelope
+                        // cannot transfer a graph before or after this cut.
+                        const auto leaf_argument = [&](const auto& arg) {
+                            const auto& t = type(arg.type);
+                            if (!nvr::is_reference(t.kind)) return true;
+                            if (t.kind != nvr::TypeKind::Object || !nvr::is_transferable(image_, arg.type)) return false;
+                            for (std::uint32_t layout = 0; layout < image_.layouts.size(); ++layout)
+                                if (types_.derives(layout, t.reference) && !image_.layouts[layout].fields.empty())
+                                    return false;
+                            return true;
+                        };
+                        const auto& callee = image_.functions[exit.target];
+                        if (std::ranges::all_of(exit.arguments, leaf_argument) && callee.more_results.empty() &&
+                            !nvr::is_reference(type(callee.result_type).kind)) continue;
                         break;
+                    }
                     default: break;
                     }
                     throw std::invalid_argument("unsupported scheduler operation in concurrent object mark verification");

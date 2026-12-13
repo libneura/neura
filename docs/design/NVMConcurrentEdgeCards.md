@@ -74,8 +74,9 @@ Only one direct live run is supported. Recording, replay, daemon dispatch,
 fleet runs, optimizer/AOT code, and foreign providers are refused. The
 loader's verified image must use the listed Tier-0 object operations and
 immutable startup arguments. The scheduler allowlist is limited to
-structured scopes and ordinary joins of children with scalar inputs
-and return values. Channel, guards, timeouts, started I/O, object transfer,
+structured scopes and ordinary joins of child tasks with scalar inputs
+or verified fieldless closure envelopes, and scalar return values.
+A fieldless envelope may have no descendant layout with fields. Channel, guards, timeouts, started I/O, object transfer,
 region operations, aliases, soft references, and mutable collections are
 not covered. Unsupported image operations fail explicitly. Exhausting
 the diagnostic index or root budget cancels it and leaves normal

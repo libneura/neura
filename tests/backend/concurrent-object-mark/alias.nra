@@ -1,0 +1,10 @@
+import Std.Program as program;
+import * from Std.Core.Pointer;
+let Node = class (export id: int);
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last owner: SharedPointer<Node> = new(new Node(19));
+        last alias = owner.clone();
+        return if (alias.read().id == 19) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

@@ -1959,7 +1959,9 @@ if(BUILD_TESTING AND NEURA_SDK)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_test(NAME nvm-w5-idle-contract COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
             -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service" -p test_idle_epoch.py)
-        set_tests_properties(nvm-w5-idle-contract PROPERTIES TIMEOUT 15)
+        add_test(NAME nvm-w6-overload-contract COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover
+            -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/bench-service" -p test_overload.py)
+        set_tests_properties(nvm-w5-idle-contract nvm-w6-overload-contract PROPERTIES TIMEOUT 15)
 
         # The native v2 compatibility fixture uses Linux library names.
         add_test(NAME concurrency-legacy-traces COMMAND "${Python3_EXECUTABLE}" -B

@@ -1361,6 +1361,7 @@ public:
             if ((pair.verify_native_stores && pair.verify_native_scalar_fragments) ||
                 (pair.verify_native_scalar_steal && !pair.verify_native_scalar_fragments) ||
                 (pair.verify_native_writer_handoff && !pair.verify_native_stores) ||
+                (pair.verify_native_join_park && !pair.verify_native_scalar_fragments) ||
                 (pair.verify_native_scalar_fragments && width != 1 && width != 2 && width != 4 && width != 8) ||
                 limits_.tier != 0 || limits_.graph_device || limits_.jit == jit::Mode::On ||
                 limits_.tier_shadow || tier_shadow_enabled() || limits_.parallel_workers != 1 ||
@@ -4401,6 +4402,9 @@ private:
             emit(TaskEvent::Kind::Start, scheduler.current);
         }
         task.continuation.restore_to(frames_);
+#ifndef NEURA_WASM_RUNTIME
+        if (native_join_parks_) [[unlikely]] note_native_join_resume(scheduler.current, task);
+#endif
         if (task.close_on_wake) {
             task.close_on_wake = false;
             close_scope(task);
@@ -6184,6 +6188,8 @@ private:
                     observe_join(JoinCommit::Kind::Parked, parent_id, id, scope.id, result_type, ready->value);
                 make_runnable(parent_id, parent);
 #ifndef NEURA_WASM_RUNTIME
+                if (native_join_parks_) [[unlikely]]
+                    note_native_join_wake(parent_id, parent, id, scope.id, ready->destination, ready->value);
                 if (leased_join) ++limits_.scalar_pair_evidence->worker_join_wakes;
 #endif
             }
@@ -8858,15 +8864,17 @@ private:
     }
 
     void enter_reserved_fifo_turn(std::uint64_t id, Task& task, std::uint32_t function,
-                                  std::uint32_t pc, std::uint64_t call_steps) noexcept {
+                                  std::uint32_t pc, std::uint64_t call_steps, bool remove_head = false) noexcept {
         auto& schedule = *scheduler_;
-        const auto& ready = schedule.runnable;
+        auto& ready = schedule.runnable;
         if (ready.size() < 2 || ready.front() != id || !schedule.deciding || !frames_.empty() ||
             task.state != TaskState::Runnable) std::terminate();
         schedule.polled = false;
         schedule.current = id;
+        if (remove_head) ready.pop_front(); // Actual blocking operation, not a rotating quantum poll.
         record_selected_turn(task);
         task.continuation.restore_to(frames_);
+        if (native_join_parks_) note_native_join_resume(id, task);
         schedule.deciding = false;
         if (frames_.back().function != function || frames_.back().block != pc ||
             frames_.remaining_steps() != call_steps) std::terminate();
@@ -8935,15 +8943,77 @@ private:
         }
     }
 
+    struct FifoJoinPark {
+        std::uint64_t parent, child, scope;
+        std::size_t scope_index;
+        std::uint32_t function, resume, handle_slot, result_slot, result_type;
+    };
+
+    struct NativeJoinReceipt {
+        FifoJoinPark permit;
+        std::uint64_t registered_tick;
+        std::optional<std::uint64_t> wake_value;
+    };
+    using NativeJoinTable = std::array<std::optional<NativeJoinReceipt>, 32>;
+
+    void note_native_join_wake(std::uint64_t id, const Task& parent, std::uint64_t child,
+                               std::uint64_t scope, std::uint32_t slot, std::uint64_t value) noexcept {
+        for (auto& receipt : *native_join_parks_) {
+            if (!receipt || receipt->permit.parent != id) continue;
+            const auto& permit = receipt->permit;
+            const auto& frames = parent.continuation.suspended();
+            if (permit.child != child || permit.scope != scope || permit.result_slot != slot ||
+                receipt->wake_value || receipt->registered_tick >= scheduler_->ticks ||
+                parent.state != TaskState::Runnable || frames.empty()) std::terminate();
+            const auto depth = frames.size() - 1;
+            if (frames.header(depth).function != permit.function || frames.header(depth).block != permit.resume ||
+                !frames.initialized(depth)[slot] || frames.slots(depth)[slot] != value) std::terminate();
+            receipt->wake_value = value;
+            ++limits_.reference_pair_reservation->native_join_wakes;
+            return;
+        }
+    }
+
+    void note_native_join_resume(std::uint64_t id, const Task& task) noexcept {
+        for (auto& receipt : *native_join_parks_) {
+            if (!receipt || receipt->permit.parent != id) continue;
+            const auto& permit = receipt->permit;
+            if (!receipt->wake_value || frames_.empty() || scheduler_->current != id ||
+                task.state != TaskState::Running) std::terminate();
+            const auto frame = frames_.back();
+            if (frame.function != permit.function || frame.block != permit.resume ||
+                !frame.initialized[permit.result_slot] || frame.slots[permit.result_slot] != *receipt->wake_value)
+                std::terminate();
+            ++limits_.reference_pair_reservation->native_join_resumes;
+            receipt.reset();
+            return;
+        }
+    }
+
+    bool fifo_join_park_live(const FifoJoinPark& permit, const Task& parent) const {
+        if (permit.scope_index >= parent.scopes.size() || parent.scopes[permit.scope_index].id != permit.scope ||
+            !parent.scopes[permit.scope_index].live_children || cancelled(parent.context) ||
+            cancelled(permit.scope)) return false;
+        const auto child = scheduler_->tasks.find(permit.child);
+        if (child == scheduler_->tasks.end()) return false;
+        const auto& entry = child->second;
+        return entry.parent == permit.parent && entry.parent_scope == permit.scope_index &&
+            entry.context == permit.scope && entry.state == TaskState::Runnable && !entry.unjoinable &&
+            !entry.deferred_fault && !entry.close_on_wake && entry.result_type == permit.result_type &&
+            std::ranges::find(scheduler_->runnable, permit.child) != scheduler_->runnable.end();
+    }
+
     struct FifoScalarFragment {
         struct Step {
             std::uint32_t block = 0;
             std::uint32_t resume = 0;
             bool poll = false;
+            bool join = false;
         };
         static constexpr std::size_t max_steps = ScalarSliceJob::max_blocks - 1 + fifo_max_proof_quantum;
         ScalarSliceJob work;
         std::array<Step, max_steps> trail{};
+        std::optional<FifoJoinPark> join;
         std::array<bool, ScalarSliceJob::max_slots> scalar{};
         Task* owner = nullptr;
         std::uint64_t task = 0;
@@ -8979,26 +9049,68 @@ private:
         out.start = top.block;
         auto cursor = top.block;
         unsigned polls = 0;
+        const auto seal_shadow = [&]() {
+            if (out.blocks < 2) return false;
+            out.terminal = cursor;
+            out.work.blocks[out.blocks - 1].exits[0].resume = cursor;
+            out.work.blocks[out.blocks].block = cursor;
+            out.work.prepared = out.blocks + 1;
+            return true;
+        };
         while (out.steps < out.trail.size()) {
             const auto& block = fn.blocks[cursor];
             if (block.exits.size() != 1) return false;
             const auto& exit = block.exits.front();
-            if (exit.kind != nvr::ExitKind::Continue || !exit.arguments.empty() || exit.resume >= fn.blocks.size())
-                return false;
+            if (exit.resume >= fn.blocks.size()) return false;
             const auto& graph = image_.graphs[block.graph];
+            if (evidence.verify_native_join_park && exit.kind == nvr::ExitKind::Scheduler &&
+                exit.scheduler == nvr::SchedulerOp::Join) {
+                if (out.blocks < 2 || exit.poll || !exit.assignments.empty() || !block.inputs.empty() ||
+                    graph.input_lanes || !graph.nodes.empty() || !graph.outputs.empty() ||
+                    exit.arguments.size() != 1 || exit.result_slot >= fn.frame_types.size()) return false;
+                const auto& operand = exit.arguments[0];
+                const auto result_type = fn.frame_types[exit.result_slot];
+                const auto& result = type(result_type);
+                const auto depth = frames.size() - 1;
+                if (result.kind != nvr::TypeKind::Signed || result.width != 32 ||
+                    operand.kind != nvr::ValueKind::Slot || operand.index >= fn.frame_types.size() ||
+                    type(operand.type).kind != nvr::TypeKind::Unsigned || type(operand.type).width != 64 ||
+                    !frames.initialized(depth)[operand.index]) return false;
+                const auto child_id = frames.slots(depth)[operand.index];
+                const auto child = scheduler_->tasks.find(child_id);
+                if (!child_id || child == scheduler_->tasks.end() || child->second.parent != id) return false;
+                if (child->second.state == TaskState::Finished) {
+                    ++evidence.native_join_immediate_refusals;
+                    return false;
+                }
+                FifoJoinPark permit{id, child_id, child->second.context, child->second.parent_scope,
+                                    top.function, exit.resume, operand.index, exit.result_slot, result_type};
+                if (!fifo_join_park_live(permit, task)) return false;
+                const auto uses_handle = [&](const ScalarOperand& value) {
+                    return value.kind == nvr::ValueKind::Slot && value.index == operand.index;
+                };
+                for (const auto& prior : std::span(out.work.blocks).first(out.blocks)) {
+                    if (std::ranges::any_of(prior.inputs, uses_handle) ||
+                        std::ranges::any_of(prior.exits[0].assignments, [&](const auto& assignment) {
+                            return assignment.first == operand.index || uses_handle(assignment.second);
+                        })) return false;
+                }
+                // Even though NVR encodes it as uint64, the Task identity
+                // remains authority-only and never enters the worker job.
+                out.scalar[operand.index] = false;
+                out.join = permit;
+                out.trail[out.steps++] = {cursor, exit.resume, false, true};
+                return seal_shadow();
+            }
+            if (exit.kind != nvr::ExitKind::Continue || !exit.arguments.empty()) return false;
             out.trail[out.steps++] = {cursor, exit.resume, exit.poll};
             if (exit.poll) {
                 if (!exit.assignments.empty() || !block.inputs.empty() ||
                     graph.input_lanes || !graph.nodes.empty() || !graph.outputs.empty()) return false;
                 if (++polls == limits_.task_quantum) {
-                    if (out.blocks < 2) return false;
-                    // Shadow execution skips only proven empty polls.
-                    // The real trail keeps each one and its exact PC.
-                    out.terminal = cursor;
-                    out.work.blocks[out.blocks - 1].exits[0].resume = cursor;
-                    out.work.blocks[out.blocks].block = cursor; // Evaluator fence, never executed.
-                    out.work.prepared = out.blocks + 1;
-                    return true;
+                    // The Join-only profile must reach its real park
+                    // before ordinary quantum exhaustion.
+                    return !evidence.verify_native_join_park && seal_shadow();
                 }
             } else {
                 if (out.blocks == ScalarSliceJob::max_blocks - 1 || out.work.included(cursor) ||
@@ -9215,8 +9327,8 @@ private:
             for (const auto& step : std::span(fragment.trail).first(fragment.steps)) {
                 if (pc != step.block) std::terminate();
                 pc = step.resume;
-                if (step.poll) {
-                    ++polls;
+                if (step.poll || step.join) {
+                    if (step.poll) ++polls;
                     continue;
                 }
                 const auto& block = job.blocks[job.execution_order[evaluated++]];
@@ -9224,9 +9336,10 @@ private:
                     block.proposed_exit != 0 || block.proposed_resume == nvr::absent) std::terminate();
                 shadow = block.proposed_resume;
             }
-            if (shadow != fragment.terminal || evaluated != fragment.blocks || polls != limits_.task_quantum ||
-                !fragment.trail[fragment.steps - 1].poll ||
-                fragment.trail[fragment.steps - 1].block != fragment.terminal) std::terminate();
+            const auto& last = fragment.trail[fragment.steps - 1];
+            if (shadow != fragment.terminal || evaluated != fragment.blocks || last.block != fragment.terminal ||
+                (fragment.join ? (!last.join || polls >= limits_.task_quantum)
+                               : (!last.poll || polls != limits_.task_quantum))) std::terminate();
         }
         if (positives.load() != all) std::terminate();
         for (unsigned i = 0; i < width; ++i)
@@ -9250,7 +9363,8 @@ private:
 
     void retire_fifo_scalar(const FifoScalarFragment& fragment) noexcept {
         auto& task = *fragment.owner;
-        enter_reserved_fifo_turn(fragment.task, task, fragment.function, fragment.start, fragment.call_steps);
+        enter_reserved_fifo_turn(fragment.task, task, fragment.function, fragment.start,
+                                  fragment.call_steps, fragment.join.has_value());
         auto frame = frames_.back();
         const auto& job = fragment.work;
         unsigned graph = 0;
@@ -9258,6 +9372,29 @@ private:
             if (frames_.empty() || frame.block != step.block) std::terminate();
             if (step.poll) {
                 retire_reserved_fifo_poll(fragment.task, task, fragment.function, step.block, step.resume);
+                continue;
+            }
+            if (step.join) {
+                const auto& permit = *fragment.join;
+                if (!frame.initialized[permit.handle_slot] || frame.slots[permit.handle_slot] != permit.child ||
+                    !fifo_join_park_live(permit, task)) std::terminate();
+                auto unused = std::ranges::find_if(*native_join_parks_, [](const auto& item) { return !item; });
+                if (unused == native_join_parks_->end()) std::terminate();
+                const auto& exit = image_.functions[fragment.function].blocks[step.block].exits.front();
+                // One exactly pre-reserved argument; canonical Join checks
+                // and the canonical waiter/continuation transition do all
+                // the application-visible work.
+                argument_scratch_.clear();
+                argument_scratch_.push_back(permit.child);
+                assignment_scratch_.clear();
+                charge_reserved_fifo_step(task, fragment.function);
+                check_scheduler_exit(exit, argument_scratch_, assignment_scratch_);
+                scheduler_exit(reference_turn(), exit, argument_scratch_);
+                if (task.state != TaskState::Joining || task.since_tick != scheduler_->ticks ||
+                    task.plain_join_child() != permit.child || task.join_slot != permit.result_slot ||
+                    !frames_.empty() || !scheduler_->deciding) std::terminate();
+                unused->emplace(NativeJoinReceipt{permit, scheduler_->ticks, {}});
+                ++limits_.reference_pair_reservation->native_join_parks;
                 continue;
             }
             const auto& block = job.blocks[job.execution_order[graph++]];
@@ -9302,6 +9439,34 @@ private:
             ++evidence.budget_refusals;
             return false;
         }
+        const bool park = evidence.verify_native_join_park;
+        const auto join_choices_valid = [&] {
+            if (!scheduler_->requests.empty() || !scheduler_->started.empty() || pending_ ||
+                !scheduler_->deadlines.empty() || !scheduler_->cancellations.empty() ||
+                !scheduler_->budgets.empty() || width > ready.size()) return false;
+            for (unsigned i = 0; i < width; ++i) {
+                const auto& p = selected[i];
+                if (!p.join || ready[i] != p.task || p.owner->state != TaskState::Runnable ||
+                    !fifo_join_park_live(*p.join, *p.owner)) return false;
+                for (unsigned j = 0; j < width; ++j)
+                    if (!selected[j].join || p.join->child == selected[j].task ||
+                        (i != j && p.join->child == selected[j].join->child)) return false;
+            }
+            return true;
+        };
+        if (park) {
+            if (!join_choices_valid()) return false;
+            try {
+                if (!native_join_parks_) native_join_parks_ = std::make_unique<NativeJoinTable>();
+                if (static_cast<unsigned>(std::ranges::count_if(*native_join_parks_, [](const auto& item) {
+                    return !item;
+                })) < width)
+                    return false;
+                argument_scratch_.reserve(1);
+            } catch (const std::bad_alloc&) {
+                return false;
+            }
+        }
         if (!reserve_fifo_publication(evidence, width)) return false;
         ++evidence.reservations;
         evidence.reserved_steps += credits;
@@ -9322,6 +9487,11 @@ private:
         if (steps_ != before || scheduler_->ticks != tick || collections_ != collection ||
             !scheduler_->deciding || !frames_.empty() || ready.size() != size ||
             !std::equal(ready.begin(), ready.end(), original.begin())) std::terminate();
+        if (evaluated && park && (!join_choices_valid() ||
+            (evidence.reject_first_native_join_park && !evidence.native_join_commit_refusals))) {
+            ++evidence.native_join_commit_refusals;
+            evaluated = false;
+        }
         if (!evaluated) {
             evidence.returned_steps += credits;
             return false;
@@ -9329,13 +9499,14 @@ private:
         pair_publication(evidence, true);
         for (const auto& fragment : selected) retire_fifo_scalar(fragment);
         pair_publication(evidence, false);
+        const auto remaining = park ? size - width : size;
         if (steps_ != before + credits || scheduler_->ticks != tick + width ||
-            collections_ != collection || ready.size() != size) std::terminate();
-        for (std::size_t i = 0; i < size; ++i)
+            collections_ != collection || ready.size() != remaining) std::terminate();
+        for (std::size_t i = 0; i < remaining; ++i)
             if (ready[i] != original[(i + width) % size]) std::terminate();
         evidence.retired_steps += credits;
         evidence.scalar_graph_steps += graphs;
-        evidence.scalar_poll_steps += credits - graphs;
+        evidence.scalar_poll_steps += credits - graphs - (park ? width : 0U);
         evidence.scalar_interior_polls += credits - graphs - width;
         if (width > 1) evidence.scalar_fragments_overlapped += width;
         evidence.scalar_peak_wave = std::max(evidence.scalar_peak_wave, width);
@@ -9349,7 +9520,9 @@ private:
         const bool scalar = evidence.verify_native_scalar_fragments;
         if (!scheduler_ || !scheduler_->deciding || !frames_.empty() || limits_.task_quantum > fifo_max_proof_quantum ||
             reference_pair_attempts_ == 1024 || limits_.chooser || limits_.observer || limits_.block_observer || limits_.task_dump ||
-            times_ || scoped_step_budgets_ || limits_.join_commit_observer || gc_journal_ || heap_log_ ||
+            times_ || scoped_step_budgets_ || gc_journal_ || heap_log_ ||
+            (limits_.join_commit_observer && !evidence.verify_native_join_park) ||
+            (limits_.channel_commit_observer && evidence.verify_native_join_park) ||
             pending_ || scheduler_->runnable.size() < 2 || scheduler_->runnable.size() > 32 ||
             !scheduler_->deadlines.empty() || !scheduler_->requests.empty() ||
             !scheduler_->started.empty() || !scheduler_->cancellations.empty() || !scheduler_->budgets.empty() ||
@@ -11591,6 +11764,7 @@ private:
     unsigned reference_pair_attempts_ = 0;
     bool reference_native_start_refused_ = false;
     std::unique_ptr<NativeFifoWorkers> reference_native_workers_;
+    std::unique_ptr<NativeJoinTable> native_join_parks_;
     std::optional<FutureHeapRead> future_heap_read_;
     std::unique_ptr<detail::MarkProbe> mark_probe_;
     std::unique_ptr<detail::ConcurrentObjectMarkProbe> concurrent_object_probe_;

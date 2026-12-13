@@ -367,6 +367,13 @@ struct ReferencePairReservationEvidence {
     unsigned native_writer_migrations = 0;
     unsigned native_writer_prearm_aborts = 0;
     unsigned native_writer_stale_refusals = 0;
+    bool verify_native_join_park = false;
+    bool reject_first_native_join_park = false;
+    unsigned native_join_parks = 0;
+    unsigned native_join_wakes = 0;
+    unsigned native_join_resumes = 0;
+    unsigned native_join_immediate_refusals = 0;
+    unsigned native_join_commit_refusals = 0;
 };
 
 struct RunLimits {

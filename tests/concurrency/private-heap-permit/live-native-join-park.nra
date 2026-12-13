@@ -1,0 +1,47 @@
+import Std.Program as program;
+import Std.Io.Console as console;
+
+const child = func(seed: int, quick: bool) -> int {
+    if (quick) { return seed + 1; }
+    let value = seed;
+    for (let i = 0; i < 40; i++) {
+        value += (i % 5) + 1;
+    }
+    return value;
+};
+
+const parent = func(seed: uint64, quick: bool) -> int {
+    let result = 0;
+    let delay = 0;
+    scope {
+        let work = spawn child(seed as int, quick);
+        if (quick) {
+            for (let i = 0; i < 16; i++) {
+                delay += i % 3;
+            }
+        }
+        result = work.join();
+    }
+    return result + (seed as int) + delay;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let quick = args.length == 2;
+        scope (group) {
+            let a = spawn parent(3, quick);
+            let b = spawn parent(5, quick);
+            let c = spawn parent(7, quick);
+            let d = spawn parent(9, quick);
+            let e = spawn parent(11, quick);
+            let f = spawn parent(13, quick);
+            let g = spawn parent(15, quick);
+            let h = spawn parent(17, quick);
+            if (args.length == 1) { group.cancel(); }
+            let total = a.join() + b.join() + c.join() + d.join() +
+                e.join() + f.join() + g.join() + h.join();
+            console.print_line(total.to_string());
+        }
+        return program.ExitCode.Ok;
+    };
+);

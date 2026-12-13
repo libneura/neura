@@ -1020,3 +1020,26 @@ both real stores on the new owners, while the authority retains exact
 write/poll charges, FIFO order, and replay semantics at the bounded
 quanta. This is not general cross-worker managed mutation or a
 production scheduler mode.
+
+### Ordinary plain Join park and resume
+
+A separate resident scalar profile can end a verified pure prefix at
+the actual plain Join operation of an ordinary scoped parent. The
+authority alone inspects the initialized child handle. It must name a
+still-runnable, joinable direct child of the parent's live scope; the
+parent's task-handle slot is excluded from worker scratch. Before
+retirement the authority rechecks the ready queue, child and scope
+identity, nonfinished result, exact scalar result slot, complete caller
+and call budgets, and the absence of pending requests, deadlines or
+cancellation. An immediate or unproven Join follows the ordinary path.
+
+After the verified prefix retires, the existing Join handler registers
+the wait and parks the real parent. This dispatch removes the FIFO head;
+it does not rotate a runnable slot. The subsequent canonical child
+completion writes the result and wakes the parent. A bounded private
+receipt checks the exact parent, child, scope, delivered slot and value
+through that wake and the parent's subsequent dispatch. No worker runs
+the Join operation, creates a task, wakes a waiter, or uses a managed
+child reference. The compiled fixture verifies real q1/q2 parks, wakes
+and resumptions, immediate and cancelled refusals, and rejection before
+commit with exact legacy replay.

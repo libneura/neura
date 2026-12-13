@@ -2272,7 +2272,7 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
     }
 
     std::vector<DirectoryEntry> directory;
-    directory.reserve(section_count);
+    directory.reserve(std::min<std::uint32_t>(section_count, 256));
     for (std::uint32_t i = 0; i < section_count; ++i) {
         DirectoryEntry entry{};
         for (auto& c : entry.tag) {
@@ -2287,13 +2287,16 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
         if ((entry.flags & ~1U) != 0) {
             fail(Kind::Malformed, "directory: section " + tag_name(entry.tag) + " sets reserved flag bits");
         }
-        for (const auto& previous : directory) {
-            if (previous.tag == entry.tag) {
+        // Tags have to be strictly increasing, so looking at the last
+        // accepted entry is sufficient to reject repeats and reordering.
+        if (!directory.empty()) {
+            const auto& previous = directory.back().tag;
+            if (previous == entry.tag) {
                 fail(Kind::Malformed, "directory: duplicate section " + tag_name(entry.tag));
             }
-        }
-        if (!directory.empty() && !(directory.back().tag < entry.tag)) {
-            fail(Kind::Malformed, "directory: section " + tag_name(entry.tag) + " is out of ascending tag order");
+            if (previous > entry.tag) {
+                fail(Kind::Malformed, "directory: section " + tag_name(entry.tag) + " is out of ascending tag order");
+            }
         }
         directory.push_back(entry);
     }

@@ -357,6 +357,8 @@ struct ReferencePairReservationEvidence {
     unsigned scalar_stolen_graph_steps = 0;
     unsigned scalar_local_continuations = 0;
     unsigned scalar_stale_steal_claim_refusals = 0;
+    unsigned scalar_poll_steps = 0;
+    unsigned scalar_interior_polls = 0;
 };
 
 struct RunLimits {

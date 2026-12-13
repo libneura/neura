@@ -960,3 +960,23 @@ leaves all real scalar slots untouched. Width one exercises the same
 admission without stealing. The explicit donation policy is a proof of
 bounded live work migration, not a production scheduling heuristic or
 a throughput claim.
+
+### Whole turns at small quanta
+
+The scalar profile can reserve a whole turn at quantum one through four.
+Its checked authority trail contains two or three scalar graphs and
+exactly the selected quantum of empty polls. The worker evaluates a
+graph-only cursor; the authority separately retains the real PCs and
+charges each graph and poll in order. Interior polls do not relinquish
+the running task; the final poll alone publishes its frame and rotates
+the FIFO head. Every selected task must have a complete such turn and
+enough call budget, and the cumulative and caller-slice budgets must
+cover the entire wave. A larger quantum falls back to the ordinary
+reference scheduler.
+
+Calls, joins, cancellation handling, heap access, and other effects stay
+outside these admitted turns. The ordinary scheduler performs them
+between verified waves. An empty poll cannot conceal a store, callback,
+or observer. The compiled proof uses ordinary scopes and joins, checks
+all intermediate polls and physical steals against reference output,
+timing counters and replay, and declines cancelled or underfunded turns.

@@ -8410,7 +8410,10 @@ private:
         if (frame.block != poll) std::terminate();
         charge_reserved_fifo_step(task, function);
         frame.block = resume;
-        ++schedule.polls; // q=1, with at least one other runnable task.
+        // Preflight excludes external interactions and proves at least
+        // one other ready task even while this head slot is borrowed.
+        if (++schedule.polls < limits_.task_quantum) return;
+        if (schedule.polls != limits_.task_quantum) std::terminate();
         publish_suspended_turn({id, task, frames_}, TaskState::Runnable);
         // Consume this parked head slot without allocating deque storage.
         std::rotate(ready.begin(), std::next(ready.begin()), ready.end());
@@ -8450,8 +8453,17 @@ private:
         }
     }
 
+    static constexpr unsigned scalar_fifo_max_quantum = 4;
+
     struct FifoScalarFragment {
+        struct Step {
+            std::uint32_t block = 0;
+            std::uint32_t resume = 0;
+            bool poll = false;
+        };
+        static constexpr std::size_t max_steps = ScalarSliceJob::max_blocks - 1 + scalar_fifo_max_quantum;
         ScalarSliceJob work;
+        std::array<Step, max_steps> trail{};
         std::array<bool, ScalarSliceJob::max_slots> scalar{};
         Task* owner = nullptr;
         std::uint64_t task = 0;
@@ -8459,9 +8471,10 @@ private:
         std::uint64_t charged = 0;
         std::uint32_t function = 0;
         std::uint32_t start = 0;
-        std::uint32_t poll = 0;
-        std::uint32_t resume = 0;
+        std::uint32_t graph_start = 0;
+        std::uint32_t terminal = 0;
         unsigned blocks = 0;
+        unsigned steps = 0;
     };
 
     bool prepare_fifo_scalar(std::uint64_t id, FifoScalarFragment& out,
@@ -8483,33 +8496,41 @@ private:
         out.call_steps = frames.remaining_steps();
         out.charged = frames.charged;
         out.function = top.function;
-        out.start = out.work.cursor = top.block;
+        out.start = top.block;
         auto cursor = top.block;
-        for (;;) {
-            auto& block = fn.blocks[cursor];
+        unsigned polls = 0;
+        while (out.steps < out.trail.size()) {
+            const auto& block = fn.blocks[cursor];
             if (block.exits.size() != 1) return false;
             const auto& exit = block.exits.front();
             if (exit.kind != nvr::ExitKind::Continue || !exit.arguments.empty() || exit.resume >= fn.blocks.size())
                 return false;
             const auto& graph = image_.graphs[block.graph];
+            out.trail[out.steps++] = {cursor, exit.resume, exit.poll};
             if (exit.poll) {
-                if (out.blocks < 2 || !exit.assignments.empty() || !block.inputs.empty() ||
+                if (!exit.assignments.empty() || !block.inputs.empty() ||
                     graph.input_lanes || !graph.nodes.empty() || !graph.outputs.empty()) return false;
-                out.poll = cursor;
-                out.resume = exit.resume;
-                // ScalarSliceJob may advance only to an included PC. The
-                // sentinel provides the terminal boundary, never evaluated.
-                out.work.blocks[out.blocks].block = out.poll;
-                out.work.prepared = out.blocks + 1;
-                return true;
+                if (++polls == limits_.task_quantum) {
+                    if (out.blocks < 2) return false;
+                    // Shadow execution skips only proven empty polls.
+                    // The real trail keeps each one and its exact PC.
+                    out.terminal = cursor;
+                    out.work.blocks[out.blocks - 1].exits[0].resume = cursor;
+                    out.work.blocks[out.blocks].block = cursor; // Evaluator fence, never executed.
+                    out.work.prepared = out.blocks + 1;
+                    return true;
+                }
+            } else {
+                if (out.blocks == ScalarSliceJob::max_blocks - 1 || out.work.included(cursor) ||
+                    !prepare_scalar_block(fn, cursor, out.work.blocks[out.blocks])) return false;
+                if (out.blocks) out.work.blocks[out.blocks - 1].exits[0].resume = cursor;
+                else out.graph_start = out.work.cursor = cursor;
+                ++out.blocks;
+                out.work.prepared = out.blocks;
             }
-            if (out.blocks == ScalarSliceJob::max_blocks - 1 ||
-                out.work.included(cursor) ||
-                !prepare_scalar_block(fn, cursor, out.work.blocks[out.blocks])) return false;
-            ++out.blocks;
-            out.work.prepared = out.blocks;
             cursor = exit.resume;
         }
+        return false;
     }
 
     bool evaluate_fifo_scalars(std::span<FifoScalarFragment> wave_fragments,
@@ -8666,7 +8687,7 @@ private:
                     // graph delta, without lifting any managed value.
                     const auto depth = resumed_frame.size() - 1;
                     const auto& first_block = resumed.work.blocks[resumed.work.execution_order[0]];
-                    if (first_block.block != resumed.start || first_block.proposed_exit != 0 ||
+                    if (first_block.block != resumed.graph_start || first_block.proposed_exit != 0 ||
                         first_block.proposed_resume != resumed.work.cursor) std::terminate();
                     const auto& assignments = first_block.exits[0].assignments;
                     for (std::size_t slot = 0; slot < resumed.scalar.size(); ++slot) {
@@ -8703,19 +8724,29 @@ private:
         }
         for (const auto& fragment : wave_fragments) {
             const auto& job = fragment.work;
-            if (job.evaluated != fragment.blocks || job.cursor != fragment.poll) {
+            if (job.evaluated != fragment.blocks || job.cursor != fragment.terminal) {
                 ++evidence.scalar_trap_refusals;
                 return false;
             }
-            // Validate terminal receipts before any real slot is changed.
-            auto cursor = fragment.start;
-            for (std::size_t step = 0; step < fragment.blocks; ++step) {
-                const auto& block = job.blocks[job.execution_order[step]];
-                if (block.block != cursor || block.failed || block.proposed_exit != 0 ||
-                    block.proposed_resume == nvr::absent) std::terminate();
-                cursor = block.proposed_resume;
+            // Match exact physical PC trail to the graph-only cursor before
+            // touching a live scalar slot or committing a quantum.
+            std::uint32_t pc = fragment.start, shadow = fragment.graph_start;
+            unsigned evaluated = 0, polls = 0;
+            for (const auto& step : std::span(fragment.trail).first(fragment.steps)) {
+                if (pc != step.block) std::terminate();
+                pc = step.resume;
+                if (step.poll) {
+                    ++polls;
+                    continue;
+                }
+                const auto& block = job.blocks[job.execution_order[evaluated++]];
+                if (block.block != step.block || block.block != shadow || block.failed ||
+                    block.proposed_exit != 0 || block.proposed_resume == nvr::absent) std::terminate();
+                shadow = block.proposed_resume;
             }
-            if (cursor != fragment.poll) std::terminate();
+            if (shadow != fragment.terminal || evaluated != fragment.blocks || polls != limits_.task_quantum ||
+                !fragment.trail[fragment.steps - 1].poll ||
+                fragment.trail[fragment.steps - 1].block != fragment.terminal) std::terminate();
         }
         if (positives.load() != all) std::terminate();
         for (unsigned i = 0; i < width; ++i)
@@ -8742,8 +8773,14 @@ private:
         enter_reserved_fifo_turn(fragment.task, task, fragment.function, fragment.start, fragment.call_steps);
         auto frame = frames_.back();
         const auto& job = fragment.work;
-        for (std::size_t i = 0; i < fragment.blocks; ++i) {
-            const auto& block = job.blocks[job.execution_order[i]];
+        unsigned graph = 0;
+        for (const auto& step : std::span(fragment.trail).first(fragment.steps)) {
+            if (frames_.empty() || frame.block != step.block) std::terminate();
+            if (step.poll) {
+                retire_reserved_fifo_poll(fragment.task, task, fragment.function, step.block, step.resume);
+                continue;
+            }
+            const auto& block = job.blocks[job.execution_order[graph++]];
             const auto& exit = block.exits[0];
             if (frame.block != block.block) std::terminate();
             charge_reserved_fifo_step(task, fragment.function);
@@ -8752,9 +8789,9 @@ private:
                 frame.slots[slot] = block.writes[word].value;
                 frame.initialized[slot] = 1;
             }
-            frame.block = exit.resume;
+            frame.block = step.resume;
         }
-        retire_reserved_fifo_poll(fragment.task, task, fragment.function, fragment.poll, fragment.resume);
+        if (!scheduler_->deciding || !frames_.empty()) std::terminate();
     }
 
     bool run_fifo_scalar_reservation(std::uint64_t allowance, ReferencePairReservationEvidence& evidence) {
@@ -8765,7 +8802,7 @@ private:
             return false;
         std::array<FifoScalarFragment, NativeFifoWorkers::maximum> fragments;
         auto selected = std::span(fragments).first(width);
-        unsigned credits = width; // Each task also retires one ordinary poll.
+        unsigned credits = 0, graphs = 0;
         bool call_short = false;
         try {
             for (unsigned i = 0; i < width; ++i) {
@@ -8774,8 +8811,9 @@ private:
                     std::ranges::any_of(selected.first(i), [&](const auto& prior) {
                         return prior.task == fragment.task;
                     })) return false;
-                credits += fragment.blocks;
-                call_short |= fragment.call_steps <= fragment.blocks;
+                credits += fragment.steps;
+                graphs += fragment.blocks;
+                call_short |= fragment.call_steps < fragment.steps;
             }
         } catch (const std::bad_alloc&) {
             return false;
@@ -8816,7 +8854,9 @@ private:
         for (std::size_t i = 0; i < size; ++i)
             if (ready[i] != original[(i + width) % size]) std::terminate();
         evidence.retired_steps += credits;
-        evidence.scalar_graph_steps += credits - width;
+        evidence.scalar_graph_steps += graphs;
+        evidence.scalar_poll_steps += credits - graphs;
+        evidence.scalar_interior_polls += credits - graphs - width;
         if (width > 1) evidence.scalar_fragments_overlapped += width;
         evidence.scalar_peak_wave = std::max(evidence.scalar_peak_wave, width);
         ++evidence.scalar_fragment_grants;
@@ -8825,8 +8865,11 @@ private:
     }
 
     bool run_reference_pair_reservation(std::uint64_t allowance) {
-        static constexpr unsigned credits = 4; // Two ordinary Tier-0 steps per turn.
-        if (!scheduler_ || !scheduler_->deciding || !frames_.empty() || limits_.task_quantum != 1 ||
+        static constexpr unsigned credits = 4; // Two ordinary Tier-0 steps per W8 turn.
+        auto& evidence = *limits_.reference_pair_reservation;
+        const bool scalar = evidence.verify_native_scalar_fragments;
+        if (!scheduler_ || !scheduler_->deciding || !frames_.empty() ||
+            (scalar ? limits_.task_quantum > scalar_fifo_max_quantum : limits_.task_quantum != 1) ||
             reference_pair_attempts_ == 1024 || limits_.chooser || limits_.observer || limits_.block_observer || limits_.task_dump ||
             times_ || scoped_step_budgets_ || limits_.join_commit_observer || gc_journal_ || heap_log_ ||
             pending_ || scheduler_->runnable.size() < 2 || scheduler_->runnable.size() > 32 ||
@@ -8834,11 +8877,10 @@ private:
             !scheduler_->started.empty() || !scheduler_->cancellations.empty() || !scheduler_->budgets.empty() ||
             scheduler_->ticks > std::numeric_limits<std::uint64_t>::max() - 2) return false;
         ++reference_pair_attempts_;
-        auto& evidence = *limits_.reference_pair_reservation;
         // Pure graph fragments and their final eligible poll cannot publish
         // a channel effect. A later authoritative reference turn still
         // invokes the specialized channel observer at the normal boundary.
-        if (evidence.verify_native_scalar_fragments) return run_fifo_scalar_reservation(allowance, evidence);
+        if (scalar) return run_fifo_scalar_reservation(allowance, evidence);
         if (limits_.channel_commit_observer) return false;
         auto& ready = scheduler_->runnable;
         std::optional<ReservedReferenceTurn> one, two;

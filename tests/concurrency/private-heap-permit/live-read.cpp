@@ -597,7 +597,7 @@ SlicedReservation run_reserved_slices(const nvr::Image& image, std::uint64_t all
 }
 
 nvr::Image fifo_scalar_image(nvr::Image image, bool nonbinary = false, bool managed = false,
-                                 std::uint64_t call_limit = 0) {
+                                 std::uint64_t call_limit = 0, unsigned quantum = 1) {
     const auto empty = std::ranges::find_if(image.graphs, [](const auto& g) {
         return !g.input_lanes && g.nodes.empty() && g.outputs.empty();
     });
@@ -626,23 +626,33 @@ nvr::Image fifo_scalar_image(nvr::Image image, bool nonbinary = false, bool mana
             // reads the first one's assigned slot, not a detached constant.
             nvr::Exit poll;
             poll.poll = true;
-            poll.resume = base + 1;
-            fn.blocks.push_back({poll_graph, {}, 0, {poll}});
-            for (std::uint32_t i = 0; i < 2; ++i) {
-                nvr::Graph graph;
-                graph.input_lanes = 64;
-                for (std::uint32_t bit = 0; bit < 64; ++bit) graph.outputs.push_back(bit == i ? 64 : bit);
-                graph.nodes.push_back({nvr::Activation::Identity, nonbinary && i == 1 ? 3 : 1, {{i, -1}}});
-                const auto graph_index = static_cast<std::uint32_t>(image.graphs.size());
-                image.graphs.push_back(std::move(graph));
-                nvr::Exit next;
-                next.resume = base + i + 2;
-                next.assignments.push_back({slot.index, {nvr::ValueKind::Lanes, slot.type, 0}});
-                if (managed && i == 1) next.assignments.push_back({receiver.index, receiver});
-                fn.blocks.push_back({graph_index, {slot}, 0, {next}});
+            const auto add_poll = [&](std::uint32_t next) {
+                poll.resume = next;
+                fn.blocks.push_back({poll_graph, {}, 0, {poll}});
+            };
+            for (unsigned i = 0; i < quantum; ++i)
+                add_poll(static_cast<std::uint32_t>(fn.blocks.size()) + 1);
+            const unsigned repeats = quantum > 1 ? 3 : 1;
+            for (unsigned repeat = 0; repeat < repeats; ++repeat) {
+                for (std::uint32_t i = 0; i < 2; ++i) {
+                    nvr::Graph graph;
+                    graph.input_lanes = 64;
+                    for (std::uint32_t bit = 0; bit < 64; ++bit) graph.outputs.push_back(bit == i ? 64 : bit);
+                    graph.nodes.push_back({nvr::Activation::Identity, nonbinary && i == 1 ? 3 : 1, {{i, -1}}});
+                    const auto graph_index = static_cast<std::uint32_t>(image.graphs.size());
+                    image.graphs.push_back(std::move(graph));
+                    nvr::Exit next;
+                    next.resume = static_cast<std::uint32_t>(fn.blocks.size()) + 1;
+                    next.assignments.push_back({slot.index, {nvr::ValueKind::Lanes, slot.type, 0}});
+                    if (managed && i == 1) next.assignments.push_back({receiver.index, receiver});
+                    fn.blocks.push_back({graph_index, {slot}, 0, {next}});
+                    if (i == 0) {
+                        for (unsigned j = 1; j < quantum; ++j)
+                            add_poll(static_cast<std::uint32_t>(fn.blocks.size()) + 1);
+                    }
+                }
+                add_poll(repeat + 1 == repeats ? pc : static_cast<std::uint32_t>(fn.blocks.size()) + 1);
             }
-            poll.resume = pc;
-            fn.blocks.push_back({poll_graph, {}, 0, {poll}});
             fn.max_steps = call_limit;
             return nvr::load(nvr::encode(image));
         }
@@ -821,6 +831,85 @@ void verify_wide_scalar_fragments(const nvr::Image& compiled, const nvr::Image& 
     try { static_cast<void>(record(image, enabled, {})); }
     catch (const std::invalid_argument&) { refused = true; }
     check(refused && !invalid.native_worker_starts, "unsupported scalar worker width did not fail closed");
+}
+
+void verify_scalar_quantum(const nvr::Image& compiled, const nvr::Image& cancelled) {
+    const auto parity = [](const auto& a, const auto& b) {
+        return a.steps == b.steps && a.tick == b.tick && a.schedule == b.schedule &&
+               a.function_steps == b.function_steps && a.task_sites == b.task_sites &&
+               a.peak_heap == b.peak_heap && a.peak_stack == b.peak_stack &&
+               a.output == b.output && a.status == b.status;
+    };
+    for (unsigned quantum : {2U, 3U, 4U}) {
+        const auto image = fifo_scalar_image(compiled, false, false, 0, quantum);
+        const auto invalid = fifo_scalar_image(compiled, true, false, 0, quantum);
+        const auto count_limited = fifo_scalar_image(compiled, false, false, 80, quantum);
+        const auto cancelled_image = fifo_scalar_image(cancelled, false, false, 0, quantum);
+        for (unsigned width : {1U, 2U, 4U, 8U}) {
+            const auto budget = width * (2 + quantum);
+            const auto plain = run_reserved_slices(image, budget, false, false, false, quantum);
+            const auto run = [&](std::uint64_t allowance) {
+                return run_reserved_slices(image, allowance, true, false, false, quantum, false, false, false,
+                                           8, true, width, true);
+            };
+            const auto native = run(127);
+            const auto scarce = run(budget - 1);
+            const auto& proof = native.evidence;
+            const auto turns = width * proof.scalar_fragment_grants;
+            if (!proof.scalar_fragment_grants || !scarce.evidence.budget_refusals ||
+                !parity(plain, native) || !parity(plain, scarce))
+                std::cerr << "scalar q=" << quantum << " w=" << width << " grants="
+                          << proof.scalar_fragment_grants << " short=" << scarce.evidence.budget_refusals
+                          << " parity=" << parity(plain, native) << ',' << parity(plain, scarce)
+                          << " polls=" << proof.scalar_poll_steps << " graphs=" << proof.scalar_graph_steps
+                          << " reserves=" << proof.reservations << " worker starts=" << proof.native_worker_starts
+                          << " refusals=" << proof.scalar_trap_refusals << " native budget=" << proof.budget_refusals << '\n';
+            check(parity(plain, native) && parity(plain, scarce) && proof.scalar_fragment_grants &&
+                  proof.scalar_peak_wave == width && proof.scalar_graph_steps == turns * 2 &&
+                  proof.scalar_poll_steps == turns * quantum && proof.scalar_interior_polls == turns * (quantum - 1) &&
+                  proof.retired_steps == proof.scalar_poll_steps + proof.scalar_graph_steps &&
+                  proof.scalar_root_packet_migrations == turns &&
+                  proof.scalar_stolen_continuations == proof.scalar_fragment_grants * (width / 2) &&
+                  scarce.evidence.budget_refusals && !scarce.evidence.reserved_steps,
+                  "multi-poll scalar grant missed its complete FIFO quantum or changed canonical semantics");
+            auto serial = settings(quantum, 100'000);
+            auto enabled = serial;
+            nvm::ReferencePairReservationEvidence trace;
+            trace.verify_native_scalar_fragments = true;
+            trace.verify_native_scalar_steal = true;
+            trace.native_scalar_width = width;
+            enabled.reference_pair_reservation = &trace;
+            for (const auto* specimen : {&image, &invalid, &count_limited, &cancelled_image}) {
+                const auto before = trace.scalar_fragment_grants;
+                const auto a = record(*specimen, serial, {});
+                const auto b = record(*specimen, enabled, {});
+                check(a.steps == b.steps && nvm::write_trace(a) == nvm::write_trace(b) &&
+                      nvm::replay(*specimen, a, {}, enabled).matches &&
+                      nvm::replay(*specimen, b, {}, serial).matches,
+                      "multi-poll scalar grant changed checked traps or legacy replay");
+                if (specimen == &image)
+                    check(b.outcome.completed && trace.scalar_fragment_grants > before,
+                          "ordinary scoped join reached no verified multi-poll grants during replay");
+                if (specimen == &invalid)
+                    check(b.trap.kind == nvm::TrapKind::NonBinaryLane, "missing canonical graph trap");
+                if (specimen == &count_limited)
+                    check(b.trap.kind == nvm::TrapKind::StepLimit, "missing canonical call budget trap");
+                if (specimen == &cancelled_image)
+                    check(b.outcome.completed && trace.scalar_cancel_refusals && trace.scalar_fragment_grants == before,
+                          "a cancelled scope published a multi-poll native turn");
+            }
+            std::cout << "scalar_quantum=" << quantum << " worker_width=" << width
+                      << " native_grants=" << proof.scalar_fragment_grants
+                      << " exact_interior_polls=" << proof.scalar_interior_polls
+                      << " stolen_continuations=" << proof.scalar_stolen_continuations
+                      << " cancelled_refusals=" << trace.scalar_cancel_refusals << '\n';
+        }
+    }
+    const auto unsupported = fifo_scalar_image(compiled, false, false, 0, 5);
+    const auto fallback = run_reserved_slices(unsupported, 28, true, false, false, 5, false, false, false, 8, true, 4, true);
+    check(parity(run_reserved_slices(unsupported, 28, false, false, false, 5), fallback) &&
+          !fallback.evidence.reserved_steps && !fallback.evidence.native_worker_starts,
+          "unsupported quantum unexpectedly admitted a native wave");
 }
 
 void verify_scalar_cancellation(const nvr::Image& compiled) {
@@ -1036,7 +1125,9 @@ int main(int argc, char** argv) {
             std::ifstream wide(argv[5], std::ios::binary);
             check(static_cast<bool>(wide), "cannot open compiled wide scalar fixture");
             const std::vector<std::uint8_t> varied((std::istreambuf_iterator<char>(wide)), {});
-            verify_wide_scalar_fragments(nvr::load(varied), *cancelled);
+            const auto image_wide = nvr::load(varied);
+            verify_wide_scalar_fragments(image_wide, *cancelled);
+            verify_scalar_quantum(image_wide, *cancelled);
         }
         return 0;
     } catch (const std::exception& error) {

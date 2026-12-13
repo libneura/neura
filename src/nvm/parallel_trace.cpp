@@ -1,6 +1,7 @@
 #include "parallel_trace.hpp"
 
 #include <algorithm>
+#include <limits>
 
 namespace neura::nvm::parallel_trace {
 namespace {
@@ -39,11 +40,29 @@ std::uint64_t checksum(std::span<const std::uint8_t> bytes) {
 }
 
 bool valid_kind(std::uint8_t kind) {
-    return kind >= static_cast<std::uint8_t>(Kind::spawn) && kind <= static_cast<std::uint8_t>(Kind::channel_claim);
+    return kind >= static_cast<std::uint8_t>(Kind::spawn) && kind <= static_cast<std::uint8_t>(Kind::observable_commit);
 }
 
 void validate_shape(const Operation& op) {
     if (!valid_kind(static_cast<std::uint8_t>(op.kind))) throw InvalidCapture("invalid event kind");
+    if (op.kind == Kind::observable_commit) {
+        using Step = ObservableEvent::Kind;
+        constexpr auto none = std::numeric_limits<std::uint64_t>::max();
+        switch (static_cast<Step>(op.phase)) {
+        case Step::ReceiveWait:
+            if (!op.task || op.task == none || op.task != op.input || !op.object || !op.occurrence || !op.result) break;
+            return;
+        case Step::HandoffSend:
+            if (!op.input || op.input == none || op.input == op.task || !op.object || !op.occurrence ||
+                op.result > UINT32_MAX) break;
+            return;
+        case Step::ScopeCancel:
+            if (!op.result) break;
+            if (op.input == none ? op.object || op.occurrence : !op.input || !op.object || !op.occurrence) break;
+            return;
+        }
+        throw InvalidCapture("invalid observable channel commitment");
+    }
     if (op.kind == Kind::channel_claim) {
         const auto receiver = static_cast<std::uint32_t>(op.input);
         if (!op.object || receiver == UINT32_MAX || receiver == op.task || op.task >= UINT32_MAX ||
@@ -310,6 +329,79 @@ GateDecision Gate::finish(std::uint64_t outcome) {
     if (decision.expected) return fail(decision, GateStatus::unconsumed_events);
     if (capture_.outcome != outcome) return fail(decision, GateStatus::outcome_mismatch);
     return fail(decision, GateStatus::complete);
+}
+
+namespace {
+std::size_t channel_capacity(std::size_t capacity) {
+    if (capacity > 8192) throw InvalidCapture("observable channel capacity exceeds the internal profile limit");
+    return capacity;
+}
+}
+
+ObservableChannelStream::ObservableChannelStream(Manifest manifest, std::size_t capacity)
+    : journal_(std::in_place, manifest, channel_capacity(capacity)) {}
+
+ObservableChannelStream::ObservableChannelStream(std::span<const std::uint8_t> capture, Manifest manifest,
+                                                 std::size_t capacity)
+    : gate_(std::in_place, capture, manifest, channel_capacity(capacity)) {}
+
+void ObservableChannelStream::attach() {
+    if (attached_ || state_ != State::open) fail("observable channel stream must belong to exactly one run");
+    attached_ = true;
+}
+
+void ObservableChannelStream::prepare(const ObservableEvent& event) {
+    if (!attached_ || state_ != State::open || pending_) fail("observable channel transaction already active or closed");
+    const Operation operation{event.actor, event.tick, event.generation, event.channel, event.waiter,
+                              event.result, Kind::observable_commit, static_cast<std::uint8_t>(event.kind)};
+    try {
+        validate_shape(operation);
+        if (gate_) {
+            if (gate_->commit(operation).status != GateStatus::committed)
+                throw InvalidCapture("observable channel diverged before VM commitment");
+        } else {
+            auto next = journal_->reserve();
+            if (!next) throw InvalidCapture("observable channel capacity exhausted before VM commitment");
+            credit_.emplace(std::move(*next));
+        }
+        pending_ = operation;
+    } catch (...) {
+        abandon();
+        throw;
+    }
+}
+
+void ObservableChannelStream::published() {
+    if (!pending_ || state_ != State::open) fail("observable channel publication without exact authorization");
+    if (credit_ && !credit_->commit([&]() noexcept { return *pending_; }))
+        fail("observable channel lost its reserved commitment");
+    credit_.reset();
+    pending_.reset();
+}
+
+void ObservableChannelStream::complete(std::uint32_t status) {
+    if (!attached_ || state_ != State::open || pending_) fail("observable channel completion has unfinished effects");
+    if (gate_ ? gate_->finish(status).status != GateStatus::complete : !journal_->finish(status))
+        fail("observable channel terminal outcome diverged");
+    state_ = State::complete;
+}
+
+void ObservableChannelStream::abandon() noexcept {
+    if (state_ != State::open) return;
+    credit_.reset();
+    pending_.reset();
+    if (journal_) journal_->mark_incomplete();
+    state_ = State::incomplete;
+}
+
+std::vector<std::uint8_t> ObservableChannelStream::encode() const {
+    if (!journal_ || state_ != State::complete) throw InvalidCapture("observable channel capture is incomplete or was replayed");
+    return journal_->encode();
+}
+
+[[noreturn]] void ObservableChannelStream::fail(const char* reason) {
+    abandon();
+    throw InvalidCapture(reason);
 }
 
 } // namespace neura::nvm::parallel_trace

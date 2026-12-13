@@ -1,5 +1,7 @@
 #pragma once
 
+#include "observable_stream.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -18,7 +20,7 @@ namespace neura::nvm::parallel_trace {
 // Experimental internal v5 envelope. No CLI support, scheduler integration,
 // provider dispatch, or semantic replay. A compatible caller supplies stable
 // identities and validates operations before committing.
-enum class Kind : std::uint8_t { spawn = 1, wait, resolve, shared, intent, answer, terminal, limit, scheduler, channel_commit, select_commit, scoped_receipt, join_commit, channel_claim };
+enum class Kind : std::uint8_t { spawn = 1, wait, resolve, shared, intent, answer, terminal, limit, scheduler, channel_commit, select_commit, scoped_receipt, join_commit, channel_claim, observable_commit };
 // Stable site codes within Kind::scheduler; VM observer enum values,
 // source positions, and diagnostic strings are intentionally not on wire.
 enum class SchedulerEvent : std::uint8_t {
@@ -208,6 +210,33 @@ private:
     const Capture capture_;
     std::size_t cursor_ = 0;
     std::optional<GateDecision> terminal_;
+};
+
+// Bounded experimental bridge for the strict VM channel protocol.
+// Neither this interface nor the codec creates providers or an independent
+// scheduler. The same owner invokes it in order for one Execution only.
+class ObservableChannelStream final : public ObservableStream {
+public:
+    ObservableChannelStream(Manifest manifest, std::size_t capacity);
+    ObservableChannelStream(std::span<const std::uint8_t> capture, Manifest manifest, std::size_t capacity);
+
+    void attach() override;
+    void prepare(const ObservableEvent&) override;
+    void published() override;
+    void complete(std::uint32_t status) override;
+    void abandon() noexcept override;
+
+    [[nodiscard]] State state() const { return state_; }
+    [[nodiscard]] std::vector<std::uint8_t> encode() const;
+
+private:
+    [[noreturn]] void fail(const char*);
+    std::optional<Journal> journal_;
+    std::optional<Gate> gate_;
+    std::optional<Journal::Ticket> credit_;
+    std::optional<Operation> pending_;
+    State state_ = State::open;
+    bool attached_ = false;
 };
 
 } // namespace neura::nvm::parallel_trace

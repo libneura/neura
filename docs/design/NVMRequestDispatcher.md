@@ -399,6 +399,34 @@ reauthentication, successful in-flight work across graceful drain, and
 bounded lease release. This does not qualify a general service runtime
 or change the trusted-pinned installed preview.
 
+### Fair queued ingress and independent deadline recovery
+
+The host HTTP mailbox now chooses the oldest still-eligible published
+assignment, not the next occupied storage slot. A prepared but not
+published responder cannot reserve its ordering position. Publication
+and unlinking use the bounded mailbox slot table under the same mutex;
+cancellation, detach, expiry and drain remove a queued generation without
+leaving a tombstone. An active physical lane remains separately owned.
+
+The process supervisor services the next queued deadline even when every
+worker lane is parked and the connection's writer owner is not polling.
+Queued timeout removes eligibility, not the still-attached writer's
+capacity. The writer owner applies 504 and detaches; no expired queued
+assignment reaches a VM. An already assigned deadline instead sends the
+exact cancellation and retains physical credit until the child retires
+the route or the supervisor confirms its process reap.
+
+The installed-SDK confined fixture exercises three independent live
+App VMs. A blocked TCP writer's queued request expires without being
+assigned. Reusing that mailbox slot cannot bypass an older publication.
+An unrelated physical request expires and returns only its own lane,
+while the two other VMs stay parked in the same confined worker. Resetting
+the newer queued client consumes no provider receipt; the older request,
+both parked peers and a fresh request then return exact responses. Process,
+provider and writer accounting conserve their original capacities through
+drain. The fixture introduces no guest capability, native provider,
+new installed option, default change or generalized service claim.
+
 ### Prepared App provider ownership
 
 The request-isolated bodyless binder recognizes the real typed App Next

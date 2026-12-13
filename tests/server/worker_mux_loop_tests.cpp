@@ -1371,6 +1371,103 @@ void confined_supervisor_lifecycle(const char* image) {
           "stopped confined supervisor did not conserve numeric credits and lifecycle counters");
 }
 
+void confined_deadline_fifo_recovery(const char* image) {
+    if (!PreparedMuxProcess::spawn_supported()) return;
+    auto supervisor = PreparedMuxSupervisor::isolated_dispatch_fixture(image, image_pin(image),
+        {.mailbox_slots = 5, .requests_per_process = 8});
+    const auto pid = supervisor->status().process;
+    const auto box = supervisor->mailbox();
+    sockaddr_in address{};
+    auto listener = HttpFixture::listen(address);
+    std::atomic<bool> owner_held{false}, owner_resume{false};
+    std::vector<std::jthread> responders;
+    const auto connect = [&](std::string_view target, std::chrono::milliseconds duration = 3500ms) {
+        return HttpFixture::connect(address, listener.value, target, box, responders, duration);
+    };
+    const auto expect = [](HttpFixture::Fd& client, int status, std::string_view body = {}) {
+        const auto response = HttpFixture::reply(client.value);
+        check(response.first == status && (body.empty() || response.second == body), "deadline FIFO HTTP result mismatch");
+        platform::close_socket(client.take());
+    };
+    auto deadline = connect("/?short-physical", 1450ms);
+    auto peer_a = connect("/?stable-a");
+    auto peer_b = connect("/?stable-b");
+    wait_ready([&] { return supervisor->telemetry().pending_fixture_permits == 3; },
+               "deadline FIFO fixture lacked three parked independent request VMs");
+
+    auto expired = HttpFixture::connect_using(address, listener.value, "/?short-queued",
+        [&](const server::http::RequestHead& head, auto& writer, auto, const std::function<bool()>& disconnected) {
+            auto request = get("held queued responder", head.target);
+            const auto earlier_app_deadline = Clock::now() + 300ms;
+            server::serve_bodyless_mailbox(box, std::move(request), head, writer, earlier_app_deadline, [&] {
+                // The writer owner has published but explicitly cannot
+                // observe its timer. The actual host reactor must still
+                // remove its ingress assignment while the queue is saturated.
+                owner_held.store(true, std::memory_order_release);
+                const auto cutoff = Clock::now() + 1900ms;
+                while (!owner_resume && Clock::now() < cutoff) std::this_thread::sleep_for(1ms);
+                return disconnected();
+            });
+        }, responders, 3500ms);
+    wait_ready([&] { return owner_held && supervisor->telemetry().requests.queued == 1; },
+               "short queued request was not published while its own TCP owner was stalled");
+    // Occupy a higher mailbox slot before recycling the short queued one.
+    // The old slot scanner would select a new request from the recycled
+    // lower slot before this earlier publication.
+    auto older = connect("/?older-published");
+    wait_ready([&] {
+        const auto stats = supervisor->telemetry();
+        return stats.requests.queued == 1 && stats.requests.awaiting_writer == 1;
+    }, "host did not expire the blocked queued owner independently of the connection thread");
+    check(supervisor->status().assigned == 3 && supervisor->telemetry().pending_fixture_permits == 3 &&
+          box->active() == 5 && !owner_resume, "queued deadline returned capacity before its HTTP owner detached");
+    auto full = connect("/?bounded-while-owner-held");
+    expect(full, 503);
+    owner_resume = true;
+    expect(expired, 504);
+    wait_ready([&] { return box->active() == 4; }, "timed-out queued HTTP owner did not return exactly its own lease");
+
+    auto newer = connect("/?newer-recycled-slot");
+    wait_ready([&] { return supervisor->telemetry().requests.queued == 2; }, "expected two distinct waiting publications");
+    expect(deadline, 504);
+    wait_ready([&] {
+        const auto stats = supervisor->telemetry();
+        return supervisor->status().retired == 1 && supervisor->status().assigned == 4 &&
+               stats.pending_fixture_permits == 3 && stats.requests.queued == 1;
+    }, "physical deadline did not restore one lane with two independent VMs still parked");
+
+    const linger rst{1, 0};
+    check(::setsockopt(newer.value, SOL_SOCKET, SO_LINGER, &rst, sizeof(rst)) == 0,
+          "could not reset the later publication at its actual TCP socket");
+    platform::close_socket(newer.take());
+    wait_ready([&] { return supervisor->telemetry().requests.queued == 0 && box->active() == 3; },
+               "newer publication reached a physical lane before its older live predecessor");
+    const auto surviving = supervisor->telemetry();
+    check(supervisor->status().process == pid && supervisor->status().assigned == 4 &&
+          surviving.pending_fixture_permits == 3 && !surviving.unexpected_exits && !surviving.lost_assignments,
+          "deadline/queued reset restarted a healthy independent VM or retained provider credit");
+    auto replacement = connect("/?fair-replacement");
+    wait_ready([&] { return supervisor->telemetry().requests.queued == 1; }, "released queued capacity not reusable");
+    supervisor->release_fixture_permits();
+    expect(older, 200, "/older-published");
+    expect(peer_a, 200, "/stable-a");
+    expect(peer_b, 200, "/stable-b");
+    expect(replacement, 200, "/fair-replacement");
+    for (auto& responder : responders) responder.join();
+    wait_ready([&] { return box->active() == 0 && supervisor->status().retired == 5; },
+               "healthy responses did not retire exact VM/writer leases");
+    check(supervisor->status().process == pid && !supervisor->telemetry().pending_fixture_permits,
+          "physical provider permits survived finite request retirement");
+    supervisor->begin_drain(Clock::now() + 700ms);
+    supervisor->join();
+    const auto stats = supervisor->telemetry();
+    siginfo_t reaped{};
+    check(stats.generations == 1 && stats.reaped == 1 && !stats.unexpected_exits && !stats.lost_assignments &&
+          stats.requests.accepted == 7 && stats.requests.released == 7 && box->active() == 0 &&
+          ::waitid(P_PID, static_cast<id_t>(pid), &reaped, WEXITED | WNOHANG | WNOWAIT) < 0 && errno == ECHILD,
+          "mixed queued/physical deadline and TCP reset did not conserve exact process/HTTP credits");
+}
+
 void prepared_supervisor_stalled_child(const char* host_binary, const char* image) {
     PreparedMuxSupervisor supervisor(host_binary, image, image_pin(image), {.mailbox_slots = 2});
     const auto worker = supervisor.status().process;
@@ -1477,11 +1574,16 @@ int main(int argc, char** argv) {
             timed_app_process(argv[0], argv[2], true);
             return 0;
         }
+        if (argc == 3 && std::string_view(argv[1]) == "--verify-isolated-fifo") {
+            confined_deadline_fifo_recovery(argv[2]);
+            return 0;
+        }
         if (argc == 3 && std::string_view(argv[1]) == "--verify-app") {
             app_process(argv[0], argv[2]);
             timed_app_process(argv[0], argv[2]);
             confined_isolate_dispatch(argv[2]);
             confined_supervisor_lifecycle(argv[2]);
+            confined_deadline_fifo_recovery(argv[2]);
             app_provider_ownership(argv[2]);
             return 0;
         }

@@ -98,6 +98,13 @@ public:
                 return false;
             }
             slot->state = State::Queued;
+            // Publish (not prepare or slot allocation) linearizes order.
+            // Fixed intrusive slots let cancel/timeout remove an arbitrary
+            // published generation without retaining a tombstone.
+            slot->before = tail_;
+            if (tail_ != none) slots_[tail_].after = key.slot;
+            else front_ = key.slot;
+            tail_ = key.slot;
         }
         signal_reactor();
         return true;
@@ -193,20 +200,34 @@ public:
 
     [[nodiscard]] std::optional<Assignment> take() {
         const std::lock_guard lock(mutex_);
-        for (std::size_t i = 0; i < slots_.size(); ++i) {
-            const auto index = scan_;
-            scan_ = (scan_ + 1) % slots_.size();
+        while (front_ != none) {
+            const auto index = front_;
             auto& slot = slots_[index];
-            if (slot.state != State::Queued) continue;
             if (Clock::now() >= slot.deadline) {
                 stop(slot, Result::Timeout);
                 continue;
             }
+            unlink_published(slot);
             slot.state = State::Physical;
-            return Assignment{{static_cast<std::uint32_t>(index), slot.generation},
-                              std::move(slot.request), slot.deadline};
+            return Assignment{{index, slot.generation}, std::move(slot.request), slot.deadline};
         }
         return std::nullopt;
+    }
+
+    // An already authenticated owner schedules the next queued timeout,
+    // even when all worker lanes are parked and a responder isn't
+    // currently polling. This never releases a still-attached writer.
+    std::optional<Clock::time_point> refresh_queued_deadlines() {
+        const std::lock_guard lock(mutex_);
+        std::optional<Clock::time_point> next;
+        const auto now = Clock::now();
+        for (auto index = front_; index != none;) {
+            auto& slot = slots_[index];
+            index = slot.after;
+            if (now >= slot.deadline) stop(slot, Result::Timeout);
+            else if (!next || slot.deadline < *next) next = slot.deadline;
+        }
+        return next;
     }
 
     // The reactor consumes this edge once and owns retrying the corresponding
@@ -251,7 +272,7 @@ public:
 
     bool has_queued() const {
         const std::lock_guard lock(mutex_);
-        return std::ranges::any_of(slots_, [](const Slot& slot) { return slot.state == State::Queued; });
+        return front_ != none;
     }
 
     PreparedAppCounters telemetry() const {
@@ -279,9 +300,11 @@ public:
 private:
     friend class worker::PreparedMuxSupervisor;
     enum class State { Free, Prepared, Queued, Physical, Clean };
+    static constexpr std::uint32_t none = UINT32_MAX;
     struct Slot {
         std::uint64_t generation = 0;
         State state = State::Free;
+        std::uint32_t before = none, after = none;
         nvm::ServerRequest request;
         Clock::time_point deadline{}, admitted{};
         std::optional<nvm::ResourceBudget::Lease> credit;
@@ -318,7 +341,16 @@ private:
         return slot.state != State::Free && slot.generation == key.generation ? &slot : nullptr;
     }
 
+    void unlink_published(Slot& slot) {
+        if (slot.before != none) slots_[slot.before].after = slot.after;
+        else front_ = slot.after;
+        if (slot.after != none) slots_[slot.after].before = slot.before;
+        else tail_ = slot.before;
+        slot.before = slot.after = none;
+    }
+
     void stop(Slot& slot, Result cause) {
+        if (slot.state == State::Queued) unlink_published(slot);
         if (slot.state == State::Physical) slot.cancel_requested = true;
         else slot.state = State::Clean;
         if (slot.attached && !slot.delivered) slot.terminal = Delivery{cause};
@@ -359,7 +391,7 @@ private:
     mutable std::mutex mutex_;
     std::condition_variable changed_;
     bool draining_ = false;
-    std::size_t scan_ = 0;
+    std::uint32_t front_ = none, tail_ = none;
 };
 
 } // namespace neura::server

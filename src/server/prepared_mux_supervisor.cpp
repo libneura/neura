@@ -290,6 +290,7 @@ struct PreparedMuxSupervisor::State {
         try {
             for (;;) {
                 box->consume_wake();
+                const auto next_queued_deadline = box->refresh_queued_deadlines();
                 const auto stopping = drain_at();
                 if (stopping && (!generation || !generation->physical() || Clock::now() >= *stopping)) break;
                 if (!generation) {
@@ -329,6 +330,7 @@ struct PreparedMuxSupervisor::State {
                 if (progress || read == MuxIo::Progress || read == MuxIo::Retry ||
                     write == MuxIo::Progress || write == MuxIo::Retry) continue;
                 auto until = stopping.value_or(Clock::time_point::max());
+                if (next_queued_deadline) until = std::min(until, *next_queued_deadline);
                 if (Clock::now() < child.rotate_at) until = std::min(until, child.rotate_at);
                 for (const auto& slot : child.slots)
                     if (slot.owner) until = std::min(until, slot.cancel ? slot.cleanup_at : slot.deadline);

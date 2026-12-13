@@ -30,6 +30,7 @@
 #include <stdexcept>
 #include <thread>
 #include <limits>
+#include <span>
 #include <sstream>
 #include <utility>
 
@@ -1862,13 +1863,14 @@ private:
     }
 
     // A new List<uint8> of `bytes`, of type `type`.
-    Value byte_list(const std::vector<unsigned char>& bytes, const IrType& type, const IrNode& node) {
+    Value byte_list(std::span<const unsigned char> bytes, const IrType& type, const IrNode& node) {
         if (type.kind != TypeKind::List || type.arguments.size() != 1) {
             unsupported(node, "a kernel bytes result that is not a list");
         }
+        allocate(node, 1);
+        allocate(node, bytes.size());
         std::vector<Value> elements;
         elements.reserve(bytes.size());
-        allocate(node, 1 + bytes.size());
         for (const auto byte : bytes) elements.push_back(integer_value(type.arguments[0], false, byte));
         heap_.entries.push_back({HeapEntry::Kind::List, no_symbol, {}, std::move(elements), 0, false, 0});
         return reference_to(heap_.entries.size() - 1, type);
@@ -1999,6 +2001,11 @@ private:
             auto& out = outputs[binding.value_param];
             if (out.len <= out.cap) break;
             auto& buffer = buffers[binding.value_param];
+            if (out.len > buffer.max_size())
+                throw Stop{Status::LimitReached, "kernel output exceeds evaluation capacity", node.span};
+            // Capacity can grow past the declared initial buffer size. Charge
+            // that growth before performing a host allocation.
+            allocate(node, out.len - out.cap);
             buffer.assign(static_cast<std::size_t>(out.len), 0);
             out = {buffer.data(), 0, buffer.size()};
         }
@@ -2031,7 +2038,7 @@ private:
             if (kind == Kind::OutText || kind == Kind::OutBytes) {
                 const auto& out = outputs[binding.value_param];
                 const auto length = empty ? 0 : static_cast<std::size_t>(std::min(out.len, out.cap));
-                std::vector<unsigned char> bytes(out.data, out.data + length);
+                const auto bytes = std::span<const unsigned char>(buffers[binding.value_param]).first(length);
                 if (kind == Kind::OutBytes) return byte_list(bytes, type, node);
                 Value text;
                 text.kind = Value::Kind::String;

@@ -121,13 +121,35 @@ public:
         return issue(event, *slot, Receipt::Kind::Respond);
     }
 
-    // Completion of a local operation. Physical external operations are
-    // excluded from this prototype. No stale receipt can reach deliver().
+    // A live embedding may stage detached readiness but must not proxy
+    // a synthetic/replay clock into a physical worker.
+    bool uses_live_clock() const { return !clock_.read; }
+
+    std::optional<Clock::time_point> permit_deadline(const Receipt& receipt) const {
+        require_owner();
+        const auto* slot = find(receipt.request);
+        if (receipt.kind != Receipt::Kind::Permit || !slot || slot->state != State::Waiting ||
+            !can_settle(receipt, *slot, sample_now())) return {};
+        return slot->deadline;
+    }
+
+    bool reject_permit(const Receipt& receipt, std::uint32_t error) {
+        require_owner();
+        if ((error != nvm::host_error::busy && error != nvm::host_error::cancelled) ||
+            !permit_deadline(receipt)) return false;
+        auto& slot = *find(receipt.request);
+        slot.pending.reset();
+        slot.state = State::Delivered;
+        vm_.deliver(receipt.sequence, nvm::HostCompletion::failed({error, {}, {}}));
+        return true;
+    }
+
+    // Logical settlement occurs only on the VM owner with an exact
+    // actionable receipt; physical readiness cannot deliver directly.
     bool settle(const Receipt& receipt) {
         require_owner();
         auto* slot = find(receipt.request);
-        if (!slot || slot->stop || sample_now() >= slot->deadline || slot->pending != receipt ||
-            vm_.scoped_host_request_scope(receipt.owner.task, receipt.sequence) != receipt.owner.scope) return false;
+        if (!slot || !can_settle(receipt, *slot, sample_now())) return false;
         nvm::HostCompletion completion;
         switch (receipt.kind) {
         case Receipt::Kind::Assign:
@@ -269,10 +291,15 @@ private:
         slot.pending = Receipt{{domain_, slot.generation, index}, *slot.owner, event.request.sequence, kind};
         return *slot.pending;
     }
-    Slot* find(Key key) {
+    Slot* find(Key key) { return const_cast<Slot*>(std::as_const(*this).find(key)); }
+    const Slot* find(Key key) const {
         if (key.domain != domain_ || key.slot >= slots_.size()) return nullptr;
-        auto& slot = slots_[key.slot];
+        const auto& slot = slots_[key.slot];
         return slot.state != State::Free && slot.generation == key.generation ? &slot : nullptr;
+    }
+    bool can_settle(const Receipt& receipt, const Slot& slot, Clock::time_point now) const {
+        return !slot.stop && now < slot.deadline && (!draining_ || now < *draining_) &&
+               slot.pending == receipt && vm_.scoped_host_request_scope(receipt.owner.task, receipt.sequence) == receipt.owner.scope;
     }
     void sweep() {
         const auto now = sample_now();

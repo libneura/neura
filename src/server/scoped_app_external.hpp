@@ -137,15 +137,14 @@ public:
             wake_->retire(key);
             --physical_pending_;
             bump(completed_);
-            if (receipt->revoked || !receipt->readiness || now >= receipt->deadline) {
+            if (receipt->revoked || now >= receipt->deadline) {
                 receipt->revoked = true;
                 receipt->readiness.reset();
                 bump(late_);
                 continue;
             }
             receipt->answer = value;
-            auto readiness = std::exchange(receipt->readiness, {});
-            readiness->signal();
+            if (auto readiness = std::exchange(receipt->readiness, {})) readiness->signal();
         }
     }
 
@@ -153,6 +152,13 @@ public:
         return {physical_pending_, completed_, late_, closed_, drain_.has_value(), !wake_, drain_};
     }
     int descriptor() const { return wake_ ? wake_->watch().descriptor() : -1; }
+
+    // Explicit owner-polled mode for an already verified same-heap host
+    // operation. The adapter that owns the VM route must validate it
+    // separately at submission and immediately before any commitment.
+    AsyncRequestService::Started stage_detached(Owner& owner) {
+        return begin(owner, 0, {});
+    }
 
     std::unique_ptr<AsyncRequestService> provider(const std::shared_ptr<Owner>& owner) {
         if (!owner || !owns(*owner)) throw std::invalid_argument("foreign external scope owner");

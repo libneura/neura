@@ -43,6 +43,27 @@ changes already made to shared application state. In the fixture the
 controllable permit is awaited before entering the guard; the guard
 never crosses a host call.
 
+## Optional detached readiness fixture
+
+A Linux test-only adapter also exercises the real application's exact
+typed permit import with a shared eventfd and separately bounded physical
+receipt credits. The owner checks the pending request's full identity and
+original deadline at staging and commitment. Detached publishers receive
+only one local completion capability: they cannot access the registry, VM,
+request payload, or application heap. The owner processes one snapshot of
+ready successes in host sequence order. Scope revocation, expiry, or a
+fatal VM fault invalidates the logical route without returning physical
+credit early; a later receipt only clears that credit. Capacity exhaustion
+is a typed failure, not synchronous fallback. Only already-staged
+physical permits remain eligible during the local drain grace period.
+The finite cutoff closes the mailbox and invalidates the remaining
+publishers. It neither
+interrupts external syscalls nor rolls back application state.
+
+This adapter refuses the synthetic clock used for replay fixtures and
+does not expose a new import or an installed provider. Record/replay must
+use logical commitment outcomes and must not run this physical adapter.
+
 ## Qualification boundary
 
 The App uses the SDK's typed request object and a test-only binding

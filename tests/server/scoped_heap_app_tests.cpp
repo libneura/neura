@@ -1,8 +1,14 @@
+#include "server/scoped_app_external_permits.hpp"
 #include "server/scoped_app_registry.hpp"
 #include "nvm/providers.hpp"
 
 #include <fstream>
 #include <iostream>
+
+#ifdef __linux__
+#include <fcntl.h>
+#include <poll.h>
+#endif
 
 using namespace neura;
 using namespace std::chrono_literals;
@@ -76,6 +82,9 @@ public:
                 auto receipt = routes.permit(*event, args[0].bits);
                 check(receipt.has_value(), "exact scoped permit denied");
                 permits.push_back(*receipt);
+#ifdef __linux__
+                if (external) admissions.push_back(external->begin(*receipt));
+#endif
                 break;
             }
             case Kind::Respond: {
@@ -90,7 +99,12 @@ public:
             break;
         }
         case nvm::Event::Kind::Cancel:
-            check(routes.cancellation_event(*event), "VM cancellation did not match scoped receipt");
+#ifdef __linux__
+            if (external)
+                check(external->cancellation_event(*event), "VM cancellation did not match a detached scoped receipt");
+            else
+#endif
+                check(routes.cancellation_event(*event), "VM cancellation did not match scoped receipt");
             ++cancels;
             break;
         case nvm::Event::Kind::Poll:
@@ -149,6 +163,10 @@ public:
     Registry routes;
     std::vector<Registry::Receipt> receive;
     std::vector<Registry::Receipt> permits;
+#ifdef __linux__
+    std::unique_ptr<server::ScopedAppExternalPermits> external;
+    std::vector<server::ScopedAppExternalPermits::Admission> admissions;
+#endif
     unsigned responses = 0, cancels = 0;
     bool completed = false, allow_trap = false, failed = false;
 };
@@ -262,6 +280,195 @@ void trapped_heap(const nvr::Image& image) {
           !driver.routes.enqueue("/?after-fault", Registry::Clock::now() + 2s),
           "trapped service exposed its staged success or resumed pending siblings");
 }
+
+#ifdef __linux__
+using External = server::ScopedAppExternalPermits;
+using Publish = server::ScopedAppExternal::Publish;
+
+const Registry::Receipt& receipt_for(const Driver& driver, Registry::Key key) {
+    const auto it = std::ranges::find_if(driver.permits, [&](const auto& receipt) { return receipt.request == key; });
+    check(it != driver.permits.end(), "missing required detached request permit");
+    return *it;
+}
+
+External::Completion publisher(Driver& driver, const Registry::Receipt& receipt) {
+    auto result = driver.external->take_completion(receipt);
+    check(result.has_value() && !driver.external->take_completion(receipt), "detached producer missing or issued twice");
+    return *result;
+}
+
+void check_pulse(const Driver& driver) {
+    pollfd watch{driver.external->descriptor(), POLLIN, 0};
+    check(watch.fd >= 0 && ::poll(&watch, 1, 0) == 1 && (watch.revents & POLLIN),
+          "one eventfd did not retain detached completion readiness");
+}
+
+void detached_heap(const nvr::Image& image, Stop stop) {
+    Driver driver(image);
+    driver.external = std::make_unique<External>(driver.routes, 2);
+    const auto deadline = Registry::Clock::now() + (stop == Stop::Timeout ? 150ms : 2s);
+    auto a = driver.enqueue("/?alpha", deadline);
+    auto b = driver.enqueue("/?beta");
+    driver.until([&] { return driver.receive.size() == 2; });
+    for (auto receive : driver.receive) check(driver.routes.settle(receive), "could not assign detached App request");
+    driver.until([&] { return driver.permits.size() == 2; });
+    check(driver.admissions == std::vector<External::Admission>(2, External::Admission::Staged) &&
+          driver.external->physical_stats().physical_pending == 2, "two actual same-heap permits did not stage");
+    const auto first = receipt_for(driver, a), second = receipt_for(driver, b);
+    check(first.owner.task != second.owner.task && first.owner.scope != second.owner.scope &&
+          driver.routes.permit_deadline(first) == deadline, "receipt was detached from exact task scope or original deadline");
+    auto wrong = first;
+    wrong.owner.scope = second.owner.scope;
+    check(!driver.routes.permit_deadline(wrong) && !driver.external->take_completion(wrong) &&
+          driver.external->begin(wrong) == External::Admission::Stale &&
+          driver.external->begin(first) == External::Admission::Stale, "mixed or duplicate scoped authority escaped");
+    const auto alpha = publisher(driver, first), beta = publisher(driver, second);
+    Publish beta_result = Publish::Closed;
+    std::jthread foreign([&] { beta_result = beta.ready(); });
+    foreign.join();
+    check(beta_result == Publish::Queued && beta.ready() == Publish::Duplicate && !driver.routes.take(b),
+          "detached producer committed instead of publishing one hint");
+    check_pulse(driver);
+    driver.external->service();
+    reply(driver.fetch(b), "beta:11");
+    check(driver.vm.scoped_host_task_live(first.owner.task, first.owner.scope) && driver.responses == 1,
+          "one receipt resumed the other task or retired the heap");
+    auto later = driver.enqueue("/?later");
+    check(later.slot == b.slot && later.generation != b.generation &&
+          !driver.routes.permit_deadline(second) && !driver.external->take_completion(second),
+          "reuse accepted retired request authority");
+    if (stop == Stop::Cancel) {
+        // Queue readiness before requesting cancellation; it has not
+        // crossed the VM owner commitment edge.
+        check(alpha.ready() == Publish::Queued && driver.external->cancel(a) &&
+              driver.external->physical_stats().physical_pending == 1,
+              "logical cancellation lost independent physical credit");
+    } else if (stop == Stop::Timeout) {
+        std::this_thread::sleep_until(deadline);
+        check(alpha.ready() == Publish::Queued && !driver.routes.permit_deadline(first),
+              "deadline failed to invalidate an otherwise ready result");
+    } else {
+        check(alpha.ready() == Publish::Queued, "live scope went missing");
+    }
+    check_pulse(driver);
+    driver.external->service();
+    const auto alpha_result = driver.fetch(a);
+    if (stop == Stop::None) reply(alpha_result, "alpha:12");
+    else {
+        check(alpha_result.result == (stop == Stop::Cancel ? Registry::Result::Cancelled : Registry::Result::Timeout) &&
+              !alpha_result.response && driver.cancels == 1 && driver.responses == 1,
+              "a late receipt mutated shared state or yielded a second result");
+    }
+    check(alpha.ready() == Publish::Closed && driver.external->physical_stats().physical_pending == 0 &&
+          driver.external->physical_stats().completed == 2 &&
+          driver.external->physical_stats().late == (stop == Stop::None ? 0u : 1u), "receipt accounting did not retire exactly once");
+    driver.until([&] { return driver.receive.size() == 3; });
+    check(driver.routes.settle(driver.receive.back()), "reused logical slot could not be assigned");
+    driver.until([&] { return driver.permits.size() == 3; });
+    auto renewed = publisher(driver, receipt_for(driver, later));
+    check(alpha.ready() == Publish::Closed && beta.ready() == Publish::Closed && renewed.ready() == Publish::Queued,
+          "retired physical generation affected the new request");
+    driver.external->service();
+    reply(driver.fetch(later), stop == Stop::None ? "later:13" : "later:12");
+    driver.until([&] { return driver.completed; });
+}
+
+void detached_busy(const nvr::Image& image) {
+    Driver driver(image);
+    driver.external = std::make_unique<External>(driver.routes, 1);
+    auto a = driver.enqueue("/?alpha");
+    auto b = driver.enqueue("/?beta");
+    driver.until([&] { return driver.receive.size() == 2; });
+    check(driver.routes.settle(driver.receive[0]), "first request could not proceed");
+    driver.until([&] { return driver.permits.size() == 1; });
+    const auto alpha = publisher(driver, receipt_for(driver, a));
+    check(driver.external->cancel(a) && driver.fetch(a).result == Registry::Result::Cancelled,
+          "could not retire first logical scope without a physical completion");
+    check(driver.routes.settle(driver.receive[1]), "peer could not proceed");
+    driver.until([&] { return driver.permits.size() == 2; });
+    check(driver.admissions.back() == External::Admission::Busy &&
+          driver.external->physical_stats().physical_pending == 1 && !driver.external->take_completion(receipt_for(driver, b)) &&
+          driver.fetch(b).result == Registry::Result::Unanswered && driver.responses == 0,
+          "adapter fell back to inline work or returned physical credit early");
+    check(alpha.ready() == Publish::Queued, "pending physical work was destroyed before completion");
+    driver.external->service();
+    check(driver.external->physical_stats().late == 1, "late receipt was not charged to the original physical credit");
+    auto c = driver.enqueue("/?after");
+    driver.until([&] { return driver.receive.size() == 3; });
+    check(driver.routes.settle(driver.receive.back()), "new request after physical cleanup was not assigned");
+    driver.until([&] { return driver.permits.size() == 3; });
+    auto ready = publisher(driver, receipt_for(driver, c));
+    const auto cutoff = Registry::Clock::now() + 1s;
+    driver.external->begin_drain(cutoff);
+    check(!driver.routes.enqueue("/?after-drain", cutoff), "draining admitted another request");
+    check(ready.ready() == Publish::Queued, "admitted permit did not retain grace period");
+    driver.external->service();
+    reply(driver.fetch(c), "after:11");
+    const int descriptor = driver.external->descriptor();
+    driver.external->begin_drain(Registry::Clock::now());
+    check(descriptor >= 0 && ::fcntl(descriptor, F_GETFD) < 0 && errno == EBADF &&
+          driver.external->physical_stats().mailbox_closed, "drained eventfd remained live");
+    driver.until([&] { return driver.completed; });
+}
+
+void detached_cutoff(const nvr::Image& image) {
+    Driver driver(image);
+    driver.external = std::make_unique<External>(driver.routes, 2);
+    auto a = driver.enqueue("/?cut-a");
+    auto b = driver.enqueue("/?cut-b");
+    driver.until([&] { return driver.receive.size() == 2; });
+    for (auto receive : driver.receive) check(driver.routes.settle(receive), "cutoff request could not start");
+    driver.until([&] { return driver.permits.size() == 2; });
+    const auto alpha = publisher(driver, receipt_for(driver, a));
+    const auto beta = publisher(driver, receipt_for(driver, b));
+    check(alpha.ready() == Publish::Queued, "pre-cutoff completion not queued");
+    const int descriptor = driver.external->descriptor();
+    Publish concurrent = Publish::Duplicate;
+    std::jthread publisher_at_cutoff([&] { concurrent = beta.ready(); });
+    driver.external->begin_drain(Registry::Clock::now());
+    publisher_at_cutoff.join();
+    check(concurrent != Publish::Duplicate, "first concurrent cutoff publication was not recognized");
+    check(driver.fetch(a).result == Registry::Result::Cancelled && driver.fetch(b).result == Registry::Result::Cancelled &&
+          driver.responses == 0 && driver.cancels == 2, "forced cutoff committed queued readiness or failed a scoped cancel");
+    auto stats = driver.external->physical_stats();
+    check(stats.physical_pending == 0 && stats.closed == 2 && stats.completed == 0 && stats.mailbox_closed &&
+          beta.ready() == Publish::Closed && alpha.ready() == Publish::Closed &&
+          ::fcntl(descriptor, F_GETFD) < 0 && errno == EBADF, "forced cutoff left physical resources or producer routes live");
+    driver.external->service();
+}
+
+void detached_trap(const nvr::Image& image) {
+    Driver driver(image);
+    driver.allow_trap = true;
+    driver.external = std::make_unique<External>(driver.routes, 2);
+    auto a = driver.enqueue("/?trap");
+    auto b = driver.enqueue("/?peer");
+    driver.until([&] { return driver.receive.size() == 2; });
+    for (auto receive : driver.receive) check(driver.routes.settle(receive), "fault fixture rejected assignment");
+    driver.until([&] { return driver.permits.size() == 2; });
+    const auto trigger = publisher(driver, receipt_for(driver, a));
+    const auto peer = publisher(driver, receipt_for(driver, b));
+    check(trigger.ready() == Publish::Queued, "trap scope was not ready");
+    driver.external->service();
+    driver.until([&] { return driver.failed; });
+    check(driver.fetch(a).result == Registry::Result::Fault && driver.fetch(b).result == Registry::Result::Fault &&
+          driver.responses == 1 && driver.external->physical_stats().physical_pending == 1,
+          "fatal trap exposed buffered response or abandoned external accounting");
+    check(peer.ready() == Publish::Queued, "physical receipt could not retire after VM fault");
+    driver.external->service();
+    check(driver.external->physical_stats().late == 1 && driver.external->physical_stats().physical_pending == 0,
+          "after-fault cleanup attempted to reach the destroyed VM scope");
+}
+
+void detached_synthetic_refusal(const nvr::Image& image) {
+    Driver driver(image);
+    Registry synthetic(driver.vm, 1, {[](const void*) noexcept { return Registry::Clock::time_point{}; }, nullptr});
+    bool rejected = false;
+    try { External gate(synthetic, 1); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    check(rejected, "synthetic/replay clock accepted a physical completion adapter");
+}
+#endif
 
 int main(int argc, char** argv) {
     try {

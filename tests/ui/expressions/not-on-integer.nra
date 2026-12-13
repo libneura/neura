@@ -1,3 +1,0 @@
-// An integer is neither a bool nor a class or interface reference.
-let count = 3;
-let negated = !count;

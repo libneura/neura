@@ -6,8 +6,9 @@
 #include <array>
 #include <charconv>
 #include <cstdint>
-#include <string>
 #include <optional>
+#include <span>
+#include <string>
 #include <utility>
 
 namespace neura {
@@ -179,16 +180,36 @@ std::string hex_digits(std::uint32_t value, int minimum) {
     return text;
 }
 
-constexpr auto keywords = std::to_array<std::string_view>({
+// Keep declaration order within each initial byte: longer symbols like
+// "===" must still be tried before their shorter prefixes.
+template <std::size_t N>
+struct Spellings {
+    std::array<std::string_view, N> entries{};
+    std::array<std::size_t, 257> offsets{};
+
+    constexpr explicit Spellings(std::array<std::string_view, N> words) {
+        for (auto word : words) ++offsets[static_cast<unsigned char>(word.front()) + 1];
+        for (std::size_t i = 1; i < offsets.size(); ++i) offsets[i] += offsets[i - 1];
+        auto next = offsets;
+        for (auto word : words) entries[next[static_cast<unsigned char>(word.front())]++] = word;
+    }
+
+    std::span<const std::string_view> starting_with(char initial) const {
+        const auto c = static_cast<unsigned char>(initial);
+        return {entries.data() + offsets[c], offsets[c + 1] - offsets[c]};
+    }
+};
+
+constexpr Spellings keywords{std::to_array<std::string_view>({
     "let", "const", "export", "override", "func", "module", "class", "import", "new",
     "destroy", "if", "else", "while", "do", "for", "in", "break", "continue", "return", "true", "false",
     "as", "is", "nil", "enum", "match", "and", "or", "interface", "implements",
     "static", "singleton",
     // docs/design/Expressions030.md: the negation word and the type query.
     "not", "typeof",
-});
+})};
 
-constexpr auto compound_symbols = std::to_array<std::string_view>({
+constexpr Spellings compound_symbols{std::to_array<std::string_view>({
     "===", "<<=", ">>=",
     // docs/design/Expressions030.md, Value inequality: before "!=".
     "!==",
@@ -196,7 +217,12 @@ constexpr auto compound_symbols = std::to_array<std::string_view>({
     // docs/design/Matching030.md: optional access and coalescing.
     "?.", "??",
     "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "^=", "|=",
-});
+})};
+
+bool is_keyword(std::string_view name) {
+    const auto candidates = keywords.starting_with(name.front());
+    return std::ranges::find(candidates, name) != candidates.end();
+}
 
 // Thrown inside the lexer after an error is recorded, to abandon the token
 // being scanned; the lexer goes on with the next one.
@@ -229,10 +255,10 @@ public:
                 documentation_.reset();
                 continue;
             }
-            const Span start = location();
+            Span start = location();
             if (c == '{') {
                 if (const auto body = island::start(tokens)) {
-                    tokens.push_back(scan_island(start, *body, diagnostics != nullptr));
+                    tokens.push_back(scan_island(std::move(start), *body, diagnostics != nullptr));
                     documentation_.reset();
                     continue;
                 }
@@ -246,15 +272,21 @@ public:
                 parts_.reset();
                 continue;
             }
-            const auto width = offset_ - start.offset;
+            start.length = offset_ - start.offset;
             std::shared_ptr<const DocComment> documentation;
             if (documentation_ && start.line == documentation_end_line_ + 1) {
                 documentation = std::make_shared<DocComment>(std::move(*documentation_));
             }
             documentation_.reset();
-            tokens.push_back({kind, std::string(source_.substr(start.offset, width)),
-                              {file_, start.line, start.column, start.offset, width},
-                              std::move(documentation), std::exchange(parts_, nullptr), suffix});
+            tokens.push_back({kind, std::string(source_.substr(start.offset, start.length)),
+                              std::move(start), std::move(documentation),
+                              std::exchange(parts_, nullptr), suffix});
+            // Estimate one token per six bytes after a short prefix. Delay
+            // and cap the reserve for files dominated by comments or islands.
+            if (tokens.size() == 64) {
+                const auto remaining = source_.size() - offset_;
+                tokens.reserve(tokens.size() + std::min<std::size_t>(8192, remaining / 6 + 1));
+            }
         }
         if (!errors_.empty()) {
             if (!diagnostics) throw combined();
@@ -422,8 +454,7 @@ private:
                 advance();
             } while (is_name_char(peek()));
             const auto name = source_.substr(start.offset, offset_ - start.offset);
-            return std::ranges::find(keywords, name) != keywords.end() ? TokenKind::Keyword
-                                                                      : TokenKind::Identifier;
+            return is_keyword(name) ? TokenKind::Keyword : TokenKind::Identifier;
         }
         if (is_digit(peek())) {
             return number(suffix);
@@ -445,7 +476,7 @@ private:
             return TokenKind::Symbol;
         }
         const auto remaining = source_.substr(offset_);
-        for (const auto op : compound_symbols) {
+        for (const auto op : compound_symbols.starting_with(peek())) {
             if (remaining.starts_with(op)) {
                 for (std::size_t i = 0; i < op.size(); ++i) advance();
                 return TokenKind::Symbol;
@@ -924,7 +955,7 @@ private:
         std::vector<ByteEscape> bytes;
         Span text_start = location();
         const auto flush = [&] {
-            if (location().offset == text_start.offset) return;
+            if (offset_ == text_start.offset) return;
             auto span = text_start;
             span.length = offset_ - text_start.offset;
             check_byte_escapes(text, bytes, span);
@@ -1024,13 +1055,12 @@ private:
                 malformed_and_skip(at, "malformed interpolated string", "a hole contains no comment");
             }
             if (brackets.empty() && (peek() == '}' || peek() == ':')) break;
-            const auto start = location();
+            auto start = location();
             const NumericSuffix* suffix = nullptr;
             const auto kind = scan(start, suffix);
-            const auto width = offset_ - start.offset;
-            Token token{kind, std::string(source_.substr(start.offset, width)),
-                        {file_, start.line, start.column, start.offset, width}, nullptr,
-                        std::exchange(parts_, nullptr), suffix};
+            start.length = offset_ - start.offset;
+            Token token{kind, std::string(source_.substr(start.offset, start.length)),
+                        std::move(start), nullptr, std::exchange(parts_, nullptr), suffix};
             // A top-level '?' is a conditional's when the next token can
             // begin an expression, and otherwise a postfix propagation,
             // which ends no hole (docs/design/Matching030.md).
@@ -1114,7 +1144,7 @@ private:
             std::string text;
             Span text_start = specification;
             const auto flush = [&] {
-                if (location().offset == text_start.offset) return;
+                if (offset_ == text_start.offset) return;
                 auto span = text_start;
                 span.length = offset_ - text_start.offset;
                 part.specification.push_back(
@@ -1168,7 +1198,7 @@ private:
 
 bool is_identifier(std::string_view spelling) {
     return !spelling.empty() && is_name_start(spelling.front()) &&
-           std::ranges::all_of(spelling, is_name_char) && std::ranges::find(keywords, spelling) == keywords.end();
+           std::ranges::all_of(spelling, is_name_char) && !is_keyword(spelling);
 }
 
 std::vector<Token> lex(std::string_view source, const std::string& file) {

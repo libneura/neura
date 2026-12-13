@@ -94,6 +94,31 @@ def main(neura: Path) -> None:
             raise RuntimeError(f"initializer did not use its nonworker root packet:\n{initialized.stderr.decode()}")
         print("initializer: actual packet-marked collection before first application frame")
 
+        # Force the entry argv builder to collect after constructing all its
+        # string elements but before a heap handle exists for the array.
+        argv_source = Path(dest) / "argv-roots.nra"
+        argv_source.write_text(
+            "import Std.Io.Console as console;\n"
+            "import Std.Program as program;\n"
+            "export let Main = module : program.Entry (\n"
+            "    export let main = func(args: string[]) -> program.ExitCode {\n"
+            "        console.print_line(args.length.to_string());\n"
+            "        return program.ExitCode.Ok;\n"
+            "    };\n"
+            ");\n"
+        )
+        argv_image = Path(dest) / "argv-roots.nvr"
+        built = run("build", "--no-optimize", argv_source, "-o", argv_image)
+        if built.returncode:
+            raise RuntimeError(built.stderr.decode())
+        flags = ("run", "--gpu=off", "--jit=off", "--tier=0",
+                 "--max-heap-cells", 3000, argv_image, "--", *(["4" + "q" * 41] * 4))
+        argv = run(*flags, audit=True)
+        if (argv.returncode or argv.stdout != b"4\n"
+                or not re.search(rb"builder_roots=4 .* frames_present=0", argv.stderr)):
+            raise RuntimeError(f"entry argv builder did not publish all its roots:\n{argv.stderr.decode()}")
+        print("entry argv: actual collection kept all four unpublished builder roots")
+
         expired_fixture = fixture.parent.parent / "vm-root-audit-expired.nra"
         expired_image = Path(dest) / "expired.nvr"
         built = run("build", "--no-optimize", expired_fixture, "-o", expired_image)

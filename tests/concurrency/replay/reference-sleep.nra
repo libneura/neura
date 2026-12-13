@@ -5,7 +5,20 @@ import Std.Program as program;
 import Std.Time.Duration as duration;
 import Std.Time.SystemClock as clock;
 
-const sleeper = func(out: channels.Sender<int>) -> void {
+const calculate = func(seed: int) -> int {
+    let value = seed + 1;
+    for (let i = 0; i < 64; i++) {
+        value = value + i + seed;
+    }
+    return value;
+};
+
+const sleeper = func(out: channels.Sender<int>, seed: int, expected: int) -> void {
+    let checksum = calculate(seed);
+    if (checksum != expected) {
+        out.send(5);
+        return;
+    }
     match (clock.create().sleep(duration.of_seconds(3))) {
         result.Result.Ok(_) => {
             out.send(2);
@@ -29,8 +42,8 @@ export let ReferenceSleep = module:program.Entry (
         scope (deadline) {
             match (deadline.cancel_after(duration.of_millis(5))) {
                 result.Result.Ok(_) => {
-                    spawn sleeper(statuses[0]);
-                    spawn sleeper(statuses[0]);
+                    spawn sleeper(statuses[0], 7, 2472);
+                    spawn sleeper(statuses[0], 31, 4032);
                 },
                 result.Result.Err(_) => {},
             }

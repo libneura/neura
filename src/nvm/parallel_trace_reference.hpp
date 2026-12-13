@@ -20,6 +20,9 @@ struct Report {
     std::uint64_t requests;
     std::uint64_t peak_tasks;
     std::uint64_t peak_pending;
+    // Differential test observations, not additional replayable records.
+    std::uint64_t scheduler_events = 0;
+    Manifest scheduler_digest{};
     bool operator==(const Report&) const = default;
 };
 
@@ -50,6 +53,19 @@ Report replay(std::span<const std::uint8_t> image, Profile profile,
 Recorded record_overlap(std::span<const std::uint8_t> image, Profile profile);
 Report replay_overlap(std::span<const std::uint8_t> image, Profile profile,
                       std::span<const std::uint8_t> bytes);
+
+struct ScalarPairCapture {
+    Recorded capture;
+    unsigned pairs;
+    unsigned committed_both;
+    unsigned workers_started;
+    unsigned workers_stopped;
+};
+
+// Explicit test-only native Tier 0 experiment. Uses the same logical
+// archive as record_overlap; replay always runs without scalar helpers.
+// A scheduler or environment that cannot commit a pair fails closed.
+ScalarPairCapture record_overlap_scalar_pairs(std::span<const std::uint8_t> image, Profile profile);
 
 inline constexpr std::uint64_t step_limit = std::uint64_t{1} << 32;
 

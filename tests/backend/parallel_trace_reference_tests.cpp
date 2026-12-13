@@ -47,6 +47,16 @@ void check_overlap(const char* path) {
           recorded.report.outcome == 11, "both children really park and observe Cancelled");
     check(ref::replay_overlap(image, profile, recorded.bytes) == recorded.report, "overlap replay");
     check(ref::record_overlap(image, profile).bytes == recorded.bytes, "overlap capture byte stability");
+    const auto concurrent = ref::record_overlap_scalar_pairs(image, profile);
+    check(concurrent.workers_started == 2 && concurrent.workers_stopped == 2 &&
+          concurrent.committed_both > 0, "recording committed ordinary scoped tasks from real worker pairs");
+    check(concurrent.capture.bytes == recorded.bytes, "workers changed the host effect trace");
+    const auto workerless = ref::replay_overlap(image, profile, concurrent.capture.bytes);
+    check(workerless.scheduler_events > 0 && workerless == concurrent.capture.report &&
+          workerless == recorded.report, "workers changed logical scheduler events or accounting");
+    expect(ref::Failure::incomplete, [&] { ref::record_overlap_scalar_pairs(image, {100'000, 8}); });
+    std::cout << "scalar replay: " << concurrent.committed_both << " completed scalar pairs, "
+              << workerless.scheduler_events << " identical logical events; host record byte-identical\n";
     expect(ref::Failure::incomplete, [&] { ref::record_overlap(image, {100'000, 8}); });
     expect(ref::Failure::incomplete, [&] { ref::record_overlap(image, {1, 9}); });
 
@@ -139,5 +149,6 @@ int main(int argc, char** argv) {
     check(interrupted_at.has_value(), "hit step limit after at least one request");
     std::cout << "scoped reference runs: " << replayed.requests << " observations, status " << replayed.outcome
               << ", " << replayed.steps << " steps; replayed step trap at budget " << *interrupted_at << '\n';
+    expect(ref::Failure::unsupported, [&] { ref::record_overlap_scalar_pairs(bytes, profile); });
     if (argc == 3) check_overlap(argv[2]);
 }

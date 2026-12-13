@@ -334,3 +334,26 @@ structurally valid trace containing an invalid cancellation answer. All
 execution and replay here use one caller and the reference scheduler.
 This is not a general asynchronous-provider implementation, a public trace
 format or production replay qualification.
+
+### Scalar-worker recording, workerless replay
+
+`record_overlap_scalar_pairs` is an explicit native Tier 0 test path. It
+uses the existing bounded scalar pair lookahead for ordinary scoped child
+tasks; it does not change their scheduling, claim a second continuation or
+put effects on workers. Both child computations have an arithmetic result
+the program checks before their virtual sleeps. The dispatcher remains the
+authority for effects, cancellation and publication. The overlap profile
+uses quantum 1, two pending slots, and no JIT. Scalar worker count stays
+out of the capture identity because the reference effect order is required
+to be identical. Unsupported images or modes, exhausted capacity, and a
+run that did not actually commit a pair with both workers joined are
+rejected.
+
+The installed-SDK test requires equal archive bytes for the scalar-worker
+and serial recordings, including all nine virtual host-boundary records.
+It streams the VM's full ordered logical scheduler observations into a
+length-prefixed digest, compares the digest and event count, and verifies
+the same run accounting and two Cancelled results on a one-caller,
+workerless replay of the scalar-worker recording. This connects speculative
+multicore computation to the reference host protocol. It does not replay
+an arbitrary schedule of shared tasks or qualify M6.

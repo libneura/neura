@@ -51,7 +51,7 @@ Manifest manifest(std::span<const std::uint8_t> bytes, Profile profile, bool ove
     util::Sha256 hash;
     // Version the fixed reference scheduling/typed payload policy together.
     // This is only a same-build experiment, not a stable compatibility ID.
-    hash.update(overlap ? "NVM reference trace profile: sleep-v2 two-pending FIFO tier0 quantum16 tasks16 steps=" :
+    hash.update(overlap ? "NVM reference trace profile: sleep-v2 two-pending FIFO tier0 quantum1 tasks16 steps=" :
                          "NVM reference trace profile: clock-v1 FIFO tier0 quantum16 tasks16 steps=");
     hash.update(std::to_string(profile.max_steps));
     hash.update("\n");
@@ -187,10 +187,47 @@ struct Sleep {
     bool delivered = false;
 };
 
+// Streaming digest to compare the VM's ordered logical scheduler events
+// without retaining an unbounded event vector. The v5 envelope records
+// only host boundaries here; this digest is same-build evidence.
+class SchedulerObserver final : public TaskObserver {
+public:
+    void event(const TaskEvent& event) override {
+        number(static_cast<unsigned>(event.kind));
+        number(event.tick);
+        number(event.task);
+        number(event.other);
+        number(event.detail.size());
+        digest.update(event.detail);
+        number(event.where.size());
+        digest.update(event.where);
+        ++count;
+    }
+
+    util::Sha256 digest;
+    std::uint64_t count = 0;
+
+private:
+    void number(std::uint64_t value) {
+        std::array<std::uint8_t, 8> bytes;
+        for (auto& byte : bytes) {
+            byte = static_cast<std::uint8_t>(value);
+            value >>= 8;
+        }
+        digest.update(bytes);
+    }
+};
+
 template<typename Observe>
-Report overlap_run(const nvr::Image& image, Profile profile, Observe observe) {
+Report overlap_run(const nvr::Image& image, Profile profile, Observe observe,
+                   ScalarPairEvidence* pairs = nullptr) {
+    SchedulerObserver observer;
     auto run_limits = limits(profile);
     run_limits.max_pending_requests = 2;
+    run_limits.task_quantum = 1;
+    run_limits.jit = jit::Mode::Off;
+    run_limits.observer = &observer;
+    run_limits.scalar_pair_evidence = pairs;
     std::vector<std::uint8_t> modes;
     for (const auto& import : image.imports) modes.push_back(import.name == "neura.clock.sleep" ? 2 : 0);
     run_limits.host_modes = &modes;
@@ -282,7 +319,8 @@ Report overlap_run(const nvr::Image& image, Profile profile, Observe observe) {
                 throw Error(Failure::incomplete, "execution ended before both virtual outcomes were delivered");
             }
             if (const auto outcome = outcome_of(event)) {
-                return {*outcome, run.steps(), sequence, run.peak_tasks(), run.peak_pending_requests()};
+                return {*outcome, run.steps(), sequence, run.peak_tasks(), run.peak_pending_requests(),
+                        observer.count, observer.digest.finish()};
             }
             throw Error(Failure::unsupported, "unsupported overlap terminal outcome");
         }
@@ -293,9 +331,7 @@ bool equals_observation(std::uint64_t value, const void* expected) noexcept {
     return value == *static_cast<const std::uint64_t*>(expected);
 }
 
-} // namespace
-
-Recorded record_overlap(std::span<const std::uint8_t> bytes, Profile profile) {
+Recorded record_overlap_impl(std::span<const std::uint8_t> bytes, Profile profile, ScalarPairEvidence* pairs) {
     const auto image = load(bytes, profile, true);
     Journal journal(manifest(bytes, profile, true), profile.max_events);
     // Pre-reserve the complete worst-case supported script before running so
@@ -315,9 +351,34 @@ Recorded record_overlap(std::span<const std::uint8_t> bytes, Profile profile) {
             throw Error(Failure::incomplete, "overlap event budget exhausted");
         }
         return op.result;
-    });
+    }, pairs);
     if (!journal.finish(report.outcome)) throw Error(Failure::incomplete, "overlap events left incomplete");
     return {report, journal.encode()};
+}
+
+} // namespace
+
+Recorded record_overlap(std::span<const std::uint8_t> bytes, Profile profile) {
+    return record_overlap_impl(bytes, profile, nullptr);
+}
+
+ScalarPairCapture record_overlap_scalar_pairs(std::span<const std::uint8_t> bytes, Profile profile) {
+    ScalarPairEvidence evidence;
+    Recorded capture;
+    try {
+        capture = record_overlap_impl(bytes, profile, &evidence);
+    } catch (const std::invalid_argument&) {
+        throw Error(Failure::unsupported, "scalar-pair recording requires the explicit native Tier 0 profile");
+    }
+    if (!evidence.pairs || !evidence.both_committed_pairs ||
+        evidence.workers_started != 2 || evidence.workers_stopped != 2) {
+        throw Error(Failure::unsupported, "scalar-pair recording did not commit both candidates with a joined worker pair: " +
+            std::to_string(evidence.pairs) + " pairs, " + std::to_string(evidence.both_committed_pairs) +
+            " both committed, " + std::to_string(evidence.workers_started) + " started, " +
+            std::to_string(evidence.workers_stopped) + " stopped");
+    }
+    return {std::move(capture), evidence.pairs, evidence.both_committed_pairs,
+            evidence.workers_started, evidence.workers_stopped};
 }
 
 Report replay_overlap(std::span<const std::uint8_t> bytes, Profile profile, std::span<const std::uint8_t> encoded) {

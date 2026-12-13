@@ -2079,11 +2079,24 @@ private:
                 if (task.state == TaskState::Finished) mark_typed(task.result, task.result_type);
                 // Values in flight: a parked send's, a select's, and one
                 // received but not yet taken.
-                if (task.state == TaskState::Sending) mark_typed(task.wait_value, task.wait_value_type);
+                // A parked operation independently owns its target until it
+                // commits or is cancelled, even after the operand slot changes.
+                switch (task.state) {
+                case TaskState::Sending:
+                    mark_typed(task.wait_value, task.wait_value_type);
+                    [[fallthrough]];
+                case TaskState::Receiving:
+                case TaskState::GuardWait:
+                case TaskState::TimerWait:
+                    visit(task.waiting_for);
+                    break;
+                default:
+                    break;
+                }
                 for (const auto& arm : task.select) {
                     // A join's task and a request's handle are numbers, not heap handles.
+                    if (arm.kind != nvr::SelectArm::Join && arm.kind != nvr::SelectArm::Request) visit(arm.handle);
                     if (arm.kind == nvr::SelectArm::Send) mark_typed(arm.value, arm.value_type);
-                    else if (arm.kind != nvr::SelectArm::Join && arm.kind != nvr::SelectArm::Request) visit(arm.handle);
                 }
                 if (task.stashed) mark_typed(task.stash, task.stash_type);
             }
@@ -2956,7 +2969,7 @@ private:
 
     // Sends without parking. A parked receiver takes the value directly;
     // otherwise it is buffered if there is room.
-    Attempt try_send(Channel& target, std::uint64_t value) {
+    Attempt try_send(std::uint64_t handle, Channel& target, std::uint64_t value) {
         if (target.closed) return Attempt::Closed;
         if (!target.receivers.empty()) {
             const auto waiter = target.receivers.front();
@@ -2971,9 +2984,9 @@ private:
             if (scheduler_->queued >= limits_.max_queued_messages) {
                 fault(TrapKind::MessageLimit, "buffering another message");
             }
-            std::vector<std::uint64_t> roots;
-            if (nvr::is_reference(type(target.type).kind)) roots.push_back(value);
-            ensure_heap_cells(1, "channel message of ", roots);
+            const std::array<std::uint64_t, 2> roots{handle, value};
+            const auto count = nvr::is_reference(type(target.type).kind) ? 2U : 1U;
+            ensure_heap_cells(1, "channel message of ", std::span(roots).first(count));
             target.buffer.push_back(value);
             add_live_cells(1);
             scheduler_->peak_queued = std::max(scheduler_->peak_queued, ++scheduler_->queued);
@@ -3792,7 +3805,7 @@ private:
                 fault(TrapKind::InvalidTaskOperation, "the value does not have the channel's element type");
             }
             check_sent(arguments[1], exit.arguments[1].type);
-            switch (try_send(target, arguments[1])) {
+            switch (try_send(arguments[0], target, arguments[1])) {
             case Attempt::Done: outcome(Outcome::Done); break;
             case Attempt::Closed: outcome(Outcome::Closed); break;
             case Attempt::Blocked:
@@ -3940,7 +3953,7 @@ private:
                     attempt = try_receive(channel(arm.handle), task);
                     break;
                 case nvr::SelectArm::Send:
-                    attempt = try_send(channel(arm.handle), arm.value);
+                    attempt = try_send(arm.handle, channel(arm.handle), arm.value);
                     break;
                 case nvr::SelectArm::Join: {
                     const auto& child = child_task(arm.handle);

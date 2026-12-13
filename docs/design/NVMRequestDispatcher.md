@@ -859,3 +859,13 @@ discarded by HTTP after replacement; a genuinely new request on that
 same connection and a separate new connection both see the fresh App
 state. This is process replacement, not state
 recovery, transactional rollback, or production deployment support.
+
+The bounded lifecycle smoke runs real TCP pairs over enough deadline and
+process-lease renewals to outlast the initial lease. A staged body past
+its original deadline never reaches the App while an independent peer
+completes. Subsequent traffic reuses both lanes, with no retained route,
+body, writer, or owner counts between rounds. The smoke explicitly
+replaces the lost child, drains two already owned requests on its
+replacement, and verifies exact reaping and restoration of the parent's
+descriptor count. These are local diagnostic correctness checks, not
+sustained performance, production soak, or W10 results.

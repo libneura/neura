@@ -676,6 +676,7 @@ int main(int argc, char** argv) {
             duplex_graceful(approved);
             duplex_worker_recovery(argv[2], argv[4]);
             duplex_replacement_refused(argv[2]);
+            duplex_lifecycle_smoke(argv[2]);
             duplex_stale_frame(argv[2]);
             std::cout << "private staged V3: same retained heap beyond 10s, slow/reset input, typed output, exact reap/drain, explicit fresh-generation recovery\n";
             return 0;

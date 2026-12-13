@@ -5,15 +5,15 @@ class DuplexClient {
 public:
     template <class Service>
     DuplexClient(Service& service, const sockaddr_in& location, int listener, std::string target,
-                 std::size_t length, Gate* gate = nullptr)
+                 std::size_t length, Gate* gate = nullptr, std::chrono::milliseconds timeout = 3500ms)
         : socket_(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) {
         check(::connect(socket_.value, reinterpret_cast<const sockaddr*>(&location), sizeof(location)) == 0,
               "scoped duplex HTTP connect failed");
         tcp::Fd accepted(::accept4(listener, nullptr, nullptr, SOCK_CLOEXEC));
-        owner_ = std::jthread([this, &service, gate, socket = std::move(accepted)]() mutable {
+        owner_ = std::jthread([this, &service, gate, timeout, socket = std::move(accepted)]() mutable {
             const auto fd = socket.take();
             http::ConnectionLimits limits;
-            limits.request_timeout = 3500ms;
+            limits.request_timeout = timeout;
             (void)http::serve_tcp_connection(fd, [&](const http::RequestHead& head, http::RequestBody& body,
                                                   http::ResponseWriter& writer, Clock::time_point deadline) {
                 const std::function<bool()> disconnected = [fd] {
@@ -302,6 +302,147 @@ void duplex_replacement_refused(const char* image) {
     DuplexClient denied(service, address, listener.value, "/?spawn-refused", 1);
     check(contains(denied.read_to("503 Service Unavailable"), "503 Service Unavailable") &&
           denied.join() == Supervisor::Result::Unavailable, "refused replacement accepted an HTTP request");
+}
+
+void duplex_lifecycle_smoke(const char* image) {
+    using Recovery = RecoverableScopedDuplex;
+    using Route = Supervisor::DuplexSnapshot::Route;
+    const auto fds = [] {
+        return std::ranges::distance(std::filesystem::directory_iterator("/proc/self/fd"),
+                                     std::filesystem::directory_iterator{});
+    };
+    const auto before = fds();
+    {
+        auto service = Recovery(PreparedScopedStreamImage::pin(image, digest(image)));
+        const auto initial = service.snapshot();
+        sockaddr_in address{};
+        const auto listener = tcp::listen(address);
+        const auto record = [&](std::string_view checkpoint) {
+            const auto snapshot = service.snapshot();
+            const auto& s = snapshot.worker;
+            std::cout << "staged-lifecycle checkpoint=" << checkpoint << " generation=" << snapshot.generation
+                      << " pid=" << snapshot.pid << " owners=" << snapshot.connection_owners
+                      << " confirmed=" << s.confirmed_total << " pre_vm_retired=" << s.retired_before_vm
+                      << " lost=" << s.lost << " staged_current=" << s.staged_bytes
+                      << " staged_peak=" << s.staged_input_peak << " chunk_peak=" << s.chunk_peak
+                      << " writers=" << s.writers << " fds=" << fds();
+            for (const auto& route : s.routes)
+                std::cout << " lane=" << route.generation << ':' << static_cast<unsigned>(route.phase)
+                          << ':' << route.staged_bytes << ':' << route.writer;
+            std::cout << '\n';
+        };
+        const auto idle = [&](std::size_t confirmed, std::size_t expired) {
+            await_duplex([&] {
+                const auto view = service.snapshot();
+                const auto& s = view.worker;
+                return !view.connection_owners && !s.owned && !s.uploading && !s.unconfirmed &&
+                       !s.confirmed_active && !s.writers && !s.staged_bytes &&
+                       s.confirmed_total == confirmed && s.retired_before_vm == expired &&
+                       std::ranges::all_of(s.routes, [](const auto& route) {
+                           return !route.generation && route.phase == Route::Phase::Free &&
+                                  !route.staged_bytes && !route.writer;
+                       });
+            }, "staged smoke did not converge physical/VM/HTTP ownership to zero");
+        };
+        const auto stable_fds = fds();
+        const auto launched = Clock::now();
+        DuplexClient expires(service, address, listener.value, "/?smoke-expiry", 16, nullptr, 650ms);
+        expires.send("z");
+        await_duplex([&] {
+            const auto snapshot = service.snapshot();
+            return snapshot.worker.uploading == 1 && snapshot.worker.staged_bytes == 1;
+        }, "deadline smoke had no incomplete live request");
+        DuplexClient witness(service, address, listener.value, "/?smoke-witness", 1);
+        witness.send("w");
+        check(contains(witness.read_to("0\r\n\r\n"), "/?smoke-witness:11:1:119") &&
+              witness.join() == Supervisor::Result::Complete,
+              "deadline smoke failed its independent healthy peer");
+        check(!expires.completed_responses() && service.snapshot().worker.uploading == 1,
+              "independent peer did not finish while the doomed upload was still live");
+        record("live-expiry-with-peer-completed");
+        check(contains(expires.read_to("\r\n\r\n"), "504 Gateway Timeout") &&
+              expires.join() == Supervisor::Result::Unavailable, "incomplete live upload did not expire");
+        idle(/*confirmed=*/1, /*expired=*/1);
+        record("expired-with-live-peer");
+
+        const auto pair = [&](unsigned first, const std::string& label, bool drain) {
+            const auto a_target = "/?smoke-a-" + label, b_target = "/?smoke-b-" + label;
+            DuplexClient first_client(service, address, listener.value, a_target, 2);
+            DuplexClient second_client(service, address, listener.value, b_target, 2);
+            first_client.send("a");
+            second_client.send("b");
+            await_duplex([&] {
+                const auto s = service.snapshot();
+                return s.connection_owners == 2 && s.worker.uploading == 2 && s.worker.staged_bytes == 2 &&
+                       !s.worker.unconfirmed && !s.worker.writers;
+            }, "sustained staged smoke did not concurrently own two transport lanes");
+            if (label == "0" || drain) record(drain ? "replacement-two-live-lanes" : "two-live-lanes");
+            if (drain) {
+                service.begin_drain(Clock::now() + 1s);
+                DuplexClient denied(service, address, listener.value, "/?smoke-drain-refusal", 1);
+                check(contains(denied.read_to("\r\n\r\n"), "503 Service Unavailable") &&
+                      denied.join() == Supervisor::Result::Unavailable, "drain accepted a third route");
+            }
+            second_client.send("d");
+            first_client.send("c");
+            const auto second = second_client.read_to("0\r\n\r\n");
+            const auto earlier = first_client.read_to("0\r\n\r\n");
+            const auto matches = [](std::string_view received, const std::string& path, unsigned counter, int sum) {
+                return contains(received, path + ':' + std::to_string(counter) + ":2:" + std::to_string(sum)) &&
+                       contains(received, "|done");
+            };
+            check(((matches(earlier, a_target, first, 196) && matches(second, b_target, first + 1, 198)) ||
+                   (matches(earlier, a_target, first + 1, 196) && matches(second, b_target, first, 198))) &&
+                  first_client.join() == Supervisor::Result::Complete &&
+                  second_client.join() == Supervisor::Result::Complete,
+                  "two-lane staged smoke lost correctness or carried stale input between scopes");
+        };
+
+        constexpr unsigned rounds = 13;
+        for (unsigned index = 0; index < rounds; ++index) {
+            if (index % 4 == 0)
+                check(service.renew_lifecycle(initial.generation, Clock::now() + scoped_stream_wire::lease_window),
+                      "live staged smoke could not renew its initial generation");
+            pair(12 + 2 * index, std::to_string(index), false);
+            idle(3 + 2 * index, 1);
+            check(service.snapshot().pid == initial.pid && fds() == stable_fds,
+                  "successful sustained requests restarted the App or leaked transport resources");
+            if (index % 4 == 0 || index + 1 == rounds) record("two-lane-idle");
+            // Deliberately outlast the initial process lease, not a rate test.
+            std::this_thread::sleep_for(180ms);
+        }
+        check(Clock::now() - launched > scoped_stream_wire::lease_window &&
+              service.snapshot().worker.confirmed_total == 1 + 2 * rounds && !service.snapshot().worker.lost,
+              "sustained smoke did not survive the original lease with its same initialized App");
+
+        check(::kill(initial.pid, SIGKILL) == 0, "could not fault the exact idle staged service child");
+        await_duplex([&] { return service.snapshot().phase == Recovery::Phase::Lost; },
+                     "smoke child loss did not settle");
+        reaped(initial.pid);
+        idle(1 + 2 * rounds, 1);
+        record("lost-exactly-reaped");
+        DuplexClient denied(service, address, listener.value, "/?smoke-no-implicit-retry", 1);
+        check(contains(denied.read_to("\r\n\r\n"), "503 Service Unavailable") &&
+              denied.join() == Supervisor::Result::Unavailable && service.snapshot().generation == initial.generation,
+              "idle crash admitted fallback traffic or silently restarted");
+        check(service.replace_lost(initial.generation), "owner could not explicitly replace a quiescent lost child");
+        const auto fresh = service.snapshot();
+        check(fresh.pid != initial.pid && fresh.generation == initial.generation + 1 &&
+              fresh.phase == Recovery::Phase::Ready && !fresh.worker.lost && fds() == stable_fds,
+              "replacement was not isolated, ready, and resource-equivalent");
+        idle(0, 0);
+        record("replacement-ready");
+        pair(11, "replacement-drain", true);
+        idle(2, 0);
+        await_duplex([&] { return service.snapshot().phase == Recovery::Phase::Graceful; },
+                     "two owned staged requests did not drain cleanly");
+        reaped(fresh.pid);
+        record("graceful-exactly-reaped");
+        check(!service.replace_lost(fresh.generation), "owner drain left automatic restart authority");
+    }
+    const auto after = fds();
+    check(after == before, "private staged controller leaked descriptors after exact child and owner retirement");
+    std::cout << "staged-lifecycle final_fds_before=" << before << " final_fds_after=" << after << '\n';
 }
 
 void duplex_graceful(const PreparedScopedStreamImage& approved) {

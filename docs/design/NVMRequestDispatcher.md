@@ -368,3 +368,33 @@ after completion, checking wide signed data, startup counts, and distinct
 per-execution writes, alongside stale or ineligible rejection. The
 installed App host, zygote and exec paths are unchanged. This is not
 initialized-heap capture or a verified performance improvement.
+
+### Internal supervised isolate lifecycle
+
+The isolated-dispatch fixture can also run through the host-owned prepared
+supervisor and bounded HTTP writer mailbox. The fixture uses a separate
+authenticated self-exec role already refused by the installed worker. The
+host accepts only the single fixed, route-tagged permission to run the
+bound App Next operation; the fixture can hold that permission to prove
+two App VMs are truly parked in one confined process at once. It does not
+expose guest input, descriptors, network access, streaming, or a new
+installed route. Responder threads still own every HTTP write.
+
+The numeric-only internal supervisor snapshot distinguishes Starting,
+Ready (activated process and deadline anchors), Reaping (the old process
+is still being retired), NoProcess (there may be
+bounded admission while waiting for an authenticated replacement),
+Draining, and Stopped. Process events count unexpected terminations,
+lost physical assignments, successful post-loss restarts, asynchronous
+startup failure, and reaped generations independently of the mailbox
+lease and writer-decision counts. Snapshots across the two owners are
+sampled, not transactional; conservation is asserted after join.
+No telemetry exporter, per-request label, or automatic retry is added.
+
+An actual installed-SDK App fixture verifies two parked loopback
+requests, overload refusal without a third assignment, TCP reset retiring
+only its own slot and allowing same-process admission, both exact 502
+responses only after the terminal process is reaped, fresh sealed
+reauthentication, successful in-flight work across graceful drain, and
+bounded lease release. This does not qualify a general service runtime
+or change the trusted-pinned installed preview.

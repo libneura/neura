@@ -54,7 +54,7 @@ public:
                                                         Clock::time_point deadline, std::stop_token cancel = {});
 
     static PreparedMuxProcess start_isolated_dispatch_fixture(const PreparedMuxImage&, std::size_t requests,
-                                                               Clock::time_point deadline);
+                                                               Clock::time_point deadline, std::stop_token cancel = {});
 
     ~PreparedMuxProcess();
     PreparedMuxProcess(PreparedMuxProcess&& other) noexcept;

@@ -270,8 +270,9 @@ PreparedMuxProcess PreparedMuxProcess::start_reviewed_scoped_app(const PreparedM
 }
 
 PreparedMuxProcess PreparedMuxProcess::start_isolated_dispatch_fixture(const PreparedMuxImage& image,
-                                                                       std::size_t requests, Clock::time_point deadline) {
-    return start_profile("/proc/self/exe", image, requests, deadline, {}, Profile::IsolatedDispatchFixture);
+                                                                       std::size_t requests, Clock::time_point deadline,
+                                                                       std::stop_token cancel) {
+    return start_profile("/proc/self/exe", image, requests, deadline, cancel, Profile::IsolatedDispatchFixture);
 }
 
 PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path& executable, const PreparedMuxImage& image,

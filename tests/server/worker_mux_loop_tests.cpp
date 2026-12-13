@@ -1150,6 +1150,11 @@ void prepared_supervisor_checks(const char* host_binary, const char* image) {
     const auto initial = supervisor.status();
     check(initial.process > 0 && initial.generations == 1 && initial.accepting,
           "initial prepared process was not ready before listener setup");
+    bool permits_refused = false;
+    try { supervisor.release_fixture_permits(); }
+    catch (const std::logic_error&) { permits_refused = true; }
+    check(permits_refused && supervisor.telemetry().pending_fixture_permits == 0,
+          "installed legacy supervisor accepted a private fixture permit");
     std::filesystem::remove(previous); // Replacement must use the sealed copy.
 
     sockaddr_in address{};
@@ -1227,6 +1232,105 @@ void prepared_supervisor_checks(const char* host_binary, const char* image) {
           std::accumulate(request.refused.begin(), request.refused.end(), std::uint64_t{}) == 2 &&
           samples(request.writer_decision_us) == 4 && samples(request.credit_lifetime_us) == 6,
           "prepared worker wire, retirement and host aggregate counts did not conserve after drain");
+}
+
+void confined_supervisor_lifecycle(const char* image) {
+    if (!PreparedMuxProcess::spawn_supported()) return;
+    using Phase = PreparedMuxSupervisor::ProcessPhase;
+    using Refusal = server::PreparedAppCounters::Refusal;
+    auto supervisor = PreparedMuxSupervisor::isolated_dispatch_fixture(image, image_pin(image),
+        {.mailbox_slots = 2, .requests_per_process = 6});
+    const auto initial = supervisor->status();
+    check(initial.process > 0 && initial.accepting && supervisor->telemetry().phase == Phase::Ready,
+          "confined supervisor reported readiness before authenticated activation");
+    sockaddr_in address{};
+    auto listener = HttpFixture::listen(address);
+    const auto box = supervisor->mailbox();
+    std::vector<std::jthread> responders;
+    const auto connect = [&](std::string_view target) {
+        return HttpFixture::connect(address, listener.value, target, box, responders, 3s);
+    };
+    const auto answer = [](HttpFixture::Fd& client, int code, std::string_view body = {}) {
+        const auto output = HttpFixture::reply(client.value);
+        check(output.first == code && (body.empty() || output.second == body),
+              "confined lifecycle returned the wrong HTTP result");
+        platform::close_socket(client.take());
+    };
+    auto doom_a = connect("/?owned-a");
+    auto doom_b = connect("/?owned-b");
+    wait_ready([&] { return supervisor->telemetry().pending_fixture_permits == 2; },
+               "both HTTP App VMs did not reach parked continuations");
+    const auto full = supervisor->telemetry();
+    check(full.requests.active == 2 && !full.requests.queued && full.requests.accepted == 2 &&
+          full.generations == 1 && full.phase == Phase::Ready && supervisor->status().process == initial.process,
+          "two parked requests were not owned by the same confined incarnation");
+    auto overloaded = connect("/?overloaded");
+    answer(overloaded, 503);
+    check(supervisor->status().assigned == 2, "overloaded request consumed a worker assignment");
+
+    const linger reset{1, 0};
+    check(::setsockopt(doom_a.value, SOL_SOCKET, SO_LINGER, &reset, sizeof(reset)) == 0,
+          "could not exercise a real TCP reset while the isolated App was parked");
+    platform::close_socket(doom_a.take());
+    wait_ready([&] {
+        return supervisor->status().retired == 1 && box->active() == 1 &&
+            supervisor->telemetry().pending_fixture_permits == 1;
+    }, "disconnection did not recover exactly one physically owned slot while preserving the parked peer");
+    auto reused = connect("/?reused");
+    wait_ready([&] { return supervisor->telemetry().pending_fixture_permits == 2; },
+               "overload recovery did not reuse the retired slot in the same process");
+    check(supervisor->status().process == initial.process && supervisor->status().assigned == 3,
+          "overload recovery restarted or reused a stale request");
+
+    check(::kill(initial.process, SIGKILL) == 0, "could not fault-inject the owned confined fixture process");
+    answer(reused, 502);
+    siginfo_t reaping{};
+    check(::waitid(P_PID, static_cast<id_t>(initial.process), &reaping, WEXITED | WNOHANG | WNOWAIT) < 0 &&
+          errno == ECHILD, "HTTP failure was written before physical process reap");
+    answer(doom_b, 502);
+    for (auto& responder : responders) responder.join();
+    responders.clear();
+    wait_ready([&] { return supervisor->telemetry().phase == Phase::NoProcess; },
+               "the reaped generation did not finish its mailbox retirement boundary");
+    const auto failed = supervisor->telemetry();
+    check(failed.phase == Phase::NoProcess && failed.accepting && failed.reaped == 1 &&
+          failed.unexpected_exits == 1 && failed.lost_assignments == 2 && !failed.restarted &&
+          !failed.requests.active && !failed.pending_fixture_permits,
+          "confined loss did not retire both physical assignment debts");
+
+    // A new request may queue while the supervisor reauthenticates; no
+    // successful activation means no Ready and no old assignment replay.
+    auto survivor = connect("/?replacement");
+    wait_ready([&] { return supervisor->telemetry().pending_fixture_permits == 1; },
+               "fresh authenticated replacement did not park its own request");
+    const auto replacement = supervisor->status();
+    const auto recovered = supervisor->telemetry();
+    check(replacement.process > 0 && replacement.process != initial.process && recovered.phase == Phase::Ready &&
+          recovered.generations == 2 && recovered.restarted == 1 && replacement.assigned == 4 &&
+          replacement.retired == 1 && !recovered.startup_failures,
+          "unexpected loss did not reauthenticate exactly one replacement without retrying old work");
+
+    supervisor->begin_drain(Clock::now() + 2s);
+    auto denied = connect("/?after-drain");
+    answer(denied, 503);
+    check(supervisor->telemetry().phase == Phase::Draining && supervisor->telemetry().requests.draining &&
+          !supervisor->telemetry().accepting, "drain still published readiness or accepted HTTP traffic");
+    supervisor->release_fixture_permits();
+    answer(survivor, 200, "/replacement");
+    supervisor->join();
+    for (auto& responder : responders) responder.join();
+
+    const auto done = supervisor->telemetry();
+    const auto& counted = done.requests;
+    check(done.phase == Phase::Stopped && !done.accepting && counted.draining && done.generations == 2 &&
+          done.reaped == 2 && done.restarted == 1 && done.unexpected_exits == 1 && done.lost_assignments == 2 &&
+          !done.pending_fixture_permits && supervisor->status().retired == 2 && !box->active() &&
+          counted.accepted == 4 && counted.released == 4 && !counted.saturated &&
+          counted.refused[static_cast<std::size_t>(Refusal::Budget)] == 1 &&
+          counted.refused[static_cast<std::size_t>(Refusal::Draining)] == 1 &&
+          samples(counted.writer_decision_us) >= 3 && samples(counted.writer_decision_us) <= 4 &&
+          samples(counted.credit_lifetime_us) == 4,
+          "stopped confined supervisor did not conserve numeric credits and lifecycle counters");
 }
 
 void prepared_supervisor_stalled_child(const char* host_binary, const char* image) {
@@ -1339,6 +1443,7 @@ int main(int argc, char** argv) {
             app_process(argv[0], argv[2]);
             timed_app_process(argv[0], argv[2]);
             confined_isolate_dispatch(argv[2]);
+            confined_supervisor_lifecycle(argv[2]);
             return 0;
         }
         if (argc == 2) {

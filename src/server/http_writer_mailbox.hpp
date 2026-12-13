@@ -11,6 +11,7 @@
 #include <condition_variable>
 
 namespace neura::server {
+namespace worker { class PreparedMuxSupervisor; }
 
 // Responder-to-reactor handoff. It owns no connection, writer, socket or
 // callback into HTTP. Only the connection responder consumes a Delivery;
@@ -276,6 +277,7 @@ public:
     }
 
 private:
+    friend class worker::PreparedMuxSupervisor;
     enum class State { Free, Prepared, Queued, Physical, Clean };
     struct Slot {
         std::uint64_t generation = 0;

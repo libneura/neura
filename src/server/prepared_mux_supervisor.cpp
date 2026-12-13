@@ -2,7 +2,7 @@
 
 #ifdef __linux__
 
-#include "server/worker_mux_socket.hpp"
+#include "server/worker_mux_loop.hpp"
 
 #include <atomic>
 #include <poll.h>
@@ -35,6 +35,8 @@ struct Assignment {
     std::vector<std::uint8_t> encoded{};
     std::optional<http::BufferedResponse> reply{};
     std::uint64_t generation = 0, sequence = 0;
+    std::optional<std::uint64_t> fixture_next{};
+    bool fixture_return_sent = false;
     bool cancel = false, cancel_sent = false, body_end = false, done = false;
 };
 
@@ -63,6 +65,7 @@ struct Generation {
 struct PreparedMuxSupervisor::State {
     const std::filesystem::path executable;
     const Options options;
+    const bool fixture;
     const PreparedMuxImage image;
     const std::shared_ptr<HttpWriterMailbox> box;
     const nvm::ReactorWakeup::Watch wake;
@@ -72,6 +75,11 @@ struct PreparedMuxSupervisor::State {
     std::optional<Clock::time_point> stop;
     std::atomic<std::uint64_t> generations{}, reaped{}, assigned{}, retired{}, lost{};
     std::atomic<bool> accepting{false};
+    std::atomic<ProcessPhase> phase{ProcessPhase::Starting};
+    std::atomic<std::uint64_t> unexpected_exits{}, restarted{}, startup_failures{};
+    std::atomic<std::uint32_t> pending_fixture_permits{};
+    std::atomic<bool> release_fixture{false};
+    bool restarting = false; // Reactor-owned after initial construction.
     std::atomic<pid_t> pid{-1};
     std::jthread reactor;
 
@@ -83,8 +91,10 @@ struct PreparedMuxSupervisor::State {
         return o;
     }
 
-    State(std::filesystem::path program, const std::filesystem::path& source, const ImageDigest& pin, Options conf)
-        : executable(std::move(program)), options(checked(conf)), image(PreparedMuxImage::pin(source, pin)),
+    State(std::filesystem::path program, const std::filesystem::path& source, const ImageDigest& pin,
+          Options conf, bool isolated_fixture)
+        : executable(std::move(program)), options(checked(conf)), fixture(isolated_fixture),
+          image(PreparedMuxImage::pin(source, pin)),
           box(std::make_shared<HttpWriterMailbox>(options.mailbox_slots, request_credit, response_credit,
                                                   credits(options.mailbox_slots), true)), wake(box->watch()) {
         launch(); // Synchronous authentication; no exposed mailbox yet.
@@ -101,10 +111,20 @@ struct PreparedMuxSupervisor::State {
         const auto started = Clock::now();
         const auto deadline = started + options.startup_timeout;
         const auto cancel = cancel_startup.get_token();
-        generation.emplace(PreparedMuxProcess::start(executable, image, options.requests_per_process, deadline, cancel),
-                           started, deadline, cancel);
+        phase.store(ProcessPhase::Starting);
+        try {
+            auto child = fixture
+                ? PreparedMuxProcess::start_isolated_dispatch_fixture(image, options.requests_per_process, deadline, cancel)
+                : PreparedMuxProcess::start(executable, image, options.requests_per_process, deadline, cancel);
+            generation.emplace(std::move(child), started, deadline, cancel);
+        } catch (...) {
+            if (!cancel.stop_requested()) ++startup_failures;
+            throw;
+        }
         pid.store(generation->process.pid());
         ++generations;
+        if (restarting) { ++restarted; restarting = false; }
+        phase.store(ProcessPhase::Ready);
     }
 
     void drain(Clock::time_point deadline) {
@@ -120,20 +140,24 @@ struct PreparedMuxSupervisor::State {
         return stop;
     }
 
-    void retire_generation(bool worker_exited) {
+    void retire_generation(bool worker_exited, bool unexpected = false) {
         if (!generation) return;
         auto& child = *generation;
+        phase.store(ProcessPhase::Reaping);
         // Observe/ensure exit of only this owned PID before releasing any
         // physical mailbox generation. Never retry a prior assignment.
         if (worker_exited) (void)child.process.reap_until(Clock::now() + 10ms);
         child.process.terminate();
         pid.store(-1);
         ++reaped;
+        if (unexpected) { ++unexpected_exits; restarting = true; }
+        pending_fixture_permits.store(0);
         for (auto& slot : child.slots) if (slot.owner) {
-            box->complete(*slot.owner, std::nullopt);
             ++lost;
+            box->complete(*slot.owner, std::nullopt);
         }
         generation.reset();
+        phase.store(ProcessPhase::NoProcess);
     }
 
     bool attach(Generation& child) {
@@ -197,6 +221,21 @@ struct PreparedMuxSupervisor::State {
             } else if (!slot.body_end) {
                 queued = child.wire.queue({*slot.route, Direction::HostToWorker, slot.sequence, FrameKind::BodyEnd, {}});
                 if (queued == MuxResult::Accepted) slot.body_end = true;
+            } else if (slot.fixture_next && !slot.fixture_return_sent &&
+                       (slot.cancel_sent || release_fixture.load())) {
+                // Complete a logically revoked route physically as well.
+                // The worker discards its cancelled output and retires it.
+                std::vector<std::uint8_t> payload;
+                mux::append_le(payload, 1, 4);
+                mux::append_le(payload, 0, 4);
+                mux::append_le(payload, 1, 4);
+                mux::append_le(payload, *slot.fixture_next, 8);
+                queued = child.wire.queue({*slot.route, Direction::HostToWorker, slot.sequence, FrameKind::Return,
+                                           std::move(payload)});
+                if (queued == MuxResult::Accepted) {
+                    slot.fixture_return_sent = true;
+                    --pending_fixture_permits;
+                }
             }
             if (queued == MuxResult::Accepted) {
                 ++slot.sequence;
@@ -209,11 +248,20 @@ struct PreparedMuxSupervisor::State {
         return progress;
     }
 
-    static void input(Generation& child, MuxKey key) {
+    void input(Generation& child, MuxKey key) {
         auto& slot = child.slots.at(key.slot);
         auto frame = child.wire.pop(key);
         if (!frame || slot.route != key) throw std::runtime_error("invalid prepared App worker route");
         switch (frame->kind) {
+        case FrameKind::Call: {
+            const std::span<const std::uint8_t> payload(frame->body);
+            if (!fixture || slot.fixture_next || payload.size() != 16 || mux::read_le(payload.first(4)) != 1 ||
+                mux::read_le(payload.subspan(4, 4)) != WorkerMuxLoop::fixture_next_operation)
+                throw std::runtime_error("unexpected prepared App provider operation");
+            slot.fixture_next = mux::read_le(payload.subspan(8, 8));
+            ++pending_fixture_permits;
+            break;
+        }
         case FrameKind::Head: {
             auto head = decode_head(frame->body);
             if (!head || head->body_length < 0 || static_cast<std::uint64_t>(head->body_length) > response_body_bound)
@@ -259,12 +307,12 @@ struct PreparedMuxSupervisor::State {
                     continue;
                 }
                 auto read = child.wire.read_once();
-                if (failed(read)) { retire_generation(read == MuxIo::Closed); continue; }
+                if (failed(read)) { retire_generation(read == MuxIo::Closed, true); continue; }
                 if (auto key = child.wire.received()) input(child, *key);
                 bool progress = !stopping && attach(child);
                 progress |= output(child);
                 auto write = child.wire.write_once();
-                if (failed(write)) { retire_generation(false); continue; }
+                if (failed(write)) { retire_generation(false, true); continue; }
                 for (auto& slot : child.slots) if (slot.route && slot.done && child.wire.retire(*slot.route)) {
                     if (!box->complete(*slot.owner, std::move(slot.reply)))
                         throw std::logic_error("prepared App mailbox released a physical assignment prematurely");
@@ -275,7 +323,7 @@ struct PreparedMuxSupervisor::State {
                 if (std::ranges::any_of(child.slots, [](const auto& slot) {
                     return slot.owner && slot.cancel && Clock::now() >= slot.cleanup_at;
                 })) {
-                    retire_generation(false);
+                    retire_generation(false, true);
                     continue;
                 }
                 if (progress || read == MuxIo::Progress || read == MuxIo::Retry ||
@@ -294,15 +342,33 @@ struct PreparedMuxSupervisor::State {
             }
         } catch (...) {
             // No writer calls and no v1 fallback from this thread.
+            const auto unexpected = accepting.load() && generation.has_value();
             drain(Clock::now());
+            retire_generation(false, unexpected);
         }
         retire_generation(false);
+        phase.store(ProcessPhase::Stopped);
     }
 };
 
 PreparedMuxSupervisor::PreparedMuxSupervisor(std::filesystem::path executable, const std::filesystem::path& image,
                                              const ImageDigest& digest, Options options)
-    : state_(std::make_unique<State>(std::move(executable), image, digest, options)) {}
+    : PreparedMuxSupervisor(std::move(executable), image, digest, options, false) {}
+
+PreparedMuxSupervisor::PreparedMuxSupervisor(std::filesystem::path executable, const std::filesystem::path& image,
+                                             const ImageDigest& digest, Options options, bool fixture)
+    : state_(std::make_unique<State>(std::move(executable), image, digest, options, fixture)) {}
+
+std::unique_ptr<PreparedMuxSupervisor> PreparedMuxSupervisor::isolated_dispatch_fixture(
+        const std::filesystem::path& image, const ImageDigest& digest, Options options) {
+    return std::unique_ptr<PreparedMuxSupervisor>(new PreparedMuxSupervisor({}, image, digest, options, true));
+}
+
+void PreparedMuxSupervisor::release_fixture_permits() {
+    if (!state_->fixture) throw std::logic_error("not a prepared App fixture");
+    state_->release_fixture.store(true);
+    state_->box->signal_reactor();
+}
 
 PreparedMuxSupervisor::~PreparedMuxSupervisor() = default;
 
@@ -314,8 +380,13 @@ PreparedMuxSupervisor::Status PreparedMuxSupervisor::status() const noexcept {
 }
 
 PreparedMuxSupervisor::Telemetry PreparedMuxSupervisor::telemetry() const {
-    return {state_->box->telemetry(), state_->generations.load(), state_->reaped.load(),
-            state_->accepting.load(std::memory_order_acquire)};
+    const auto requests = state_->box->telemetry();
+    const auto accepting = state_->accepting.load(std::memory_order_acquire);
+    auto phase = state_->phase.load();
+    if ((!accepting || requests.draining) && phase != ProcessPhase::Stopped) phase = ProcessPhase::Draining;
+    return {requests, state_->generations.load(), state_->reaped.load(), accepting, phase,
+            state_->unexpected_exits.load(), state_->restarted.load(), state_->startup_failures.load(),
+            state_->lost.load(), state_->pending_fixture_permits.load()};
 }
 
 void PreparedMuxSupervisor::begin_drain(Clock::time_point deadline) { state_->drain(deadline); }

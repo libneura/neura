@@ -137,9 +137,124 @@ void cancelled_collection_cannot_reclaim() {
     CHECK(final.status == Status::Completed && final.reclaimed == 1);
 }
 
+neura::nvr::Image collection_schema() {
+    using namespace neura::nvr;
+    Image schema;
+    // Node { uint64, List<Array<Node>>, Array<uint64> }
+    schema.types = {{TypeKind::Unsigned, 64, 0}, {TypeKind::Object, 0, 0},
+                    {TypeKind::List, 0, 3}, {TypeKind::Array, 0, 1},
+                    {TypeKind::Array, 0, 0}};
+    schema.layouts = {{absent, {0, 2, 4}, {}}};
+    return schema;
+}
+
+void validates_exact_schema_and_publication_capacity() {
+    auto bad = collection_schema();
+    bad.types[4].kind = neura::nvr::TypeKind::Aggregate;
+    rejected([&] { SharedHeapProof unsupported(bad, 1, 1, 4, 32); });
+    bad = collection_schema();
+    bad.layouts[0].parent = 0;
+    rejected([&] { SharedHeapProof invalid(bad, 1, 1, 4, 32); });
+    bad = collection_schema();
+    bad.types[2].reference = 123;
+    rejected([&] { SharedHeapProof malformed(bad, 1, 1, 4, 32); });
+
+    auto schema = collection_schema();
+    SharedHeapProof world(schema, 1, 1, 4, 32);
+    schema.layouts.clear(); // ownership of the verified schema is immutable
+    auto owner = world.start(0);
+    CHECK(owner);
+    const auto first = owner->allocate(1).value();
+    const auto second = owner->allocate(2).value();
+    const auto token = owner->publish(first).value();
+    CHECK(!owner->publish(second)); // no slot: must not partially freeze
+    owner->set_scalar(second, 12);
+    CHECK(owner->scalar(second) == 12);
+    CHECK(owner->revoke(token) && !owner->revoke(token));
+    CHECK(!owner->import(token));
+    rejected([&] { owner->set_scalar(first, 10); }); // revoke never thaws
+}
+
+void publication_and_collection_compete_across_mutators() {
+    SharedHeapProof world(collection_schema(), 2, 2, 8, 32);
+    std::optional<SharedHeapProof::Publication> shared;
+    std::latch active(2), requested(1), posted(1), imported(1), second_epoch(1);
+    std::thread publisher([&] {
+        auto write = world.start(0);
+        CHECK(write);
+        const auto top = write->allocate(11).value();
+        const auto descendant = write->allocate(53).value();
+        const auto list = write->collection(2, 2).value();
+        const auto ary = write->collection(3, 1).value();
+        const auto scalars = write->collection(4, 2).value();
+        write->put_child(top, 1, list);
+        write->put_child(top, 2, scalars);
+        write->put_child(list, 0, ary);
+        write->put_child(ary, 0, descendant);
+        write->put_child(descendant, 1, list); // discover and freeze a typed cycle
+        write->put_scalar(scalars, 0, 101);
+        write->put_scalar(scalars, 1, 99999); // not a handle, despite nonzero bits
+        rejected([&] { write->put_child(list, 1, top); });
+        rejected([&] { write->put_scalar(top, 1, 99); });
+        active.count_down();
+        requested.wait();
+        shared = write->publish(top);
+        CHECK(shared);
+        rejected([&] { write->set_scalar(descendant, 0); });
+        rejected([&] { write->put_child(list, 1, ary); });
+        rejected([&] { write->put_scalar(scalars, 1, 0); });
+        for (const auto object : {top, descendant, list, ary, scalars}) write->drop(object);
+        posted.count_down();
+    });
+
+    std::thread reader([&] {
+        auto read = world.start(1);
+        CHECK(read);
+        const auto garbage = read->allocate(77).value();
+        read->drop(garbage);
+        active.count_down();
+        posted.wait();
+        // Only the global ticket can keep the frozen graph alive in this
+        // epoch: neither worker publishes application roots.
+        CHECK(read->poll());
+        const auto top = read->import(shared.value()).value();
+        const auto list = read->root_child(top, 1).value();
+        const auto ary = read->root_child(list, 0).value();
+        const auto descendant = read->root_child(ary, 0).value();
+        const auto scalars = read->root_child(top, 2).value();
+        CHECK(read->scalar(descendant) == 53 && read->get_scalar(scalars, 1) == 99999);
+        CHECK(!read->root_child(list, 1)); // initialized nil
+        CHECK(read->revoke(shared.value()) && !read->import(shared.value()));
+        rejected([&] { read->set_scalar(descendant, 1); });
+        imported.count_down();
+        second_epoch.wait();
+        CHECK(read->poll()); // imported roots, not the ticket, own this epoch
+        CHECK(read->scalar(top) == 11 && read->scalar(descendant) == 53);
+    });
+
+    active.wait();
+    const auto first = world.request().value();
+    requested.count_down();
+    SharedHeapProof::Collection initial{};
+    std::thread collector([&] { initial = world.collect(first); });
+    collector.join();
+    CHECK(initial.status == Status::Completed && initial.reclaimed == 1);
+    imported.wait();
+    const auto second = world.request().value();
+    second_epoch.count_down();
+    const auto live = world.collect(second);
+    CHECK(live.status == Status::Completed && live.reclaimed == 0);
+    publisher.join();
+    reader.join();
+    const auto final = world.collect(world.request().value());
+    CHECK(final.status == Status::Completed && final.reclaimed == 5);
+}
+
 int main() {
+    validates_exact_schema_and_publication_capacity();
     for (auto i = 0; i != 100; ++i) {
         actual_heap_two_mutators_migrate_and_collect();
         cancelled_collection_cannot_reclaim();
+        publication_and_collection_compete_across_mutators();
     }
 }

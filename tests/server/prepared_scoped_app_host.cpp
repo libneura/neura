@@ -1,6 +1,7 @@
 #include "prepared_scoped_fixture.hpp"
 #include "prepared_scoped_relay.hpp"
 #include "http_writer_mailbox_fixture.hpp"
+#include "prepared_scoped_permits_matrix.hpp"
 #include "util/sha256.hpp"
 
 #include <csignal>
@@ -329,6 +330,7 @@ int main(int argc, char** argv) {
         supervisor_owns_graceful_eof(good);
         rejects_old_bank(good);
         crashes(good);
+        testing::prepared_detached_receipt_matrix<Child>(good);
         return 0;
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

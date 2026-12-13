@@ -6,7 +6,7 @@
 #include "server/prepared_mux_worker.hpp"
 #include "server/scoped_app_registry.hpp"
 #include "prepared_scoped_wire.hpp"
-#include "nvm/reactor_wakeup.hpp"
+#include "prepared_scoped_permits.hpp"
 
 #include <poll.h>
 #include <sys/random.h>
@@ -45,9 +45,9 @@ class PreparedScopedWorker final : public w::PreparedScopedFixture {
 
 public:
     PreparedScopedWorker(int fd, std::shared_ptr<const nvr::Image> program, std::size_t limit)
-        : stream_(fd, w::PeerRole::Worker, scoped_wire::limits, 1024, 256), wake_(1),
+        : stream_(fd, w::PeerRole::Worker, scoped_wire::limits, 1024, 256),
           image_(std::move(program)), modes_(image_ ? image_->imports.size() : 0, 2),
-          vm_(check_image(image_), std::span<const std::string>{}, limits()), scopes_(vm_, scoped_wire::app_slots) {
+          vm_(check_image(image_), std::span<const std::string>{}, limits()), scopes_(vm_, scoped_wire::app_slots), permits_(scopes_) {
         if (limit != w::MuxClock::anchor_count) throw std::invalid_argument("scoped fixture needs the bounded rolling bank size");
         const nvm::HostType u64{nvr::TypeKind::Unsigned, 64}, u32{nvr::TypeKind::Unsigned, 32}, text{nvr::TypeKind::Text};
         Signature receive({"neura.service.scoped.receive", 1, {}, {nvr::TypeKind::Object, {u64, text}}, u32});
@@ -69,7 +69,7 @@ public:
         waiting_.reserve(lanes);
     }
 
-    int wake_descriptor() const override { return wake_.watch().descriptor(); }
+    int wake_descriptor() const override { return permits_.descriptor(); }
 
     void check_ready(Clock::time_point end) override {
         while (Clock::now() < end && waiting_.size() < lanes) {
@@ -101,6 +101,9 @@ public:
                 }
                 progress = result == w::MuxIo::Progress || result == w::MuxIo::Retry;
             }
+            // Control and original VM deadlines win before queued provider
+            // readiness is allowed to reach the owner's commit edge.
+            permits_.service();
 
             for (auto& slot : slots_) {
                 if (slot.request) {
@@ -131,7 +134,7 @@ public:
             }
 
             const bool draining = (eof_ || draining_) && !physical() && !control_.slot.route;
-            if (draining) scopes_.begin_drain(Clock::now());
+            if (draining) permits_.drain();
             for (auto it = waiting_.begin(); it != waiting_.end();) {
                 if (auto receipt = scopes_.assign(*it)) {
                     if (!scopes_.settle(*receipt)) scopes_.expire();
@@ -164,7 +167,7 @@ public:
                     progress = true;
                     break;
                 case nvm::Event::Kind::Cancel:
-                    if (!scopes_.cancellation_event(*event)) return false;
+                    if (!permits_.cancellation_event(*event)) return false;
                     progress = true;
                     break;
                 case nvm::Event::Kind::Poll:
@@ -280,7 +283,7 @@ private:
         if (slot.route != key) return false;
         if (packet.kind == w::FrameKind::Cancel) {
             slot.cancel = true;
-            if (slot.request) scopes_.cancel(*slot.request);
+            if (slot.request) permits_.cancel(*slot.request);
             return true;
         }
         if (packet.kind != w::FrameKind::BodyEnd || slot.incoming_done) return false;
@@ -347,7 +350,9 @@ private:
             else {
                 const auto slot = std::ranges::find_if(slots_, [&](const auto& slot) { return slot.request == receipt->request; });
                 if (slot == slots_.end()) throw std::logic_error("scoped permit lost its NWM2 route");
-                if (slot->target == "/?hold-worker" || slot->target == "/?observe-held") slot->held_permit = *receipt;
+                if (PreparedScopedPermits::handles(slot->target)) {
+                    permits_.permit(*receipt, slot->target);
+                } else if (slot->target == "/?hold-worker" || slot->target == "/?observe-held") slot->held_permit = *receipt;
                 else if (!scopes_.settle(*receipt)) scopes_.expire();
             }
             return;
@@ -419,11 +424,11 @@ private:
     }
 
     w::WorkerMuxSocket stream_;
-    nvm::ReactorWakeup wake_;
     const std::shared_ptr<const nvr::Image> image_;
     const std::vector<std::uint8_t> modes_;
     nvm::Execution vm_;
     ScopedAppRegistry scopes_;
+    PreparedScopedPermits permits_;
     std::vector<Receipt::Kind> kinds_;
     std::vector<nvm::Event> waiting_;
     std::array<Slot, scoped_wire::app_slots> slots_{};

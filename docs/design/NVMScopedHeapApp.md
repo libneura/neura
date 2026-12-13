@@ -193,3 +193,17 @@ experiment. Aggregate VM step and heap bounds remain, the test supervisor
 has a watchdog, and there is no renewable per-request execution budget,
 package capability expansion, public configuration, durable state or
 automatic request retry.
+
+The isolated test can also hold a genuine locally queued notification for
+the exact typed permit. This uses the same single eventfd registered
+before seccomp, not a new descriptor, provider import, or thread in the
+confined child. A distinct App scope witnesses the original parked permit
+and readable eventfd before asking the supervisor to exercise expiry, a
+TCP reset, drain, or guest failure. For live cancellation the child
+validates the actual NWM2 cancellation before retiring the old physical
+receipt. A later request proves the same bounded permit slot is available
+without applying the old readiness to shared state. Drain closes the
+physical mailbox; a failed child must be reaped before the supervisor
+recovers capacity. A fresh authenticated child starts with no retained
+permit credit or App state. No external I/O effects or replay are enabled
+by these fixture controls.

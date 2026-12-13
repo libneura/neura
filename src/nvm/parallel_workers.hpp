@@ -19,7 +19,7 @@ public:
         std::size_t slot;
         std::uint64_t generation;
         std::uint64_t payload;
-        const ParallelWorkers* origin;
+        std::uint64_t incarnation;
         bool operator==(const Task&) const = default;
     };
 
@@ -38,7 +38,9 @@ public:
     std::optional<Task> submit_local(std::size_t worker, std::uint64_t payload);
 
     // Returns no task once stopped. A worker may not take again before it has
-    // relinquished its previous task. All worker indices are zero-based.
+    // relinquished its previous task. A concurrent take on the same index
+    // is rejected even when the first caller has not yet claimed a task.
+    // All worker indices are zero-based.
     std::optional<Task> take(std::size_t worker);
     bool complete(std::size_t worker, Task task);
 
@@ -77,12 +79,14 @@ private:
         std::size_t current = empty;
         std::size_t victim = 0;
         unsigned local_streak = 0;
+        bool taking = false;
     };
 
     // The same mutex protects admission, queue membership, ownership, wait
     // state and worker sleep. There are no callbacks or allocation under it.
     std::mutex mutex_;
     std::condition_variable ready_;
+    const std::uint64_t incarnation_;
     std::vector<Slot> slots_;
     std::vector<Worker> workers_;
     std::vector<std::size_t> free_;

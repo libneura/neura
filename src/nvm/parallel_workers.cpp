@@ -1,11 +1,27 @@
 #include "parallel_workers.hpp"
 
+#include <atomic>
 #include <stdexcept>
 
 namespace neura::nvm {
+namespace {
+
+// Outstanding tickets may outlive a coordinator. A new coordinator, even at
+// the same address, cannot validate them. Never wrap or reissue a value.
+std::uint64_t next_incarnation() {
+    static std::atomic<std::uint64_t> serial = 0;
+    auto current = serial.load(std::memory_order_relaxed);
+    do {
+        if (current == std::numeric_limits<std::uint64_t>::max())
+            throw std::overflow_error("parallel coordinator incarnation exhausted");
+    } while (!serial.compare_exchange_weak(current, current + 1, std::memory_order_relaxed));
+    return current + 1;
+}
+
+} // namespace
 
 ParallelWorkers::ParallelWorkers(std::size_t workers, std::size_t capacity)
-    : slots_(capacity), workers_(workers) {
+    : incarnation_(next_incarnation()), slots_(capacity), workers_(workers) {
     if (workers == 0 || capacity == 0)
         throw std::invalid_argument("parallel worker and slot counts must be positive");
     free_.reserve(capacity);
@@ -31,11 +47,11 @@ std::size_t ParallelWorkers::pop(Queue& queue) {
 }
 
 ParallelWorkers::Task ParallelWorkers::ticket(std::size_t slot) const {
-    return {slot, slots_[slot].generation, slots_[slot].payload, this};
+    return {slot, slots_[slot].generation, slots_[slot].payload, incarnation_};
 }
 
 bool ParallelWorkers::valid(Task task) const {
-    return task.origin == this && task.slot < slots_.size() &&
+    return task.incarnation == incarnation_ && task.slot < slots_.size() &&
            slots_[task.slot].state != State::Free && slots_[task.slot].generation == task.generation;
 }
 
@@ -77,7 +93,13 @@ std::optional<ParallelWorkers::Task> ParallelWorkers::take(std::size_t index) {
     std::unique_lock lock(mutex_);
     if (index >= workers_.size()) throw std::out_of_range("parallel worker index");
     auto& worker = workers_[index];
-    if (worker.current != empty) throw std::logic_error("worker already owns a task");
+    if (worker.taking || worker.current != empty)
+        throw std::logic_error("parallel worker already has a consumer");
+    worker.taking = true;
+    struct ClearTaking {
+        bool& taking;
+        ~ClearTaking() { taking = false; }
+    } clear{worker.taking};
     ready_.wait(lock, [&] { return stopped_ || runnable_ != 0; });
     if (stopped_) return std::nullopt;
 

@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <iostream>
 #include <latch>
+#include <memory>
+#include <stdexcept>
 #include <thread>
 
 using neura::nvm::ParallelWorkers;
@@ -130,7 +132,55 @@ void concurrent_wake_and_shutdown() {
     CHECK(completed == 1 && !pool.submit(100));
 }
 
+void reconstructed_coordinator_rejects_retired_tickets() {
+    alignas(ParallelWorkers) std::byte storage[sizeof(ParallelWorkers)];
+    auto* pool = std::construct_at(reinterpret_cast<ParallelWorkers*>(storage), 1, 1);
+    const auto old_task = pool->submit(17).value();
+    CHECK(pool->take(0) == old_task);
+    const auto old_wait = pool->arm_wait(0, old_task).value();
+    pool->stop();
+    CHECK(pool->complete(0, old_task));
+    std::destroy_at(pool);
+
+    pool = std::construct_at(reinterpret_cast<ParallelWorkers*>(storage), 1, 1);
+    const auto new_task = pool->submit(17).value();
+    CHECK(pool->take(0) == new_task);
+    const auto new_wait = pool->arm_wait(0, new_task).value();
+    CHECK(old_task.slot == new_task.slot && old_task.generation == new_task.generation);
+    CHECK(old_wait.operation == new_wait.operation);
+    CHECK(!pool->notify(old_wait));
+    CHECK(!pool->complete(0, old_task));
+    CHECK(!pool->commit_park(0, old_wait));
+    CHECK(pool->complete(0, new_task));
+    std::destroy_at(pool);
+}
+
+void duplicate_waiting_consumers_are_rejected() {
+    ParallelWorkers pool(1, 1);
+    std::latch start(2), rejected(1);
+    std::atomic<unsigned> successes = 0;
+    const auto take = [&] {
+        start.arrive_and_wait();
+        try {
+            CHECK(!pool.take(0));
+            ++successes;
+        } catch (const std::logic_error&) {
+            rejected.count_down();
+        }
+    };
+    std::thread a(take), b(take);
+    // No work or stop before this latch: one caller is waiting and the other
+    // must reject. The standalone test is executed with an external timeout.
+    rejected.wait();
+    pool.stop();
+    a.join();
+    b.join();
+    CHECK(successes == 1);
+}
+
 int main() {
+    reconstructed_coordinator_rejects_retired_tickets();
+    duplicate_waiting_consumers_are_rejected();
     bounded_fifo_and_locality();
     wait_ownership_and_stale_tickets();
     early_wake_does_not_publish_owned_work();

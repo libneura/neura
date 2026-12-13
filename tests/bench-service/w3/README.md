@@ -105,3 +105,10 @@ use separately instrumented controls and demonstrate downstream spare
 capacity under the identical delay/error profile. The reducer reports
 a standalone `w3_ratio`, never an aggregate. No sustained or
 resource-matched W3 result has been established.
+
+For a matched Java/Neura preflight on dedicated infrastructure use
+the [shared W2/W3 preflight](../w2/README.md#shared-w2w3-preflight).
+It checks the actual three owned loopback listeners and resource
+domains before replaying the existing small W3 result/fault oracle.
+Failure to observe cgroup or dependency identity is a blocker,
+not substituted with a shared-host measurement.

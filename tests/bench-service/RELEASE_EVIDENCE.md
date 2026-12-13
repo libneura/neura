@@ -123,7 +123,8 @@ semantic coverage.
 Prepared-v1 minimal startup checks, local scheduler diagnostics and
 the small W1–W10 synthetic loopback checks are not sustained Linux
 evidence. This workspace lacks a verified dedicated cgroup v2 boundary
-for resource-matched throughput. Actual PostgreSQL W2/W7 execution,
+for resource-matched throughput. A disposable PostgreSQL W2 correctness
+smoke is available, but exact-release W2/W7 database qualification,
 W5 at 100,000 sockets, fully controlled W6/W9, the matched 24-hour W10
 soak, and the exact-release replay/sanitizer corpus need their own
 real receipts. This tool intentionally reports rather than

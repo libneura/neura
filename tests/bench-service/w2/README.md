@@ -97,10 +97,11 @@ and DB buffers, include all scheduled outcomes and account for DB
 saturation separately. If any service or generator/DB resource gate
 fails, do not use the point for an aggregate.
 
-This checkout had no local PostgreSQL server, client, or container
-runtime. There is no end-to-end W2 measurement or claim about runtime
-performance; dependency/build and contract tests do not validate DB
-connections or actual lease behavior.
+An independently staged PostgreSQL 18.7 installation was later located
+outside PATH. A fresh dedicated scratch cluster passed the bounded
+end-to-end W2 correctness probe described below. This establishes
+fixture behavior, not resource-matched W2 performance or an
+exact-release qualification receipt.
 
 For the matrix manifest, use artifact names `postgres`, `seed` and
 `image` in addition to `neura`, `java` and `generator`. Add a nonempty
@@ -112,3 +113,71 @@ requires a `database` object with that same `settings` string,
 DB headroom, isolation and resource checks pass; retain the raw
 evidence. A missing or failed DB record withholds the W2 ratio rather
 than treating an unmeasured dependency as free.
+
+## Shared W2/W3 preflight
+
+`preflight.py` has separate modes; none produces throughput or a
+competitive claim. First compile the W2 Java reference with the
+pinned W2 dependency recipe above. When PostgreSQL 18.7 and a
+PostgreSQL-enabled Neura host are **already** available, run the
+bounded fixture:
+
+```sh
+python3 tests/bench-service/w2/preflight.py smoke --confirm-disposable-loopback \
+  --pg-bin /known/postgres-18.7/bin --neura build/neura --host build/neura-server-host \
+  --classpath 'build/w2-java/classes:build/w2-java/*' --output new-smoke.json
+```
+
+Use a full package from the known pin; this does not download or
+install anything. It debits only a temporary directory, checks
+available disk, creates and removes its own PostgreSQL data root,
+uses random throwaway SCRAM credentials on a private loopback
+listener, and shuts down every owned process. It does not use any
+existing cluster, connection URL or data. The separate observer
+verifies PostgreSQL 18.7, exact 65,536 seeded rows including their
+values, the reader's effective read-only privilege, 1 s statement
+timeout, logged table and primary-key index plan. It checks the
+pinned JARs and records the compiled Java servlet identity. The
+existing W2 oracle checks eight responses per engine, one engine
+at a time. The native host may hide listener FD links when it
+holds secrets; in the owned diagnostic only, a known newly spawned
+process and its exact readiness/bind output are used. The result
+does not waive the controlled benchmark's identity gate.
+
+For a controlled **preflight**, freeze the workload and complete
+artifact manifest first; run on a dedicated Linux host with an
+already validated, disposable loopback deployment. The tool does
+not create cgroups, databases, services or routes. Use existing
+service, generator and dependency PIDs in disjoint cgroup v2
+physical cores and explicitly bounded CPU/memory, zero swap. Use
+one explicitly owned PostgreSQL port for W2, or three distinct
+ports owned by the W3 dependency process. Preserve actual launcher
+and artifact provenance separately.
+
+```sh
+python3 tests/bench-service/w2/preflight.py controlled --workload w2 --engine neura \
+  --confirm-disposable-loopback --commit FULL_GIT_SHA --manifest frozen.json \
+  --artifact neura=neura-build.tar --artifact java=java-build.tar \
+  --artifact image=record.nvr --artifact generator=loadgen \
+  --artifact postgres=/known/postgres-18.7/bin/postgres \
+  --artifact seed=tests/bench-service/w2/seed.sql \
+  --service-pid "$SERVER_PID" --service-cgroup "$SERVICE" --port "$APP_PORT" \
+  --generator-pid "$GENERATOR_PID" --generator-cgroup "$GENERATOR" \
+  --dependency-pid "$POSTGRES_PID" --dependency-cgroup "$DB_DOMAIN" --dependency-port "$DB_PORT" \
+  --pg-bin /known/postgres-18.7/bin --w2-password-file "$PRIVATE_READER_PASSWORD" \
+  --output new-preflight.json
+```
+
+For W3, use the frozen W3 profile, the W3 NVR, a pinned `downstream`
+artifact instead of `postgres` and `seed`, and all three controlled
+`--dependency-port` arguments. Do not provide PostgreSQL flags. The
+existing W3 success/fault probe is reused. For both workloads, the
+normalizer checks known loopback listener ownership before making
+any local oracle request. It does not waive protected FD visibility;
+if a trusted launch observer cannot attest the actual controlled
+listeners, the gate stays blocked. Missing cgroups withhold all
+live controlled dependency/fixture queries. The optional
+`pair --neura neura-preflight.json --java java-preflight.json
+--output new-pair.json` validates equal frozen inputs and measured
+domains, retaining blockers rather than silently using a smoke.
+This is still a preflight, not a result or release receipt.

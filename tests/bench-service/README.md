@@ -212,3 +212,7 @@ combined with W1 into a score without a separately defined aggregate.
 The separate [W3 fan-out fixture](w3/README.md) compares shared-deadline
 handling against three bounded loopback origins and requires independent
 downstream accounting before a ratio can be reported.
+
+[W4 parsing and SHA-256](w4/README.md) uses seeded POST bodies, a
+language-independent byte/digest oracle and a CPU/memory-matched
+profile.

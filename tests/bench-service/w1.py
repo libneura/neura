@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded open-loop W1/W2/W3 correctness diagnostic. Never produces a competitive score."""
+"""Bounded open-loop W1–W4 correctness diagnostic. Never produces a competitive score."""
 
 import argparse
 from collections import Counter
@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import time
 
+from digest_contract import digest_case, validate_digest
 from fanout_contract import fanout_request, validate_fanout
 from record_contract import record_request, validate_record
 
@@ -56,7 +57,12 @@ def lane(args, origin, index):
                 time.sleep(remaining / SECOND)
             start = time.monotonic_ns() - origin
             query = f"n={n}"
-            if args.workload == "w3":
+            method, payload, headers = "GET", None, {"Accept": "application/json"}
+            if args.workload == "w4":
+                method, target = "POST", "/digest"
+                payload, expected = digest_case(n)
+                headers["Content-Type"] = "text/plain"
+            elif args.workload == "w3":
                 target = fanout_request(n)
             elif args.workload == "w2":
                 target = record_request(n)
@@ -65,7 +71,7 @@ def lane(args, origin, index):
             outcome, identity, status = "backlog_expired", None, None
             if start - due < args.deadline_ms * 1_000_000:
                 try:
-                    connection.request("GET", target, headers={"Accept": "application/json"})
+                    connection.request(method, target, body=payload, headers=headers)
                     response = connection.getresponse()
                     status = response.status
                     body = response.read(1025)
@@ -74,7 +80,9 @@ def lane(args, origin, index):
                         outcome = "incorrect"
                     else:
                         media = response.headers.get_content_type()
-                        if args.workload == "w3":
+                        if args.workload == "w4":
+                            outcome, identity = validate_digest(n, status, media, body, unique_fields, expected)
+                        elif args.workload == "w3":
                             outcome, identity = validate_fanout(n, status, media, body, unique_fields)
                         elif args.workload == "w2":
                             outcome, identity = validate_record(n, status, media, body, unique_fields)
@@ -136,7 +144,7 @@ def summarize(rows, count, rate, deadline_ms):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workload", choices=("w1", "w2", "w3"), default="w1")
+    parser.add_argument("--workload", choices=("w1", "w2", "w3", "w4"), default="w1")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--count", type=int, default=8)
     parser.add_argument("--rate", type=int, default=10, help="scheduled arrivals per second")

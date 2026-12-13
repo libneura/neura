@@ -114,7 +114,7 @@ def digest(path):
 def plan(args):
     profile = read(args.profile)
     rates = profile["rates"]
-    if profile.get("workload", "w1") not in ("w1", "w2", "w3"):
+    if profile.get("workload", "w1") not in ("w1", "w2", "w3", "w4"):
         raise ValueError("unknown workload")
     if (profile["measurement_seconds"] < 900 or profile["repetitions"] < 3
             or len(rates) < 2 or sorted(set(rates)) != rates or rates[0] <= 0):
@@ -152,6 +152,11 @@ def plan(args):
             raise ValueError("W3 must pin the downstream fixture and Neura image")
         if not isinstance(settings.get("downstream"), str) or not settings["downstream"].strip():
             raise ValueError("W3 must pin downstream resources, service delays and connection limits")
+    if profile.get("workload") == "w4":
+        if not {"workload", "image"} <= artifacts.keys():
+            raise ValueError("W4 must pin the workload generator/oracle and Neura image")
+        if not isinstance(settings.get("crypto"), str) or not settings["crypto"].strip():
+            raise ValueError("W4 must record cryptographic providers, ISA and VM configuration")
     slots = []
     for r in range(profile["repetitions"]):
         for i, rate in enumerate(rates):
@@ -209,6 +214,17 @@ def assess(manifest, slot, sample, expected_budget):
     if (a["boot_id"], a["topology"], budget(a)) != expected_budget or (
             b["boot_id"], b["topology"], budget(b)) != expected_budget:
         failures.append("resource or topology mismatch")
+    if profile.get("workload") == "w4":
+        service = a["service"]
+        for who in ("service", "generator"):
+            cpus = a[who]["cpus"]
+            physical = {tuple(a["topology"][str(cpu)]) for cpu in cpus}
+            target = profile[f"{who}_physical_cores"]
+            if len(cpus) != target or len(physical) != target:
+                failures.append(f"W4 {who} core budget not met")
+        if (service["quota_us"] != service["period_us"] * profile["service_cpu_quota_cores"]
+                or service["memory_bytes"] != profile["service_memory_bytes"]):
+            failures.append("W4 service CPU quota or memory budget not met")
     if any(a[key] != b[key] for key in ("service_path", "generator_path", "service_inode", "generator_inode")):
         failures.append("cgroup changed during measurement")
     seconds = profile["measurement_seconds"]
@@ -274,7 +290,7 @@ def reduce(manifest, samples):
             qualified[engine] = min(row["goodput"] for row in rows_by_rate[rate])
     ratio = qualified["neura"] / qualified["java"] if len(qualified) == 2 else None
     name = manifest["profile"].get("workload", "w1")
-    if name not in ("w1", "w2", "w3"):
+    if name not in ("w1", "w2", "w3", "w4"):
         raise ValueError("unknown workload")
     return dict(results=results, bracketed_min_goodput=qualified, **{f"{name}_ratio": ratio},
                 notice=f"Candidate {name.upper()} point only; inspect evidence before qualification. Not NPI or Java parity.")

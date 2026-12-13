@@ -71,6 +71,14 @@ class Matrix(unittest.TestCase):
         data[0]["downstream"]["max_active_per_origin"] = 17
         self.assertIsNone(reduce(manifest, data)["w3_ratio"])
 
+    def test_w4_predeclared_cpu_and_memory(self):
+        manifest, data = self.fixture()
+        manifest["profile"].update(workload="w4", service_physical_cores=1, generator_physical_cores=1,
+                                   service_cpu_quota_cores=1, service_memory_bytes=1_048_576)
+        self.assertEqual(reduce(manifest, data)["w4_ratio"], 2)
+        manifest["profile"]["service_memory_bytes"] *= 2
+        self.assertIsNone(reduce(manifest, data)["w4_ratio"])
+
     def test_invalid_input(self):
         manifest, data = self.fixture()
         with self.assertRaises(ValueError):

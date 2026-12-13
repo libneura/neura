@@ -1979,8 +1979,9 @@ BuildResult build(const nvr::Image& image, const tier2::Region& program, bool ch
     return Builder(image, program, variant).run(check, carry_kernel_steps);
 }
 
-BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, bool carry_kernel_steps) {
-    return Builder(image, program, Variant::Standard, true).run(false, carry_kernel_steps);
+BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, Variant variant,
+                                bool carry_kernel_steps) {
+    return Builder(image, program, variant, true).run(false, carry_kernel_steps);
 }
 
 namespace {
@@ -2232,7 +2233,7 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     // they keep using the published code until its replacement is ready.
     if (!replacement && !slot.compare_exchange_strong(expected, native_forming, std::memory_order_acq_rel)) {
         previous = native_code(program, variant);
-        if (!previous || !tier3::standard_variant(variant)) return previous;
+        if (!previous || !tier3::fast_calls(variant)) return previous;
         const auto lock = compile_lock(mutex_, compile_observer_, program, variant);
         const auto& pending = previous->pending_callees;
         if (previous->rebuild_attempted || pending.empty() ||
@@ -2252,8 +2253,8 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
     std::uint64_t bytes = 0;
     try {
         built = tier3::build(image_, program, tier3::verify_enabled(), variant);
-        // Only standard variants may inline callees built with inline stores.
-        if (built.program && tier3::standard_variant(variant) && options_.native_inlining) {
+        // Profile and Checkable retain every call and return.
+        if (built.program && tier3::fast_calls(variant) && options_.native_inlining) {
             const tier3::InlineSource source{
                 [this, previous, replacement, &pending, &program, variant](std::uint32_t function)
                     -> tier3::InlineSource::CalleeProgram {
@@ -2279,7 +2280,6 @@ const tier3::Program* TierCache::compile_native(const tier2::Region& program, ti
                     ++inline_refusals["verification"];
                     CompileScope fallback(compile_observer_, program, variant, "inline_fallback");
                     built = tier3::build(image_, program, tier3::verify_enabled(), variant);
-                    if (built.program) built.program->ir.variant = variant;
                     fallback.finish(built.program ? "built" : "rejected");
                 }
             }

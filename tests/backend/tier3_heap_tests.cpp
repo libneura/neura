@@ -884,6 +884,36 @@ NEURA_TEST(tier3, the_journal_variant_inlines_insertions_but_not_overwrites) {
     check(allocations && appends && stores, "the image exercised all three paths");
 }
 
+// A cache may serve ordinary and journaled runs of the same image. Neither
+// a cache hit nor cloning a callee may introduce an unlogged field store.
+NEURA_TEST(tier3, journal_callees_keep_typed_stores_in_a_shared_cache) {
+    const auto image = heap_image(environment);
+    nvm::TierCache cache(image, heap_options());
+    same_as_tier_0(image, cache, "wide", {"wide", "30"});
+    same_as_tier_0(image, cache, "inlined", {"inlined", "40"});
+    bool saw_store = false;
+    for (std::uint32_t function = 0; function < image.functions.size(); ++function) {
+        const auto* program = function_program(cache, function);
+        if (!program) continue;
+        const auto* ordinary = cache.compile_native(*program, t3::Variant::Standard);
+        if (!ordinary) continue;
+        const auto* journal = cache.compile_native(*program, t3::Variant::Journal);
+        check(journal && journal != ordinary && journal->ir.variant == t3::Variant::Journal,
+              "a journal lookup never returns an ordinary program");
+        check(cache.native_code(*program, t3::Variant::Standard) == ordinary, "the ordinary program is still cached");
+        const auto& ir = journal->ir;
+        check(t3::verify(image, ir).empty(), "the optimized journal graph verifies");
+        for (const auto& block : ir.blocks) {
+            for (const auto id : block.insts) {
+                const auto& in = ir.insts[id];
+                if (in.op == t3::Op::StateCall && in.aux != t3::none && ir.exits[in.aux]->operation == nvr::StateOp::WriteField &&
+                    ir.states[in.state].caller != t3::none) saw_store = true;
+            }
+        }
+    }
+    check(saw_store, "a cloned field write reached the typed helper");
+}
+
 // --- Fleets ---------------------------------------------------------------------------------
 
 // Members of a fleet share the cell count (no inline allocation then); each

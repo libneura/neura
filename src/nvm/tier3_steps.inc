@@ -736,14 +736,14 @@
     // entered `code` as the native code of the run's program of `callee`, so
     // that native code enters it again without the helper while what the
     // helper settled from the program and the variant alone still holds:
-    // the standard variant (the profile and checkable ones keep the helper),
+    // the run's own fast-call variant (Profile and Checkable keep the helper),
     // no clean slots at entry 0 (whose NaNs the helper checks), and machine
     // code with its entry 0 made. What depends on the call (the argument
     // widths, the native depth, the frame limit) is checked by the native code
     // that uses the cell. The dispatcher drops floating-point cells before a
     // nondefault chain, and use_program clears a cell when its program changes.
     void tier3_cache_callee(std::uint32_t callee, const tier3::Program& code) {
-        if (!tier3::standard_variant(tier3_variant()) || callee >= tier3_cells_.size()) return;
+        if (!tier3::fast_calls(code.ir.variant) || code.ir.variant != tier3_variant() || callee >= tier3_cells_.size()) return;
         const auto* program = callee < function_programs_.size() ? function_programs_[callee] : nullptr;
         if (program == nullptr || !code.machine) return;
         if (!code.ir.clean_slots.empty() && !code.ir.clean_slots.front().empty()) return;

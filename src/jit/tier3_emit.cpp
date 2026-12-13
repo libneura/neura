@@ -862,7 +862,7 @@ private:
             // helper: popping the frame in place writes one result slot. So
             // does a function that enters a storage region (NVR 1.7): the
             // helper releases the regions its frame left open.
-            if (t3::standard_variant(f_.variant) && step.index == 0 && !f_.enters_region) inline_pop();
+            if (t3::fast_calls(f_.variant) && step.index == 0 && !f_.enters_region) inline_pop();
             a_.mov(S64, x64::rdx, counter);
             a_.mov(S64, x64::rdi, context);
             a_.mov(S32, x64::rcx, imm32(step.index));
@@ -1175,7 +1175,7 @@ private:
     // pushed: what the enter helper (State::tier3_native_entry) decides from
     // the call, done here, with the helper as the way for everything the cell
     // does not settle. The cell (t3::CalleeCell, the run's, by callee) is
-    // filled by the helper when it enters a standard-variant callee without
+    // filled by the helper when it enters a same-variant callee without
     // clean-slot conditions. It is cleared when the callee's program changes
     // or a floating-point callee can no longer run in the new chain's
     // environment. Goes to `helper_path` (the frame stays
@@ -1225,7 +1225,7 @@ private:
         store_kernel_steps(ia, count);
         store_arguments(inst, ia, 0, count);
         const auto frame_size = f_.call_frames.find(static_cast<std::uint32_t>(step.imm));
-        const bool in_place = t3::standard_variant(f_.variant) && frame_size != f_.call_frames.end() &&
+        const bool in_place = t3::fast_calls(f_.variant) && frame_size != f_.call_frames.end() &&
                               frame_size->second <= max_inline_frame && count <= max_unrolled_frame &&
                               count <= frame_size->second;
         const auto pushed = a_.label();

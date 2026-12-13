@@ -353,6 +353,12 @@ constexpr bool inline_insertions(Variant variant) {
     return standard_variant(variant) || variant == Variant::Journal;
 }
 
+// Journal does not observe frame traffic. Callees must use the caller's
+// variant, including nested clones, so stores keep the caller's policy.
+constexpr bool fast_calls(Variant variant) {
+    return standard_variant(variant) || variant == Variant::Journal;
+}
+
 #ifdef NEURA_TEST_FRAME_HOOKS
 // The checker can ask generated code to deoptimize at sampled checkpoints.
 std::optional<std::uint64_t> frame_replay_seed();
@@ -393,7 +399,7 @@ struct Function {
     std::uint64_t class_tested_dispatches = 0;
     // AppendRun edges lowered to precommit exits for inlining.
     std::uint64_t outlined_helper_exits = 0;
-    // The variant it is built for. Machine code of the standard variant
+    // The variant it is built for. Machine code with fast_calls
     // pushes and pops the frames of its calls itself where there is room;
     // the profile variant leaves them to the helpers, which add the steps
     // to the running function at every call and return (--profile).
@@ -548,9 +554,10 @@ struct BuildResult {
 BuildResult build(const nvr::Image& image, const tier2::Region& program, bool verify,
                   Variant variant = Variant::Standard, bool carry_kernel_steps = false);
 
-// Builds the standard IR for a callee clone. Its outlined helper edges
+// Builds a callee clone in its caller's variant. Its outlined helper edges
 // replay the original image block with the frame chain supplied by inlining.
-BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, bool carry_kernel_steps = false);
+BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, Variant variant,
+                                bool carry_kernel_steps = false);
 
 // The violations of the verifier's rules (V1-V10) in `function`; empty when
 // it is well formed. Each message starts with the rule's name.
@@ -764,7 +771,7 @@ struct NativeHelpers {
 // the run): the callee's entry, its program and region, and the frames its
 // code needs below its own. Zero (`entry` null) until the helper has entered
 // the callee once, and again whenever the run's program of the function
-// changes. Only for standard variants and callees without entry-0 clean
+// changes. Only for fast_calls variants and callees without entry-0 clean
 // slots. The dispatcher drops cells for floating-point callees when it next
 // enters a chain in a nondefault floating-point environment.
 struct CalleeCell {

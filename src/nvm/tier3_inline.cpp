@@ -238,7 +238,8 @@ std::optional<CallSite> call_site(const Function& f, std::uint32_t block, bool* 
 
 class Inliner {
 public:
-    Inliner(const nvr::Image& image, const InlineSource& source) : image_(image), source_(source) {}
+    Inliner(const nvr::Image& image, const InlineSource& source, Variant variant)
+        : image_(image), source_(source), variant_(variant) {}
 
     void run(Function& root) {
         const auto own = size_of(*root.region);
@@ -344,13 +345,12 @@ private:
             // It threads K from every entry through phis, budgets, frame
             // states, calls and their reloads. The underlying CFG is identical.
             auto rebuilt = level == 0 ? build(image_, *f.region, false, f.variant, true)
-                                      : build_inline_callee(image_, *f.region, true);
+                                      : build_inline_callee(image_, *f.region, variant_, true);
             if (!rebuilt.program) {
                 refuse("caller kernel counter could not be lowered");
                 total_ = initial_total;
                 return initial;
             }
-            rebuilt.program->ir.variant = f.variant;
             if (level != 0) restrict_to_function_entry(rebuilt.program->ir);
             f = std::move(rebuilt.program->ir);
             ++f.pass_counts["inline.kernel_counter"];
@@ -481,7 +481,7 @@ private:
         const auto [found, inserted] = prepared_.try_emplace(std::move(key));
         auto& prepared = found->second;
         if (inserted) {
-            auto built = build_inline_callee(image_, *program);
+            auto built = build_inline_callee(image_, *program, variant_);
             if (!built.program) {
                 prepared.refusal = "callee could not be lowered";
             } else {
@@ -994,6 +994,7 @@ private:
 
     const nvr::Image& image_;
     const InlineSource& source_;
+    const Variant variant_;
     std::uint64_t limit_ = 0;
     std::uint64_t total_ = 0;
     // Callees prepared so far, by inline chain, function and level.
@@ -1004,7 +1005,7 @@ private:
 
 std::string inline_calls(const nvr::Image& image, Function& function, const InlineSource& source, bool verify) {
     if (function.region == nullptr) return {};
-    Inliner(image, source).run(function);
+    Inliner(image, source, function.variant).run(function);
     if (!verify && function.inlined_calls == 0) return {};
     const auto violations = tier3::verify(image, function);
     if (violations.empty()) return {};

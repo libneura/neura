@@ -66,11 +66,17 @@ def main(compiler, runner):
                     if normal and int(normal.group(1)):
                         logged = fast.search(result.stderr)
                         check(logged and int(logged.group(1)), (kind, result.stderr))
-            tight = run_image(runner, image, None, tier, 1200, run_env)
-            check(tight.returncode != 0 and b"heap limit exceeded" in tight.stderr, tight.stderr)
-            for capacity in (2, 1024):
-                result = run_image(runner, image, capacity, tier, 1200, run_env)
-                check(serial_result(result) == serial_result(tight), (tier, capacity, result.stderr))
+            # The first limit traps at startup. The second lets the overwrite
+            # loop run and collect before trapping while formatting its result.
+            for cells in (1200, 1500):
+                tight = run_image(runner, image, None, tier, cells, run_env)
+                check(tight.returncode != 0 and b"heap limit exceeded" in tight.stderr, tight.stderr)
+                for capacity in (2, 1024):
+                    result = run_image(runner, image, capacity, tier, cells, run_env)
+                    check(serial_result(result) == serial_result(tight), (tier, capacity, cells, result.stderr))
+                    if cells == 1500 and capacity == 1024:
+                        counts = pattern.search(result.stderr)
+                        check(counts and int(counts.group(3)) == 9000, result.stderr)
             print(f"tier {tier} ({mode or 'default'}): output, insertions, typed writes, overflow and heap traps agree")
 
 

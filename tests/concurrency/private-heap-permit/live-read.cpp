@@ -538,13 +538,15 @@ struct SlicedReservation {
 SlicedReservation run_reserved_slices(const nvr::Image& image, std::uint64_t allowance, bool reserve,
                                       bool rollback = false, bool custom = false, unsigned quantum = 1,
                                       bool refuse_capacity = false, bool native = false, bool withdraw = false,
-                                      unsigned worker_start_limit = 8, bool scalar = false, unsigned scalar_width = 2) {
+                                      unsigned worker_start_limit = 8, bool scalar = false, unsigned scalar_width = 2,
+                                      bool steal = false) {
     SlicedReservation result;
     result.evidence.rollback_first = rollback;
     result.evidence.reject_capacity_first = refuse_capacity;
     result.evidence.verify_native_stores = native;
     result.evidence.verify_native_scalar_fragments = scalar;
     result.evidence.native_scalar_width = scalar_width;
+    result.evidence.verify_native_scalar_steal = steal;
     result.evidence.withdraw_first_native_owner = withdraw;
     result.evidence.native_worker_start_limit = worker_start_limit;
     if (native || scalar) result.evidence.allocation_fence = &native_allocation_fence;
@@ -717,15 +719,18 @@ void verify_wide_scalar_fragments(const nvr::Image& compiled, const nvr::Image& 
     for (const unsigned width : {1U, 2U, 4U, 8U}) {
         const auto budget = width * 3;
         const auto reference = run_reserved_slices(image, budget, false);
-        const auto run = [&](const nvr::Image& tested, unsigned allowance, unsigned start_cap = 8) {
+        const auto run = [&](const nvr::Image& tested, unsigned allowance, unsigned start_cap = 8,
+                             bool steal = true) {
             return run_reserved_slices(tested, allowance, true, false, false, 1, false, false, false,
-                                       start_cap, true, width);
+                                       start_cap, true, width, steal);
         };
+        const auto no_steal = run(image, budget, 8, false);
         const auto wide = run(image, budget);
         const auto short_run = run(image, budget - 1);
         const auto partial = run(image, budget, width - 1);
         const auto& found = wide.evidence;
-        check(parity(reference, wide) && parity(reference, short_run) && parity(reference, partial),
+        check(parity(reference, wide) && parity(no_steal, wide) &&
+              parity(reference, short_run) && parity(reference, partial),
               "wide pure FIFO fragment changed authoritative schedule or application results");
         check(found.scalar_fragment_grants > 1 && found.scalar_peak_wave == width &&
               found.scalar_graph_steps == 2 * width * found.scalar_fragment_grants &&
@@ -738,6 +743,12 @@ void verify_wide_scalar_fragments(const nvr::Image& compiled, const nvr::Image& 
               found.native_reused_waves + 1 == found.scalar_fragment_grants &&
               found.stale_native_claim_refusals == width * found.native_reused_waves,
               "configured width did not execute independent rooted frames across exact resident claims");
+        const auto donations = (width / 2) * found.scalar_fragment_grants;
+        check(found.scalar_stolen_continuations == donations && found.scalar_stolen_graph_steps == donations &&
+              found.scalar_stale_steal_claim_refusals == donations && found.scalar_local_continuations == donations &&
+              !no_steal.evidence.scalar_stolen_continuations &&
+              no_steal.evidence.scalar_fragment_grants == found.scalar_fragment_grants,
+              "resident peers did not steal the exact previously rooted native continuation");
         check(short_run.evidence.budget_refusals && !short_run.evidence.reserved_steps &&
               !short_run.evidence.native_worker_starts &&
               partial.evidence.native_worker_starts == width - 1 &&
@@ -754,6 +765,7 @@ void verify_wide_scalar_fragments(const nvr::Image& compiled, const nvr::Image& 
         nvm::ReferencePairReservationEvidence trace_proof;
         trace_proof.verify_native_scalar_fragments = true;
         trace_proof.native_scalar_width = width;
+        trace_proof.verify_native_scalar_steal = true;
         enabled.reference_pair_reservation = &trace_proof;
         for (const auto* tested : {&image, &trapping, &call_limited}) {
             const auto a = record(*tested, baseline, {});
@@ -781,6 +793,7 @@ void verify_wide_scalar_fragments(const nvr::Image& compiled, const nvr::Image& 
               nvm::write_trace(ga) == nvm::write_trace(gb) && nvm::replay(image, ga, {}, enabled_capped).matches,
               "wide scalar reservation changed cumulative step exhaustion");
         check(trace_proof.scalar_fragment_grants && trace_proof.scalar_peak_wave == width &&
+              trace_proof.scalar_stolen_continuations == (width / 2) * trace_proof.scalar_fragment_grants &&
               trace_proof.native_worker_starts == trace_proof.native_worker_joins,
               "wide trace did not exercise native commits and final worker shutdown");
         std::cout << "wide_scalar_worker_count=" << width << " grants=" << found.scalar_fragment_grants
@@ -789,7 +802,11 @@ void verify_wide_scalar_fragments(const nvr::Image& compiled, const nvr::Image& 
                   << " rooted_handles=" << found.scalar_root_handles
                   << " graph_steps=" << found.scalar_graph_steps
                   << " partial_start_joins=" << partial.evidence.native_worker_joins
-                  << " cancelled_refusals=" << trace_proof.scalar_cancel_refusals << '\n';
+                  << " cancelled_refusals=" << trace_proof.scalar_cancel_refusals
+                  << " stolen_continuations=" << found.scalar_stolen_continuations
+                  << " stolen_graph_steps=" << found.scalar_stolen_graph_steps
+                  << " local_continuations=" << found.scalar_local_continuations
+                  << " stale_migration_refusals=" << found.scalar_stale_steal_claim_refusals << '\n';
     }
     nvm::ReferencePairReservationEvidence invalid;
     invalid.verify_native_scalar_fragments = true;

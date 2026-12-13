@@ -940,3 +940,23 @@ subset before any frame moves, and a different width cannot reuse a
 live pool. The profile does not add support for general bytecode,
 concurrent shared-heap mutation, or deployment as the default
 scheduler.
+
+An independent internal locality probe divides a resident wave into
+donors and peers. Each worker finishes its first real graph; the
+first-stage barrier ensures the injection queue has drained. A donor
+publishes its still-rooted task and bounded graph cursor once into its
+own worker-local strict queue. Peers finish their current tasks first,
+then take available peer work through the coordinator's nonblocking
+steal operation. The resumed native claim must be the next exact
+tenure of that logical task and a former claim cannot complete it.
+The receiving worker revalidates the unchanged frame and typed root
+packet and the first graph's local delta against actual scalar frame
+slots before running the remaining graph. Donors no longer access that
+payload after publication.
+
+Peer queue order is a physical scheduling choice and has no bearing
+on the admitted reference FIFO retirement order. A graph refusal
+leaves all real scalar slots untouched. Width one exercises the same
+admission without stealing. The explicit donation policy is a proof of
+bounded live work migration, not a production scheduling heuristic or
+a throughput claim.

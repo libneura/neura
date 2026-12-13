@@ -1231,6 +1231,7 @@ public:
             const auto& pair = *limits_.reference_pair_reservation;
             const auto width = pair.native_scalar_width;
             if ((pair.verify_native_stores && pair.verify_native_scalar_fragments) ||
+                (pair.verify_native_scalar_steal && !pair.verify_native_scalar_fragments) ||
                 (pair.verify_native_scalar_fragments && width != 1 && width != 2 && width != 4 && width != 8) ||
                 limits_.tier != 0 || limits_.graph_device || limits_.jit == jit::Mode::On ||
                 limits_.tier_shadow || tier_shadow_enabled() || limits_.parallel_workers != 1 ||
@@ -8545,16 +8546,56 @@ private:
         }
         const auto selected = std::span(tickets).first(width);
         std::array<std::thread::id, NativeFifoWorkers::maximum> ids{};
-        std::atomic<unsigned> checkpoint{0}, positives{0}, stale{0};
+        const bool steal = evidence.verify_native_scalar_steal && width > 1;
+        const auto root_generation = reference_pair_attempts_;
+        const auto donor_workers = all & 0x55U; // Even residents donate; peers keep local continuation first.
+        struct Handoff {
+            const EscrowRootPacket* packet = nullptr;
+            const FrameStack* frame_custody = nullptr;
+            std::optional<ParallelWorkers::Claim> prior;
+            std::size_t former_worker = 0;
+            unsigned migrated_steps = 0;
+            bool local_finished = false;
+        };
+        std::array<Handoff, NativeFifoWorkers::maximum> handoffs{};
+        for (unsigned i = 0; i < width; ++i) {
+            handoffs[i].packet = find_escrow_roots(*roots.tickets[i]);
+            if (!handoffs[i].packet) std::terminate();
+        }
+        std::atomic<unsigned> checkpoint{0}, positives{0}, stale{0}, reported_donors{0};
+        const auto mark = [](std::atomic<unsigned>& progress, unsigned bit) noexcept {
+            progress.fetch_or(bit, std::memory_order_acq_rel);
+            progress.notify_all();
+        };
+        const auto wait_for = [](std::atomic<unsigned>& progress, unsigned mask) noexcept {
+            for (auto seen = progress.load(std::memory_order_acquire); (seen & mask) != mask;
+                 seen = progress.load(std::memory_order_acquire))
+                progress.wait(seen, std::memory_order_acquire);
+        };
+        const auto logical = [&](const ParallelWorkers::Claim& claim) noexcept {
+            const auto found = std::ranges::find(selected, claim.task());
+            if (found == selected.end()) std::terminate();
+            return static_cast<unsigned>(found - selected.begin());
+        };
         {
             std::array<std::optional<ScalarFrameEscrow>, NativeFifoWorkers::maximum> held;
             for (unsigned i = 0; i < width; ++i) held[i].emplace(*source[i]);
+            const auto verify_custody = [&](unsigned i) noexcept {
+                const auto& fragment = wave_fragments[i];
+                const auto& frames = held[i]->held;
+                const auto* packet = handoffs[i].packet;
+                if (frames.empty() || frames.size() != packet->frame_depth ||
+                    packet->key.task != fragment.task || packet->key.generation != root_generation ||
+                    packet->function != fragment.function || packet->block != fragment.start ||
+                    frames.header(frames.size() - 1).function != fragment.function ||
+                    frames.header(frames.size() - 1).block != fragment.start ||
+                    frames.charged != fragment.charged || frames.remaining_steps() != fragment.call_steps ||
+                    !frames.hooks.empty()) std::terminate();
+            };
             const auto work = [&](std::size_t worker, NativeFifoWorkers::OldClaim& previous) noexcept {
                 const auto claim = native.take_claim(worker);
                 if (!claim) std::terminate();
-                const auto found = std::ranges::find(selected, claim->task());
-                if (found == selected.end()) std::terminate();
-                const auto i = static_cast<unsigned>(found - selected.begin());
+                const auto i = logical(*claim);
                 const auto bit = 1U << i;
                 if (previous) {
                     if (native.owns_claim(worker, *previous) || native.complete_claim(worker, *previous))
@@ -8566,29 +8607,85 @@ private:
                 auto& fragment = wave_fragments[i];
                 auto& job = fragment.work;
                 const auto& frames = held[i]->held;
+                verify_custody(i);
                 const auto top = frames.size() - 1;
-                if (frames.empty() || frames.header(top).function != fragment.function ||
-                    frames.header(top).block != fragment.start || frames.charged != fragment.charged ||
-                    frames.remaining_steps() != fragment.call_steps || !frames.hooks.empty())
-                    std::terminate();
                 for (std::size_t slot = 0; slot < fragment.scalar.size(); ++slot) {
                     if (!fragment.scalar[slot] || !frames.initialized(top)[slot]) continue;
                     job.initialized[slot] = true;
                     job.slots[slot] = frames.slots(top)[slot];
                 }
-                const auto announce = [&]() noexcept {
-                    checkpoint.fetch_or(bit, std::memory_order_acq_rel);
-                    checkpoint.notify_all();
-                };
-                job.advance(fragment.blocks, [&]() noexcept {
+                const auto more = job.advance(steal ? 1 : fragment.blocks, [&]() noexcept {
                     positives.fetch_or(bit, std::memory_order_acq_rel);
-                    announce();
-                    for (auto seen = checkpoint.load(std::memory_order_acquire); seen != all;
-                         seen = checkpoint.load(std::memory_order_acquire))
-                        checkpoint.wait(seen, std::memory_order_acquire);
+                    mark(checkpoint, bit);
+                    wait_for(checkpoint, all);
                 });
-                announce(); // An uninitialized input may refuse before graph 1.
+                mark(checkpoint, bit); // Refusal before graph 1 must release successful peers.
+                if (steal) wait_for(checkpoint, all); // Including refusals: injection must be empty before yielding.
+                const auto physical = 1U << worker;
+                if (steal && (donor_workers & physical)) {
+                    if (more) {
+                        handoffs[i].prior = *claim;
+                        handoffs[i].frame_custody = &frames;
+                        handoffs[i].former_worker = worker;
+                        // This physical worker stops touching the real
+                        // frame, roots and scalar cursor at publication.
+                        if (!native.yield_local(worker, *claim)) std::terminate();
+                    } else if (!native.complete_claim(worker, *claim)) std::terminate();
+                    mark(reported_donors, physical);
+                    return;
+                }
+                if (steal && more) {
+                    const auto before = job.evaluated;
+                    job.advance(fragment.blocks - before, [] {}); // Keep the local task first.
+                    handoffs[i].local_finished = job.evaluated > before;
+                }
                 if (!native.complete_claim(worker, *claim)) std::terminate();
+                if (!steal) return;
+
+                // All first tenures have consumed injection. Every donor
+                // has either published one bounded local item or declined.
+                // No producer can enqueue again: a peer takes real local
+                // work or leaves instead of polling an empty inbox.
+                wait_for(reported_donors, donor_workers);
+                while (const auto acquired = native.try_take_claim(worker)) {
+                    const auto logical_task = logical(*acquired);
+                    auto& handoff = handoffs[logical_task];
+                    if (!handoff.prior || !acquired->immediately_after(*handoff.prior) ||
+                        handoff.former_worker == worker || ids[logical_task] == std::this_thread::get_id() ||
+                        native.owns_claim(worker, *handoff.prior) ||
+                        native.owns_claim(handoff.former_worker, *handoff.prior) ||
+                        native.complete_claim(worker, *handoff.prior) ||
+                        native.complete_claim(handoff.former_worker, *handoff.prior)) std::terminate();
+                    verify_custody(logical_task);
+                    const auto& resumed_frame = held[logical_task]->held;
+                    auto& resumed = wave_fragments[logical_task];
+                    const auto before = resumed.work.evaluated;
+                    if (before != 1 || handoff.frame_custody != &resumed_frame) std::terminate();
+                    // Recheck the transferred scalar continuation against
+                    // the actual rooted frame and first owner's sealed
+                    // graph delta, without lifting any managed value.
+                    const auto depth = resumed_frame.size() - 1;
+                    const auto& first_block = resumed.work.blocks[resumed.work.execution_order[0]];
+                    if (first_block.block != resumed.start || first_block.proposed_exit != 0 ||
+                        first_block.proposed_resume != resumed.work.cursor) std::terminate();
+                    const auto& assignments = first_block.exits[0].assignments;
+                    for (std::size_t slot = 0; slot < resumed.scalar.size(); ++slot) {
+                        if (!resumed.scalar[slot]) continue;
+                        bool defined = resumed_frame.initialized(depth)[slot] != 0;
+                        auto bits = defined ? resumed_frame.slots(depth)[slot] : 0;
+                        for (std::size_t word = 0; word < assignments.size(); ++word) {
+                            if (assignments[word].first != slot) continue;
+                            bits = first_block.writes[word].value;
+                            defined = true;
+                        }
+                        if (defined != resumed.work.initialized[slot] ||
+                            (defined && bits != resumed.work.slots[slot])) std::terminate();
+                    }
+                    resumed.work.advance(resumed.blocks - before, [] {});
+                    handoff.migrated_steps = static_cast<unsigned>(resumed.work.evaluated - before);
+                    previous = *acquired;
+                    if (!native.complete_claim(worker, *acquired)) std::terminate();
+                }
             };
             const auto wave = pool->submit(work);
             if (!wave) return false;
@@ -8626,8 +8723,15 @@ private:
                 if (ids[i] == ids[j]) std::terminate();
         for (unsigned i = 0; i < width; ++i) {
             const auto* packet = find_escrow_roots(*roots.tickets[i]);
-            if (!packet) std::terminate();
+            if (!packet || packet != handoffs[i].packet) std::terminate();
             evidence.scalar_root_handles += static_cast<unsigned>(packet->count);
+            const auto& handoff = handoffs[i];
+            if (handoff.prior) {
+                if (!handoff.migrated_steps) std::terminate();
+                ++evidence.scalar_stolen_continuations;
+                ++evidence.scalar_stale_steal_claim_refusals;
+                evidence.scalar_stolen_graph_steps += handoff.migrated_steps;
+            } else if (handoff.local_finished) ++evidence.scalar_local_continuations;
         }
         evidence.scalar_root_packet_migrations += width;
         return true;

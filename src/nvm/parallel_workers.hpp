@@ -70,6 +70,9 @@ public:
     // All worker indices are zero-based.
     std::optional<Task> take(std::size_t worker);
     std::optional<Claim> take_claim(std::size_t worker);
+    // Strict, nonblocking acquisition with the same bounded locality and
+    // stealing policy. An empty queue leaves the worker with no ownership.
+    std::optional<Claim> try_take_claim(std::size_t worker);
     bool complete(std::size_t worker, Task task);
     bool complete_claim(std::size_t worker, Claim claim);
     bool owns_claim(std::size_t worker, const Claim& claim);
@@ -138,7 +141,7 @@ private:
     std::optional<Task> admit(Queue& queue, std::uint64_t payload);
     void release(std::size_t slot);
     Task ticket(std::size_t slot) const;
-    std::optional<Claim> take_owned(std::size_t worker);
+    std::optional<Claim> take_owned(std::size_t worker, bool block = true);
     bool valid(Task task) const;
     bool owned(std::size_t worker, Task task) const;
     bool owned(std::size_t worker, Claim claim) const;

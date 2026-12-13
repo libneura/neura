@@ -352,6 +352,11 @@ struct ReferencePairReservationEvidence {
     unsigned scalar_peak_wave = 0;
     unsigned scalar_root_packet_migrations = 0;
     unsigned scalar_root_handles = 0;
+    bool verify_native_scalar_steal = false;
+    unsigned scalar_stolen_continuations = 0;
+    unsigned scalar_stolen_graph_steps = 0;
+    unsigned scalar_local_continuations = 0;
+    unsigned scalar_stale_steal_claim_refusals = 0;
 };
 
 struct RunLimits {

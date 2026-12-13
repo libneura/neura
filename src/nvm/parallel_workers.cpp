@@ -109,7 +109,13 @@ std::optional<ParallelWorkers::Claim> ParallelWorkers::take_claim(std::size_t in
     return take_owned(index);
 }
 
-std::optional<ParallelWorkers::Claim> ParallelWorkers::take_owned(std::size_t index) {
+std::optional<ParallelWorkers::Claim> ParallelWorkers::try_take_claim(std::size_t index) {
+    if (ownership_ != Ownership::StrictClaims)
+        throw std::logic_error("strict try-take on legacy parallel coordinator");
+    return take_owned(index, false);
+}
+
+std::optional<ParallelWorkers::Claim> ParallelWorkers::take_owned(std::size_t index, bool block) {
     std::unique_lock lock(mutex_);
     if (index >= workers_.size()) throw std::out_of_range("parallel worker index");
     auto& worker = workers_[index];
@@ -120,8 +126,8 @@ std::optional<ParallelWorkers::Claim> ParallelWorkers::take_owned(std::size_t in
         bool& taking;
         ~ClearTaking() { taking = false; }
     } clear{worker.taking};
-    ready_.wait(lock, [&] { return stopped_ || runnable_ != 0; });
-    if (stopped_) return std::nullopt;
+    if (block) ready_.wait(lock, [&] { return stopped_ || runnable_ != 0; });
+    if (stopped_ || runnable_ == 0) return std::nullopt;
 
     std::size_t slot;
     if (injection_.head != empty &&

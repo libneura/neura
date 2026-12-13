@@ -212,6 +212,21 @@ void yielded_claims_never_authorize_an_old_owner() {
     CHECK(!pool.take_claim(0) && !pool.take_claim(1));
 }
 
+void nonblocking_steal_obeys_current_tenure() {
+    ParallelWorkers pool(2, 1, ParallelWorkers::Ownership::StrictClaims);
+    CHECK(!pool.try_take_claim(0) && !pool.try_take_claim(1));
+    const auto task = pool.submit(44).value();
+    const auto local = pool.try_take_claim(0).value();
+    CHECK(local.task() == task && !pool.try_take_claim(1));
+    CHECK(pool.yield_local(0, local));
+    const auto stolen = pool.try_take_claim(1).value();
+    CHECK(stolen.immediately_after(local) && stolen.task() == task);
+    CHECK(!pool.complete_claim(0, local) && !pool.complete_claim(1, local));
+    CHECK(!pool.try_take_claim(0) && pool.complete_claim(1, stolen));
+    pool.stop();
+    CHECK(!pool.try_take_claim(1));
+}
+
 void legacy_coordinator_never_admits_claim_ownership() {
     ParallelWorkers pool(1, 1, ParallelWorkers::Ownership::LegacyTasks);
     const auto identity = pool.submit(314).value();
@@ -237,6 +252,7 @@ int main() {
     wait_ownership_and_stale_tickets();
     early_wake_does_not_publish_owned_work();
     yielded_claims_never_authorize_an_old_owner();
+    nonblocking_steal_obeys_current_tenure();
     legacy_coordinator_never_admits_claim_ownership();
     for (unsigned i = 0; i != 100; ++i) concurrent_wake_and_shutdown();
 }

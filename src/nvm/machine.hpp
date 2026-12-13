@@ -309,8 +309,8 @@ struct WorkerHeapReadEvidence {
     unsigned private_write_refused = 0;
 };
 
-// Internal ordered reservation proof. Only the explicit native option
-// enables two disjoint stores; ordered retirement remains authority-only.
+// Internal FIFO reservation proofs. Native store and pure scalar profiles
+// are separately opt-in; ordered retirement always remains authority-only.
 struct ReferencePairReservationEvidence {
     bool rollback_first = false;
     unsigned reservations = 0;
@@ -342,6 +342,12 @@ struct ReferencePairReservationEvidence {
     unsigned native_reused_waves = 0;
     unsigned stale_wave_refusals = 0;
     unsigned stale_native_claim_refusals = 0;
+    bool verify_native_scalar_fragments = false;
+    unsigned scalar_fragment_grants = 0;
+    unsigned scalar_fragments_overlapped = 0;
+    unsigned scalar_graph_steps = 0;
+    unsigned scalar_trap_refusals = 0;
+    unsigned scalar_cancel_refusals = 0;
 };
 
 struct RunLimits {

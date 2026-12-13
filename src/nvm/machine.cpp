@@ -1228,7 +1228,9 @@ public:
 #ifdef NEURA_WASM_RUNTIME
             throw std::invalid_argument("reference pair reservation proof requires a native run");
 #else
-            if (limits_.tier != 0 || limits_.graph_device || limits_.jit == jit::Mode::On ||
+            if ((limits_.reference_pair_reservation->verify_native_stores &&
+                 limits_.reference_pair_reservation->verify_native_scalar_fragments) ||
+                limits_.tier != 0 || limits_.graph_device || limits_.jit == jit::Mode::On ||
                 limits_.tier_shadow || tier_shadow_enabled() || limits_.parallel_workers != 1 ||
                 !image_.transferable_layouts || !image_.callbacks.empty() || image_.native_library ||
                 std::ranges::any_of(image_.imports, [](const auto& import) { return import.name.starts_with("neura.ffi."); }) ||
@@ -8366,48 +8368,308 @@ private:
         return granted;
     }
 
-    // Only the verified store and immediately following empty poll may
-    // retire here. No graph calculation/scratch: the store is a checked
-    // identity graph (fixed scalar operands) and the poll has no graph
-    // lanes, assignments or effects. A regular turn still uses decide()
-    // and park() unchanged. No history observers, drivers, collector or
-    // user code can run while the physical deque head slot is leased.
-    void retire_reserved_fifo_turn(const ReservedReferenceTurn& admitted, bool native_wrote) noexcept {
+    void enter_reserved_fifo_turn(std::uint64_t id, Task& task, std::uint32_t function,
+                                  std::uint32_t pc, std::uint64_t call_steps) noexcept {
         auto& schedule = *scheduler_;
-        auto& ready = schedule.runnable;
-        auto& task = *admitted.owner;
-        if (ready.size() < 2 || ready.front() != admitted.task || !schedule.deciding || !frames_.empty() ||
+        const auto& ready = schedule.runnable;
+        if (ready.size() < 2 || ready.front() != id || !schedule.deciding || !frames_.empty() ||
             task.state != TaskState::Runnable) std::terminate();
         schedule.polled = false;
-        schedule.current = admitted.task;
+        schedule.current = id;
         record_selected_turn(task);
         task.continuation.restore_to(frames_);
         schedule.deciding = false;
+        if (frames_.back().function != function || frames_.back().block != pc ||
+            frames_.remaining_steps() != call_steps) std::terminate();
+    }
+
+    void charge_reserved_fifo_step(Task& task, std::uint32_t function) noexcept {
+        charge_call_steps(1);
+        ++steps_;
+        if (limits_.profile) {
+            ++task.steps;
+            ++function_steps_[function];
+        }
+    }
+
+    void retire_reserved_fifo_poll(std::uint64_t id, Task& task, std::uint32_t function,
+                                   std::uint32_t poll, std::uint32_t resume) noexcept {
+        auto& schedule = *scheduler_;
+        auto& ready = schedule.runnable;
         auto frame = frames_.back();
-        if (frame.function != admitted.function || frame.block != admitted.store ||
-            frames_.remaining_steps() != admitted.call_steps) std::terminate();
-        const auto charge = [&]() noexcept {
-            charge_call_steps(1); // Was preflighted for both parts.
-            ++steps_;
-            if (limits_.profile) {
-                ++task.steps;
-                ++function_steps_[admitted.function];
-            }
-        };
-        charge(); // Retire the irrevocable credit of this store, in order.
+        if (frame.block != poll) std::terminate();
+        charge_reserved_fifo_step(task, function);
+        frame.block = resume;
+        ++schedule.polls; // q=1, with at least one other runnable task.
+        publish_suspended_turn({id, task, frames_}, TaskState::Runnable);
+        // Consume this parked head slot without allocating deque storage.
+        std::rotate(ready.begin(), std::next(ready.begin()), ready.end());
+        schedule.deciding = true;
+    }
+
+    // No dynamic scratch or application effects are allowed in retirement.
+    void retire_reserved_fifo_turn(const ReservedReferenceTurn& admitted, bool native_wrote) noexcept {
+        auto& task = *admitted.owner;
+        enter_reserved_fifo_turn(admitted.task, task, admitted.function, admitted.store, admitted.call_steps);
+        charge_reserved_fifo_step(task, admitted.function);
         if (!native_wrote &&
             !heap_.store_existing_wide_region_word(heap_.find(admitted.handle), admitted.index, admitted.replacement))
             std::terminate();
-        frame.block = admitted.poll;
-        charge();
-        frame.block = admitted.resume;
-        ++schedule.polls; // q=1, with at least one other runnable task.
-        publish_suspended_turn({admitted.task, task, frames_}, TaskState::Runnable);
-        // Move the consumed head slot behind the other ready tasks. This
-        // realizes pop-front + push-back without allocating deque storage.
-        // The front slot is private to this turn until it has been rotated.
-        std::rotate(ready.begin(), std::next(ready.begin()), ready.end());
-        schedule.deciding = true;
+        frames_.back().block = admitted.poll;
+        retire_reserved_fifo_poll(admitted.task, task, admitted.function, admitted.poll, admitted.resume);
+    }
+
+    bool reserve_fifo_publication(ReferencePairReservationEvidence& evidence) {
+        try {
+            if (evidence.reject_capacity_first && !evidence.capacity_refusals) throw std::bad_alloc{};
+            if (auto* history = limits_.schedule) {
+                const auto size = history->size();
+                if (history->max_size() - size < 2) throw std::bad_alloc{};
+                const auto needed = size + 2;
+                if (history->capacity() < needed) {
+                    const auto grow = std::min(history->capacity() / 2, history->max_size() - needed);
+                    history->reserve(needed + grow);
+                }
+            }
+            if (limits_.profile && function_steps_.size() != image_.functions.size())
+                function_steps_.resize(image_.functions.size());
+            return true;
+        } catch (const std::bad_alloc&) {
+            ++evidence.capacity_refusals;
+            return false;
+        }
+    }
+
+    struct FifoScalarFragment {
+        ScalarSliceJob work;
+        std::array<bool, ScalarSliceJob::max_slots> scalar{};
+        Task* owner = nullptr;
+        std::uint64_t task = 0;
+        std::uint64_t call_steps = 0;
+        std::uint64_t charged = 0;
+        std::uint32_t function = 0;
+        std::uint32_t start = 0;
+        std::uint32_t poll = 0;
+        std::uint32_t resume = 0;
+        unsigned blocks = 0;
+    };
+
+    bool prepare_fifo_scalar(std::uint64_t id, FifoScalarFragment& out,
+                             ReferencePairReservationEvidence& evidence) {
+        auto& task = scheduler_->tasks.at(id);
+        const auto& frames = task.continuation.suspended();
+        if (!id || !task.started || task.state != TaskState::Runnable || task.deferred_fault ||
+            task.close_on_wake || frames.empty() || !frames.hooks.empty()) return false;
+        if (cancelled(task.context)) {
+            ++evidence.scalar_cancel_refusals;
+            return false;
+        }
+        const auto& top = frames.header(frames.size() - 1);
+        const auto& fn = image_.functions[top.function];
+        if (fn.frame_types.size() > out.scalar.size()) return false;
+        for (std::size_t i = 0; i < fn.frame_types.size(); ++i) out.scalar[i] = detached_scalar(fn.frame_types[i]);
+        out.owner = &task;
+        out.task = id;
+        out.call_steps = frames.remaining_steps();
+        out.charged = frames.charged;
+        out.function = top.function;
+        out.start = out.work.cursor = top.block;
+        auto cursor = top.block;
+        for (;;) {
+            auto& block = fn.blocks[cursor];
+            if (block.exits.size() != 1) return false;
+            const auto& exit = block.exits.front();
+            if (exit.kind != nvr::ExitKind::Continue || !exit.arguments.empty() || exit.resume >= fn.blocks.size())
+                return false;
+            const auto& graph = image_.graphs[block.graph];
+            if (exit.poll) {
+                if (out.blocks < 2 || !exit.assignments.empty() || !block.inputs.empty() ||
+                    graph.input_lanes || !graph.nodes.empty() || !graph.outputs.empty()) return false;
+                out.poll = cursor;
+                out.resume = exit.resume;
+                // ScalarSliceJob may advance only to an included PC. The
+                // sentinel provides the terminal boundary, never evaluated.
+                out.work.blocks[out.blocks].block = out.poll;
+                out.work.prepared = out.blocks + 1;
+                return true;
+            }
+            if (out.blocks == ScalarSliceJob::max_blocks - 1 ||
+                out.work.included(cursor) ||
+                !prepare_scalar_block(fn, cursor, out.work.blocks[out.blocks])) return false;
+            ++out.blocks;
+            out.work.prepared = out.blocks;
+            cursor = exit.resume;
+        }
+    }
+
+    bool evaluate_fifo_scalars(std::array<FifoScalarFragment, 2>& pair,
+                               ReferencePairReservationEvidence& evidence) {
+        auto* pool = reference_native_workers(evidence);
+        if (!pool) return false;
+        auto& a = pair[0].owner->continuation.suspended();
+        auto& b = pair[1].owner->continuation.suspended();
+        ScopedEscrowRoots roots(*this);
+        roots.first = register_escrow_roots(pair[0].task, reference_pair_attempts_, a);
+        if (!roots.first) return false;
+        roots.second = register_escrow_roots(pair[1].task, reference_pair_attempts_, b);
+        if (!roots.second) return false;
+        ParallelWorkers native(2, 2, ParallelWorkers::Ownership::StrictClaims);
+        const auto first = native.submit(pair[0].task);
+        const auto second = native.submit(pair[1].task);
+        if (!first || !second) return false;
+        const std::array tickets{*first, *second};
+        std::array<std::thread::id, 2> ids;
+        std::atomic<unsigned> checkpoint{0}, positives{0}, stale{0};
+        {
+            ScalarFrameEscrow one(a), two(b);
+            const std::array<const FrameStack*, 2> held{&one.held, &two.held};
+            const auto work = [&](std::size_t worker, NativeFifoPairWorkers::OldClaim& previous) noexcept {
+                const auto claim = native.take_claim(worker);
+                if (!claim) std::terminate();
+                const unsigned i = claim->task() == tickets[0] ? 0 : 1;
+                if (claim->task() != tickets[i]) std::terminate();
+                const auto bit = 1U << i;
+                if (previous) {
+                    if (native.owns_claim(worker, *previous) || native.complete_claim(worker, *previous))
+                        std::terminate();
+                    stale.fetch_or(bit, std::memory_order_release);
+                }
+                previous = *claim;
+                ids[i] = std::this_thread::get_id();
+                auto& fragment = pair[i];
+                auto& job = fragment.work;
+                const auto& frames = *held[i];
+                const auto top = frames.size() - 1;
+                if (frames.empty() || frames.header(top).function != fragment.function ||
+                    frames.header(top).block != fragment.start || frames.charged != fragment.charged ||
+                    frames.remaining_steps() != fragment.call_steps || !frames.hooks.empty())
+                    std::terminate();
+                for (std::size_t slot = 0; slot < fragment.scalar.size(); ++slot) {
+                    if (!fragment.scalar[slot] || !frames.initialized(top)[slot]) continue;
+                    job.initialized[slot] = true;
+                    job.slots[slot] = frames.slots(top)[slot];
+                }
+                const auto announce = [&]() noexcept {
+                    checkpoint.fetch_or(bit, std::memory_order_acq_rel);
+                    checkpoint.notify_all();
+                };
+                job.advance(fragment.blocks, [&]() noexcept {
+                    positives.fetch_or(bit, std::memory_order_acq_rel);
+                    announce();
+                    for (auto seen = checkpoint.load(std::memory_order_acquire); seen != 3;
+                         seen = checkpoint.load(std::memory_order_acquire))
+                        checkpoint.wait(seen, std::memory_order_acquire);
+                });
+                announce(); // An uninitialized input may refuse before graph 1.
+                if (!native.complete_claim(worker, *claim)) std::terminate();
+            };
+            const auto wave = pool->submit(work);
+            if (!wave) return false;
+            if (wave->generation > 1) {
+                if (!pool->refuse_stale_completion({wave->generation - 1})) std::terminate();
+                ++evidence.stale_wave_refusals;
+            }
+            if (!pool->drain(*wave)) std::terminate();
+            evidence.native_worker_park_cycles += 2;
+            if (wave->generation > 1) {
+                if (stale.load() != 3) std::terminate();
+                ++evidence.native_reused_waves;
+                evidence.stale_native_claim_refusals += 2;
+            }
+        }
+        for (const auto& fragment : pair) {
+            const auto& job = fragment.work;
+            if (job.evaluated != fragment.blocks || job.cursor != fragment.poll) {
+                ++evidence.scalar_trap_refusals;
+                return false;
+            }
+            // Validate terminal receipts before any real slot is changed.
+            auto cursor = fragment.start;
+            for (std::size_t step = 0; step < fragment.blocks; ++step) {
+                const auto& block = job.blocks[job.execution_order[step]];
+                if (block.block != cursor || block.failed || block.proposed_exit != 0 ||
+                    block.proposed_resume == nvr::absent) std::terminate();
+                cursor = block.proposed_resume;
+            }
+            if (cursor != fragment.poll) std::terminate();
+        }
+        if (positives.load() != 3 || ids[0] == ids[1]) std::terminate();
+        return true;
+    }
+
+    void retire_fifo_scalar(const FifoScalarFragment& fragment) noexcept {
+        auto& task = *fragment.owner;
+        enter_reserved_fifo_turn(fragment.task, task, fragment.function, fragment.start, fragment.call_steps);
+        auto frame = frames_.back();
+        const auto& job = fragment.work;
+        for (std::size_t i = 0; i < fragment.blocks; ++i) {
+            const auto& block = job.blocks[job.execution_order[i]];
+            const auto& exit = block.exits[0];
+            if (frame.block != block.block) std::terminate();
+            charge_reserved_fifo_step(task, fragment.function);
+            for (std::size_t word = 0; word < exit.assignments.size(); ++word) {
+                const auto slot = exit.assignments[word].first;
+                frame.slots[slot] = block.writes[word].value;
+                frame.initialized[slot] = 1;
+            }
+            frame.block = exit.resume;
+        }
+        retire_reserved_fifo_poll(fragment.task, task, fragment.function, fragment.poll, fragment.resume);
+    }
+
+    bool run_fifo_scalar_reservation(std::uint64_t allowance, ReferencePairReservationEvidence& evidence) {
+        std::array<FifoScalarFragment, 2> pair;
+        auto& ready = scheduler_->runnable;
+        try {
+            if (!prepare_fifo_scalar(ready[0], pair[0], evidence) ||
+                !prepare_fifo_scalar(ready[1], pair[1], evidence) || pair[0].task == pair[1].task) return false;
+        } catch (const std::bad_alloc&) {
+            return false;
+        }
+        const unsigned credits = pair[0].blocks + pair[1].blocks + 2;
+        if (allowance < credits || limits_.max_steps - std::min(steps_, limits_.max_steps) < credits ||
+            pair[0].call_steps <= pair[0].blocks || pair[1].call_steps <= pair[1].blocks) {
+            ++evidence.budget_refusals;
+            return false;
+        }
+        if (!reserve_fifo_publication(evidence)) return false;
+        ++evidence.reservations;
+        evidence.reserved_steps += credits;
+        const auto before = steps_, tick = scheduler_->ticks, collection = collections_;
+        const auto size = ready.size();
+        std::array<std::uint64_t, 32> original{};
+        std::ranges::copy(ready, original.begin());
+        bool evaluated = false;
+        if (evidence.rollback_first && !evidence.forced_rollbacks) {
+            ++evidence.forced_rollbacks;
+        } else {
+            try {
+                evaluated = evaluate_fifo_scalars(pair, evidence);
+            } catch (const std::bad_alloc&) {
+                // Allocation belongs only to bounded preparation, not retirement.
+            }
+        }
+        if (steps_ != before || scheduler_->ticks != tick || collections_ != collection ||
+            !scheduler_->deciding || !frames_.empty() || ready.size() != size ||
+            !std::equal(ready.begin(), ready.end(), original.begin())) std::terminate();
+        if (!evaluated) {
+            evidence.returned_steps += credits;
+            return false;
+        }
+        pair_publication(evidence, true);
+        retire_fifo_scalar(pair[0]);
+        retire_fifo_scalar(pair[1]);
+        pair_publication(evidence, false);
+        if (steps_ != before + credits || scheduler_->ticks != tick + 2 ||
+            collections_ != collection || ready.size() != size) std::terminate();
+        for (std::size_t i = 0; i < size; ++i)
+            if (ready[i] != original[(i + 2) % size]) std::terminate();
+        evidence.retired_steps += credits;
+        evidence.scalar_graph_steps += credits - 2;
+        evidence.scalar_fragments_overlapped += 2;
+        ++evidence.scalar_fragment_grants;
+        ++evidence.completed;
+        return true;
     }
 
     bool run_reference_pair_reservation(std::uint64_t allowance) {
@@ -8421,6 +8683,7 @@ private:
             scheduler_->ticks > std::numeric_limits<std::uint64_t>::max() - 2) return false;
         ++reference_pair_attempts_;
         auto& evidence = *limits_.reference_pair_reservation;
+        if (evidence.verify_native_scalar_fragments) return run_fifo_scalar_reservation(allowance, evidence);
         auto& ready = scheduler_->runnable;
         std::optional<ReservedReferenceTurn> one, two;
         try {
@@ -8455,21 +8718,8 @@ private:
                 one->owner->continuation.suspended().remaining_steps() == one->call_steps &&
                 two->owner->continuation.suspended().remaining_steps() == two->call_steps;
         };
-        try {
-            if (evidence.reject_capacity_first && !evidence.capacity_refusals) throw std::bad_alloc{};
-            if (auto* history = limits_.schedule) {
-                if (history->max_size() - schedule_size < 2) throw std::bad_alloc{};
-                const auto needed = schedule_size + 2;
-                if (history->capacity() < needed) {
-                    const auto grow = std::min(history->capacity() / 2, history->max_size() - needed);
-                    history->reserve(needed + grow);
-                }
-            }
-            if (limits_.profile && function_steps_.size() != image_.functions.size())
-                function_steps_.resize(image_.functions.size());
-        } catch (const std::bad_alloc&) {
+        if (!reserve_fifo_publication(evidence)) {
             if (!unchanged()) std::terminate();
-            ++evidence.capacity_refusals;
             return false;
         }
 

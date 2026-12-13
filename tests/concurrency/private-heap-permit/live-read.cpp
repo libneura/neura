@@ -538,14 +538,15 @@ struct SlicedReservation {
 SlicedReservation run_reserved_slices(const nvr::Image& image, std::uint64_t allowance, bool reserve,
                                       bool rollback = false, bool custom = false, unsigned quantum = 1,
                                       bool refuse_capacity = false, bool native = false, bool withdraw = false,
-                                      unsigned worker_start_limit = 2) {
+                                      unsigned worker_start_limit = 2, bool scalar = false) {
     SlicedReservation result;
     result.evidence.rollback_first = rollback;
     result.evidence.reject_capacity_first = refuse_capacity;
     result.evidence.verify_native_stores = native;
+    result.evidence.verify_native_scalar_fragments = scalar;
     result.evidence.withdraw_first_native_owner = withdraw;
     result.evidence.native_worker_start_limit = worker_start_limit;
-    if (native) result.evidence.allocation_fence = &native_allocation_fence;
+    if (native || scalar) result.evidence.allocation_fence = &native_allocation_fence;
     struct AllocationFence {
         explicit AllocationFence(const nvm::ReferencePairReservationEvidence* evidence) {
             allocation_fence = evidence;
@@ -588,6 +589,132 @@ SlicedReservation run_reserved_slices(const nvr::Image& image, std::uint64_t all
               "unexpected event during reserved-slice fixture");
         exec.complete(bindings.services.at(event->request.import)->invoke(event->request));
     }
+}
+
+nvr::Image fifo_scalar_image(nvr::Image image, bool nonbinary = false, bool managed = false,
+                                 std::uint64_t call_limit = 0) {
+    const auto empty = std::ranges::find_if(image.graphs, [](const auto& g) {
+        return !g.input_lanes && g.nodes.empty() && g.outputs.empty();
+    });
+    check(empty != image.graphs.end(), "missing empty graph for scalar boundary");
+    const auto poll_graph = static_cast<std::uint32_t>(empty - image.graphs.begin());
+    image.source_map.reset();
+    for (auto& fn : image.functions) {
+        if (fn.parameter_count < 3 || image.types[fn.frame_types[2]].kind != nvr::TypeKind::Unsigned ||
+            image.types[fn.frame_types[2]].width != 64) continue;
+        for (std::uint32_t pc = 0; pc < fn.blocks.size(); ++pc) {
+            auto& block = fn.blocks[pc];
+            if (block.exits.size() != 1) continue;
+            auto& store = block.exits.front();
+            if (store.kind != nvr::ExitKind::State || store.operation != nvr::StateOp::WriteElement) continue;
+            const auto receiver = store.arguments[0];
+            const auto& array = image.types[receiver.type];
+            if (receiver.kind != nvr::ValueKind::Slot || array.kind != nvr::TypeKind::Array ||
+                array.reference != fn.frame_types[2]) continue;
+            const nvr::Value slot{nvr::ValueKind::Slot, fn.frame_types[2], 2};
+            store.arguments[2] = slot; // The real next store consumes both scalar results.
+            const auto base = static_cast<std::uint32_t>(fn.blocks.size());
+            for (auto& from : fn.blocks)
+                for (auto& edge : from.exits)
+                    if (edge.resume == pc) edge.resume = base;
+            // Each graph toggles a different low bit. The second explicitly
+            // reads the first one's assigned slot, not a detached constant.
+            nvr::Exit poll;
+            poll.poll = true;
+            poll.resume = base + 1;
+            fn.blocks.push_back({poll_graph, {}, 0, {poll}});
+            for (std::uint32_t i = 0; i < 2; ++i) {
+                nvr::Graph graph;
+                graph.input_lanes = 64;
+                for (std::uint32_t bit = 0; bit < 64; ++bit) graph.outputs.push_back(bit == i ? 64 : bit);
+                graph.nodes.push_back({nvr::Activation::Identity, nonbinary && i == 1 ? 3 : 1, {{i, -1}}});
+                const auto graph_index = static_cast<std::uint32_t>(image.graphs.size());
+                image.graphs.push_back(std::move(graph));
+                nvr::Exit next;
+                next.resume = base + i + 2;
+                next.assignments.push_back({slot.index, {nvr::ValueKind::Lanes, slot.type, 0}});
+                if (managed && i == 1) next.assignments.push_back({receiver.index, receiver});
+                fn.blocks.push_back({graph_index, {slot}, 0, {next}});
+            }
+            poll.resume = pc;
+            fn.blocks.push_back({poll_graph, {}, 0, {poll}});
+            fn.max_steps = call_limit;
+            return nvr::load(nvr::encode(image));
+        }
+    }
+    throw std::runtime_error("missing scoped compiled scalar consumer");
+}
+
+void verify_resident_scalar_fragments(const nvr::Image& compiled) {
+    const auto image = fifo_scalar_image(compiled);
+    const auto baseline = run_reserved_slices(image, 6, false);
+    const auto pure = run_reserved_slices(image, 6, true, false, false, 1, false, false, false, 2, true);
+    const auto short_slice = run_reserved_slices(image, 5, true, false, false, 1, false, false, false, 2, true);
+    const auto parity = [](const auto& a, const auto& b) {
+        return a.steps == b.steps && a.tick == b.tick && a.schedule == b.schedule &&
+               a.function_steps == b.function_steps && a.task_sites == b.task_sites &&
+               a.peak_heap == b.peak_heap && a.peak_stack == b.peak_stack &&
+               a.output == b.output && a.status == b.status;
+    };
+    const auto& result = pure.evidence;
+    check(parity(baseline, pure) && parity(baseline, short_slice), "pure FIFO fragment changed application observables");
+    check(result.scalar_fragment_grants && result.scalar_fragment_grants == result.completed &&
+          result.scalar_graph_steps == 4 * result.completed && result.retired_steps == 6 * result.completed &&
+          result.scalar_fragments_overlapped == 2 * result.completed &&
+          result.native_worker_starts == 2 && result.native_worker_joins == 2 &&
+          result.native_reused_waves + 1 == result.completed && !result.native_writes,
+          "resident workers did not actually execute both dependent NVR graph fragments");
+    check(short_slice.evidence.budget_refusals && !short_slice.evidence.reserved_steps &&
+          !short_slice.evidence.native_worker_starts, "five caller credits started a six-credit scalar grant");
+    const auto managed = fifo_scalar_image(compiled, false, true);
+    const auto managed_reference = run_reserved_slices(managed, 6, false);
+    const auto managed_attempt = run_reserved_slices(managed, 6, true, false, false, 1, false, false, false, 2, true);
+    check(parity(managed_reference, managed_attempt) && !managed_attempt.evidence.reserved_steps,
+          "managed slot assignment entered the pure scalar fragment");
+
+    auto standard = settings(1, 100'000);
+    auto enabled = standard;
+    nvm::ReferencePairReservationEvidence evidence;
+    evidence.verify_native_scalar_fragments = true;
+    evidence.allocation_fence = &native_allocation_fence;
+    enabled.reference_pair_reservation = &evidence;
+    const auto traces = [&](const nvr::Image& tested, std::span<const std::string> args,
+                            nvm::TrapKind expected, bool trapping) {
+        const auto a = record(tested, standard, args);
+        const auto b = record(tested, enabled, args);
+        check((!trapping || b.trap.kind == expected) && nvm::write_trace(a) == nvm::write_trace(b) &&
+              nvm::replay(tested, a, args, enabled).matches &&
+              nvm::replay(tested, b, args, standard).matches,
+              "resident scalar fragment changed canonical traps or replay");
+    };
+    traces(image, {}, nvm::TrapKind::StepLimit, false);
+    check(evidence.scalar_fragment_grants > 0, "record/replay never used actual native scalar turns");
+    const auto trap_refusals = evidence.scalar_trap_refusals;
+    traces(fifo_scalar_image(compiled, true), {}, nvm::TrapKind::NonBinaryLane, true);
+    check(evidence.scalar_trap_refusals > trap_refusals,
+          "the worker never rejected an actual dynamic graph failure before canonical fallback");
+    traces(fifo_scalar_image(compiled, false, false, 70), {}, nvm::TrapKind::StepLimit, true);
+    std::cout << "resident_scalar_grants=" << result.scalar_fragment_grants
+              << " overlapping_task_fragments=" << result.scalar_fragments_overlapped
+              << " worker_graph_steps=" << result.scalar_graph_steps
+              << " short_slice_refusals=" << short_slice.evidence.budget_refusals
+              << " managed_transfer_refused=1 dynamic_refusals=" << evidence.scalar_trap_refusals << '\n';
+}
+
+void verify_scalar_cancellation(const nvr::Image& compiled) {
+    const auto image = fifo_scalar_image(compiled);
+    const auto standard = settings(1, 100'000);
+    auto enabled = standard;
+    nvm::ReferencePairReservationEvidence evidence;
+    evidence.verify_native_scalar_fragments = true;
+    enabled.reference_pair_reservation = &evidence;
+    const auto a = record(image, standard, {});
+    const auto b = record(image, enabled, {});
+    check(a.outcome.completed && b.outcome.completed && a.steps == b.steps &&
+          nvm::write_trace(a) == nvm::write_trace(b) && nvm::replay(image, a, {}, enabled).matches &&
+          nvm::replay(image, b, {}, standard).matches && evidence.scalar_cancel_refusals > 0 &&
+          !evidence.scalar_fragment_grants, "cancelled scope did not refuse worker fragments with exact parity");
+    std::cout << "cancelled_fragment_refusals=" << evidence.scalar_cancel_refusals << '\n';
 }
 
 void verify_native_pool_destruction(const nvr::Image& image) {
@@ -743,7 +870,7 @@ void reject_configuration(const nvr::Image& image) {
 
 int main(int argc, char** argv) {
     try {
-        check(argc >= 2 && argc <= 4, "expected compiled live read and optional GC/store fixtures");
+        check(argc >= 2 && argc <= 5, "expected compiled live read and optional GC/store/cancellation fixtures");
         std::ifstream file(argv[1], std::ios::binary);
         check(static_cast<bool>(file), "cannot open compiled live read fixture");
         const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), {});
@@ -759,13 +886,20 @@ int main(int argc, char** argv) {
             const std::vector<std::uint8_t> varied((std::istreambuf_iterator<char>(mixed)), {});
             verify_paired_gc_scheduler_sources(nvr::load(varied));
         }
-        if (argc == 4) {
+        if (argc >= 4) {
             std::ifstream writing(argv[3], std::ios::binary);
             check(static_cast<bool>(writing), "cannot open compiled live-wide-store fixture");
             const std::vector<std::uint8_t> varied((std::istreambuf_iterator<char>(writing)), {});
             const auto image_write = nvr::load(varied);
             verify_live_writes(image_write);
             verify_reference_pair_reservations(image_write);
+            verify_resident_scalar_fragments(image_write);
+        }
+        if (argc == 5) {
+            std::ifstream cancel(argv[4], std::ios::binary);
+            check(static_cast<bool>(cancel), "cannot open compiled scalar cancellation fixture");
+            const std::vector<std::uint8_t> varied((std::istreambuf_iterator<char>(cancel)), {});
+            verify_scalar_cancellation(nvr::load(varied));
         }
         return 0;
     } catch (const std::exception& error) {

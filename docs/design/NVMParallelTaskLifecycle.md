@@ -894,3 +894,29 @@ A failed second worker start joins the first without issuing a wave.
 Normal completion, traps, and dropping the execution join both idle
 residents. The pool owns neither application scheduling policy nor
 general NVR execution, and does not broaden the admitted store profile.
+
+### Opt-in resident scalar fragments
+
+A separate diagnostic profile grants two consecutive reference FIFO
+turns at quantum one for a narrow pure fragment: two or three verified
+Tier-0 scalar graph blocks with unconditional, nonpolling continuations,
+followed by an empty ordinary poll. No store, read, host operation,
+call, branch, shared transition, or managed input/destination belongs to
+these fragments. Both complete real frames are root-escrowed before
+moving. Each native worker copies only admitted initialized integer and
+Boolean slots into bounded scratch and evaluates its own dependent NVR
+graphs. A rendezvous after the first actual graph demonstrates overlap
+between the two worker-owned continuations. The workers neither write a
+live frame nor read or mutate the shared heap.
+
+The authority reserves the exact step count across both turns, including
+both polls and both frame call budgets, before issuing work. Both worker
+receipts are verified, frames are restored, and only then are the scalar
+slots and continuation PCs retired in order, without re-evaluating the
+graphs. Cancellation, external interaction, unmatched receipt, or a
+dynamic graph refusal means no speculative scalar slot is installed.
+The ordinary interpreter reports actual faults, including checked
+arithmetic, nonbinary graph outputs, scope behavior, and exhausted step
+budgets. The separately qualified private-store option is not mixed
+with this profile. There is no change to the default scheduler or
+performance claim.

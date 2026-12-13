@@ -1,0 +1,20 @@
+import Std.Program as program;
+
+const work = func(seed: uint64, index: uint64, value: uint64) {
+    let cells: uint64[] = [seed, seed + 1, seed + 2];
+    for (let i = 0; i < 24; i++) {
+        cells[index] = value;
+    }
+    if (cells[index] == 99) { trap_with_message("unexpected cell value"); }
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope (group) {
+            spawn work(1099511627776, 1, 1099511628000);
+            spawn work(1099511627777, 1, 0);
+            group.cancel();
+        }
+        return program.ExitCode.Ok;
+    };
+);

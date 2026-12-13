@@ -4400,7 +4400,7 @@ if(BUILD_TESTING)
         nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-channel-claim-replay nvm-observable-channel-stream nvm-observable-cancel-batch nvm-observable-scope-deadline nvm-observable-clock-checkpoint nvm-observable-ordinary-async-host nvm-observable-mixed-async-scope nvm-observable-cancellable-host-choice nvm-worker-join-completion nvm-internal-channel-replay
         nvm-private-heap-permit nvm-copied-private-read nvm-live-private-read nvm-resident-channel-replay nvm-resident-host-replay nvm-copied-private-write nvm-worker-region-arena
         nvm-worker-wide-arena nvm-worker-wide-rollback
-        nvm-escrow-root-packets nvm-ordinary-escrow-gc nvm-wide-ordinary-escrow-gc
+        nvm-escrow-root-packets nvm-ordinary-escrow-gc nvm-resident-escrow-safepoint nvm-wide-ordinary-escrow-gc
         nvm-blocking-pool nvm-dns-blocking nvm-dns-blocking-unsupported nvm-host-completion-bridge
         nvm-wait-source nvm-wait-source-epoll nvm-wait-source-io-uring nvm-stepped-host-reactor
         server-request-dispatcher server-runner-diagnostics server-request-execution

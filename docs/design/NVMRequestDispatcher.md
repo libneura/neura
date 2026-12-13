@@ -60,3 +60,43 @@ provider queues, guarantee bounded slices across supported
 tiers, and verify cancellation, recording, failure containment and
 resource accounting. No benchmark or isolation claim follows from this
 component test.
+
+## Verified serial asynchronous profile
+
+`src/server/request_execution.hpp` steps a validated, trusted serial
+image through `Execution::advance_slice`. Each request owns an NVM,
+provider registry and service instances, one `PendingRequests` domain, a
+clock, and an optional local diagnostic sink. It can share immutable image
+metadata, not globals, heap cells, wait registrations or provider state.
+The bridge selects reference-tier execution and positive step and heap
+limits. A slice is a logical step budget, not a hard wall-time bound.
+Task-enabled images, native image bindings/callbacks, and background
+providers are refused.
+
+The provider must opt into the typed `begin_async` contract. Both
+submission and attempts are nonblocking. An ordinary synchronous
+`HostService::invoke` is never used as an async fallback. A provider can
+answer immediately or supply one cancellable operation without independent
+timers. The external readiness token supplies its wait source; the owner
+arms the current turn before polling, so early signals do not require a
+new readiness edge. The signal handler for this token can run on an
+ordinary producer thread, not in an asynchronous OS signal handler. It
+does not hold its registration lock while notifying the dispatcher.
+
+Logical cancellation asks the pending operation to clean up and retires
+the request; it does not roll back committed external work. Provider work
+that continues physically must detach using its own accounted resources
+and cannot access the VM. A late notification holds only a readiness token,
+not an execution. The host must establish bounded provider queues and a
+dedicated wake policy for idle execution workers. The focused fixture runs
+two independently parked execution contexts against a test provider with
+another producer thread; it verifies distinct values, early/spurious/stale
+wakes, cancellation and cleanup. It does not measure HTTP throughput.
+
+The serial profile is not a new CLI mode, HTTP configuration, security
+sandbox or replacement for the existing worker wire protocol. Full HTTP
+multiplexing still needs an execution ID in each assignment and subsequent
+frame, per-execution flow control and deadlines, an I/O reactor with
+descriptor/timer integration, cancellation and physical cleanup accounting,
+provider affinity and pool review, a production isolation policy, and
+request-scoped recording.

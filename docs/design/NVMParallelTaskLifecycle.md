@@ -369,6 +369,37 @@ normal queued mode neither waits for a result nor guarantees one will be
 usable. No native code addresses, managed roots, shared operation results
 or real effects travel in these packets.
 
+### Exclusive scalar continuation lease
+
+A separate Tier 0 experiment uses a single worker lease instead of
+lookahead. After the normal reference dispatch, the authority verifies
+the current scalar frame and a bounded non-poll prefix. Before publishing
+its detached packet, it places the real frame stack in caller-owned
+escrow. The task remains logically running on the same dispatch tick but
+the authority has no active frame to inspect, mutate, or reuse until a
+generation-tagged terminal return. Even scalar task execution may have
+caller frames holding managed references: these stay in escrow, never in
+the worker's packet. No collection, callbacks, other task dispatches or
+provider progress happen during this initial blocking handoff.
+
+The lease reserves no more than four verified blocks, limited by the
+currently available run/active-scope step budget, the current call's
+remaining budget, and the caller's slice allowance. The worker alone
+evaluates that scalar prefix. It stops before poll, host, managed or
+scheduler operations and returns the evaluated prefix, including any
+terminal failure witness. After reacquiring the frame, the authority
+retires the actual executed steps with the normal step accounting and
+publishes checked deltas or the original trap at its actual block.
+Unspent credits are returned, not charged. A bounded failure path drains
+or revokes the worker ticket before restoring the authoritative frame.
+Each execution admits at most 16 such leases in this experiment.
+
+The installed-SDK tests compare ordinary scoped task effects, budgets,
+deadlines, traces, trap locations and one-step slices against the reference.
+The worker executes selected private continuations, but this remains a
+blocking serial authority: it does not establish same-heap worker
+concurrency, independent poll delivery or a performance gain.
+
 ## Executable check and limits
 
 From the repository root:

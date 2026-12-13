@@ -55,7 +55,7 @@ struct Observation {
 
 Observation execute(const nvr::Image& image, std::uint64_t quantum, std::uint64_t steps,
                     bool experimental, bool deadline, bool overflow = false, unsigned fail_after = ~0U,
-                    unsigned queued_workers = 0, unsigned probe = 0, bool many = false) {
+                    unsigned queued_workers = 0, unsigned probe = 0, bool many = false, bool call_budget = false) {
     Observation out;
     out.evidence.simulate_startup_failure_after = fail_after;
     out.evidence.queued_workers = queued_workers;
@@ -63,6 +63,7 @@ Observation execute(const nvr::Image& image, std::uint64_t quantum, std::uint64_
     out.evidence.verify_wait_for_result = probe == 1;
     out.evidence.verify_late_result = probe == 2;
     out.evidence.verify_reject_first_transition = probe == 3;
+    out.evidence.exclusive_scalar_lease = probe == 4;
     nvm::StringSink sink, error;
     nvm::StringSource input("");
     nvm::ConsoleWriteLine console(sink);
@@ -83,9 +84,9 @@ Observation execute(const nvr::Image& image, std::uint64_t quantum, std::uint64_
     limits.observer = &observer;
     limits.schedule = &out.schedule;
     if (experimental) limits.scalar_pair_evidence = &out.evidence;
-    const std::array<std::string, 3> args{"deadline", "overflow", "many"};
+    const std::array<std::string, 4> args{"deadline", "overflow", "many", "call-budget"};
     out.result = nvm::run(image, nvm::bind(image, providers),
-                          std::span(args).first(many ? 3 : overflow ? 2 : deadline ? 1 : 0), limits, &clock);
+                          std::span(args).first(call_budget ? 4 : many ? 3 : overflow ? 2 : deadline ? 1 : 0), limits, &clock);
     out.events = std::move(observer.events);
     out.output = sink.contents();
     return out;
@@ -145,11 +146,19 @@ void same(const Observation& reference, const Observation& candidate) {
     const auto& evidence = candidate.evidence;
     check(evidence.worker_transitions + evidence.rejected_transitions <= evidence.blocks_committed &&
           evidence.worker_writes <= 128 * evidence.worker_transitions, "invalid worker delta accounting");
-    const auto wanted = evidence.queued_workers ? evidence.queued_workers : 2;
+    const auto wanted = evidence.exclusive_scalar_lease ? 1 :
+        evidence.queued_workers ? evidence.queued_workers : 2;
     check(evidence.workers_started <= wanted && evidence.workers_started == evidence.workers_stopped &&
           (!evidence.pairs || evidence.workers_started == wanted),
           "run used an unbounded pool or did not join it");
-    if (evidence.queued_workers) {
+    if (evidence.exclusive_scalar_lease) {
+        check(evidence.pairs == 0 && evidence.queued_jobs == 0 &&
+              evidence.leases_issued == evidence.leases_settled && evidence.leases_issued <= 16 &&
+              evidence.steps_reserved <= 4 * evidence.leases_issued &&
+              evidence.steps_reserved == evidence.steps_retired + evidence.steps_returned &&
+              evidence.steps_retired <= b.steps && evidence.blocks_committed <= evidence.steps_retired,
+              "exclusive lease did not settle its exact reserved credits");
+    } else if (evidence.queued_workers) {
         check(evidence.pairs == 0 && evidence.queued_jobs <= 32 &&
               evidence.peak_worker_leases <= wanted && evidence.acquired_jobs <= evidence.queued_jobs &&
               evidence.commits <= evidence.acquired_jobs && evidence.blocks_evaluated <= 4 * evidence.queued_jobs &&
@@ -211,6 +220,85 @@ void verify_queued(const nvr::Image& image) {
     }
 }
 
+void verify_exclusive_lease(const nvr::Image& image) {
+    unsigned issued = 0, reserved = 0, retired = 0, refunded = 0, traps = 0, scalar_writes = 0;
+    const auto collect = [&](const Observation& candidate) {
+        const auto& e = candidate.evidence;
+        issued += e.leases_issued;
+        reserved += e.steps_reserved;
+        retired += e.steps_retired;
+        refunded += e.steps_returned;
+        traps += e.terminal_lease_traps;
+        scalar_writes += e.worker_writes;
+    };
+    for (auto quantum : {1, 2, 3, 7, 64, 1024}) {
+        for (auto steps : {50, 120, 1'000'000}) {
+            for (bool deadline : {false, true}) {
+                const auto base = execute(image, quantum, steps, false, deadline);
+                const auto leased = execute(image, quantum, steps, true, deadline, false, ~0U, 0, 4);
+                same(base, leased);
+                collect(leased);
+            }
+        }
+    }
+    const auto base_trap = execute(image, 1, 1'000'000, false, false, true);
+    const auto lease_trap = execute(image, 1, 1'000'000, true, false, true, ~0U, 0, 4);
+    same(base_trap, lease_trap);
+    check(lease_trap.evidence.terminal_lease_traps == 1 && lease_trap.evidence.steps_returned,
+          "terminal worker trap did not settle credits");
+    collect(lease_trap);
+    const auto base_call = execute(image, 1, 1'000'000, false, false, false, ~0U, 0, 0, false, true);
+    const auto leased_call = execute(image, 1, 1'000'000, true, false, false, ~0U, 0, 4, false, true);
+    same(base_call, leased_call);
+    check(base_call.result.trap.kind == nvm::TrapKind::StepLimit &&
+          base_call.result.trap.detail.starts_with("8 steps per call") && leased_call.evidence.leases_issued,
+          "per-call limit or worker lease was not exercised");
+    collect(leased_call);
+    check(issued && reserved > issued && retired > issued && refunded && traps && scalar_writes,
+          "multi-block exclusive lease evidence was vacuous");
+
+    nvm::RunLimits reference, enabled;
+    reference.tier = enabled.tier = 0;
+    reference.task_quantum = enabled.task_quantum = 1;
+    nvm::ScalarPairEvidence recorder;
+    recorder.exclusive_scalar_lease = true;
+    enabled.scalar_pair_evidence = &recorder;
+    const auto baseline = recorded(image, reference);
+    const auto leased = recorded(image, enabled);
+    const auto recorded_leases = recorder.leases_issued;
+    check(nvm::write_trace(baseline) == nvm::write_trace(leased) &&
+          nvm::replay(image, baseline, {}, enabled).matches &&
+          nvm::replay(image, leased, {}, reference).matches &&
+          recorded_leases > 0 && recorder.leases_issued > recorded_leases,
+          "exclusive lease legacy trace divergence or vacuous replay");
+
+    nvm::ScalarPairEvidence limited;
+    limited.exclusive_scalar_lease = true;
+    enabled.scalar_pair_evidence = &limited;
+    {
+        nvm::Execution execution(image, std::span<const std::string>{}, enabled);
+        for (unsigned i = 0; i < 200 && !limited.leases_issued; ++i) {
+            const auto start = execution.steps();
+            check(!execution.advance_slice(1), "unexpected host event before one-step lease");
+            check(execution.steps() - start <= 1, "exclusive lease overshot caller slice budget");
+        }
+        check(limited.leases_issued == 1 && limited.leases_settled == 1 &&
+              limited.steps_reserved == 1 && limited.steps_retired == 1 && !limited.workers_stopped,
+              "one-step slice did not execute exactly one reserved lease step");
+    }
+    check(limited.workers_stopped == 1, "exclusive slice abandonment left its worker live");
+
+    const auto base = execute(image, 1, 1'000'000, false, false);
+    const auto failed_start = execute(image, 1, 1'000'000, true, false, false, 0, 0, 4);
+    same(base, failed_start);
+    check(!failed_start.evidence.leases_issued && !failed_start.evidence.steps_reserved,
+          "failed exclusive worker startup reserved credits or transferred a frame");
+
+    std::cout << issued << " exclusive leases; " << reserved << " credits reserved, " << retired
+              << " retired, " << refunded << " returned; " << traps << " terminal trap(s); "
+              << scalar_writes << " scalar writes confirmed\n";
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -222,6 +310,7 @@ int main(int argc, char** argv) {
         const auto image = nvr::load(bytes);
         legacy_trace(image);
         verify_queued(image);
+        verify_exclusive_lease(image);
         unsigned pairs = 0, committed = 0, both = 0, rejected = 0, deadlines = 0;
         unsigned evaluated_blocks = 0, committed_blocks = 0, multiblock = 0;
         for (auto quantum : {1, 2, 3, 7, 64, 1024}) {

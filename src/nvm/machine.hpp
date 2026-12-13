@@ -157,6 +157,15 @@ struct ScalarPairEvidence {
     unsigned private_root_matches = 0;
     unsigned private_root_expirations = 0;
     unsigned private_root_gc_expirations = 0;
+    // Exclusive serial-authority experiment, separate from lookahead. One
+    // detached worker owns the chosen scalar prefix until terminal return.
+    bool exclusive_scalar_lease = false;
+    unsigned leases_issued = 0;
+    unsigned leases_settled = 0;
+    unsigned steps_reserved = 0;
+    unsigned steps_retired = 0;
+    unsigned steps_returned = 0;
+    unsigned terminal_lease_traps = 0;
 };
 
 struct RunLimits {

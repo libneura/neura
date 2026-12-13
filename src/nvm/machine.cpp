@@ -383,6 +383,7 @@ struct ScalarGraphBlock {
     std::uint32_t block = 0;
     std::uint32_t selector = 0;
     unsigned selector_width = 0;
+    bool contains_poll = false;
 };
 
 struct ScalarSliceJob {
@@ -803,6 +804,7 @@ public:
 
     ~State() {
 #ifndef NEURA_WASM_RUNTIME
+        stop_exclusive_scalar_pool();
         stop_queued_scalars();
         stop_scalar_pool();
         stop_parallel_workers();
@@ -973,7 +975,9 @@ public:
             const auto& evidence = *limits_.scalar_pair_evidence;
             if (evidence.queued_workers > QueuedScalarPool::max_workers ||
                 (evidence.verify_task_heap_permits && evidence.queued_workers == 0) ||
-                (evidence.verify_late_result && evidence.verify_initial_worker_barrier))
+                (evidence.verify_late_result && evidence.verify_initial_worker_barrier) ||
+                (evidence.exclusive_scalar_lease && (evidence.queued_workers || limits_.block_observer ||
+                                                      evidence.verify_late_result || evidence.verify_initial_worker_barrier)))
                 throw std::invalid_argument("unsupported scalar queue evidence configuration");
             if (!image_.transferable_layouts || !image_.callbacks.empty() || image_.native_library ||
                 std::ranges::any_of(image_.imports, [](const auto& import) { return import.name.starts_with("neura.ffi."); }) ||
@@ -1070,7 +1074,7 @@ public:
                 }
                 if (steps_ - initial_steps >= budget) break;
             }
-            if (auto event = step(wires_)) {
+            if (auto event = step(wires_, budget - (steps_ - initial_steps))) {
                 const bool ended = event->kind == Event::Kind::Completed || event->kind == Event::Kind::Trapped;
                 time_as(ended ? TierTimes::Category::Other : TierTimes::Category::Host);
                 return event;
@@ -2127,6 +2131,7 @@ private:
 
     void set_finished(Event event) {
 #ifndef NEURA_WASM_RUNTIME
+        stop_exclusive_scalar_pool();
         stop_queued_scalars();
         stop_scalar_pool();
 #endif
@@ -3615,7 +3620,7 @@ private:
         }
         scheduler.current = scheduler.runnable[position];
 #ifndef NEURA_WASM_RUNTIME
-        if (limits_.scalar_pair_evidence) {
+        if (limits_.scalar_pair_evidence && !limits_.scalar_pair_evidence->exclusive_scalar_lease) {
             if (limits_.scalar_pair_evidence->queued_workers != 0) prepare_queued_scalars(position);
             else prepare_scalar_pair(position);
         }
@@ -5564,6 +5569,7 @@ private:
         plan.exit_count = block.exits.size();
         for (std::size_t index = 0; index < block.exits.size(); ++index) {
             const auto& exit = block.exits[index];
+            plan.contains_poll |= exit.poll;
             if ((exit.kind != nvr::ExitKind::Continue && exit.kind != nvr::ExitKind::Trap) ||
                 !exit.arguments.empty() || exit.assignments.size() > ScalarSliceJob::max_slots) return false;
             auto& target = plan.exits[index];
@@ -6021,6 +6027,179 @@ private:
         evidence.worker_writes += static_cast<unsigned>(prepared.assignments.size());
         return true;
     }
+
+    // Extract only current-frame scalar data. The full frame stack goes
+    // into authority-only escrow; the worker gets no references to it.
+    bool capture_active_scalar_lease(ScalarCandidate& candidate, std::uint64_t allowance) {
+        if (frames_.empty() || !frames_.hooks.empty() || scheduler_->current == 0 ||
+            cancelled(current_task().context)) return false;
+        const auto depth = frames_.size();
+        const auto& frame = frames_.header(depth - 1);
+        if (frame.function >= image_.functions.size()) return false;
+        const auto& fn = image_.functions[frame.function];
+        if (fn.frame_types.size() > ScalarSliceJob::max_slots) return false;
+        // A live non-scalar in this frame is not part of the exclusive
+        // worker profile. Caller frames remain rooted in the escrow.
+        for (std::size_t i = 0; i < fn.frame_types.size(); ++i)
+            if (frames_.initialized(depth - 1)[i] && !detached_scalar(fn.frame_types[i])) return false;
+        auto& job = candidate.job;
+        const auto budget = std::min({static_cast<std::uint64_t>(ScalarSliceJob::max_blocks),
+                                      frames_.remaining_steps(), limits_.max_steps - steps_, allowance});
+        const auto prepare = [&](std::uint32_t block, ScalarGraphBlock& plan) {
+            return prepare_scalar_block(fn, block, plan) && !plan.contains_poll;
+        };
+        if (!budget || !prepare(frame.block, job.blocks[0])) return false;
+        job.prepared = 1;
+        for (std::size_t i = 0; i < job.prepared && job.prepared < budget; ++i) {
+            const auto& plan = job.blocks[i];
+            for (std::size_t e = 0; e < plan.exit_count && job.prepared < budget; ++e) {
+                const auto resume = plan.exits[e].resume;
+                if (resume == nvr::absent || job.included(resume)) continue;
+                if (prepare(resume, job.blocks[job.prepared])) ++job.prepared;
+            }
+        }
+        for (std::size_t i = 0; i < fn.frame_types.size(); ++i) {
+            job.initialized[i] = detached_scalar(fn.frame_types[i]) && frames_.initialized(depth - 1)[i];
+            job.slots[i] = job.initialized[i] ? frames_.slots(depth - 1)[i] : 0;
+        }
+        job.cursor = frame.block;
+        candidate.task = scheduler_->current;
+        candidate.tick = scheduler_->ticks;
+        candidate.depth = depth;
+        candidate.function = frame.function;
+        return true;
+    }
+
+    bool start_exclusive_scalar_pool() {
+        if (exclusive_scalar_pool_) return true;
+        if (exclusive_scalar_retired_) return false;
+        auto& observed = *limits_.scalar_pair_evidence;
+        ScalarPairEvidence options;
+        options.queued_workers = 1;
+        options.verify_wait_for_result = true;
+        exclusive_scalar_pool_ = std::make_unique<QueuedScalarPool>(options);
+        const auto ok = exclusive_scalar_pool_->start(observed.simulate_startup_failure_after);
+        observed.workers_started += exclusive_scalar_pool_->starts();
+        if (!ok) stop_exclusive_scalar_pool();
+        return ok;
+    }
+
+    void stop_exclusive_scalar_pool() {
+        if (!exclusive_scalar_pool_) return;
+        exclusive_scalar_pool_->stop();
+        limits_.scalar_pair_evidence->workers_stopped += exclusive_scalar_pool_->stops();
+        exclusive_scalar_pool_.reset();
+        exclusive_scalar_retired_ = true;
+    }
+
+    std::optional<Event> run_exclusive_scalar_lease(std::vector<std::int64_t>& scratch,
+                                                    std::uint64_t allowance, bool& progressed) {
+        constexpr unsigned max_leases = 16, max_attempts = 64;
+        if (exclusive_scalar_retired_ || exclusive_leases_ == max_leases ||
+            exclusive_attempts_ == max_attempts || !scheduler_ || scheduler_->current == 0 ||
+            steps_ >= limits_.max_steps) return std::nullopt;
+        ++exclusive_attempts_;
+        ScalarCandidate candidate;
+        std::unique_ptr<ScalarSliceJob> job;
+        try {
+            if (!capture_active_scalar_lease(candidate, allowance) || !start_exclusive_scalar_pool())
+                return std::nullopt;
+            job = std::make_unique<ScalarSliceJob>(std::move(candidate.job));
+        } catch (const std::bad_alloc&) {
+            return std::nullopt;
+        }
+        const auto reserved = static_cast<unsigned>(job->prepared);
+        auto& observed = *limits_.scalar_pair_evidence;
+        const auto start_steps = steps_;
+        // While escrow owns the real stack, the authority has no active
+        // frames. There are no observer, interpreter, GC or provider entries
+        // until the matching coordinator ticket has returned ownership.
+        {
+            struct Escrow {
+                FrameStack& authority;
+                FrameStack held;
+                explicit Escrow(FrameStack& frames) : authority(frames), held(std::move(frames)) {}
+                ~Escrow() { authority = std::move(held); }
+            } fence(frames_);
+            if (!frames_.empty()) std::terminate();
+            bool issued = false;
+            try {
+                const auto ticket = exclusive_scalar_pool_->submit(std::move(job));
+                if (!ticket) {
+                    stop_exclusive_scalar_pool();
+                    return std::nullopt;
+                }
+                ++exclusive_leases_;
+                ++observed.leases_issued;
+                observed.steps_reserved += reserved;
+                issued = true;
+                job = exclusive_scalar_pool_->claim(*ticket, true);
+                if (!job) stop_exclusive_scalar_pool();
+            } catch (const std::system_error&) {
+                // Settle any in-flight ticket before returning the stack,
+                // even on a native synchronization failure.
+                stop_exclusive_scalar_pool();
+                if (issued) {
+                    ++observed.leases_settled;
+                    observed.steps_returned += reserved;
+                }
+                return std::nullopt;
+            }
+        }
+        ++observed.leases_settled;
+        const auto settle_credits = [&] {
+            const auto charged = static_cast<unsigned>(steps_ - start_steps);
+            observed.steps_retired += charged;
+            observed.steps_returned += reserved - charged;
+        };
+        if (!job || job->evaluated == 0) {
+            settle_credits();
+            return std::nullopt;
+        }
+        progressed = true;
+        observed.blocks_evaluated += static_cast<unsigned>(job->evaluated);
+        time_as(TierTimes::Category::Tier0);
+        try {
+            for (std::size_t i = 0; i < job->evaluated; ++i) {
+                prepare_step(false);  // Retire a reserved credit at the same logical boundary.
+                const auto& graph = image_.graphs[active_block_->graph];
+                const auto& block = job->blocks[job->execution_order[i]];
+                std::optional<Event> event;
+                const auto frame = frames_.back();
+                if (candidate.task != scheduler_->current || candidate.tick != scheduler_->ticks ||
+                    candidate.depth != frames_.size() || candidate.function != frame.function ||
+                    block.block != frame.block || block.graph != &graph ||
+                    !std::equal(inputs_.begin(), inputs_.begin() + graph.input_lanes, block.wires.begin())) {
+                    // Settle the current real step through the ordinary
+                    // evaluator and discard the rest of the returned lease.
+                    event = finish_reference_step(scratch, false);
+                    if (event && event->kind == Event::Kind::Trapped) ++observed.terminal_lease_traps;
+                    settle_credits();
+                    return event;
+                }
+                ++observed.blocks_committed;
+                if (block.failed) {
+                    event = fail_step(*block.failed);
+                } else if (!apply_scalar_transition(block)) {
+                    auto outputs = lanes(outputs_, graph.outputs.size());
+                    for (std::size_t k = 0; k < graph.outputs.size(); ++k)
+                        outputs[k] = block.wires[graph.outputs[k]];
+                    event = finish_active_step();
+                }
+                if (event) {
+                    if (event->kind == Event::Kind::Trapped) ++observed.terminal_lease_traps;
+                    settle_credits();
+                    return event;
+                }
+            }
+        } catch (const Fault& failure) {
+            ++observed.terminal_lease_traps;
+            settle_credits();
+            return trap(failure);
+        }
+        settle_credits();
+        return std::nullopt;
+    }
 #endif
 
     std::optional<Event> finish_reference_step(std::vector<std::int64_t>& scratch, bool deferred_inputs) {
@@ -6067,8 +6246,24 @@ private:
         return finish_active_step();
     }
 
-    std::optional<Event> step(std::vector<std::int64_t>& scratch) {
+    std::optional<Event> step(std::vector<std::int64_t>& scratch,
+                              [[maybe_unused]] std::uint64_t allowance = std::numeric_limits<std::uint64_t>::max()) {
         if (tier_) return tier_step(scratch);
+#ifndef NEURA_WASM_RUNTIME
+        if (limits_.scalar_pair_evidence && limits_.scalar_pair_evidence->exclusive_scalar_lease) {
+            try {
+                if (!started_) start();
+                if (scheduler_ && scheduler_->deciding) {
+                    if (auto event = decide()) return event;
+                }
+            } catch (const Fault& failure) {
+                return trap(failure);
+            }
+            bool progressed = false;
+            if (auto event = run_exclusive_scalar_lease(scratch, allowance, progressed)) return event;
+            if (progressed) return std::nullopt;
+        }
+#endif
         GraphStep current;
         if (auto event = begin_step(current)) return event;
         time_as(TierTimes::Category::Tier0);
@@ -7445,6 +7640,10 @@ private:
         bool retired = false;
     };
     std::unique_ptr<QueuedScalarState> queued_scalars_;
+    std::unique_ptr<QueuedScalarPool> exclusive_scalar_pool_;
+    unsigned exclusive_attempts_ = 0;
+    unsigned exclusive_leases_ = 0;
+    bool exclusive_scalar_retired_ = false;
     std::unique_ptr<ScalarPair> scalar_pair_;
     unsigned scalar_pair_attempts_ = 0;
     unsigned scalar_pair_evaluations_ = 0;

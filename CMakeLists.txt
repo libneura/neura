@@ -1530,12 +1530,12 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     neura_target_defaults(neura_stepped_host_reactor_tests)
     if(NEURA_SDK)
         add_test(NAME nvm-stepped-host-reactor COMMAND ${CMAKE_COMMAND}
-            "-DNEURA=$<TARGET_FILE:neura>"
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
             "-DHARNESS=$<TARGET_FILE:neura_stepped_host_reactor_tests>"
             "-DPROGRAM=${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/stepped-host.nra"
             "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/stepped-host.nvr"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend/stepped-host.cmake")
-        set_tests_properties(nvm-stepped-host-reactor PROPERTIES TIMEOUT 90)
+        set_tests_properties(nvm-stepped-host-reactor PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
     endif()
 endif()
 
@@ -3847,7 +3847,7 @@ if(BUILD_TESTING)
         nvm-mutator-rendezvous nvm-rendezvous-roots nvm-internal-shared-heap-proof
         nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-internal-channel-replay
         nvm-blocking-pool nvm-dns-blocking nvm-dns-blocking-unsupported nvm-host-completion-bridge
-        nvm-wait-source nvm-wait-source-epoll nvm-wait-source-io-uring
+        nvm-wait-source nvm-wait-source-epoll nvm-wait-source-io-uring nvm-stepped-host-reactor
         server-request-dispatcher server-runner-diagnostics server-request-execution
         server-worker-wire server-worker-channel server-worker-mux server-worker-mux-socket
         server-worker-mux-loop server-mux-bodyless-app

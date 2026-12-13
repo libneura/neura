@@ -148,3 +148,9 @@ isolation, or establish that the generator has spare capacity.
 M0 remains open pending instrumented reruns, bottleneck ranking, finalized
 workload profiles and a resource-matched Java baseline. Replay fixtures,
 isolation review and production soak evidence are independent requirements.
+
+The sustained W1 procedure is in `tests/bench-service/README.md` with
+a frozen draft profile, alternating repeated run planner, cgroup v2
+capture and fail-closed result reducer. Smoke output is not a supported
+sustained input. The shared development sandbox did not expose a cgroup
+v2 mount suitable for qualification, and no sustained comparison ran.

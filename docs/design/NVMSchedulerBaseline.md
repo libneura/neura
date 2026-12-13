@@ -154,3 +154,7 @@ a frozen draft profile, alternating repeated run planner, cgroup v2
 capture and fail-closed result reducer. Smoke output is not a supported
 sustained input. The shared development sandbox did not expose a cgroup
 v2 mount suitable for qualification, and no sustained comparison ran.
+The sustained Java W1 candidate is the version-pinned embedded Tomcat
+virtual-thread reference in that runbook, not the JDK smoke server.
+The Tomcat reference passed a local wire smoke; it has no matched,
+warmed throughput measurement yet.

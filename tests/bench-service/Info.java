@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
+import java.util.regex.Pattern;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -13,6 +14,20 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class Info {
     private static final AtomicInteger sequence = new AtomicInteger();
     private static final String prefix = HexFormat.of().toHexDigits(ThreadLocalRandom.current().nextLong());
+
+    private static final Pattern QUERY = Pattern.compile("n=[0-9]{1,9}");
+
+    static boolean valid(String method, String path, String query) {
+        // Only the controlled numeric W1 query can be interpolated without escaping.
+        return method.equals("GET") && path.equals("/info") && query != null && QUERY.matcher(query).matches();
+    }
+
+    static byte[] body(String method, String query, String peer) {
+        String id = prefix + "-" + HexFormat.of().toHexDigits(sequence.incrementAndGet());
+        return ("{\"method\":\"" + method + "\",\"query\":\"" + query
+                + "\",\"client\":\"" + peer + "\",\"id\":\"" + id + "\"}")
+                .getBytes(StandardCharsets.UTF_8);
+    }
 
     private static void info(HttpExchange exchange) throws IOException {
         try (exchange) {
@@ -22,17 +37,12 @@ public final class Info {
                 exchange.sendResponseHeaders(500, -1);
                 return;
             }
-            // Only the controlled numeric W1 query can be interpolated without escaping.
-            if (!method.equals("GET") || !exchange.getRequestURI().getRawPath().equals("/info")
-                    || query == null || !query.matches("n=[0-9]{1,9}")) {
+            if (!valid(method, exchange.getRequestURI().getRawPath(), query)) {
                 exchange.sendResponseHeaders(400, -1);
                 return;
             }
             String peer = exchange.getRemoteAddress().getAddress().getHostAddress();
-            String id = prefix + "-" + HexFormat.of().toHexDigits(sequence.incrementAndGet());
-            byte[] body = ("{\"method\":\"" + method + "\",\"query\":\"" + query
-                    + "\",\"client\":\"" + peer + "\",\"id\":\"" + id + "\"}")
-                    .getBytes(StandardCharsets.UTF_8);
+            byte[] body = body(method, query, peer);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, body.length);
             exchange.getResponseBody().write(body);

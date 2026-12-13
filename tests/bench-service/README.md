@@ -130,3 +130,77 @@ separately. This reducer validates normalized inputs, not truth of
 the adapter's data, production framework configuration, unrelated
 process interference, application safety or other workloads. Review
 raw artifacts and controls before making a competitive claim.
+
+## Pinned Java virtual-thread reference
+
+`TomcatInfo.java` uses embedded Apache Tomcat 11.0.30, the HTTP/1.1 NIO
+connector and an actual Jakarta servlet. It uses Tomcat's internal
+[`useVirtualThreads` executor](https://tomcat.apache.org/tomcat-11.0-doc/config/http.html)
+and refuses successful application work if the request is not executing
+on a virtual thread. It binds to IPv4 loopback only, serves one route,
+and shares the JDK smoke fixture's response and input contract. Each
+request computes its own response, including a unique ID. No database,
+benchmark shortcut, caching, TLS or compression. This is a reference
+for **W1 only**, not a framework comparison or enterprise suite.
+
+Build using a full JDK 21+ with `javac`, shell, `curl` and `sha256sum`.
+The build has no other dependencies or annotation-processing plugins.
+Both exact transitive artifacts are listed with SHA-256 in
+`tomcat.sha256`. Use a clean directory for each archived build:
+
+```sh
+sh tests/bench-service/tomcat-build.sh fetch build/w1-java
+sh tests/bench-service/tomcat-build.sh build build/w1-java
+java -version
+javac -version
+```
+
+For competition, pin the exact distribution, update and build of a
+maintained JDK 25 LTS, record its digest and command line, and reuse it
+throughout the matrix. JDK 25 includes
+[JEP 491](https://openjdk.org/jeps/491), reducing pinning at monitors.
+The smoke environment used Debian OpenJDK 21.0.13.1. The Tomcat point
+release and its dependencies are frozen for one evidence release;
+change them only in an explicitly versioned baseline.
+
+Example two-physical-core, 1 GiB service-domain profile (apply this
+cgroup budget externally to the entire Java or Neura service, as
+described above). Earmark two other physical cores for the generator.
+Use the following command inside the service domain. The final
+directory must exist and be empty.
+
+```sh
+instance=$(mktemp -d)
+java -Xms512m -Xmx512m -XX:+UseG1GC -XX:ActiveProcessorCount=2 \
+  -Djdk.virtualThreadScheduler.parallelism=2 \
+  -Djdk.virtualThreadScheduler.maxPoolSize=2 \
+  -cp 'build/w1-java/classes:build/w1-java/*' TomcatInfo 18082 128 128 "$instance"
+```
+
+The last numeric inputs are HTTP port, maximum connections and listen
+backlog. The documented profile uses 64 generator lanes without
+pipelining; the per-connection request limit is disabled on the Java
+side and the idle/read timeout is 5 s. Match the connection policy on
+Neura or record a separate named profile. A bounded number of TCP
+connections is not itself a general-purpose request queue bound.
+[Carrier settings](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Thread.html)
+bound the JVM's virtual-thread scheduler, not the entire JVM: GC,
+compiler, socket poller and server host threads must all still be
+charged to the same cgroup. Heap size is not the physical memory
+limit. Do not set Tomcat platform-thread `maxThreads` and assume it
+controls a virtual-thread executor.
+
+Run the low-rate wire check before taking any measurements:
+
+```sh
+python3 tests/bench-service/w1.py --port 18082 --output build/w1-java/wire.json
+```
+
+For a measured slot, warm each service independently at the offered
+rate for at least the manifest duration. Predeclare a stability
+criterion (for example, three consecutive equal-length warmup windows
+with stable goodput, p99 and no increasing queue). Abort unstable
+slots and report them; never include warmup, startup or an actively
+compiling JVM window in the warm sample. Preserve JIT/GC diagnostics
+and CPU time from the warm sample rather than moving them outside its
+accounting. Startup is a separate result.

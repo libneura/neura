@@ -3929,7 +3929,7 @@ if(BUILD_TESTING)
         nvm-resource-budget nvm-internal-parallel-trace nvm-parallel-workers
         nvm-mutator-rendezvous nvm-rendezvous-roots nvm-internal-shared-heap-proof
         nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-internal-channel-replay
-        nvm-private-heap-permit nvm-copied-private-read nvm-copied-private-write
+        nvm-private-heap-permit nvm-copied-private-read nvm-copied-private-write nvm-escrow-root-packets
         nvm-blocking-pool nvm-dns-blocking nvm-dns-blocking-unsupported nvm-host-completion-bridge
         nvm-wait-source nvm-wait-source-epoll nvm-wait-source-io-uring nvm-stepped-host-reactor
         server-request-dispatcher server-runner-diagnostics server-request-execution

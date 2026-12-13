@@ -60,6 +60,10 @@ void validate_shape(const Operation& op) {
             if (!op.result) break;
             if (op.input == none ? op.object || op.occurrence : !op.input || !op.object || !op.occurrence) break;
             return;
+        case Step::ScopeCancelBatch:
+            if (op.result && op.object >= 2 && op.object <= observable_scope_wait_limit &&
+                op.input == none && !op.occurrence) return;
+            break;
         case Step::ScopeDeadlineArm:
             if (!op.object || !op.occurrence || op.input != none || op.result >= INT64_MAX) break;
             return;
@@ -265,6 +269,10 @@ EventKey key(const Operation& op) {
 Gate::Gate(std::span<const std::uint8_t> bytes, const Manifest& manifest, std::size_t max_events)
     : capture_(decode(bytes, manifest, max_events)) {}
 
+const Operation* Gate::next_operation() const noexcept {
+    return cursor_ < capture_.events.size() ? &capture_.events[cursor_].operation : nullptr;
+}
+
 GateDecision Gate::inspect() const {
     if (terminal_) return *terminal_;
     GateDecision decision{GateStatus::ready, cursor_, {}, {}, {}};
@@ -362,14 +370,24 @@ void ObservableChannelStream::prepare_batch(std::span<const ObservableEvent> eve
     if (!attached_ || state_ != State::open || pending_count_ || events.empty() || events.size() > pending_.size())
         fail("observable transaction already active, closed, or over its batch bound");
     const auto& first = events.front();
-    if (events.size() == 2) {
-        const auto& second = events[1];
-        if (!allows_scope_deadline() || first.kind != Step::ScopeDeadlineExpire || second.kind != Step::ScopeCancel ||
-            second.actor != first.actor || second.tick != first.tick || second.result != first.channel ||
-            second.waiter == no_waiter)
+    if (first.kind == Step::ScopeCancelBatch) {
+        if (!allows_scope_cancel_batch() || events.size() < 3 || first.channel != events.size() - 1)
+            fail("unsupported scope cancellation batch");
+        std::uint64_t previous = 0;
+        for (const auto& member : events.subspan(1)) {
+            if (member.kind != Step::ScopeCancel || member.actor != first.actor || member.tick != first.tick ||
+                member.result != first.result || member.waiter <= previous || member.waiter == no_waiter)
+                fail("noncanonical scope cancellation batch member");
+            previous = member.waiter;
+        }
+    } else if (events.size() != 1 || first.kind == Step::ScopeDeadlineExpire) {
+        if (!allows_scope_deadline() || events.size() != 2 || first.kind != Step::ScopeDeadlineExpire)
             fail("unsupported compound observable commitment");
-    } else if (first.kind == Step::ScopeDeadlineExpire ||
-               (first.kind == Step::ScopeDeadlineArm && !allows_scope_deadline())) {
+        const auto& second = events[1];
+        if (second.kind != Step::ScopeCancel || second.actor != first.actor || second.tick != first.tick ||
+            second.result != first.channel || second.waiter == no_waiter)
+            fail("unsupported compound observable commitment");
+    } else if (first.kind == Step::ScopeDeadlineArm && !allows_scope_deadline()) {
         fail("unsupported observable clock commitment");
     }
     try {
@@ -387,6 +405,18 @@ void ObservableChannelStream::prepare_batch(std::span<const ObservableEvent> eve
                 credits_[i].emplace(std::move(*next));
             }
             pending_[i] = op;
+        }
+        if (gate_ && allows_scope_cancel_batch() &&
+            (first.kind == Step::ScopeCancelBatch || first.kind == Step::ScopeCancel)) {
+            // A checksummed capture can append a false extra member even
+            // when every actual member and the count header matched. A scope
+            // can commit cancellation only once, at the represented turn.
+            const auto* next = gate_->next_operation();
+            if (next && next->kind == Kind::observable_commit && next->task == first.actor &&
+                next->site == first.tick && next->result == first.result &&
+                (next->phase == static_cast<std::uint8_t>(Step::ScopeCancel) ||
+                 next->phase == static_cast<std::uint8_t>(Step::ScopeCancelBatch)))
+                throw InvalidCapture("unexpected continuation of scope cancellation batch");
         }
         // A late refusal abandons the entire run and all reservations.
         // No guest mutation is possible until this compound gate returns.

@@ -981,8 +981,8 @@ This is lossless only for the specified channel protocol in the
 reference scheduler, with no platform clock, native workers or host
 providers. It does not represent independent scheduler effects
 generally. The channel-only policy does not admit timer expiry;
-multi-wait cancellation requires atomic journal reservation for
-the whole affected set. Buffered or reverse
+multi-wait cancellation uses the separate policy below with
+atomic journal reservation for the whole affected set. Buffered or reverse
 delivery, select, arbitrary provider outcomes, and a general
 parallel event model remain unqualified. There is no public v5 mode.
 
@@ -1020,3 +1020,28 @@ traces. Simultaneous deadlines, timer-object waits, replacement or
 disarming of a live observed deadline, arbitrary providers and
 parallel linearization are unrepresented. They need distinct
 audited commitments before they can enter any general v5/M6 mode.
+
+
+### Bounded explicit scope cancellation
+
+The internal `ScopedCancelBatch` stream policy admits one explicit
+scope cancellation affecting up to eight ordinary unbuffered signed
+32-bit receivers, including waiters on independent channels. Its
+multi-receiver envelope records the expected count followed by one
+channel, task and registration generation per canonical ascending
+task ID. The VM validates all affected FIFO registrations without
+changing them, then reserves every record or matches every replay
+record before marking the scope or waking any receiver. An omitted,
+reordered, wrong or added suffix aborts the execution before the
+first cancellation effect. Insufficient capacity aborts even if
+all but the final receipt fit. No incomplete capture can be exported.
+
+The no-receiver and single-receiver records retain their prior
+representation. The separate deadline policy still requires exactly
+one affected receiver and preserves the timer/cancel envelope.
+Multi-arm waits, timers, buffered channels, provider operations and
+other parallel synchronization are not added by this policy.
+`nvm-observable-cancel-batch` checks recipients across two target
+channels and confirms a third, independent receiver survives with
+its original registration. On rejection it inspects the actual
+queue positions, generation, and scope cancellation state.

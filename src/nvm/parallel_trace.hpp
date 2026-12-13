@@ -203,6 +203,8 @@ public:
     [[nodiscard]] GateDecision finish(std::uint64_t outcome);
 
 private:
+    friend class ObservableChannelStream;
+    [[nodiscard]] const Operation* next_operation() const noexcept;
     GateDecision compare(const Operation& operation);
     GateDecision fail(GateDecision decision, GateStatus status);
     GateDecision advance(GateDecision decision);
@@ -217,7 +219,7 @@ private:
 // scheduler. The same owner invokes it in order for one Execution only.
 class ObservableChannelStream final : public ObservableStream {
 public:
-    enum class Policy { ChannelsOnly, ScopedDeadline };
+    enum class Policy { ChannelsOnly, ScopedDeadline, ScopedCancelBatch };
     ObservableChannelStream(Manifest manifest, std::size_t capacity, Policy policy = Policy::ChannelsOnly);
     ObservableChannelStream(std::span<const std::uint8_t> capture, Manifest manifest, std::size_t capacity,
                             Policy policy = Policy::ChannelsOnly);
@@ -225,6 +227,7 @@ public:
     void attach() override;
     void prepare_batch(std::span<const ObservableEvent>) override;
     [[nodiscard]] bool allows_scope_deadline() const noexcept override { return policy_ == Policy::ScopedDeadline; }
+    [[nodiscard]] bool allows_scope_cancel_batch() const noexcept override { return policy_ == Policy::ScopedCancelBatch; }
     void published() override;
     void complete(std::uint32_t status) override;
     void abandon() noexcept override;
@@ -237,8 +240,8 @@ private:
     [[noreturn]] void fail(const char*);
     std::optional<Journal> journal_;
     std::optional<Gate> gate_;
-    std::array<std::optional<Journal::Ticket>, 2> credits_;
-    std::array<Operation, 2> pending_{};
+    std::array<std::optional<Journal::Ticket>, observable_scope_wait_limit + 1> credits_;
+    std::array<Operation, observable_scope_wait_limit + 1> pending_{};
     std::size_t pending_count_ = 0;
     const Policy policy_;
     State state_ = State::open;

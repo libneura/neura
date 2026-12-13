@@ -5069,11 +5069,13 @@ private:
         }
     }
 
-    ObservableEvent observable_cancel(std::uint64_t id) {
+    std::size_t observable_cancel(std::uint64_t id, std::span<ObservableEvent> members) {
+        // The scheduler's ordered task map is also the canonical wake
+        // order in commit_scope_cancellation. No guest state is touched.
         constexpr auto no_waiter = std::numeric_limits<std::uint64_t>::max();
         ObservableEvent event{ObservableEvent::Kind::ScopeCancel, scheduler_->current, scheduler_->ticks,
                               0, no_waiter, 0, id};
-        if (!limits_.observable_stream) return event;
+        std::size_t count = 0;
         for (const auto& [task_id, task] : scheduler_->tasks) {
             if (!task_id || task.state == TaskState::Finished || !within(task.context, id)) continue;
             if (task.state == TaskState::Receiving) {
@@ -5081,21 +5083,23 @@ private:
                 const auto queued = [&](const Waiter& wait) { return wait.task == task_id; };
                 const auto found = std::ranges::find_if(target.receivers, queued);
                 const auto registered = observable_waits_->find(task_id);
-                if (event.waiter != no_waiter || !observable_rendezvous(target) || found == target.receivers.end() ||
+                if (count == members.size() || !observable_rendezvous(target) || found == target.receivers.end() ||
                     std::ranges::count_if(target.receivers, queued) != 1 || registered == observable_waits_->end() ||
                     found->select_arm() || !found->generation || found->generation != registered->second ||
                     cancelled(task.context))
-                    unsupported_observable("scope cancellation does not have one exact observable wait");
+                    unsupported_observable("scope cancellation exceeds its bound or has an invalid observable wait");
                 event.channel = target.number;
                 event.waiter = task_id;
                 event.generation = found->generation;
+                members[count++] = event;
             } else if (task.state == TaskState::Sending || task.state == TaskState::Selecting ||
                        task.state == TaskState::HostWait || task.state == TaskState::TimerWait ||
                        task.state == TaskState::GuardWait) {
                 unsupported_observable("unrepresented scope cancellation wake-up");
             }
         }
-        return event;
+        if (!count) members[count++] = event;
+        return count;
     }
 
     // Requests cancellation of a scope's tasks and all their descendants.
@@ -5105,7 +5109,22 @@ private:
         if (scope.cancelled) return;
         if (observable_deadline_ && within(observable_deadline_->scope, id))
             unsupported_observable("explicit cancel of an armed scope is outside this profile");
-        ObservableTransaction evidence(limits_.observable_stream, observable_cancel(id));
+        auto* stream = limits_.observable_stream;
+        if (!stream) {
+            commit_scope_cancellation(id, scope);
+            return;
+        }
+        constexpr auto no_waiter = std::numeric_limits<std::uint64_t>::max();
+        std::array<ObservableEvent, observable_scope_wait_limit + 1> events{};
+        const auto count = observable_cancel(id, std::span(events).subspan(1).first(
+            stream->allows_scope_cancel_batch() ? observable_scope_wait_limit : 1));
+        auto batch = std::span(events).subspan(1, count);
+        if (count > 1) {
+            events[0] = {ObservableEvent::Kind::ScopeCancelBatch, scheduler_->current, scheduler_->ticks,
+                         count, no_waiter, 0, id};
+            batch = std::span(events).first(count + 1);
+        }
+        ObservableTransaction evidence(stream, batch);
         commit_scope_cancellation(id, scope);
         evidence.publish();
     }
@@ -6418,7 +6437,8 @@ private:
             found->second.deadline != first->first || found->second.cancelled || found->second.deadline_passed)
             unsupported_observable("stale or unsupported observable deadline expiry");
         const auto target = observable_deadline_->scope;
-        auto cancel = observable_cancel(target);
+        ObservableEvent cancel{};
+        observable_cancel(target, std::span(&cancel, 1));
         if (cancel.waiter == UINT64_MAX) unsupported_observable("observable expiry requires one live receiver");
         cancel.actor = found->second.owner;
         const std::array events{ObservableEvent{ObservableEvent::Kind::ScopeDeadlineExpire, found->second.owner,
@@ -6448,6 +6468,22 @@ private:
         });
         return Execution::ObservableDeadlineDebug{value.scope, value.generation, value.deadline,
             linked, found->second.deadline_passed, found->second.cancelled};
+    }
+
+    std::optional<Execution::ObservableReceiverDebug> observable_receiver_debug(std::uint64_t id) const {
+        if (!observable_waits_ || !scheduler_) return {};
+        const auto task = scheduler_->tasks.find(id);
+        if (task == scheduler_->tasks.end() || task->second.state != TaskState::Receiving) return {};
+        const auto chan = scheduler_->channels.find(task->second.waiting_for);
+        if (chan == scheduler_->channels.end()) return {};
+        const auto& queue = chan->second.receivers;
+        const auto has_id = [id](const Waiter& waiter) { return waiter.task == id; };
+        const auto head = std::ranges::find_if(queue, has_id);
+        const auto registered = observable_waits_->find(id);
+        return Execution::ObservableReceiverDebug{task->second.context, chan->second.number,
+            head == queue.end() ? 0 : head->generation, registered == observable_waits_->end() ? 0 : registered->second,
+            static_cast<std::size_t>(std::distance(queue.begin(), head)), queue.size(),
+            static_cast<std::size_t>(std::ranges::count_if(queue, has_id)), cancelled(task->second.context)};
     }
 
     // Expires every timer and scope deadline at or before `now`.
@@ -12824,6 +12860,9 @@ std::size_t Execution::advance_clock(std::int64_t now) {
 }
 std::optional<Execution::ObservableDeadlineDebug> Execution::observable_deadline_debug() const {
     return state_->observable_deadline_debug();
+}
+std::optional<Execution::ObservableReceiverDebug> Execution::observable_receiver_debug(std::uint64_t task) const {
+    return state_->observable_receiver_debug(task);
 }
 std::vector<TaskSiteProfile> Execution::task_profile() const { return state_->task_profile(); }
 std::string Execution::location(std::uint32_t function, std::uint32_t block) const {

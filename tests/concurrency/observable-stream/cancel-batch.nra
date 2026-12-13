@@ -1,0 +1,44 @@
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+const wait = func(input: channels.Receiver<int>) -> int {
+    return match (input.receive()) {
+        channels.Received.Value(value) => value,
+        channels.Received.Cancelled => -1,
+        _ => -2,
+    };
+};
+
+const yieldToReceivers = func() -> int {
+    let value = 0;
+    for (let i = 0; i < 120; i++) { value += i; }
+    return value;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let first = channels.open<int>(0);
+        let second = channels.open<int>(0);
+        let independent = channels.open<int>(0);
+        scope {
+            let peer = spawn wait(independent[1]);
+            scope (cohort) {
+                let target0 = spawn wait(first[1]);
+                let target1 = spawn wait(second[1]);
+                if (args.length >= 1) { spawn wait(first[1]); }
+                if (args.length >= 2) { spawn wait(second[1]); }
+                if (args.length >= 3) { spawn wait(first[1]); }
+                if (args.length >= 4) { spawn wait(second[1]); }
+                if (args.length >= 5) { spawn wait(first[1]); }
+                if (args.length >= 6) { spawn wait(second[1]); }
+                if (args.length >= 7) { spawn wait(first[1]); }
+                if (yieldToReceivers() != 7140) { return program.ExitCode.Failure; }
+                cohort.cancel();
+                if (target0.join() != -1 || target1.join() != -1) { return program.ExitCode.Failure; }
+            }
+            let _ = independent[0].send(17);
+            if (peer.join() != 17) { return program.ExitCode.Failure; }
+        }
+        return program.ExitCode.Ok;
+    };
+);

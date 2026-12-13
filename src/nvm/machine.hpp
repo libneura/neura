@@ -936,6 +936,14 @@ public:
         bool operator==(const ObservableDeadlineDebug&) const = default;
     };
     std::optional<ObservableDeadlineDebug> observable_deadline_debug() const;
+    // Internal diagnostic over the actual receiver queue and registration map.
+    struct ObservableReceiverDebug {
+        std::uint64_t scope, channel, queue_generation, registered_generation;
+        std::size_t queue_position, queue_size, matching_entries;
+        bool cancelled;
+        bool operator==(const ObservableReceiverDebug&) const = default;
+    };
+    std::optional<ObservableReceiverDebug> observable_receiver_debug(std::uint64_t task) const;
     // The scheduling decisions made so far; zero for an image without tasks.
     std::uint64_t tick() const;
     // The most values buffered in channels at once, and the most

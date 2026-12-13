@@ -66,3 +66,117 @@ tick or started marker respectively.
   `6ea5282a4`; they are format regression cases, not captures from historical
   releases. These tests supplement rather than replace the live I/O,
   cancellation, schedule and malformed-input suites.
+
+## Parallel capture boundary (M1)
+
+Record behavior, not the physical schedule. Preserve per-task results,
+shared observations, task and scope outcomes, cancellations, limit traps,
+external inputs and effect order. Exclude CPU timing, worker placement,
+physical addresses, invisible GC and optimization choices. A replay with one
+worker may differ in all of these. Reject strict recording before execution if
+an image, provider, native call, tier or ordering mode can bypass the event
+contract. Keep C15 restrictions. Do not infer repeatable parallel execution
+from poll counts or a scheduler seed.
+
+### Identity and compatibility
+
+A future v5 header must bind the image digest, runtime compatibility ID,
+standard library and provider interfaces, platform/ABI requirements, initial
+state or verified checkpoint, effective service and scheduler configuration,
+resource limits and recording policy. Record worker count as provenance,
+not as an eligibility constraint. Only accept equivalent mappings of logical
+operation sites and resource charges across tiers. Reject mismatches before
+running code. No v5 byte encoding or CLI switch is specified here.
+
+- Namespace all IDs by the recorded execution. A task path extends its
+  parent's path by the parent's next committed spawn index. A logical
+  object's creation ID pairs its creator with a creation index. Initially
+  present objects require an explicit checkpoint mapping. Preserve any
+  public identity numbering separately. Never recycle IDs in a capture;
+  fail before counter overflow.
+- An operation key is (task path, stable image site, dynamic occurrence,
+  phase). Keep occurrence state in the suspended task, not in a worker.
+  One wait may have several arm indices, but only one resolution phase.
+  Host completions identify the originating submission, not the reactor
+  thread. Internal slot generations protect lifetime independently of these IDs.
+- An event carries its global ordinal, operation key, kind, ordered object and
+  arm IDs, semantic inputs, dependencies, result or error and cancellation
+  disposition. The initial dependency is the entire preceding prefix; check
+  object lifetimes, eligibility and matching registrations as well. A
+  deterministic result is an assertion, not permission to force that value.
+
+| Event family | Validate at the committed transition |
+| --- | --- |
+| Spawn, scope open/close, task exit, join | Parentage, child result publication, scope drain and exception propagation; join cannot be cancelled. |
+| Wait registration, wake, channel operation, select | Eligible FIFO waiter, buffer position or direct handoff, closed state, chosen arm and peer. A composite transition resolves both sides once. Losing registrations have no effect. |
+| Guard, monitor, pointer kernel, atomic, static initialization | Owner, publication, observed value and modification. Start with sequential consistency; reject unsupported weaker orderings. Include SharedPointer, AtomicPointer and LockedPointer operations. |
+| Cancellation request, delivery, deadline, timer | Target scope, legal interruption boundary and winner. Distinguish logical cancellation from physical completion. |
+| Clock, entropy, host submission/completion, console and external effect | Provider identity, arguments, recorded typed response, observable intent and outcome; never use host time to order replay. |
+| Resource charge or trap, identity, weak/soft reference or finalization | Legal logical budget result, identity observation and observable collector outcome; never infer them from physical credits or heap placement. |
+
+### Serialization and replay gating
+
+1. Prepare bounded storage for the record, result and any wake notifications
+   **before** acquiring transition locks. Keep emergency space to abort. A
+   full recorder may apply backpressure outside the lock set, abort strict
+   execution before commit or mark a diagnostic capture incomplete.
+2. Acquire the run transition mutex, then distinct affected scheduler
+   objects in stable order, then affected queues in stable order. Revalidate
+   pins, ownership, operation inputs, budget and cursor. Drop locks and retry
+   if preparation was insufficient. Never wait for the next event under a
+   lock. In particular, a replay-ineligible attempt cannot hold the last
+   buffer credit needed for its predecessor.
+3. At the same linearization point, commit the operation and publish its
+   initialized record with the next sequence number. Do not assign sequence
+   numbers at dispatch or after unlocking. A failed reservation leaves no
+   partial state. Publish all result and root references before releasing
+   ownership. Release locks in reverse order. Flush outside locks.
+4. On replay, let isolated computation proceed. At a shared boundary, compare
+   against the next event. If another task owns it, logically suspend this
+   task with a cursor dependency and return the worker. Recheck the cursor
+   while registering to prevent a lost advance. When the prefix advances,
+   schedule the eligible continuation or inject the recorded provider event.
+   Revalidate the cursor and transition under the same lock order before
+   committing. A target task at the wrong operation is divergence, not a
+   reason to skip records.
+5. When no eligible transition, runnable computation or supported pending
+   completion can advance the cursor, report a dependency stall. Distinguish
+   malformed capture, unsupported configuration, program mismatch and
+   runtime invariant failure. Include cursor, expected and observed keys,
+   object, source site if known, dependencies, task and scope states without
+   leaking payloads. Require all records consumed and terminal outcome matched.
+
+Do not serialize private instruction execution under this mutex. Relaxing
+ordering later requires equivalence to this oracle for multi-object commits,
+atomic read-from and modification order, deadlines, cancellations, shared
+limits, implicit runtime state and effects. Per-object streams alone do not
+establish that property.
+
+### Effects, completeness and qualification
+
+Use virtual providers only. A recorded write intent precedes submission;
+record the authoritative outcome separately. If it is unknown, retain
+uncertainty rather than implying a retry or success. Never resend, print to
+a live application sink, open a database or invoke a foreign operation to
+fill a gap. Diagnostic output goes to an isolated sink. Replay is not an
+exactly-once protocol.
+
+Require bounded, versioned chunks with lengths, sequence ranges and
+integrity checks plus a final completion marker binding all chunks and the
+terminal state. Reject gaps, truncation, corruption and incomplete captures.
+Apply access controls, encryption and retention policy; redacted diagnostics
+are not lossless replay. Begin with a whole isolated request or bounded
+service capture at a verified initial state. A rotated segment or one scope
+in a persistent service cannot reconstruct shared state on its own.
+
+Run `python3 tests/model/parallel_replay.py` for the finite
+[ordering model](../../tests/model/parallel_replay.py). Three pre-existing
+tasks perform nine events over two sequentially consistent counters and one
+virtual submission/answer pair. The model enumerates 1,680 legal
+interleavings, replays each under six initial ready orders on one simulated
+worker, and checks final task values against an independent arithmetic oracle.
+It also checks failure before mutation and before external intent publication.
+This is neither a concurrency stress test nor the M6 corpus. Qualification
+requires at least 1,000 varied **real parallel** captures replayed with one
+and the original number of workers, including races, provider failures,
+limits, tiers and persistent state, with no unexplained divergence.

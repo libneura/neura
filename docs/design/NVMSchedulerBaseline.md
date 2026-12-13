@@ -201,3 +201,34 @@ The Linux prepared-worker [compatibility diagnostic](../../tests/bench-service/p
 verified the exact W1 response contract on a small shared bodyless
 image. The full W1 historical fixture and W3 feature set remain
 outside the opt-in model. This is not a new W1 reference or score.
+
+### Bounded stock scheduler stage diagnostic
+
+Use an already built explicit SDK; this never starts a daemon or service:
+
+```sh
+python3 tests/bench-service/reference_stage.py --neura /path/to/sdk/bin/neura --cpu 0 --runs 3
+```
+
+Choose an allowed logical CPU. The runner pins each direct child to that
+CPU; it does not reserve the physical core or simulate resource
+accounting. The unmodified 2,000-request scoped lookup fixture computes
+a checked sum against the Python oracle, then runs separately with
+tracing to count the full set of task lifetimes and 6,000 sends and
+receives each. Build and fresh-process execution use separate timing
+records; the latter includes process startup, image load, computation
+and teardown, not just scheduler instructions. The trace's
+spawn-to-completion interval includes application work and tracing
+overhead, not exclusively scheduler or queue delay. The child resource
+record is not total cgroup memory or resource use. The report pins the
+SDK executable and adjacent compiler/runner where present, fixture,
+built image and driver by digest; an SDK identifying its commit as
+unknown does not become exact-source release evidence.
+
+This exercises the stock scheduler only. `--parallel-workers` is a
+worker setting for `Parallel.map`, not a mode selector for ordinary
+`scope`/`spawn`. Do not compare a specialized native private qualification
+fixture to this and call it one-worker parity, or divide the result
+by any existing Java service result. The competitive leg still requires
+the *same* ordinary application in both supported Neura scheduler
+modes and the controlled Java service harness for equivalent work.

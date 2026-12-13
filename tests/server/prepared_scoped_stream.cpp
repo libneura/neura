@@ -1,7 +1,7 @@
 #include "server/prepared_scoped_stream.hpp"
 #include "server/prepared_stream_supervisor.hpp"
 #include "server/scoped_app_profile.hpp"
-#include "server/prepared_stream_supervisor.hpp"
+#include "server/scoped_stream_wire.hpp"
 #include "http_writer_mailbox_fixture.hpp"
 #include "util/sha256.hpp"
 
@@ -61,8 +61,8 @@ private:
 
 class Client {
 public:
-    Client(Supervisor& parent, std::string_view path, Gate* gate = nullptr)
-        : connection(open(parent, path, gate)) {}
+    Client(Supervisor& parent, std::string_view path, Gate* gate = nullptr, std::chrono::milliseconds timeout = 3s)
+        : connection(open(parent, path, gate, timeout)) {}
     void close() {
         if (connection.value >= 0) platform::close_socket(connection.take());
     }
@@ -96,7 +96,7 @@ public:
     Supervisor::Result result = Supervisor::Result::Unavailable;
 
 private:
-    tcp::Fd open(Supervisor& parent, std::string_view path, Gate* gate) {
+    tcp::Fd open(Supervisor& parent, std::string_view path, Gate* gate, std::chrono::milliseconds timeout) {
         sockaddr_in at{};
         const auto listener = tcp::listen(at);
         return tcp::connect_using(at, listener.value, path, [this, &parent, gate](const auto& head, auto& owner, auto deadline,
@@ -105,7 +105,7 @@ private:
                 Writer writer(owner, gate, deadline, disconnected);
                 result = parent.serve_loopback(head, writer, "127.0.0.1", deadline, disconnected);
             } catch (...) { failure = std::current_exception(); }
-        }, threads, 3s);
+        }, threads, timeout);
     }
 
     std::exception_ptr failure;
@@ -204,6 +204,68 @@ void verify(const PreparedScopedStreamImage& image) {
     reaped(pid);
 }
 
+void rolling(const PreparedScopedStreamImage& image) {
+    auto parent = Supervisor::prepare(image);
+    const auto child = parent->process_identity();
+    Gate hold;
+    Client prior(*parent, "/?before-renewal", &hold, 1500ms);
+    check(contains(prior.read_to("/?before-renewal:11"), "Transfer-Encoding: chunked"),
+          "prior generation did not own a live stream");
+    // No ingress while an admitted writer holds credit. The bank ages
+    // past the refresh threshold, but its original HTTP deadline remains.
+    std::this_thread::sleep_for(scoped_wire::bank_refresh + 50ms);
+    confinement(child);
+    const auto exact = [&](unsigned i) {
+        const auto path = "/?rolling-" + std::to_string(i);
+        Client client(*parent, path);
+        const auto response = client.read_to("0\r\n\r\n");
+        check(contains(response, path + ':' + std::to_string(i)) && contains(response, "|done") &&
+              parent->process_identity() == child && ::kill(child, 0) == 0,
+              "renewal lost exact checked response/shared state in one authenticated App");
+        client.join();
+        check(client.result == Supervisor::Result::Complete, "rolling HTTP owner did not finish");
+    };
+    exact(12);
+    const auto peer_retired = Clock::now() + 200ms;
+    while (parent->retained_requests() > 1 && Clock::now() < peer_retired) std::this_thread::sleep_for(1ms);
+    check(hold.owned && !hold.release && parent->retained_requests() == 1,
+          "renewal borrowed or retired an older live writer's credit");
+    // The gate releases only when its *original* HTTP deadline elapses.
+    // Renewal must not make writer authorization or successful Finish legal.
+    const auto residue = prior.read_to("", true);
+    prior.join();
+    check(!contains(residue, "0\r\n\r\n") && prior.result == Supervisor::Result::Truncated,
+          "renewal extended a previously admitted HTTP stream");
+
+    // > 2 complete banks force at least two different renewals; each
+    // real response exposes the exact persistent counter in the single VM.
+    for (unsigned value = 13; value <= 29; ++value) exact(value);
+    Gate reset, tail;
+    Client revoked(*parent, "/?post-renew-rst", &reset);
+    (void)revoked.read_to("/?post-renew-rst:30");
+    revoked.reset();
+    const auto reset_by = Clock::now() + 350ms;
+    while (!reset.reset && Clock::now() < reset_by) std::this_thread::sleep_for(1ms);
+    check(reset.reset && !reset.release, "renewed route lost the separate physical actor on TCP reset");
+    Client admitted(*parent, "/?post-renew-drain", &tail);
+    (void)admitted.read_to("/?post-renew-drain:31");
+    parent->begin_drain(Clock::now() + 1s);
+    Client refused(*parent, "/?after-roll-drain");
+    check(contains(refused.read_to("503 Service Unavailable"), "503 Service Unavailable"),
+          "rolling bank reopened admission after graceful drain");
+    refused.join();
+    tail.release = true;
+    check(contains(admitted.read_to("0\r\n\r\n"), "|done"), "renewed peer could not finish during drain");
+    admitted.join();
+    reset.release = true;
+    revoked.join();
+    check(admitted.result == Supervisor::Result::Complete && revoked.result == Supervisor::Result::Truncated &&
+          parent->join() == Supervisor::Phase::Graceful, "rolling stream root could not drain exact physical owners");
+    reaped(child);
+}
+
+void refuses_obsolete_grant(const char* image, bool renew);
+
 void forced(const PreparedScopedStreamImage& image) {
     auto parent = Supervisor::prepare(image);
     Gate gate;
@@ -246,6 +308,81 @@ ImageDigest digest(const char* file) {
     return sha.finish();
 }
 
+void refuses_obsolete_grant(const char* image, bool renew) {
+    namespace wire_profile = scoped_stream_wire;
+    auto child = PreparedMuxProcess::start_reviewed_scoped_stream(
+        PreparedMuxImage::pin(image, digest(image)), Clock::now() + 2s);
+    const auto pid = child.pid();
+    const auto old = child.receive_anchors(Clock::now() + 2s);
+    WorkerMuxSocket wire(child.release_socket(), PeerRole::Host, wire_profile::limits, 1024, 73);
+    const auto until = Clock::now() + 2s;
+    const auto send = [&](MuxPacket packet) {
+        check(wire.queue(packet) == MuxResult::Accepted, "could not submit real v2 control/assignment packet");
+        while (wire.writing() && Clock::now() < until) {
+            const auto status = wire.write_once();
+            check(!wire_profile::bad(status), "reviewed v2 channel closed early");
+            if (status != MuxIo::Progress) std::this_thread::sleep_for(1ms);
+        }
+        check(!wire.writing(), "reviewed v2 packet write timed out");
+    };
+    const auto collect = [&](MuxKey expected, auto&& handle) {
+        while (Clock::now() < until) {
+            const auto status = wire.read_once();
+            check(!wire_profile::bad(status), "reviewed v2 refused current valid generation");
+            if (const auto key = wire.received()) {
+                check(*key == expected, "unexpected reviewed v2 receive generation");
+                auto frame = wire.pop(*key);
+                check(frame.has_value(), "missing reviewed v2 receipt");
+                handle(*frame);
+                if (frame->kind == FrameKind::Done) {
+                    check(wire.retire(expected), "valid reviewed v2 stream did not retire");
+                    return;
+                }
+            } else if (status != MuxIo::Progress) std::this_thread::sleep_for(1ms);
+        }
+        throw std::runtime_error("reviewed v2 receipt did not complete");
+    };
+    nvm::ServerRequest request;
+    request.method = "GET";
+    request.target = "/?grant-identity";
+    request.scheme = "http";
+    const MuxDeadline grant{1'000'000'000, MuxDeadline::anchor_device, old.front()};
+    if (renew) {
+        const MuxKey key{wire_profile::control_slot, 1};
+        send({key, Direction::HostToWorker, 0, FrameKind::Assign, scoped_wire::encode(scoped_wire::Control::Renew)});
+        send({key, Direction::HostToWorker, 1, FrameKind::BodyEnd, {}});
+        std::vector<std::uint8_t> bytes;
+        collect(key, [&](const Frame& frame) {
+            if (frame.kind == FrameKind::BodyChunk) bytes.insert(bytes.end(), frame.body.begin(), frame.body.end());
+        });
+        const auto bank = MuxClock::decode_anchor(bytes);
+        check(bank && wire_profile::next_bank(old, *bank), "new control generation reused or skipped bank tokens");
+    } else {
+        const MuxKey key{0, 1};
+        send({key, Direction::HostToWorker, 0, FrameKind::Assign, encode_assign(request), grant});
+        send({key, Direction::HostToWorker, 1, FrameKind::Cancel, {}});
+        send({key, Direction::HostToWorker, 2, FrameKind::BodyEnd, {}});
+        collect(key, [](const Frame& frame) {
+            if (frame.kind == FrameKind::Head) {
+                const auto head = decode_head(frame.body);
+                check(head && head->status == 503 && head->body_length == 0, "cancelled grant reached guest execution");
+            }
+        });
+    }
+    const MuxKey obsolete{0, renew ? 1u : 2u};
+    send({obsolete, Direction::HostToWorker, 0, FrameKind::Assign, encode_assign(request), grant});
+    bool closed = false;
+    while (!closed && Clock::now() < until) {
+        const auto status = wire.read_once();
+        check(!wire.received(), "obsolete reviewed v2 grant reached an application responder");
+        closed = wire_profile::bad(status);
+        if (!closed) std::this_thread::sleep_for(1ms);
+    }
+    check(closed && !child.reap_until(Clock::now() + 1s) && child.pid() < 0,
+          "reviewed v2 did not fail closed and reap on obsolete clock authority");
+    reaped(pid);
+}
+
 template<class Test>
 bool refuses(Test&& test) {
     try { test(); } catch (const std::invalid_argument&) { return true; }
@@ -274,6 +411,9 @@ int main(int argc, char** argv) {
         }
         const auto image = PreparedScopedStreamImage::pin(argv[1], digest(argv[1]));
         verify(image);
+        rolling(image);
+        refuses_obsolete_grant(argv[1], true);
+        refuses_obsolete_grant(argv[1], false);
         forced(image);
         fault_after_close(image);
         std::cout << "confined persistent two-lane scoped v2 streaming passed\n";

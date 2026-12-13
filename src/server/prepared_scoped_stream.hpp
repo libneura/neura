@@ -17,9 +17,10 @@ private:
     worker::PreparedMuxImage image_;
 };
 
-// Finite, private two-lane reviewed stream-v2 process. At most one initial
-// anchor bank, no auto-rollover, installed route, or retry. The caller
-// keeps this instance alive through every HTTP responder and the join.
+// Bounded, private two-lane reviewed stream-v2 process. Deadline grants
+// renew without extending any admitted request or resetting the VM's
+// lifetime limits. No automatic process restart, installed route, or retry.
+// The caller keeps this instance alive through every HTTP responder and join.
 class PreparedScopedStreamSupervisor {
 public:
     using Clock = worker::Clock;

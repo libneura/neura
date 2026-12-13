@@ -15,6 +15,20 @@ inline constexpr std::uint32_t open_code = 0x4e535501;
 inline constexpr std::uint32_t chunk_code = 0x4e535502;
 inline constexpr std::uint32_t finish_code = 0x4e535503;
 static_assert(lanes <= scoped_wire::app_slots);
+static_assert(MuxClock::anchor_size <= limits.body_bytes);
+
+// MuxClock rejects duplicate/expired/unknown tokens at consumption. The
+// concrete rolling profile also requires no gap or reuse at bank replacement.
+inline bool consecutive(const MuxClock::Anchors& bank) {
+    if (!bank.front()) return false;
+    for (std::size_t i = 1; i < bank.size(); ++i)
+        if (bank[i - 1] == UINT64_MAX || bank[i] != bank[i - 1] + 1) return false;
+    return true;
+}
+
+inline bool next_bank(const MuxClock::Anchors& old, const MuxClock::Anchors& fresh) {
+    return old.back() != UINT64_MAX && fresh.front() == old.back() + 1 && consecutive(fresh);
+}
 
 struct Message {
     std::uint32_t call;

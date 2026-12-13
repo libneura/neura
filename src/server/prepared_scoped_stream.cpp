@@ -28,6 +28,7 @@ public:
           received_(MuxClock::now().value()), admit_until_(started + 4s),
           wire_(process_.release_socket(), PeerRole::Host, transport::limits, 1024, 57),
           signal_(wake_.subscribe().value()), watch_(wake_.watch()) {
+        if (!transport::consecutive(tokens_)) throw std::runtime_error("invalid initial scoped stream clock bank");
         reactor_ = std::jthread([this] { run(); });
     }
 
@@ -152,15 +153,33 @@ private:
         bool ack_success = false;
     };
 
+    struct ControlSlot {
+        std::optional<MuxKey> key{};
+        scoped_wire::Control operation = scoped_wire::Control::Renew;
+        std::uint64_t generation = 0, sequence = 0;
+        std::vector<std::uint8_t> bank{};
+        bool headed = false, ended = false;
+    };
+
+    bool needs_bank() const {
+        const auto now = MuxClock::now();
+        constexpr auto refresh_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(scoped_wire::bank_refresh).count();
+        return !now || *now < received_ || *now - received_ >= refresh_ns || token_ == tokens_.size();
+    }
+
+    void start_control(scoped_wire::Control operation) {
+        if (control_.generation == UINT64_MAX) throw std::overflow_error("scoped stream control generations exhausted");
+        control_.key = MuxKey{transport::control_slot, ++control_.generation};
+        control_.operation = operation;
+    }
+
     void wake() { (void)signal_.notify(); }
 
     std::shared_ptr<Job> admit(nvm::ServerRequest request, Clock::time_point deadline) {
         auto job = std::make_shared<Job>(Job{std::move(request), deadline});
         const std::lock_guard lock(owner_);
-        if (phase_ != Phase::Ready || deadline <= Clock::now() || Clock::now() >= admit_until_ ||
-            admitted_ >= tokens_.size()) return {};
+        if (phase_ != Phase::Ready || deadline <= Clock::now() || Clock::now() >= admit_until_) return {};
         for (auto& lane : slots_) if (!lane.job) {
-            ++admitted_;
             lane.job = job;
             wake();
             return job;
@@ -194,17 +213,48 @@ private:
             lane = Lane{.generation = lane.generation};
     }
 
-    bool accept(MuxKey key, Frame frame) {
-        if (key.slot == transport::control_slot) {
-            if (key != control_ || drain_ack_) return false;
-            if (frame.kind == FrameKind::Head) {
-                const auto head = decode_head(frame.body);
-                return head && head->status == 204 && head->headers.empty() && head->body_length == 0;
-            }
-            if (frame.kind == FrameKind::BodyEnd) return true;
-            if (frame.kind == FrameKind::Done && wire_.retire(key)) { drain_ack_ = true; return true; }
-            return false;
+    bool accept_control(MuxKey key, Frame frame) {
+        if (key != control_.key || drain_ack_) return false;
+        const bool renew = control_.operation == scoped_wire::Control::Renew;
+        switch (frame.kind) {
+        case FrameKind::Head: {
+            const auto head = decode_head(frame.body);
+            if (!head || control_.headed || !head->headers.empty() || head->status != (renew ? 200u : 204u) ||
+                head->body_length != (renew ? static_cast<std::int64_t>(MuxClock::anchor_size) : 0)) return false;
+            control_.headed = true;
+            return true;
         }
+        case FrameKind::BodyChunk:
+            if (!renew || !control_.headed || control_.ended || frame.body.empty() ||
+                frame.body.size() > MuxClock::anchor_size - control_.bank.size()) return false;
+            control_.bank.insert(control_.bank.end(), frame.body.begin(), frame.body.end());
+            return true;
+        case FrameKind::BodyEnd:
+            if (!control_.headed || control_.ended ||
+                control_.bank.size() != (renew ? MuxClock::anchor_size : 0)) return false;
+            control_.ended = true;
+            return true;
+        case FrameKind::Done: {
+            if (!control_.ended || !wire_.retire(key)) return false;
+            if (renew) {
+                const auto bank = MuxClock::decode_anchor(control_.bank);
+                const auto stamp = MuxClock::now();
+                if (!bank || !transport::next_bank(tokens_, *bank) || !stamp || *stamp < received_) return false;
+                // Record complete receipt, never the child's earlier sample or
+                // receipt of a partial control frame. This supplies only future Assigns.
+                tokens_ = *bank;
+                received_ = *stamp;
+                token_ = 0;
+            } else drain_ack_ = true;
+            control_ = ControlSlot{.generation = control_.generation};
+            return true;
+        }
+        default: return false;
+        }
+    }
+
+    bool accept(MuxKey key, Frame frame) {
+        if (key.slot == transport::control_slot) return accept_control(key, std::move(frame));
         if (key.slot >= slots_.size()) return false;
         auto& lane = slots_[key.slot];
         if (lane.key != key || !lane.job) return false;
@@ -283,14 +333,17 @@ private:
             if (job.writer) job.writer->disconnect();
         }
         if (!lane.key) {
-            if (phase_ != Phase::Ready || job.cancelled || token_ == tokens_.size() || Clock::now() >= admit_until_) {
+            if (phase_ != Phase::Ready || job.cancelled || Clock::now() >= admit_until_) {
                 job.status = Clock::now() >= job.deadline ? 504 : 503;
                 job.done = true;
                 return true;
             }
+            if (control_.key || needs_bank()) return false;
             const auto now = MuxClock::now();
             const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(job.deadline - Clock::now()).count();
-            if (!now || left <= 0 || *now < received_ || static_cast<std::uint64_t>(left) > INT64_MAX - *now)
+            if (!now || left <= 0 || *now < received_ || static_cast<std::uint64_t>(left) > INT64_MAX - *now ||
+                *now + static_cast<std::uint64_t>(left) - received_ > MuxClock::maximum_nanos ||
+                lane.generation == UINT64_MAX)
                 return false;
             const auto grant = MuxDeadline{*now + static_cast<std::uint64_t>(left) - received_,
                                            MuxDeadline::anchor_device, tokens_[token_]};
@@ -325,11 +378,19 @@ private:
 
     bool output() {
         if (wire_.writing()) return false;
-        if (phase_ == Phase::Draining && !drain_ack_) {
-            if (!control_) control_ = MuxKey{transport::control_slot, 1};
-            if (!control_sequence_) return send(*control_, control_sequence_, FrameKind::Assign,
-                                                 scoped_wire::encode(scoped_wire::Control::Drain));
-            if (control_sequence_ == 1) return send(*control_, control_sequence_, FrameKind::BodyEnd);
+        if (!control_.key && !drain_ack_) {
+            if (phase_ == Phase::Draining) start_control(scoped_wire::Control::Drain);
+            else if (needs_bank() && std::ranges::any_of(slots_, [](const Lane& lane) {
+                return lane.job && !lane.key && !lane.job->done && !lane.job->cancelled &&
+                       Clock::now() < lane.job->deadline;
+            })) start_control(scoped_wire::Control::Renew);
+        }
+        if (control_.key) {
+            if (!control_.sequence) return send(*control_.key, control_.sequence, FrameKind::Assign,
+                                                scoped_wire::encode(control_.operation));
+            if (control_.sequence == 1) return send(*control_.key, control_.sequence, FrameKind::BodyEnd);
+            // Published streams may still ACK/cancel during renewal; only
+            // new Assigns wait. The socket preserves old Assign/control order.
         }
         for (std::size_t n = 0; n < slots_.size(); ++n) {
             const auto slot = (cursor_ + n) % slots_.size();
@@ -402,8 +463,8 @@ private:
         phase_ = outcome;
     }
 
-    const MuxClock::Anchors tokens_;
-    const std::uint64_t received_;
+    MuxClock::Anchors tokens_;
+    std::uint64_t received_;
     const Clock::time_point admit_until_;
     WorkerMuxSocket wire_;
     nvm::ReactorWakeup wake_{1};
@@ -413,9 +474,8 @@ private:
     std::mutex owner_;
     Phase phase_ = Phase::Ready;
     std::optional<Clock::time_point> cutoff_{};
-    std::optional<MuxKey> control_{};
-    std::uint64_t control_sequence_ = 0;
-    std::size_t cursor_ = 0, admitted_ = 0, token_ = 0;
+    ControlSlot control_{};
+    std::size_t cursor_ = 0, token_ = 0;
     bool drain_ack_ = false, transmit_closed_ = false;
     std::jthread reactor_;
 };

@@ -615,13 +615,27 @@ chunk: only the typed Finish from a successfully quiesced scope grants
 that permission. A failed or revoked App truncates an already-visible
 stream and is never retried.
 
-This preview intentionally uses one finite initial bank of eight
-deadline grants per child and two simultaneous request slots. It keeps
-application state for those admitted requests, consumes rather than
-extends host deadlines, and never rolls over automatically. The parent
+The preview has two simultaneous request slots and holds at most one
+bank of eight single-use deadline grants. When verified ingress needs
+a grant and the bank is exhausted or 750 ms old, the parent stops new
+Assigns and renews on the existing reserved control stream. Each bank
+must be the exact contiguous successor of the previous bank on the
+authenticated channel. The parent uses the time of full receipt, so
+transport delay consumes budget. Already admitted scopes retain their
+original deadlines and can still cancel, acknowledge or finish while
+renewal is in progress. Stale grants are refused; no request retries
+or worker rollover occur.
+
+This does not make the process unlimited: it retains the four-second
+admission window, the confined child's ten-second watchdog, the
+per-request logical allowance and the cumulative VM budget. The parent
 closes ingress on Drain, lets eligible streams finish, and enforces a
 hard process cutoff independent of any slow writer. HTTP writers remain
 on connection-owned threads, and only the parent supervisor reaps.
-The embedder still owns actual loopback/Host/parser policy. No installed
-route, external capability, replay protocol, or production multicore
-claim is added.
+A compiled SDK fixture verifies more than two banks' worth of exact
+HTTP responses with persistent App state, idle expiry, an admitted
+stream retaining its original cutoff during renewal, refusal of
+superseded or consumed grants on the real child channel, reset and
+bounded drain. The embedder still owns actual loopback/Host/parser
+policy. No installed route, external capability, replay protocol,
+24-hour qualification, or production multicore claim is added.

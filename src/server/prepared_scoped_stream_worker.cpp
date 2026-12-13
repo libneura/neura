@@ -35,6 +35,12 @@ class ScopedStreamWorker final : public PreparedScopedFixture {
         bool resolved = false, done = false;
     };
 
+    struct ControlSlot {
+        Slot transport{};
+        std::optional<scoped_wire::Control> operation{};
+        bool sent_bank = false;
+    };
+
 public:
     ScopedStreamWorker(int descriptor, std::shared_ptr<const nvr::Image> image, std::size_t count)
         : stream_(descriptor, PeerRole::Worker, transport::limits, 1024, 113), app_(std::move(image)) {
@@ -55,7 +61,7 @@ public:
             if (!eof_) {
                 const auto io = stream_.read_once();
                 if (io == MuxIo::Closed) {
-                    if (!draining_ || control_.route || physical()) return false;
+                    if (!draining_ || control_.transport.route || physical()) return false;
                     eof_ = true;
                 } else if (transport::bad(io)) return false;
                 if (const auto key = stream_.received()) {
@@ -65,7 +71,7 @@ public:
                 progress = io == MuxIo::Progress || io == MuxIo::Retry;
             }
 
-            if (draining_ && !physical() && !control_.route && !app_draining_) {
+            if (draining_ && !physical() && !control_.transport.route && !app_draining_) {
                 app_.begin_drain(Clock::now());
                 app_draining_ = true;
             }
@@ -93,7 +99,7 @@ public:
                 if (transport::bad(io)) return false;
                 progress |= io == MuxIo::Progress || io == MuxIo::Retry;
                 for (auto& slot : slots_) if (retire(slot)) progress = true;
-                if (retire(control_)) progress = true;
+                if (retire(control_.transport)) { control_ = {}; progress = true; }
             }
             if (progress) continue;
             // A parked wire receipt is not a parked OS worker. This single
@@ -105,14 +111,21 @@ public:
     }
 
 private:
-    bool anchors(Clock::time_point end) {
+    bool activate_fresh_bank() {
         const auto instant = MuxClock::now();
         if (!instant) return false;
+        if (!next_token_) {
+            if (::getrandom(&next_token_, sizeof(next_token_), GRND_NONBLOCK) != sizeof(next_token_)) return false;
+            next_token_ = (next_token_ & 0x00ff'ffff'ffff'ffffULL) + 1;
+        }
+        if (next_token_ > UINT64_MAX - tokens_.size()) return false;
+        for (auto& token : tokens_) token = next_token_++;
         anchor_ = *instant;
-        std::uint64_t seed = 0;
-        if (::getrandom(&seed, sizeof(seed), GRND_NONBLOCK) != sizeof(seed)) return false;
-        seed &= 0x00ff'ffff'ffff'ffffULL;
-        for (auto& token : tokens_) token = ++seed;
+        return true;
+    }
+
+    bool anchors(Clock::time_point end) {
+        if (!activate_fresh_bank()) return false;
         const auto data = MuxClock::encode_anchor(tokens_);
         std::size_t sent = 0;
         while (sent < data.size() && Clock::now() < end) {
@@ -129,22 +142,28 @@ private:
 
     bool input(MuxKey key, Frame frame, std::optional<MuxDeadline> grant) {
         if (key.slot == transport::control_slot) {
-            if (frame.kind == FrameKind::Assign && !draining_ &&
-                scoped_wire::decode(frame, grant) == scoped_wire::Control::Drain) {
-                control_.route = key;
-                draining_ = true;
+            auto& slot = control_.transport;
+            if (frame.kind == FrameKind::Assign) {
+                auto op = scoped_wire::decode(frame, grant);
+                if (!op || slot.route || draining_) return false;
+                control_.operation = op;
+                slot.route = key;
+                if (*op == scoped_wire::Control::Drain) draining_ = true;
                 return true;
             }
-            if (control_.route != key || control_.body_received || frame.kind != FrameKind::BodyEnd) return false;
-            control_.body_received = control_.resolved = true;
-            control_.reject = 204;
-            return true;
+            if (slot.route != key || slot.body_received || frame.kind != FrameKind::BodyEnd || !control_.operation)
+                return false;
+            slot.body_received = true;
+            // FIFO on the authenticated connection: old Assigns were
+            // validated first. Changing the active bank cannot rewrite their
+            // original deadlines and does not wait for their physical ACKs.
+            return *control_.operation == scoped_wire::Control::Drain || activate_fresh_bank();
         }
         if (key.slot >= slots_.size()) return false;
         auto& slot = slots_[key.slot];
         switch (frame.kind) {
         case FrameKind::Assign: {
-            if (draining_ || slot.route || !grant) return false;
+            if (draining_ || control_.transport.route || slot.route || !grant) return false;
             const auto request = decode_assign(frame.body);
             const auto before = Clock::now();
             const auto at = MuxClock::now();
@@ -224,8 +243,20 @@ private:
         return slot.done = deliver(slot, FrameKind::Done);
     }
 
+    bool next_control() {
+        auto& slot = control_.transport;
+        if (!slot.route || !slot.body_received || slot.done) return false;
+        const bool renew = *control_.operation == scoped_wire::Control::Renew;
+        if (!slot.headed) return slot.headed = deliver(slot, FrameKind::Head,
+            encode_head({renew ? 200u : 204u, {}, renew ? static_cast<std::int64_t>(MuxClock::anchor_size) : 0}));
+        if (renew && !control_.sent_bank)
+            return control_.sent_bank = deliver(slot, FrameKind::BodyChunk, MuxClock::encode_anchor(tokens_));
+        if (!slot.ended) return slot.ended = deliver(slot, FrameKind::BodyEnd);
+        return slot.done = deliver(slot, FrameKind::Done);
+    }
+
     bool output() {
-        if (next(control_)) return true;
+        if (next_control()) return true;
         for (std::size_t i = 0; i < slots_.size(); ++i) {
             const auto slot = (cursor_ + i) % slots_.size();
             if (next(slots_[slot])) { cursor_ = (slot + 1) % slots_.size(); return true; }
@@ -246,9 +277,9 @@ private:
     ScopedStreamingAppV2 app_;
     nvm::ReactorWakeup wake_{1};
     std::array<Slot, transport::lanes> slots_{};
-    Slot control_;
+    ControlSlot control_;
     MuxClock::Anchors tokens_{};
-    std::uint64_t anchor_ = 0;
+    std::uint64_t anchor_ = 0, next_token_ = 0;
     std::size_t cursor_ = 0;
     bool draining_ = false, app_draining_ = false, eof_ = false;
 };

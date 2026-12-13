@@ -281,34 +281,53 @@ else()
 endif()
 neura_target_defaults(neura_platform)
 
+set(NEURA_STATIC_LAUNCHER "AUTO" CACHE STRING "Fully static Neura launcher: AUTO, ON, or OFF")
+set_property(CACHE NEURA_STATIC_LAUNCHER PROPERTY STRINGS AUTO ON OFF)
+if(NOT NEURA_STATIC_LAUNCHER MATCHES "^(AUTO|ON|OFF)$")
+    message(FATAL_ERROR "NEURA_STATIC_LAUNCHER must be AUTO, ON, or OFF")
+endif()
+set(NEURA_HAS_STATIC_LAUNCHER OFF)
+if(NEURA_SDK AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT NEURA_STATIC_LAUNCHER STREQUAL "OFF")
+    find_library(NEURA_STATIC_LIBC NAMES libc.a)
+    if(NEURA_STATIC_LIBC)
+        set(NEURA_HAS_STATIC_LAUNCHER ON)
+    elseif(NEURA_STATIC_LAUNCHER STREQUAL "ON")
+        message(FATAL_ERROR "NEURA_STATIC_LAUNCHER needs a static C library")
+    endif()
+endif()
+
 # The Neura Virtual Machine. It depends only on the image format, so a
 # runtime-only distribution needs no compiler code.
+# Keep code sensitive to the launcher's interop, resolver, TLS or HTTP/2
+# switches here. Only these translation units need separate compilations.
 set(neura_nvm_sources
-    src/nvm/driver.cpp
-    src/nvm/environment.cpp
-    src/nvm/app_provider.cpp
-    src/nvm/sql_services.cpp
-    src/nvm/secret_services.cpp
     src/nvm/ffi_provider.cpp
-    src/nvm/fleet.cpp
-    src/nvm/fs_provider.cpp
-    src/nvm/graph_device.cpp
-    src/nvm/host.cpp
-    src/nvm/layered.cpp
-    src/nvm/machine.cpp
     src/nvm/net_provider.cpp
-    src/nvm/handoff_provider.cpp
-    src/nvm/ebpf_provider.cpp
-    src/nvm/pending_requests.cpp
-    src/nvm/placement.cpp
-    src/nvm/providers.cpp
-    src/nvm/scalar_text.cpp
     src/nvm/socket_provider.cpp
     src/nvm/quic_provider.cpp
     src/nvm/tls_provider.cpp
     src/nvm/client_socket.cpp
     src/nvm/http_fetch_provider.cpp
     src/nvm/hpack_provider.cpp
+)
+set(neura_nvm_common_sources
+    src/nvm/driver.cpp
+    src/nvm/environment.cpp
+    src/nvm/app_provider.cpp
+    src/nvm/sql_services.cpp
+    src/nvm/secret_services.cpp
+    src/nvm/fleet.cpp
+    src/nvm/fs_provider.cpp
+    src/nvm/graph_device.cpp
+    src/nvm/host.cpp
+    src/nvm/layered.cpp
+    src/nvm/machine.cpp
+    src/nvm/handoff_provider.cpp
+    src/nvm/ebpf_provider.cpp
+    src/nvm/pending_requests.cpp
+    src/nvm/placement.cpp
+    src/nvm/providers.cpp
+    src/nvm/scalar_text.cpp
     src/nvm/schedule.cpp
     src/nvm/tier1.cpp
     src/nvm/tier2.cpp
@@ -334,10 +353,22 @@ set(neura_nvm_sources
     src/jit/x64.cpp
     src/jit/x86_64.cpp
 )
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(Threads REQUIRED)
+endif()
+if(NEURA_HAS_STATIC_LAUNCHER)
+    # Embed the same objects in both archives. Neither archive links the
+    # other, so the static launcher never inherits libffi or OpenSSL.
+    add_library(neura_nvm_common OBJECT ${neura_nvm_common_sources})
+    target_link_libraries(neura_nvm_common PRIVATE neura_nvr neura_lift neura_platform Threads::Threads)
+    neura_target_defaults(neura_nvm_common)
+    list(APPEND neura_nvm_sources $<TARGET_OBJECTS:neura_nvm_common>)
+else()
+    list(APPEND neura_nvm_sources ${neura_nvm_common_sources})
+endif()
 add_library(neura_nvm STATIC ${neura_nvm_sources})
 target_link_libraries(neura_nvm PUBLIC neura_nvr neura_lift neura_platform)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    find_package(Threads REQUIRED)
     target_link_libraries(neura_nvm PRIVATE Threads::Threads)
 endif()
 if(MSVC)
@@ -377,16 +408,16 @@ if(WIN32)
 endif()
 
 set(neura_runner_sources src/runner/runner.cpp src/runner/certified.cpp src/runner/module_services.cpp src/launcher/container.cpp)
+if(NEURA_HAS_STATIC_LAUNCHER)
+    add_library(neura_runner_common OBJECT ${neura_runner_sources})
+    target_link_libraries(neura_runner_common PRIVATE neura_nvm neura_platform neura_hash)
+    neura_target_defaults(neura_runner_common)
+    set(neura_runner_sources $<TARGET_OBJECTS:neura_runner_common>)
+endif()
 add_library(neura_runner STATIC ${neura_runner_sources})
 target_link_libraries(neura_runner PUBLIC neura_nvm neura_platform PRIVATE neura_hash)
 neura_target_defaults(neura_runner)
 
-set(NEURA_STATIC_LAUNCHER "AUTO" CACHE STRING "Fully static Neura launcher: AUTO, ON, or OFF")
-set_property(CACHE NEURA_STATIC_LAUNCHER PROPERTY STRINGS AUTO ON OFF)
-if(NOT NEURA_STATIC_LAUNCHER MATCHES "^(AUTO|ON|OFF)$")
-    message(FATAL_ERROR "NEURA_STATIC_LAUNCHER must be AUTO, ON, or OFF")
-endif()
-set(NEURA_HAS_STATIC_LAUNCHER OFF)
 if(NOT NEURA_SDK)
     # The launchers belong to the SDK's native packaging.
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -408,28 +439,22 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(neura_launcher PRIVATE neura_runner neura_nvm "${NEURA_STATIC_LIBFFI}")
     target_link_options(neura_launcher PRIVATE -static-libstdc++ -static-libgcc)
 
-    if(NOT NEURA_STATIC_LAUNCHER STREQUAL "OFF")
-        find_library(NEURA_STATIC_LIBC NAMES libc.a)
-        if(NEURA_STATIC_LIBC)
-            set(NEURA_HAS_STATIC_LAUNCHER ON)
-            add_library(neura_nvm_static STATIC ${neura_nvm_sources})
-            target_link_libraries(neura_nvm_static PUBLIC neura_nvr neura_lift neura_platform)
-            target_link_libraries(neura_nvm_static PRIVATE Threads::Threads)
-            # A static program cannot use the C library's resolver portably,
-            # so this launcher takes numeric addresses and "localhost" only.
-            target_compile_definitions(neura_nvm_static PRIVATE NEURA_NO_NATIVE_INTEROP NEURA_NUMERIC_ADDRESSES_ONLY)
-            neura_target_defaults(neura_nvm_static)
+    if(NEURA_HAS_STATIC_LAUNCHER)
+        add_library(neura_nvm_static STATIC ${neura_nvm_sources})
+        target_link_libraries(neura_nvm_static PUBLIC neura_nvr neura_lift neura_platform)
+        target_link_libraries(neura_nvm_static PRIVATE Threads::Threads)
+        # A static program cannot use the C library's resolver portably,
+        # so this launcher takes numeric addresses and "localhost" only.
+        target_compile_definitions(neura_nvm_static PRIVATE NEURA_NO_NATIVE_INTEROP NEURA_NUMERIC_ADDRESSES_ONLY)
+        neura_target_defaults(neura_nvm_static)
 
-            add_library(neura_runner_static STATIC ${neura_runner_sources})
-            target_link_libraries(neura_runner_static PUBLIC neura_nvm_static PRIVATE neura_hash)
-            neura_target_defaults(neura_runner_static)
+        add_library(neura_runner_static STATIC ${neura_runner_sources})
+        target_link_libraries(neura_runner_static PUBLIC neura_nvm_static PRIVATE neura_hash)
+        neura_target_defaults(neura_runner_static)
 
-            neura_add_launcher(neura_launcher_static neura-launcher-static 1)
-            target_link_libraries(neura_launcher_static PRIVATE neura_runner_static)
-            target_link_options(neura_launcher_static PRIVATE -static)
-        elseif(NEURA_STATIC_LAUNCHER STREQUAL "ON")
-            message(FATAL_ERROR "NEURA_STATIC_LAUNCHER needs a static C library")
-        endif()
+        neura_add_launcher(neura_launcher_static neura-launcher-static 1)
+        target_link_libraries(neura_launcher_static PRIVATE neura_runner_static)
+        target_link_options(neura_launcher_static PRIVATE -static)
     endif()
 elseif(NEURA_STATIC_LAUNCHER STREQUAL "ON")
     message(FATAL_ERROR "NEURA_STATIC_LAUNCHER requires Linux")

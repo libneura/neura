@@ -180,6 +180,11 @@ struct ScalarPairEvidence {
     unsigned copied_private_write_packets = 0;
     unsigned copied_private_writes_committed = 0;
     unsigned copied_private_writes_declined = 0;
+    bool dual_scalar_escrow = false;
+    unsigned dual_waves = 0;
+    unsigned secondary_frames_dispatched = 0;
+    unsigned secondary_steps_retired = 0;
+    unsigned secondary_frames_discarded = 0;
 };
 
 struct RunLimits {

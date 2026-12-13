@@ -63,7 +63,8 @@ Observation execute(const nvr::Image& image, std::uint64_t quantum, std::uint64_
     out.evidence.verify_wait_for_result = probe == 1;
     out.evidence.verify_late_result = probe == 2;
     out.evidence.verify_reject_first_transition = probe == 3;
-    out.evidence.exclusive_scalar_lease = probe == 4;
+    out.evidence.exclusive_scalar_lease = probe == 4 || probe == 5;
+    out.evidence.dual_scalar_escrow = probe == 5;
     nvm::StringSink sink, error;
     nvm::StringSource input("");
     nvm::ConsoleWriteLine console(sink);
@@ -146,7 +147,7 @@ void same(const Observation& reference, const Observation& candidate) {
     const auto& evidence = candidate.evidence;
     check(evidence.worker_transitions + evidence.rejected_transitions <= evidence.blocks_committed &&
           evidence.worker_writes <= 128 * evidence.worker_transitions, "invalid worker delta accounting");
-    const auto wanted = evidence.exclusive_scalar_lease ? 1 :
+    const auto wanted = evidence.exclusive_scalar_lease && !evidence.dual_scalar_escrow ? 1 :
         evidence.queued_workers ? evidence.queued_workers : 2;
     check(evidence.workers_started <= wanted && evidence.workers_started == evidence.workers_stopped &&
           (!evidence.pairs || evidence.workers_started == wanted),
@@ -299,6 +300,51 @@ void verify_exclusive_lease(const nvr::Image& image) {
               << scalar_writes << " scalar writes confirmed\n";
 }
 
+void verify_dual_escrow(const nvr::Image& image) {
+    unsigned waves = 0, secondary = 0, refunded = 0, discarded = 0, writes = 0;
+    for (auto quantum : {1, 2, 3, 7, 64, 1024}) {
+        for (bool deadline : {false, true}) {
+            for (auto limit : {50, 120, 1'000'000}) {
+                const auto base = execute(image, quantum, limit, false, deadline);
+                const auto dual = execute(image, quantum, limit, true, deadline, false, ~0U, 0, 5);
+                same(base, dual);
+                waves += dual.evidence.dual_waves;
+                secondary += dual.evidence.secondary_steps_retired;
+                refunded += dual.evidence.steps_returned;
+                discarded += dual.evidence.secondary_frames_discarded;
+                writes += dual.evidence.worker_writes;
+                check(dual.evidence.leases_issued == 2 * dual.evidence.dual_waves &&
+                      dual.evidence.secondary_frames_dispatched <= dual.evidence.dual_waves,
+                      "a paired lease did not settle to exactly one legal secondary dispatch");
+            }
+        }
+    }
+    const auto base = execute(image, 1, 1'000'000, false, false, true);
+    const auto trapped = execute(image, 1, 1'000'000, true, false, true, ~0U, 0, 5);
+    same(base, trapped);
+    check(trapped.evidence.terminal_lease_traps == 1 && trapped.evidence.secondary_frames_discarded,
+          "primary trap did not settle the undispatched peer");
+    refunded += trapped.evidence.steps_returned;
+    discarded += trapped.evidence.secondary_frames_discarded;
+    check(waves && secondary && refunded && discarded && writes, "dual escrow evidence was vacuous");
+
+    nvm::RunLimits normal, probe;
+    normal.tier = probe.tier = 0;
+    normal.task_quantum = probe.task_quantum = 1;
+    nvm::ScalarPairEvidence evidence;
+    evidence.exclusive_scalar_lease = evidence.dual_scalar_escrow = true;
+    probe.scalar_pair_evidence = &evidence;
+    const auto original = recorded(image, normal);
+    const auto paired = recorded(image, probe);
+    const auto recorded_waves = evidence.dual_waves;
+    check(nvm::write_trace(original) == nvm::write_trace(paired) &&
+          nvm::replay(image, original, {}, probe).matches && nvm::replay(image, paired, {}, normal).matches &&
+          recorded_waves && evidence.dual_waves > recorded_waves, "dual escrow legacy replay diverged or did no work");
+    std::cout << waves << " exclusive dual waves; " << secondary << " steps retired at secondary dispatches; "
+              << refunded << " credits returned; " << discarded << " secondary leases discarded; "
+              << writes << " scalar writes installed\n";
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -311,6 +357,7 @@ int main(int argc, char** argv) {
         legacy_trace(image);
         verify_queued(image);
         verify_exclusive_lease(image);
+        verify_dual_escrow(image);
         unsigned pairs = 0, committed = 0, both = 0, rejected = 0, deadlines = 0;
         unsigned evaluated_blocks = 0, committed_blocks = 0, multiblock = 0;
         for (auto quantum : {1, 2, 3, 7, 64, 1024}) {

@@ -998,6 +998,7 @@ public:
 #else
             const auto& evidence = *limits_.scalar_pair_evidence;
             if (evidence.queued_workers > QueuedScalarPool::max_workers ||
+                (evidence.dual_scalar_escrow && !evidence.exclusive_scalar_lease) ||
                 (evidence.verify_task_heap_permits && evidence.queued_workers == 0) ||
                 ((evidence.verify_copied_private_reads || evidence.verify_copied_private_writes) &&
                  !evidence.verify_task_heap_permits) ||
@@ -6266,21 +6267,22 @@ private:
 
     // Extract only current-frame scalar data. The full frame stack goes
     // into authority-only escrow; the worker gets no references to it.
-    bool capture_active_scalar_lease(ScalarCandidate& candidate, std::uint64_t allowance) {
-        if (frames_.empty() || !frames_.hooks.empty() || scheduler_->current == 0 ||
-            cancelled(current_task().context)) return false;
-        const auto depth = frames_.size();
-        const auto& frame = frames_.header(depth - 1);
+    bool capture_scalar_lease(std::uint64_t task, const FrameStack& frames, ScalarCandidate& candidate,
+                              std::uint64_t allowance) {
+        if (frames.empty() || !frames.hooks.empty() || task == 0 ||
+            cancelled(scheduler_->tasks.at(task).context)) return false;
+        const auto depth = frames.size();
+        const auto& frame = frames.header(depth - 1);
         if (frame.function >= image_.functions.size()) return false;
         const auto& fn = image_.functions[frame.function];
         if (fn.frame_types.size() > ScalarSliceJob::max_slots) return false;
         // A live non-scalar in this frame is not part of the exclusive
         // worker profile. Caller frames remain rooted in the escrow.
         for (std::size_t i = 0; i < fn.frame_types.size(); ++i)
-            if (frames_.initialized(depth - 1)[i] && !detached_scalar(fn.frame_types[i])) return false;
+            if (frames.initialized(depth - 1)[i] && !detached_scalar(fn.frame_types[i])) return false;
         auto& job = candidate.job;
         const auto budget = std::min({static_cast<std::uint64_t>(ScalarSliceJob::max_blocks),
-                                      frames_.remaining_steps(), limits_.max_steps - steps_, allowance});
+                                      frames.remaining_steps(), limits_.max_steps - steps_, allowance});
         const auto prepare = [&](std::uint32_t block, ScalarGraphBlock& plan) {
             return prepare_scalar_block(fn, block, plan) && !plan.contains_poll;
         };
@@ -6295,11 +6297,11 @@ private:
             }
         }
         for (std::size_t i = 0; i < fn.frame_types.size(); ++i) {
-            job.initialized[i] = detached_scalar(fn.frame_types[i]) && frames_.initialized(depth - 1)[i];
-            job.slots[i] = job.initialized[i] ? frames_.slots(depth - 1)[i] : 0;
+            job.initialized[i] = detached_scalar(fn.frame_types[i]) && frames.initialized(depth - 1)[i];
+            job.slots[i] = job.initialized[i] ? frames.slots(depth - 1)[i] : 0;
         }
         job.cursor = frame.block;
-        candidate.task = scheduler_->current;
+        candidate.task = task;
         candidate.tick = scheduler_->ticks;
         candidate.depth = depth;
         candidate.function = frame.function;
@@ -6321,9 +6323,23 @@ private:
     }
 
     void stop_exclusive_scalar_pool() {
+        auto* evidence = limits_.scalar_pair_evidence;
+        if (dual_escrow_) {
+            if (dual_escrow_->pool) {
+                dual_escrow_->pool->stop();
+                evidence->workers_stopped += dual_escrow_->pool->stops();
+            }
+            if (dual_escrow_->awaiting) {
+                ++evidence->leases_settled;
+                ++evidence->secondary_frames_discarded;
+                evidence->steps_returned += static_cast<unsigned>(dual_escrow_->awaiting->candidate.job.prepared);
+            }
+            dual_escrow_.reset();
+            exclusive_scalar_retired_ = true;
+        }
         if (!exclusive_scalar_pool_) return;
         exclusive_scalar_pool_->stop();
-        limits_.scalar_pair_evidence->workers_stopped += exclusive_scalar_pool_->stops();
+        evidence->workers_stopped += exclusive_scalar_pool_->stops();
         exclusive_scalar_pool_.reset();
         exclusive_scalar_retired_ = true;
     }
@@ -6338,7 +6354,8 @@ private:
         ScalarCandidate candidate;
         std::unique_ptr<ScalarSliceJob> job;
         try {
-            if (!capture_active_scalar_lease(candidate, allowance) || !start_exclusive_scalar_pool())
+            if (!capture_scalar_lease(scheduler_->current, frames_, candidate, allowance) ||
+                !start_exclusive_scalar_pool())
                 return std::nullopt;
             job = std::make_unique<ScalarSliceJob>(std::move(candidate.job));
         } catch (const std::bad_alloc&) {
@@ -6346,18 +6363,11 @@ private:
         }
         const auto reserved = static_cast<unsigned>(job->prepared);
         auto& observed = *limits_.scalar_pair_evidence;
-        const auto start_steps = steps_;
         // While escrow owns the real stack, the authority has no active
         // frames. There are no observer, interpreter, GC or provider entries
         // until the matching coordinator ticket has returned ownership.
         {
-            struct Escrow {
-                FrameStack& authority;
-                FrameStack held;
-                explicit Escrow(FrameStack& frames) : authority(frames), held(std::move(frames)) {}
-                ~Escrow() { authority = std::move(held); }
-            } fence(frames_);
-            if (!frames_.empty()) std::terminate();
+            ScalarFrameEscrow fence(frames_);
             bool issued = false;
             try {
                 const auto ticket = exclusive_scalar_pool_->submit(std::move(job));
@@ -6382,24 +6392,45 @@ private:
                 return std::nullopt;
             }
         }
+        if (!job) {
+            ++observed.leases_settled;
+            observed.steps_returned += reserved;
+            return std::nullopt;
+        }
+        return settle_exclusive_prefix(candidate, *job, scratch, allowance, progressed);
+    }
+
+    std::optional<Event> settle_exclusive_prefix(ScalarCandidate& candidate, ScalarSliceJob& job,
+                                                std::vector<std::int64_t>& scratch, std::uint64_t allowance,
+                                                bool& progressed, bool secondary = false) {
+        auto& observed = *limits_.scalar_pair_evidence;
+        const auto reserved = static_cast<unsigned>(job.prepared);
+        const auto start_steps = steps_;
         ++observed.leases_settled;
         const auto settle_credits = [&] {
             const auto charged = static_cast<unsigned>(steps_ - start_steps);
             observed.steps_retired += charged;
             observed.steps_returned += reserved - charged;
+            if (secondary) {
+                observed.secondary_steps_retired += charged;
+                if (!charged) ++observed.secondary_frames_discarded;
+            }
         };
-        if (!job || job->evaluated == 0) {
+        const auto available = std::min({static_cast<std::uint64_t>(job.evaluated), allowance,
+                                         frames_.remaining_steps(),
+                                         limits_.max_steps - std::min(steps_, limits_.max_steps)});
+        if (available == 0 || (secondary && cancelled(current_task().context))) {
             settle_credits();
             return std::nullopt;
         }
         progressed = true;
-        observed.blocks_evaluated += static_cast<unsigned>(job->evaluated);
+        observed.blocks_evaluated += static_cast<unsigned>(job.evaluated);
         time_as(TierTimes::Category::Tier0);
         try {
-            for (std::size_t i = 0; i < job->evaluated; ++i) {
+            for (std::size_t i = 0; i < available; ++i) {
                 prepare_step(false);  // Retire a reserved credit at the same logical boundary.
                 const auto& graph = image_.graphs[active_block_->graph];
-                const auto& block = job->blocks[job->execution_order[i]];
+                const auto& block = job.blocks[job.execution_order[i]];
                 std::optional<Event> event;
                 const auto frame = frames_.back();
                 if (candidate.task != scheduler_->current || candidate.tick != scheduler_->ticks ||
@@ -6435,6 +6466,85 @@ private:
         }
         settle_credits();
         return std::nullopt;
+    }
+
+    std::optional<Event> run_dual_scalar_escrow(std::vector<std::int64_t>& scratch,
+                                               std::uint64_t allowance, bool& progressed) {
+        constexpr unsigned max_leases = 16, max_attempts = 64;
+        if (!scheduler_ || scheduler_->current == 0 || exclusive_scalar_retired_) return std::nullopt;
+        auto& observed = *limits_.scalar_pair_evidence;
+        if (dual_escrow_ && dual_escrow_->awaiting) {
+            if (dual_escrow_->awaiting->candidate.task != scheduler_->current) return std::nullopt;
+            auto pending = std::move(dual_escrow_->awaiting);
+            if (pending->generation != dual_escrow_->generation || scheduler_->ticks <= pending->origin_tick)
+                std::terminate();
+            pending->candidate.tick = scheduler_->ticks;  // A single actual reference dispatch.
+            ++observed.secondary_frames_dispatched;
+            return settle_exclusive_prefix(pending->candidate, pending->candidate.job, scratch,
+                                           allowance, progressed, true);
+        }
+        const auto& runnable = scheduler_->runnable;
+        if (runnable.empty() || exclusive_leases_ == max_leases || exclusive_attempts_ == max_attempts ||
+            steps_ >= limits_.max_steps || limits_.max_steps - steps_ < 2) return std::nullopt;
+        ++exclusive_attempts_;
+        ScalarCandidate first;
+        std::unique_ptr<DualEscrowReturn> second;
+        FrameStack* other_frame = nullptr;
+        const auto half = (limits_.max_steps - steps_) / 2;
+        try {
+            if (!capture_scalar_lease(scheduler_->current, frames_, first, std::min(allowance, half)))
+                return std::nullopt;
+            second = std::make_unique<DualEscrowReturn>();
+            for (std::size_t i = 0; i < std::min<std::size_t>(runnable.size(), 8); ++i) {
+                auto& task = scheduler_->tasks.at(runnable[i]);
+                if (task.state != TaskState::Runnable || task.close_on_wake || task.deferred_fault) continue;
+                auto& suspended = task.continuation.suspended();
+                if (!capture_scalar_lease(runnable[i], suspended, second->candidate, half)) continue;
+                other_frame = &suspended;
+                break;
+            }
+            if (!other_frame) return std::nullopt;
+            if (!dual_escrow_) dual_escrow_ = std::make_unique<DualEscrowState>();
+            if (!dual_escrow_->pool) {
+                dual_escrow_->pool = std::make_unique<ScalarGraphPool>();
+                const auto ok = dual_escrow_->pool->start(observed.simulate_startup_failure_after);
+                observed.workers_started += dual_escrow_->pool->starts();
+                if (!ok) {
+                    stop_exclusive_scalar_pool();
+                    return std::nullopt;
+                }
+            }
+        } catch (const std::bad_alloc&) {
+            return std::nullopt;
+        }
+        second->origin_tick = scheduler_->ticks;
+        second->generation = ++dual_escrow_->generation;
+        const auto reserved = static_cast<unsigned>(first.job.prepared + second->candidate.job.prepared);
+        exclusive_leases_ += 2;
+        observed.leases_issued += 2;
+        observed.steps_reserved += reserved;
+        {
+            ScalarFrameEscrow primary(frames_);
+            ScalarFrameEscrow secondary(*other_frame);
+            bool handed_back = false;
+            try {
+                handed_back = dual_escrow_->pool->evaluate(first.job, second->candidate.job);
+            } catch (const std::system_error&) {
+                // Failure must stop and settle the pool before either
+                // live frame leaves escrow.
+            }
+            if (!handed_back) {
+                stop_exclusive_scalar_pool();
+                observed.leases_settled += 2;
+                observed.steps_returned += reserved;
+                return std::nullopt;
+            }
+        }
+        ++observed.dual_waves;
+        dual_escrow_->awaiting = std::move(second);
+        // Re-entrant GC and host/provider activity still occur only at
+        // reference boundaries, with both real stacks back in custody.
+        return settle_exclusive_prefix(first, first.job, scratch, allowance, progressed);
     }
 #endif
 
@@ -6508,7 +6618,10 @@ private:
                 return trap(failure);
             }
             bool progressed = false;
-            if (auto event = run_exclusive_scalar_lease(scratch, allowance, progressed)) return event;
+            const auto event = limits_.scalar_pair_evidence->dual_scalar_escrow
+                ? run_dual_scalar_escrow(scratch, allowance, progressed)
+                : run_exclusive_scalar_lease(scratch, allowance, progressed);
+            if (event) return event;
             if (progressed) return std::nullopt;
         }
 #endif
@@ -7889,6 +8002,25 @@ private:
         bool retired = false;
     };
     std::unique_ptr<QueuedScalarState> queued_scalars_;
+    struct ScalarFrameEscrow {
+        FrameStack& authority;
+        FrameStack held;
+        explicit ScalarFrameEscrow(FrameStack& frames) : authority(frames), held(std::move(frames)) {
+            if (!frames.empty()) std::terminate();
+        }
+        ~ScalarFrameEscrow() { authority = std::move(held); }
+    };
+    struct DualEscrowReturn {
+        ScalarCandidate candidate;
+        std::uint64_t origin_tick = 0;
+        std::uint64_t generation = 0;
+    };
+    struct DualEscrowState {
+        std::unique_ptr<ScalarGraphPool> pool;
+        std::unique_ptr<DualEscrowReturn> awaiting;
+        std::uint64_t generation = 0;
+    };
+    std::unique_ptr<DualEscrowState> dual_escrow_;
     std::unique_ptr<QueuedScalarPool> exclusive_scalar_pool_;
     unsigned exclusive_attempts_ = 0;
     unsigned exclusive_leases_ = 0;

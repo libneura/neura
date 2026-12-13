@@ -400,6 +400,35 @@ The worker executes selected private continuations, but this remains a
 blocking serial authority: it does not establish same-heap worker
 concurrency, independent poll delivery or a performance gain.
 
+### Dual exclusive escrow
+
+The separate dual mode leases the normally selected frame and at most one
+other ordinary runnable frame. It moves **both real frame stacks** into
+authority-owned escrow before publishing their scalar packets. The bounded
+two-worker coordinator uses generation-tagged leases and a start barrier:
+both workers acquire independent detached jobs before arithmetic begins.
+No task frame, root, provider, observer or clock is accessible to either
+worker. The dispatcher does not run other instructions or collect while
+the native workers hold those leases.
+
+When both tickets have returned, both frame stacks reattach to their
+original owners. The already-dispatched task can retire its certified
+results immediately. The peer's result waits under a single dual-escrow
+generation, task identity, and originating reference tick. It does not
+make the peer runnable, decide a scheduling position, or advance its frame.
+Only its actual later reference dispatch can bind the proposal to a new
+tick and retire steps, after fresh cancellation, step, frame/input and
+slice checks. A trap in the primary task, invalidated input, cancellation
+or a reduced available allowance discards or shortens the deferred
+proposal; unused credits return to the authority. Both initial grants
+together fit the then-current run allowance and neither exceeds its own
+call allowance.
+
+This is a bounded two-frame ownership experiment, not a general shared
+heap scheduler. It validates legacy trace and external-effect ordering
+without scheduling any independent collector, provider or third task
+during the two-frame escrow.
+
 ## Executable check and limits
 
 From the repository root:

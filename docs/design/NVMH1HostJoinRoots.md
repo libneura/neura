@@ -77,7 +77,9 @@ generation can reattach a frame.
 This profile deliberately excludes started requests, timer objects,
 other scheduler objects, native execution, explicit regions,
 aliased storage, soft references, scoped App credits and tracing
-hooks. It does not add a worker, move heap objects or sweep from a
+hooks. Fleet admission rejects the experimental profile before the
+member starts or acquires a root packet; ordinary fleet runs are
+unchanged. It does not add a worker, move heap objects or sweep from a
 concurrent mark. It exercises a real shared-heap root handoff on
 the reference scheduler; parallel mutators still require their
 own safepoint, publication and revocation proofs.

@@ -1,4 +1,5 @@
 #include "nvm/driver.hpp"
+#include "nvm/fleet.hpp"
 #include "nvm/host.hpp"
 #include "nvr/format.hpp"
 
@@ -97,6 +98,17 @@ int main(int argc, char** argv) {
         if (terminal) limits.max_steps = 700;
         limits.host_modes = &modes;
         limits.host_scope_tracking = true;
+        if (kind == "persistent-fleet") {
+            nvm::FleetOptions options;
+            options.limits = limits;
+            nvm::Fleet fleet(image, options);
+            fleet.add(image.entry, {});
+            const auto event = fleet.advance();
+            need(event.member == 0 && event.event.kind == nvm::Event::Kind::HostRequest &&
+                 event.event.request.import == 0, "ordinary fleet did not reach the real provider");
+            std::cout << "ordinary fleet admitted its host request\n";
+            return 0;
+        }
         nvm::Execution vm(image, std::span<const std::string>{}, limits);
         if (kind == "persistent-capacity") {
             check_capacity(vm);

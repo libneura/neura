@@ -75,6 +75,12 @@ def main(neura, neurac, stdlib, fixture):
 
             persistent_image = build(HERE / "persistent.nra", name + "-persistent", flags)
             detached = audit | {"NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT": "1"}
+            fleet = run(persistent_image, "persistent-fleet", clean)
+            denied_fleet = run(persistent_image, "persistent-fleet", detached)
+            need(fleet.returncode == 0 and b"ordinary fleet admitted" in fleet.stdout and
+                 denied_fleet.returncode != 0 and
+                 b"persistent HostWait custody is unavailable inside a fleet" in denied_fleet.stderr and
+                 not PUBLISHED.search(denied_fleet.stderr), (fleet.stdout, fleet.stderr, denied_fleet.stderr))
             for terminal, case in ((0, "persistent-good"), (0, "persistent-bad"),
                                    (1, "persistent-terminal"), (1, "persistent-destroying")):
                 base_run = run(persistent_image, case, clean)

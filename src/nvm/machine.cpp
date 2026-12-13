@@ -1525,6 +1525,10 @@ public:
     }
 
     void initialize(FleetHeapCells& heap) {
+#ifndef NEURA_WASM_RUNTIME
+        if (persistent_host_frames_)
+            throw std::invalid_argument("persistent HostWait custody is unavailable inside a fleet");
+#endif
         if (limits_.verify_concurrent_object_mark)
             throw std::invalid_argument("concurrent object mark verification is unavailable inside a fleet");
         if (limits_.prepared_spawn_evidence)

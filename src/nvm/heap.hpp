@@ -100,6 +100,8 @@ inline ElementWidth element_width(const nvr::Type& element) {
     }
 }
 
+class WorkerArrayArena;
+
 class Heap {
     struct Entry;
     struct Page;
@@ -165,6 +167,7 @@ public:
 
     private:
         friend class Heap;
+        friend class WorkerArrayArena;
         FinalizedWideArray(std::uint32_t type, std::size_t count, std::unique_ptr<std::uint64_t[]> data)
             : type_(type), count_(count), data_(std::move(data)) {}
         std::uint32_t type_;

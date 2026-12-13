@@ -456,7 +456,8 @@ struct ScalarSliceJob {
     // The copied slots and NVR cursor already encode the continuation; the
     // ordered results preserve the exact visited set across native migration.
     template<class FirstGraph>
-    bool advance(std::size_t slice, FirstGraph&& first_graph) {
+    bool advance(std::size_t slice, FirstGraph&& first_graph,
+                 const ParallelWorkers::Claim* region_tenure = nullptr) {
         std::array<bool, max_blocks> visited{};
         for (auto previous : std::span(execution_order).first(evaluated)) visited[previous] = true;
         while (evaluated < prepared) {
@@ -480,7 +481,20 @@ struct ScalarSliceJob {
                     words[word] = *value;
                 }
                 try {
-                    build.arena.allocate(build.type, build.width, std::span(words).first(build.size));
+                    if (region_tenure && build.width == ElementWidth::W8 && build.size >= 2) {
+                        auto& arena = build.arena;
+                        if (!arena.awaiting_wide_resume()) {
+                            if (arena.begin_wide(*region_tenure, build.type, build.size) &&
+                                arena.write_wide(*region_tenure, 0, words[0]) && arena.yield_wide(*region_tenure))
+                                return true;
+                        } else if (arena.resume_wide(*region_tenure)) {
+                            for (std::size_t i = 1; i < build.size; ++i)
+                                if (!arena.write_wide(*region_tenure, i, words[i])) return false;
+                            if (!arena.seal_wide(*region_tenure)) return false;
+                        }
+                    } else {
+                        build.arena.allocate(build.type, build.width, std::span(words).first(build.size));
+                    }
                 } catch (const std::bad_alloc&) {
                     // Optional staging must not become a language-level failure.
                 }
@@ -654,7 +668,8 @@ public:
           count_(options.queued_workers), hold_(options.verify_initial_worker_barrier),
           late_(options.verify_late_result), wait_(options.verify_wait_for_result),
           overlap_probe_(overlap_probe), native_yield_(options.yield_overlapping_scalar_prefixes),
-          force_steal_(options.verify_scalar_steal), verify_claim_(options.verify_scalar_claim_isolation) {
+          force_steal_(options.verify_scalar_steal), verify_claim_(options.verify_scalar_claim_isolation),
+          region_tenure_(options.verify_worker_wide_tenure) {
         if (verify_claim_ && count_ != 1) throw std::invalid_argument("claim isolation probe needs one worker");
     }
     ~QueuedScalarPool() { stop(); }
@@ -821,7 +836,8 @@ private:
                 const auto on_first_graph = [&] {
                     if (overlap_probe_) checkpoint(true);
                 };
-                const bool more = job->advance(request_yield ? 1 : ScalarSliceJob::max_blocks, on_first_graph);
+                const bool more = job->advance(request_yield ? 1 : ScalarSliceJob::max_blocks, on_first_graph,
+                                               region_tenure_ ? &*claim : nullptr);
                 if (overlap_probe_ && !reached_checkpoint && already_evaluated == 0)
                     checkpoint(false);  // A declined candidate cannot stall the initial proof.
                 if (more) {
@@ -882,6 +898,7 @@ private:
     const bool native_yield_;
     const bool force_steal_;
     const bool verify_claim_;
+    const bool region_tenure_;
     // The isolation probe is limited to one worker and one live packet.
     std::optional<ParallelWorkers::Claim> prior_probe_claim_;
     unsigned rejected_legacy_ = 0;
@@ -1173,6 +1190,7 @@ public:
                 ((evidence.verify_copied_private_reads || evidence.verify_copied_private_writes ||
                   evidence.verify_worker_region_arenas) && !evidence.verify_task_heap_permits) ||
                 (evidence.verify_reject_first_private_transaction && !evidence.verify_copied_private_writes) ||
+                (evidence.verify_worker_wide_tenure && !evidence.verify_worker_region_arenas) ||
                 (evidence.verify_late_result && evidence.verify_initial_worker_barrier) ||
                 (evidence.exclusive_scalar_lease && (evidence.queued_workers || limits_.block_observer ||
                                                       evidence.verify_late_result || evidence.verify_initial_worker_barrier)))
@@ -6632,6 +6650,7 @@ private:
                 return heap_.adopt_wide_array(std::move(*parcel));
             });
             ++limits_.scalar_pair_evidence->worker_region_arrays_adopted;
+            if (build.arena.resumed_wide()) ++limits_.scalar_pair_evidence->worker_region_arrays_resumed;
         } else {
             auto item = build.arena.take(exit->immediate, width, values);
             if (!item) return false;

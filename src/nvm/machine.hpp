@@ -194,6 +194,8 @@ struct ScalarPairEvidence {
     unsigned worker_region_arrays_issued = 0;
     unsigned worker_region_arrays_committed = 0;
     unsigned worker_region_arrays_adopted = 0;
+    bool verify_worker_wide_tenure = false;
+    unsigned worker_region_arrays_resumed = 0;
     unsigned worker_region_arrays_declined = 0;
     unsigned worker_region_array_limits = 0;
     bool dual_scalar_escrow = false;

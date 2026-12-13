@@ -32,6 +32,7 @@ Outcome execute(const nvr::Image& image, std::uint64_t quantum, bool enabled, st
     out.evidence.verify_wait_for_result = true;
     out.evidence.verify_task_heap_permits = true;
     out.evidence.verify_worker_region_arenas = true;
+    out.evidence.verify_worker_wide_tenure = true;
     nvm::StringSink stdout, stderr;
     nvm::StringSource stdin("");
     nvm::ConsoleWriteLine console(stdout);
@@ -72,6 +73,7 @@ nvm::Trace record_arena(const nvr::Image& image, std::uint64_t quantum, bool ena
     evidence.verify_wait_for_result = true;
     evidence.verify_task_heap_permits = true;
     evidence.verify_worker_region_arenas = true;
+    evidence.verify_worker_wide_tenure = true;
     nvm::StringSink stdout, stderr;
     nvm::StringSource stdin("");
     nvm::ConsoleWriteLine console(stdout);
@@ -160,6 +162,42 @@ void verify_wide_adoption() {
     check(consumed, "a consumed parcel created a second managed entry");
 }
 
+void verify_draft_tenure() {
+    const std::array<std::uint64_t, 3> input{99, 225, 742};
+    nvm::ParallelWorkers scheduler(1, 1, nvm::ParallelWorkers::Ownership::StrictClaims);
+    const auto task = scheduler.submit(0);
+    check(task.has_value(), "could not enqueue draft owner");
+    const auto old = scheduler.take_claim(0);
+    check(old.has_value(), "could not acquire initial worker tenure");
+    nvm::WorkerArrayArena arena;
+    check(arena.begin_wide(*old, 44, input.size()) && arena.write_wide(*old, 0, input[0]) &&
+          !arena.write_wide(*old, 2, input[2]) && !arena.seal_wide(*old),
+          "draft accepted an uninitialized word");
+    check(arena.yield_wide(*old) && scheduler.yield_local(0, *old) &&
+          !arena.resume_wide(*old) && !arena.write_wide(*old, 1, input[1]),
+          "yielded tenure could still mutate the draft");
+    const auto current = scheduler.take_claim(0);
+    check(current && current->immediately_after(*old) && arena.resume_wide(*current) &&
+          !arena.write_wide(*old, 1, input[1]) && !arena.seal_wide(*old),
+          "same worker reacquisition did not revoke its old tenure");
+    for (std::size_t i = 1; i < input.size(); ++i)
+        check(arena.write_wide(*current, i, input[i]), "fresh tenure cannot initialize remaining words");
+    check(arena.seal_wide(*current) && scheduler.complete_claim(0, *current), "draft was not sealed");
+    auto finalized = arena.take_wide(44, input);
+    check(finalized && arena.resumed_wide(), "authority could not verify all finalized words");
+
+    check(scheduler.submit(1).has_value(), "could not enqueue cancellable draft owner");
+    const auto cancelled = scheduler.take_claim(0);
+    nvm::WorkerArrayArena abandoned;
+    check(cancelled && abandoned.begin_wide(*cancelled, 44, input.size()) &&
+          abandoned.write_wide(*cancelled, 0, input[0]) && abandoned.yield_wide(*cancelled) &&
+          scheduler.yield_local(0, *cancelled), "cancellation fixture did not stage a yielded draft");
+    scheduler.stop();
+    check(!scheduler.take_claim(0) && !abandoned.take_wide(44, input) &&
+          !abandoned.resume_wide(*cancelled) && !abandoned.write_wide(*cancelled, 1, input[1]),
+          "cancelled draft was still publishable/mutable");
+}
+
 void verify_compiled_collection(const nvr::Image& image, std::uint64_t quantum) {
     nvm::ScalarPairEvidence evidence;
     evidence.queued_workers = 2;
@@ -167,6 +205,7 @@ void verify_compiled_collection(const nvr::Image& image, std::uint64_t quantum) 
     evidence.verify_wait_for_result = true;
     evidence.verify_task_heap_permits = true;
     evidence.verify_worker_region_arenas = true;
+    evidence.verify_worker_wide_tenure = true;
     nvm::StringSink stdout, stderr;
     nvm::StringSource stdin("");
     nvm::ConsoleWriteLine console(stdout);
@@ -212,7 +251,9 @@ void verify_compiled_collection(const nvr::Image& image, std::uint64_t quantum) 
         execution.complete(bindings.services[event->request.import]->invoke(event->request));
     }
     check(completed && execution.live_stack_cells() == 0 && live_collection > 0 &&
-          evidence.worker_region_arrays_adopted > 0, "collection never observed a live wide array after adoption");
+          evidence.worker_region_arrays_adopted > 0 &&
+          evidence.worker_region_arrays_resumed == evidence.worker_region_arrays_adopted,
+          "collection never observed a live wide array after resumed adoption");
     std::cout << "ordinary_collections=" << execution.collections()
               << " live_wide_samples=" << live_collection << '\n';
 }
@@ -223,6 +264,7 @@ int main(int argc, char** argv) {
     try {
         verify_arena();
         verify_wide_adoption();
+        verify_draft_tenure();
         check(argc == 2, "expected compiled worker arena fixture");
         std::ifstream file(argv[1], std::ios::binary);
         check(static_cast<bool>(file), "cannot open compiled worker arena fixture");
@@ -232,7 +274,7 @@ int main(int argc, char** argv) {
             return type.kind == nvr::TypeKind::Array && image.types[type.reference].kind == nvr::TypeKind::Signed &&
                    image.types[type.reference].width == 64;
         });
-        unsigned issued = 0, committed = 0, adopted = 0, declined = 0;
+        unsigned issued = 0, committed = 0, adopted = 0, resumed = 0, declined = 0;
         std::uint64_t selected_quantum = 0;
         for (auto quantum : {1U, 2U, 3U, 4U, 5U, 7U, 8U, 12U, 16U}) {
             const auto regular = execute(image, quantum, true);
@@ -241,13 +283,14 @@ int main(int argc, char** argv) {
             issued += regular.evidence.worker_region_arrays_issued;
             committed += regular.evidence.worker_region_arrays_committed;
             adopted += regular.evidence.worker_region_arrays_adopted;
+            resumed += regular.evidence.worker_region_arrays_resumed;
             declined += regular.evidence.worker_region_arrays_declined;
             if (wide ? regular.evidence.worker_region_arrays_adopted : regular.evidence.worker_region_arrays_committed)
                 selected_quantum = quantum;
         }
         std::cout << "issued=" << issued << " committed=" << committed << " zero_copy=" << adopted
-                  << " declined=" << declined << std::endl;
-        check(issued && committed && (wide ? adopted > 0 : adopted == 0),
+                  << " resumed=" << resumed << " declined=" << declined << std::endl;
+        check(issued && committed && (wide ? adopted > 0 && resumed == adopted : adopted == 0 && resumed == 0),
               "compiled RegionCollection did not use its expected worker arena representation");
         bool limit_from_commit = false;
         for (std::uint64_t limit = 1; limit <= 96 && !limit_from_commit; ++limit) {

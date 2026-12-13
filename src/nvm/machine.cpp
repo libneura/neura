@@ -397,6 +397,9 @@ struct ScalarGraphBlock {
     std::optional<ScalarOperand> wake_payload;
     std::optional<std::uint64_t> wake_value;
     bool wake_read_prefix = false;
+    std::optional<ScalarOperand> join_payload;
+    std::optional<std::uint64_t> join_value;
+    std::uint32_t join_exit = nvr::absent;
     const nvr::Graph* graph = nullptr;
     std::vector<std::int64_t> wires;
     std::vector<ScalarOperand> inputs;
@@ -534,6 +537,10 @@ struct ScalarSliceJob {
                 selected |= static_cast<std::uint32_t>(lane) << bit;
             }
             if (selected >= block.exit_count) return false;
+            if (block.join_payload && selected == block.join_exit) {
+                block.join_value = read(*block.join_payload, block);
+                return false;  // Real frame return and plain join remain authority operations.
+            }
             const auto& exit = block.exits[selected];
             if (exit.resume == nvr::absent) return false;
             for (std::size_t i = 0; i < exit.assignments.size(); ++i) {
@@ -1183,6 +1190,9 @@ public:
                 (evidence.verify_scalar_claim_isolation &&
                  (!evidence.exclusive_scalar_lease || evidence.dual_scalar_escrow || evidence.overlapping_scalar_escrows)) ||
                 (evidence.worker_channel_wake && (!evidence.exclusive_scalar_lease || evidence.dual_scalar_escrow)) ||
+                (evidence.worker_join_completion && (!evidence.exclusive_scalar_lease ||
+                  evidence.dual_scalar_escrow || evidence.worker_channel_wake)) ||
+                (evidence.verify_reject_first_worker_join && !evidence.worker_join_completion) ||
                 (!evidence.overlapping_scalar_escrows && evidence.overlap_worker_count != 2) ||
                 (evidence.overlap_worker_count != 2 && evidence.overlap_worker_count != 4 &&
                  evidence.overlap_worker_count != 8) ||
@@ -2377,6 +2387,7 @@ private:
 
     void set_finished(Event event) {
 #ifndef NEURA_WASM_RUNTIME
+        pending_worker_join_.reset();
         stop_exclusive_scalar_pool();
         stop_queued_scalars();
         stop_scalar_pool();
@@ -5508,6 +5519,15 @@ private:
 
     void finish_task(std::uint64_t result) {
         const auto id = scheduler_->current;
+#ifndef NEURA_WASM_RUNTIME
+        bool leased_join = false;
+        if (pending_worker_join_ && pending_worker_join_->permit.child == id) {
+            leased_join = result == pending_worker_join_->value &&
+                          worker_join_matches(pending_worker_join_->permit);
+            if (!leased_join) ++limits_.scalar_pair_evidence->worker_join_stale_permits;
+            pending_worker_join_.reset();
+        }
+#endif
         auto& child = current_task();
         child.result = result;
         set_state(child, TaskState::Finished);
@@ -5563,6 +5583,9 @@ private:
                 // same boundary; a parallel worker must not write this frame.
                 write_result(parent.continuation.suspended().back(), ready->destination, ready->value);
                 make_runnable(parent_id, parent);
+#ifndef NEURA_WASM_RUNTIME
+                if (leased_join) ++limits_.scalar_pair_evidence->worker_join_wakes;
+#endif
             }
         } else if (parent.state == TaskState::Selecting) {
             for (std::size_t arm = 0; arm < parent.select.size(); ++arm) {
@@ -5922,13 +5945,13 @@ private:
     // ownership. Bounded scalar branches may lead to another verified
     // block; a poll or trap can only end the copied slice.
     bool prepare_scalar_block(const nvr::Function& fn, std::uint32_t cursor, ScalarGraphBlock& plan,
-                              bool terminal_wake = false) {
+                              bool terminal_wake = false, bool terminal_join = false) {
         if (cursor >= fn.blocks.size()) return false;
         plan = {};
         const auto& block = fn.blocks[cursor];
         if (block.graph >= image_.graphs.size() || block.exits.empty() || block.exits.size() > 8) return false;
         const auto& graph = image_.graphs[block.graph];
-        if (graph.input_lanes > 1024 || (!terminal_wake && graph.nodes.empty()) || graph.nodes.size() > 4096 ||
+        if (graph.input_lanes > 1024 || (!terminal_wake && !terminal_join && graph.nodes.empty()) || graph.nodes.size() > 4096 ||
             graph.outputs.size() > 1024 || block.inputs.size() > ScalarSliceJob::max_slots) return false;
         std::size_t edges = 0, high_water = graph.input_lanes;
         for (const auto& node : graph.nodes) {
@@ -5954,6 +5977,10 @@ private:
                 if (block.exits.size() != 1 || exit.kind != nvr::ExitKind::Scheduler ||
                     exit.scheduler != nvr::SchedulerOp::ChannelSend || exit.poll || !exit.assignments.empty())
                     return false;
+                continue;
+            }
+            if (terminal_join && exit.kind == nvr::ExitKind::Return) {
+                if (exit.poll || !exit.assignments.empty() || exit.arguments.size() != 1) return false;
                 continue;
             }
             if ((exit.kind != nvr::ExitKind::Continue && exit.kind != nvr::ExitKind::Trap) ||
@@ -6909,6 +6936,101 @@ private:
         return true;
     }
 
+    struct WorkerJoinPermit {
+        std::uint64_t child, parent, scope, arrival_tick;
+        std::size_t parent_scope;
+        std::uint32_t destination;
+    };
+    struct PendingWorkerJoin {
+        WorkerJoinPermit permit;
+        std::uint64_t value;  // Detached signed-int32 bits, never a managed reference.
+    };
+
+    bool worker_join_matches(const WorkerJoinPermit& permit) const {
+        const auto child = scheduler_->tasks.find(permit.child);
+        const auto parent = scheduler_->tasks.find(permit.parent);
+        if (child == scheduler_->tasks.end() || parent == scheduler_->tasks.end()) return false;
+        const auto& sender = child->second;
+        const auto& waiter = parent->second;
+        return !sender.unjoinable && (sender.state == TaskState::Runnable || sender.state == TaskState::Running) &&
+            sender.parent == permit.parent && sender.context == permit.scope && sender.parent_scope == permit.parent_scope && permit.parent_scope < waiter.scopes.size() &&
+            waiter.scopes[permit.parent_scope].id == permit.scope && waiter.state == TaskState::Joining &&
+            waiter.waiting_for == permit.child && waiter.since_tick == permit.arrival_tick &&
+            waiter.join_slot == permit.destination && !waiter.continuation.suspended().empty();
+    }
+
+    std::optional<WorkerJoinPermit> prepare_worker_join(std::uint64_t id, const FrameStack& frames) {
+        const auto& child = scheduler_->tasks.at(id);
+        const auto& waiter = scheduler_->tasks.at(child.parent);
+        if (frames.empty() || frames.size() > 2 || child.result_type == nvr::absent) return std::nullopt;
+        const auto& result = type(child.result_type);
+        if (result.kind != nvr::TypeKind::Signed || result.width != 32) return std::nullopt;
+        const auto& top = frames.header(frames.size() - 1);
+        if (top.boundary || image_.functions[top.function].result_type != child.result_type) return std::nullopt;
+        if (frames.size() == 2) {
+            // Recognize the actual compiler-generated child trampoline:
+            // the inner scalar return's slot becomes the outer task result.
+            // No poll, callback, heap, or other effect fits between them.
+            const auto& caller = frames.header(0);
+            const auto& fn = image_.functions[caller.function];
+            if (caller.boundary || top.return_slot == nvr::absent || top.return_block >= fn.blocks.size() ||
+                fn.result_type != child.result_type) return std::nullopt;
+            const auto& block = fn.blocks[top.return_block];
+            if (!block.inputs.empty() || block.exits.size() != 1 || block.graph >= image_.graphs.size())
+                return std::nullopt;
+            const auto& graph = image_.graphs[block.graph];
+            const auto& exit = block.exits[0];
+            if (graph.input_lanes || !graph.nodes.empty() || !graph.outputs.empty() ||
+                exit.kind != nvr::ExitKind::Return || exit.poll || !exit.assignments.empty() ||
+                exit.arguments.size() != 1 || exit.arguments[0].kind != nvr::ValueKind::Slot ||
+                exit.arguments[0].index != top.return_slot || exit.arguments[0].type != child.result_type)
+                return std::nullopt;
+        }
+        const WorkerJoinPermit permit{id, child.parent, child.context, waiter.since_tick,
+                                      child.parent_scope, waiter.join_slot};
+        if (!worker_join_matches(permit)) return std::nullopt;
+        return permit;
+    }
+
+    bool prepare_worker_join_return(const nvr::Function& fn, std::uint32_t cursor, ScalarGraphBlock& plan) {
+        if (cursor >= fn.blocks.size()) return false;
+        const auto& block = fn.blocks[cursor];
+        std::uint32_t result_exit = nvr::absent;
+        for (std::uint32_t i = 0; i < block.exits.size(); ++i) {
+            const auto& exit = block.exits[i];
+            if (exit.poll) return false;
+            if (exit.kind == nvr::ExitKind::Trap) continue;
+            if (result_exit != nvr::absent || exit.kind != nvr::ExitKind::Return) return false;
+            result_exit = i;
+        }
+        if (result_exit == nvr::absent || !prepare_scalar_block(fn, cursor, plan, false, true)) return false;
+        const auto& argument = block.exits[result_exit].arguments[0];
+        const auto value = scalar_operand(fn, argument, plan.graph->outputs.size());
+        if (!value || argument.type != fn.result_type || value->width != 32) return false;
+        plan.join_payload = *value;
+        plan.join_exit = result_exit;
+        return true;
+    }
+
+    bool can_install_worker_join(const WorkerJoinPermit& permit, const ScalarGraphBlock& block) {
+        if (pending_worker_join_ || !block.join_value || *block.join_value > UINT32_MAX) return false;
+        auto& evidence = *limits_.scalar_pair_evidence;
+        auto validated = permit;
+        if (evidence.verify_reject_first_worker_join && !evidence.worker_join_stale_permits)
+            validated.arrival_tick ^= 1U;
+        const auto frame = frames_.back();
+        const auto& operand = *block.join_payload;
+        if (!worker_join_matches(validated) ||
+            (operand.kind == nvr::ValueKind::Slot &&
+             (!frame.initialized[operand.index] || frame.slots[operand.index] != *block.join_value))) {
+            ++evidence.worker_join_stale_permits;
+            return false;
+        }
+        pending_worker_join_ = PendingWorkerJoin{validated, *block.join_value};
+        ++evidence.worker_join_returns;
+        return true;
+    }
+
     // Extract only current-frame scalar data. The full frame stack goes
     // into authority-only escrow; the worker gets no references to it.
     bool capture_scalar_lease(std::uint64_t task, const FrameStack& frames, ScalarCandidate& candidate,
@@ -6924,7 +7046,11 @@ private:
         for (std::size_t i = 0; i < fn.frame_types.size(); ++i)
             non_scalar |= frames.initialized(depth - 1)[i] && !detached_scalar(fn.frame_types[i]);
         const bool allow_wake = limits_.scalar_pair_evidence->worker_channel_wake;
-        if (non_scalar && !allow_wake) return false;
+        const bool allow_join = limits_.scalar_pair_evidence->worker_join_completion;
+        if (allow_join && pending_worker_join_ && pending_worker_join_->permit.child == task) return false;
+        if (non_scalar && !allow_wake && !allow_join) return false;
+        auto join = allow_join ? prepare_worker_join(task, frames) : std::nullopt;
+        if (allow_join && !join) return false;
         auto& job = candidate.job;
         const auto budget = std::min({static_cast<std::uint64_t>(ScalarSliceJob::max_blocks),
                                       frames.remaining_steps(), limits_.max_steps - steps_, allowance});
@@ -6940,6 +7066,10 @@ private:
             }
         } else {
             const auto prepare = [&](std::uint32_t block, ScalarGraphBlock& plan) {
+                if (join && !candidate.worker_join && prepare_worker_join_return(fn, block, plan)) {
+                    candidate.worker_join = join;
+                    return true;
+                }
                 return prepare_scalar_block(fn, block, plan) && !plan.contains_poll;
             };
             if (!prepare(frame.block, job.blocks[0])) return false;
@@ -6953,6 +7083,7 @@ private:
                 }
             }
         }
+        if (allow_join && !candidate.worker_join) return false;
         // The worker sees only the scalar operand. Actual wrapper/channel
         // references are retained by the authority's original frame roots.
         for (std::size_t i = 0; i < fn.frame_types.size(); ++i) {
@@ -7011,7 +7142,8 @@ private:
     std::optional<Event> run_exclusive_scalar_lease(std::vector<std::int64_t>& scratch,
                                                     std::uint64_t allowance, bool& progressed) {
         constexpr unsigned max_leases = 16;
-        const auto max_attempts = limits_.scalar_pair_evidence->worker_channel_wake ? 16'384U : 64U;
+        const auto& profile = *limits_.scalar_pair_evidence;
+        const auto max_attempts = (profile.worker_channel_wake || profile.worker_join_completion) ? 16'384U : 64U;
         if (exclusive_scalar_retired_ || exclusive_leases_ == max_leases ||
             exclusive_attempts_ == max_attempts || !scheduler_ || scheduler_->current == 0 ||
             steps_ >= limits_.max_steps) return std::nullopt;
@@ -7085,8 +7217,10 @@ private:
                                          frames_.remaining_steps(),
                                          limits_.max_steps - std::min(steps_, limits_.max_steps)});
         if (available == 0 || (secondary && cancelled(current_task().context))) {
-            if (candidate.channel_wake && secondary && cancelled(current_task().context))
-                ++observed.worker_channel_cancelled_leases;
+            if (secondary && cancelled(current_task().context)) {
+                if (candidate.channel_wake) ++observed.worker_channel_cancelled_leases;
+                if (candidate.worker_join) ++observed.worker_join_cancelled_leases;
+            }
             settle_credits();
             return std::nullopt;
         }
@@ -7114,6 +7248,11 @@ private:
                 ++observed.blocks_committed;
                 if (block.failed) {
                     event = fail_step(*block.failed);
+                } else if (block.join_value && candidate.worker_join &&
+                           can_install_worker_join(*candidate.worker_join, block)) {
+                    const std::array value{*block.join_value};
+                    active_block_ = nullptr;
+                    event = return_from_frame(value);
                 } else if (block.wake_payload && candidate.channel_wake &&
                            commit_worker_channel_wake(*candidate.channel_wake, block)) {
                     // Exactly one ordinary channel wake retired at this step.
@@ -7569,7 +7708,8 @@ private:
     std::optional<Event> run_overlapping_escrows(std::vector<std::int64_t>& scratch,
                                                std::uint64_t allowance, bool& progressed) {
         constexpr unsigned max_leases = 16;
-        const auto max_attempts = limits_.scalar_pair_evidence->worker_channel_wake ? 4'096U : 64U;
+        const auto& profile = *limits_.scalar_pair_evidence;
+        const auto max_attempts = (profile.worker_channel_wake || profile.worker_join_completion) ? 4'096U : 64U;
         if (exclusive_scalar_retired_ || !scheduler_ || frames_.empty() || steps_ >= limits_.max_steps)
             return std::nullopt;
         const auto remaining = limits_.max_steps - steps_;
@@ -7863,6 +8003,58 @@ private:
         return commit_exit(block.exits[select(block, plan)]);
     }
 
+    std::optional<Event> return_from_frame(std::span<const std::uint64_t> arguments) {
+        const auto frame = frames_.back();
+        const auto result = arguments.empty() ? 0 : arguments.front();
+        const auto function = frame.function;
+        const auto return_slot = frame.return_slot;
+        const auto return_block = frame.return_block;
+        const auto boundary = frame.boundary;
+        if (scheduler_) {
+            const auto& scopes = current_task().scopes;
+            if (!scopes.empty() && scopes.back().frame_depth == frames_.size()) {
+                fault(TrapKind::InvalidTaskOperation, "return leaves an open scope");
+            }
+            remove_live_cells(frame_cells(frame.function));
+        }
+        // The regions the frame entered and did not release (NVR 1.7).
+        if (!frames_.regions.empty()) release_regions_from(frames_, frames_.size());
+        // A hook function closes the event it opened before it returns.
+        if (!frames_.hooks.empty() && frames_.hooks.back().depth >= frames_.size())
+            fault(TrapKind::InvalidHook, "a frame returns with a class hook event open");
+        frames_.pop_back();
+        if (scheduler_ && frames_.empty() && scheduler_->current != 0) {
+            finish_task(result);
+            return std::nullopt;
+        }
+        if (frames_.empty() || boundary) {
+            if (scheduler_ && frames_.empty()) {
+                auto& root = current_task();
+                root.result_type = image_.functions[function].result_type;
+                root.result = result;
+                root.state = TaskState::Finished;
+            }
+            Event event;
+            event.kind = Event::Kind::Completed;
+            event.status = static_cast<std::int32_t>(static_cast<std::uint32_t>(result & mask(32)));
+            event.result = result;
+            return event;
+        }
+        auto caller = frames_.back();
+        if (return_slot != nvr::absent) {
+            // A multi-word callee (NVR 1.7) writes its words to the
+            // consecutive slots from the result slot; the loader checked
+            // that they fit and take each word's type. The frame header
+            // is unchanged: the count is the number of return values.
+            for (std::size_t word = 0; word < std::max<std::size_t>(arguments.size(), 1); ++word) {
+                caller.slots[return_slot + word] = word < arguments.size() ? arguments[word] : 0;
+                caller.initialized[return_slot + word] = 1;
+            }
+        }
+        caller.block = return_block;
+        return std::nullopt;
+    }
+
     // Takes `exit` of the active block. Lanes values come from the graph's
     // output lanes, or from tier 1's values while a tier step commits.
     std::optional<Event> commit_exit(const nvr::Exit& exit) {
@@ -7900,56 +8092,8 @@ private:
             push_frame(exit.target, arguments, exit.result_slot, exit.resume);
             if (exit.poll && scheduler_) poll();
             return std::nullopt;
-        case nvr::ExitKind::Return: {
-            const auto result = arguments.empty() ? 0 : arguments.front();
-            const auto function = frame.function;
-            const auto return_slot = frame.return_slot;
-            const auto return_block = frame.return_block;
-            const auto boundary = frame.boundary;
-            if (scheduler_) {
-                const auto& scopes = current_task().scopes;
-                if (!scopes.empty() && scopes.back().frame_depth == frames_.size()) {
-                    fault(TrapKind::InvalidTaskOperation, "return leaves an open scope");
-                }
-                remove_live_cells(frame_cells(frame.function));
-            }
-            // The regions the frame entered and did not release (NVR 1.7).
-            if (!frames_.regions.empty()) release_regions_from(frames_, frames_.size());
-            // A hook function closes the event it opened before it returns.
-            if (!frames_.hooks.empty() && frames_.hooks.back().depth >= frames_.size())
-                fault(TrapKind::InvalidHook, "a frame returns with a class hook event open");
-            frames_.pop_back();
-            if (scheduler_ && frames_.empty() && scheduler_->current != 0) {
-                finish_task(result);
-                return std::nullopt;
-            }
-            if (frames_.empty() || boundary) {
-                if (scheduler_ && frames_.empty()) {
-                    auto& root = current_task();
-                    root.result_type = image_.functions[function].result_type;
-                    root.result = result;
-                    root.state = TaskState::Finished;
-                }
-                Event event;
-                event.kind = Event::Kind::Completed;
-                event.status = static_cast<std::int32_t>(static_cast<std::uint32_t>(result & mask(32)));
-                event.result = result;
-                return event;
-            }
-            auto caller = frames_.back();
-            if (return_slot != nvr::absent) {
-                // A multi-word callee (NVR 1.7) writes its words to the
-                // consecutive slots from the result slot; the loader checked
-                // that they fit and take each word's type. The frame header
-                // is unchanged: the count is the number of return values.
-                for (std::size_t word = 0; word < std::max<std::size_t>(arguments.size(), 1); ++word) {
-                    caller.slots[return_slot + word] = word < arguments.size() ? arguments[word] : 0;
-                    caller.initialized[return_slot + word] = 1;
-                }
-            }
-            caller.block = return_block;
-            return std::nullopt;
-        }
+        case nvr::ExitKind::Return:
+            return return_from_frame(arguments);
         case nvr::ExitKind::State: {
             const auto result = state(exit, arguments);
             if (exit.result_slot != nvr::absent) {
@@ -9198,6 +9342,7 @@ private:
         ScalarSliceJob job;
         std::optional<TaskHeapPermit> heap_permit;
         std::optional<WorkerWakePermit> channel_wake;
+        std::optional<WorkerJoinPermit> worker_join;
         std::optional<PrivateArrayRead> private_read;
         std::optional<PrivateArenaRegion> arena_region;
         // Authority-only ticket, bound to one future reference dispatch.
@@ -9279,6 +9424,7 @@ private:
         bool independent_mark = false;
     };
     std::unique_ptr<OverlappingEscrowState> overlapping_escrows_;
+    std::optional<PendingWorkerJoin> pending_worker_join_;
     std::unique_ptr<QueuedScalarPool> exclusive_scalar_pool_;
     unsigned exclusive_attempts_ = 0;
     unsigned exclusive_leases_ = 0;

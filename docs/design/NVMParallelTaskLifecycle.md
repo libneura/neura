@@ -565,3 +565,28 @@ consume a value or publish a wake. A scope or callback ceiling tightening
 under in-flight leases revokes excess reservations before the next spend.
 This is one authority-committed wake operation, not a parallel shared
 channel implementation, new language mode, or performance claim.
+
+### Worker-returned scalar child result and plain join
+
+The opt-in Tier 0 plain-join profile lets a native worker evaluate the real
+signed 32-bit scalar return graph of a child whose parent is already parked
+in an ordinary join. The run-local receipt matches the child and parent
+IDs, owning scope, parked-arrival tick, and the parent's destination slot.
+Native work receives no task ID, suspended parent frame, heap reference or
+right to wake another task.
+
+Only the reference authority can install that scalar return at the child's
+real dispatch. It rechecks the exact receipt and the current operand.
+The ordinary return path still releases roots and stack storage, reports
+Finish, consumes the parent's one-shot JoinWait, writes the result, and
+makes the parent runnable. If the compiled child trampoline has a separate
+return step, the authority alone retains the scalar receipt through that
+step; it does not combine steps or cross a poll. The checked trampoline
+only forwards the exact child's scalar return slot.
+
+A stale receipt falls back before setting any result or wake state. A
+cancelled native lease is also relinquished, but the plain join remains
+uncancellable: the reference child may still finish and publish the legal
+result. The native cursor reproduces no host call, guard transition, or
+external effect. The test compares both the legacy recording and a bounded
+typed lifecycle journal; the latter does not claim general v5 replay.

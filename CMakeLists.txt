@@ -1659,6 +1659,17 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-channel-wake/check.cmake")
         set_tests_properties(nvm-worker-channel-wake PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
 
+        add_executable(neura_worker_join_completion_test tests/concurrency/worker-join-completion/check.cpp)
+        target_link_libraries(neura_worker_join_completion_test PRIVATE neura_nvm)
+        neura_target_defaults(neura_worker_join_completion_test)
+        add_test(NAME nvm-worker-join-completion COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_worker_join_completion_test>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-join-completion/scope.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/worker-join-completion"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-join-completion/check.cmake")
+        set_tests_properties(nvm-worker-join-completion PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
+
         add_executable(neura_task_heap_permit_test tests/concurrency/private-heap-permit/check.cpp)
         target_link_libraries(neura_task_heap_permit_test PRIVATE neura_nvm)
         neura_target_defaults(neura_task_heap_permit_test)
@@ -4088,7 +4099,7 @@ if(BUILD_TESTING)
     set(neura_scheduler_diagnostics
         nvm-resource-budget nvm-internal-parallel-trace nvm-parallel-workers
         nvm-mutator-rendezvous nvm-rendezvous-roots nvm-internal-shared-heap-proof
-        nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-internal-channel-replay
+        nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-worker-join-completion nvm-internal-channel-replay
         nvm-private-heap-permit nvm-copied-private-read nvm-copied-private-write nvm-worker-region-arena
         nvm-worker-wide-arena nvm-worker-wide-rollback
         nvm-escrow-root-packets nvm-ordinary-escrow-gc nvm-wide-ordinary-escrow-gc

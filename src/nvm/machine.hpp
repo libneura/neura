@@ -245,6 +245,14 @@ struct ScalarPairEvidence {
     unsigned worker_select_wakes = 0;
     unsigned worker_channel_stale_permits = 0;
     unsigned worker_channel_cancelled_leases = 0;
+    // Internal Tier 0: a worker-computed scalar child returns to its exact
+    // uncancellable parked plain join through the canonical authority.
+    bool worker_join_completion = false;
+    bool verify_reject_first_worker_join = false;
+    unsigned worker_join_returns = 0;
+    unsigned worker_join_wakes = 0;
+    unsigned worker_join_stale_permits = 0;
+    unsigned worker_join_cancelled_leases = 0;
 };
 
 struct RunLimits {

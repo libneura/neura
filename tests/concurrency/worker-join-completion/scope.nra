@@ -1,0 +1,39 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const leaf = func(seed: int) -> int {
+    let value = seed * 3;
+    return value - 7;
+};
+
+const requester = func(seed: int) -> int {
+    let result = 0;
+    scope {
+        let child = spawn leaf(seed);
+        result = child.join();
+    }
+    console.print_line(result.to_string());
+    return result;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope (group) {
+            if (args.length == 2) { spawn requester(2147483647); }
+            else { spawn requester(0); }
+            spawn requester(1);
+            spawn requester(2);
+            spawn requester(3);
+            spawn requester(4);
+            spawn requester(5);
+            spawn requester(6);
+            spawn requester(7);
+            spawn requester(8);
+            spawn requester(9);
+            spawn requester(10);
+            spawn requester(11);
+            if (args.length == 1) { group.cancel(); }
+        }
+        return program.ExitCode.Ok;
+    };
+);

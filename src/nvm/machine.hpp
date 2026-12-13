@@ -110,6 +110,11 @@ struct ScalarPairEvidence {
     unsigned pairs = 0;
     unsigned commits = 0;
     unsigned both_committed_pairs = 0;
+    unsigned workers_started = 0;
+    unsigned workers_stopped = 0;
+    // Tests can stop startup after the first worker without relying on OS
+    // thread exhaustion. The normal experiment always starts both workers.
+    unsigned simulate_startup_failure_after = 2;
 };
 
 struct RunLimits {

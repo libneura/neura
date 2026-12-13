@@ -15,6 +15,7 @@
 
 #ifndef NEURA_WASM_RUNTIME
 #include "driver.hpp"
+#include "parallel_workers.hpp"
 #include "jit/tier3_native.hpp"
 #ifdef NEURA_TEST_FRAME_HOOKS
 #include "tier3_frame_liveness.hpp"
@@ -348,6 +349,106 @@ std::optional<std::size_t> evaluate_nodes(const nvr::Graph& graph, std::span<std
     return evaluate_kernel<true, false>(graph, wires);
 }
 
+#ifndef NEURA_WASM_RUNTIME
+struct ScalarGraphJob {
+    const nvr::Graph* graph = nullptr;
+    std::vector<std::int64_t> wires;
+    std::optional<std::size_t> failed;
+};
+
+// Owns the complete worker-side state. Workers can only acquire detached
+// graph jobs via the bounded, per-run coordinator, not pointers to the VM.
+class ScalarGraphPool {
+public:
+    ~ScalarGraphPool() { stop(); }
+
+    bool start(unsigned fail_after) {
+        try {
+            for (std::size_t i = 0; i < workers_.size(); ++i) {
+                if (i == fail_after) {
+                    stop();
+                    return false;
+                }
+                workers_[i] = std::jthread([this, i] { work(i); });
+                ++starts_;
+            }
+            return true;
+        } catch (const std::system_error&) {
+            stop();
+            return false;
+        }
+    }
+
+    bool evaluate(ScalarGraphJob& first, ScalarGraphJob& second) {
+        jobs_ = {&first, &second};
+        entered_.store(0, std::memory_order_relaxed);
+        completed_.store(0, std::memory_order_relaxed);
+        gate_.store(Gate::Waiting, std::memory_order_relaxed);
+        // Coordinator publication establishes happens-before for each job.
+        if (!workers_domain_.submit(0) || !workers_domain_.submit(1)) {
+            stop();
+            return false;
+        }
+        wait_both(entered_);
+        gate_.store(Gate::Run, std::memory_order_release);
+        gate_.notify_all();
+        wait_both(completed_);
+        jobs_ = {};
+        return true;
+    }
+
+    void stop() {
+        if (std::exchange(stopped_, true)) return;
+        gate_.store(Gate::Abort, std::memory_order_release);
+        gate_.notify_all();
+        workers_domain_.stop();
+        for (auto& worker : workers_) {
+            if (!worker.joinable()) continue;
+            worker.join();
+            ++stops_;
+        }
+        jobs_ = {};
+    }
+
+    unsigned starts() const { return starts_; }
+    unsigned stops() const { return stops_; }
+
+private:
+    enum class Gate { Waiting, Run, Abort };
+
+    static void wait_both(const std::atomic<unsigned>& count) {
+        for (auto seen = count.load(std::memory_order_acquire); seen != 2;
+             seen = count.load(std::memory_order_acquire)) count.wait(seen, std::memory_order_acquire);
+    }
+
+    void work(std::size_t worker) {
+        while (const auto ticket = workers_domain_.take(worker)) {
+            auto& job = *jobs_[ticket->payload];
+            entered_.fetch_add(1, std::memory_order_release);
+            entered_.notify_one();
+            gate_.wait(Gate::Waiting, std::memory_order_acquire);
+            if (gate_.load(std::memory_order_acquire) == Gate::Run)
+                job.failed = evaluate_nodes(*job.graph, job.wires);
+            workers_domain_.complete(worker, *ticket);
+            // Publish results only after returning the lease. The two RMWs
+            // form a release sequence so the authority sees both writes.
+            completed_.fetch_add(1, std::memory_order_acq_rel);
+            completed_.notify_one();
+        }
+    }
+
+    ParallelWorkers workers_domain_{2, 2};
+    std::array<std::jthread, 2> workers_;
+    std::array<ScalarGraphJob*, 2> jobs_{};
+    std::atomic<Gate> gate_{Gate::Waiting};
+    std::atomic<unsigned> entered_ = 0;
+    std::atomic<unsigned> completed_ = 0;
+    unsigned starts_ = 0;
+    unsigned stops_ = 0;
+    bool stopped_ = false;
+};
+#endif
+
 std::span<std::int64_t> lanes(std::vector<std::int64_t>& storage, std::size_t count) {
     if (storage.size() < count) storage.resize(count);
     return std::span(storage).first(count);
@@ -428,6 +529,7 @@ public:
 
     ~State() {
 #ifndef NEURA_WASM_RUNTIME
+        stop_scalar_pool();
         stop_parallel_workers();
         if (mark_probe_) finish_mark_probe(true);
         if (gc_journal_) {
@@ -1743,6 +1845,9 @@ private:
     }
 
     void set_finished(Event event) {
+#ifndef NEURA_WASM_RUNTIME
+        stop_scalar_pool();
+#endif
         // Whatever the run leaves open (a trap, or an image that did not
         // release) is released with it, so no region cell outlives the run.
         if (!limits_.keep_regions_at_end) release_all_regions();
@@ -4954,7 +5059,7 @@ private:
         }
         for (auto output : graph.outputs)
             if (output >= high_water) return false;
-        candidate.wires.resize(high_water);
+        candidate.job.wires.resize(high_water);
         std::size_t lane = 0;
         for (const auto& input : block.inputs) {
             if (!detached_scalar(input.type)) return false;
@@ -4971,10 +5076,10 @@ private:
             const auto width = nvr::lane_count(type(input.type));
             if (width > graph.input_lanes - lane) return false;
             for (unsigned bit = 0; bit < width; ++bit)
-                candidate.wires[lane++] = static_cast<std::int64_t>((bits >> bit) & 1U);
+                candidate.job.wires[lane++] = static_cast<std::int64_t>((bits >> bit) & 1U);
         }
         if (lane != graph.input_lanes) return false;
-        candidate.graph = &graph;
+        candidate.job.graph = &graph;
         candidate.task = id;
         candidate.depth = depth;
         candidate.function = frame.function;
@@ -4998,7 +5103,7 @@ private:
         }
         constexpr unsigned max_attempts = 64;
         constexpr unsigned max_pairs = 8;
-        if (scalar_pair_attempts_ == max_attempts || scalar_pair_evaluations_ == max_pairs ||
+        if (scalar_pool_retired_ || scalar_pair_attempts_ == max_attempts || scalar_pair_evaluations_ == max_pairs ||
             ready.size() < 2 || claimed == 0 ||
             steps_ >= limits_.max_steps || limits_.max_steps - steps_ < 2) return;
         ++scalar_pair_attempts_;
@@ -5016,29 +5121,11 @@ private:
             }
             if (!captured) return;
             ++scalar_pair_evaluations_;
-            std::atomic<unsigned> entered = 0;
-            std::atomic<bool> go = false;
-            {
-                std::array<std::jthread, 2> workers;
-                try {
-                    for (std::size_t i = 0; i < workers.size(); ++i) {
-                        auto& candidate = pair->candidates[i];
-                        workers[i] = std::jthread([&candidate, &entered, &go] {
-                            entered.fetch_add(1);
-                            entered.notify_one();
-                            go.wait(false);
-                            candidate.failed = evaluate_nodes(*candidate.graph, candidate.wires);
-                        });
-                    }
-                } catch (const std::system_error&) {
-                    go.store(true);
-                    go.notify_all();
-                    return;
-                }
-                for (auto seen = entered.load(); seen != 2; seen = entered.load()) entered.wait(seen);
-                go.store(true);
-                go.notify_all();
-            } // Both jobs joined; no worker can retain a graph or input.
+            if (!start_scalar_pool() ||
+                !scalar_pool_->evaluate(pair->candidates[0].job, pair->candidates[1].job)) {
+                stop_scalar_pool();
+                return;
+            }
             pair->candidates[0].tick = scheduler_->ticks + 1;
             ++limits_.scalar_pair_evidence->pairs;
             scalar_pair_ = std::move(pair);
@@ -5046,6 +5133,23 @@ private:
             // Optional detached evaluation consumed no language budget and
             // changed no task. Fall back to the reference evaluator.
         }
+    }
+
+    bool start_scalar_pool() {
+        if (scalar_pool_) return true;
+        if (scalar_pool_retired_) return false;
+        scalar_pool_ = std::make_unique<ScalarGraphPool>();
+        const auto started = scalar_pool_->start(limits_.scalar_pair_evidence->simulate_startup_failure_after);
+        limits_.scalar_pair_evidence->workers_started += scalar_pool_->starts();
+        return started;
+    }
+
+    void stop_scalar_pool() {
+        if (!scalar_pool_) return;
+        scalar_pool_->stop();
+        limits_.scalar_pair_evidence->workers_stopped += scalar_pool_->stops();
+        scalar_pool_.reset();
+        scalar_pool_retired_ = true;
     }
 
     ScalarCandidate* claimed_scalar_candidate() {
@@ -5057,9 +5161,9 @@ private:
 
     bool scalar_candidate_matches(const ScalarCandidate& candidate, const nvr::Graph& graph) {
         const auto frame = frames_.back();
-        return &graph == candidate.graph && frames_.size() == candidate.depth &&
+        return &graph == candidate.job.graph && frames_.size() == candidate.depth &&
                frame.function == candidate.function && frame.block == candidate.block &&
-               std::equal(inputs_.begin(), inputs_.begin() + graph.input_lanes, candidate.wires.begin());
+               std::equal(inputs_.begin(), inputs_.begin() + graph.input_lanes, candidate.job.wires.begin());
     }
 #endif
 
@@ -5074,9 +5178,9 @@ private:
                     auto& evidence = *limits_.scalar_pair_evidence;
                     ++evidence.commits;
                     if (++scalar_pair_->commits == 2) ++evidence.both_committed_pairs;
-                    if (candidate->failed) return fail_step(*candidate->failed);
+                    if (candidate->job.failed) return fail_step(*candidate->job.failed);
                     for (std::size_t i = 0; i < graph.outputs.size(); ++i)
-                        outputs[i] = candidate->wires[graph.outputs[i]];
+                        outputs[i] = candidate->job.wires[graph.outputs[i]];
                     return finish_active_step();
                 }
             }
@@ -6447,10 +6551,7 @@ private:
     FrameStack frames_;
 #ifndef NEURA_WASM_RUNTIME
     struct ScalarCandidate {
-        // Worker inputs are just a read-only graph and a private wire arena.
-        const nvr::Graph* graph = nullptr;
-        std::vector<std::int64_t> wires;
-        std::optional<std::size_t> failed;
+        ScalarGraphJob job;
         // Authority-only ticket, bound to one future reference dispatch.
         std::uint64_t task = 0;
         std::uint64_t tick = 0;
@@ -6466,6 +6567,8 @@ private:
     std::unique_ptr<ScalarPair> scalar_pair_;
     unsigned scalar_pair_attempts_ = 0;
     unsigned scalar_pair_evaluations_ = 0;
+    std::unique_ptr<ScalarGraphPool> scalar_pool_;
+    bool scalar_pool_retired_ = false;
 #endif
     std::unique_ptr<Scheduler> scheduler_;
     std::unique_ptr<Parallel> parallel_;

@@ -328,6 +328,7 @@ set(neura_nvm_common_sources
     src/nvm/handoff_provider.cpp
     src/nvm/ebpf_provider.cpp
     src/nvm/pending_requests.cpp
+    src/nvm/parallel_workers.cpp
     src/nvm/placement.cpp
     src/nvm/providers.cpp
     src/nvm/scalar_text.cpp

@@ -298,9 +298,12 @@ write only private wire arenas. Neither worker receives an execution,
 frame pointer, managed handle, task object, callback or provider. The
 capture skips unsupported blocks, validates the bounded graph shape, and
 accepts only scalar-input graphs with continue/trap exits. Both workers
-arrive before either starts graph evaluation. The dispatcher joins both
-before modifying the run. Arrival evidence shows that both native workers
-were in flight; it does not assert how the OS placed them on physical cores.
+arrive before either starts graph evaluation. A per-run pair of native
+workers uses the bounded `ParallelWorkers` coordinator, with two ticket
+slots and no relation to the `Parallel.map` pool. The reference authority
+waits for both worker leases to be returned before modifying the run.
+Arrival evidence shows that both native workers were in flight; it does not
+assert how the OS placed them on physical cores.
 
 A result can be used once, when the reference order actually dispatches
 that task. The authority binds the ticket to that dispatch tick, checks
@@ -315,11 +318,16 @@ The experiment caps each run at eight two-worker batches and 64 capture
 attempts with up to eight candidate queue entries per scan. Each graph is
 limited to 1,024 input/output lanes, 4,096 nodes and 16,384 edges. That bounds
 speculative kernel work to 262,144 edge visits per run and roughly 80 KiB
-of wire buffers per batch, excluding normal native worker stacks and
-launch overhead. Those costs belong to the same resource budget and are
-not an application speedup. The current launch-and-join deliberately
-favors verification; later worker ownership and collection integration must
-not depend on this experiment meeting a throughput target.
+of wire buffers per batch, excluding the two native worker stacks and
+launch overhead. The coordinator admits only the current batch, and neither
+worker can outlive the execution. Shutdown closes admission, releases any
+startup/batch gates, and joins the workers at the terminal boundary or when
+a caller abandons the execution after a slice. Failed partial startup joins
+any created worker and disables lookahead for that run. Task cancellation
+remains cooperative: the workers never observe or act on cancellation
+themselves, and speculative calculations carry no effect into a cancelled
+or trapped continuation. All native CPU and memory costs belong to the same
+resource budget; this is not an application speedup claim.
 
 ## Executable check and limits
 

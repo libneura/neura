@@ -697,3 +697,39 @@ handoff; they do not measure performance or cover arbitrary hostile
 thread delays. Evidence is installed-SDK Linux on this host. Unvalidated
 architectures, arbitrary shared managed state, migrated live provider
 operations, and general multicore M6 qualification remain out of scope.
+
+### Timed scoped receipts in one SDK App heap
+
+The synthetic shared-heap adapter in `server/scoped_app_replay` uses the
+installed SDK's scoped App image and private binding overlay. The
+manifest binds the exact image, fixed virtual request plan and bounded
+reference profile. One `Execution` owns all three request scopes and a
+shared guarded value. Two scopes have overlapping local permit receipts.
+The fixed plan completes the second request first, advances a pure
+synthetic clock to the first request's deadline, and admits a third
+request into the retired physical slot. The first request publishes no
+reply; the second and third read and update the same App state. This is
+a finite long-lived-heap fixture, not an unbounded service capture.
+
+The archive binds each receipt to its originating VM task, context
+scope, exact host sequence, operation type and logical request ordinal.
+It records only accepted receipt issuance, local delivery, the logical
+deadline advance and abort, the VM cancellation notification's completion,
+and retirement after owner-scope exit. Pending provider ownership is
+verified through `Execution::scoped_host_request_scope`. Typed scheduler
+events and a digest of the exact dispatcher task sequence are verified
+on a fresh reference execution. Buffered reply intents are independently
+hashed and validated; no network response is exposed. Physical mailbox
+domain, slot incarnation, thread and real clock are not archive fields.
+Their checks remain inside the real registry. The fixture also checks
+stale receipt rejection across deadline and physical slot reuse.
+
+Both paths instantiate the actual `ScopedAppRegistry` with its pure
+synthetic clock. Advancing the captured logical deadline never affects
+a live clock. The ABI validators cannot invoke a real provider, and
+replaying the in-memory registry does not send an effect. Negative
+checks alter task, scope, sequence and request ordinal, reorder or omit
+a deadline outcome, truncate the envelope, exceed capture capacity or
+change the bound image. Unsupported provider/transport behavior,
+concurrent authority ownership, real timed sockets and crash recovery
+are excluded.

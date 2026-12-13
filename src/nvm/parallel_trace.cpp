@@ -39,11 +39,42 @@ std::uint64_t checksum(std::span<const std::uint8_t> bytes) {
 }
 
 bool valid_kind(std::uint8_t kind) {
-    return kind >= static_cast<std::uint8_t>(Kind::spawn) && kind <= static_cast<std::uint8_t>(Kind::select_commit);
+    return kind >= static_cast<std::uint8_t>(Kind::spawn) && kind <= static_cast<std::uint8_t>(Kind::scoped_receipt);
 }
 
 void validate_shape(const Operation& op) {
     if (!valid_kind(static_cast<std::uint8_t>(op.kind))) throw InvalidCapture("invalid event kind");
+    if (op.kind == Kind::scoped_receipt) {
+        const auto code = static_cast<ReceiptResult>(op.result & 0xffU);
+        const auto stage = static_cast<ReceiptStage>(op.phase);
+        const auto call = static_cast<ScopedCall>(op.site);
+        if (op.task == 0 || op.object == 0 || op.input == 0 ||
+            op.site < static_cast<unsigned>(ScopedCall::assign) || op.site > static_cast<unsigned>(ScopedCall::respond) ||
+            op.phase > static_cast<unsigned>(ReceiptStage::retired)) {
+            throw InvalidCapture("invalid scoped receipt identity");
+        }
+        switch (stage) {
+        case ReceiptStage::issued:
+        case ReceiptStage::delivered:
+            if (code != ReceiptResult::none) throw InvalidCapture("invalid scoped receipt delivery outcome");
+            break;
+        case ReceiptStage::deadline:
+            if (call != ScopedCall::permit || code != ReceiptResult::timeout)
+                throw InvalidCapture("invalid scoped receipt deadline");
+            break;
+        case ReceiptStage::cancelled:
+            if (call != ScopedCall::permit || code != ReceiptResult::cancelled)
+                throw InvalidCapture("invalid scoped receipt cancellation");
+            break;
+        case ReceiptStage::retired:
+            if (!((call == ScopedCall::respond && code == ReceiptResult::response) ||
+                  (call == ScopedCall::permit && code == ReceiptResult::timeout))) {
+                throw InvalidCapture("invalid scoped receipt terminal outcome");
+            }
+            break;
+        }
+        return;
+    }
     if (op.kind == Kind::select_commit) {
         constexpr std::array<std::uint64_t, 4> outcomes{1, 0, 1, 2};
         if (op.site > 1 || op.phase >= outcomes.size() || op.result != outcomes[op.phase] ||

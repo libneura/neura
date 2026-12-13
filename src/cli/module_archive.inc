@@ -13,7 +13,15 @@ modules::Archive compile_archive(IrProgram program, const Options& options) {
     modules::Archive archive;
     require_valid_lowered_ir(program, "before module packaging");
     if (options.verdict) independent_verdict(program);
-    archive.evidence = write_nir(program);
+    // Record source paths as the image's source map labels them, relative to
+    // the sources' common directory, so that the archive names no directory
+    // of the machine that built it and the same sources give the same bytes.
+    std::map<std::string, std::string> labels;
+    archive.evidence = write_nir(program, [&](const std::string& file) -> std::string {
+        auto [found, fresh] = labels.emplace(file, std::string{});
+        if (fresh) found->second = backend::source_label(program, file);
+        return found->second;
+    });
     archive.flags = (options.optimize ? 1u : 0u) | (options.elide_nil_checks ? 2u : 0u) |
                     (options.source_map ? 4u : 0u) | (options.lift_hints ? 8u : 0u);
     const auto select = [&] {

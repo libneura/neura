@@ -18,6 +18,8 @@
 #include "tags.hpp"
 #include "nominal.hpp"
 #include "module_intrinsics.hpp"
+#include "module_contract.hpp"
+#include "purity.hpp"
 #include "integer.hpp"
 #include "ir-optimization/integer_folding.hpp"
 #include "reference_storage.hpp"
@@ -183,6 +185,7 @@ public:
         if (issues_.empty() && !program_.records_erased) check_modules();
         check_bodies();
         check_static_constants();
+        if (issues_.empty() && !program_.records_erased) check_parameterized_state();
         return std::move(issues_);
     }
 
@@ -2422,8 +2425,9 @@ private:
         case IrOp::EnumTag:
             if (expect_operands(node, 1, "enum tag")) {
                 const auto& type = node.operands.front().type;
-                if (type.kind != TypeKind::Enum || !has_enum_payload(program_, type.symbol))
-                    report(node.span, "enum tag requires an enum with payloads");
+                // A fieldless enum's tag is its value (a table lookup reads it).
+                if (type.kind != TypeKind::Enum)
+                    report(node.span, "enum tag requires an enum");
             }
             if (node.type != IrType{TypeKind::Integer, "uint32", no_symbol, {}})
                 report(node.span, "enum tag result must be uint32");

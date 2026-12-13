@@ -51,6 +51,25 @@ void Lowering::check_module_parameters(SymbolId id, const Declaration& decl) {
     }
 }
 
+// The rest of the rule for a parameterized module's bindings needs their
+// lowered initializers and the purity of what they call
+// (parameterized_module_state in module_contract.hpp).
+void Lowering::check_parameterized_modules() const {
+    std::vector<SymbolId> modules;
+    for (SymbolId id = 0; id < entries_.size(); ++id)
+        if (entries_[id].declaration && symbol(id).kind == SymbolKind::Module && !symbol(id).generics.empty() &&
+            std::ranges::any_of(program_.bodies, [&](const IrBody& body) { return body.owner == id; }))
+            modules.push_back(id);
+    if (modules.empty()) return;
+    const PurityAnalysis purity(program_);
+    for (const auto id : modules)
+        if (auto issue = parameterized_module_state(program_, purity, id))
+            throw Diagnostic(issue->span, "a parameterized module cannot hold state or startup work: " + issue->reason)
+                .with_code("E0404").label(name_span(id), "'" + symbol(id).name + "' is parameterized here")
+                .help("compute the value in a function, or bind a 'comptime' value or a pure constant of an "
+                      "immutable type");
+}
+
 // Projecting through a handle is generative: the binding, not the value of
 // the handle, fixes the family, even if another binding holds that value.
 std::optional<IrType> Lowering::associated_projection(const TypeSyntax& syntax, const Context& context) {

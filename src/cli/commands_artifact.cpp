@@ -47,13 +47,14 @@ int decompile(const Options& options) {
         auto loaded = nvr::load(archive.image);
         modules::check_image(loaded, archive.capabilities);
         if (options.provenance) {
-            evidence = "// Checked archive digest, image structure and declared imports.\n"
+            evidence = "// Archive digest matches: an integrity check against damage, not authentication.\n"
+                       "// Checked image structure and declared imports.\n"
                        "// Recorded " + std::to_string(archive.certified) +
                        (archive.certified == 1 ? " certificate and " : " certificates and ") +
-                       std::to_string(archive.tested) + (archive.tested == 1 ? " tested law. " : " tested laws. ") +
-                       "Use neura prove to replay proofs.\n";
+                       std::to_string(archive.tested) + (archive.tested == 1 ? " tested law, " : " tested laws, ") +
+                       "UNVERIFIED until neura prove checks them.\n";
             if (!archive.certificate.empty()) {
-                evidence += "// Finite certificate present (unchecked). Use neura prove --verdict.\n";
+                evidence += "// Finite certificate present, UNVERIFIED. Use neura prove --verdict.\n";
                 try {
                     evidence += "// Static step bound " + std::to_string(modules::static_bounds(loaded).maximum) + ".\n";
                 } catch (const std::runtime_error&) {

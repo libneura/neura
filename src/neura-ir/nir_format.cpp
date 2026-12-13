@@ -139,8 +139,17 @@ bool module_metadata(const IrSymbol& item) {
     return (item.kind == SymbolKind::Module && (!item.generics.empty() || has_tag(item, TagId::Sealed))) ||
            (item.bound && item.bound->kind == TypeKind::Module) ||
            std::ranges::any_of(item.attributes, [](const IrAttribute& attr) {
-               if (attr.id != AttributeId::Tag || attr.value.items.empty())
-                   return attr.id >= AttributeId::ModuleRequirement;
+               if (attr.id != AttributeId::Tag || attr.value.items.empty()) {
+                   // The attributes that NeuraIR 1.25 added, named one by one
+                   // so that a later attribute does not raise the version.
+                   switch (attr.id) {
+                   case AttributeId::ModuleRequirement: case AttributeId::PublicType: case AttributeId::Comptime:
+                   case AttributeId::ContractDigest: case AttributeId::PublicPayload:
+                       return true;
+                   default:
+                       return false;
+                   }
+               }
                switch (static_cast<TagId>(attr.value.items.front().integer)) {
                case TagId::Total: case TagId::NoTrap: case TagId::NoAlloc:
                case TagId::Associative: case TagId::Commutative: case TagId::Idempotent:
@@ -389,7 +398,8 @@ bool needs_payload_names(const IrProgram& program) {
 
 class Writer {
 public:
-    explicit Writer(const IrProgram& program) {
+    explicit Writer(const IrProgram& program, std::function<std::string(const std::string&)> label = {})
+        : label_(std::move(label)) {
         // Span paths form a table in order of first use.
         for (const auto& symbol : program.symbols) {
             path(symbol.span.file);
@@ -477,7 +487,7 @@ public:
         u16(version);
         count(files_.size());
         for (const auto& file : files_) {
-            text(file);
+            text(label_ ? label_(file) : file);
         }
         count(program.symbols.size());
         for (const auto& item : program.symbols) {
@@ -552,6 +562,8 @@ public:
     }
 
 private:
+    std::function<std::string(const std::string&)> label_;
+
     void path(const std::string& file) {
         if (!file.empty() && indices_.emplace(file, static_cast<std::uint32_t>(files_.size())).second) {
             files_.push_back(file);
@@ -711,7 +723,7 @@ private:
 
     void symbol(const IrSymbol& value, std::uint16_t version) {
         u8(static_cast<std::uint8_t>(value.kind));
-        text(value.name);
+        text(value.kind == SymbolKind::File && label_ ? label_(value.name) : value.name);
         span(value.span);
         reference(value.owner);
         reference(value.base);
@@ -1422,6 +1434,11 @@ bool is_nir(std::span<const std::uint8_t> bytes) {
 
 std::vector<std::uint8_t> write_nir(const IrProgram& program) {
     return Writer(program).write(program);
+}
+
+std::vector<std::uint8_t> write_nir(const IrProgram& program,
+                                    const std::function<std::string(const std::string&)>& label) {
+    return Writer(program, label).write(program);
 }
 
 IrProgram read_nir(std::span<const std::uint8_t> bytes, const std::string& origin,

@@ -2114,8 +2114,10 @@ std::string source_label(const IrProgram& program, const std::string& file) {
         return std::string(c_import_directory) + "/" + fs::path(file).filename().generic_string();
     }
     const auto path = fs::path(file);
+    // The paths a module archive records are already labels (a relative
+    // path is never a build-machine directory), so labeling is idempotent.
     if (!root || root->empty()) {
-        return path.filename().generic_string();
+        return path.is_relative() ? path.generic_string() : path.filename().generic_string();
     }
     return path.lexically_relative(*root).generic_string();
 }

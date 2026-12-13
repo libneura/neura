@@ -40,11 +40,16 @@ int inspect(const Options& options) {
         modules::check_image(image, archive.capabilities);
         std::cout << "NMOD 1  " << archive.id << "  " << archive.provider << "\n"
                   << "contract " << archive.contract << "\n"
-                  << "Checked archive digest, image structure and declared imports\n"
+                  << "Archive digest matches: an integrity check against damage, not authentication\n"
+                  << "Checked image structure and declared imports\n"
                   << "Recorded " << archive.certified << (archive.certified == 1 ? " certificate and " : " certificates and ")
                   << archive.tested << (archive.tested == 1 ? " tested law" : " tested laws")
-                  << " (no proof replay in isolated mode)\n";
-        if (!archive.certificate.empty()) std::cout << "Finite certificate present (unchecked)\n";
+                  << ", UNVERIFIED until neura prove checks them\n"
+                  << "An isolated session runs this provider as untrusted code, confined by its capabilities and "
+                     "limits; the host must not rely on its laws\n";
+        if (!archive.certificate.empty())
+            std::cout << "Finite certificate present, UNVERIFIED until certified admission or neura prove --verdict "
+                         "checks it\n";
         try {
             const auto bounds = modules::static_bounds(image);
             std::cout << "Static step bound " << bounds.maximum << " (startup " << bounds.start << ")\n";

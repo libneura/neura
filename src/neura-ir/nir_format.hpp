@@ -2,6 +2,7 @@
 
 #include "ir.hpp"
 
+#include <functional>
 #include <cstdint>
 #include <span>
 #include <stdexcept>
@@ -94,6 +95,11 @@ constexpr std::uint16_t nir_written_minor(std::uint16_t minor) {
 inline constexpr std::uint16_t nir_retired_hooks_minor = 11;
 
 std::vector<std::uint8_t> write_nir(const IrProgram& program);
+// As above, writing `label(path)` in place of each source path: in the span
+// path table and as the name of each File symbol. A module archive uses it
+// to record paths relative to its sources (docs/lang/ModuleInterfaces.md).
+std::vector<std::uint8_t> write_nir(const IrProgram& program,
+                                    const std::function<std::string(const std::string&)>& label);
 
 class NirError : public std::runtime_error {
 public:

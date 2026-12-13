@@ -37,9 +37,9 @@ with tempfile.TemporaryDirectory() as tmp:
     good = (root / "good.nmod").read_bytes()
     assert "Independently verified 1" in run("prove", "--verdict", "good.nmod")
     info = run("inspect", "good.nmod")
-    assert "Finite certificate present" in info and "invert at most 1 step" in info, info
+    assert "Finite certificate present, UNVERIFIED" in info and "invert at most 1 step" in info, info
     recovered = run("decompile", "good.nmod")
-    assert "Finite certificate present (unchecked)" in recovered and "Static step bound 1." in recovered
+    assert "Finite certificate present, UNVERIFIED" in recovered and "Static step bound 1." in recovered
     digest = info.split("contract ")[1].splitlines()[0].encode()
     run("emit-ir", "host.nra", "-o", "host.nir")
     run("build", "host.nir", "-o", "host.nvr")

@@ -230,6 +230,9 @@ private:
     // `mut` marks a method.
     bool record_member_ = false;
     unsigned block_depth_ = 0;
+    // The modules whose bodies enclose the current position, innermost last,
+    // for the advice of a call of a member named `table` (table_expression).
+    std::vector<std::string> enclosing_modules_;
     // Narrowing (docs/design/Expressions030.md): the cursor where the
     // condition of the `if` being parsed starts, and whether the next cast
     // operand may be the subject of a narrowing `x is y: T`. The flag is set
@@ -2878,6 +2881,13 @@ private:
                 // The body is optional after a header.
                 if (!header || at("(")) {
                     const auto body_open = cursor_;
+                    const bool module = result.kind == Declaration::Kind::Module;
+                    if (module) enclosing_modules_.push_back(result.name);
+                    struct Leave {
+                        std::vector<std::string>& names;
+                        bool active;
+                        ~Leave() { if (active) names.pop_back(); }
+                    } leave{enclosing_modules_, module};
                     declaration_body(result, result.kind == Declaration::Kind::Class       ? "a class"
                                              : result.kind == Declaration::Kind::Interface ? "an interface"
                                                                                            : "a module");
@@ -5638,6 +5648,16 @@ private:
         if (match("<")) result.type_arguments = type_arguments();
         result.open = current().span;
         expect("(");
+        // `table` begins a table literal wherever an expression may start, so
+        // a member named `table` is called through its module there.
+        if (at(")") || (!at("true") && !at("false") && current().kind != TokenKind::Identifier) ||
+            (!next_is(1, "=>") && !next_is(1, "."))) {
+            const auto owner = enclosing_modules_.empty() ? std::string("Module") : enclosing_modules_.back();
+            throw Diagnostic(through(start, current()), "'table' begins a table literal here").with_code("E0284")
+                .label("expected 'key => value' entries")
+                .note("'table' is a reserved word: it names a member only after a '.'")
+                .help("to call a member named 'table', qualify it, as in '" + owner + ".table()'");
+        }
         do {
             const auto key = cursor_;
             if (at("true") || at("false")) result.field_names.push_back(advance().text);

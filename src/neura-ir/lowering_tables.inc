@@ -120,8 +120,9 @@ IrNode Lowering::table_lookup(const Expr& expr, Context& context, IrNode receive
     auto source = save_temporary(std::move(receiver), result.body, context, "$table");
     auto index = value(expr.operands[1], context, &key);
     const auto boolean = key.kind == TypeKind::Bool;
-    const auto payload = !boolean && has_enum_payload(program_, key.symbol);
-    if (payload) {
+    // An enum key is read once, as its ordinal: the tag of an enum with
+    // payloads, the value itself of a fieldless one (NirFormat.md, enum_tag).
+    if (!boolean) {
         auto tag = node(IrOp::EnumTag, index.span, uint32_type);
         tag.operands.push_back(std::move(index));
         index = std::move(tag);
@@ -143,24 +144,33 @@ IrNode Lowering::table_lookup(const Expr& expr, Context& context, IrNode receive
         const auto& variants = enum_variants(key.symbol);
         if (variants.empty())
             throw Diagnostic(expr.span, "the key enum of a table has no variants").with_code("E0414");
-        // The inline limit also bounds the height of the dispatch tree.
+        // The entries are inline value words, so the table's width is
+        // bounded by the inline limit (E0449, Collections.md, Tables).
         if (variants.size() > max_inline_words)
             throw inline_limit_diagnostic(program_, source.type, expr.span);
-        auto selected = project(variants.size() - 1);
-        for (auto i = variants.size() - 1; i > 0; --i) {
-            auto literal = node(payload ? IrOp::Integer : IrOp::Reference, expr.span, read.type);
-            if (payload) literal.text = std::to_string(i - 1);
-            else literal.symbol = variants[i - 1];
+        // Select the entry by the key's ordinal. The selection halves the
+        // ordinals at each level, so a lookup takes at most ceil(log2 n)
+        // comparisons, never one per variant.
+        const auto& ordinal = read;
+        std::vector<std::pair<std::size_t, std::size_t>> order;
+        for (std::size_t i = 0; i < variants.size(); ++i) order.emplace_back(enum_ordinal(program_, variants[i]), i);
+        std::ranges::sort(order);
+        const auto select = [&](const auto& self, std::size_t low, std::size_t high) -> IrNode {
+            if (high - low == 1) return project(order[low].second);
+            const auto middle = low + (high - low) / 2;
+            auto bound = node(IrOp::Integer, expr.span, uint32_type);
+            bound.text = std::to_string(order[middle].first);
             auto test = node(IrOp::Binary, expr.span, bool_type);
-            test.text = "==";
-            test.operands.push_back(read);
-            test.operands.push_back(std::move(literal));
-            auto select = node(IrOp::SelectValue, expr.span, element);
-            select.operands.push_back(std::move(test));
-            select.body.push_back(project(i - 1));
-            select.alternative.push_back(std::move(selected));
-            selected = std::move(select);
-        }
+            test.text = "<";
+            test.operands.push_back(ordinal);
+            test.operands.push_back(std::move(bound));
+            auto choice = node(IrOp::SelectValue, expr.span, element);
+            choice.operands.push_back(std::move(test));
+            choice.body.push_back(self(self, low, middle));
+            choice.alternative.push_back(self(self, middle, high));
+            return choice;
+        };
+        auto selected = select(select, 0, order.size());
         result.body.push_back(std::move(selected));
     }
     return result;

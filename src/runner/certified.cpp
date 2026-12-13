@@ -114,6 +114,9 @@ Certified certify(const Archive& archive, std::string_view expected, std::string
     // delivered image, including unreachable-by-the-laws input rows.
     for (const auto& callback : image.callbacks) {
         const auto name = callback.name.substr(std::string_view("neura.module.").size());
+        // A callback that the contract does not list has no specification to
+        // check it against, so it can never be verified.
+        require(specs.contains(name), "provider callback is not an operation of the contract");
         const auto& spec = specs[name];
         const auto& inputs = spec["in"];
         const auto& answers = tables[name];

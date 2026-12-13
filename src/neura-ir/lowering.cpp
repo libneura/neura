@@ -499,6 +499,7 @@ private:
     std::set<SymbolId> family_closure_bindings_;
     void closure_families(IrNode& closure, const ClosureEnvironment& environment);
     void check_family_closures() const;
+    void check_parameterized_modules() const;
     std::string canonical_type(const IrType& type, bool lexical = false) const;
     IrNode construct(const Expr& expr, Context& context, const IrType* expected);
     IrNode construct_list(const Expr& expr, Context& context, const IrType& list);
@@ -564,6 +565,8 @@ private:
     bool opaque_type(const IrType& type) const;
     IrType visible_type(IrType type, SymbolId scope) const;
     void erase_opaque_types();
+    SymbolId hidden_opaque(const IrType& type) const;
+    void check_opaque_uses() const;
     void fold_comptime(IrNode& value);
     std::map<SymbolId, IrNode> comptime_values_;
     bool opaque_aliases_ = false;
@@ -3510,6 +3513,10 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
                           Applicability::MaybeIncorrect);
         throw error;
     }
+    if (!decl.exported && fulfilment)
+        throw Diagnostic(decl.span, "the fulfilment of '" + decl.name + "' must be exported").with_code("E0502")
+            .label(name_span(inherited), "required here")
+            .help("a provider supplies a requirement with an exported declaration of the same name");
     if (!decl.exported) throw Diagnostic(decl.span, "an override must be exported").with_code("E0502");
     if (symbol(owner).kind == SymbolKind::Class && symbol(id).kind != SymbolKind::Function)
         throw Diagnostic(decl.span, "class field overrides are not supported").with_code("E0502");
@@ -3525,6 +3532,14 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
     if (module && has_tag(symbol(inherited), TagId::Pure) && !has_tag(symbol(id), TagId::Pure))
         throw Diagnostic(decl.span, "implementation of '" + decl.name + "' must be .Pure").with_code("E0917")
             .label(name_span(inherited), "required here");
+    if (fulfilment) {
+        if (const auto mismatch = fulfilment_tag_mismatch(symbol(inherited), symbol(id)))
+            throw Diagnostic(decl.span, "the fulfilment of '" + decl.name + "' " +
+                                        (mismatch->required ? "must" : "cannot") + " be ." + mismatch->tag +
+                                        (mismatch->required ? ", as its requirement is" : ": its requirement is not"))
+                .with_code("E0502").label(name_span(inherited), "required here")
+                .note("a fulfilment has the same signature and interface tags as its requirement");
+    }
     const auto matches = [&](SymbolId a, SymbolId b) {
         const auto required = module ? module_type(symbol(b).type, owner) : symbol(b).type;
         return symbol(a).type == required;
@@ -3535,6 +3550,10 @@ void Lowering::check_override(SymbolId id, const Declaration& decl) {
     const auto ours = symbol(id).parameters;
     const auto theirs = symbol(inherited).parameters;
     match = match && std::ranges::equal(ours, theirs, matches);
+    if (!match && fulfilment)
+        throw Diagnostic(decl.span, "the fulfilment of '" + decl.name + "' does not match its requirement")
+            .with_code("E0502").label(name_span(inherited), "required here")
+            .note("a fulfilment has the same parameter types and result type as its requirement");
     if (!match) throw Diagnostic(decl.span, "override does not match inherited member '" + decl.name + "'")
         .with_code("E0502");
     check_parameter_names(id, inherited);
@@ -9392,6 +9411,8 @@ IrProgram Lowering::run(const std::vector<ParsedFile>& files, LinkedImports link
     });
     check_module_uses();
     check_family_closures();
+    check_parameterized_modules();
+    check_opaque_uses();
     erase_opaque_types();
     std::set<SymbolId> singletons;
     std::set<SymbolId> absent_statics;

@@ -52,6 +52,20 @@ void Lowering::check_module_contract(SymbolId module) {
             break;
         }
     }
+    // A provider can fulfil only what it sees, so a requirement that is not
+    // exported could never be supplied (ModuleInterfaces.md, Requirements).
+    for (const auto& [name, id] : entries_[module].names) {
+        if (item.constant || symbol(id).owner != module || symbol(id).exported || !module_requirement(id)) continue;
+        const auto* member = entries_[id].declaration;
+        auto error = Diagnostic(name_span(id), "requirement '" + name + "' must be exported").with_code("E0434")
+            .label("a provider cannot see '" + name + "', so it could never fulfil it")
+            .help("export the requirement, or give it a body to make it a private helper");
+        if (member && user_source(member->span.file))
+            error.suggest("export it", Span{member->introducer.file, member->introducer.line,
+                                            member->introducer.column, member->introducer.offset, 0},
+                          "export ", Applicability::MaybeIncorrect);
+        throw error;
+    }
     if (!item.constant) return;
     auto missing = missing_members(module);
     if (missing.empty()) return;
@@ -162,6 +176,132 @@ IrType Lowering::visible_type(IrType type, SymbolId scope) const {
         return visible_type(symbol(type.symbol).type, scope);
     for (auto& arg : type.arguments) arg = visible_type(std::move(arg), scope);
     return type;
+}
+
+SymbolId Lowering::hidden_opaque(const IrType& type) const {
+    if (opaque_type(type)) return type.symbol;
+    for (const auto& part : type.arguments)
+        if (const auto found = hidden_opaque(part); found != no_symbol) return found;
+    return no_symbol;
+}
+
+// Outside its module an opaque value can only be copied, passed, returned
+// and stored (ModuleInterfaces.md, Member roles). Erasure gives it its
+// representation, so every operation that would read that representation is
+// refused first: text, hashing, equality, arithmetic, conversion and boxing
+// in an `any`, directly or through a container that holds the value. Generic
+// code can do any of these with a type argument, so an opaque type is a type
+// argument only of a built-in container (an array, a list, a tuple, an
+// optional or a table) or of a generic declared inside its own module; the
+// text, hash and equality of such a container read the opaque values too.
+void Lowering::check_opaque_uses() const {
+    if (!opaque_aliases_) return;
+    const auto qualified = [&](SymbolId alias) { return symbol(symbol(alias).owner).name + "." + symbol(alias).name; };
+    const auto refuse = [&](const Span& at, SymbolId alias, const std::string& what) {
+        if (!has_tag(symbol(alias), TagId::Opaque))
+            return Diagnostic(at, "a value of the associated type '" + qualified(alias) + "' cannot be " + what +
+                                  " where its provider is not known").with_code("E0403")
+                .note("a provider may make '" + symbol(alias).name + "' opaque, and then only its own module "
+                      "may read the representation")
+                .help("require an operation for it, as in 'export let describe = func(value: " +
+                      symbol(alias).name + ") -> string;', and call that");
+        return Diagnostic(at, "an opaque value of type '" + qualified(alias) + "' cannot be " + what +
+                              " outside its module").with_code("E0403")
+            .note("outside '" + symbol(symbol(alias).owner).name +
+                  "', the only operations on an opaque value are to copy, pass, return and store it")
+            .help("ask the module for what you need, through a function it exports");
+    };
+    const auto argument = [&](const Span& at, SymbolId alias, SymbolId generic) {
+        return Diagnostic(at, "the opaque type '" + qualified(alias) + "' cannot be a type argument of '" +
+                              symbol(generic).name + "' outside its module").with_code("E0403")
+            .note("generic code can convert, hash, compare or box its type argument, which would reveal the "
+                  "representation")
+            .help("keep the values in a built-in container, such as a list, or wrap the operation in a function "
+                  "that '" + symbol(symbol(alias).owner).name + "' exports");
+    };
+    // `scope` sees the representation of an alias declared around it.
+    const auto check_type = [&](const auto& self, const IrType& type, SymbolId scope, const Span& at) -> void {
+        if ((type.kind == TypeKind::Object || type.kind == TypeKind::Record || type.kind == TypeKind::Enum) &&
+            type.symbol != no_symbol && !type.arguments.empty() && !optional_payload(type)) {
+            for (const auto& part : type.arguments) {
+                const auto alias = hidden_opaque(part);
+                if (alias != no_symbol && !inside(scope, symbol(alias).owner) &&
+                    !inside(type.symbol, symbol(alias).owner))
+                    throw argument(at, alias, type.symbol);
+            }
+        }
+        for (const auto& part : type.arguments) self(self, part, scope, at);
+    };
+    // A record's text, hash and equality read its fields, and an enum's its
+    // payloads, so a value type also reveals the opaque values it holds.
+    std::map<SymbolId, std::vector<IrType>> parts;
+    const auto components = [&](SymbolId id) -> const std::vector<IrType>& {
+        if (const auto found = parts.find(id); found != parts.end()) return found->second;
+        auto& list = parts[id];
+        if (symbol(id).kind == SymbolKind::Enum) {
+            for (const auto& item : program_.symbols)
+                if (item.kind == SymbolKind::Variant && item.owner == id)
+                    list.insert(list.end(), item.payload_types.begin(), item.payload_types.end());
+        } else if (record_declaration(program_, id)) {
+            for (const auto field : record_fields(program_, id)) list.push_back(symbol(field).type);
+        }
+        return list;
+    };
+    const auto revealed = [&](const IrType& type, SymbolId scope) {
+        std::set<SymbolId> visiting;
+        const auto find = [&](const auto& self, const IrType& item) -> SymbolId {
+            if (opaque_type(item)) return inside(scope, symbol(item.symbol).owner) ? no_symbol : item.symbol;
+            // An associated type is abstract wherever it is not bound: its
+            // provider may make it opaque (ModuleInterfaces.md, Member roles).
+            if (family_projection(program_, item)) return item.arguments.front().symbol;
+            if (module_alias(program_, item) && has_attribute(symbol(item.symbol), AttributeId::ModuleRequirement))
+                return item.symbol;
+            for (const auto& part : item.arguments)
+                if (const auto found = self(self, part); found != no_symbol) return found;
+            if ((item.kind == TypeKind::Record || item.kind == TypeKind::Enum) && item.symbol != no_symbol &&
+                item.symbol < program_.symbols.size() && visiting.insert(item.symbol).second)
+                for (const auto& part : components(item.symbol))
+                    if (const auto found = self(self, part); found != no_symbol) return found;
+            return no_symbol;
+        };
+        return find(find, type);
+    };
+    const auto walk = [&](const auto& self, const IrNode& node, SymbolId scope) -> void {
+        const auto hidden = [&](const IrType& type) {
+            const auto alias = hidden_opaque(type);
+            return alias != no_symbol && !inside(scope, symbol(alias).owner) ? alias : no_symbol;
+        };
+        const char* what = nullptr;
+        switch (node.op) {
+        case IrOp::ValueText: case IrOp::ClassText: what = "converted to text"; break;
+        case IrOp::ValueHash: case IrOp::ClassHash: what = "hashed"; break;
+        case IrOp::ValueEquals: case IrOp::Binary: case IrOp::Unary: case IrOp::ComparisonChain:
+        case IrOp::TextEqual: what = "compared or used in arithmetic"; break;
+        case IrOp::Convert: what = "converted"; break;
+        case IrOp::AnyPack: what = "boxed in an 'any'"; break;
+        case IrOp::TypeOf: what = "inspected with typeof"; break;
+        default: break;
+        }
+        if (what)
+            for (const auto& operand : node.operands)
+                if (const auto alias = revealed(operand.type, scope); alias != no_symbol)
+                    throw refuse(node.span, alias, what);
+        if (node.symbol != no_symbol && node.symbol < program_.symbols.size())
+            for (const auto& type : node.type_arguments)
+                if (const auto alias = hidden(type); alias != no_symbol && !inside(node.symbol, symbol(alias).owner))
+                    throw argument(node.span, alias, node.symbol);
+        check_type(check_type, node.type, scope, node.span);
+        for (const auto* region : {&node.operands, &node.body, &node.alternative})
+            for (const auto& child : *region) self(self, child, scope);
+    };
+    for (SymbolId id = 0; id < program_.symbols.size(); ++id) {
+        const auto& item = symbol(id);
+        if (item.kind == SymbolKind::Field || item.kind == SymbolKind::Global || item.kind == SymbolKind::Local ||
+            item.kind == SymbolKind::Parameter || item.kind == SymbolKind::Function)
+            check_type(check_type, item.type, id, item.span);
+    }
+    for (const auto& body : program_.bodies)
+        for (const auto& node : body.instructions) walk(walk, node, body.owner);
 }
 
 void Lowering::erase_opaque_types() {

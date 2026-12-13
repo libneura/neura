@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Finite table diagnostics, module requirements and NeuraIR compatibility."""
+import math
 import pathlib
 import subprocess
 import sys
@@ -51,6 +52,60 @@ class TableTests(unittest.TestCase):
         (self.root / 'member.nra').write_text(
             'let Rows = module (export let table = func -> int => 42;);\nlast answer = Rows.table();\n')
         self.neura('check', 'member.nra')
+
+    def test_table_call_is_qualified(self):
+        (self.root / 'call.nra').write_text(
+            'let Rows = module (\n    export let table = func() -> int => 42;\n'
+            '    export let twice = func() -> int => table() * 2;\n);\n')
+        self.neura('check', '--error-format=short', 'call.nra',
+                   error="3:41: error[E0284]: 'table' begins a table literal here")
+        self.neura('check', 'call.nra', error="as in 'Rows.table()'")
+
+    def test_lookup_by_ordinal(self):
+        # A lookup selects by the key's ordinal in a balanced tree: for 64
+        # keys, six comparisons on the path to any entry, none per variant.
+        count = 64
+        variants = ', '.join(f'V{i}' for i in range(count))
+        entries = ', '.join(f'Big.V{i} => {i * 3}' for i in range(0, count, 2))
+        keys = ', '.join(f'Big.V{i}' for i in range(count))
+        (self.root / 'lookup.nra').write_text(f'''import Std.Io.Console as console;
+import Std.Program as program;
+const Big = enum ({variants});
+const Pay = enum (A, B(int), C, D(bool), E);
+const Entries = table ({entries}, _ => -1);
+const Letters = table (Pay.A => "a", Pay.B => "b", Pay.C => "c", Pay.D => "d", Pay.E => "e");
+const Flags = table (true => 1, false => 0);
+const all: Big[] = [{keys}];
+let App = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {{
+        let sum = 0;
+        for (let key: Big in all) {{ sum = (sum * 7 + Entries[key]) % 1000003; }}
+        console.print_line(sum.to_string());
+        console.print_line(Letters[Pay.A] + Letters[Pay.B(3)] + Letters[Pay.C] + Letters[Pay.D(true)] +
+                           Letters[Pay.E] + Flags[true].to_string() + Flags[false].to_string());
+        return program.ExitCode.Ok;
+    }};
+);
+''')
+        expected = 0
+        for i in range(count):
+            expected = expected * 7 + (i * 3 if i % 2 == 0 else -1)
+            expected = int(math.fmod(expected, 1000003))
+        outputs = []
+        for flags in ([], ['--no-optimize']):
+            self.neura('build', *flags, 'lookup.nra', '-o', 'lookup.nvr')
+            outputs.append(self.neura('run', 'lookup.nvr'))
+        self.assertEqual(outputs[0], f'{expected}\nabcde10\n')
+        self.assertEqual(outputs[0], outputs[1])
+        (self.root / 'shape.nra').write_text(
+            f'const Big = enum ({variants});\nconst Entries = table ({entries}, _ => -1);\n'
+            'const get = func(key: Big) -> int => Entries[key];\nlast picked = get(Big.V5);\n')
+        ir = self.neura('emit-ir', '--no-optimize', 'shape.nra')
+        self.assertEqual(ir.count('enum_tag'), 1)
+        self.assertEqual(ir.count('binary "<"'), count - 1)
+        self.assertNotIn('binary "=="', ir)
+        levels = {len(line) - len(line.lstrip()) for line in ir.splitlines() if 'select_value' in line}
+        self.assertEqual(len(levels), 6)
 
     def test_inline_limit(self):
         variants = ', '.join(f'Value{i}' for i in range(65))

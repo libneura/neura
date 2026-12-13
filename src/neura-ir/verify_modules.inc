@@ -161,10 +161,28 @@
             (required && required_member(implementation)) || (!required && base.constant) ||
             (required && base.kind != SymbolKind::Function && !item.constant) ||
             (has_tag(base, TagId::Pure) && !has_tag(item, TagId::Pure)) ||
+            (required && fulfilment_tag_mismatch(base, item)) ||
             has_attribute(item, AttributeId::Comptime) != has_attribute(base, AttributeId::Comptime) ||
             (base.kind != SymbolKind::Alias && !matches(implementation, inherited)) ||
             !std::ranges::equal(item.parameters, base.parameters, matches))
             report(item.span, "module member " + name(implementation) + " does not match " + name(inherited));
+    }
+
+    // A .nir file must keep the rule that lowering enforces on source: no
+    // state and no startup work in a parameterized module. The purity it
+    // needs reads bodies, so it runs once they are verified.
+    void check_parameterized_state() {
+        std::vector<SymbolId> parameterized;
+        for (SymbolId id = 0; id < program_.symbols.size(); ++id)
+            if (module_scope(id) && !symbol(id).generics.empty() &&
+                std::ranges::any_of(program_.bodies, [&](const IrBody& body) { return body.owner == id; }))
+                parameterized.push_back(id);
+        if (parameterized.empty()) return;
+        const PurityAnalysis purity(program_);
+        for (const auto id : parameterized)
+            if (auto issue = parameterized_module_state(program_, purity, id))
+                report(issue->span, "parameterized module " + name(id) + " holds state or startup work: " +
+                                    issue->reason);
     }
 
     void check_modules() {

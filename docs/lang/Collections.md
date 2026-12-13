@@ -116,7 +116,7 @@ const Paths = table (Page.Part => "/parts/{id}", _ => "/");
 last path = Paths[Page.Part { id: 7 }];
 ```
 
-The compiler checks coverage and rejects duplicate arms. Values run once, in source order. The final wildcard supplies the same saved value to every remaining entry. The table is immutable and supports lookup only. Its entries are stored inline in variant order, subject to the [64-word limit](../diagnostics/E0449.md).
+The compiler checks coverage and rejects duplicate arms. Values run once, in source order. The final wildcard supplies the same saved value to every remaining entry. The table is immutable and supports lookup only. Its entries are stored inline in variant order, subject to the [64-word limit](../diagnostics/E0449.md): a table holds at most 64 value words in all, so at most 64 keys for a one-word value and fewer for a wider value type. This is a stated limit of 0.3.1 ([Status](Status.md#outside-this-release)). A lookup reads the key's ordinal once and selects the entry with a balanced comparison tree, at most ⌈log₂ n⌉ comparisons for `n` keys.
 
 ## Map and Set
 

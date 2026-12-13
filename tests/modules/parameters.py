@@ -143,6 +143,47 @@ const Later = module:Base (
            "E0404", "mutable state")
     reject(root, "startup", base + "let Bad = module<R: Base> ( static scope {} );",
            "E0218", "startup block")
+    # A parameterized module holds no state and runs no startup work, so a
+    # const binding must be a pure constant of a deeply immutable type.
+    effects = "import Std.Io.Console as console;\n" + base + """
+const note = func(text: string) -> int { console.print_line(text); return 0; };
+const Counter = class ( export let n = 0; );
+"""
+    reject(root, "effectful", effects + "const Bad = module<R: Base> ( const started = note(\"S\"); );",
+           "E0404", "it calls 'note', which is not pure")
+    reject(root, "instance", effects + "const Bad = module<R: Base> ( const box = new Counter(); );",
+           "E0404", "'box' holds a class instance")
+    reject(root, "collection", effects + "const Bad = module<R: Base> ( const items: List<int> = new; );",
+           "E0404", "'items' is not deeply immutable")
+    reject(root, "provider_call", effects + "const Bad = module<R: Base> ( const first = R.make(); );",
+           "E0404", "which may not be pure")
+    constants = root / "constants.nra"
+    constants.write_text("import Std.Io.Console as console;\nimport Std.Program as program;\n" + base + """
+const twice = func(value: int) -> int => value * 2;
+const Light = enum (Red, Green);
+const Constants = module<R: Base> (
+    const answer = twice(21);
+    const label = "n" + answer.to_string();
+    const pair = (answer, true);
+    const names = table (Light.Red => "stop", Light.Green => "go");
+    comptime Size = 4;
+    export const show = func() -> string => label + names[Light.Green] + (pair[0] + Size).to_string();
+);
+const Seven = module:Base (
+    export const Item = int;
+    export const make = func() -> Item => 7;
+    export const use = func(item: Item) -> int => item;
+);
+let App = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        console.print_line(Constants<Seven>.show());
+        return program.ExitCode.Ok;
+    };
+);
+""", encoding="utf-8")
+    invoke("build", constants, "-o", root / "constants.nvr")
+    if invoke("run", root / "constants.nvr").strip() != "n42go46":
+        raise AssertionError("pure constants of a parameterized module")
     reject(root, "abstract", base + "last bad: module<Base> = Base;",
            "E0434", "incomplete module")
     reject(root, "bound", base + """

@@ -1,4 +1,7 @@
 /// @brief Certified module handles and isolated sessions. The host supplies archive bytes and limits.
+/// An isolated provider is untrusted code confined by its session's capabilities and limits: the archive
+/// digest is an integrity check, not authentication, its recorded certificates stay unverified until
+/// `neura prove` checks them, and the host must not rely on its laws.
 /// @see [Std.Modules](https://github.com/libneura/neura/wiki/Stdlib-Modules)
 .Since("0.3.1")
 export let Modules = module (

@@ -63,6 +63,18 @@ with tempfile.TemporaryDirectory() as tmp:
     reject("let A = module (export const X = 1;); let B = module:A (export override const X = 2;);", "E0913")
     reject("let A = module (export let x = 1;); let B = module:A (export let x = 2;);", "E0502")
     reject("let A = module (export const X: int;); let B = module:A (export let X = 1;);", "E0502")
+    # A requirement that no provider can see, and fulfilments that differ
+    # from their requirements, are reported as fulfilments, not overrides.
+    reject("let A = module (let helper = func(x: int) -> int; export let use = func(x: int) -> int => helper(x););",
+           "E0434", "requirement 'helper' must be exported", "export let helper")
+    reject("let A = module (export let get = func(x: int) -> int;); const B = module:A (const get = func(x: int) -> int => x;);",
+           "E0502", "the fulfilment of 'get' must be exported")
+    reject("let A = module (export let get = func(x: int) -> int;); const B = module:A (export const get = func(x: bool) -> int => 1;);",
+           "E0502", "the fulfilment of 'get' does not match its requirement")
+    reject("let A = module (.NoDiscard export let get = func(x: int) -> int;); const B = module:A (export const get = func(x: int) -> int => x;);",
+           "E0502", "must be .NoDiscard")
+    reject("let A = module (export let get = func(x: int) -> int;); const B = module:A (.ThreadSafe export const get = func(x: int) -> int => x;);",
+           "E0502", "cannot be .ThreadSafe")
     old = """import Std.Program as program;
 let Entry = module:program.Entry (
     export override let main = func(args: string[]) -> program.ExitCode => program.ExitCode.Ok;
@@ -101,11 +113,53 @@ const Second = module:First (export override const get = func() -> int => 2;);
     reject(imports + "last raw = first.make() as uint32;", "E0415")
     source("use.nra", imports + "last token: first.Token = first.make(); last back = first.read(token);")
     run("check", "use.nra")
+    # Outside its module an opaque value is only copied, passed, returned
+    # and stored, also when its module comes from a .nir file.
+    reject(imports + "last text = first.make().to_string();", "E0403", "cannot be converted to text")
+    reject(imports + 'last text = $"{first.make()}";', "E0403", "cannot be converted to text")
+    reject(imports + "last hash = first.make().hash_code();", "E0403", "cannot be hashed")
+    reject(imports + "last same = first.make().equals(first.make());", "E0403", "cannot be compared")
+    reject(imports + "last boxed: any = first.make();", "E0403", "cannot be boxed in an 'any'")
+    reject(imports + "last kind = typeof(first.make());", "E0403", "inspected with typeof")
+    reject(imports + "const show = func<T>(x: T) -> string => x.to_string(); last text = show(first.make());",
+           "E0403", "cannot be a type argument of 'show'")
+    reject(imports + "import Std.Collections.Map as maps; last seen = maps.create<first.Token, int>();",
+           "E0403", "cannot be a type argument of 'Map'")
+    reject(imports + "const Pair = record (token: first.Token); last text = Pair(token: first.make()).to_string();",
+           "E0403", "cannot be converted to text")
+    reject(imports + "last items: List<first.Token> = new; last text = items.to_string();",
+           "E0403", "cannot be converted to text")
+    # Generic code over a module parameter or a handle does not know whether
+    # the provider made an associated type opaque.
+    rule = """let Rule = module (export const Move: type; export let make = func() -> Move;);
+const Classic = module:Rule (.Opaque export const Move = uint32; export const make = func() -> Move => 41;);
+"""
+    reject(rule + "const show = func<R: Rule>() -> string => R.make().to_string(); last text = show<Classic>();",
+           "E0403", "associated type 'Rule.Move'")
+    reject(rule + "const S = module<R: Rule> (export const show = func() -> string => R.make().to_string();); "
+           "last text = S<Classic>.show();", "E0403", "associated type 'Rule.Move'")
+    reject(rule + "const show = func(selected: module<Rule>) -> string { last rules = selected; "
+           "return rules.make().to_string(); }; last text = show(Classic);", "E0403", "associated type 'Rule.Move'")
+    source("store.nra", imports + """last items: List<first.Token> = new;
+items.append(first.make());
+last maybe: first.Token? = items[0];
+last back = first.read(maybe ?? first.make());""")
+    run("check", "store.nra")
 
     for name in ("counter.nra", "host.nra", "provider.nra"):
         source(name, (fixtures / name).read_text())
     run("build", "provider.nra", "-o", "counter.nmod")
     manifest = run("inspect", "counter.nmod")
+    # The archive records source paths relative to its sources, so the same
+    # sources in another directory give the same bytes.
+    (root / "elsewhere/deeper").mkdir(parents=True)
+    for name in ("counter.nra", "provider.nra"):
+        (root / "elsewhere/deeper" / name).write_text((root / name).read_text())
+    subprocess.run([neura, "build", "provider.nra", "-o", "moved.nmod"], cwd=root / "elsewhere/deeper",
+                   check=True, capture_output=True, timeout=90)
+    assert (root / "elsewhere/deeper/moved.nmod").read_bytes() == (root / "counter.nmod").read_bytes()
+    for directory in (root, root.resolve(), Path.home()):
+        assert str(directory).encode() not in (root / "counter.nmod").read_bytes(), directory
     assert "PROVEN   RunningTotal.Involution" in run("prove", "counter.nmod")
     assert "Recorded 1 certificate and 0 tested laws" in run("decompile", "counter.nmod")
     assert "counter@1" in manifest and "1 certificate" in manifest and "neura.module.add" in manifest
@@ -140,6 +194,49 @@ const Second = module:First (export override const get = func() -> int => 2;);
     forged[-32:] = hashlib.sha256(forged[:-32]).digest()
     (root / "forged.nmod").write_bytes(forged)
     assert "does not match conversion" in run("prove", "forged.nmod", reject=True)
+    # Replace the image with one built from a same-shape contract whose law
+    # the image violates, keeping manifest and evidence. The digest is
+    # recomputed, so only neura prove can tell; an isolated session runs the
+    # forged provider, confined, and inspect says that nothing was verified.
+    (root / "evil").mkdir()
+    (root / "evil/counter.nra").write_text((root / "counter.nra").read_text().replace(
+        "invert(invert(value)) == value", "invert(invert(value)) == invert(invert(value))"))
+    (root / "evil/provider.nra").write_text((root / "provider.nra").read_text().replace("=> !value;", "=> false;"))
+    subprocess.run([neura, "build", "provider.nra", "-o", "evil.nmod"], cwd=root / "evil", check=True,
+                   capture_output=True, timeout=90)
+
+    def image_span(data):
+        position = 8
+        def blob():
+            nonlocal position
+            size = int.from_bytes(data[position:position + 4], "little")
+            position += 4 + size
+            return position - size, position
+        for _ in range(3):
+            blob()
+        capabilities = int.from_bytes(data[position:position + 4], "little")
+        position += 4
+        for _ in range(capabilities):
+            blob()
+        position += 12
+        blob()
+        return blob()
+
+    evil = (root / "evil/evil.nmod").read_bytes()
+    start, end = image_span(archive)
+    evil_start, evil_end = image_span(evil)
+    swapped = bytearray(archive[:start - 4]) + (evil_end - evil_start).to_bytes(4, "little") + \
+        evil[evil_start:evil_end] + archive[end:-32]
+    swapped += hashlib.sha256(swapped).digest()
+    (root / "swapped.nmod").write_bytes(swapped)
+    assert "does not match conversion" in run("prove", "swapped.nmod", reject=True)
+    described = run("inspect", "swapped.nmod")
+    assert "not authentication" in described and "1 certificate and 0 tested laws, UNVERIFIED" in described, described
+    assert "the host must not rely on its laws" in described, described
+    source("negate.nra", (root / "host.nra").read_text().replace('"invert", new(["true"])', '"invert", new(["false"])'))
+    run("build", "negate.nra", "-o", "negate.nvr")
+    assert run("run", "negate.nvr", "--", "offline.nmod") == "4\n3\ntrue\n"
+    assert run("run", "negate.nvr", "--", "swapped.nmod") == "4\n3\nfalse\n"
     original = (root / "provider.nra").read_text()
     for body in ('trap_with_message("isolated");', "while (true) { total += 1; }"):
         source("provider.nra", original.replace("total += delta;", body))

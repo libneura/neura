@@ -96,7 +96,7 @@ public:
             return gate_->prepare_wide_store(gate_->workers_[worker_], handle, type, index, bits, armed_);
         }
 
-        Store commit_wide_store() {
+        Store commit_wide_store() noexcept {
             if (!owned_here() || !armed_ || (gate_->disjoint_ &&
                 gate_->pair_decision_.load(std::memory_order_acquire) != PairDecision::Committed))
                 return Store::Refused;

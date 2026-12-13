@@ -309,8 +309,8 @@ struct WorkerHeapReadEvidence {
     unsigned private_write_refused = 0;
 };
 
-// Internal ordered reservation proof. The VM still executes both turns
-// serially; these counters do not arm or grant a native store.
+// Internal ordered reservation proof. Only the explicit native option
+// enables two disjoint stores; ordered retirement remains authority-only.
 struct ReferencePairReservationEvidence {
     bool rollback_first = false;
     unsigned reservations = 0;
@@ -324,6 +324,17 @@ struct ReferencePairReservationEvidence {
     // Read only by local allocation instrumentation in the test runner.
     bool publication_in_progress = false;
     unsigned capacity_refusals = 0;
+    bool verify_native_stores = false;
+    bool withdraw_first_native_owner = false;
+    std::atomic<bool>* allocation_fence = nullptr;
+    unsigned native_grants = 0;
+    unsigned both_live_borrows = 0;
+    unsigned native_writes = 0;
+    unsigned native_refusals = 0;
+    unsigned lost_owner_aborts = 0;
+    unsigned verified_untouched_neighbors = 0;
+    unsigned zero_words = 0;
+    unsigned high_words = 0;
 };
 
 struct RunLimits {

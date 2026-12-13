@@ -7937,6 +7937,8 @@ private:
         std::uint32_t poll;
         std::uint32_t resume;
         Task* owner;
+        ReadOperandPlan input;
+        ScalarOperand value;
         std::uint64_t call_steps;
         std::uint64_t handle;
         std::uint64_t index;
@@ -7987,8 +7989,222 @@ private:
         if (backing.width != ElementWidth::W8 || (*resolved)[1] >= backing.length ||
             backing.length > (std::numeric_limits<std::uintptr_t>::max() - start) / 8) return std::nullopt;
         return ReservedReferenceTurn{id, frame.function, frame.block, store->resume, poll.resume, &task,
-            frames.remaining_steps(), (*resolved)[0], (*resolved)[1], *replacement,
+            plan, *inputs.replacement, frames.remaining_steps(), (*resolved)[0], (*resolved)[1], *replacement,
             start, start + backing.length * 8};
+    }
+
+    static void pair_publication(ReferencePairReservationEvidence& evidence, bool active) noexcept {
+        evidence.publication_in_progress = active;
+        if (evidence.allocation_fence) evidence.allocation_fence->store(active, std::memory_order_release);
+    }
+
+    // All throwing setup precedes the irrevocable grant. Workers can only
+    // read their own detached frame operands and then write one proven
+    // physical W8 word. Neither they nor the authority can run the VM,
+    // allocate in the Heap, operate a provider, or collect in this window.
+    bool execute_reserved_native_stores(const ReservedReferenceTurn& first,
+                                        const ReservedReferenceTurn& second,
+                                        ReferencePairReservationEvidence& evidence) {
+        if (heap_.has_storage_aliases()) return false;
+        const auto epoch = collections_;
+        const auto tick = scheduler_->ticks;
+        const auto steps_before = steps_;
+        const std::array turns{&first, &second};
+        struct Lane {
+            std::span<const ManagedRoot> roots;
+            std::uint64_t old_word = 0;
+            bool has_left = false;
+            bool has_right = false;
+            std::uint64_t left = 0;
+            std::uint64_t right = 0;
+            std::uint64_t charged = 0;
+            std::thread::id thread;
+        };
+        std::array<Lane, 2> lanes;
+        ScopedEscrowRoots publication(*this);
+        auto& one = first.owner->continuation.suspended();
+        auto& two = second.owner->continuation.suspended();
+        publication.first = register_escrow_roots(first.task, reference_pair_attempts_, one);
+        if (!publication.first) return false;
+        publication.second = register_escrow_roots(second.task, reference_pair_attempts_, two);
+        if (!publication.second) return false;
+        const std::array packets{find_escrow_roots(*publication.first), find_escrow_roots(*publication.second)};
+        if (!packets[0] || !packets[1]) std::terminate();
+        const auto fill = [&](std::size_t i, const FrameStack& frames) {
+            auto& lane = lanes[i];
+            const auto& turn = *turns[i];
+            const auto* packet = packets[i];
+            lane.roots = std::span(packet->roots).first(packet->count);
+            const auto ref = heap_.find(turn.handle);
+            lane.charged = frames.charged;
+            lane.old_word = heap_.element(ref, static_cast<std::size_t>(turn.index));
+            lane.has_left = turn.index != 0;
+            lane.has_right = turn.index + 1 < heap_.length(ref);
+            if (lane.has_left) lane.left = heap_.element(ref, static_cast<std::size_t>(turn.index - 1));
+            if (lane.has_right) lane.right = heap_.element(ref, static_cast<std::size_t>(turn.index + 1));
+        };
+        fill(0, one);
+        fill(1, two);
+        ParallelWorkers native(2, 2, ParallelWorkers::Ownership::StrictClaims);
+        const auto ticket_a = native.submit(first.task);
+        const auto ticket_b = native.submit(second.task);
+        if (!ticket_a || !ticket_b) return false;
+        const std::array tickets{*ticket_a, *ticket_b};
+        const std::array permits{
+            PrivateHeapReadGate::WideStorePermit{tickets[0], {first.handle, first.input.type, EntryKind::Array},
+                                                 first.index, first.replacement},
+            PrivateHeapReadGate::WideStorePermit{tickets[1], {second.handle, second.input.type, EntryKind::Array},
+                                                 second.index, second.replacement}};
+        PrivateHeapReadGate gate(heap_, native, image_, permits);
+
+        enum Command : unsigned { Await, Withdraw, Abort, Commit };
+        std::atomic<unsigned> command{Await};
+        std::atomic<unsigned> arrivals{0}, armed{0}, stored{0}, finished{0}, settled{0};
+        const auto signal = [](std::atomic<unsigned>& value, unsigned bit) noexcept {
+            value.fetch_or(bit, std::memory_order_acq_rel);
+            value.notify_all();
+        };
+        const auto await = [](const std::atomic<unsigned>& value, unsigned mask) noexcept {
+            auto state = value.load(std::memory_order_acquire);
+            while ((state & mask) != mask) {
+                value.wait(state, std::memory_order_acquire);
+                state = value.load(std::memory_order_acquire);
+            }
+        };
+        const auto send = [&](Command next) noexcept {
+            command.store(next, std::memory_order_release);
+            command.notify_all();
+        };
+        const bool withdraw = evidence.withdraw_first_native_owner && !evidence.lost_owner_aborts;
+        bool granted = false;
+        bool injected = false;
+        {
+            ScalarFrameEscrow hold_a(one), hold_b(two);
+            const std::array<const FrameStack*, 2> detached{&hold_a.held, &hold_b.held};
+            const auto work = [&](std::size_t worker) noexcept {
+                unsigned bit = 0;
+                try {
+                    const auto claim = native.take_claim(worker);
+                    if (!claim) std::terminate(); // Both tickets predate thread startup.
+                    const unsigned i = claim->task() == tickets[0] ? 0 : 1;
+                    if (claim->task() != tickets[i]) std::terminate();
+                    bit = 1U << i;
+                    auto& lane = lanes[i];
+                    lane.thread = std::this_thread::get_id();
+                    const auto& turn = *turns[i];
+                    if (gate.begin(worker, *claim, lane.roots)) {
+                        const auto& held = *detached[i];
+                        const auto* packet = packets[i];
+                        const bool exact = !held.empty() && held.size() == packet->frame_depth &&
+                            held.header(held.size() - 1).function == turn.function &&
+                            held.header(held.size() - 1).block == turn.store &&
+                            held.charged == lane.charged && held.remaining_steps() == turn.call_steps &&
+                            held.hooks.empty();
+                        const auto operands = exact ? resolve_frame_read(held, turn.input) : std::nullopt;
+                        const auto replacement = exact ? resolve_scalar_slot(held, turn.value) : std::nullopt;
+                        if (operands && replacement) {
+                            if (auto loan = gate.borrow(worker, *claim)) {
+                                if (loan->prepare_wide_store((*operands)[0], turn.input.type,
+                                                              (*operands)[1], *replacement) ==
+                                    PrivateHeapReadGate::Store::Prepared) {
+                                    armed.fetch_or(bit, std::memory_order_release);
+                                    signal(arrivals, bit);
+                                    auto state = command.load(std::memory_order_acquire);
+                                    while (state == Await || (state == Withdraw && i == 1)) {
+                                        command.wait(state, std::memory_order_acquire);
+                                        state = command.load(std::memory_order_acquire);
+                                    }
+                                    if (state == Commit) {
+                                        if (loan->commit_wide_store() != PrivateHeapReadGate::Store::Written)
+                                            std::terminate();
+                                        signal(stored, bit);
+                                        // Positive proof: both physical writes happened
+                                        // before either independent mutable loan ended.
+                                        await(stored, 3);
+                                    }
+                                }
+                            }
+                        }
+                        if (!gate.finish(worker, *claim) && command.load(std::memory_order_acquire) == Commit)
+                            std::terminate();
+                    }
+                    if (native.complete_claim(worker, *claim)) settled.fetch_or(bit, std::memory_order_release);
+                } catch (...) {
+                    if (!bit || command.load(std::memory_order_acquire) == Commit) std::terminate();
+                }
+                signal(arrivals, bit);
+                signal(finished, bit);
+            };
+            std::array<std::jthread, 2> workers;
+            bool started = false;
+            try {
+                workers[0] = std::jthread(work, 0);
+                workers[1] = std::jthread(work, 1);
+                started = true;
+            } catch (const std::system_error&) {
+                // One worker may already have a frame and an armed loan.
+            } catch (const std::bad_alloc&) {
+                // Abort and join before taking back either actual frame.
+            }
+            if (!started) {
+                gate.abort_prepared_pair();
+                send(Abort);
+            } else {
+                await(arrivals, 3);
+                if (armed.load(std::memory_order_acquire) != 3) {
+                    gate.abort_prepared_pair();
+                    send(Abort);
+                } else if (withdraw) {
+                    send(Withdraw);
+                    await(finished, 1);
+                    // The first owner's actual loan was abandoned, while
+                    // the peer still holds its own already-armed loan.
+                    if (gate.grant_prepared_pair()) std::terminate();
+                    injected = true;
+                    send(Abort);
+                } else {
+                    if (!one.empty() || !two.empty() || lanes[0].thread == lanes[1].thread) std::terminate();
+                    granted = gate.grant_prepared_pair();
+                    if (granted) {
+                        // Four reserved logical credits are irrevocable at
+                        // this point. The fixed authority ledger retires
+                        // them in reference order after both stores return.
+                        pair_publication(evidence, true);
+                        send(Commit);
+                    } else send(Abort);
+                }
+            }
+            // jthread destruction joins both workers before either frame
+            // escrow destructor transfers custody back to the authority.
+        }
+        if (steps_ != steps_before || collections_ != epoch || scheduler_->ticks != tick ||
+            (granted && (stored.load() != 3 || settled.load() != 3))) std::terminate();
+        for (std::size_t i = 0; i < turns.size(); ++i) {
+            const auto& lane = lanes[i];
+            const auto& turn = *turns[i];
+            const auto& frames = turn.owner->continuation.suspended();
+            if (frames.empty() || frames.charged != lane.charged ||
+                frames.remaining_steps() != turn.call_steps) std::terminate();
+            const auto ref = heap_.find(turn.handle);
+            if (!ref || heap_.element(ref, static_cast<std::size_t>(turn.index)) !=
+                            (granted ? turn.replacement : lane.old_word) ||
+                (lane.has_left && heap_.element(ref, static_cast<std::size_t>(turn.index - 1)) != lane.left) ||
+                (lane.has_right && heap_.element(ref, static_cast<std::size_t>(turn.index + 1)) != lane.right))
+                std::terminate();
+            if (granted) {
+                evidence.verified_untouched_neighbors += static_cast<unsigned>(lane.has_left) +
+                                                         static_cast<unsigned>(lane.has_right);
+                if (!turn.replacement) ++evidence.zero_words;
+                if (turn.replacement > std::numeric_limits<std::uint32_t>::max()) ++evidence.high_words;
+            }
+        }
+        if (injected) ++evidence.lost_owner_aborts;
+        if (granted) {
+            ++evidence.both_live_borrows;
+            ++evidence.native_grants;
+            evidence.native_writes += 2;
+        }
+        return granted;
     }
 
     // Only the verified store and immediately following empty poll may
@@ -7997,7 +8213,7 @@ private:
     // lanes, assignments or effects. A regular turn still uses decide()
     // and park() unchanged. No history observers, drivers, collector or
     // user code can run while the physical deque head slot is leased.
-    void retire_reserved_fifo_turn(const ReservedReferenceTurn& admitted) noexcept {
+    void retire_reserved_fifo_turn(const ReservedReferenceTurn& admitted, bool native_wrote) noexcept {
         auto& schedule = *scheduler_;
         auto& ready = schedule.runnable;
         auto& task = *admitted.owner;
@@ -8019,8 +8235,9 @@ private:
                 ++function_steps_[admitted.function];
             }
         };
-        charge(); // Store must not happen until its own logical charge.
-        if (!heap_.store_existing_wide_region_word(heap_.find(admitted.handle), admitted.index, admitted.replacement))
+        charge(); // Retire the irrevocable credit of this store, in order.
+        if (!native_wrote &&
+            !heap_.store_existing_wide_region_word(heap_.find(admitted.handle), admitted.index, admitted.replacement))
             std::terminate();
         frame.block = admitted.poll;
         charge();
@@ -8106,13 +8323,25 @@ private:
             return false;
         }
 
-        // Preflight is complete. From here the exact two verified turns
-        // are not revocable; declaration-level no-throw is intentional.
-        // This serial path still makes both writes on the authority thread.
-        evidence.publication_in_progress = true;
-        retire_reserved_fifo_turn(*one);
-        retire_reserved_fifo_turn(*two);
-        evidence.publication_in_progress = false;
+        bool native_wrote = false;
+        if (evidence.verify_native_stores) {
+            try {
+                native_wrote = execute_reserved_native_stores(*one, *two, evidence);
+            } catch (const std::bad_alloc&) {
+                // No throwing allocator operation follows a successful grant.
+                if (evidence.publication_in_progress) std::terminate();
+            }
+            if (!native_wrote) {
+                ++evidence.native_refusals;
+                evidence.returned_steps += credits;
+                if (!unchanged()) std::terminate();
+                return false;
+            }
+        }
+        pair_publication(evidence, true);
+        retire_reserved_fifo_turn(*one, native_wrote);
+        retire_reserved_fifo_turn(*two, native_wrote);
+        pair_publication(evidence, false);
         if (collections_ != epoch || ready.size() != count || steps_ != before + credits ||
             scheduler_->ticks != tick + 2 ||
             (limits_.schedule && limits_.schedule->size() != schedule_size + 2)) std::terminate();

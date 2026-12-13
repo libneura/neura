@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -17,10 +18,12 @@
 // immediately if real FIFO publication asks the C++ allocator for storage.
 namespace {
 thread_local const neura::nvm::ReferencePairReservationEvidence* allocation_fence = nullptr;
+std::atomic<bool> native_allocation_fence{false};
 }
 
 void* operator new(std::size_t size) {
-    if (allocation_fence && allocation_fence->publication_in_progress) std::abort();
+    if (native_allocation_fence.load(std::memory_order_acquire) ||
+        (allocation_fence && allocation_fence->publication_in_progress)) std::abort();
     if (auto* value = std::malloc(size ? size : 1)) return value;
     throw std::bad_alloc{};
 }
@@ -534,10 +537,13 @@ struct SlicedReservation {
 
 SlicedReservation run_reserved_slices(const nvr::Image& image, std::uint64_t allowance, bool reserve,
                                       bool rollback = false, bool custom = false, unsigned quantum = 1,
-                                      bool refuse_capacity = false) {
+                                      bool refuse_capacity = false, bool native = false, bool withdraw = false) {
     SlicedReservation result;
     result.evidence.rollback_first = rollback;
     result.evidence.reject_capacity_first = refuse_capacity;
+    result.evidence.verify_native_stores = native;
+    result.evidence.withdraw_first_native_owner = withdraw;
+    if (native) result.evidence.allocation_fence = &native_allocation_fence;
     struct AllocationFence {
         explicit AllocationFence(const nvm::ReferencePairReservationEvidence* evidence) {
             allocation_fence = evidence;
@@ -588,6 +594,10 @@ void verify_reference_pair_reservations(const nvr::Image& compiled) {
     const auto enough = run_reserved_slices(image, 4, true);
     const auto rolled = run_reserved_slices(image, 4, true, true);
     const auto no_capacity = run_reserved_slices(image, 4, true, false, false, 1, true);
+    const auto native = run_reserved_slices(image, 4, true, false, false, 1, false, true);
+    const auto withdraw = run_reserved_slices(image, 4, true, false, false, 1, false, true, true);
+    const auto native_capacity = run_reserved_slices(image, 4, true, false, false, 1, true, true);
+    const auto native_narrow = run_reserved_slices(image, 3, true, false, false, 1, false, true);
     const auto narrow = run_reserved_slices(image, 3, true);
     const auto chooser = run_reserved_slices(image, 4, true, false, true);
     const auto chooser_reference = run_reserved_slices(image, 4, false, false, true);
@@ -599,7 +609,8 @@ void verify_reference_pair_reservations(const nvr::Image& compiled) {
                want.peak_stack == got.peak_stack && want.output == got.output && got.status == want.status;
     };
     check(parity(baseline, enough) && parity(baseline, rolled) && parity(baseline, narrow) &&
-          parity(baseline, no_capacity) && parity(chooser_reference, chooser) && parity(quantum_reference, other_quantum),
+          parity(baseline, no_capacity) && parity(baseline, native) && parity(baseline, withdraw) &&
+          parity(baseline, native_capacity) && parity(baseline, native_narrow) && parity(chooser_reference, chooser) && parity(quantum_reference, other_quantum),
           "reserved FIFO turns changed authoritative slice accounting or output");
     const auto& good = enough.evidence;
     const auto& returned = rolled.evidence;
@@ -616,9 +627,25 @@ void verify_reference_pair_reservations(const nvr::Image& compiled) {
     check(narrow.evidence.budget_refusals && !narrow.evidence.reserved_steps &&
           !chooser.evidence.reserved_steps && !other_quantum.evidence.reserved_steps,
           "short caller allowance, custom chooser or unsupported quantum admitted a pair");
+    const auto& writers = native.evidence;
+    check(writers.native_grants == good.completed && writers.both_live_borrows == writers.native_grants &&
+          writers.native_writes == 2 * writers.native_grants && !writers.native_refusals &&
+          writers.zero_words && writers.high_words && writers.verified_untouched_neighbors,
+          "paired native stores did not write real zero/high words under both held loans");
+    check(withdraw.evidence.lost_owner_aborts == 1 && withdraw.evidence.native_refusals == 1 &&
+          withdraw.evidence.returned_steps == 4 && withdraw.evidence.native_grants &&
+          withdraw.evidence.native_grants == withdraw.evidence.completed &&
+          withdraw.evidence.retired_steps + withdraw.evidence.returned_steps == withdraw.evidence.reserved_steps,
+          "native owner loss failed to abort before irrevocable pair and return credits");
+    check(!native_narrow.evidence.native_grants && !native_narrow.evidence.native_writes &&
+          native_narrow.evidence.budget_refusals && native_capacity.evidence.capacity_refusals == 1 &&
+          native_capacity.evidence.native_grants && !native_capacity.evidence.native_refusals,
+          "native store was not fenced by slice or capacity limits");
     auto settings_serial = settings(1, 100'000);
     auto settings_pair = settings_serial;
     nvm::ReferencePairReservationEvidence records;
+    records.verify_native_stores = true;
+    records.allocation_fence = &native_allocation_fence;
     settings_pair.reference_pair_reservation = &records;
     const std::array<std::string, 1> invalid{"bounds"};
     for (auto args : {std::span<const std::string>{}, std::span<const std::string>{invalid}}) {
@@ -629,8 +656,9 @@ void verify_reference_pair_reservations(const nvr::Image& compiled) {
               nvm::replay(image, a, args, settings_pair).matches,
               "reservation changed success or bounds trap replay");
     }
-    check(records.completed && records.retired_steps == 4 * records.completed,
-          "reservation was never exercised under record/replay");
+    check(records.completed && records.native_grants == records.completed &&
+          records.retired_steps == 4 * records.completed,
+          "real pair stores were never exercised under record/replay");
     auto limited = settings_pair;
     limited.max_steps = 240;
     auto ordinary_limited = settings_serial;
@@ -644,6 +672,12 @@ void verify_reference_pair_reservations(const nvr::Image& compiled) {
               << " allocation_free_publications=" << good.completed
               << " capacity_refusals=" << no_capacity.evidence.capacity_refusals
               << " small_slice_refusals=" << narrow.evidence.budget_refusals << '\n';
+    std::cout << "dual_native_store_grants=" << writers.native_grants
+              << " live_loan_overlaps=" << writers.both_live_borrows
+              << " physical_frame_words=" << writers.native_writes
+              << " neighboring_words_verified=" << writers.verified_untouched_neighbors
+              << " zero_words=" << writers.zero_words << " high_words=" << writers.high_words
+              << " pregrant_owner_loss_aborts=" << withdraw.evidence.lost_owner_aborts << '\n';
 }
 
 void reject_configuration(const nvr::Image& image) {

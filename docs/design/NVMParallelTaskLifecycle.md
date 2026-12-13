@@ -850,10 +850,36 @@ alternate chooser, and a short slice still go through the ordinary
 reference interpreter. The general deque and ordinary scheduling path
 are unchanged.
 
-This is a necessary no-allocation publication boundary, not the VM
-grant. The standalone worker gate and this authority contract remain
-independent. Native admission still needs to make both exact rooted
-frames available, distinguish before-grant cleanup from irreversible
-worker completion, prevent an authority duplicate write, and validate
-retirement and failure behavior end to end before both may write
-concurrently.
+### Opt-in dual native stores on reserved turns
+
+The optional native proof attaches only to the prequalified reference
+FIFO pair. The authority publishes both complete typed root packets
+before detaching their actual continuations. Each strict initial native
+claim resolves its exact frame and operands and arms one one-shot byte
+store against its distinct physical W8 array. There is no heap lookup
+beyond this bounded checked operation, and no widened storage, worker
+allocator, GC, provider, or concurrent general NVR execution. The two
+claims must be ready and still hold their loans before the authority
+makes the four reserved credits irrevocable and authorizes the stores.
+
+Both loans stay held until both stores have completed. After both
+workers settle, the authority restores the original frames, releases the
+root packets, and retires the exact two turns in reference order. It
+does not issue a redundant authority write. No application effect or
+observer may run between authorization and retirement. Scope, deadline,
+host, callback, custom scheduling, collector, shortage, and unproven
+frame/operand conditions remain excluded. The ordinary reference mode
+and its defaults are unchanged.
+
+In the injected withdrawal case, both real loans first arm, then the
+first owner's loan is dropped while the second remains held. The grant
+must fail, the current destination and neighboring words in both arrays
+must be unchanged, and the original four credits and turns must be
+available to the reference fallback. Losing a worker or any required
+invariant after a successful grant is fatal instead of a serial retry.
+The test checks outputs, timeline, task/function accounting, legacy
+trace bytes and cross-replay, zero and high words, and both surrounding
+words under an allocation fence covering authority and workers.
+This is a deliberately bounded write-and-poll profile, not general
+parallel mutation, general scheduling, concurrent collection, or a
+speedup claim.

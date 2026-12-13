@@ -4247,6 +4247,7 @@ if(BUILD_TESTING)
     # boundary checks, not the production qualification or performance suite.
     set(neura_scheduler_diagnostics
         nvm-resource-budget nvm-internal-parallel-trace nvm-parallel-workers
+        backend-concurrent-edge-cards backend-gc-journal
         nvm-mutator-rendezvous nvm-rendezvous-roots nvm-private-heap-read-gate nvm-internal-shared-heap-proof
         nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-channel-claim-replay nvm-worker-join-completion nvm-internal-channel-replay
         nvm-private-heap-permit nvm-copied-private-read nvm-live-private-read nvm-resident-channel-replay nvm-copied-private-write nvm-worker-region-arena

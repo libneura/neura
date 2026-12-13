@@ -69,17 +69,31 @@ def image_imports(image):
         sys.exit(f'build-web-bundle: the image is not a valid NVR file: {reason}')
     if len(image) < 24 or image[:4] != b'NEUR':
         fail('no NEUR header')
-    count = struct.unpack_from('<I', image, 12)[0]
-    if 24 + 24 * count > len(image):
+    count, file_size = struct.unpack_from('<IQ', image, 12)
+    if file_size != len(image):
+        fail('file size does not match the header')
+    next_offset = 24 + 24 * count
+    if next_offset > len(image):
         fail('truncated section directory')
-    sections = {}
+    tags = set()
+    previous = b''
+    table = None
     for index in range(count):
-        tag, _, offset, size = struct.unpack_from('<4sIQQ', image, 24 + 24 * index)
-        if offset + size > len(image):
-            fail(f'section {tag!r} exceeds the file')
-        sections[tag.decode('ascii', 'replace')] = image[offset:offset + size]
+        tag, flags, offset, size = struct.unpack_from('<4sIQQ', image, 24 + 24 * index)
+        if flags & ~1 or any(not 0x20 <= byte <= 0x7e for byte in tag) or tag <= previous:
+            fail('invalid or unordered section directory entry')
+        if offset != next_offset or size > len(image) - offset:
+            fail(f'section {tag!r} is not contiguous within the file')
+        next_offset += size
+        previous = tag
+        tags.add(tag.decode('ascii'))
+        if tag == b'IMPT':
+            table = memoryview(image)[offset:next_offset]
+    if next_offset != len(image):
+        fail('data after the last section')
+    if table is None:
+        return [], tags
     imports = []
-    table = sections.get('IMPT', b'')
     at = 0
 
     def u32():
@@ -89,8 +103,10 @@ def image_imports(image):
         value = struct.unpack_from('<I', table, at)[0]
         at += 4
         return value
-    for _ in range(u32() if table else 0):
+    for _ in range(u32()):
         size = u32()
+        if size > len(table) - at:
+            fail('truncated import name')
         name = table[at:at + size]
         at += size
         version = u32()
@@ -99,10 +115,12 @@ def image_imports(image):
         if at > len(table):
             fail('truncated import record')
         try:
-            imports.append((name.decode('utf-8'), version))
+            imports.append((bytes(name).decode('utf-8'), version))
         except UnicodeDecodeError:
             fail('an import name is not UTF-8')
-    return imports, set(sections)
+    if at != len(table):
+        fail('data after the last import record')
+    return imports, tags
 
 
 def check_image(image, http_client):

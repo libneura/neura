@@ -1785,10 +1785,11 @@ IrNode Lowering::narrowing_if(const Statement& stmt, Context& context, std::vect
     std::vector<const Expr*> conjuncts;
     const Expr* chain = &stmt.expressions.front();
     while (chain->kind == ExprKind::Binary && chain->text == "&&") {
-        conjuncts.insert(conjuncts.begin(), &chain->operands[1]);
+        conjuncts.push_back(&chain->operands[1]);
         chain = &chain->operands[0];
     }
-    conjuncts.insert(conjuncts.begin(), chain);
+    conjuncts.push_back(chain);
+    std::reverse(conjuncts.begin(), conjuncts.end());
     const auto narrowing = [](const Expr* conjunct) -> const Expr* {
         if (conjunct->kind == ExprKind::TypeTest && conjunct->narrowing) return conjunct;
         if (conjunct->kind == ExprKind::Unary && conjunct->is_not && conjunct->operands.front().narrowing)

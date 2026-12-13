@@ -3596,10 +3596,11 @@ private:
         std::vector<const Expr*> conjuncts;
         const Expr* chain = &condition;
         while (chain->kind == Expr::Kind::Binary && chain->text == "&&") {
-            conjuncts.insert(conjuncts.begin(), &chain->operands[1]);
+            conjuncts.push_back(&chain->operands[1]);
             chain = &chain->operands[0];
         }
-        conjuncts.insert(conjuncts.begin(), chain);
+        conjuncts.push_back(chain);
+        std::reverse(conjuncts.begin(), conjuncts.end());
         std::vector<const Expr*> allowed;
         for (const auto* conjunct : conjuncts) {
             if (conjunct->kind == Expr::Kind::TypeTest && conjunct->narrowing) {

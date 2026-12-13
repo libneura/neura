@@ -4126,7 +4126,7 @@ if(BUILD_TESTING)
         nvm-resource-budget nvm-internal-parallel-trace nvm-parallel-workers
         nvm-mutator-rendezvous nvm-rendezvous-roots nvm-private-heap-read-gate nvm-internal-shared-heap-proof
         nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-worker-join-completion nvm-internal-channel-replay
-        nvm-private-heap-permit nvm-copied-private-read nvm-copied-private-write nvm-worker-region-arena
+        nvm-private-heap-permit nvm-copied-private-read nvm-live-private-read nvm-copied-private-write nvm-worker-region-arena
         nvm-worker-wide-arena nvm-worker-wide-rollback
         nvm-escrow-root-packets nvm-ordinary-escrow-gc nvm-wide-ordinary-escrow-gc
         nvm-blocking-pool nvm-dns-blocking nvm-dns-blocking-unsupported nvm-host-completion-bridge

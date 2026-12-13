@@ -1985,23 +1985,27 @@ private:
 
     const std::vector<std::size_t>& trace_plan(TracePlans& plans, std::uint32_t id, std::size_t ids,
                                                const std::vector<std::uint32_t>& types) {
+        if (plans.built.empty() || !plans.built[id]) build_trace_plan(plans, id, ids, types);
+        return plans.plans[id];
+    }
+
+    // Keep allocation and type inspection off the per-object lookup path.
+    NEURA_HEAP_OUT_OF_LINE void build_trace_plan(TracePlans& plans, std::uint32_t id, std::size_t ids,
+                                                 const std::vector<std::uint32_t>& types) {
         if (plans.built.empty()) {
             TracePlans fresh;
             fresh.plans.resize(ids);
             fresh.built.assign(ids, 0);
             plans = std::move(fresh);
         }
-        if (plans.built[id] == 0) {
-            // Publish only a complete plan: an optional snapshot can run
-            // out of memory and leave serial collection to try again.
-            std::vector<std::size_t> plan;
-            for (std::size_t i = 0; i < types.size(); ++i) {
-                if (nvr::is_reference(type(types[i]).kind)) plan.push_back(i);
-            }
-            plans.plans[id] = std::move(plan);
-            plans.built[id] = 1;
+        // Publish only a complete plan: an optional snapshot can run
+        // out of memory and leave serial collection to try again.
+        std::vector<std::size_t> plan;
+        for (std::size_t i = 0; i < types.size(); ++i) {
+            if (nvr::is_reference(type(types[i]).kind)) plan.push_back(i);
         }
-        return plans.plans[id];
+        plans.plans[id] = std::move(plan);
+        plans.built[id] = 1;
     }
 
     void mark(std::uint64_t handle) {
@@ -2153,6 +2157,21 @@ private:
         }
     }
 
+    // A serial, unaliased heap needs only the entry's own mark bit. Keep
+    // nil, stale handles and already marked children out of the worklist
+    // without a call and without a map lookup for each edge.
+    struct PlainMark {
+        State& state;
+
+        NEURA_HEAP_INLINE void operator()(std::uint64_t handle) const {
+            if (handle == 0) return;
+            const auto child = state.heap_.find(handle);
+            if (child && state.heap_.mark(child) && !state.heap_.leaf(child)) {
+                state.mark_work_.push_back(child);
+            }
+        }
+    };
+
     void mark_reachable(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
         const auto mark_root = [&](std::uint64_t handle) { mark(handle); };
         visit_roots(temporary_roots, allocation, mark_root);
@@ -2160,6 +2179,18 @@ private:
         // processed first. The marked set is what the roots reach, in any
         // order, and marking has no other effect, so only memory locality
         // depends on the order.
+
+        // Tracing cannot create a storage alias or scheduler. Select the
+        // visitor once, after the common root scan; both use the same edges.
+        if (!scheduler_ && !heap_.has_storage_aliases()) {
+            const PlainMark mark_child{*this};
+            while (!mark_work_.empty()) {
+                const auto item = mark_work_.back();
+                mark_work_.pop_back();
+                visit_heap_edges(item, mark_child);
+            }
+            return;
+        }
         while (!mark_work_.empty() || !channel_work_.empty()) {
             if (!channel_work_.empty()) {
                 const auto handle = channel_work_.back();

@@ -707,6 +707,8 @@ public:
         return true;
     }
 
+    bool has_storage_aliases() const { return !storage_aliases_.empty(); }
+
     // Handles sharing an entry have distinct roots. The ordinary mark bit
     // is sufficient for all storage that has only one live handle.
     bool mark(std::uint64_t handle, Ref ref) {

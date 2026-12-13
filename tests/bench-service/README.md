@@ -257,3 +257,8 @@ one listener, with a bounded localhost smoke and a separately authorized
 [Prepared worker compatibility](prepared/README.md) checks the
 experimental Linux opt-in against the unchanged v1 wire contract.
 A compatible minimal route is not a W1 or W3 throughput result.
+
+The [Linux release evidence index](RELEASE_EVIDENCE.md) checks exact
+commit, binary/SDK digests, deterministic and reference coverage, and
+the full set of controlled W1–W10 receipts. It never emits a release or
+performance headline.

@@ -147,6 +147,27 @@ void forget_postgres_environment() {
 
 namespace {
 
+// The extended protocol accepts only one statement. Leave transaction
+// control and utility commands to the host; PostgreSQL, not this first-word
+// check, enforces read-only access inside a query (including WITH bodies).
+bool read_query(std::string_view sql) {
+    while (!sql.empty()) {
+        const auto start = sql.find_first_not_of(" \t\r\n\f\v");
+        if (start == sql.npos) return false;
+        sql.remove_prefix(start);
+        if (!sql.starts_with("--") && !sql.starts_with("/*")) break;
+        const auto end = lexical::skip_quoted(sql, 0, true);
+        if (end == sql.npos) return false;
+        sql.remove_prefix(end);
+    }
+    std::size_t n = 0;
+    while (n < sql.size() && (lexical::identifier_char(sql[n]) || sql[n] == '$')) ++n;
+    if (n > 6) return false;
+    std::string word(sql.substr(0, n));
+    for (auto& c : word) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    return word == "select" || word == "with" || word == "values" || word == "table" || word == "show";
+}
+
 // A simple-query script can contain several statements. Checking the
 // transaction status after the last one is too late: a COMMIT halfway
 // through would leave permanent changes even when a later statement fails.
@@ -422,6 +443,7 @@ public:
             }
             PQclear(result);
         }
+        finish_read(wait);
         return status;
     }
 
@@ -486,19 +508,22 @@ public:
         return Status::success();
     }
 
-    Status begin(const Wait& wait) override { return command("BEGIN", wait); }
+    Status begin(const Wait& wait) override {
+        if (!read_only_) return command("BEGIN", wait);
+        auto status = begin_read(wait);
+        explicit_read_ = status.ok();
+        return status;
+    }
 
-    // default_transaction_read_only for the lease; reset()'s DISCARD ALL
-    // (RESET ALL) restores it. Statements run on their own are transactions
-    // too, so a write fails with read_only_sql_transaction. SQL text can set
-    // it back (SET ... READ WRITE): this guards the application against its
-    // own mistakes, not against code that means to write; a pool whose role
-    // has only SELECT privileges is the stronger guarantee.
-    Status set_read_only(const Wait& wait) override {
-        return command("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY", wait);
+    Status set_read_only(const Wait&) override {
+        if (PQtransactionStatus(connection_) != PQTRANS_IDLE)
+            return Status::failure(host_error::invalid_input, "a read lease needs an idle connection");
+        read_only_ = true;
+        return Status::success();
     }
 
     Status commit(const Wait& wait) override {
+        explicit_read_ = false;
         const bool failed = PQtransactionStatus(connection_) == PQTRANS_INERROR;
         if (!send_simple("COMMIT")) return lost_commit();
         Status status;
@@ -527,11 +552,13 @@ public:
     }
 
     Status rollback(const Wait& wait) override {
+        explicit_read_ = false;
         if (PQtransactionStatus(connection_) == PQTRANS_IDLE) return Status::success();
         return command("ROLLBACK", wait);
     }
 
     Status execute_script(std::string_view sql, const Wait& wait) override {
+        if (read_only_) return Status::failure(host_error::permission_denied, "read leases cannot run migrations");
         const auto* strings = PQparameterStatus(connection_, "standard_conforming_strings");
         if (auto status = check_script(sql, strings && std::strcmp(strings, "off") == 0); !status.ok())
             return status;
@@ -548,6 +575,7 @@ public:
         if (open_cursor_ || broken_ || PQstatus(connection_) != CONNECTION_OK) return false;
         if (PQtransactionStatus(connection_) != PQTRANS_IDLE && !command("ROLLBACK", wait).ok()) return false;
         if (!command("DISCARD ALL", wait).ok()) return false;
+        read_only_ = explicit_read_ = false;
         return PQtransactionStatus(connection_) == PQTRANS_IDLE;
     }
 
@@ -601,6 +629,7 @@ public:
             // state is unknown.
             broken_ = true;
         }
+        finish_read(limit);
     }
 
     Status check(PGresult* result, const Wait& wait) const {
@@ -688,6 +717,23 @@ private:
         return status;
     }
 
+    // PostgreSQL disallows switching a read-only transaction to read-write
+    // after its first snapshot. Take that snapshot with host text, before
+    // handing the connection to application SQL, regardless of role defaults.
+    Status begin_read(const Wait& wait) {
+        if (PQtransactionStatus(connection_) != PQTRANS_IDLE) {
+            if (auto status = rollback(wait); !status.ok()) return status;
+        }
+        auto status = command("BEGIN READ ONLY; SELECT 1", wait);
+        if (status.ok() && PQtransactionStatus(connection_) != PQTRANS_INTRANS)
+            return lost("could not start a read-only transaction");
+        return status;
+    }
+
+    void finish_read(const Wait& wait) {
+        if (read_only_ && !explicit_read_ && !broken_ && !rollback(wait).ok()) broken_ = true;
+    }
+
     Status send(std::string_view sql, const std::vector<Value>& parameters, const Wait& wait, bool rows) {
         if (wait.expired() || wait.cancel_requested()) return wait.interrupted();
         if (parameters.size() > 65535) return Status::failure(host_error::invalid_input, "more than 65,535 parameters");
@@ -748,6 +794,15 @@ private:
             values[i] = texts[i].c_str();
             lengths[i] = static_cast<int>(texts[i].size());
         }
+        if (read_only_) {
+            if (!read_query(sql))
+                return Status::failure(host_error::permission_denied, "a read lease accepts only queries");
+            if (!explicit_read_) {
+                if (auto status = begin_read(wait); !status.ok()) return status;
+            } else if (PQtransactionStatus(connection_) != PQTRANS_INTRANS) {
+                return Status::failure(host_error::invalid_input, "read transaction is not active; roll it back");
+            }
+        }
         const std::string text(sql);
         if (!PQsendQueryParams(connection_, text.c_str(), static_cast<int>(parameters.size()), types.data(),
                                values.data(), lengths.data(), formats.data(), 0)) {
@@ -765,6 +820,8 @@ private:
     std::size_t max_value_bytes_;
     bool broken_ = false;
     bool open_cursor_ = false;
+    bool read_only_ = false;
+    bool explicit_read_ = false;
 };
 
 PostgresCursor::~PostgresCursor() {

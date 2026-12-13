@@ -644,6 +644,10 @@ def test_postgres(args):
                         "--config", "sql.main.max_connections=1", "--config", "sql.main.acquire_timeout=1",
                         "--config", "probe.db=postgresql", env=env)
             try:
+                # One physical connection, alternating request lease modes.
+                for method, mode in (("GET", b"on"), ("POST", b"off"), ("GET", b"on")):
+                    check(call(args, host.port, method, "/access") == (200, mode),
+                          f"{label}: expected transaction_read_only={mode!r} for {method}")
                 probe_journey(args, host.port, label, host)
                 sleeping = server.psql("SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'SELECT pg_sleep%'")
                 check(sleeping.stdout.strip() == "0", f"{label}: PQcancel ended the statement: {sleeping.stdout!r}")

@@ -208,14 +208,23 @@ A handle is a number valid in one execution; a number the session did not hand o
 
 ### Read-only requests
 
-Under `neura-server-host`, every connection a GET or HEAD request leases is read-only at the database, whatever
-the handler's code does: the compile-time rule that a query cannot write ([E1043](../diagnostics/E1043.md)) does
+Under `neura-server-host`, GET and HEAD requests receive read-only database leases. The compile-time
+rule that a query cannot write ([E1043](../diagnostics/E1043.md)) does
 not see a statement's text or a closure stored in a global. On SQLite the host sets `PRAGMA query_only=1` for the
 lease, refuses a statement that changes `query_only`, begins transactions as `BEGIN DEFERRED`, and restores
-the connection when the lease ends. On PostgreSQL it sets `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY`,
-which the reset's `DISCARD ALL` undoes; SQL text can set it back, so for a hard guarantee give the pool a role
-with only the privileges reads need. A write then fails (`PermissionDenied` on SQLite) and the handler's error is
-the usual 500. The startup check and the host's managed-session store, a separate database, are not affected.
+the connection when the lease ends.
+
+On PostgreSQL the host starts each standalone query and each explicit transaction with
+`BEGIN READ ONLY` and takes the first snapshot before submitting application SQL. PostgreSQL
+then fixes the transaction's access mode. The extended protocol accepts one statement, beginning
+with `SELECT`, `WITH`, `VALUES`, `TABLE` or `SHOW` after whitespace and comments. Use the SQL
+transaction API rather than transaction-control statements. Standalone reads roll back after the
+result is consumed or closed; reset discards session state before reuse. Read-only transactions
+protect permanent database tables, not all side effects of callable functions or extensions.
+Grant the pool role only the privileges the application needs, including function execution.
+
+A refused write yields the handler's usual 500 if the error is not handled.
+The startup check and the host's managed-session store, a separate database, are not affected.
 
 ## Files and session state on SQLite
 

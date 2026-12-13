@@ -105,6 +105,30 @@ public:
         flush();
     }
     void flush() { while (socket.writing()) pump(); }
+    bool buffered(MuxKey key) const {
+        return std::ranges::any_of(frames_.at(key.slot), [&](const auto& item) { return item.first == key; });
+    }
+
+    // Observe the discarded old completion at the receiving controller,
+    // not just the sender's generation guard.
+    void send_retired_completion(MuxKey key, std::uint64_t sequence, std::span<const std::uint8_t> body) {
+        check(socket.queue({key, host, sequence, K::Return, body}) == R::Stale,
+              "sender accepted a retired completion");
+        const auto wire = encode_mux({key, host, sequence, K::Return, body});
+        check(!wire.empty() && !socket.writing(), "could not stage delayed completion fixture");
+        std::size_t offset = 0;
+        while (offset < wire.size()) {
+            check(Clock::now() < deadline_, "retired completion fixture timed out");
+            const auto count = ::send(socket.descriptor(), wire.data() + offset, wire.size() - offset,
+                                      MSG_DONTWAIT | MSG_NOSIGNAL);
+            if (count > 0) offset += static_cast<std::size_t>(count);
+            else {
+                check(count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR),
+                      "could not exercise late transport completion");
+                pump();
+            }
+        }
+    }
     Frame take(MuxKey key, K kind) {
         for (;;) {
             auto& queue = frames_.at(key.slot);
@@ -741,6 +765,104 @@ ImageDigest image_pin(const char* image) {
     return sha.finish();
 }
 
+void confined_isolate_dispatch(const char* image) {
+    if (!PreparedMuxProcess::spawn_supported()) return;
+    const auto approved = PreparedMuxImage::pin(image, image_pin(image));
+    auto child = PreparedMuxProcess::start_isolated_dispatch_fixture(approved, 6, Clock::now() + 3s);
+    const auto pid = child.pid();
+    const auto anchors = child.receive_anchors(Clock::now() + 2s);
+    Host endpoint(child.release_socket());
+    std::size_t next_anchor = 0;
+    const auto admit = [&](MuxKey key, std::string target) {
+        endpoint.send(key, 0, K::Assign, encode_assign(get("isolated parked App", std::move(target))),
+                      expiry(anchors.at(next_anchor++), stamp() + 4'000'000'000));
+        endpoint.send(key, 1, K::BodyEnd);
+    };
+    const auto parked = [](Host& peer, MuxKey key) {
+        const auto call = peer.take(key, K::Call).body;
+        check(call.size() == 16 && mux::read_le(std::span(call).first(4)) == 1 &&
+              mux::read_le(std::span(call).subspan(4, 4)) == WorkerMuxLoop::fixture_next_operation,
+              "confined worker did not park on its approved typed App Next");
+        return mux::read_le(std::span(call).subspan(8, 8));
+    };
+    const auto permit = [](std::uint64_t sequence) {
+        std::vector<std::uint8_t> payload;
+        mux::append_le(payload, 1, 4);
+        mux::append_le(payload, 0, 4);
+        mux::append_le(payload, 1, 4); // Fixed permission, not App data.
+        mux::append_le(payload, sequence, 8);
+        return payload;
+    };
+    const auto answer = [&](MuxKey key, std::string_view expected) {
+        const auto head = decode_head(endpoint.take(key, K::Head).body);
+        const auto chunk = endpoint.take(key, K::BodyChunk).body;
+        check(head && head->status == 200 && head->body_length == static_cast<std::int64_t>(expected.size()) &&
+              std::string(chunk.begin(), chunk.end()) == expected,
+              "resumed confined App read another request's input or mutable globals");
+        endpoint.take(key, K::BodyEnd);
+        endpoint.take(key, K::Done);
+        check(endpoint.socket.retire(key), "confined App did not release its exact route");
+    };
+
+    constexpr MuxKey a{0, 1}, b{1, 1}, c{0, 2}, d{1, 2}, e{0, 3}, f{1, 3};
+    admit(a, "/?left");
+    admit(b, "/?right");
+    const auto left = parked(endpoint, a), right = parked(endpoint, b);
+    check(left == right, "fixture did not exercise repeated host sequences in isolated VMs");
+    {
+        std::ifstream status("/proc/" + std::to_string(pid) + "/status");
+        std::string line;
+        unsigned threads = 0, seccomp = 0, no_new_privs = 0;
+        while (std::getline(status, line)) {
+            if (line.starts_with("Threads:")) threads = std::stoul(line.substr(8));
+            if (line.starts_with("Seccomp:")) seccomp = std::stoul(line.substr(8));
+            if (line.starts_with("NoNewPrivs:")) no_new_privs = std::stoul(line.substr(11));
+        }
+        check(threads == 1 && seccomp == 2 && no_new_privs == 1,
+              "two parked App isolates did not share one confined worker thread");
+    }
+    endpoint.send(b, 2, K::Return, permit(right));
+    answer(b, "/right");
+    check(!endpoint.buffered(a), "grant to peer resumed the wrong parked VM");
+    endpoint.send(a, 2, K::Return, permit(left));
+    answer(a, "/left");
+
+    admit(c, "/?never-completed");
+    const auto revoked = parked(endpoint, c);
+    endpoint.send(c, 2, K::Cancel);
+    admit(d, "/?healthy");
+    endpoint.send(d, 2, K::Return, permit(parked(endpoint, d)));
+    answer(d, "/healthy");
+    check(!endpoint.buffered(c), "revocation retired credit before the late completion");
+    endpoint.send(c, 3, K::Return, permit(revoked));
+    verify_response(endpoint, c, 499);
+
+    admit(e, "/?new-generation");
+    const auto current = parked(endpoint, e);
+    check(current == revoked, "fixture did not reuse the image-local sequence on a fresh generation");
+    endpoint.send_retired_completion(c, 3, permit(revoked));
+    admit(f, "/?independent");
+    endpoint.send(f, 2, K::Return, permit(parked(endpoint, f)));
+    answer(f, "/independent");
+    check(!endpoint.buffered(e), "obsolete generation resumed the newly parked request");
+    endpoint.send(e, 2, K::Return, permit(current));
+    answer(e, "/new-generation");
+    check(child.reap_until(Clock::now() + 2s) && ::waitpid(pid, nullptr, WNOHANG) == -1 && errno == ECHILD,
+          "authenticated worker did not drain and reap all six isolates");
+
+    auto rejected = PreparedMuxProcess::start_isolated_dispatch_fixture(approved, 1, Clock::now() + 3s);
+    const auto grants = rejected.receive_anchors(Clock::now() + 2s);
+    Host invalid(rejected.release_socket());
+    invalid.send(a, 0, K::Assign, encode_assign(get("mismatched permit", "/?no-result")),
+                 expiry(grants[0], stamp() + 4'000'000'000));
+    invalid.send(a, 1, K::BodyEnd);
+    invalid.send(a, 2, K::Return, permit(parked(invalid, a) + 1));
+    check(!rejected.reap_until(Clock::now() + 2s) && rejected.pid() < 0,
+          "confined dispatcher accepted an incorrect VM host identity");
+    check(invalid.socket.read_once() == MuxIo::Closed,
+          "mismatched permission published traffic before the worker exited");
+}
+
 void direct_child_discards_descriptors(const char* host_binary, const char* image, const ImageDigest& pin) {
     Pair worker, stray;
     const auto bytes = [&] {
@@ -1170,6 +1292,14 @@ int fake_ready_parent(char** argv) {
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 6 && std::string_view(argv[1]) == PreparedMuxProcess::command &&
+            std::string_view(argv[5]) == PreparedMuxProcess::isolated_dispatch_fixture_role) {
+            bool installed_refused = false;
+            try { (void)run_prepared_mux_worker(argc, argv); }
+            catch (const std::invalid_argument&) { installed_refused = true; }
+            check(installed_refused, "installed entry accepted the private dispatcher role");
+            return run_prepared_isolated_dispatch_fixture(argc, argv);
+        }
         if (argc == 5 && std::string_view(argv[1]) == PreparedMuxProcess::command) return fake_ready_parent(argv);
         if (argc == 3 && std::string_view(argv[1]) == "--helper-fake-ready") return fake_ready_child(argv[2]);
         if (argc == 4 && std::string_view(argv[1]) == "--verify-prepared-worker") {
@@ -1208,6 +1338,7 @@ int main(int argc, char** argv) {
         if (argc == 3 && std::string_view(argv[1]) == "--verify-app") {
             app_process(argv[0], argv[2]);
             timed_app_process(argv[0], argv[2]);
+            confined_isolate_dispatch(argv[2]);
             return 0;
         }
         if (argc == 2) {

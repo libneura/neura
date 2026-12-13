@@ -75,6 +75,14 @@ public:
         return slots_.size() - free_.size();
     }
 
+    // Observe an exact admission's committed wait without acquiring
+    // the VM or granting permission to resume it.
+    bool parked(const Id& id) {
+        std::lock_guard lock(mutex_);
+        const auto* slot = find(id);
+        return slot && slot->state == State::Parked;
+    }
+
     // A ticket is a one-shot readiness hint for a *turn*, not a provider
     // answer. The owner rechecks its own pending requests on resumption.
     bool notify(const Ticket& ticket) {

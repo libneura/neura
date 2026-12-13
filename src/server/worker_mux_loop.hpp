@@ -24,7 +24,7 @@ namespace neura::server::worker {
 class WorkerMuxLoop {
 public:
     enum class Stop { Drained, Disconnected, Broken, Deadline };
-    enum class Profile { Numeric, BodylessApp };
+    enum class Profile { Numeric, BodylessApp, IsolatedDispatchFixture };
     enum class Deadlines { Untimed, SharedMonotonic, Conservative };
     struct Outcome {
         Stop reason;
@@ -33,6 +33,8 @@ public:
 
     static constexpr std::string_view input_service = "neura.worker.input_i32";
     static constexpr std::uint32_t input_operation = 0x4e574d01;
+    // Permission to run the already bound App Next, never guest value data.
+    static constexpr std::uint32_t fixture_next_operation = 0x4e574d02;
 
     // As with WorkerMuxSocket, descriptor ownership transfers on entry.
     WorkerMuxLoop(int descriptor, MuxLimits limits, std::size_t packet_bytes, std::size_t bytes_per_pump,
@@ -48,7 +50,8 @@ public:
               slots_.size(), nvm::ResourceBudget(worker_budget(slots_.size())))),
           mailbox_(1), publisher_(mailbox_.subscribe().value()), watch_(mailbox_.watch()) {
         if (!image_ || !drain_after_ || limits.body_bytes < 4 ||
-            (test_native_response_ && profile_ != Profile::BodylessApp))
+            (test_native_response_ && profile_ != Profile::BodylessApp) ||
+            (fixture_dispatch() && deadlines_ != Deadlines::Conservative))
             throw std::invalid_argument("invalid local multiplexed worker configuration");
         if (deadlines_ == Deadlines::SharedMonotonic) {
             const auto local = MuxClock::self();
@@ -58,12 +61,14 @@ public:
         if (deadlines_ == Deadlines::Conservative &&
             (!MuxClock::local_stream(socket_.descriptor()) || !MuxClock::now()))
             throw std::invalid_argument("conservative worker deadlines need a local monotonic socket");
-        if (profile_ == Profile::BodylessApp) {
+        if (bodyless()) {
             nvm::ServerRequest probe;
             probe.method = "GET";
             probe.scheme = "http";
             probe.target = "/";
-            (void)BodylessAppExchange::providers(*image_, make_app(std::move(probe)));
+            const auto providers = BodylessAppExchange::providers(*image_, make_app(std::move(probe)));
+            if (fixture_dispatch() && std::ranges::count_if(providers, is_app_next) != 1)
+                throw std::invalid_argument("isolated dispatch fixture requires the exact typed App Next import");
         }
     }
 
@@ -171,6 +176,7 @@ private:
         std::shared_ptr<RequestReadiness> wake;
         std::optional<nvm::HostCompletion> answer;
         bool cancelled = false;
+        std::uint64_t vm_sequence = 0;
     };
 
     struct Slot {
@@ -221,6 +227,71 @@ private:
                                       {nvr::TypeKind::Signed, 32}, {nvr::TypeKind::Unsigned, 32}};
     };
 
+    static bool is_app_next(const std::unique_ptr<AsyncRequestService>& provider) {
+        const auto& signature = provider->signature();
+        return signature.name == "neura.http.server.next" && signature.version == 1;
+    }
+
+    bool fixture_dispatch() const { return profile_ == Profile::IsolatedDispatchFixture; }
+    bool bodyless() const { return profile_ != Profile::Numeric; }
+
+    class GatedNext final : public AsyncRequestService {
+    public:
+        GatedNext(Slot& slot, std::unique_ptr<AsyncRequestService> approved)
+            : slot_(slot), approved_(std::move(approved)) {}
+        const nvm::HostSignature& signature() const override { return approved_->signature(); }
+
+        Started begin_async(const nvm::HostRequest& request, std::shared_ptr<RequestReadiness> wake) override {
+            if (!request.arguments.empty()) return denied(nvm::host_error::invalid_input);
+            if (slot_.cancelled || slot_.expired) return denied(nvm::host_error::cancelled);
+            const auto now = MuxClock::now();
+            if (!now || *now >= slot_.due_ns) return denied(nvm::host_error::timed_out);
+            if (slot_.last_call) return approved_->begin_async(request, std::move(wake));
+            auto call = std::make_shared<Call>();
+            call->wake = std::move(wake);
+            call->vm_sequence = request.sequence;
+            constexpr std::uint32_t id = 1;
+            Frame frame{FrameKind::Call, {}};
+            mux::append_le(frame.body, id, 4);
+            mux::append_le(frame.body, fixture_next_operation, 4);
+            mux::append_le(frame.body, request.sequence, 8);
+            slot_.calls.emplace(id, call);
+            slot_.out.push_back(std::move(frame));
+            slot_.last_call = id;
+            nvm::PendingOperation pending;
+            pending.attempt = [call = std::move(call), approved = approved_, request, slot = &slot_](bool cancel)
+                -> std::optional<nvm::HostCompletion> {
+                if (cancel || slot->cancelled || slot->expired) {
+                    call->cancelled = true;
+                    return denied(nvm::host_error::cancelled);
+                }
+                if (!call->answer) return {};
+                const auto observed = MuxClock::now();
+                if (!observed || *observed >= slot->due_ns) return denied(nvm::host_error::timed_out);
+                auto result = approved->begin_async(request, call->wake);
+                if (auto* completion = std::get_if<nvm::HostCompletion>(&result)) return std::move(*completion);
+                throw std::logic_error("fixed App Next provider unexpectedly deferred");
+            };
+            return pending;
+        }
+    private:
+        static nvm::HostCompletion denied(std::uint32_t code) {
+            return nvm::HostCompletion::failed({code, {}, {}});
+        }
+        Slot& slot_;
+        std::shared_ptr<AsyncRequestService> approved_;
+    };
+
+    // Once a Call moves into the socket writer it owns physical credit
+    // until a Return. Never retain that credit for an unsent Call.
+    static void discard_unsent_calls(Slot& slot) {
+        std::erase_if(slot.out, [&](const Frame& frame) {
+            if (frame.kind != FrameKind::Call) return false;
+            slot.calls.erase(static_cast<std::uint32_t>(mux::read_le(std::span(frame.body).first(4))));
+            return true;
+        });
+    }
+
     bool process(MuxKey key, Frame frame, std::optional<MuxDeadline> deadline) {
         if (key.slot >= slots_.size()) return false;
         auto& slot = slots_[key.slot];
@@ -228,7 +299,7 @@ private:
             auto assign = decode_assign(frame.body);
             if (slot.key || !assign || assign->body_length != 0 || assign->deadline < 0 ||
                 (!timed() && (deadline || assign->deadline != 0)) ||
-                (profile_ == Profile::BodylessApp && !BodylessAppExchange::supported(*assign, timed()))) return false;
+                (bodyless() && !BodylessAppExchange::supported(*assign, timed()))) return false;
             bool late = false;
             if (timed()) {
                 const auto now = MuxClock::now();
@@ -248,7 +319,7 @@ private:
             else if (draining()) { slot.status = 503; slot.finished = true; ++rejected_; }
             else {
                 ++admitted_;
-                if (profile_ == Profile::BodylessApp) slot.app = make_app(std::move(*assign));
+                if (bodyless()) slot.app = make_app(std::move(*assign));
             }
             return true;
         }
@@ -260,15 +331,20 @@ private:
             return true;
         case FrameKind::Cancel:
             slot.cancelled = true;
+            if (fixture_dispatch()) discard_unsent_calls(slot);
             if (slot.id && !slot.finished) cancel_execution(slot);
             return true;
         case FrameKind::Return: {
             const auto bytes = std::span(frame.body);
-            if (bytes.size() != 8 && bytes.size() != 12) return false;
+            if (fixture_dispatch() ? bytes.size() != 20 : (bytes.size() != 8 && bytes.size() != 12)) return false;
             const auto id = static_cast<std::uint32_t>(mux::read_le(bytes.first(4)));
             const auto code = static_cast<std::uint32_t>(mux::read_le(bytes.subspan(4, 4)));
             const auto found = slot.calls.find(id);
-            if (found == slot.calls.end() || (code ? bytes.size() != 8 : bytes.size() != 12)) return false;
+            if (found == slot.calls.end()) return false;
+            if (fixture_dispatch()) {
+                if (code || mux::read_le(bytes.subspan(8, 4)) != 1 ||
+                    mux::read_le(bytes.subspan(12, 8)) != found->second->vm_sequence) return false;
+            } else if (code ? bytes.size() != 8 : bytes.size() != 12) return false;
             auto call = std::move(found->second);
             slot.calls.erase(found);
             if (!slot.expired && !call->cancelled) {
@@ -298,6 +374,11 @@ private:
                                                               slot.native_response_owner);
             } else {
                 providers = BodylessAppExchange::providers(*image_, slot.app);
+                if (fixture_dispatch()) {
+                    const auto next = std::ranges::find_if(providers, is_app_next);
+                    if (next == providers.end()) throw std::logic_error("isolated App Next lost its verified provider");
+                    *next = std::make_unique<GatedNext>(slot, std::move(*next));
+                }
             }
         } else {
             providers.push_back(std::make_unique<Input>(slot, call_limit_));
@@ -375,6 +456,7 @@ private:
                 }
             }
             const auto& frame = slot.out.front();
+            if (fixture_dispatch() && frame.kind == FrameKind::Call && !dispatch_->parked(slot.id)) continue;
             const auto result = socket_.queue({*slot.key, Direction::WorkerToHost, slot.sequence, frame.kind, frame.body});
             if (result == MuxResult::Accepted) {
                 ++slot.sequence;
@@ -437,10 +519,7 @@ private:
         ++expired_;
         // Drop unsent calls before local cancellation. A call already
         // committed to the wire retains physical credit until its Return.
-        for (const auto& frame : slot.out) {
-            if (frame.kind == FrameKind::Call)
-                slot.calls.erase(static_cast<std::uint32_t>(mux::read_le(std::span(frame.body).first(4))));
-        }
+        discard_unsent_calls(slot);
         slot.out.clear();
         cancel_execution(slot);
     }

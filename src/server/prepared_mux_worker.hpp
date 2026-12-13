@@ -37,6 +37,7 @@ public:
     static constexpr int socket_fd = 3, image_fd = 4;
     static constexpr auto command = "--nwm2-prepared-worker";
     static constexpr auto reviewed_scoped_role = "scoped-reference-reviewed-v1";
+    static constexpr auto isolated_dispatch_fixture_role = "isolated-reference-dispatch-fixture-v1";
 
     static bool spawn_supported() noexcept;
     static PreparedMuxProcess start(const std::filesystem::path& host_executable, const std::filesystem::path& image,
@@ -52,6 +53,9 @@ public:
     static PreparedMuxProcess start_reviewed_scoped_app(const PreparedMuxImage&,
                                                         Clock::time_point deadline, std::stop_token cancel = {});
 
+    static PreparedMuxProcess start_isolated_dispatch_fixture(const PreparedMuxImage&, std::size_t requests,
+                                                               Clock::time_point deadline);
+
     ~PreparedMuxProcess();
     PreparedMuxProcess(PreparedMuxProcess&& other) noexcept;
     PreparedMuxProcess& operator=(PreparedMuxProcess&&) = delete;
@@ -65,7 +69,7 @@ public:
     void terminate() noexcept;
 
 private:
-    enum class Profile { BodylessApp, ScopedFixture, ReviewedScopedApp };
+    enum class Profile { BodylessApp, ScopedFixture, ReviewedScopedApp, IsolatedDispatchFixture };
     static PreparedMuxProcess start_profile(const std::filesystem::path&, const PreparedMuxImage&,
                                              std::size_t, Clock::time_point, std::stop_token, Profile);
     PreparedMuxProcess(int channel, pid_t pid) : channel_(channel), pid_(pid) {}
@@ -93,6 +97,7 @@ using PreparedReviewedAppFactory = std::unique_ptr<PreparedScopedFixture>(*)(
 // Only a dedicated internal entry calls this function. The serial
 // installed entry remains unable to activate either scoped role.
 int run_prepared_reviewed_scoped_app(int argc, char** argv, PreparedReviewedAppFactory);
+int run_prepared_isolated_dispatch_fixture(int argc, char** argv);
 
 
 } // namespace neura::server::worker

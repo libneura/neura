@@ -309,3 +309,31 @@ with two already-issued provider calls while a peer finishes. A replayed
 token is rejected and cancels the affected test worker. Shared-epoch
 success requires a kernel/container exposing the corresponding namespace
 metadata.
+
+
+## Confined request-isolate dispatcher fixture
+
+A distinct Linux test-only prepared role runs serial SDK App executions on
+one worker thread. The normal per-request frames, globals, heap, relative
+budget, provider bindings and pending operations are independent. The
+worker reuses its existing prepared seccomp policy, sealed pinned image,
+authenticated parent channel and registered eventfd; no new descriptor or
+host capability is available to the App.
+
+For this fixture alone the exact typed App Next call waits for a fixed
+permission from the supervisor. Its request is published over the existing
+framed channel only once the dispatcher has committed that isolate's
+parked turn. A grant must match the exact route generation, call and
+image-local VM host sequence; it cannot contain or select the App's
+request payload. The normal bodyless provider owns that payload. Another
+isolate can run while this one parks. Cancellation logically stops the
+VM; the outstanding wire receipt remains physical until its reply
+retires, and a completed obsolete generation cannot resume its replacement.
+
+The SDK regression parks two isolates on one confined worker thread,
+wakes them in reverse order, proves independent response/global state,
+cancels one of a second pair, and exercises a delayed physical completion
+and a stale generation behind a newly parked request. An incorrect
+host sequence fails closed. This is not general asynchronous App I/O, a
+production listener, a change to installed defaults, or qualification of
+persistent request-isolate deployment.

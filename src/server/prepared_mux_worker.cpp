@@ -36,6 +36,7 @@ constexpr std::size_t max_image_bytes = 32 * 1024 * 1024;
 constexpr auto ready_magic = std::array<std::uint8_t, 4>{'N', 'M', '2', 'R'};
 constexpr auto scoped_magic = std::array<std::uint8_t, 4>{'N', 'S', '2', 'R'};
 constexpr auto reviewed_magic = std::array<std::uint8_t, 4>{'N', 'S', 'A', '1'};
+constexpr auto isolated_fixture_magic = std::array<std::uint8_t, 4>{'N', 'I', 'D', '1'};
 constexpr std::string_view scoped_fixture = "scoped-reference-fixture-v2";
 constexpr std::uint64_t max_requests = MuxClock::anchor_count;
 constexpr MuxLimits limits{3, 2048, 6144, 8, 24, 2, 1024};
@@ -268,6 +269,11 @@ PreparedMuxProcess PreparedMuxProcess::start_reviewed_scoped_app(const PreparedM
     return start_profile("/proc/self/exe", image, MuxClock::anchor_count, deadline, cancel, Profile::ReviewedScopedApp);
 }
 
+PreparedMuxProcess PreparedMuxProcess::start_isolated_dispatch_fixture(const PreparedMuxImage& image,
+                                                                       std::size_t requests, Clock::time_point deadline) {
+    return start_profile("/proc/self/exe", image, requests, deadline, {}, Profile::IsolatedDispatchFixture);
+}
+
 PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path& executable, const PreparedMuxImage& image,
                                                       std::size_t requests, Clock::time_point deadline,
                                                       std::stop_token cancel, Profile profile) {
@@ -312,7 +318,8 @@ PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path
     auto owner = std::to_string(::getpid());
     std::string option(command);
     auto program = executable.string();
-    std::string role(profile == Profile::ReviewedScopedApp ? std::string_view(reviewed_scoped_role) : scoped_fixture);
+    std::string role(profile == Profile::ReviewedScopedApp ? std::string_view(reviewed_scoped_role)
+        : profile == Profile::IsolatedDispatchFixture ? std::string_view(isolated_dispatch_fixture_role) : scoped_fixture);
     char* argv[] = {program.data(), option.data(), digest.data(), request_count.data(), owner.data(),
                     profile != Profile::BodylessApp ? role.data() : nullptr, nullptr};
     char* env[] = {nullptr};
@@ -331,7 +338,8 @@ PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path
     PreparedMuxProcess worker(host.take(), pid);
     receive_ready(worker.channel_, pid, image.digest_, deadline, cancel,
                   profile == Profile::ReviewedScopedApp ? reviewed_magic
-                    : profile == Profile::ScopedFixture ? scoped_magic : ready_magic);
+                    : profile == Profile::ScopedFixture ? scoped_magic
+                    : profile == Profile::IsolatedDispatchFixture ? isolated_fixture_magic : ready_magic);
     return worker;
 #endif
     (void)executable; (void)image; (void)requests; (void)deadline; (void)cancel; (void)profile;
@@ -385,11 +393,14 @@ void PreparedMuxProcess::terminate() noexcept {
 }
 
 namespace {
-int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, PreparedReviewedAppFactory make_reviewed) {
+int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, PreparedReviewedAppFactory make_reviewed,
+                 bool isolated_dispatch_fixture = false) {
     const bool scoped = make_scoped || make_reviewed;
-    const auto role = make_reviewed ? std::string_view(PreparedMuxProcess::reviewed_scoped_role) : scoped_fixture;
-    if (!PreparedMuxProcess::spawn_supported() || argc != (scoped ? 6 : 5) ||
-        (scoped && std::string_view(argv[5]) != role))
+    const bool private_role = scoped || isolated_dispatch_fixture;
+    const auto role = make_reviewed ? std::string_view(PreparedMuxProcess::reviewed_scoped_role)
+        : isolated_dispatch_fixture ? std::string_view(PreparedMuxProcess::isolated_dispatch_fixture_role) : scoped_fixture;
+    if (!PreparedMuxProcess::spawn_supported() || argc != (private_role ? 6 : 5) ||
+        (private_role && std::string_view(argv[5]) != role))
         throw std::invalid_argument("prepared worker needs supported spawn and dedicated inherited descriptors");
     const auto requests = number(argv[3]), expected_parent = number(argv[4]);
     if (requests > max_requests || (make_reviewed && requests != MuxClock::anchor_count) ||
@@ -433,11 +444,12 @@ int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, Prepa
         return child->run(Clock::time_point::max()) ? 0 : 70;
     }
     WorkerMuxLoop loop(channel.take(), limits, 1024, 256, image, requests,
-                       WorkerMuxLoop::Profile::BodylessApp, WorkerMuxLoop::Deadlines::Conservative);
+        isolated_dispatch_fixture ? WorkerMuxLoop::Profile::IsolatedDispatchFixture : WorkerMuxLoop::Profile::BodylessApp,
+        WorkerMuxLoop::Deadlines::Conservative);
     if (!confinement::restrict_prepared_mux(ready_fd, loop.wake_descriptor()))
         throw std::runtime_error("prepared App kernel policy did not activate");
     startup_check(std::move(image), boot_deadline);
-    send_ready(ready_fd, actual, boot_deadline);
+    send_ready(ready_fd, actual, boot_deadline, isolated_dispatch_fixture ? isolated_fixture_magic : ready_magic);
     const auto outcome = loop.run(Clock::now() + 15s);
     return outcome.reason == WorkerMuxLoop::Stop::Drained ? 0 : 70;
 }
@@ -453,6 +465,10 @@ int run_prepared_scoped_fixture(int argc, char** argv, PreparedScopedFactory fac
 int run_prepared_reviewed_scoped_app(int argc, char** argv, PreparedReviewedAppFactory factory) {
     if (!factory) throw std::invalid_argument("missing reviewed scoped App factory");
     return run_prepared(argc, argv, nullptr, factory);
+}
+
+int run_prepared_isolated_dispatch_fixture(int argc, char** argv) {
+    return run_prepared(argc, argv, nullptr, nullptr, true);
 }
 
 } // namespace neura::server::worker

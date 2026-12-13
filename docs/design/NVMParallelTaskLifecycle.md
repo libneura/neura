@@ -635,3 +635,35 @@ worker proofs. It has no CLI/default setting or trace format change. Actual
 multi-reader and concurrent-collection integration still needs end-to-end
 VM verification of the collector's other roots and legal poll/dispatch
 ordering while a worker can hold the borrow.
+
+### Paired managed readers (internal proof)
+
+The separate paired-read diagnostic may pair the currently charged read
+with an already-runnable child stopped exactly at another eligible
+`ReadElement`. It examines at most four queued identities, requires
+distinct proven private arrays, nonzero logical credit for the second task,
+and publishes both complete root packets before either stack moves. Each
+strict native claim owns a distinct real continuation and its own scratch.
+The two-reader probe opens only once both workers hold their read-only Heap
+leases at the same time. Mutations, another authority turn, collection,
+provider calls, and timers are excluded until both threads return their
+leases and both frame stacks are back in authority custody.
+
+The first scalar returns to the already charged reference step. The second
+is an uncommitted scalar receipt, not a completed task step, exception, or
+new scheduling choice. It can survive only task-local `Continue` steps and
+return at the immediately following authoritative choice, for the same task,
+block, exact array operands, and collection epoch, after normal precharge.
+Any intervening effect, different choice, limit trap, or mismatch invalidates
+it. Unsupported or bounds outcomes continue through the canonical
+interpreter. It never runs under scoped App host/budget policy. The overlap
+probe proves two simultaneous real frame and Heap borrow owners, not
+physical core utilization or service throughput.
+
+The VM proof does not run collector and workers concurrently. The
+standalone shared gate verifies that a collector waits for both borrows and
+valid root acknowledgment; integrating that stop into real VM collection
+still requires a complete, stable view of non-worker root sources and
+verified legal safepoints. The paired demonstration does not authorize
+arbitrary compiled blocks, shared writes, scheduler effects or provider calls
+on workers, and changes no CLI or default.

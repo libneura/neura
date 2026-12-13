@@ -292,6 +292,11 @@ struct WorkerHeapReadEvidence {
     unsigned settled = 0;
     unsigned frame_migrations = 0;
     unsigned nested_hook_migrations = 0;
+    bool verify_paired_reads = false;
+    unsigned paired_waves = 0;
+    unsigned simultaneous_borrows = 0;
+    unsigned paired_secondary_commits = 0;
+    unsigned paired_secondary_discarded = 0;
 };
 
 struct RunLimits {

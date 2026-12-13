@@ -56,6 +56,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <string_view>
@@ -1225,7 +1226,9 @@ public:
                 std::ranges::any_of(image_.imports, [](const auto& import) { return import.name.starts_with("neura.ffi."); }) ||
                 limits_.tier != 0 || limits_.graph_device || limits_.jit == jit::Mode::On ||
                 limits_.tier_shadow || tier_shadow_enabled() || limits_.parallel_workers != 1 ||
-                limits_.background_heap_release || limits_.verify_background_mark || limits_.scalar_pair_evidence)
+                limits_.background_heap_release || limits_.verify_background_mark || limits_.scalar_pair_evidence ||
+                (limits_.worker_heap_read_evidence->verify_paired_reads &&
+                    (limits_.host_scope_tracking || limits_.scoped_app_request_steps)))
                 throw std::invalid_argument("worker heap read proof requires an isolated native tier-0 task run");
 #endif
         }
@@ -2461,6 +2464,9 @@ private:
     }
 
     void set_finished(Event event) {
+#ifndef NEURA_WASM_RUNTIME
+        discard_future_heap_read();
+#endif
 #ifndef NEURA_WASM_RUNTIME
         pending_worker_join_.reset();
         stop_exclusive_scalar_pool();
@@ -4038,6 +4044,11 @@ private:
             if (position >= scheduler.runnable.size()) position = 0;
         }
         scheduler.current = scheduler.runnable[position];
+#ifndef NEURA_WASM_RUNTIME
+        if (future_heap_read_ && (future_heap_read_->task != scheduler.current ||
+                                  future_heap_read_->tick != scheduler.ticks + 1))
+            discard_future_heap_read();
+#endif
 #ifndef NEURA_WASM_RUNTIME
         if (limits_.scalar_pair_evidence && !limits_.scalar_pair_evidence->exclusive_scalar_lease) {
             if (limits_.scalar_pair_evidence->queued_workers != 0) prepare_queued_scalars(position);
@@ -7501,14 +7512,254 @@ private:
         return packet;
     }
 
+    struct ReadOperandPlan {
+        std::uint32_t source;
+        std::uint32_t type;
+        ScalarOperand index;
+    };
+
+    static std::optional<std::array<std::uint64_t, 2>> resolve_frame_read(
+            const FrameStack& frames, ReadOperandPlan plan) {
+        const auto top = frames.size() - 1;
+        const auto* initialized = frames.initialized(top);
+        const auto* slots = frames.slots(top);
+        if (!initialized[plan.source]) return std::nullopt;
+        if (plan.index.kind == nvr::ValueKind::Constant)
+            return std::array{slots[plan.source], plan.index.constant};
+        if (plan.index.kind != nvr::ValueKind::Slot || !initialized[plan.index.index]) return std::nullopt;
+        return std::array{slots[plan.source], slots[plan.index.index]};
+    }
+
+    struct DualLiveReadBarrier {
+        std::mutex mutex;
+        std::condition_variable ready;
+        unsigned entered = 0;
+        bool stopped = false;
+
+        bool rendezvous() {
+            std::unique_lock lock(mutex);
+            if (stopped) return false;
+            if (++entered == 2) ready.notify_all();
+            else ready.wait(lock, [&] { return entered == 2 || stopped; });
+            return !stopped;
+        }
+
+        void abort() {
+            std::lock_guard lock(mutex);
+            stopped = true;
+            ready.notify_all();
+        }
+    };
+
+    struct FutureHeapRead {
+        std::uint64_t task;
+        std::uint64_t tick; // The immediately following ordinary choice.
+        std::uint64_t collection;
+        std::size_t depth;
+        std::uint32_t function;
+        std::uint32_t block;
+        std::uint32_t array_type;
+        std::array<std::uint64_t, 2> args;
+        std::uint64_t value;
+    };
+
+    void discard_future_heap_read() {
+        if (!future_heap_read_) return;
+        future_heap_read_.reset();
+        ++limits_.worker_heap_read_evidence->paired_secondary_discarded;
+    }
+
+    std::optional<std::uint64_t> consume_future_heap_read(const ReferenceTurn& turn,
+                const nvr::Exit& exit, std::span<const std::uint64_t> args) {
+        if (!future_heap_read_) return std::nullopt;
+        const auto& pending = *future_heap_read_;
+        const auto frame = turn.frames.back();
+        if (pending.task != turn.id || pending.tick != scheduler_->ticks ||
+            pending.collection != collections_ || pending.depth != turn.frames.size() ||
+            pending.function != frame.function || pending.block != frame.block ||
+            pending.array_type != exit.arguments[0].type ||
+            pending.args != std::array{args[0], args[1]}) {
+            discard_future_heap_read();
+            return std::nullopt;
+        }
+        const auto value = pending.value;
+        future_heap_read_.reset();
+        ++limits_.worker_heap_read_evidence->paired_secondary_commits;
+        return value;
+    }
+
+    static bool permits_heap_read(const TaskHeapPermit& permit, ReadOperandPlan plan, std::uint64_t handle) {
+        return std::ranges::any_of(std::span(permit.roots).first(permit.count), [&](const auto& root) {
+            return root.cell.handle == handle && root.cell.heap_type == plan.type &&
+                   root.cell.kind == EntryKind::Array;
+        });
+    }
+
+    std::optional<std::uint64_t> try_dual_live_read(const ReferenceTurn& primary, ReadOperandPlan plan,
+                const TaskHeapPermit& permit, std::array<std::uint64_t, 2> args) {
+        auto& evidence = *limits_.worker_heap_read_evidence;
+        if (future_heap_read_ || scheduler_->runnable.empty() || steps_ >= limits_.max_steps ||
+            worker_heap_read_attempts_ == WorkerHeapReadEvidence::max_reads ||
+            scheduler_->ticks == std::numeric_limits<std::uint64_t>::max()) return std::nullopt;
+        // Find an already runnable ordinary child precisely at a validated
+        // read. There is no hidden execution to seek an eligible operation.
+        // Limit queue inspection and preserve the chooser's future decision.
+        for (auto id : std::views::take(scheduler_->runnable, 4)) {
+            auto& task = scheduler_->tasks.at(id);
+            auto& frames = task.continuation.suspended();
+            if (id == 0 || id == primary.id || task.state != TaskState::Runnable ||
+                task.close_on_wake || task.deferred_fault || cancelled(task.context) ||
+                frames.empty() || !frames.remaining_steps() || !frames.hooks.empty()) continue;
+            const auto frame = frames.back();
+            const auto& fn = image_.functions[frame.function];
+            const auto* op = private_read_exit(fn, frame.block);
+            if (!op || op->operation != nvr::StateOp::ReadElement) continue;
+            const auto other_type = op->arguments[0].type;
+            const auto& element = type(type(other_type).reference);
+            if (element.width != 64 || (element.kind != nvr::TypeKind::Signed &&
+                                        element.kind != nvr::TypeKind::Unsigned)) continue;
+            const ReadOperandPlan other{op->arguments[0].index, other_type,
+                private_read_operands(fn, fn.blocks[frame.block], *op)->index};
+            const auto other_args = resolve_frame_read(frames, other);
+            if (!other_args || (*other_args)[0] == args[0]) continue;
+            const auto other_permit = task_heap_permit(id, frames, false);
+            if (!other_permit || !permits_heap_read(*other_permit, other, (*other_args)[0])) continue;
+
+            const auto secondary = FutureHeapRead{id, scheduler_->ticks + 1, collections_, frames.size(),
+                frame.function, frame.block, other.type, *other_args, 0};
+            ScopedEscrowRoots publication(*this);
+            publication.first = register_escrow_roots(primary.id, worker_heap_read_attempts_, primary.frames);
+            if (!publication.first) return std::nullopt;
+            publication.second = register_escrow_roots(id, worker_heap_read_attempts_, frames);
+            if (!publication.second) return std::nullopt;
+            const auto* first = find_escrow_roots(*publication.first);
+            const auto* second = find_escrow_roots(*publication.second);
+            if (!first || !second) throw std::logic_error("dual live read lost a registered frame");
+            ParallelWorkers native(2, 2, ParallelWorkers::Ownership::StrictClaims);
+            PrivateHeapReadGate gate(heap_, native, image_, 2, 2, PrivateHeapReadGate::ReaderMode::Shared);
+            DualLiveReadBarrier barrier;
+            struct Lane {
+                std::uint64_t id;
+                std::span<const ManagedRoot> roots;
+                ReadOperandPlan operand;
+                std::optional<std::array<std::uint64_t, 2>> actual;
+                PrivateHeapReadGate::Word word;
+                std::thread::id worker;
+                bool settled = false;
+            };
+            std::array<Lane, 2> lane{{
+                {primary.id, std::span(first->roots).first(first->count), plan, {}, {}, {}},
+                {id, std::span(second->roots).first(second->count), other, {}, {}, {}}
+            }};
+            std::array<std::exception_ptr, 2> errors;
+            std::exception_ptr launch_failure;
+            bool started = false;
+            const auto original_charge = primary.frames.charged;
+            const auto sibling_charge = frames.charged;
+            {
+                ScalarFrameEscrow hold_first(primary.frames);
+                ScalarFrameEscrow hold_second(frames);
+                const std::array<const FrameStack*, 2> real_frames{&hold_first.held, &hold_second.held};
+                std::array<std::jthread, 2> workers;
+                const auto work = [&](std::size_t worker) {
+                    try {
+                        const auto claim = native.take_claim(worker);
+                        if (!claim) { barrier.abort(); return; }
+                        const auto i = claim->task().payload == lane[0].id ? 0U : 1U;
+                        auto* job = &lane[i];
+                        if (claim->task().payload != job->id)
+                            throw std::logic_error("dual live read took invalid task ticket");
+                        job->worker = std::this_thread::get_id();
+                        if (gate.begin(worker, *claim, job->roots)) {
+                            job->actual = resolve_frame_read(*real_frames[i], job->operand);
+                            {
+                                auto borrow = gate.borrow(worker, *claim);
+                                if (borrow && job->actual) {
+                                    // Both real frames must be held by different workers,
+                                    // each holding its real heap read lease simultaneously.
+                                    if (barrier.rendezvous()) {
+                                        const auto& value = *job->actual;
+                                        job->word = borrow->load(value[0], job->operand.type, value[1]);
+                                    }
+                                } else barrier.abort();
+                            }
+                            if (!gate.finish(worker, *claim))
+                                throw std::logic_error("dual live read lost root custody");
+                        } else barrier.abort();
+                        job->settled = native.complete_claim(worker, *claim);
+                    } catch (...) {
+                        errors[worker] = std::current_exception();
+                        barrier.abort();
+                    }
+                };
+                try {
+                    workers[0] = std::jthread(work, 0);
+                    workers[1] = std::jthread(work, 1);
+                    started = native.submit(lane[0].id).has_value() && native.submit(lane[1].id).has_value();
+                } catch (const std::system_error&) {
+                    // Wake any successfully started thread before joining it.
+                } catch (...) {
+                    launch_failure = std::current_exception();
+                }
+                if (!started) {
+                    native.stop();
+                    barrier.abort();
+                }
+            }
+            if (launch_failure) std::rethrow_exception(launch_failure);
+            if (!started) return std::nullopt;
+            ++worker_heap_read_attempts_;
+            for (const auto& error : errors) if (error) std::rethrow_exception(error);
+            if (!lane[0].settled || !lane[1].settled || !lane[0].actual || !lane[1].actual ||
+                lane[0].worker == lane[1].worker || barrier.entered != 2) return std::nullopt;
+            if (*lane[0].actual != args || *lane[1].actual != *other_args ||
+                collections_ != permit.collection || collections_ != other_permit->collection ||
+                primary.frames.charged != original_charge || frames.charged != sibling_charge ||
+                scheduler_->current != primary.id)
+                throw std::logic_error("dual live read changed the authoritative continuations");
+            unregister_escrow_roots(*publication.second);
+            publication.second.reset();
+            unregister_escrow_roots(*publication.first);
+            publication.first.reset();
+            ++evidence.paired_waves;
+            ++evidence.simultaneous_borrows;
+            evidence.handoffs += 2;
+            evidence.settled += 2;
+            evidence.frame_migrations += 2;
+            for (const auto& job : lane) {
+                if (job.word.status == PrivateHeapReadGate::Status::Read) ++evidence.reads;
+                else if (job.word.status == PrivateHeapReadGate::Status::Bounds) ++evidence.bounds;
+                else ++evidence.refused;
+            }
+            // Publish only a plain scalar receipt. No early slot/cursor write
+            // and no sibling trap/effect until that precise step is charged.
+            if (lane[1].word.status == PrivateHeapReadGate::Status::Read) {
+                future_heap_read_ = secondary;
+                future_heap_read_->value = lane[1].word.bits;
+            }
+            if (lane[0].word.status == PrivateHeapReadGate::Status::Read) return lane[0].word.bits;
+            return std::nullopt;
+        }
+        return std::nullopt;
+    }
+
     std::optional<std::uint64_t> try_worker_heap_read(const nvr::Exit& exit,
                                                     std::span<const std::uint64_t> args) {
         auto& evidence = *limits_.worker_heap_read_evidence;
-        if (worker_heap_read_attempts_ == WorkerHeapReadEvidence::max_reads || !scheduler_ ||
-            scheduler_->current == 0 || frames_.empty() || !scheduler_->deadlines.empty() ||
-            pending_request_count() || gc_journal_active()) return std::nullopt;
+        if (!scheduler_ || scheduler_->current == 0 || frames_.empty() ||
+            !scheduler_->deadlines.empty() || pending_request_count() || gc_journal_active()) {
+            discard_future_heap_read();
+            return std::nullopt;
+        }
         const auto turn = reference_turn();
-        if (cancelled(turn.task.context)) return std::nullopt;
+        if (cancelled(turn.task.context)) {
+            discard_future_heap_read();
+            return std::nullopt;
+        }
+        if (future_heap_read_) {
+            if (auto observed = consume_future_heap_read(turn, exit, args)) return observed;
+        }
+        if (worker_heap_read_attempts_ == WorkerHeapReadEvidence::max_reads) return std::nullopt;
         const auto frame = turn.frames.back();
         const auto& fn = image_.functions[frame.function];
         // Reuse the checked identity graph/read shape, but do not capture
@@ -7525,10 +7776,13 @@ private:
         ++worker_heap_read_attempts_;
         const auto permit = task_heap_permit(turn.id, turn.frames, true);
         if (!permit) return std::nullopt;
-        if (!std::ranges::any_of(std::span(permit->roots).first(permit->count), [&](const auto& root) {
-                return root.cell.handle == handle && root.cell.heap_type == type_index &&
-                       root.cell.kind == EntryKind::Array;
-            })) return std::nullopt;
+        const ReadOperandPlan plan{exit.arguments[0].index, type_index, operands.index};
+        if (!permits_heap_read(*permit, plan, handle)) return std::nullopt;
+        if (evidence.verify_paired_reads && turn.frames.hooks.empty()) {
+            const auto waves = evidence.paired_waves;
+            const auto observed = try_dual_live_read(turn, plan, *permit, {handle, index});
+            if (observed || evidence.paired_waves != waves) return observed;
+        }
         // Publish every live frame/region root before moving the actual
         // continuation. While it is fenced there is no VM turn/GC work.
         ScopedEscrowRoots publication(*this);
@@ -7566,18 +7820,11 @@ private:
                         if (!claim || claim->task() != expected)
                             throw std::logic_error("worker heap read proof acquired the wrong task");
                         if (gate.begin(0, *claim, roots)) {
-                            const auto top = held.size() - 1;
-                            const auto* initialized = held.initialized(top);
-                            const auto* slots = held.slots(top);
                             worker_hooks = held.hooks.size();
-                            const auto valid_index = operand.kind == nvr::ValueKind::Constant ||
-                                (operand.kind == nvr::ValueKind::Slot && initialized[operand.index]);
-                            if (initialized[source] && valid_index) {
-                                const std::array scratch{slots[source], operand.kind == nvr::ValueKind::Slot
-                                    ? slots[operand.index] : operand.constant};
-                                resolved = scratch;
+                            resolved = resolve_frame_read(held, {source, type_index, operand});
+                            if (resolved) {
                                 if (auto borrow = gate.borrow(0, *claim))
-                                    receipt = borrow->load(scratch[0], type_index, scratch[1]);
+                                    receipt = borrow->load((*resolved)[0], type_index, (*resolved)[1]);
                             }
                             if (!gate.finish(0, *claim))
                                 throw std::logic_error("worker heap read proof lost root ownership");
@@ -8333,6 +8580,13 @@ private:
     // Takes `exit` of the active block. Lanes values come from the graph's
     // output lanes, or from tier 1's values while a tier step commits.
     std::optional<Event> commit_exit(const nvr::Exit& exit) {
+#ifndef NEURA_WASM_RUNTIME
+        if (future_heap_read_ &&
+            exit.kind != nvr::ExitKind::Continue &&
+            !(exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::ReadElement &&
+              scheduler_->current == future_heap_read_->task)) [[unlikely]]
+            discard_future_heap_read();
+#endif
         auto frame = frames_.back();
 
         // Resolve every value against the pre-transition state, then commit.
@@ -9580,6 +9834,7 @@ private:
     Heap heap_;
 #ifndef NEURA_WASM_RUNTIME
     unsigned worker_heap_read_attempts_ = 0;
+    std::optional<FutureHeapRead> future_heap_read_;
     std::unique_ptr<detail::MarkProbe> mark_probe_;
     bool verify_vm_roots_ = false;
     bool verify_parked_relay_ = false;

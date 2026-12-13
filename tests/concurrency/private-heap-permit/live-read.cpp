@@ -53,7 +53,7 @@ nvm::RunLimits settings(unsigned quantum, std::uint64_t cap) {
 }
 
 Output run(const nvr::Image& image, unsigned quantum, std::uint64_t cap,
-           bool worker, unsigned scenario, bool alternate = false) {
+           bool worker, unsigned scenario, bool alternate = false, bool paired = false) {
     Output output;
     Observer observer;
     Alternate chooser;
@@ -69,6 +69,7 @@ Output run(const nvr::Image& image, unsigned quantum, std::uint64_t cap,
     limits.schedule = &output.schedule;
     if (alternate) limits.chooser = &chooser;
     if (worker) limits.worker_heap_read_evidence = &output.evidence;
+    output.evidence.verify_paired_reads = paired;
     const std::array<std::string, 2> args{"outside the array", "unsupported narrow element"};
     output.result = nvm::run(image, nvm::bind(image, providers), std::span(args).first(scenario), limits);
     output.events = std::move(observer.events);
@@ -255,6 +256,85 @@ void verify_nested_hooks(const nvr::Image& compiled) {
     std::cout << "nested_hook_migrations=" << moved << '\n';
 }
 
+nvr::Image pre_read_poll_image(nvr::Image image) {
+    const auto graph = std::ranges::find_if(image.graphs, [](const auto& g) {
+        return !g.input_lanes && g.nodes.empty() && g.outputs.empty();
+    });
+    check(graph != image.graphs.end(), "missing empty graph for poll");
+    const auto empty = static_cast<std::uint32_t>(graph - image.graphs.begin());
+    image.source_map.reset();
+    for (auto& fn : image.functions) {
+        for (std::uint32_t pc = 0; pc < fn.blocks.size(); ++pc) {
+            const auto& block = fn.blocks[pc];
+            if (block.exits.size() != 1) continue;
+            const auto& exit = block.exits.front();
+            if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::ReadElement) continue;
+            const auto& t = image.types[exit.arguments[0].type];
+            if (t.kind != nvr::TypeKind::Array || image.types[t.reference].width != 64) continue;
+            // Expose an ordinary poll directly before the real compiled load.
+            // With quantum 1 each scoped child can suspend at that boundary.
+            const auto target = static_cast<std::uint32_t>(fn.blocks.size());
+            for (auto& from : fn.blocks)
+                for (auto& edge : from.exits)
+                    if (edge.resume == pc) edge.resume = target;
+            nvr::Exit poll;
+            poll.poll = true;
+            poll.resume = pc;
+            fn.blocks.push_back({empty, {}, 0, {poll}});
+            return nvr::load(nvr::encode(image));
+        }
+    }
+    throw std::runtime_error("missing real W8 pre-read poll boundary");
+}
+
+void verify_paired(const nvr::Image& compiled) {
+    const auto image = pre_read_poll_image(compiled);
+    unsigned waves = 0, observed = 0, retired = 0, discarded = 0;
+    unsigned bounded = 0;
+    for (auto quantum : {1U, 2U, 7U, 1024U}) {
+        for (auto alternate : {false, true}) {
+            for (auto cap : {1U, 240U, 100'000U}) {
+                for (auto scenario : {0U, 1U}) {
+                    const auto baseline = run(image, quantum, cap, false, scenario, alternate);
+                    const auto tested = run(image, quantum, cap, true, scenario, alternate, true);
+                    same(baseline, tested);
+                    const auto& e = tested.evidence;
+                    check(e.paired_waves == e.simultaneous_borrows &&
+                          e.paired_secondary_commits + e.paired_secondary_discarded <= e.paired_waves,
+                          "native placement or ordered retirement evidence did not balance");
+                    if (cap == 1) check(!e.handoffs, "an uncredited pair began");
+                    if (cap == 240 && tested.result.trap.kind == nvm::TrapKind::StepLimit)
+                        bounded += e.paired_waves;
+                    waves += e.paired_waves;
+                    observed += e.simultaneous_borrows;
+                    retired += e.paired_secondary_commits;
+                    discarded += e.paired_secondary_discarded;
+                }
+            }
+        }
+    }
+    auto serial = settings(1, 100'000);
+    auto paired = serial;
+    nvm::WorkerHeapReadEvidence evidence;
+    evidence.verify_paired_reads = true;
+    paired.worker_heap_read_evidence = &evidence;
+    const std::array<std::string, 1> bad_index{"bounds"};
+    for (auto args : {std::span<const std::string>{}, std::span<const std::string>{bad_index}}) {
+        const auto vanilla = record(image, serial, args);
+        const auto observed_run = record(image, paired, args);
+        const auto at_record = evidence.paired_secondary_commits;
+        check(at_record && nvm::write_trace(vanilla) == nvm::write_trace(observed_run) &&
+              nvm::replay(image, vanilla, args, paired).matches &&
+              nvm::replay(image, observed_run, args, serial).matches && evidence.paired_secondary_commits > at_record,
+              "two live frames changed success/bounds trace or failed to retire a replayed sibling");
+    }
+    check(waves && observed && retired && discarded && bounded,
+          "missing actual paired frame, retirement, discard or step-limit evidence");
+    std::cout << "live_read_waves=" << waves << " simultaneous_borrows=" << observed
+              << " authority_secondary_commits=" << retired << " discarded_receipts=" << discarded
+              << " held_near_step_limit=" << bounded << '\n';
+}
+
 void reject_configuration(const nvr::Image& image) {
     nvm::WorkerHeapReadEvidence evidence;
     nvm::ScalarPairEvidence other;
@@ -282,6 +362,7 @@ int main(int argc, char** argv) {
         reject_configuration(image);
         verify(image);
         verify_nested_hooks(image);
+        verify_paired(image);
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

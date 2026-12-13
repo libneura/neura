@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded open-loop W1–W4 correctness diagnostic. Never produces a competitive score."""
+"""Bounded open-loop service correctness diagnostic. Never produces a competitive score."""
 
 import argparse
 from collections import Counter
@@ -14,6 +14,7 @@ import time
 from digest_contract import digest_case, validate_digest
 from fanout_contract import fanout_request, validate_fanout
 from record_contract import record_request, validate_record
+from write_contract import validate_write, write_request
 
 SECOND = 1_000_000_000
 LOOPBACK = "127.0.0.1"
@@ -58,7 +59,9 @@ def lane(args, origin, index):
             start = time.monotonic_ns() - origin
             query = f"n={n}"
             method, payload, headers = "GET", None, {"Accept": "application/json"}
-            if args.workload == "w4":
+            if args.workload == "w7":
+                method, target, payload = "POST", write_request(n), b""
+            elif args.workload == "w4":
                 method, target = "POST", "/digest"
                 payload, expected = digest_case(n)
                 headers["Content-Type"] = "text/plain"
@@ -80,7 +83,9 @@ def lane(args, origin, index):
                         outcome = "incorrect"
                     else:
                         media = response.headers.get_content_type()
-                        if args.workload == "w4":
+                        if args.workload == "w7":
+                            outcome, identity = validate_write(n, status, media, body, unique_fields)
+                        elif args.workload == "w4":
                             outcome, identity = validate_digest(n, status, media, body, unique_fields, expected)
                         elif args.workload == "w3":
                             outcome, identity = validate_fanout(n, status, media, body, unique_fields)
@@ -144,7 +149,8 @@ def summarize(rows, count, rate, deadline_ms):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--workload", choices=("w1", "w2", "w3", "w4"), default="w1")
+    parser.add_argument("--workload", choices=("w1", "w2", "w3", "w4", "w7"), default="w1")
+    parser.add_argument("--confirm-fresh-disposable-w7", action="store_true")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--count", type=int, default=8)
     parser.add_argument("--rate", type=int, default=10, help="scheduled arrivals per second")
@@ -152,6 +158,8 @@ def main():
     parser.add_argument("--deadline-ms", type=int, default=2000)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.workload == "w7" and not args.confirm_fresh_disposable_w7:
+        parser.error("W7 writes require a fresh disposable loopback instance")
     if not (1 <= args.port <= 65535 and 1 <= args.count <= 100000 and 1 <= args.rate <= 100000
             and 1 <= args.connections <= min(args.count, 64) and 1 <= args.deadline_ms <= 60000):
         parser.error("invalid port, count (1–100000), rate (1–100000), connections (1–64, <= count) or deadline (1–60000 ms)")

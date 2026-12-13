@@ -79,6 +79,24 @@ class Matrix(unittest.TestCase):
         manifest["profile"]["service_memory_bytes"] *= 2
         self.assertIsNone(reduce(manifest, data)["w4_ratio"])
 
+    def test_w7_requires_durable_reconciliation(self):
+        manifest, data = self.fixture()
+        manifest["profile"].update(workload="w7", max_pool_connections=8)
+        manifest["settings"] = {"postgres": "fixture durable read committed"}
+        for sample in data:
+            sample["database"] = dict(eligible=True, settings="fixture durable read committed",
+                                      cpu_seconds=0.1, peak_memory_bytes=1048576, max_client_connections=8,
+                                      fsync=True, full_page_writes=True, logged_tables=True,
+                                      synchronous_commit=True, isolation="read committed")
+        self.assertIsNone(reduce(manifest, data)["w7_ratio"])
+        for sample in data:
+            count = sample["outcomes"]["ok"]
+            sample["commit_audit"] = dict(eligible=True, confirmed=count, absent=0, verified_arrivals=count,
+                                          uncertain=0, uncertain_committed=0, uncertain_absent=0)
+        self.assertEqual(reduce(manifest, data)["w7_ratio"], 2)
+        data[0]["commit_audit"]["confirmed"] -= 1
+        self.assertIsNone(reduce(manifest, data)["w7_ratio"])
+
     def test_invalid_input(self):
         manifest, data = self.fixture()
         with self.assertRaises(ValueError):

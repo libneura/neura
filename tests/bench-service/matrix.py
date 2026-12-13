@@ -119,7 +119,7 @@ def digest(path):
 def plan(args):
     profile = read(args.profile)
     rates = profile["rates"]
-    if profile.get("workload", "w1") not in ("w1", "w2", "w3", "w4"):
+    if profile.get("workload", "w1") not in ("w1", "w2", "w3", "w4", "w7"):
         raise ValueError("unknown workload")
     if (profile["measurement_seconds"] < 900 or profile["repetitions"] < 3
             or len(rates) < 2 or sorted(set(rates)) != rates or rates[0] <= 0):
@@ -147,11 +147,11 @@ def plan(args):
                ("neura_start", "java_start", "generator_start", "jdk", "java_framework",
                 "neura_revision", "hardware", "isolation", "generator_method")):
         raise ValueError("missing pinned run settings (see runbook)")
-    if profile.get("workload") == "w2":
+    if profile.get("workload") in ("w2", "w7"):
         if not {"postgres", "seed", "image"} <= artifacts.keys():
-            raise ValueError("W2 must pin the PostgreSQL build, seed and Neura image")
+            raise ValueError("PostgreSQL workloads must pin the PostgreSQL build, seed and Neura image")
         if not isinstance(settings.get("postgres"), str) or not settings["postgres"].strip():
-            raise ValueError("W2 must pin PostgreSQL settings, resource limits and connection policy")
+            raise ValueError("PostgreSQL workloads must pin PostgreSQL settings, resource limits and connection policy")
     if profile.get("workload") == "w3":
         if not {"downstream", "image"} <= artifacts.keys():
             raise ValueError("W3 must pin the downstream fixture and Neura image")
@@ -187,7 +187,7 @@ def value(mapping, key, minimum=0):
 def assess(manifest, slot, sample, expected_budget):
     profile = manifest["profile"]
     a, b = sample["before"], sample["after"]
-    db = sample.get("database") if profile.get("workload") == "w2" else None
+    db = sample.get("database") if profile.get("workload") in ("w2", "w7") else None
     expected = slot["rate"] * profile["measurement_seconds"]
     if any(sample[key] != slot[key] for key in ("id", "engine", "rate", "repetition")):
         raise ValueError("wrong matrix slot")
@@ -205,7 +205,7 @@ def assess(manifest, slot, sample, expected_budget):
             if (value(deps, "max_active_per_origin", minimum=1) > profile["max_active_per_origin"]
                     or value(deps, "max_queued_per_origin") > profile["max_queued_per_origin"]):
                 failures.append("downstream admission bounds exceeded")
-    if profile.get("workload") == "w2":
+    if profile.get("workload") in ("w2", "w7"):
         # Normalized evidence from the independent DB domain; raw host
         # counters and the resource configuration must still be reviewed.
         if not isinstance(db, dict) or db.get("eligible") is not True or (
@@ -233,6 +233,21 @@ def assess(manifest, slot, sample, expected_budget):
     if any(a[key] != b[key] for key in ("service_path", "generator_path", "service_inode", "generator_inode")):
         failures.append("cgroup changed during measurement")
     seconds = profile["measurement_seconds"]
+    audit = sample.get("commit_audit") if profile.get("workload") == "w7" else None
+    if profile.get("workload") == "w7":
+        if not isinstance(db, dict) or not all(db.get(key) is True for key in
+                ("fsync", "full_page_writes", "logged_tables", "synchronous_commit")) or (
+                db.get("isolation") != "read committed"):
+            failures.append("W7 durability or transaction isolation unverified")
+        fields_required = ("confirmed", "absent", "uncertain", "uncertain_committed", "uncertain_absent")
+        if (not isinstance(audit, dict) or audit.get("eligible") is not True
+                or any(type(audit.get(key)) is not int or audit[key] < 0 for key in fields_required)
+                or audit.get("confirmed") != sample["outcomes"]["ok"]):
+            failures.append("durable commit or rollback reconciliation missing")
+        elif (audit.get("verified_arrivals") != expected
+                or audit["confirmed"] + audit["absent"] + audit["uncertain"] != expected
+                or audit["uncertain_committed"] + audit["uncertain_absent"] != audit["uncertain"]):
+            failures.append("commit audit does not cover each scheduled arrival")
     duration = value(sample, "elapsed_with_drain_seconds", minimum=seconds)
     window = (b["monotonic_ns"] - a["monotonic_ns"]) / 1e9
     if window < duration or window > duration + 2:
@@ -267,7 +282,7 @@ def assess(manifest, slot, sample, expected_budget):
     return dict(id=slot["id"], failures=failures, goodput=counts["ok"] / duration,
                 service_cpu_seconds_per_success=used_cpu / counts["ok"] if counts["ok"] else None,
                 service_throttled_usec=b["service"]["cpu"]["throttled_usec"] - a["service"]["cpu"]["throttled_usec"],
-                service_peak_bytes=b["service"]["memory_peak"], database=db, downstream=deps)
+                service_peak_bytes=b["service"]["memory_peak"], database=db, downstream=deps, commit_audit=audit)
 
 
 def reduce(manifest, samples):
@@ -295,7 +310,7 @@ def reduce(manifest, samples):
             qualified[engine] = min(row["goodput"] for row in rows_by_rate[rate])
     ratio = qualified["neura"] / qualified["java"] if len(qualified) == 2 else None
     name = manifest["profile"].get("workload", "w1")
-    if name not in ("w1", "w2", "w3", "w4"):
+    if name not in ("w1", "w2", "w3", "w4", "w7"):
         raise ValueError("unknown workload")
     return dict(results=results, bracketed_min_goodput=qualified, **{f"{name}_ratio": ratio},
                 notice=f"Candidate {name.upper()} point only; inspect evidence before qualification. Not NPI or Java parity.")

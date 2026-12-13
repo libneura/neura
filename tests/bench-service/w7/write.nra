@@ -1,0 +1,90 @@
+import Std.App as app;
+import Std.Core.Int32 as integers;
+import Std.Core.Optional as optional;
+import Std.Data.Sql as sql;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let WriteServer = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode => app.run(serve);
+
+    let serve = func(context: app.Context) -> Result<Unit> => match (context.sql_pool("w7")) {
+        Result.Err(problem) => Result<Unit>.Err(problem),
+        Result.Ok(pool) => context.serve(app.handler_of(new func(request: app.Request) -> Result<app.Response> =>
+            route(pool, request))),
+    };
+
+    let valid_statement = func(result: Result<int64>, expected: int64) -> bool => match (result) {
+        Result.Ok(rows) => rows == expected,
+        Result.Err(_) => false,
+    };
+
+    let constraint = func(result: Result<int64>) -> bool => match (result) {
+        Result.Ok(_) => false,
+        Result.Err(problem) => optional.value_or<sql.ErrorKind>(sql.kind_of(problem), sql.ErrorKind.InvalidInput)
+            == sql.ErrorKind.ConstraintViolation,
+    };
+
+    let failure = func -> app.Response => app.json(500, "{\"error\":\"database\"}");
+
+    // close() rolls back on every early exit and returns the pool lease.
+    let route = func(pool: sql.Pool, request: app.Request) -> Result<app.Response> {
+        last id = match (integers.parse(request.query)) {
+            Result.Ok(parsed) => parsed,
+            Result.Err(_) => -1,
+        };
+        last path = request.path;
+        if (request.method != "POST" || request.body.length != 0 || id < 0 || id > 99999999
+            || request.query != id.to_string() || (path != "/write" && path != "/rollback" && path != "/fault")) {
+            return Result<app.Response>.Ok(app.json(400, "{\"error\":\"invalid\"}"));
+        }
+        return match (pool.begin()) {
+            Result.Err(_) => Result<app.Response>.Ok(failure()),
+            Result.Ok(tx) => perform_and_close(tx, path, id),
+        };
+    };
+
+    let perform_and_close = func(tx: sql.Transaction, path: string, id: int32) -> Result<app.Response> {
+        last response = perform(tx, path, id);
+        return match (tx.close()) {
+            Result.Ok(_) => Result<app.Response>.Ok(response),
+            Result.Err(_) => Result<app.Response>.Ok(failure()),
+        };
+    };
+
+    let rollback = func(tx: sql.Transaction, reason: string) -> app.Response => match (tx.rollback()) {
+        Result.Ok(_) => app.json(409, "{\"error\":\"" + reason + "\"}"),
+        Result.Err(_) => failure(),
+    };
+
+    let perform = func(tx: sql.Transaction, path: string, id: int32) -> app.Response {
+        if (!valid_statement(tx.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED"), 0)
+            || !valid_statement(tx.execute("SET LOCAL synchronous_commit = on"), 0)) {
+            return failure();
+        }
+        last units = 1 + id % 997;
+        last receipt = tx.execute("INSERT INTO bench_w7.receipts (id, units) VALUES ($1::int4, $2::int4)",
+            id as int64, units as int64);
+        if (!valid_statement(receipt, 1)) {
+            return if (constraint(receipt)) rollback(tx, "conflict") else failure();
+        }
+        if (path == "/rollback") {
+            return rollback(tx, "rollback");
+        }
+        last audit_units = if (path == "/fault") -units else units;
+        last audit = tx.execute("INSERT INTO bench_w7.audit (id, units) VALUES ($1::int4, $2::int4)",
+            id as int64, audit_units as int64);
+        if (!valid_statement(audit, 1)) {
+            return if (path == "/fault" && constraint(audit)) rollback(tx, "rollback") else failure();
+        }
+        if (path == "/fault") {
+            return failure();
+        }
+        return match (tx.commit()) {
+            Result.Ok(_) => app.json(201, "{\"id\":" + id.to_string() + ",\"units\":" + units.to_string()
+                + ",\"committed\":true}"),
+            Result.Err(_) => failure(),
+        };
+    };
+);

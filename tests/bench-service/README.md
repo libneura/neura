@@ -224,3 +224,7 @@ and cgroup memory when separate qualifying resources are visible.
 [W6 overload and recovery](w6/README.md) freezes a continuous three-phase
 run from a verified W1 baseline and separates goodput, explicit
 shedding, uncontrolled losses and recovery evidence.
+
+[W7 durable PostgreSQL writes](w7/README.md) requires matching transaction
+and durability settings, an independently reconciled database result
+per slot and a disposable local database.

@@ -141,7 +141,10 @@ void same(const Observation& reference, const Observation& candidate) {
           (!candidate.evidence.pairs || candidate.evidence.workers_started == 2),
           "run used an unbounded pool or did not join it");
     check(candidate.evidence.pairs <= 8 && candidate.evidence.commits <= 2 * candidate.evidence.pairs &&
-          candidate.evidence.both_committed_pairs <= candidate.evidence.pairs, "probe work accounting differs");
+          candidate.evidence.both_committed_pairs <= candidate.evidence.pairs &&
+          candidate.evidence.blocks_evaluated <= 8 * candidate.evidence.pairs &&
+          candidate.evidence.blocks_committed <= candidate.evidence.blocks_evaluated &&
+          candidate.evidence.multi_block_slices <= candidate.evidence.commits, "probe work accounting differs");
 }
 
 } // namespace
@@ -155,6 +158,7 @@ int main(int argc, char** argv) {
         const auto image = nvr::load(bytes);
         legacy_trace(image);
         unsigned pairs = 0, committed = 0, both = 0, rejected = 0, deadlines = 0;
+        unsigned evaluated_blocks = 0, committed_blocks = 0, multiblock = 0;
         for (auto quantum : {1, 2, 3, 7, 64, 1024}) {
             for (bool deadline : {false, true}) {
                 for (auto max_steps : {50, 120, 1'000'000}) {
@@ -165,6 +169,9 @@ int main(int argc, char** argv) {
                     committed += opt.evidence.commits;
                     both += opt.evidence.both_committed_pairs;
                     rejected += opt.evidence.pairs * 2 - opt.evidence.commits;
+                    evaluated_blocks += opt.evidence.blocks_evaluated;
+                    committed_blocks += opt.evidence.blocks_committed;
+                    multiblock += opt.evidence.multi_block_slices;
                     for (const auto& e : base.events)
                         if (std::get<0>(e) == nvm::TaskEvent::Kind::DeadlineExpired) ++deadlines;
                     if (max_steps < 1000)
@@ -178,10 +185,15 @@ int main(int argc, char** argv) {
         same(base_trap, probe_trap);
         check(!base_trap.result.completed && base_trap.result.trap.kind == nvm::TrapKind::Program,
               "overflow path must terminate at the authoritative trap");
+        check(probe_trap.evidence.blocks_evaluated > probe_trap.evidence.blocks_committed,
+              "authoritative trap did not discard any speculative work");
         pairs += probe_trap.evidence.pairs;
         committed += probe_trap.evidence.commits;
         both += probe_trap.evidence.both_committed_pairs;
         rejected += probe_trap.evidence.pairs * 2 - probe_trap.evidence.commits;
+        evaluated_blocks += probe_trap.evidence.blocks_evaluated;
+        committed_blocks += probe_trap.evidence.blocks_committed;
+        multiblock += probe_trap.evidence.multi_block_slices;
         const auto reference = execute(image, 1, 1'000'000, false, false);
         const auto partial = execute(image, 1, 1'000'000, true, false, false, 1);
         same(reference, partial);
@@ -205,8 +217,12 @@ int main(int argc, char** argv) {
 
         std::cout << pairs << " synchronized pairs, " << committed << " committed candidates, "
                   << both << " pairs with both committed, " << rejected << " unused candidates, "
-                  << deadlines << " deadline expirations; startup/shutdown and slices verified\n";
-        check(pairs && committed && both && rejected && deadlines, "scalar-pair test was vacuous");
+                  << deadlines << " deadline expirations; "
+                  << committed_blocks << "/" << evaluated_blocks << " blocks committed in "
+                  << multiblock << " multi-block slices; startup/shutdown and slices verified\n";
+        check(pairs && committed && both && rejected && deadlines && multiblock &&
+              committed_blocks > committed && evaluated_blocks > committed_blocks,
+              "scalar-slice test was vacuous");
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

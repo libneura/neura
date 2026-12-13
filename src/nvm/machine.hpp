@@ -110,6 +110,9 @@ struct ScalarPairEvidence {
     unsigned pairs = 0;
     unsigned commits = 0;
     unsigned both_committed_pairs = 0;
+    unsigned blocks_evaluated = 0;
+    unsigned blocks_committed = 0;
+    unsigned multi_block_slices = 0;
     unsigned workers_started = 0;
     unsigned workers_stopped = 0;
     // Tests can stop startup after the first worker without relying on OS

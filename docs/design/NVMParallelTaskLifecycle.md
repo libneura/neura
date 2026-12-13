@@ -285,41 +285,46 @@ divergent replay decisions.
 
 ## Experimental scalar continuation lookahead
 
-An internal Tier 0/native-only opt-in evaluates **one scalar graph block
-each for two ordinary runnable tasks** behind a two-worker start barrier.
+An internal Tier 0/native-only opt-in evaluates **bounded scalar slices
+for two ordinary runnable tasks** behind a two-worker start barrier.
 It is a limited NVM integration, not a parallel scheduler mode. The
-reference dispatcher is still the sole owner of task continuations,
+reference dispatcher is still the sole owner of real task continuations,
 shared state, step charging, cancellation, trace and provider effects.
 No CLI switch or default mode is added.
 
-The reference dispatcher captures a ready task's depth, function, block and
-validated scalar input bits. Workers read the immutable NVR graph and
-write only private wire arenas. Neither worker receives an execution,
-frame pointer, managed handle, task object, callback or provider. The
-capture skips unsupported blocks, validates the bounded graph shape, and
-accepts only scalar-input graphs with continue/trap exits. Both workers
-arrive before either starts graph evaluation. A per-run pair of native
-workers uses the bounded `ParallelWorkers` coordinator, with two ticket
-slots and no relation to the `Parallel.map` pool. The reference authority
-waits for both worker leases to be returned before modifying the run.
-Arrival evidence shows that both native workers were in flight; it does not
-assert how the OS placed them on physical cores.
+The dispatcher copies only the scalar slots and initialization bits from a
+ready task's top frame into a private scalar frame. Before dispatch it
+verifies up to four NVR blocks and resolves immutable inputs, selectors,
+and scalar assignments into a bounded profile. A scalar branch can advance
+only to another included block, and each block is visited at most once.
+Polls, traps, host effects, managed state, calls and scheduler exits are
+never crossed by the copied
+cursor. A worker receives neither a VM frame pointer nor an execution,
+managed handle, callback or provider. It evaluates the approved graphs,
+updates its scalar slots as simultaneous assignments, and advances its
+private cursor. It returns the evaluated prefix, including the input/output
+wires for each block and any graph failure. Workers arrive before either
+starts graph evaluation. A bounded per-run `ParallelWorkers` coordinator
+owns two native workers and two ticket slots, separate from `Parallel.map`.
+The reference authority waits for both leases to be returned.
 
-A result can be used once, when the reference order actually dispatches
-that task. The authority binds the ticket to that dispatch tick, checks
-depth and function/block identity, and rechecks the inputs from the
-ordinarily validated step. It charges the step and respects limits before
-the result can commit. The usual interpreter handles all exit selection,
-polls, traps and slot writes; a speculative graph error is observable only
-at its original execution point. A trap in another task can invalidate a
-whole computed result without any VM or external side effect.
+The authority consumes each result at most once, and only at the captured
+task's actual reference dispatch tick. It checks depth, function, block
+and input bits against the normally prepared step. Standard step charging
+and call budgets run before this check. The usual interpreter selects
+and commits all real exits, polls, traps and slot writes. If a normal
+boundary, trap or mismatched state interrupts the slice, the unused
+suffix is dropped without changing the runtime or any external effect.
 
 The experiment caps each run at eight two-worker batches and 64 capture
-attempts with up to eight candidate queue entries per scan. Each graph is
-limited to 1,024 input/output lanes, 4,096 nodes and 16,384 edges. That bounds
-speculative kernel work to 262,144 edge visits per run and roughly 80 KiB
-of wire buffers per batch, excluding the two native worker stacks and
-launch overhead. The coordinator admits only the current batch, and neither
+attempts with up to eight candidate queue entries per scan. Each scalar
+frame has at most 128 slots, and each worker evaluates at most four blocks
+per batch, further bounded by its remaining call allowance and a share of
+the run's remaining step budget. Each graph is limited to 1,024 input/output
+lanes, 4,096 nodes and 16,384 edges. This bounds speculative kernel work
+to 1,048,576 edge visits per run and roughly 320 KiB
+of wire buffers per batch, excluding bounded descriptors, private scalar
+slots, the two native worker stacks and launch overhead. The coordinator admits only the current batch, and neither
 worker can outlive the execution. Shutdown closes admission, releases any
 startup/batch gates, and joins the workers at the terminal boundary or when
 a caller abandons the execution after a slice. Failed partial startup joins

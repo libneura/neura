@@ -119,7 +119,7 @@ def digest(path):
 def plan(args):
     profile = read(args.profile)
     rates = profile["rates"]
-    if profile.get("workload", "w1") not in ("w1", "w2", "w3", "w4", "w7", "w8"):
+    if profile.get("workload", "w1") not in ("w1", "w2", "w3", "w4", "w7", "w8", "w9"):
         raise ValueError("unknown workload")
     if (profile["measurement_seconds"] < 900 or profile["repetitions"] < 3
             or len(rates) < 2 or sorted(set(rates)) != rates or rates[0] <= 0):
@@ -169,6 +169,11 @@ def plan(args):
             raise ValueError("W8 must pin synthetic key policy and authentication providers")
         if profile.get("expected_decisions_per_ten") != {"allowed": 8, "unauthenticated": 1, "forbidden": 1}:
             raise ValueError("wrong W8 benchmark decision mix")
+    if profile.get("workload") == "w9":
+        if not {"workload", "image"} <= artifacts.keys():
+            raise ValueError("W9 must pin the stream oracle and Neura image")
+        if not isinstance(settings.get("stream"), str) or not settings["stream"].strip():
+            raise ValueError("W9 must pin reader pacing, bounds, transport and buffering settings")
     slots = []
     for r in range(profile["repetitions"]):
         for i, rate in enumerate(rates):
@@ -294,6 +299,39 @@ def assess(manifest, slot, sample, expected_budget):
                     failures.append("authentication class failure threshold exceeded")
             if sums != dict(correct=counts["ok"], incorrect=counts["incorrect"]):
                 raise ValueError("authentication classes do not reconcile with overall outcomes")
+    streams = sample.get("stream") if profile.get("workload") == "w9" else None
+    if profile.get("workload") == "w9":
+        if a["service"]["memory_bytes"] != profile["service_memory_bytes"]:
+            failures.append("W9 service memory budget not met")
+        if counts["incorrect"]:
+            failures.append("wrong or incomplete stream payload")
+        reader_keys = ("slow_read_between_pauses_bytes", "slow_read_pause_ms", "slow_receive_buffer_bytes")
+        if (not isinstance(streams, dict) or streams.get("settings") != manifest.get("settings", {}).get("stream")
+                or any(streams.get(k) is not True for k in ("cleanup_bounded", "chunked_http1",
+                                                            "client_deadline_enforced", "reader_pacing_verified"))
+                or any(streams.get(k) != profile[k] for k in reader_keys)):
+            failures.append("W9 reader controls or bounded cleanup unverified")
+        else:
+            classes = profile["stream_classes"]
+            rows = streams["classes"]
+            if expected % 2 or set(rows) != set(classes):
+                raise ValueError("expected two complete alternating W9 reader classes")
+            total_good = 0
+            for name, limits in classes.items():
+                row = rows[name]
+                offered, succeeded = row["offered"], row["completed_on_time"]
+                if (type(offered) is not int or offered != expected // 2 or type(succeeded) is not int
+                        or not 0 <= succeeded <= offered):
+                    raise ValueError("stream class counters do not match the frozen schedule")
+                if row["verified_payload_bytes"] != succeeded * profile["stream_block_bytes"] * profile["stream_blocks"]:
+                    failures.append("W9 payload bytes do not reconcile")
+                total_good += succeeded
+                if ((offered - succeeded) / offered >= profile["max_failure_fraction_exclusive"]
+                        or value(row, "first_byte_p99_ms") > limits["first_byte_p99_ms"]
+                        or value(row, "completion_p99_ms") > limits["completion_p99_ms"]):
+                    failures.append("stream reader class SLO exceeded")
+            if total_good != counts["ok"]:
+                raise ValueError("stream classes do not reconcile with successful outcomes")
     if value(sample, "latency_sample_count") != expected:
         failures.append("missing arrival latency samples")
     if value(sample, "p99_ms") > profile["p99_ms"]:
@@ -316,7 +354,7 @@ def assess(manifest, slot, sample, expected_budget):
                 service_cpu_seconds_per_success=used_cpu / counts["ok"] if counts["ok"] else None,
                 service_throttled_usec=b["service"]["cpu"]["throttled_usec"] - a["service"]["cpu"]["throttled_usec"],
                 service_peak_bytes=b["service"]["memory_peak"], database=db, downstream=deps, commit_audit=audit,
-                auth_decisions=auth)
+                auth_decisions=auth, stream=streams)
 
 
 def reduce(manifest, samples):
@@ -329,7 +367,8 @@ def reduce(manifest, samples):
     # A failed gate is not always service saturation. Withhold the ratio for
     # invalid data or resource-control failures even at the highest load.
     capacity_failures = {"p99 exceeded", "failure threshold exceeded", "queue growing",
-                         "authentication class failure threshold exceeded", "authentication class p99 exceeded"}
+                         "authentication class failure threshold exceeded", "authentication class p99 exceeded",
+                         "stream reader class SLO exceeded"}
     invalid = any(set(result["failures"]) - capacity_failures for result in results)
     rates = manifest["profile"]["rates"]
     qualified = {}
@@ -345,7 +384,7 @@ def reduce(manifest, samples):
             qualified[engine] = min(row["goodput"] for row in rows_by_rate[rate])
     ratio = qualified["neura"] / qualified["java"] if len(qualified) == 2 else None
     name = manifest["profile"].get("workload", "w1")
-    if name not in ("w1", "w2", "w3", "w4", "w7", "w8"):
+    if name not in ("w1", "w2", "w3", "w4", "w7", "w8", "w9"):
         raise ValueError("unknown workload")
     return dict(results=results, bracketed_min_goodput=qualified, **{f"{name}_ratio": ratio},
                 notice=f"Candidate {name.upper()} point only; inspect evidence before qualification. Not NPI or Java parity.")

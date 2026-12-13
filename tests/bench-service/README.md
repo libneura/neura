@@ -233,3 +233,7 @@ per slot and a disposable local database.
 and tenant checks to ephemeral synthetic credentials. It accounts for
 eligible data access and correct authentication/authorization denials
 as separate decision classes.
+
+[W9 chunked streaming](w9/README.md) verifies ordered payload blocks
+and paced readers over loopback. Its matched profile requires
+accounting for buffering, both reader classes and bounded cleanup.

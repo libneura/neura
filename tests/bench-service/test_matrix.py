@@ -116,6 +116,30 @@ class Matrix(unittest.TestCase):
         sample["auth_decisions"]["forbidden"]["incorrect"] += 1
         self.assertIsNone(reduce(manifest, data)["w8_ratio"])
 
+    def test_w9_stream_requires_both_reader_classes_and_exact_bytes(self):
+        manifest, data = self.fixture()
+        manifest["profile"].update(workload="w9", service_memory_bytes=1048576,
+                                   stream_blocks=2048, stream_block_bytes=4096, slow_read_between_pauses_bytes=65536,
+                                   slow_read_pause_ms=20, slow_receive_buffer_bytes=16384, stream_classes={
+                                       cls: dict(first_byte_p99_ms=150, completion_p99_ms=5000)
+                                       for cls in ("fast", "slow")
+                                   })
+        manifest["settings"] = {"stream": "fixture controlled pacing"}
+        self.assertIsNone(reduce(manifest, data)["w9_ratio"])
+        for sample in data:
+            count = sample["outcomes"]["ok"] // 2
+            sample["stream"] = dict(settings="fixture controlled pacing", cleanup_bounded=True, chunked_http1=True,
+                                    client_deadline_enforced=True, reader_pacing_verified=True,
+                                    slow_read_between_pauses_bytes=65536, slow_read_pause_ms=20,
+                                    slow_receive_buffer_bytes=16384, classes={
+                cls: dict(offered=count, completed_on_time=count, verified_payload_bytes=count * 2048 * 4096,
+                          first_byte_p99_ms=1, completion_p99_ms=2)
+                for cls in ("fast", "slow")
+            })
+        self.assertEqual(reduce(manifest, data)["w9_ratio"], 2)
+        data[0]["stream"]["classes"]["slow"]["verified_payload_bytes"] -= 1
+        self.assertIsNone(reduce(manifest, data)["w9_ratio"])
+
     def test_invalid_input(self):
         manifest, data = self.fixture()
         with self.assertRaises(ValueError):

@@ -1,0 +1,26 @@
+{
+  "workload": "w9",
+  "profile": "W9-http1-paced-chunked-stream-v1",
+  "transport": "HTTP/1.1 chunked, one request per connection, numeric loopback, no TLS or compression",
+  "request": "GET /stream?2048; alternating fast and paced readers",
+  "stream_blocks": 2048,
+  "stream_block_bytes": 4096,
+  "slow_read_between_pauses_bytes": 65536,
+  "slow_read_pause_ms": 20,
+  "slow_receive_buffer_bytes": 16384,
+  "service_memory_bytes": 1073741824,
+  "stream_classes": {
+    "fast": {"first_byte_p99_ms": 150, "completion_p99_ms": 1200},
+    "slow": {"first_byte_p99_ms": 150, "completion_p99_ms": 5000}
+  },
+  "warmup_seconds": 120,
+  "measurement_seconds": 900,
+  "request_deadline_ms": 10000,
+  "p99_ms": 5000,
+  "max_failure_fraction_exclusive": 0.001,
+  "max_generator_dispatch_p99_ms": 0.2,
+  "min_headroom_ratio": 1.5,
+  "rates": [1, 2, 4, 8, 16],
+  "repetitions": 3,
+  "connections": 64
+}

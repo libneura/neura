@@ -17,6 +17,7 @@ import threading
 import time
 
 import prepared_app_host
+import prepared_native_route_matrix
 
 
 def http_outputs(neura, image):
@@ -106,6 +107,11 @@ def main():
                                   check=True, capture_output=True, text=True, timeout=25)
         if "prepared worker activation unavailable" not in prepared.stdout:
             prepared_app_host.run(args.server_host, image)
+            prepared_native_route_matrix.run(
+                args.server_host, args.compiler_neura or args.neura, image,
+                Path(args.source).with_name("prepared-network-denied.nra.in"),
+                args.work / "native-boundary",
+            )
         else:
             print(prepared.stdout.strip())
     print("matching Std.App output through v1 and NWM2; live HTTP mailbox lifetime checks passed")

@@ -337,3 +337,34 @@ and a stale generation behind a newly parked request. An incorrect
 host sequence fails closed. This is not general asynchronous App I/O, a
 production listener, a change to installed defaults, or qualification of
 persistent request-isolate deployment.
+
+
+## Initialized App startup data
+
+A zygote reuses parsed image metadata, not an initialized application heap.
+Each App still creates its own heap, globals and frames, and its compiler
+entry blocks can run observable initialization. The first parked HTTP
+receive is not a quiescent snapshot: a live continuation and provider remain.
+
+The internal initialized-seed profile is a data-only A2 prerequisite.
+An explicit opt-in pins an App image and a separate verified initializer
+image, an exact i64-to-i64 function ordinal, configuration value and
+epoch, and schema/evaluator revisions. The evaluator checks all reachable
+calls and permits integer-only execution without imports, globals,
+tasks, native bindings, mutable references, or state operations. Unused
+diagnostic text literals in the SDK shell wrapper do not cross the
+boundary. Bounded reference execution must complete and unwind before
+there is any scalar to reuse. No process entry is invoked by implicit
+choice, no arbitrary process memory is copied, and no handle or entropy
+is kept.
+
+The process-local seed cannot be bound to another App by accident; the
+request constructor owns the exact image and per-request typed provider
+which returns a scalar copy. A stale identity or disabled policy is
+refused, and the caller may instead choose ordinary initialization.
+Each App still executes its own startup and owns independent mutable
+globals. The SDK fixture overlaps real request VMs and admits another
+after completion, checking wide signed data, startup counts, and distinct
+per-execution writes, alongside stale or ineligible rejection. The
+installed App host, zygote and exec paths are unchanged. This is not
+initialized-heap capture or a verified performance improvement.

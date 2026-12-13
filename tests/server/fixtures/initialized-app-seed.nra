@@ -1,0 +1,28 @@
+import Std.App as app;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Service.Seed as startup;
+import * from Std.Core.Unit;
+
+let startup_calls: int64 = 0;
+let request_total: int64 = 0;
+
+const service = func(context: app.Context) -> result.Result<Unit> {
+    startup_calls += 1;
+    last initial = match (startup.read()) {
+        startup.Read.Ok(seed) => seed,
+        startup.Read.Error(_) => -1,
+    };
+    request_total = initial;
+    return context.serve(app.handler_of(new func(request: app.Request) -> result.Result<app.Response> {
+        last before = request_total;
+        request_total += if (request.query == "first") 10 else 40;
+        last text = request.query + ":" + startup_calls.to_string() + ":" + before.to_string() + ":" + request_total.to_string();
+        return result.Result<app.Response>.Ok(app.text(200, text));
+    }));
+};
+
+let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode => app.run(new func(context: app.Context) -> result.Result<Unit> =>
+        service(context));
+);

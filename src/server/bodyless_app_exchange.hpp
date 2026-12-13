@@ -86,6 +86,7 @@ public:
 
 private:
     friend class VersionedAppRoot;
+    friend class InitializedAppSeed;
 
     // A different, explicit embedding profile may contribute separately
     // validated typed local services. The request-isolated profile above

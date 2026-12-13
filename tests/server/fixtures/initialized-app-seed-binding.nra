@@ -1,0 +1,5 @@
+// Private test SDK overlay.
+export let Seed = module (
+    export const Read = enum (Ok(int64), Error(uint32));
+    export let read = func() -> Read host("neura.service.snapshot.seed_i64", 1);
+);

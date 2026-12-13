@@ -1898,6 +1898,11 @@ if(BUILD_TESTING AND NEURA_SDK)
                 "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/server-mux-service-replay"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/service_replay.cmake")
             set_tests_properties(server-mux-service-replay PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
+            add_executable(neura_initialized_app_seed_tests tests/server/initialized_app_seed_tests.cpp)
+            target_include_directories(neura_initialized_app_seed_tests PRIVATE src)
+            target_link_libraries(neura_initialized_app_seed_tests PRIVATE neura_nvm neura_hash Threads::Threads)
+            neura_target_defaults(neura_initialized_app_seed_tests)
+
             add_executable(neura_versioned_app_root_tests tests/server/versioned_app_root_tests.cpp src/nvm/reactor_wakeup.cpp)
             target_include_directories(neura_versioned_app_root_tests PRIVATE src)
             target_link_libraries(neura_versioned_app_root_tests PRIVATE neura_nvm Threads::Threads)
@@ -2424,6 +2429,16 @@ if(BUILD_TESTING AND NEURA_SDK)
                 --source "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures/mux-bodyless-app.nra"
                 --work "${CMAKE_CURRENT_BINARY_DIR}/server-mux-bodyless-app-test")
             set_tests_properties(server-mux-bodyless-app PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
+        endif()
+        if(TARGET neura_initialized_app_seed_tests AND TARGET neurac)
+            add_test(NAME server-initialized-app-seed COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/initialized_app_seed.py"
+                --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                --fixture "$<TARGET_FILE:neura_initialized_app_seed_tests>"
+                --work "${CMAKE_CURRENT_BINARY_DIR}/server-initialized-app-seed-test")
+            set_tests_properties(server-initialized-app-seed PROPERTIES TIMEOUT 70)
         endif()
         if(TARGET neura_versioned_app_root_tests AND TARGET neurac)
             add_test(NAME server-versioned-app-root COMMAND "${Python3_EXECUTABLE}"
@@ -4157,7 +4172,7 @@ if(BUILD_TESTING)
         server-request-dispatcher server-runner-diagnostics server-request-execution
         server-worker-wire server-worker-channel server-worker-mux server-worker-mux-socket
         server-worker-mux-loop server-mux-bodyless-app server-mux-service-replay
-        server-native-app-response-fixture server-versioned-app-root server-scoped-heap-app
+        server-native-app-response-fixture server-versioned-app-root server-initialized-app-seed server-scoped-heap-app
         server-scoped-app-replay server-dynamic-scoped-app server-prepared-scoped-app server-prepared-scoped-replay
         nvm-prepared-benchmark-compatibility nvm-linux-release-evidence nvm-prepared-lifecycle-evidence
         nvm-parallel-task-lifecycle-model nvm-parallel-heap-gate-model nvm-parallel-replay-model

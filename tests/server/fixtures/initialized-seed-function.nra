@@ -1,0 +1,20 @@
+import Std.Program as program;
+
+const helper = func(value: int64) -> int64 => value % 97;
+const startup_seed = func(config: int64) -> int64 {
+    let index: int64 = 0;
+    let state = config - 8589934592;
+    while (index < config) {
+        state += helper(index + config);
+        index += 1;
+    }
+    return state;
+};
+
+// Retain the helper in SDK output. The seed host calls its approved
+// ordinal directly, not this shell entry.
+let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        return if (startup_seed(3) != 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

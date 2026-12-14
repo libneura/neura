@@ -1,0 +1,59 @@
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+let Box = class (export let value: int = 0;);
+
+const adjust = func(value: int, bump: int) -> int {
+    return value + bump;
+};
+
+.MaxSteps(steps: 1)
+const limited = func(value: int) -> int {
+    if (value > 0) { return value + 1; }
+    return 1 - value;
+};
+
+const child = func(gate: channels.Receiver<int>, seed: int, phase: bool, overflow: bool, cap: bool) -> int {
+    let released = match (gate.receive()) {
+        channels.Received.Closed => true,
+        _ => false,
+    };
+    if (!released) { return -1; }
+    last retained: Box = new;
+    retained.value = seed;
+    let total = seed;
+    // This actual ordinary call changes the poll phase without changing
+    // the numeric result of the loop body.
+    if (phase) { total = adjust(total, 0); }
+    for (let i = 0; i < 30; i++) {
+        if (cap && i == 8) { total = limited(total); }
+        let input = total % 23;
+        if (overflow && i == 11) { input = 2147483647; }
+        let delta = adjust(input, seed);
+        total += delta * 2 + i % 7;
+    }
+    return total + retained.value;
+};
+
+const letChildrenPark = func() -> int {
+    let sum = 0;
+    for (let i = 0; i < 100; i++) { sum += i % 3; }
+    return sum;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let (_, start, release) = channels.open<int>(0);
+        scope {
+            let a = spawn child(start, 3, false, args.length == 1, args.length == 2);
+            let b = spawn child(start, 5, true, false, false);
+            let c = spawn child(start, 7, false, false, false);
+            if (letChildrenPark() != 99) { return program.ExitCode.Failure; }
+            release.close();
+            if (a.join() != 915 || b.join() != 1077 || c.join() != 1193) {
+                return program.ExitCode.Failure;
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

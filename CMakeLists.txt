@@ -1703,6 +1703,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             "-DCHANNEL_PAIR=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/channel-pair.nra"
             "-DMIXED_CAPSULES=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/mixed-capsules.nra"
             "-DTURN_ENDPOINTS=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/turn-endpoints.nra"
+            "-DHELPER_BRIDGE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/helper-bridge.nra"
             "-DWITH_HOST=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/live-native-join-cohort.nra"
             "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/resident-scope"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/check.cmake")

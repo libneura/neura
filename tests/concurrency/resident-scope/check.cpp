@@ -91,12 +91,14 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
              std::uint64_t max_heap = std::uint64_t{1} << 26,
              std::uint64_t max_handles = std::uint64_t{1} << 32,
              bool pair = false, bool stale_head = false, bool stale_result = false, bool channels = false, bool reducer = false,
-             nvm::ResidentRequeueProbe* requeue_probe = nullptr, bool cohort = false) {
+             nvm::ResidentRequeueProbe* requeue_probe = nullptr, bool cohort = false, bool helper = false,
+             std::uint32_t frame_cap = nvm::RunLimits{}.max_frames) {
     Snapshot result;
     Observer observer;
     auto limits = settings(native, steps, task_cap, quantum);
     limits.max_heap_cells = max_heap;
     limits.max_handles = max_handles;
+    limits.max_frames = frame_cap;
     if (pair) {
         limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopePair;
         limits.reject_first_resident_peer_head = stale_head;
@@ -117,6 +119,7 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
         limits.reject_first_resident_peer_head = stale_head;
         limits.reject_first_resident_peer_result = stale_result;
     }
+    if (helper && native) limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopeQ2HelperBridge;
     limits.schedule = &result.schedule;
     if (!cohort) limits.observer = &observer;
     nvm::Execution execution(image, args, limits);
@@ -962,11 +965,89 @@ void verify_q2_cohort(const nvr::Image& mixed, const nvr::Image& endpoints, cons
     reject(endpoints, mode, "observer-free q2");
 }
 
+void verify_helper_bridge(const nvr::Image& image, const nvr::Image& channel) {
+    constexpr auto heap = std::uint64_t{1} << 26, handles = std::uint64_t{1} << 32;
+    const auto eval = [&](const nvr::Image& media, unsigned slice, std::span<const std::string> args = {},
+                          std::uint64_t cap = 100'000, std::uint64_t heap_cap = heap,
+                          std::uint32_t frame_cap = nvm::RunLimits{}.max_frames) {
+        nvm::ResidentRequeueProbe probe{&poll_allocation_fence};
+        auto native = run(media, true, slice, 2, args, cap, 32, heap_cap, handles, false, false,
+                          false, false, false, &probe, true, true, frame_cap);
+        const auto reference = run(media, false, slice, 2, args, cap, 32, heap_cap, handles,
+                                   false, false, false, false, false, nullptr, true, false, frame_cap);
+        same(reference, native);
+        const auto& st = *native.native;
+        check(st.workers_started == 3 && st.workers_joined == 3 && probe.entered_fence == probe.left_fence &&
+              probe.entered_fence == st.prepared_poll_requeues && !poll_allocation_fence.load(std::memory_order_acquire),
+              "actual helper bridge lost worker or no-growth requeue authority");
+        const auto& first = st.first_helper_bridge;
+        std::cout << "q2 helper slice=" << slice << " input=" << args.size() << " cap=" << cap <<
+                  " heap_cap=" << heap_cap << " frame_cap=" << frame_cap << " calls=" << st.helper_calls <<
+                  " returns=" << st.helper_returns << " suffixes=" << st.helper_suffixes <<
+                  " second_poll_refusals=" << st.helper_second_poll_refusals << " cuts=" << st.helper_credit_cuts <<
+                  " call_sweeps=" << st.helper_call_collections << " total_sweeps=" << native.collections <<
+                  " steps=" << native.steps << " witness=" << first.task << "/" << first.tick <<
+                  " call=" << first.caller << ":" << first.call_cursor << " helper=" << first.callee <<
+                  ":" << first.return_cursor << " suffix=" << first.resume << ":" << first.final_poll <<
+                  " trap=" << static_cast<unsigned>(native.outcome.trap.kind) << std::endl;
+        return native;
+    };
+    const auto normal = eval(image, 0);
+    const auto& st = *normal.native;
+    const auto& proof = st.first_helper_bridge;
+    check(normal.outcome.kind == nvm::Event::Kind::Completed && normal.outcome.status == 0 &&
+          st.helper_calls && st.helper_returns && st.helper_suffixes && st.helper_second_poll_refusals &&
+          st.rooted_worker_blocks == st.returned_frame_packets && st.prepared_poll_requeues >= st.helper_suffixes,
+          "ordinary compiled helper never crossed a real call/return and multi-block native suffix");
+    check(proof.task && proof.tick && proof.tick <= normal.schedule.size() &&
+          normal.schedule[proof.tick - 1] == proof.task && proof.call_step < proof.return_step &&
+          proof.suffix_first == proof.return_step + 1 && proof.suffix_last > proof.suffix_first &&
+          proof.suffix_last - proof.suffix_first < 4 && proof.suffix_root_epoch > proof.prior_root_epoch &&
+          proof.returned_word > 0, "same-claim helper witness did not bind actual tick, value or fresh root epoch");
+    const auto& call = image.functions.at(proof.caller).blocks.at(proof.call_cursor).exits.front();
+    check(call.kind == nvr::ExitKind::Call && call.poll && call.target == proof.callee && call.resume == proof.resume &&
+          std::ranges::any_of(image.functions.at(proof.callee).blocks.at(proof.return_cursor).exits,
+                              [](const auto& exit) { return exit.kind == nvr::ExitKind::Return; }) &&
+          std::ranges::any_of(image.functions.at(proof.caller).blocks.at(proof.final_poll).exits,
+                              [](const auto& exit) { return exit.kind == nvr::ExitKind::Continue && exit.poll; }),
+          "helper witness does not represent the actual emitted Call/Return and exhausted poll");
+    const auto sliced = eval(image, 1);
+    check(!sliced.native->helper_calls && !sliced.native->helper_suffixes && sliced.native->helper_credit_cuts,
+          "one-block slices let the helper bridge overspend");
+    (void)eval(image, 3);
+    (void)eval(image, 7);
+    const auto limit = eval(image, 0, {}, normal.steps - 2);
+    check(limit.outcome.trap.kind == nvm::TrapKind::StepLimit && limit.steps == normal.steps - 2,
+          "bridge overspent the actual caller-independent step cap");
+    const std::array<std::string, 1> overflow{"arithmetic"};
+    const auto bad = eval(image, 0, overflow);
+    check(bad.outcome.kind == nvm::Event::Kind::Trapped &&
+          (bad.outcome.trap.kind == nvm::TrapKind::Program || bad.outcome.trap.kind == nvm::TrapKind::GraphOverflow) &&
+          bad.outcome.trap.function == proof.callee, "actual arithmetic helper trap changed function or outcome");
+    const std::array<std::string, 2> capped{"ordinary", "callee"};
+    const auto callee_limit = eval(image, 0, capped);
+    check(callee_limit.outcome.trap.kind == nvm::TrapKind::StepLimit &&
+          callee_limit.outcome.trap.detail.find("1 steps per call") != std::string::npos,
+          "helper's real call budget was reset or bypassed");
+    const std::array<std::string, 1> cancel{"cancel"};
+    const auto cancelled = eval(channel, 0, cancel);
+    check(cancelled.outcome.status == 0 && cancelled.native->channel_cancelled == 4,
+          "helper profile changed ordinary cooperative channel cancellation");
+    auto mode = settings(true, 100'000, 32, 2);
+    mode.scheduler_execution = nvm::SchedulerExecution::ResidentScopeQ2HelperBridge;
+    const auto canonical = settings(false, 100'000, 32, 2);
+    const auto trace = nvm::record(image, {}, {}, mode);
+    check(nvm::write_trace(trace) == nvm::write_trace(nvm::record(image, {}, {}, canonical)) &&
+          nvm::replay(image, trace, {}, canonical).matches, "helper bridge changed legacy canonical trace");
+    mode.task_quantum = 1;
+    reject(image, mode, "observer-free q2");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        check(argc == 11, "expected resident-scope, host, buffered channel, recursive, heap-pressure, pair, FIFO, channel pair, mixed and q1 endpoint media");
+        check(argc == 12, "expected resident-scope, host, buffered channel, recursive, heap-pressure, pair, FIFO, channel pair, mixed, q1 endpoint, and helper media");
         const auto image = load(argv[1]);
         const auto pressure = load(argv[5]);
         const auto controls = load(argv[6]);
@@ -1130,6 +1211,7 @@ int main(int argc, char** argv) {
         verify_selected_q1_turn(load(argv[10]), channel_pair);
         verify_q1_cohort(mixed, load(argv[10]), channel_pair);
         verify_q2_cohort(mixed, load(argv[10]), channel_pair);
+        verify_helper_bridge(load(argv[11]), channel_pair);
         return 0;
     } catch (const std::exception& failure) {
         std::cerr << failure.what() << '\n';

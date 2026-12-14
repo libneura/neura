@@ -1,7 +1,6 @@
 #include "tier3_passes.hpp"
 #include "tier3_frame_liveness.hpp"
 #include "environment.hpp"
-#include "heap.hpp"
 
 #include "lift/evaluate.hpp"
 
@@ -989,23 +988,8 @@ bool number_pure(Function& f, Counts& counts) {
         Memory memory = entry_memory(b);
         for (const auto id : f.blocks[b].insts) {
             const auto& in = f.insts[id];
-            if (in.op == Op::CheckKind && in.operands[0] != none && in.imm < f.type_tests.size()) {
-                const auto entry = repl.find(in.operands[0]);
-                if (f.insts[entry].op == Op::Lookup && f.insts[entry].operands[0] != none) {
-                    const auto handle = repl.find(f.insts[entry].operands[0]);
-                    const auto& src = f.insts[handle];
-                    if (src.op == Op::AllocObject && src.aux < f.exits.size() && f.exits[src.aux] != nullptr) {
-                        const auto layout = static_cast<std::uint32_t>(f.exits[src.aux]->immediate);
-                        const auto& test = f.type_tests[in.imm];
-                        if (test.kind == static_cast<std::uint8_t>(EntryKind::Object) &&
-                            (test.any_type || std::binary_search(test.types.begin(), test.types.end(), layout))) {
-                            removed.push_back(id);
-                            ++counts["gvn.kind"];
-                            continue;
-                        }
-                    }
-                }
-            }
+            // Keep the first kind check even for an allocation SSA value.
+            // RC2's verifier requires an explicit layout proof at raw heap offsets.
             Key own;
             if (heap_key(in, repl, memory, own)) {
                 auto found = table.find(own);

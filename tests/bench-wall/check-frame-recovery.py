@@ -398,9 +398,9 @@ def check_rotated_loop(args):
     reference = invoke(args, ("run", "--gpu=off", "--tier=0", "--jit=off", "--stats", *invocation),
                        args.out_dir, args.out_dir / "fixture-promote-reference", env={"NEURA_TIER3": "off"})
     require(reference.returncode == 0, "fixture-promote: tier 0 failed")
-    expected = observable(case, (reference.returncode, reference.stdout, reference.stderr))
+    expected = diagnostic_outcome((reference.returncode, reference.stdout, reference.stderr))
     outcome, trace, _ = pair(args, case, ROTATED_LOOP_SEED)
-    require(observable(case, outcome) == expected, "fixture-promote: replay differs from tier 0")
+    require(diagnostic_outcome(outcome) == expected, "fixture-promote: replay differs from tier 0")
     recovered_values(trace, layouts)
     reserved = [event for event in trace if event["loop_reserve"]]
     omissions = sum(event["omitted"] for event in reserved)

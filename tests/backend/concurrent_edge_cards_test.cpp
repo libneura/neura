@@ -644,6 +644,60 @@ void rolling_final_preserves_the_pending_serial_cut() {
     rejected->close();
 }
 
+void bounded_premark_reuses_only_a_proven_final_set() {
+    using Audit=neura::nvm::detail::RollingFinalMark;
+    using Row=Audit::Row;
+    const auto edge=[](std::initializer_list<Id> ids) {
+        Row r{};
+        r.live=true;
+        std::ranges::copy(ids,r.edges.begin());
+        r.used=static_cast<std::uint8_t>(ids.size());
+        return r;
+    };
+    const std::array start{Row{},edge({2,3,4}),edge({4}),edge({4}),edge({}),edge({})};
+    auto now=start;
+    const auto witness=Audit::build_premark(start,5,std::array<Id,1>{1});
+    check(witness.complete && witness.parents[4]==1 && !witness.members[5],"not an exact opening forest");
+    const auto malformed=Audit::build_premark(start,5,std::array<Id,1>{9});
+    check(!malformed.complete,"unknown opening root became a witness");
+    Audit::Mask roots{};
+    roots[1]=1;
+    std::array<std::uint64_t,6> changed_revision{};
+    std::size_t changed=0,avoided=0;
+    const auto verify=[&] {
+        return Audit::reconcile(witness,5,1,start,5,now,changed_revision,roots,changed,avoided);
+    };
+    now[2]=edge({3}); changed_revision[2]=2;
+    check(verify() && changed==1 && avoided==3,"ordinary redundant edge write lost valid early reachability");
+    roots[5]=1;
+    check(!verify(),"new final root escaped the opening set");
+    roots[5]=0; roots[1]=0;
+    check(!verify(),"lost opening root was reused");
+    roots[1]=1;
+    now[2]=edge({5});
+    check(!verify(),"new reachable object escaped the opening set");
+    now[2]=edge({3}); now[1]=edge({2,3}); changed_revision[1]=3;
+    check(!verify(),"lost chosen predecessor was repaired without proof");
+    now[1]=start[1]; now[4]=Row{}; changed_revision[4]=4;
+    check(!verify(),"retired member was resurrected");
+
+    auto observer=std::make_unique<Audit>(false,true);
+    observer->publish(1,edge({}));
+    const std::array<Id,1> actual{1};
+    const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(2);
+    bool armed=false;
+    do { armed=observer->arm(actual); if (!armed) std::this_thread::yield(); }
+    while (!armed && std::chrono::steady_clock::now()<until);
+    check(armed,"real copied-slot witness did not arm");
+    // Crossing the absolute target cut during pressure invalidates the
+    // result even if it finished earlier or during explicit teardown.
+    check(!observer->seal(false,1,actual,[](const auto&){throw std::logic_error("pressured census called"); return false;}),
+          "pressure accepted a queued future witness");
+    observer->close();
+    check(observer->matched_premarks()==0 && observer->discarded_premarks()==1,
+          "result for an expired cut was consumed during teardown");
+}
+
 // Exercise the existing physical handoff with the checked rooted mask,
 // before any canonical serial mark. This is a Heap composition test,
 // not permission to combine the two application execution modes.
@@ -801,6 +855,7 @@ int main() {
         distinct_rewrite_pair_requires_exact_receipts();
         repeated_row_keeps_original_before_image();
         rolling_final_preserves_the_pending_serial_cut();
+        bounded_premark_reuses_only_a_proven_final_set();
         rooted_mask_to_detached_sweep();
         repeated_concurrent_differential();
         refusal_and_lifetime();

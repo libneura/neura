@@ -32,6 +32,8 @@ REF_WRITE = re.compile(rb"early_ref_rewrites=(\d+) early_ref_checked=(\d+) early
 ROLLING = re.compile(rb"gc-rolling-final: cuts=(\d+) posted=(\d+) checked=(\d+) mismatch=(\d+)"
                      rb" busy=(\d+) pressure=(\d+) poisoned=(\d+) root_changes=(\d+) mask_changes=(\d+)"
                      rb" first=(\d+) last=(\d+)")
+PREMARK = re.compile(rb"gc-rolling-early: armed=(\d+) examined=(\d+) matched=(\d+)"
+                     rb" declined=(\d+) stale=(\d+) changed=(\d+) avoided=(\d+)")
 
 
 def check(condition, detail):
@@ -41,7 +43,7 @@ def check(condition, detail):
 
 def machine_outcome(result):
     return (result.returncode, result.stdout,
-            [line for line in result.stderr.splitlines() if not line.startswith((b"gc-object-shadow:",b"gc-rolling-final:"))])
+            [line for line in result.stderr.splitlines() if not line.startswith((b"gc-object-shadow:",b"gc-rolling-final:",b"gc-rolling-early:"))])
 
 
 def main(compiler, runner):
@@ -54,7 +56,7 @@ def main(compiler, runner):
         def build(fixture):
             image = base / (fixture + ".nvr")
             options = ["--no-optimize"] if fixture in ("array-overwrite", "early-cut", "early-scalar-write", "early-ref-write", "early-ref-pair",
-                                                         "early-ref-same-field", "rolling-final") else []
+                                                         "early-ref-same-field", "rolling-final", "rolling-early") else []
             subprocess.run([compiler, "build", *options, here / (fixture + ".nra"), "-o", image],
                            env=env, check=True, timeout=30)
             return image
@@ -62,7 +64,7 @@ def main(compiler, runner):
         image = build("overwrite")
 
         def run(mode,image_path=image,cells="600",before=(),args=(),closure=False,early=False,detach=False,
-                scalar_write=False,ref_write=False,ref_pair=False,ref_same=False,rolling=False):
+                scalar_write=False,ref_write=False,ref_pair=False,ref_same=False,rolling=False,premark=False):
             child_env = dict(env)
             if closure:
                 child_env["NEURA_EXPERIMENT_GC_CLOSURE_CUT"] = "1"
@@ -80,6 +82,8 @@ def main(compiler, runner):
                 child_env["NEURA_EXPERIMENT_GC_EARLY_REF_SAME_FIELD"] = "1"
             if rolling:
                 child_env["NEURA_EXPERIMENT_GC_ROLLING_FINAL"] = "1"
+            if premark:
+                child_env["NEURA_EXPERIMENT_GC_ROLLING_EARLY"] = "1"
             return subprocess.run([runner, "--stats", "--tier=0", "--jit=off",
                 "--max-heap-cells", str(cells), "--gc=" + mode, *before, image_path, "--", *args],
                 env=child_env, capture_output=True, timeout=15)
@@ -295,6 +299,19 @@ def main(compiler, runner):
         ):
             refused=run(mode,image_path=subject,rolling=True,**options)
             check(refused.returncode and error in refused.stderr and not ROLLING.search(refused.stderr),refused.stderr)
+
+        early_subject = build("rolling-early")
+        baseline = run("serial",image_path=early_subject)
+        trial = run(mode,image_path=early_subject,rolling=True,premark=True)
+        off = run("serial",image_path=early_subject,rolling=True,premark=True)
+        counts = PREMARK.search(trial.stderr)
+        rolling_tail = ROLLING.search(trial.stderr)
+        check(baseline.returncode == 0 and machine_outcome(trial) == machine_outcome(baseline) ==
+              machine_outcome(off) and counts and rolling_tail and not PREMARK.search(off.stderr),trial.stderr)
+        armed,examined,matched,_,_,changed,avoided = map(int,counts.groups())
+        check(armed >= examined >= matched > 0 and changed > 0 and avoided > 0 and
+              rolling_tail[4] == b"0" and rolling_tail[7] == b"0",trial.stderr)
+        print(counts.group().decode())
 
         # Exact immutable text is generated in temporary SDK fixture source,
         # not sent in argv or stored as a large file in the repository.

@@ -34,12 +34,89 @@ public:
         std::uint64_t cuts=0,posted=0,checked=0,mismatch=0,busy=0,pressure=0,poisoned=0;
         std::uint64_t root_changes=0,mask_changes=0,first=0,last=0;
     };
-    explicit RollingFinalMark(bool report=false)
-        : incarnation_(mint_incarnation()),report_(report),active_(incarnation_!=0),
+    static constexpr Id early_frontier=2048;
+    static constexpr std::size_t early_dirty_limit=128;
+    struct Premark {
+        Mask roots{},members{};
+        std::array<Id,early_frontier+1> parents{};
+        bool complete=false;
+    };
+    // The worker can use only this immutable opening packet. These
+    // bounded pure routines also support deterministic native controls.
+    static Premark build_premark(std::span<const Row> rows,Id frontier,std::span<const Id> roots) {
+        Premark proof;
+        if (!frontier || frontier>early_frontier || rows.size()<=frontier || roots.size()>max_roots) return proof;
+        std::array<Id,early_frontier> queue{};
+        std::size_t size=0,cursor=0;
+        const auto offer=[&](Id id,Id parent) {
+            if (!id || id>frontier || !rows[id].live) return false;
+            if (!proof.members[id]) {
+                proof.members[id]=1;
+                proof.parents[id]=parent;
+                queue[size++]=id;
+            }
+            return true;
+        };
+        for (Id id:roots) {
+            if (!offer(id,0)) return Premark{};
+            proof.roots[id]=1;
+        }
+        while (cursor<size) {
+            const auto id=queue[cursor++];
+            const auto& row=rows[id];
+            if (!valid(row,frontier)) return Premark{};
+            for (Id h:std::span(row.edges).first(row.used))
+                if (!offer(h,id)) return Premark{};
+        }
+        proof.complete=true;
+        return proof;
+    }
+
+    static bool reconcile(const Premark& proof,Id opening,std::uint64_t revision,
+                          std::span<const Row> before,Id frontier,std::span<const Row> now,
+                          std::span<const std::uint64_t> versions,const Mask& roots,
+                          std::size_t& changed,std::size_t& avoided) {
+        if (!proof.complete || !opening || opening>early_frontier || opening>frontier ||
+            frontier>max_handle || before.size()<=opening || now.size()<=frontier || versions.size()<=frontier)
+            return false;
+        for (Id id=0;id<=max_handle;++id)
+            if ((proof.roots[id] && !roots[id]) || (roots[id] && !proof.members[id])) return false;
+        std::size_t dirty=0;
+        changed=0; avoided=0;
+        for (Id id=1;id<=opening;++id) {
+            if (!proof.members[id]) continue;
+            const auto& row=now[id];
+            const auto& old=before[id];
+            if (!row.live || row.kind!=old.kind || row.type!=old.type || row.length!=old.length) return false;
+            if (versions[id]>revision) {
+                if (++dirty>early_dirty_limit || !valid(row,frontier)) return false;
+                if (row!=old) ++changed;
+                for (Id edge:std::span(row.edges).first(row.used))
+                    if (!proof.members[edge] || !now[edge].live) return false;
+            } else ++avoided;
+            if (!proof.roots[id]) {
+                const auto parent=proof.parents[id];
+                if (!parent || parent>opening || !proof.members[parent] || !now[parent].live) return false;
+                const auto& parent_row=now[parent];
+                if (versions[parent]>revision) {
+                    if (!valid(parent_row,frontier)) return false;
+                    const auto edges=std::span(parent_row.edges).first(parent_row.used);
+                    if (std::ranges::find(edges,id)==edges.end()) return false;
+                }
+            }
+        }
+        return true;
+    }
+    explicit RollingFinalMark(bool report=false,bool early=false)
+        : incarnation_(mint_incarnation()),report_(report),early_enabled_(early),active_(incarnation_!=0),
           worker_(active_ ? std::thread([this]{run();}) : std::thread{}) {}
     RollingFinalMark(const RollingFinalMark&)=delete;
     ~RollingFinalMark() {
         close();
+        if (report_ && early_enabled_)
+            std::fprintf(stderr,"gc-rolling-early: armed=%llu examined=%llu matched=%llu declined=%llu stale=%llu changed=%llu avoided=%llu\n",
+                         number(armed_),number(examined_),number(matched_),number(declined_),number(stale_),
+                         number(changed_),number(avoided_));
         if (report_)
             std::fprintf(stderr,"gc-rolling-final: cuts=%llu posted=%llu checked=%llu mismatch=%llu busy=%llu pressure=%llu poisoned=%llu root_changes=%llu mask_changes=%llu first=%llu last=%llu\n",
                          number(counts_.cuts),number(counts_.posted),number(counts_.checked),
@@ -48,6 +125,8 @@ public:
     }
     bool active() const { return active_; }
     const Counts& counts() const { return counts_; }
+    std::uint64_t matched_premarks() const { return matched_; }
+    std::uint64_t discarded_premarks() const { return stale_; }
     void poison() { if (active_) { active_=false; ++counts_.poisoned; } }
     void publish(std::uint64_t id,const Row& row) {
         if (!active_) return;
@@ -55,6 +134,7 @@ public:
             poison(); return;
         }
         current_[++frontier_]=row;
+        if (early_enabled_) row_revision_[frontier_]=revision_;
     }
     void rewrite(std::uint64_t id,const Row& row) {
         if (!active_) return;
@@ -62,11 +142,40 @@ public:
             poison(); return;
         }
         current_[id]=row;
+        if (early_enabled_) row_revision_[id]=revision_;
     }
     void retire(std::uint64_t id) {
         if (!active_) return;
         if (!id || id>frontier_ || !current_[id].live || !bump()) { poison(); return; }
         current_[id]=Row{}; // Issued tombstone, distinct from a live empty leaf.
+        if (early_enabled_) row_revision_[id]=revision_;
+    }
+
+    bool can_arm() const {
+        return early_enabled_ && active_ && frontier_ && frontier_<=early_frontier &&
+               counts_.cuts<UINT64_MAX && last_armed_!=counts_.cuts+1;
+    }
+    bool arm(std::span<const Id> roots) {
+        if (!can_arm() || roots.size()>max_roots ||
+            std::ranges::any_of(roots,[&](Id h){return !h || h>frontier_ || !current_[h].live;}))
+            return false;
+        std::unique_lock lock(mutex_,std::try_to_lock);
+        if (!lock) return false;
+        take_ready();
+        if (slot_==Slot::Ready && pending_.early && pending_.stamp.cut<=counts_.cuts) discard_early();
+        if (slot_!=Slot::Idle) return false;
+        last_armed_=counts_.cuts+1;
+        ++armed_;
+        pending_.stamp={incarnation_,last_armed_,revision_,frontier_};
+        pending_.early=true;
+        pending_.root_count=roots.size();
+        std::ranges::copy(roots,pending_.roots.begin());
+        std::copy_n(current_.begin(),frontier_+1,pending_.rows.begin());
+        submitted_=pending_.stamp;
+        slot_=Slot::Queued;
+        lock.unlock();
+        wake_.notify_one();
+        return true;
     }
 
     // Owner only, after actual serial marking and before any marks or
@@ -80,9 +189,15 @@ public:
         std::unique_lock lock(mutex_,std::try_to_lock);
         if (!lock) { ++counts_.busy; return false; }
         take_ready();
+        bool candidate=slot_==Slot::Ready && pending_.early;
+        if (candidate && (!active_ || !eligible || result_!=submitted_ ||
+                          result_.incarnation!=incarnation_ || result_.cut!=counts_.cuts)) {
+            discard_early();
+            candidate=false;
+        }
         if (!active_) return false;
         if (!eligible) { ++counts_.pressure; return false; }
-        if (slot_!=Slot::Idle) { ++counts_.busy; return false; }
+        if (slot_!=Slot::Idle && !candidate) { ++counts_.busy; return false; }
         if (physical_frontier!=frontier_ || roots.size()>max_roots ||
             std::ranges::any_of(roots,[&](Id root){return !root || root>frontier_;})) {
             poison(); return false;
@@ -101,6 +216,22 @@ public:
         for (Id id=1;id<=frontier_;++id)
             if (seen[id]!=current_[id].live) { poison(); return false; }
         for (const auto root:roots) rootset[root]=1;
+        if (candidate) {
+            ++examined_;
+            std::size_t changed=0,avoided=0;
+            if (reconcile(witness_,pending_.stamp.frontier,pending_.stamp.revision,pending_.rows,
+                          frontier_,current_,row_revision_,rootset,changed,avoided)) {
+                if (witness_.members==marked) {
+                    ++matched_;
+                    changed_+=changed;
+                    avoided_+=avoided;
+                } else ++counts_.mismatch;
+                slot_=Slot::Idle;
+                return true; // Shadow result only; canonical sweep still runs.
+            }
+            ++declined_;
+            slot_=Slot::Idle;
+        }
         if (counts_.posted) {
             counts_.root_changes+=(rootset!=last_roots_);
             counts_.mask_changes+=(marked!=last_mask_);
@@ -108,6 +239,7 @@ public:
         last_roots_=rootset;
         last_mask_=marked;
         pending_.stamp={incarnation_,counts_.cuts,revision_,frontier_};
+        pending_.early=false;
         pending_.root_count=roots.size();
         std::ranges::copy(roots,pending_.roots.begin());
         std::copy_n(current_.begin(),frontier_+1,pending_.rows.begin());
@@ -134,6 +266,7 @@ public:
         wake_.notify_one();
         worker_.join();
         take_ready();
+        if (slot_==Slot::Ready && pending_.early) discard_early();
         active_=false;
     }
 private:
@@ -148,6 +281,7 @@ private:
         std::array<Id,max_roots> roots{};
         std::size_t root_count=0;
         Mask oracle{};
+        bool early=false;
     };
     enum class Slot { Idle,Queued,Running,Ready };
     static std::uint64_t mint_incarnation() {
@@ -189,8 +323,9 @@ private:
         }
         return found==job.oracle;
     }
+    void discard_early() { ++stale_; slot_=Slot::Idle; }
     void take_ready() {
-        if (slot_!=Slot::Ready) return;
+        if (slot_!=Slot::Ready || pending_.early) return;
         if (result_!=submitted_ || result_.incarnation!=incarnation_ || !equal_)
             ++counts_.mismatch;
         ++counts_.checked;
@@ -203,7 +338,11 @@ private:
             if (slot_!=Slot::Queued) return;
             slot_=Slot::Running;
             lock.unlock();
-            const bool equal=assess(pending_);
+            bool equal=false;
+            if (pending_.early)
+                witness_=build_premark(pending_.rows,pending_.stamp.frontier,
+                                       std::span(pending_.roots).first(pending_.root_count));
+            else equal=assess(pending_);
             lock.lock();
             equal_=equal;
             result_=pending_.stamp;
@@ -212,8 +351,11 @@ private:
     }
 
     const std::uint64_t incarnation_;
-    const bool report_;
+    const bool report_,early_enabled_;
     bool active_;
+    std::uint64_t last_armed_=0,armed_=0,examined_=0,matched_=0,declined_=0,stale_=0,changed_=0,avoided_=0;
+    std::array<std::uint64_t,max_handle+1> row_revision_{};
+    Premark witness_;
     Id frontier_=0;
     std::uint64_t revision_=0;
     Counts counts_;

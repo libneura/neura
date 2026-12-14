@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <stdexcept>
+#include <utility>
 
 namespace neura::nvm {
 namespace {
@@ -18,14 +19,31 @@ std::uint64_t next_incarnation() {
     return current + 1;
 }
 
+// std::thread::id can be reused after a thread exits. Only construction
+// enrolls this particular thread lifetime; an arbitrary producer reads
+// zero (or its own unmatching stamp) without enrolling itself.
+thread_local std::uint64_t wake_thread_stamp = 0;
+
+std::uint64_t enroll_wake_authority() {
+    if (!wake_thread_stamp) wake_thread_stamp = next_incarnation();
+    return wake_thread_stamp;
+}
+
 } // namespace
 
 ParallelWorkers::ParallelWorkers(std::size_t workers, std::size_t capacity, Ownership ownership)
-    : incarnation_(next_incarnation()), ownership_(ownership), slots_(capacity), workers_(workers) {
+    : incarnation_(next_incarnation()), ownership_(ownership), wake_authority_(enroll_wake_authority()),
+      slots_(capacity), workers_(workers) {
     if (workers == 0 || capacity == 0)
         throw std::invalid_argument("parallel worker and slot counts must be positive");
     free_.reserve(capacity);
     for (auto i = capacity; i > 0; --i) free_.push_back(i - 1);
+}
+
+ParallelWorkers::~ParallelWorkers() {
+    // As before, callers must have joined workers and quiesced producers.
+    // Detect destruction while a lexical wake permit still points here.
+    if (reserved_wake_) std::terminate();
 }
 
 void ParallelWorkers::push(Queue& queue, std::size_t slot) {
@@ -435,22 +453,96 @@ bool ParallelWorkers::commit_claim_park(std::size_t worker, Claim claim, ClaimWa
     return owned(worker, claim) && commit_park_owned(worker, claim.task_.slot, wait.operation_);
 }
 
+bool ParallelWorkers::parked_wake_available(ClaimWait wait) const {
+    if (stopped_ || !valid(wait) || reserved_wake_ == wait) return false;
+    const auto& slot = slots_[wait.task().slot];
+    return slot.state == State::Parked && slot.operation == wait.operation_ && !slot.notified;
+}
+
 bool ParallelWorkers::can_notify_parked_claim(ClaimWait wait) {
     if (ownership_ != Ownership::StrictClaims) return false;
     std::lock_guard lock(mutex_);
-    if (stopped_ || !valid(wait)) return false;
-    const auto& slot = slots_[wait.task().slot];
-    return slot.state == State::Parked && slot.operation == wait.operation_ && !slot.notified;
+    return parked_wake_available(wait);
 }
 
 bool ParallelWorkers::notify_claim(ClaimWait wait) {
     if (ownership_ != Ownership::StrictClaims) return false;
     std::lock_guard lock(mutex_);
-    return valid(wait) && notify_owned(wait.task().slot, wait.operation_);
+    return reserved_wake_ != wait && valid(wait) && notify_owned(wait.task().slot, wait.operation_);
 }
 
 bool ParallelWorkers::cancel_claim_wait(ClaimWait wait) {
     return notify_claim(wait);
+}
+
+ParallelWorkers::WakeReservation::WakeReservation(WakeReservation&& other) noexcept
+    : owner_(std::exchange(other.owner_, nullptr)) {}
+
+ParallelWorkers::WakeReservation::~WakeReservation() {
+    if (owner_ && !owner_->abort_reserved_wake(false)) std::terminate();
+}
+
+bool ParallelWorkers::WakeReservation::seal() noexcept {
+    return owner_ && owner_->seal_reserved_wake();
+}
+
+ParallelWorkers::WakePublication ParallelWorkers::WakeReservation::publish() noexcept {
+    if (!owner_) return WakePublication::Refused;
+    const auto result = owner_->publish_reserved_wake();
+    if (result != WakePublication::Refused) owner_ = nullptr;
+    return result;
+}
+
+bool ParallelWorkers::WakeReservation::abort_before_effect() noexcept {
+    if (!owner_ || !owner_->abort_reserved_wake(true)) return false;
+    owner_ = nullptr;
+    return true;
+}
+
+std::optional<ParallelWorkers::WakeReservation> ParallelWorkers::reserve_parked_wake(ClaimWait wait) {
+    if (ownership_ != Ownership::StrictClaims || wake_thread_stamp != wake_authority_) return {};
+    std::lock_guard lock(mutex_);
+    if (reserved_wake_ || !parked_wake_available(wait)) return {};
+    reserved_wake_ = wait;
+    return WakeReservation(*this);
+}
+
+bool ParallelWorkers::seal_reserved_wake() noexcept {
+    if (wake_thread_stamp != wake_authority_) return false;
+    std::lock_guard lock(mutex_);
+    if (!reserved_wake_ || wake_sealed_ || stopped_) return false;
+    // Only the original authority can enter the sealed phase. From here
+    // shutdown may suppress enqueue but cannot reclaim the protected slot.
+    wake_sealed_ = true;
+    return true;
+}
+
+ParallelWorkers::WakePublication ParallelWorkers::publish_reserved_wake() noexcept {
+    if (wake_thread_stamp != wake_authority_) return WakePublication::Refused;
+    std::lock_guard lock(mutex_);
+    if (!reserved_wake_ || !wake_sealed_) return WakePublication::Refused;
+    const auto wait = *reserved_wake_;
+    const auto i = wait.task().slot;
+    if (!valid(wait) || slots_[i].state != State::Parked || slots_[i].operation != wait.operation_)
+        std::terminate();
+    reserved_wake_.reset();
+    wake_sealed_ = false;
+    if (stopped_) {
+        release(i);
+        return WakePublication::SuppressedByStop;
+    }
+    if (!notify_owned(i, wait.operation_)) std::terminate();
+    return WakePublication::Runnable;
+}
+
+bool ParallelWorkers::abort_reserved_wake(bool explicit_before_effect) noexcept {
+    if (wake_thread_stamp != wake_authority_) return false;
+    std::lock_guard lock(mutex_);
+    if (!reserved_wake_ || (wake_sealed_ && !explicit_before_effect)) return false;
+    if (stopped_ && wake_sealed_) release(reserved_wake_->task().slot);
+    reserved_wake_.reset();
+    wake_sealed_ = false;
+    return true;
 }
 
 void ParallelWorkers::stop() {
@@ -459,8 +551,9 @@ void ParallelWorkers::stop() {
     clear_batch();
     injection_ = {};
     for (auto& worker : workers_) worker.local = {};
+    const auto pinned = wake_sealed_ ? reserved_wake_->task().slot : empty;
     for (std::size_t i = 0; i < slots_.size(); ++i) {
-        if (slots_[i].state == State::Runnable || slots_[i].state == State::Parked) release(i);
+        if (i != pinned && (slots_[i].state == State::Runnable || slots_[i].state == State::Parked)) release(i);
     }
     runnable_ = 0;
     ready_.notify_all();

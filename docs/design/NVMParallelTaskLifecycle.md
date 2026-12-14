@@ -2288,3 +2288,27 @@ receiver's FIFO entry, registration, result and stash across refusal.
 The existing reverse cold replay checks the analogous live sender and
 unpublished receiver stash. Neither the event format nor policy manifests
 change; this is not native recording or general replay.
+
+### Strict coordinator wake reservation
+
+The internal ParallelWorkers wake permit closes the gap between checking
+a parked claim and notifying it. The coordinator construction thread is
+the only minting/settling authority; only one move-only permit is live at
+a time. Under the coordinator mutex, reservation validates the exact
+already-parked task incarnation, tenure and wait operation, then excludes
+competing notify and cooperative cancel for that operation. It does not
+change FIFO contents or publish result/heap state. A dropped unsealed
+permit restores the old notification path. After sealing, the authority
+must explicitly settle; it may certify that no effect was published and
+abort, or publish readiness using the existing intrusive queue without
+allocation. No callback or effect runs under the coordinator mutex.
+
+Terminal stop revokes an unsealed permit. If stop follows seal, it does
+not reclaim the exact parked slot before authority settlement; publication
+returns SuppressedByStop and does not allow new custody or enqueue after
+stop. Caller-owned payload teardown must be downstream of settlement.
+Neither coordinator destruction with a live permit nor abandoning a
+sealed permit is a substitute for settlement. Existing legacy/strict
+notification, including a notification retained during Parking, is
+unchanged without a permit. This is a coordinator prerequisite only; no
+VM, journal, capture or replay calls this permit API.

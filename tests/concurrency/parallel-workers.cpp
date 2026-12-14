@@ -881,6 +881,134 @@ void reversible_prefix_receipt_aba() {
     std::destroy_at(pool);
 }
 
+static_assert(!std::is_copy_constructible_v<ParallelWorkers::WakeReservation>);
+static_assert(std::is_nothrow_move_constructible_v<ParallelWorkers::WakeReservation>);
+
+void wake_reservation_lifetime_and_visibility() {
+    using Pool = ParallelWorkers;
+    using Published = Pool::WakePublication;
+    Pool pool(2, 4, Pool::Ownership::StrictClaims);
+    const auto expected = pool.submit(601).value();
+    const auto original = pool.take_claim(0).value();
+    const auto parked = pool.arm_claim_wait(0, original, Pool::WaitQueue::Injection).value();
+    CHECK(!pool.reserve_parked_wake(parked)); // cannot reserve while Parking
+    CHECK(pool.commit_claim_park(0, original, parked));
+    Pool foreign(1, 1, Pool::Ownership::StrictClaims);
+    CHECK(!foreign.reserve_parked_wake(parked));
+    {
+        NoAllocation fence;
+        auto open = pool.reserve_parked_wake(parked).value();
+        CHECK(open.publish() == Published::Refused);
+        CHECK(!pool.reserve_parked_wake(parked) && !pool.can_notify_parked_claim(parked));
+        CHECK(!pool.notify_claim(parked) && !pool.cancel_claim_wait(parked));
+        // Open destructor revokes without publishing.
+    }
+    CHECK(pool.can_notify_parked_claim(parked) && !pool.try_take_claim(1));
+    {
+        NoAllocation fence;
+        auto revoked = pool.reserve_parked_wake(parked).value();
+        CHECK(revoked.seal() && !revoked.seal());
+        CHECK(revoked.abort_before_effect() && !revoked.abort_before_effect());
+    }
+    CHECK(pool.can_notify_parked_claim(parked) && !pool.try_take_claim(1));
+
+    const auto ahead = pool.submit(602).value();
+    auto original_permit = pool.reserve_parked_wake(parked).value();
+    auto permit = std::move(original_permit);
+    CHECK(!original_permit.seal() && original_permit.publish() == Published::Refused);
+    std::thread competitor([&] {
+        CHECK(!pool.reserve_parked_wake(parked));
+        CHECK(!permit.seal() && permit.publish() == Published::Refused && !permit.abort_before_effect());
+        CHECK(!pool.notify_claim(parked) && !pool.cancel_claim_wait(parked));
+        const auto other = pool.try_take_claim(1).value();
+        CHECK(other.task() == ahead && pool.complete_claim(1, other));
+    });
+    competitor.join();
+    CHECK(permit.seal());
+    int authoritative_payload = 0;
+    std::latch taking(1);
+    std::thread receiver([&] {
+        taking.count_down();
+        const auto active = pool.take_claim(1).value();
+        CHECK(active.task() == expected && active.immediately_after(original));
+        CHECK(authoritative_payload == 734);
+        const auto newer_wait = pool.arm_claim_wait(1, active, Pool::WaitQueue::Injection).value();
+        CHECK(!pool.notify_claim(parked) && !pool.cancel_claim_wait(parked));
+        // Old notify-before-park behavior remains supported for a new wait.
+        CHECK(pool.notify_claim(newer_wait));
+        CHECK(pool.commit_claim_park(1, active, newer_wait));
+    });
+    taking.wait();
+    CHECK(!pool.notify_claim(parked) && !pool.cancel_claim_wait(parked));
+    authoritative_payload = 734;
+    {
+        NoAllocation fence;
+        CHECK(permit.publish() == Published::Runnable && permit.publish() == Published::Refused);
+    }
+    receiver.join();
+    CHECK(!pool.reserve_parked_wake(parked));
+    const auto last = pool.take_claim(0).value();
+    CHECK(last.task() == expected && pool.complete_claim(0, last));
+    pool.stop();
+}
+
+void wake_reservation_stop(bool seal_first, bool abort_after_seal) {
+    using Pool = ParallelWorkers;
+    using Published = Pool::WakePublication;
+    Pool pool(1, 1, Pool::Ownership::StrictClaims);
+    CHECK(pool.submit(631));
+    const auto original = pool.take_claim(0).value();
+    const auto parked = pool.arm_claim_wait(0, original).value();
+    CHECK(pool.commit_claim_park(0, original, parked));
+    auto permit = pool.reserve_parked_wake(parked).value();
+    if (seal_first) CHECK(permit.seal());
+    std::thread stop([&] {
+        pool.stop();
+        pool.stop();
+        CHECK(!pool.notify_claim(parked) && !pool.cancel_claim_wait(parked));
+    });
+    stop.join();
+    CHECK(!pool.try_take_claim(0) && !pool.submit(632));
+    NoAllocation fence;
+    if (seal_first && !abort_after_seal) {
+        // Suppression requires that stop retained the exact Parked slot and
+        // that the authority can settle without a fallible late notification.
+        CHECK(permit.publish() == Published::SuppressedByStop);
+    } else {
+        CHECK(!permit.seal());
+        if (!seal_first) CHECK(permit.publish() == Published::Refused);
+        CHECK(permit.abort_before_effect());
+    }
+    CHECK(permit.publish() == Published::Refused);
+}
+
+void wake_reservation_contends_with_stop_and_notifier() {
+    using Pool = ParallelWorkers;
+    using Published = Pool::WakePublication;
+    Pool pool(1, 1, Pool::Ownership::StrictClaims);
+    CHECK(pool.submit(651));
+    const auto original = pool.take_claim(0).value();
+    const auto parked = pool.arm_claim_wait(0, original).value();
+    CHECK(pool.commit_claim_park(0, original, parked));
+    auto permit = pool.reserve_parked_wake(parked).value();
+    std::barrier start(3);
+    std::thread competing([&] {
+        start.arrive_and_wait();
+        CHECK(!pool.cancel_claim_wait(parked));
+    });
+    std::thread stopping([&] {
+        start.arrive_and_wait();
+        pool.stop();
+    });
+    start.arrive_and_wait();
+    const bool sealed = permit.seal();
+    competing.join();
+    stopping.join();
+    if (sealed) CHECK(permit.publish() == Published::SuppressedByStop);
+    else CHECK(permit.abort_before_effect());
+    CHECK(!pool.notify_claim(parked) && !pool.try_take_claim(0));
+}
+
 int main() {
     reconstructed_coordinator_rejects_retired_tickets();
     duplicate_waiting_consumers_are_rejected();
@@ -902,6 +1030,10 @@ int main() {
     reversible_prefix_exact_fifo(true, true);
     reversible_prefix_native_custody();
     reversible_prefix_receipt_aba();
+    wake_reservation_lifetime_and_visibility();
+    wake_reservation_stop(false, false);
+    wake_reservation_stop(true, false);
+    wake_reservation_stop(true, true);
     for (unsigned i = 0; i != 100; ++i) {
         concurrent_wake_and_shutdown();
         strict_cancel_park_and_notify_race();
@@ -913,5 +1045,6 @@ int main() {
         reversible_prefix_blocks_competition(false);
         reversible_prefix_blocks_competition(true);
         reversible_prefix_stop_race();
+        wake_reservation_contends_with_stop_and_notifier();
     }
 }

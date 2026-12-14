@@ -1,0 +1,28 @@
+// Real redundant reference mutation while approaching a soft GC cut.
+import Std.Program as program;
+let Node = class (export id: int);
+let Holder = class (export let edge: Node) ();
+
+const tick = func(holder: Holder, chosen: Node, index: int) -> int64 {
+    holder.edge = chosen;
+    last scratch = new Node(index);
+    let total: int64 = scratch.id as int64;
+    for (let i = 0; i < 256; i += 1) { total += (i & 3) as int64; }
+    return total;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        // These are independently rooted even when the redundant field changes.
+        last a = new Node(7);
+        last b = new Node(17);
+        last holder: Holder = new Holder(a);
+        let total: int64 = 0;
+        for (let i = 0; i < 900; i += 1) {
+            if (i % 3 == 0) { total += tick(holder, a, i); }
+            else { total += tick(holder, b, i); }
+        }
+        return if (total == 750150 && a.id == 7 && b.id == 17 && holder.edge.id == 17)
+            program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

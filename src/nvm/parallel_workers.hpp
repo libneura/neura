@@ -71,6 +71,7 @@ public:
     // Capacity bounds all live slots, including parked and running work.
     ParallelWorkers(std::size_t workers, std::size_t capacity,
                     Ownership ownership = Ownership::LegacyTasks);
+    ~ParallelWorkers();
 
     // External work is queued FIFO. A legacy running worker may submit
     // locally; strict workers can only yield their own existing Claim.
@@ -193,10 +194,42 @@ public:
     bool can_notify_parked_claim(ClaimWait wait);
     bool cancel_claim_wait(ClaimWait wait);
 
+    // Unlike can_notify+notify, an open permit excludes every competing
+    // signal of this exact already-parked operation. No frame/result access.
+    // One permit per coordinator, owned by its construction thread; it must
+    // be settled before destroying the coordinator. Only seal authorizes a
+    // caller to cross its separately proved, no-fail effect boundary.
+    enum class WakePublication { Refused, Runnable, SuppressedByStop };
+    class WakeReservation {
+    public:
+        WakeReservation(const WakeReservation&) = delete;
+        WakeReservation& operator=(const WakeReservation&) = delete;
+        WakeReservation(WakeReservation&& other) noexcept;
+        WakeReservation& operator=(WakeReservation&&) = delete;
+        ~WakeReservation();
+
+        bool seal() noexcept;
+        WakePublication publish() noexcept;
+        // Explicitly certify no effect was published. An open permit also
+        // aborts on destruction; dropping a sealed permit without settlement
+        // fails closed because it could have passed the effect boundary.
+        bool abort_before_effect() noexcept;
+
+    private:
+        friend class ParallelWorkers;
+        explicit WakeReservation(ParallelWorkers& owner) noexcept : owner_(&owner) {}
+        ParallelWorkers* owner_;
+    };
+
+    std::optional<WakeReservation> reserve_parked_wake(ClaimWait wait);
+
     // Terminal stop, not graceful drain: close admission, discard queued and
     // parked tickets, and wake idle workers. In-flight workers may complete
     // their tickets, or release them by committing an already armed wait.
-    // Payload teardown and external resource cancellation belong to the caller.
+    // An open wake permit is revoked by stop. A sealed permit pins its
+    // parked slot until authority settlement, but never enqueues after stop;
+    // wait for that settlement before freeing its payload. Payload teardown
+    // and external resource cancellation belong to the caller.
     void stop();
 
 private:
@@ -233,6 +266,9 @@ private:
     std::condition_variable ready_;
     const std::uint64_t incarnation_;
     const Ownership ownership_;
+    const std::uint64_t wake_authority_;
+    std::optional<ClaimWait> reserved_wake_;
+    bool wake_sealed_ = false;
     std::vector<Slot> slots_;
     std::vector<Worker> workers_;
     std::vector<std::size_t> free_;
@@ -268,6 +304,10 @@ private:
     bool commit_park_owned(std::size_t worker, std::size_t slot, std::uint64_t operation);
     bool notify_owned(std::size_t slot, std::uint64_t operation);
     bool valid(ClaimWait wait) const;
+    bool parked_wake_available(ClaimWait wait) const;
+    bool seal_reserved_wake() noexcept;
+    WakePublication publish_reserved_wake() noexcept;
+    bool abort_reserved_wake(bool explicit_before_effect) noexcept;
 };
 
 } // namespace neura::nvm

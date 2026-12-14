@@ -1285,6 +1285,8 @@ public:
         const bool ref_same=early && same && std::string_view(same)=="1";
         const auto* rolling_policy=std::getenv("NEURA_EXPERIMENT_GC_ROLLING_FINAL");
         const bool rolling=rolling_policy && std::string_view(rolling_policy)=="1";
+        const auto* early_rolling_policy=std::getenv("NEURA_EXPERIMENT_GC_ROLLING_EARLY");
+        const bool early_rolling=rolling && early_rolling_policy && std::string_view(early_rolling_policy)=="1";
         if (rolling && (closure || image_.transferable_layouts))
             throw std::invalid_argument("rolling final mark shadow requires a non-task image and excludes closure trials");
         if (ref_same && (ref_write || ref_pair || detach || scalar_write))
@@ -1384,7 +1386,7 @@ public:
             }
         try {
             if (rolling) {
-                rolling_final_=std::make_unique<detail::RollingFinalMark>(true);
+                rolling_final_=std::make_unique<detail::RollingFinalMark>(true,early_rolling);
                 return;
             }
             concurrent_object_probe_=std::make_unique<detail::ConcurrentObjectMarkProbe>(
@@ -5246,6 +5248,20 @@ private:
         if (cells > limits_.max_heap_cells) {
             fault(TrapKind::HeapLimit, std::string(action) + std::to_string(cells) + " cells");
         }
+#ifndef NEURA_WASM_RUNTIME
+        if (rolling_final_ && rolling_final_->can_arm()) [[unlikely]] {
+            // A below-soft ordinary allocation boundary. Do not defer a
+            // collection, any hard-limit check, or a Builder/temporary root.
+            const auto slack=next_collection_-std::min(live_cells_,next_collection_);
+            if (cells<slack && slack<=80 && slack-cells>=24 && !allocation && temporary_roots.empty() &&
+                cells<=limits_.max_heap_cells-live_cells_ && limits_.max_heap_cells-live_cells_-cells>=80 &&
+                exact_object_closure_context() && !heap_.has_storage_aliases()) {
+                const auto roots=visit_object_probe_roots({},nullptr);
+                if (roots) rolling_final_->arm(roots->ids());
+                else rolling_final_->poison();
+            }
+        }
+#endif
         if (cells > next_collection_ - std::min(live_cells_, next_collection_)) {
             // A rooted candidate is never used to settle an allocation
             // which already exceeds the hard budget. Other collection

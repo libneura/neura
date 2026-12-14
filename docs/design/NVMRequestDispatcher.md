@@ -1098,10 +1098,18 @@ waiting synchronously on the lookup lane. Head, chunks and Finish are
 actual scoped writer offers; only exact per-route acknowledgments retire
 them. The lookup-free peer must finish before the host publishes the held
 SQLite result, after which the first route completes with the signed
-value. This fixture deliberately accepts only its two approved request
-shapes and fails closed on other input, including cancellation. Separate
-sequential fixtures cover cancellation and unrepaid provider debt.
-No installed role, listener, HTTP endpoint or multicore claim is added.
+value. A sister case cancels only the lookup route before it publishes any
+writer output, while holding an actual Chunk receipt of the peer. A
+canonical VM Cancel and an exact terminal Return independently retire
+the lookup and wire tombstone. The cancelled route closes with an empty
+503 diagnostic, not an App response or a successful writer Finish.
+After its wire closes, the peer resumes through its real writer and
+finishes, while detached SQLite completion still holds physical capacity.
+The owner releases and observes that debt retire before half-closing;
+the child then drains its parked Receive continuations to a normal App
+root completion. Other cancellation phases and general traffic remain
+unsupported. No installed role, listener, HTTP endpoint or multicore
+claim is added.
 
 #### Standalone provider prerequisite
 

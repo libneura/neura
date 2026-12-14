@@ -48,6 +48,11 @@ def lookup_preflight(args, root, bin_dir, library):
         subprocess.run([args.fixture, "--compiled-lookup-bridge", good], check=True, timeout=10)
     if args.private_lookup_owned_overlap:
         subprocess.run([args.fixture, "--compiled-lookup-owned-overlap", good], check=True, timeout=15)
+    if args.private_lookup_outer_cancel:
+        result = subprocess.run([args.fixture, "--compiled-lookup-outer-cancel", good], timeout=15)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
     if args.private_lookup_outer_overlap:
         result = subprocess.run([args.fixture, "--compiled-lookup-outer-overlap", good], timeout=15)
         if result.returncode == 77:
@@ -79,6 +84,7 @@ def main():
     profiles.add_argument("--private-lookup-wire-bridge", action="store_true")
     profiles.add_argument("--private-lookup-prepared", action="store_true")
     profiles.add_argument("--private-lookup-outer-overlap", action="store_true")
+    profiles.add_argument("--private-lookup-outer-cancel", action="store_true")
     profiles.add_argument("--private-lookup-owned-overlap", action="store_true")
     args = parser.parse_args()
 
@@ -96,7 +102,7 @@ def main():
         library = root / "stdlib"
         shutil.copytree(args.stdlib, library)
         if (args.private_lookup_preflight or args.private_lookup_wire_bridge or args.private_lookup_prepared or
-                args.private_lookup_owned_overlap or args.private_lookup_outer_overlap):
+                args.private_lookup_owned_overlap or args.private_lookup_outer_overlap or args.private_lookup_outer_cancel):
             lookup_preflight(args, root, bin_dir, library)
             return
         stream_v2 = args.scoped_stream_v2 or args.confined_stream_v2

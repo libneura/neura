@@ -998,18 +998,9 @@ bool number_pure(Function& f, Counts& counts) {
                     non_nil.imm = 0;
                     Key alt;
                     if (heap_key(non_nil, repl, memory, alt)) found = table.find(alt);
-                } else if (found == table.end() && in.op == Op::Lookup && in.imm == 0) {
-                    Inst check;
-                    check.op = Op::CheckNotNil;
-                    check.operands[0] = in.operands[0];
-                    Key nil_key;
-                    if (heap_key(check, repl, memory, nil_key) && table.contains(nil_key)) {
-                        Inst nullable = in;
-                        nullable.imm = 1;
-                        Key alt;
-                        if (heap_key(nullable, repl, memory, alt)) found = table.find(alt);
-                    }
                 }
+                // A checked lookup may replace a nullable one, but not the
+                // reverse: raw accesses must retain an explicitly checked lookup.
                 if (found != table.end()) {
                     repl.set(id, found->second);
                     removed.push_back(id);

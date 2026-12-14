@@ -1,0 +1,27 @@
+import Std.Program as program;
+
+const child = func(seed: int) -> int {
+    let rounds = if (seed >= 0 && seed < 10) 110 else 30;
+    let total = seed;
+    for (let i = 0; i < rounds; i++) { total = total + i * 3; }
+    return total;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let slow_seed = if (args.length == 0) 5 else 7;
+        let fast_seed = if (args.length == 0) 11 else -2048;
+        let seed1 = if (args.length == 0) slow_seed else fast_seed;
+        let seed2 = if (args.length == 0) fast_seed else slow_seed;
+        let offset1 = if (args.length == 0) 17985 else 1305;
+        let offset2 = if (args.length == 0) 1305 else 17985;
+        scope {
+            let first = spawn child(seed1);
+            let second = spawn child(seed2);
+            let value1 = first.join();
+            let value2 = second.join();
+            return if (value1 == seed1 + offset1 && value2 == seed2 + offset2) program.ExitCode.Ok
+                else program.ExitCode.Failure;
+        }
+    };
+);

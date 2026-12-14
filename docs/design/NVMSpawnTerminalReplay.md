@@ -159,3 +159,34 @@ and fixed profile to the internal protocol manifest. Replay's owned capsule
 is checked before an Execution or strict coordinator exists. Physical
 incarnations intentionally differ between capture and replay. The independent
 reference mode and the existing v1–4 archive remain unchanged.
+
+### Two issued siblings, one strict worker
+
+The next internal profile admits exactly two ordinary root-owned,
+joinable siblings in one scope, with one ordinary Join per child. It
+still uses strict W1 Tier-0 at quantum 1, without native providers,
+channels, capture of general scheduler operations, or a public option.
+It has a separate manifest and phase from the one-child archive.
+The manifest includes the owned NVR bytes, fixed execution limits and
+length-delimited argument bytes. A Spawn row records the actual i32
+bits inside the verified compiler envelope, along with the exact
+site, target, scope and next task identity. It never records a managed
+handle or a process-local worker generation.
+
+Each Spawn reserves its own terminal credit, regardless of when the
+other task completes. A typed terminal checks the retained logical
+receipt and the coordinator's exact current physical claim before the
+frame, result, live-child count or queues change. If root is parked on
+the other child, the returning sibling saves only its canonical result.
+It cannot wake the root, consume the other child's receipt, or change
+that other Join. The normal immediate Join later reads the retained
+result. If it completes root's exact parked Join, its wake queue is
+staged before the terminal and published through the normal Join path.
+
+A wrong archive row aborts at its own pre-effect cut; previous, valid
+transitions are not undone. Tests compare actual task and runnable
+identities, frame counts, subscribed parent wait/result, sibling
+results, strict counts and owner, scope counts and steps at that cut.
+Whole and sliced paths must preserve the same archive and outcomes.
+The profiles do not provide cross-worker-count replay, W2 admission,
+external effect virtualization, public trace v5, or general M6 coverage.

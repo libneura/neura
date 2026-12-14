@@ -11,17 +11,18 @@ namespace neura::nvm {
 // authority interface, so the conservative codec is not part of its ABI.
 class ResidentVmSpawnReplay final : public ResidentSpawnAuthority {
 public:
-    enum class Stop { None, AfterSpawnGrant, AfterReturnPreparation };
+    enum class Stop { None, AfterSpawnGrant, AfterReturnPreparation, SubstituteSiblingClaim, StaleClaim };
     ResidentVmSpawnReplay(std::span<const std::uint8_t> binary, bool argument, std::size_t records,
                           Stop stop = Stop::None)
-        : image_(load(binary)), manifest_(identity(binary, argument)), argument_(argument),
-          records_(records), stop_(stop) {
-        if (records_ > 4) fail("unsupported resident VM capture capacity");
-    }
+        : ResidentVmSpawnReplay(binary, old_arguments(argument), 1, records, stop, 1) {}
     ResidentVmSpawnReplay(std::span<const std::uint8_t> binary, bool argument, std::span<const std::uint8_t> archive)
-        : image_(load(binary)), manifest_(identity(binary, argument)), argument_(argument),
-          records_(4), stop_(Stop::None),
-          admitted_(parallel_trace::ResidentReceiptTable::admit_archive(archive, manifest_, records_, 1)) {}
+        : ResidentVmSpawnReplay(binary, old_arguments(argument), 1, archive) {}
+    ResidentVmSpawnReplay(std::span<const std::uint8_t> binary, std::vector<std::string> arguments,
+                          std::size_t records, Stop stop = Stop::None, std::uint64_t stop_child = 2)
+        : ResidentVmSpawnReplay(binary, std::move(arguments), 2, records, stop, stop_child) {}
+    ResidentVmSpawnReplay(std::span<const std::uint8_t> binary, std::vector<std::string> arguments,
+                          std::span<const std::uint8_t> archive)
+        : ResidentVmSpawnReplay(binary, std::move(arguments), 2, archive) {}
 
     const nvr::Image& image() const noexcept { return image_; }
     const parallel_trace::Manifest& manifest() const noexcept { return manifest_; }
@@ -33,48 +34,75 @@ public:
     }
 
     void attach(const nvr::Image& image, std::span<const std::string> args) override {
-        if (attached_ || failed_ || &image != &image_ || args.size() != (argument_ ? 1u : 0u) ||
-            (!args.empty() && args.front() != "offset"))
+        if (attached_ || failed_ || &image != &image_ || !std::ranges::equal(args, arguments_))
             fail("resident replay requires its owned image and exact input");
         attached_ = true;
     }
-    std::uint32_t expected_seed() const noexcept override { return argument_ ? 7 : 5; }
+    std::uint32_t children() const noexcept override { return children_; }
 
     void start(std::uint64_t incarnation) override {
         if (!attached_ || failed_ || table_ || !incarnation) fail("invalid resident replay start");
         incarnation_ = incarnation;
         if (admitted_) table_.emplace(std::move(*admitted_), incarnation_);
-        else table_.emplace(manifest_, records_, 1, incarnation_);
+        else table_.emplace(manifest_, records_, children_, incarnation_, children_ == 2);
     }
 
     void prepare_spawn(std::uint64_t scope, std::uint64_t tick, std::uint32_t function,
-                       std::uint32_t block, std::uint32_t target, ResidentSpawnCut cut) override {
+                       std::uint32_t block, std::uint32_t target, std::uint32_t operand, ResidentSpawnCut cut) override {
         cut_ = cut;
-        if (!table_ || lease_ || cut.next != 1 || cut.live != 1 || cut.child_scope || cut.submitted != 1 ||
-            cut.owning_claim || cut.strict_parent_wait)
+        if (!table_ || pending_ || cut.next == 0 || cut.next > children_ || cut.submitted != cut.next ||
+            cut.live != cut.child_scope + 1 || cut.owning_claim || cut.strict_parent_wait ||
+            (scope_ && scope != scope_))
             fail("unexpected resident VM issue authority");
-        lease_ = table_->prepare_issue({0, scope, 1, tick, function, block, target, 1, true},
-                                       {0, scope, 1, true, true});
+        if (children_ == 1 && operand != (arguments_.empty() ? 5u : 7u))
+            fail("unsupported legacy fixture operand");
+        const auto child = cut.next;
+        leases_[child - 1] = table_->prepare_issue({0, scope, child, tick, function, block, target, 1, true},
+            {0, scope, child, true, true}, children_ == 2 ? std::optional(operand) : std::nullopt);
+        pending_ = child;
+        scope_ = scope;
     }
-    bool grant_native_issue() const noexcept override { return stop_ != Stop::AfterSpawnGrant; }
-    void publish_spawn(const ParallelWorkers::Task& accepted) override { table_->publish_issue(*lease_, accepted); }
+    bool grant_native_issue() const noexcept override {
+        return stop_ != Stop::AfterSpawnGrant || pending_ != stop_child_;
+    }
+    void publish_spawn(const ParallelWorkers::Task& accepted) override {
+        table_->publish_issue(*leases_[pending_ - 1], accepted);
+        pending_ = 0;
+    }
 
-    void prepare_return(std::uint64_t tick, std::uint32_t result, ParallelWorkers& workers,
-                        const ParallelWorkers::Claim& claim, ResidentSpawnCut cut) override {
+    void prepare_return(std::uint64_t child, std::uint64_t tick, std::uint32_t result, ParallelWorkers& workers,
+                        const ParallelWorkers::Claim& claim, const std::optional<ParallelWorkers::Claim>& previous,
+                        ResidentSpawnCut cut) override {
         cut_ = cut;
-        if (!lease_ || cut.live != 2 || cut.child_scope != 1 || cut.parent_wait != 1 || !cut.strict_parent_wait ||
-            cut.owning_claim != 1 || cut.frame_count != 1 || cut.regions || cut.submitted != 2 || cut.retired)
+        if (child == 0 || child > children_ || pending_ || !leases_[child - 1] || cut.live < 2 ||
+            cut.live != cut.child_scope + 1 || !cut.child_scope ||
+            cut.owning_claim != child || cut.frame_count != 1 || cut.regions ||
+            (children_ == 1 && (cut.parent_wait != 1 || !cut.strict_parent_wait)))
             fail("unexpected resident VM terminal authority");
-        table_->prepare_terminal(*lease_, {1, tick, result}, workers, 0, claim);
-        if (stop_ == Stop::AfterReturnPreparation) fail("abandoned authorized resident terminal");
+        if (stop_ == Stop::SubstituteSiblingClaim && child == stop_child_) {
+            const auto sibling = child == 1 ? 2u : 1u;
+            if (!leases_[sibling - 1]) fail("missing sibling receipt for stale diagnostic");
+            table_->prepare_terminal(*leases_[sibling - 1], {sibling, tick, result}, workers, 0, claim);
+            throw std::logic_error("substituted receipt unexpectedly accepted");
+        }
+        if (stop_ == Stop::StaleClaim && child == stop_child_) {
+            if (!previous || !claim.immediately_after(*previous))
+                throw std::logic_error("stale diagnostic did not obtain an earlier tenure of the same child");
+            table_->prepare_terminal(*leases_[child - 1], {child, tick, result}, workers, 0, *previous);
+            throw std::logic_error("stale same-child claim unexpectedly accepted");
+        }
+        table_->prepare_terminal(*leases_[child - 1], {child, tick, result}, workers, 0, claim);
+        pending_ = child;
+        if (stop_ == Stop::AfterReturnPreparation && child == stop_child_) fail("abandoned authorized resident terminal");
     }
     void publish_return() override {
-        table_->publish_terminal(*lease_, true); // After the exact native and canonical terminal succeeded.
-        lease_.reset();
+        table_->publish_terminal(*leases_[pending_ - 1], true); // Both actual terminal publications succeeded.
+        leases_[pending_ - 1].reset();
+        pending_ = 0;
     }
 
     void finish(std::uint32_t status) override {
-        if (!table_ || lease_) fail("resident replay has undelivered authority");
+        if (!table_ || pending_ || std::ranges::any_of(leases_, [](const auto& lease) { return lease.has_value(); })) fail("resident replay has undelivered authority");
         try { table_->finish(status); }
         catch (...) { abandon(); throw; }
     }
@@ -85,7 +113,25 @@ public:
     bool failed() const noexcept override { return failed_; }
 
 private:
-    static nvr::Image load(std::span<const std::uint8_t> bytes) {
+    using Table = parallel_trace::ResidentReceiptTable;
+    ResidentVmSpawnReplay(std::span<const std::uint8_t> binary, std::vector<std::string> arguments,
+                          std::uint32_t children, std::size_t records, Stop stop, std::uint64_t stop_child)
+        : image_(load(binary, children)), arguments_(std::move(arguments)),
+          manifest_(identity(binary, children, arguments_)), children_(children), records_(records),
+          stop_(stop), stop_child_(stop_child) {
+        if (records_ > 2 * children_ + 2 || stop_child_ == 0 || stop_child_ > children_)
+            fail("unsupported resident VM capture capacity or stop");
+    }
+    ResidentVmSpawnReplay(std::span<const std::uint8_t> binary, std::vector<std::string> arguments,
+                          std::uint32_t children, std::span<const std::uint8_t> archive)
+        : image_(load(binary, children)), arguments_(std::move(arguments)),
+          manifest_(identity(binary, children, arguments_)), children_(children), records_(2 * children + 2),
+          stop_(Stop::None), stop_child_(1),
+          admitted_(Table::admit_archive(archive, manifest_, records_, children_, children_ == 2)) {}
+    static std::vector<std::string> old_arguments(bool argument) {
+        return argument ? std::vector<std::string>{"offset"} : std::vector<std::string>{};
+    }
+    static nvr::Image load(std::span<const std::uint8_t> bytes, std::uint32_t children) {
         if (bytes.size() > (1u << 20)) throw parallel_trace::InvalidCapture("oversized resident replay image");
         auto image = nvr::load(bytes);
         using S = nvr::SchedulerOp;
@@ -103,16 +149,28 @@ private:
                 throw parallel_trace::InvalidCapture("unrepresented resident replay scheduler action");
             }
         }
-        if (spawn != 1 || join != 1 || !image.imports.empty() || !image.callbacks.empty() || image.native_library)
+        if (spawn != children || join == 0 || join > children || !image.imports.empty() || !image.callbacks.empty() || image.native_library)
             throw parallel_trace::InvalidCapture("unsupported resident replay image");
         return image;
     }
 
-    static parallel_trace::Manifest identity(std::span<const std::uint8_t> bytes, bool input) {
+    static parallel_trace::Manifest identity(std::span<const std::uint8_t> bytes, std::uint32_t children,
+                                             const std::vector<std::string>& args) {
         util::Sha256 hash;
-        hash.update("Resident VM spawn/i32 terminal protocol 1; W1 Tier0 JIT off q1 tasks2 steps100000 default heap/frame caps");
-        hash.update(std::array{static_cast<std::uint8_t>(input)});
-        if (input) hash.update("offset");
+        if (children == 1) {
+            hash.update("Resident VM spawn/i32 terminal protocol 1; W1 Tier0 JIT off q1 tasks2 steps100000 default heap/frame caps");
+            hash.update(std::array{static_cast<std::uint8_t>(!args.empty())});
+            if (!args.empty()) hash.update("offset");
+        } else {
+            if (args.size() > 8) throw parallel_trace::InvalidCapture("too many resident replay arguments");
+            hash.update("Resident VM sibling scalar envelope protocol 2; W1 Tier0 JIT off q1 tasks3 steps100000 default heap/frame/handle/stack caps");
+            hash.update(std::array{static_cast<std::uint8_t>(args.size())});
+            for (const auto& arg : args) {
+                if (arg.size() > 127) throw parallel_trace::InvalidCapture("oversized resident replay argument");
+                hash.update(std::array{static_cast<std::uint8_t>(arg.size())});
+                hash.update(arg);
+            }
+        }
         hash.update(bytes);
         return hash.finish();
     }
@@ -122,15 +180,17 @@ private:
     }
 
     const nvr::Image image_;
+    const std::vector<std::string> arguments_;
     const parallel_trace::Manifest manifest_;
-    const bool argument_;
+    const std::uint32_t children_;
     const std::size_t records_;
     const Stop stop_;
-    std::optional<parallel_trace::ResidentReceiptTable::AdmittedArchive> admitted_;
-    std::optional<parallel_trace::ResidentReceiptTable> table_;
-    std::optional<parallel_trace::ResidentReceiptTable::Lease> lease_;
+    const std::uint64_t stop_child_;
+    std::optional<Table::AdmittedArchive> admitted_;
+    std::optional<Table> table_;
+    std::array<std::optional<Table::Lease>, 2> leases_;
     std::optional<ResidentSpawnCut> cut_;
-    std::uint64_t incarnation_ = 0;
+    std::uint64_t incarnation_ = 0, pending_ = 0, scope_ = 0;
     bool attached_ = false, failed_ = false;
 };
 

@@ -16,14 +16,14 @@ template<class F> void refused(F f) {
     try { f(); } catch (const pt::InvalidCapture&) { return; } catch (const std::invalid_argument&) { return; }
     throw std::runtime_error("resident VM accepted a forbidden replay");
 }
-nvm::RunLimits limits() {
+nvm::RunLimits limits(unsigned children = 1) {
     nvm::RunLimits out;
     out.scheduler_execution = nvm::SchedulerExecution::ResidentScope;
     out.tier = 0;
     out.jit = jit::Mode::Off;
     out.task_quantum = 1;
     out.max_steps = 100'000;
-    out.max_tasks = 2;
+    out.max_tasks = children + 1;
     return out;
 }
 std::span<const std::string> args(bool input) { return std::span(arguments).first(input ? 1 : 0); }
@@ -67,7 +67,7 @@ void drive(Run& run, bool input, End end = End::Success, unsigned slice = 7) {
 }
 
 std::vector<std::uint8_t> seal(const pt::Capture& c) {
-    pt::Journal out(c.manifest, 4);
+    pt::Journal out(c.manifest, 6);
     for (const auto& e : c.events) {
         auto credit = out.reserve();
         check(credit && credit->commit([&]() noexcept { return e.operation; }), "cannot reseal changed fixture");
@@ -140,14 +140,156 @@ void verify(std::span<const std::uint8_t> raw) {
                  " missing_event_preattach=4 cap_refusals=4 native_denied_before_spawn=2"
                  " abandoned_after_real_spawn=2 abandoned_at_prepared_terminal=2 legacy_exact=2 m6=not-qualified\n";
 }
+enum class Cut { None, SecondIssue, FirstTerminal, SecondTerminal };
+void drive_siblings(Run& run, const std::vector<std::string>& input, bool second_first,
+                    Cut expected = Cut::None, unsigned slice = 0) {
+    nvm::Execution vm(run.image(), input, limits(2), run);
+    const auto refused_at_cut = [&] {
+        const auto before = run.last_cut();
+        check(before && *before == vm.resident_spawn_cut() && run.failed(), "sibling refusal changed actual VM state");
+        check(before->tasks[0] == 0 && before->tasks[1] == 1, "earlier independently issued task lost");
+        if (expected == Cut::SecondIssue) {
+            check(before->next == 2 && before->submitted == 2 && before->live == 2 && before->child_scope == 1 &&
+                  before->tasks[2] == UINT64_MAX && before->continuations[1] && !before->retired && !before->wakes,
+                  "bad second issue published a task, consumed its sibling, or changed the root");
+        } else if (expected == Cut::FirstTerminal || expected == Cut::SecondTerminal) {
+            check(before->next == 3 && before->submitted == 3 && before->tasks[2] == 2 &&
+                  before->frame_count == 1 && before->strict_parent_wait && !before->parent_value_initialized,
+                  "bad terminal changed frame, real claims, or root wait");
+            if (expected == Cut::FirstTerminal) {
+                check(before->owning_claim == (second_first ? 2 : 1) && before->live == 3 &&
+                      before->child_scope == 2 && before->parent_wait == 1 && !before->retired && !before->wakes &&
+                      before->results[1] == 0 && before->results[2] == 0 &&
+                      before->continuations[1] && before->continuations[2],
+                      "first terminal did not fence two genuinely live siblings and original root Join");
+            } else {
+                check(second_first && before->owning_claim == 1 && before->child_scope == 1 &&
+                      before->parent_wait == 1 && before->retired == 1 && !before->wakes &&
+                      before->results[2] == 1316 && before->continuations[2] == 0,
+                      "other-child terminal failed to retain its own actual result without waking root");
+            }
+        } else throw std::runtime_error("unexpected limb refused");
+        refused([&] { (void)vm.advance(); });
+        refused([&] { (void)run.encode(); });
+    };
+    try {
+        for (unsigned i = 0; i < 100'000; ++i) {
+            const auto event = slice ? vm.advance_slice(slice) : std::optional<nvm::Event>(vm.advance());
+            if (!event) continue;
+            const auto s = vm.resident_scope_stats();
+            check(expected == Cut::None && event->kind == nvm::Event::Kind::Completed && !event->status &&
+                  s && s->submitted == 3 && s->completed == 3 && s->workers_started == 1 && s->workers_joined == 1 &&
+                  s->worker_child_graphs && s->join_parks == (second_first ? 1u : 2u) &&
+                  s->woken == s->join_parks && !s->stopped_claims &&
+                  s->rooted_worker_blocks == s->returned_frame_packets, "actual siblings or Join topology did not complete");
+            return;
+        }
+    } catch (const pt::InvalidCapture&) { refused_at_cut(); return; }
+    catch (const std::invalid_argument&) { refused_at_cut(); return; }
+    throw std::runtime_error("actual sibling VM exceeded fixture budget");
+}
+
+void verify_siblings(std::span<const std::uint8_t> raw) {
+    for (const bool second_first : {true, false}) {
+        const std::vector<std::string> input = second_first ? std::vector<std::string>{} :
+                                                        std::vector<std::string>{"different", "schedule"};
+        Run capture(raw, input, 4);
+        drive_siblings(capture, input, second_first);
+        const auto archive = capture.encode();
+        const auto c = pt::decode(archive, capture.manifest(), 4);
+        check(c.events.size() == 4, "sibling archive omitted an independent issue or terminal");
+        const auto& first = c.events[0].operation;
+        const auto& second = c.events[1].operation;
+        const auto& a = c.events[2].operation;
+        const auto& b = c.events[3].operation;
+        check(first.kind == pt::Kind::spawn && first.occurrence == 1 &&
+              second.kind == pt::Kind::spawn && second.occurrence == 2 && first.object == second.object &&
+              first.site != second.site && static_cast<std::uint32_t>(first.input) == (second_first ? 5u : static_cast<std::uint32_t>(-2048)) &&
+              static_cast<std::uint32_t>(second.input) == (second_first ? 11u : 7u) &&
+              a.kind == pt::Kind::terminal && b.kind == pt::Kind::terminal && a.task == (second_first ? 2u : 1u) &&
+              b.task == (second_first ? 1u : 2u) && a.result == (second_first ? 1316u : static_cast<std::uint32_t>(-743)) &&
+              b.result == (second_first ? 17990u : 17992u), "logical sibling results/order disagree with independent computation");
+        Run replay(raw, input, archive);
+        drive_siblings(replay, input, second_first, Cut::None, 3);
+        check(replay.incarnation() != capture.incarnation(), "sibling replay reused old strict incarnation");
+        Run sliced_capture(raw, input, 4);
+        drive_siblings(sliced_capture, input, second_first, Cut::None, 17);
+        check(sliced_capture.encode() == archive, "slice limits changed the typed archive bytes");
+        Run whole_replay(raw, input, archive);
+        drive_siblings(whole_replay, input, second_first);
+        refused([&] { Run incompatible(raw, std::vector<std::string>{"different", "Schedule"}, archive); });
+        auto reference = limits(2);
+        reference.scheduler_execution = nvm::SchedulerExecution::Reference;
+        const auto legacy = nvm::record(capture.image(), {}, input, reference);
+        const auto native = nvm::record(capture.image(), {}, input, limits(2));
+        check(native.outcome.completed && !native.outcome.status && nvm::write_trace(legacy) == nvm::write_trace(native) &&
+              nvm::replay(capture.image(), native, input, reference).matches, "legacy sibling bytes or workerless replay changed");
+
+        if (!second_first) continue;
+        for (unsigned mode = 0; mode < 4; ++mode) {
+            auto wrong = limits(2);
+            if (mode == 0) wrong.scheduler_execution = nvm::SchedulerExecution::ResidentScopePair;
+            if (mode == 1) wrong.scheduler_execution = nvm::SchedulerExecution::ResidentScopeChannels;
+            if (mode == 2) --wrong.max_handles;
+            if (mode == 3) --wrong.max_stack_cells;
+            Run reject(raw, input, archive);
+            refused([&] { nvm::Execution vm(reject.image(), input, wrong, reject); });
+            check(!reject.incarnation() && !reject.last_cut(), "incompatible profile created a strict worker/run");
+        }
+        for (unsigned m = 0; m < 8; ++m) {
+            auto changed = c;
+            Cut cut = m < 3 ? Cut::SecondIssue : m < 6 ? Cut::FirstTerminal : Cut::SecondTerminal;
+            auto& issue = changed.events[1].operation;
+            auto& terminal = changed.events[2].operation;
+            if (m == 0) issue.input ^= 1; // Exact scalar envelope bits.
+            if (m == 1) issue.input ^= std::uint64_t{1} << 32; // Callee.
+            if (m == 2) issue.site ^= 1; // Ordinary Spawn site.
+            if (m == 3) terminal.result ^= 1;
+            if (m == 4) ++terminal.site;
+            if (m == 5) {
+                // Valid grammar, but the opposite legal-looking child order
+                // cannot consume the current actual child's receipt.
+                std::swap(changed.events[2].operation, changed.events[3].operation);
+                std::swap(changed.events[2].operation.site, changed.events[3].operation.site);
+            }
+            if (m == 6) changed.events[3].operation.result ^= 1;
+            if (m == 7) ++changed.events[3].operation.site;
+            const auto bytes = seal(changed);
+            Run reject(raw, input, bytes);
+            drive_siblings(reject, input, second_first, cut, 1);
+        }
+        for (std::size_t row = 0; row < c.events.size(); ++row) {
+            auto missing = c;
+            missing.events.erase(missing.events.begin() + static_cast<std::ptrdiff_t>(row));
+            const auto bytes = seal(missing);
+            refused([&] { Run reject(raw, input, bytes); });
+        }
+        for (std::size_t cap : {2u, 3u}) {
+            Run short_capture(raw, input, cap);
+            drive_siblings(short_capture, input, second_first, Cut::SecondIssue, 1);
+        }
+        Run denied_issue(raw, input, 4, Run::Stop::AfterSpawnGrant);
+        drive_siblings(denied_issue, input, second_first, Cut::SecondIssue);
+        Run lost_second(raw, input, 4, Run::Stop::AfterReturnPreparation);
+        drive_siblings(lost_second, input, second_first, Cut::FirstTerminal);
+        Run other_receipt(raw, input, 4, Run::Stop::SubstituteSiblingClaim);
+        drive_siblings(other_receipt, input, second_first, Cut::FirstTerminal);
+        Run stale_same_task(raw, input, 4, Run::Stop::StaleClaim);
+        drive_siblings(stale_same_task, input, second_first, Cut::FirstTerminal);
+    }
+    std::cout << "real_siblings=2 overlap_schedules=2 out_of_issue_completion=1 fresh_w1_replays=4"
+                 " sliced_capture_byte_exact=2 wrong_precommit=8 missing_preattach=4 short_capacity_with_live_sibling=2"
+                 " lost_issue_or_terminal=2 wrong_live_receipt=1 stale_actual_tenure=1 incompatible_profile=4 legacy_exact=2 m6=not-qualified\n";
+}
 } // namespace
 
 int main(int argc, char** argv) try {
-    check(argc == 2, "expected compiled resident spawn fixture");
+    check(argc == 2 || (argc == 3 && std::string_view(argv[2]) == "--siblings"), "expected compiled resident spawn fixture");
     std::ifstream file(argv[1], std::ios::binary);
     check(file.good(), "cannot read resident spawn fixture");
     const std::vector<std::uint8_t> raw((std::istreambuf_iterator<char>(file)), {});
-    verify(raw);
+    if (argc == 3) verify_siblings(raw);
+    else verify(raw);
     return 0;
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

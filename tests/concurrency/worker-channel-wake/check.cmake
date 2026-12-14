@@ -12,7 +12,7 @@ foreach(mode IN ITEMS optimized unoptimized)
     if(NOT built STREQUAL "0")
         message(FATAL_ERROR "${mode} worker channel fixture failed to build: ${built}\n${output}\n${error}")
     endif()
-    execute_process(COMMAND "${CHECK}" "${target}"
+    execute_process(COMMAND "${CHECK}" "${target}" ${CHECK_ARG}
         RESULT_VARIABLE tested OUTPUT_VARIABLE output ERROR_VARIABLE error)
     if(NOT tested STREQUAL "0")
         message(FATAL_ERROR "${mode} worker channel wake test failed: ${tested}\n${output}\n${error}")

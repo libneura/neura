@@ -1532,9 +1532,13 @@ public:
     // A concurrent image needs a positive quantum; reject it before any run state exists.
     void check_task_settings() const {
         if (resident_spawn_authority_ && (limits_.scheduler_execution != SchedulerExecution::ResidentScope ||
-            limits_.task_quantum != 1 || limits_.jit != jit::Mode::Off || limits_.max_tasks != 2 ||
+            limits_.task_quantum != 1 || limits_.jit != jit::Mode::Off ||
+            resident_spawn_authority_->children() < 1 || resident_spawn_authority_->children() > 2 ||
+            limits_.max_tasks != resident_spawn_authority_->children() + 1 ||
             limits_.max_steps != 100'000 || limits_.max_frames != RunLimits{}.max_frames ||
-            limits_.max_heap_cells != RunLimits{}.max_heap_cells || limits_.observer || limits_.block_observer ||
+            limits_.max_heap_cells != RunLimits{}.max_heap_cells ||
+            (resident_spawn_authority_->children() == 2 && (limits_.max_handles != RunLimits{}.max_handles ||
+             limits_.max_stack_cells != RunLimits{}.max_stack_cells)) || limits_.observer || limits_.block_observer ||
             limits_.join_commit_observer || limits_.host_modes || limits_.keep_regions_at_end ||
             limits_.scoped_app_cleanup_steps || limits_.scoped_app_checkpoint_margin))
             throw std::invalid_argument("resident spawn replay requires the closed one-worker profile");
@@ -3031,8 +3035,10 @@ private:
 #ifndef NEURA_WASM_RUNTIME
         if (resident_spawn_authority_ && !resident_spawn_authority_->failed()) {
             const auto& stats = resident_scope_->stats;
-            if (scheduler_->live != 1 || !scheduler_->runnable.empty() || stats.submitted != 2 ||
-                stats.completed != 2 || stats.stopped_claims || stats.workers_joined != 1)
+            const auto total = resident_spawn_authority_->children() + 1;
+            if (scheduler_->live != 1 || !scheduler_->runnable.empty() || stats.submitted != total ||
+                stats.completed != total || stats.stopped_claims || stats.workers_joined != 1 ||
+                resident_spawn_joined_ != (std::uint32_t{1} << total) - 2)
                 refuse_resident_spawn("resident replay VM did not drain its exact child and root");
             resident_spawn_authority_->finish(static_cast<std::uint32_t>(finished_->status));
         }
@@ -6326,12 +6332,16 @@ private:
                 resident_scope_->stats.woken,
                 resident_scope_->current ? resident_scope_->current->task().payload : UINT64_MAX,
                 strict, scheduler_->ticks, steps_, child == tasks.end() ? 0 : child->second.result,
-                parent.state == TaskState::Joining ? parent.join_slot : nvr::absent, parent_value, initialized,
-                {UINT64_MAX, UINT64_MAX}, {UINT64_MAX, UINT64_MAX}};
+                parent.state == TaskState::Joining ? parent.join_slot : nvr::absent, parent_value, resident_spawn_joined_, initialized,
+                {UINT64_MAX, UINT64_MAX, UINT64_MAX}, {UINT64_MAX, UINT64_MAX, UINT64_MAX}, {}, {}};
             if (queue.size() > cut.queued.size() || tasks.size() > cut.tasks.size()) std::terminate();
             std::ranges::copy(queue, cut.queued.begin());
             std::size_t i = 0;
-            for (const auto& row : tasks) cut.tasks[i++] = row.first;
+            for (const auto& [id, task] : tasks) {
+                cut.tasks[i] = id;
+                cut.results[i] = task.result;
+                cut.continuations[i++] = task.state == TaskState::Running ? frames_.size() : task.continuation.suspended().size();
+            }
             return cut;
         }
 #endif
@@ -6348,7 +6358,8 @@ private:
         try {
             auto& scope = turn.task.scopes.back();
             auto frame = turn.frames.back();
-            if (turn.id != 0 || scheduler_->next_id != 1 || scheduler_->live != 1 || !scope.id ||
+            const auto id = scheduler_->next_id;
+            if (turn.id != 0 || id == 0 || id > resident_spawn_authority_->children() || !scope.id ||
                 scheduler_->scopes.at(scope.id).owner != 0 || cancelled(scope.id) ||
                 exit.result_slot == nvr::absent || args.size() != 1 || !resident_spawn_i32(image_.functions[exit.target].result_type))
                 refuse_resident_spawn("unsupported resident spawn candidate");
@@ -6359,9 +6370,9 @@ private:
             auto layout = arg.reference;
             if (!box || heap_.kind(box) != EntryKind::Object || heap_.type(box) != layout || heap_.in_region(box) ||
                 heap_.is_storage_handle(args.front()) || heap_.field_count(box) != 1 || !heap_.initialized(box, 0) ||
-                !std::ranges::binary_search(*image_.transferable_layouts, layout) ||
+                !image_.transferable_layouts || !std::ranges::binary_search(*image_.transferable_layouts, layout) ||
                 image_.layouts[layout].fields.size() != 1 || !resident_spawn_i32(image_.layouts[layout].fields.front()) ||
-                heap_.field(box, 0) != resident_spawn_authority_->expected_seed())
+                heap_.field(box, 0) > UINT32_MAX)
                 refuse_resident_spawn("unverified resident spawn envelope or scalar");
             for (unsigned depth = 0; (layout = image_.layouts[layout].parent) != nvr::absent; ++depth)
                 if (depth == 8 || !image_.layouts[layout].fields.empty())
@@ -6371,16 +6382,17 @@ private:
             // allocating work is prepared off the actual scheduler queues.
             auto& s = *scheduler_;
             decltype(s.tasks) staging;
-            initialize_spawn_child(staging.try_emplace(1).first->second, turn, exit, args, frame.function, block);
+            initialize_spawn_child(staging.try_emplace(id).first->second, turn, exit, args, frame.function, block);
             auto queue = s.runnable;
-            queue.push_back(1);
+            queue.push_back(id);
             auto children = scope.children;
-            children.push_back(1);
-            resident_spawn_authority_->prepare_spawn(scope.id, s.ticks, frame.function, block, exit.target, resident_spawn_cut());
+            children.push_back(id);
+            resident_spawn_authority_->prepare_spawn(scope.id, s.ticks, frame.function, block, exit.target,
+                                                       static_cast<std::uint32_t>(heap_.field(box, 0)), resident_spawn_cut());
 
             if (!resident_spawn_authority_->grant_native_issue())
                 refuse_resident_spawn("resident native issue authorization refused");
-            const auto accepted = resident_scope_->try_publish(1);
+            const auto accepted = resident_scope_->try_publish(id);
             if (!accepted) refuse_resident_spawn("resident native issue capacity refused");
             if (!s.tasks.insert(staging.extract(staging.begin())).inserted) std::terminate();
             ++s.next_id;
@@ -6389,7 +6401,7 @@ private:
             s.peak_live = std::max(s.peak_live, ++s.live);
             s.runnable.swap(queue);
             add_live_cells(task_record_cells + frame_cells(exit.target));
-            write_result(frame, exit.result_slot, 1);
+            write_result(frame, exit.result_slot, id);
             resident_spawn_authority_->publish_spawn(*accepted);
         } catch (...) {
             resident_spawn_authority_->abandon();
@@ -6401,9 +6413,20 @@ private:
         try {
             const auto& child = current_task();
             const auto& parent = scheduler_->tasks.at(0);
-            if (scheduler_->current != 1 || child.parent || child.unjoinable || child.state != TaskState::Running ||
-                parent.state != TaskState::Joining || parent.waiting_for != 1 || child.parent_scope >= parent.scopes.size() ||
-                parent.scopes[child.parent_scope].id != child.context || parent.scopes[child.parent_scope].live_children != 1 ||
+            const auto id = scheduler_->current;
+            const auto& root_ticket = resident_scope_->find(0);
+            const bool joining = parent.state == TaskState::Joining;
+            const bool waiting = joining && root_ticket.wait && parent.waiting_for &&
+                                 parent.join_slot != nvr::absent &&
+                                 !parent.continuation.suspended().empty();
+            const bool runnable = parent.state == TaskState::Runnable && !root_ticket.wait &&
+                                  std::ranges::count(scheduler_->runnable, std::uint64_t{0}) == 1;
+            if (!id || id > resident_spawn_authority_->children() || child.parent || child.unjoinable ||
+                child.state != TaskState::Running || (!waiting && !runnable) ||
+                child.parent_scope >= parent.scopes.size() ||
+                parent.scopes[child.parent_scope].id != child.context ||
+                !parent.scopes[child.parent_scope].live_children ||
+                std::ranges::count(parent.scopes[child.parent_scope].children, id) != 1 ||
                 !frames_.regions.empty() || !frames_.hooks.empty() || args.size() != 1 ||
                 !resident_spawn_i32(child.result_type) || !resident_spawn_i32(image_.functions[function].result_type) ||
                 args.front() > UINT32_MAX || resident_scope_->width != 1 || resident_scope_->current_worker != 0 ||
@@ -6411,12 +6434,15 @@ private:
                 refuse_resident_spawn("unsupported resident terminal authority");
 
             const auto heap_access = require_resident_heap("preparing the replay child terminal");
-            // Stage the parent's only runnable publication before either the
-            // last frame or the current strict claim can be consumed.
-            auto queue = std::make_unique<std::deque<std::uint64_t>>(scheduler_->runnable);
-            queue->push_back(0);
-            resident_spawn_authority_->prepare_return(scheduler_->ticks, static_cast<std::uint32_t>(args.front()),
-                resident_scope_->coordinator, resident_scope_->live(1), resident_spawn_cut());
+            // A sibling ending while the root waits for a different child
+            // must not wake the root or disturb its original exact wait.
+            std::unique_ptr<std::deque<std::uint64_t>> queue;
+            if (waiting && parent.waiting_for == id) {
+                queue = std::make_unique<std::deque<std::uint64_t>>(scheduler_->runnable);
+                queue->push_back(0);
+            }
+            resident_spawn_authority_->prepare_return(id, scheduler_->ticks, static_cast<std::uint32_t>(args.front()),
+                resident_scope_->coordinator, resident_scope_->live(id), resident_scope_->find(id).previous, resident_spawn_cut());
             resident_spawn_wake_queue_ = std::move(queue);
         } catch (...) {
             resident_spawn_authority_->abandon();
@@ -6723,6 +6749,15 @@ private:
         }
         case Op::Join: {
             const auto& child = child_task(arguments.front());
+#ifndef NEURA_WASM_RUNTIME
+            if (resident_spawn_authority_) [[unlikely]] {
+                const auto id = arguments.front();
+                if (self || !id || id > resident_spawn_authority_->children() ||
+                    (resident_spawn_joined_ & (std::uint32_t{1} << id)))
+                    refuse_resident_spawn("resident replay requires one ordinary Join per sibling");
+                resident_spawn_joined_ |= std::uint32_t{1} << id;
+            }
+#endif
             if (child.state == TaskState::Finished) {
                 write_result(frame, exit.result_slot, child.result);
                 if (limits_.join_commit_observer)
@@ -13968,6 +14003,7 @@ private:
     std::optional<std::uint64_t> scoped_credit_ceiling_{};
     std::uint64_t scoped_credit_generation_ = 0;
     ResidentSpawnAuthority* resident_spawn_authority_ = nullptr;
+    std::uint32_t resident_spawn_joined_ = 0;
     std::unique_ptr<std::deque<std::uint64_t>> resident_spawn_wake_queue_;
     std::optional<std::uint32_t> entry_;
     std::vector<std::string> arguments_;

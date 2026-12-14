@@ -11662,9 +11662,9 @@ private:
             return std::nullopt; // A's first canonical block remains begun; no returned data applied.
         }
 
-        const auto verify_current = [&](std::size_t i, std::uint32_t cursor) {
+        const auto verify_current = [&](std::size_t i, std::uint32_t cursor, unsigned polls) {
             const auto& lane = lanes[i];
-            if (schedule.deciding || schedule.current != ids[i] || schedule.ticks != tick + i ||
+            if (schedule.deciding || schedule.current != ids[i] || schedule.ticks != tick + i || schedule.polls != polls ||
                 frames_.size() != lane.plan.depth || frames_.back().function != lane.plan.function ||
                 frames_.back().block != cursor || current_task().context != lane.scope ||
                 resident.current_worker != i || resident.live(ids[i]) != *lane.claim)
@@ -11684,16 +11684,19 @@ private:
                 resident.cohort_select_next = true;
             }
             const auto first_step = steps_ + static_cast<unsigned>(i != 0);
+            std::array<bool, Capacity> retired{};
+            unsigned polls = 0;
             for (std::size_t j = 0; j < lane.result.executed; ++j) {
                 const auto row_index = lane.result.order[j];
                 const auto& chosen = lane.plan.blocks[row_index];
-                const auto& row = lane.result.rows[row_index];
+                const auto& row = lane.result.row_at(j, quantum);
+                const bool repeated_after_poll = std::exchange(retired[row_index], true) && polls != 0;
                 if (i || j) {
                     if (steps_ + 1 != first_step + j) std::terminate();
                     if (auto event = begin_active_step<false, true>())
                         return std::optional<std::optional<Event>>{std::in_place, std::move(event)};
                 }
-                verify_current(i, chosen.cursor);
+                verify_current(i, chosen.cursor, polls);
                 if (steps_ != first_step + j || active_block_ != &image_.functions[lane.plan.function].blocks[chosen.cursor] ||
                     &image_.graphs[active_block_->graph] != chosen.graph ||
                     !std::ranges::equal(materialize_inputs(), std::span(row.wires).first(chosen.graph->input_lanes)))
@@ -11711,15 +11714,21 @@ private:
                         resident_fifo_authority_->native_proof(site, ResidentFifoAuthority::NativeProof::middle_trap);
                 }
                 std::optional<Event> event;
+                bool is_poll = false;
+                std::uint32_t resume = nvr::absent;
                 if (row.failed_node) event = fail_step(*row.failed_node);
                 else {
                     auto values = std::span(outputs_).first(chosen.graph->outputs.size());
                     for (std::size_t n = 0; n < values.size(); ++n) values[n] = row.wires[chosen.graph->outputs[n]];
                     if (select(*active_block_, *active_plan_) != row.selected)
                         fault(TrapKind::InvalidTaskOperation, "resident cohort: stale graph selector");
+                    const auto& exit = active_block_->exits[row.selected];
+                    is_poll = exit.kind == nvr::ExitKind::Continue && exit.poll;
+                    resume = exit.resume;
+                    if (is_poll && ((polls + 1 == quantum) != last))
+                        fault(TrapKind::InvalidTaskOperation, "resident cohort: poll retirement ordinal mismatch");
                     recipe.step = steps_;
-                    if (last && lane.result.stop == ReductionStop::Poll)
-                        prepared_resident_requeue_ = &recipe;
+                    if (is_poll && last) prepared_resident_requeue_ = &recipe;
                     struct ResetRecipe {
                         PreparedResidentRequeue*& recipe;
                         ~ResetRecipe() { recipe = nullptr; }
@@ -11733,9 +11742,31 @@ private:
                     }
                     return std::optional<std::optional<Event>>{std::in_place, std::move(event)};
                 }
+                if (repeated_after_poll) {
+                    ++resident.stats.q2_cohort_repeated_after_poll;
+                    if (publish_witness) ++resident.stats.first_q2_cohort[i].repeated_after_poll;
+                }
+                if (is_poll) ++polls;
+                if (is_poll && !last) {
+                    // Canonical q2's first poll is a real charged block,
+                    // not an early publication. Both projected peers (or
+                    // the remaining suffix) stay in exactly the same FIFO.
+                    verify_current(i, resume, polls);
+                    if (quantum != 2 || polls != 1 || !recipe.matches_queue(schedule.runnable))
+                        fault(TrapKind::InvalidTaskOperation, "resident cohort: first poll changed the FIFO");
+                    ++resident.stats.q2_cohort_retained_polls;
+                    if (publish_witness) {
+                        resident.stats.first_q2_cohort[i].first_poll_step = steps_;
+                        resident.stats.first_q2_cohort[i].first_poll_cursor = chosen.cursor;
+                    }
+                }
                 if (last) {
-                    if (!schedule.deciding || !frames_.empty() || resident.current || schedule.runnable.empty() ||
-                        schedule.runnable.back() != ids[i] || resident.find(ids[i]).previous != lane.claim)
+                    const auto& parked = current_task().continuation.suspended();
+                    if (!is_poll || polls != quantum || !schedule.deciding || !frames_.empty() ||
+                        resident.current || schedule.runnable.empty() || schedule.runnable.back() != ids[i] ||
+                        resident.find(ids[i]).previous != lane.claim || parked.size() != lane.plan.depth ||
+                        parked.header(lane.plan.depth - 1).function != lane.plan.function ||
+                        parked.header(lane.plan.depth - 1).block != resume)
                         fault(TrapKind::InvalidTaskOperation, "resident cohort: poll failed to end exact turn");
                     unwind.pulse.accepted_poll = ResidentFifoSite{ids[i], tick + i, steps_, lane.plan.function, chosen.cursor};
                     if (i) ++resident.stats.cohort_peer_turns;

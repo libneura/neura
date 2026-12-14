@@ -136,11 +136,38 @@ public:
         bool active_ = true;
     };
 
+    // Canonical known shared rows only. No provider intent/answer, callbacks,
+    // waits or allocation under the journal mutex. Tickets reserve capacity,
+    // not sequence. The one scheduler authority must finish revalidation
+    // while it can still revoke all native loans, then commit these rows
+    // before releasing an irrevocable, already-armed no-fail effect grant.
+    static constexpr std::size_t max_shared_batch = 64;
+    class SharedBatch {
+    public:
+        SharedBatch(SharedBatch&& other) noexcept
+            : owner_(std::move(other.owner_)), size_(std::exchange(other.size_, 0)) {}
+        SharedBatch& operator=(SharedBatch&&) = delete;
+        SharedBatch(const SharedBatch&) = delete;
+        ~SharedBatch();
+
+        // A wrong span gives no partial commit and retains the reservation.
+        // A closed journal consumes the reservation without writing anything.
+        bool commit(std::span<const Operation> exact_rows);
+
+    private:
+        friend class Journal;
+        SharedBatch(const std::shared_ptr<Storage>& storage, std::size_t size) noexcept
+            : owner_(storage), size_(size) {}
+        std::shared_ptr<Storage> owner_;
+        std::size_t size_;
+    };
+
     Journal(Manifest manifest, std::size_t capacity);
     Journal(const Journal&) = delete;
     Journal& operator=(const Journal&) = delete;
     ~Journal();
     std::optional<Ticket> reserve();
+    [[nodiscard]] std::optional<SharedBatch> reserve_shared_batch(std::size_t count);
     [[nodiscard]] bool finish(std::uint64_t outcome);
     void mark_incomplete();
     [[nodiscard]] State state() const;
@@ -192,6 +219,10 @@ public:
     // Compute and verify a candidate without mutating observable state.
     // Publish it only on committed, inside the caller's transition transaction.
     [[nodiscard]] GateDecision commit(const Operation& operation);
+    // Check a fixed, already-selected shared effect group before publication.
+    // No partial cursor advance on any mismatch, including a different task;
+    // unlike commit(), a known canonical group cannot park on a foreign head.
+    [[nodiscard]] GateDecision commit_shared_batch(std::span<const Operation> exact_rows);
 
     // For an already eligible virtual response, validate its representation
     // and legality against caller-owned pending/lifetime state before returning

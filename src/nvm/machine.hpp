@@ -38,6 +38,7 @@ class TaskObserver;
 class ObservableStream;
 class ResidentSpawnAuthority;
 class ResidentFifoAuthority;
+class ReferenceI32FieldAuthority;
 struct ResidentSpawnCut;
 
 // Test hooks of the shadow-run oracle of NEURA_TIER_CHECK=2
@@ -1322,6 +1323,9 @@ private:
 #ifndef NEURA_WASM_RUNTIME
     friend RunResult run(const nvr::Image&, const Bindings&, std::span<const std::string>, RunLimits, TaskClock*);
 #endif
+
+    friend class ReferenceI32FieldAuthority;
+    Execution(const nvr::Image&, RunLimits, ReferenceI32FieldAuthority&);
 
     static void validate_entry_arguments(const nvr::Image& image, std::uint32_t entry,
                                          std::span<const std::string> arguments);

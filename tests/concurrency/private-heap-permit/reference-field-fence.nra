@@ -1,0 +1,28 @@
+import Std.Program as program;
+
+let Leaf = class (
+    export let field: int = 71;
+    export let neighbor: int = 83;
+);
+
+const work = func(delta: int, repetitions: int) -> bool {
+    let leaf: Leaf = new;
+    let turns = repetitions;
+    while (turns > 0) {
+        leaf.field = leaf.field + delta;
+        turns -= 1;
+    }
+    return leaf.field == 76 && leaf.neighbor == 83;
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope (group) {
+            let child = spawn work(5, 1);
+            if (!child.join()) {
+                return program.ExitCode.Failure;
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

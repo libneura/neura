@@ -193,6 +193,37 @@ std::optional<Journal::Ticket> Journal::reserve() {
     return Ticket(storage_);
 }
 
+Journal::SharedBatch::~SharedBatch() {
+    if (!size_) return;
+    const std::lock_guard lock(owner_->mutex_);
+    owner_->reserved_ -= size_;
+}
+
+bool Journal::SharedBatch::commit(std::span<const Operation> rows) {
+    if (!size_ || rows.size() != size_ || !std::ranges::all_of(rows, [](const Operation& row) {
+        return row.kind == Kind::shared;
+    })) return false;
+    auto& journal = *owner_;
+    const std::lock_guard lock(journal.mutex_);
+    journal.reserved_ -= std::exchange(size_, 0);
+    if (journal.state_ != State::open) return false;
+    for (const auto& row : rows) {
+        const auto sequence = journal.committed_++;
+        journal.events_[sequence] = {sequence, row};
+    }
+    return true;
+}
+
+std::optional<Journal::SharedBatch> Journal::reserve_shared_batch(std::size_t count) {
+    if (!count || count > max_shared_batch) return {};
+    auto& journal = *storage_;
+    const std::lock_guard lock(journal.mutex_);
+    if (journal.state_ != State::open ||
+        count > journal.events_.size() - journal.committed_ - journal.reserved_) return {};
+    journal.reserved_ += count;
+    return SharedBatch(storage_, count);
+}
+
 bool Journal::finish(std::uint64_t outcome) {
     const std::lock_guard lock(storage_->mutex_);
     if (storage_->state_ != State::open || storage_->reserved_ != 0) return false;
@@ -327,6 +358,28 @@ GateDecision Gate::commit(const Operation& operation) {
         return fail(decision, GateStatus::result_mismatch);
     }
     return advance(decision);
+}
+
+GateDecision Gate::commit_shared_batch(std::span<const Operation> rows) {
+    auto decision = inspect();
+    if (decision.status != GateStatus::ready) return decision;
+    if (rows.empty() || rows.size() > Journal::max_shared_batch)
+        return fail(decision, GateStatus::illegal_observation);
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto& row = rows[i];
+        const auto* expected = next_operation(i);
+        decision.sequence = cursor_ + i;
+        decision.expected = expected ? std::optional{key(*expected)} : std::nullopt;
+        decision.attempted = key(row);
+        if (row.kind != Kind::shared) return fail(decision, GateStatus::illegal_observation);
+        if (!expected) return fail(decision, GateStatus::unexpected_event);
+        if (*decision.expected != *decision.attempted) return fail(decision, GateStatus::identity_mismatch);
+        if (expected->input != row.input) return fail(decision, GateStatus::input_mismatch);
+        if (expected->result != row.result) return fail(decision, GateStatus::result_mismatch);
+    }
+    cursor_ += rows.size();
+    decision.status = GateStatus::committed;
+    return decision;
 }
 
 GateDecision Gate::observe(const Operation& attempt, ValidateAnswer validate, const void* context) {

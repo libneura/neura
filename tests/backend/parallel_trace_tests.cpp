@@ -171,9 +171,101 @@ void check_gate(const trace::Manifest& manifest) {
     check(not_virtual.commit(op).status == trace::GateStatus::illegal_observation, "answer must come from virtual path");
 }
 
+void check_shared_batch(const trace::Manifest& manifest) {
+    const std::array<trace::Operation, 3> rows{{
+        {41, 10, 4, 6, 8, 9, trace::Kind::shared, 240},
+        {41, 10, 4, 6, 70, 71, trace::Kind::shared, 241},
+        {52, 11, 6, 7, 80, 81, trace::Kind::shared, 225},
+    }};
+    trace::Journal journal(manifest, rows.size());
+    check(!journal.reserve_shared_batch(0) &&
+          !journal.reserve_shared_batch(trace::Journal::max_shared_batch + 1), "batch rejects impossible size");
+    {
+        auto occupied = journal.reserve();
+        check(occupied && !journal.reserve_shared_batch(rows.size()), "capacity blocked atomically before native grant");
+        check(journal.reserve_shared_batch(2).has_value(), "failed reservation charged no prefix");
+    }
+    {
+        auto batch = journal.reserve_shared_batch(rows.size());
+        check(batch && !journal.finish(10) && !journal.reserve(), "live batch blocks terminal seal and oversubscription");
+        auto moved = std::move(*batch);
+        check(!batch->commit(rows), "moved-from batch cannot publish");
+        check(!moved.commit(std::span(rows).first(2)), "bad final span cannot publish a prefix");
+        auto illegal = rows;
+        illegal.back().kind = trace::Kind::answer;
+        check(!moved.commit(illegal), "virtual answer is not an asserted shared row");
+    }
+    auto reserved = journal.reserve_shared_batch(rows.size());
+    check(reserved && reserved->commit(rows) && !reserved->commit(rows) && journal.finish(10),
+          "exact batch commits once after abandoned reservation");
+    const auto bytes = journal.encode();
+    trace::Journal singles(manifest, rows.size());
+    for (const auto& row : rows) {
+        auto ticket = singles.reserve();
+        check(ticket && ticket->commit([&]() noexcept { return row; }), "same single logical row");
+    }
+    check(singles.finish(10) && bytes == singles.encode(), "shared batch changes no V5 wire byte");
+
+    trace::Gate replay(bytes, manifest, rows.size());
+    check(replay.commit_shared_batch(rows).status == trace::GateStatus::committed &&
+          replay.finish(10).status == trace::GateStatus::complete, "batch replay consumes contiguous canonical rows once");
+    trace::Gate mismatch(bytes, manifest, rows.size());
+    auto wrong = rows;
+    wrong.back().result++;
+    auto refusal = mismatch.commit_shared_batch(wrong);
+    check(refusal.status == trace::GateStatus::result_mismatch && refusal.sequence == 2 &&
+          mismatch.commit(rows.front()).status == trace::GateStatus::result_mismatch,
+          "late mismatch seals gate before publishing actual writes");
+    trace::Gate wrong_owner(bytes, manifest, rows.size());
+    wrong = rows;
+    wrong.back().task++;
+    check(wrong_owner.commit_shared_batch(wrong).status == trace::GateStatus::identity_mismatch,
+          "changed final canonical successor never turns into a replay park");
+
+    trace::Journal closed(manifest, rows.size());
+    auto pending = closed.reserve_shared_batch(rows.size());
+    check(pending.has_value(), "before incomplete");
+    closed.mark_incomplete();
+    check(!pending->commit(rows) && !closed.finish(10), "closed capture never grants a pending native effect");
+    invalid([&]{ (void)closed.encode(); });
+
+    std::optional<trace::Journal::SharedBatch> detached;
+    {
+        trace::Journal short_lived(manifest, rows.size());
+        detached.emplace(std::move(*short_lived.reserve_shared_batch(rows.size())));
+    }
+    check(!detached->commit(rows), "batch outlives journal storage but cannot publish after close");
+
+    // The two rows on each distinct physical recorder must remain
+    // contiguous, even when their competing commit order is not known.
+    trace::Journal raced(manifest, 4);
+    std::array<std::thread, 2> writers;
+    std::atomic<unsigned> ready = 0;
+    for (unsigned i = 0; i < writers.size(); ++i) {
+        writers[i] = std::thread([&, i] {
+            auto writes = std::array{rows[0], rows[1]};
+            for (auto& write : writes) write.task += i;
+            auto offer = raced.reserve_shared_batch(writes.size());
+            check(offer.has_value(), "two atomic reservations fit");
+            ready.fetch_add(1, std::memory_order_release);
+            while (ready.load(std::memory_order_acquire) != 2) std::this_thread::yield();
+            check(offer->commit(writes), "two atomic record group writes fit");
+        });
+    }
+    for (auto& writer : writers) writer.join();
+    check(raced.finish(1), "race seal");
+    const auto race = trace::decode(raced.encode(), manifest, 4);
+    check(race.events.size() == 4 &&
+          race.events[0].operation.task == race.events[1].operation.task &&
+          race.events[2].operation.task == race.events[3].operation.task &&
+          race.events[0].operation.task != race.events[2].operation.task,
+          "no cut interleaves a partially committed shared batch");
+}
+
 int main() {
     trace::Manifest manifest{};
     manifest.back() = 7;
+    check_shared_batch(manifest);
     check_gate(manifest);
     trace::Journal journal(manifest, 2);
     {

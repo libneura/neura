@@ -351,6 +351,78 @@ void pending_worker_scalar_heap_word() {
           heap.field(heap.find(root),1)==dead,"scalar look-alike kept a handle alive or lost the stored bits");
 }
 
+// The helper pauses away from row locks with a copied frontier pending.
+// Each variant performs one real ordinary reference store on the owner.
+void one_changed_row_requires_fresh_physical_proof() {
+    using neura::nvm::Heap;
+    for (int variant=0;variant<3;++variant) {
+        Heap heap;
+        Index cards(4);
+        const auto make=[&](Id layout,std::size_t fields) {
+            const auto physical=heap.create_object(layout,fields);
+            const auto logical=cards.publish({});
+            check(logical && *logical==physical,"physical/copied IDs lost equality");
+            return *logical;
+        };
+        const Id root=make(0,2), old=make(1,1), cycle=make(1,1), next=make(2,0);
+        const Id preserve=variant==0 ? old : 0;
+        heap.set_field(heap.find(root),0,old);
+        heap.set_field(heap.find(root),1,preserve);
+        heap.set_field(heap.find(old),0,cycle);
+        heap.set_field(heap.find(cycle),0,old);
+        const auto shape=std::array{old,preserve};
+        check(cards.replace(root,std::span(shape).first(preserve ? 2 : 1)) &&
+              cards.replace(old,std::array{cycle}) && cards.replace(cycle,std::array{old}),"root graph seed failed");
+        const std::array initial_roots{root,next};
+        // Variant 2 deliberately adds a formerly unreachable target.
+        const auto roots=std::span(initial_roots).first(variant==2 ? 1 : 2);
+        auto job=cards.begin(roots);
+        check(static_cast<bool>(job),"could not arm rewrite test");
+        std::latch pending(1),resume(1);
+        Mark first=Mark::Cancelled;
+        std::jthread worker([&] {
+            first=job->step(1);
+            pending.count_down();
+            resume.wait();
+            finish_on_worker(job,1);
+        });
+        pending.wait();
+        heap.set_field(heap.find(root),0,next);
+        const auto revised=std::array{next,preserve};
+        const auto row=std::span(revised).first(preserve ? 2 : 1);
+        const bool edited=cards.replace_for_exact_recheck(job,root,row);
+        const bool duplicate=cards.replace_for_exact_recheck(job,root,row);
+        resume.count_down();
+        worker.join();
+        check(first==Mark::Pending && edited && !duplicate && !cards.finish_current(job,roots) &&
+              !cards.finish_after_exact_rewrite(job,std::array<Id,1>{old}),
+              "dirty receipt bypassed ordinary current/one-write/typed-root fences");
+        auto result=cards.finish_after_exact_rewrite(job,roots);
+        check(result && result->historical.retained_before_images==1 &&
+              !cards.finish_after_exact_rewrite(job,roots),"historical candidate custody was not one-shot");
+        const auto visit=[&](Heap::Ref ref,const auto& offer) {
+            const std::array<std::size_t,2> fields{0,1};
+            heap.visit_fields_reverse(ref,std::span(fields).first(heap.field_count(ref)),offer);
+        };
+        const bool adopted=heap.install_rooted_closure_cut(result->frontier,result->historical.reachable,roots,visit);
+        check(adopted==(variant==0),"live closure accepted a missing/unrooted member or rejected a preserved set");
+        if (!adopted) {
+            for (auto h=heap.next_live(0);h;h=heap.next_live(h))
+                check(!heap.marked(heap.find(h)),"rejected plan changed a mark before serial fallback");
+            std::vector<std::uint64_t> todo(roots.begin(),roots.end());
+            for (std::size_t i=0;i<todo.size();++i) {
+                const auto ref=heap.find(todo[i]);
+                if (ref && heap.mark(ref)) visit(ref,[&](auto h){todo.push_back(h);});
+            }
+        }
+        std::vector<std::uint64_t> released;
+        heap.sweep([&](auto id,auto){released.push_back(id);});
+        check((variant==0 ? released.empty() : released==std::vector<std::uint64_t>{old,cycle}) &&
+              heap.find(root) && heap.find(next) && heap.field(heap.find(root),0)==next,
+              "ordinary sweep disagreed with the final changed graph");
+    }
+}
+
 // Exercise the existing physical handoff with the checked rooted mask,
 // before any canonical serial mark. This is a Heap composition test,
 // not permission to combine the two application execution modes.
@@ -504,6 +576,7 @@ int main() {
         detach_pending_copied_cut();
         actual_heap_handoff();
         pending_worker_scalar_heap_word();
+        one_changed_row_requires_fresh_physical_proof();
         rooted_mask_to_detached_sweep();
         repeated_concurrent_differential();
         refusal_and_lifetime();

@@ -2068,6 +2068,32 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         set_tests_properties(nvm-native-ordinary-worker-snapshot PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib
             LABELS nvm-scheduler-diagnostics)
 
+        add_executable(neura_writer_v5_encoding_test
+            tests/concurrency/private-heap-permit/writer-v5-encoding.cpp src/nvm/parallel_trace.cpp)
+        target_link_libraries(neura_writer_v5_encoding_test PRIVATE neura_nvr neura_hash)
+        neura_target_defaults(neura_writer_v5_encoding_test)
+        add_test(NAME nvm-private-writer-v5-encoding COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_writer_v5_encoding_test>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/native-object-worker-snapshot.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/private-writer-v5-encoding"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-channel-wake/check.cmake")
+        set_tests_properties(nvm-private-writer-v5-encoding PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib
+            LABELS nvm-scheduler-diagnostics)
+
+        add_executable(neura_reference_field_fence_test
+            tests/concurrency/private-heap-permit/reference-field-fence.cpp src/nvm/parallel_trace.cpp)
+        target_link_libraries(neura_reference_field_fence_test PRIVATE neura_nvm neura_hash)
+        neura_target_defaults(neura_reference_field_fence_test)
+        add_test(NAME nvm-private-reference-field-fence COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_reference_field_fence_test>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/reference-field-fence.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/private-reference-field-fence"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-channel-wake/check.cmake")
+        set_tests_properties(nvm-private-reference-field-fence PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib
+            LABELS nvm-scheduler-diagnostics)
+
         add_executable(neura_live_private_read_test tests/concurrency/private-heap-permit/live-read.cpp src/nvm/parallel_trace.cpp)
         target_link_libraries(neura_live_private_read_test PRIVATE neura_nvm neura_hash)
         neura_target_defaults(neura_live_private_read_test)

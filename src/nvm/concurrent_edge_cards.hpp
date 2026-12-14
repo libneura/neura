@@ -72,6 +72,9 @@ public:
         Id frontier_;
         Result exact_;
     };
+    // Only a historical candidate; the caller must separately validate
+    // order, reachability and closure on the authoritative physical Heap.
+    struct HistoricalRewrite { Id frontier; Result historical; };
     class Job {
     public:
         Job(const Job&) = delete;
@@ -148,6 +151,7 @@ public:
         std::vector<Id> reachable_;
         std::size_t cursor_ = 0, rows_read_ = 0;
         bool done_ = false;
+        Id rewritten_row_=0; // Owner only. A helper never reads this receipt.
         std::atomic<bool> stop_{false};
         std::mutex driver_;
     };
@@ -182,6 +186,25 @@ public:
             return false;
         }
         return change(id, row(edges),retained_own_row);
+    }
+    // The sole exception is explicit, one-shot and never a CurrentCut.
+    // No revision rebasing or waiting for an in-flight helper row read.
+    bool replace_for_exact_recheck(const Ticket& ticket,Id id,std::span<const Id> edges) {
+        require_owner();
+        if (!ticket || active_!=ticket || ticket->rewritten_row_ ||
+            revision_==UINT64_MAX || revision_!=ticket->revision_ || high_!=ticket->frontier_ ||
+            !id || id>high_ || !valid_row(edges)) return false;
+        auto& card=store_->cards[id-1];
+        std::unique_lock lock(card.mutex,std::try_to_lock);
+        if (!lock || !card.current.live || card.saved_epoch==epoch_ ||
+            std::ranges::equal(edges,std::span(card.current.edges).first(card.current.count))) return false;
+        card.before=card.current;
+        card.saved_epoch=epoch_;
+        ++retained_;
+        card.current=row(edges);
+        ++revision_;
+        ticket->rewritten_row_=id;
+        return true;
     }
     bool retire(Id id,bool* original_row_retained=nullptr) {
         require_owner();
@@ -254,6 +277,17 @@ public:
         auto match=finish(ticket);
         if (!match) return {};
         return CurrentCut(epoch,revision_,ticket->frontier_,std::move(*match));
+    }
+    std::optional<HistoricalRewrite> finish_after_exact_rewrite(const Ticket& ticket,std::span<const Id> roots) {
+        require_owner();
+        if (!ticket || active_!=ticket || !ticket->rewritten_row_ || !revision_ ||
+            revision_-1!=ticket->revision_ || high_!=ticket->frontier_ || roots.size()>max_roots ||
+            std::ranges::any_of(roots,[&](Id id){return id>high_;})) return {};
+        std::array<Id,max_roots> normalized{};
+        if (!std::ranges::equal(normalize(roots,normalized),ticket->cut_roots_)) return {};
+        auto historical=finish(ticket);
+        if (!historical) return {};
+        return HistoricalRewrite{ticket->frontier_,std::move(*historical)};
     }
 private:
     static std::span<const Id> normalize(std::span<const Id> roots,std::array<Id,max_roots>& output) {

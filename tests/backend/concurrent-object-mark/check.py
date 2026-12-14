@@ -28,6 +28,7 @@ EARLY = re.compile(rb"early_launched=(\d+) early_adopted=(\d+) early_revoked=(\d
                    rb" early_scalar_exits=(\d+)")
 DETACHED = re.compile(rb"detached_submitted=(\d+) detached_completed=(\d+)")
 HEAP_WRITE = re.compile(rb"early_scalar_heap_writes=(\d+)")
+REF_WRITE = re.compile(rb"early_ref_rewrites=(\d+) early_ref_checked=(\d+) early_ref_revalidated=(\d+)")
 
 
 def check(condition, detail):
@@ -49,7 +50,7 @@ def main(compiler, runner):
 
         def build(fixture):
             image = base / (fixture + ".nvr")
-            options = ["--no-optimize"] if fixture in ("array-overwrite", "early-cut", "early-scalar-write") else []
+            options = ["--no-optimize"] if fixture in ("array-overwrite", "early-cut", "early-scalar-write", "early-ref-write") else []
             subprocess.run([compiler, "build", *options, here / (fixture + ".nra"), "-o", image],
                            env=env, check=True, timeout=30)
             return image
@@ -57,7 +58,7 @@ def main(compiler, runner):
         image = build("overwrite")
 
         def run(mode,image_path=image,cells="600",before=(),args=(),closure=False,early=False,detach=False,
-                scalar_write=False):
+                scalar_write=False,ref_write=False):
             child_env = dict(env)
             if closure:
                 child_env["NEURA_EXPERIMENT_GC_CLOSURE_CUT"] = "1"
@@ -67,6 +68,8 @@ def main(compiler, runner):
                 child_env["NEURA_EXPERIMENT_GC_EARLY_DETACH"] = "1"
             if scalar_write:
                 child_env["NEURA_EXPERIMENT_GC_EARLY_SCALAR_WRITE"] = "1"
+            if ref_write:
+                child_env["NEURA_EXPERIMENT_GC_EARLY_REF_WRITE"] = "1"
             return subprocess.run([runner, "--stats", "--tier=0", "--jit=off",
                 "--max-heap-cells", str(cells), "--gc=" + mode, *before, image_path, "--", *args],
                 env=child_env, capture_output=True, timeout=15)
@@ -199,6 +202,26 @@ def main(compiler, runner):
         unsupported_combo = run(mode,image_path=scalar_subject,closure=True,early=True,detach=True,scalar_write=True)
         check(unsupported_combo.returncode and b"excludes detached release" in unsupported_combo.stderr and
               not SUMMARY.search(unsupported_combo.stderr),unsupported_combo.stderr)
+
+        ref_subject = build("early-ref-write")
+        for args, enabled, expected in (
+            ((), True, (1,1,0,0,1,1,1)),
+            (("x",), True, (1,0,1,0,1,1,0)),
+            (("x","y"), True, (1,0,1,0,0,0,0)),
+            ((), False, (1,0,1,0,0,0,0)),
+        ):
+            baseline = run("serial",image_path=ref_subject,args=args)
+            trial = run(mode,image_path=ref_subject,args=args,closure=True,early=True,ref_write=enabled)
+            early_witness, edge = EARLY.search(trial.stderr), REF_WRITE.search(trial.stderr)
+            check(baseline.returncode == 0 and machine_outcome(trial) == machine_outcome(baseline) and
+                  early_witness and edge and int(early_witness[5]) >= 16 and
+                  (*map(int,early_witness.groups()[:4]),*map(int,edge.groups())) == expected and
+                  DETACHED.search(trial.stderr).groups() == (b"0",b"0"), trial.stderr)
+            print(early_witness.group().decode(),edge.group().decode())
+        for combined in ({"detach":True},{"scalar_write":True}):
+            refused = run(mode,image_path=ref_subject,closure=True,early=True,ref_write=True,**combined)
+            check(refused.returncode and b"early reference write verification excludes" in refused.stderr and
+                  not SUMMARY.search(refused.stderr),refused.stderr)
 
         # Exact immutable text is generated in temporary SDK fixture source,
         # not sent in argv or stored as a large file in the repository.

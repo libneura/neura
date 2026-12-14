@@ -1,0 +1,62 @@
+// Checked reference rewrite over a copied early candidate.
+import Std.Program as program;
+
+let Node = class (export id: int);
+let Wide = class (
+    export let x0: int = 1;
+    export let x1: int = 1;
+    export let x2: int = 1;
+    export let x3: int = 1;
+    export let x4: int = 1;
+    export let x5: int = 1;
+    export let x6: int = 1;
+    export let x7: int = 1;
+    export let x8: int = 1;
+    export let x9: int = 1;
+    export let x10: int = 1;
+    export let x11: int = 1;
+    export let x12: int = 1;
+    export let x13: int = 1;
+    export let x14: int = 1;
+    export let x15: int = 1;
+);
+let Holder = class (export keep: Node) (
+    export let edge: Node = new Node(0);
+    export let scratch: Node = new Node(9);
+    export let wide: Wide = new Wide();
+);
+
+const prepare = func(drop_old: bool) -> Holder {
+    last old = new Node(7);
+    last keep: Node = if (drop_old) new Node(8) else old;
+    last holder: Holder = new Holder(keep);
+    holder.edge = old;
+    return holder;
+};
+
+const original_id = func(holder: Holder) -> int => holder.edge.id;
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last drop_old = args.length == 1;
+        last same = args.length == 2;
+        last holder = prepare(drop_old);
+        if (original_id(holder) != 7) { return program.ExitCode.Failure; }
+        last replacement: Node = if (same) holder.edge else new Node(13);
+        // Leave the initial soft collection for the later Wide allocation.
+        for (let i = 0; i < 94; i += 1) {
+            holder.scratch = new Node(i);
+        }
+        let sum: int64 = 0;
+        for (let i = 0; i < 180000; i += 1) {
+            sum += (i & 7) as int64;
+        }
+        holder.edge = replacement;
+        holder.wide = new Wide();
+        last expected = if (same) 7 else 13;
+        last kept = if (drop_old) 8 else 7;
+        return if (sum == 630000 && holder.edge.id == expected && holder.keep.id == kept &&
+                   holder.scratch.id == 93 && holder.wide.x0 == 1)
+            program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

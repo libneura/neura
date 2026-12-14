@@ -1964,3 +1964,89 @@ structured scope, with writes to differing scalar fields and a real
 later-path inbound alias and arithmetic trap. The fixed small cohort
 rule is not a general mutable graph scheduler, guarantees no throughput
 improvement, and adds no supported recording mode.
+
+### Private typed writer replay prerequisite (no runtime admission)
+
+The native ordinary writer projection is **not** admitted to an existing
+replay policy. The older resident FIFO Block record compares the chosen
+exit and a digest of the graph's output wires. Slot and constant exit
+operands need not appear in those wires, and a checked WriteField still
+needs its actual receiver, layout, field, initialized preimage and scalar
+result. Similarly a ReadField's initialized result is produced after
+the pre-exit Block hook. A successful old Block is not a field commitment.
+The native writer also physically publishes on the worker grant before
+the authority's no-throw FIFO row retirement; appending old-style records
+after this grant cannot make a short journal safe.
+
+The prerequisite is a pair of exact shared rows under a **new policy
+manifest domain**. For a verified initialized, single-field signed i32
+WriteField in the actual NVR image, the first row binds task, function,
+block, charged logical step, tick, non-reused logical allocation handle,
+layout and field. The second binds the same logical site and allocation,
+selected exit ordinal, old signed i32 bits, the verified field type and
+the new signed i32 bits. They are exact fixed fields, not graph-output
+digests; neither a native pointer nor a worker/lane ID is serialized.
+The encoder checks immutable exact-layout NVR shape; it does **not**
+prove object identity, absence of aliases, privacy, GC, initialization
+or scope lifetime. These are checked by the already responsible VM
+authority before calling it. Nothing here exposes a trace value as a
+guest input or virtual provider answer.
+
+A bounded journal shared batch reserves the entire row count before any
+irreversible transition, publishes contiguous rows under the journal leaf
+lock without an effect callback, and returns every unspent reservation
+on abandonment. Reservation order is not publication order. A separately
+manifested replay authority can compare a known selected shared effect
+group before publication: any unmatched suffix refuses the entire group
+without passing earlier comparisons through to the runtime. This is not
+a replay chooser and cannot substitute for canonical task eligibility.
+It has no provider operations and does not change previous V5 wire bytes.
+
+The next VM cut must preserve full per-row selected/Block provenance
+(including every canonical retired prefix/suffix row), prove typed
+preimages while heaps and borrowed frames are still rooted and quiescent,
+reserve/stage exact selected/Block/effect rows before releasing every
+armed writer, and reject stale input, a missed FIFO choice, an alias or
+budget/transport failure before that point. The existing authority must
+unconditionally own the ensuing no-fail, no-grow ordered retirement; if
+that cannot be guaranteed the capture fails closed without a grant.
+An eventual fresh single-worker replay must independently run all canonical
+rows, recompute exact typed field operations before its own single write,
+and never run native duplicate effects. Recordings with traps, unsupported
+operations, real host effects, or incomplete capture must remain refused
+until separately qualified. The compiled fixture currently qualifies only
+the codec against the real NVR read-dependent writer shape plus atomic
+recording and checking of its prospective effect rows, not a recorded
+managed effect or multicore replay.
+
+### Fixed serial evidence for the canonical field-effect fence
+
+One independent private diagnostic tape can now observe an actual pair in
+the ordinary Tier-0 Reference interpreter. Its manifest binds the exact
+verified host-free image, its exact read/write sites, empty arguments and
+the bounded single-authority runtime policy. A selected initialized i32
+ReadField copies the canonical word and reserves the entire four-row
+journal cut before installing its result. No store is authorized by the
+read. The actual selected successor uses its original canonical checked
+graph/operand materialization; a same-task, same-tick, next-charged-step
+WriteField independently verifies the same initialized backing and old
+word, then commits the cut immediately before the ordinary heap setter.
+This excludes retained storage aliases, polymorphic receivers, extra
+exit assignments, resource-dependent scheduling, foreign operations and
+nonadjacent sites. There is no worker ownership or managed mutation
+permission in this tape. Capture and replay both do their own sole actual
+write in separate executions; no replay input is substituted for a guest
+value. Checked guest traps still remain guest traps and do not yield an
+exportable successful capture.
+
+The ordinary compiled one-child fixture still checks the real written
+value and its neighbor. An independently framed wrong logical allocation,
+old or new word, or short operation group refuses before the setter,
+with the charged logical step retained and the initialized heap cell
+unchanged. After such a refusal that VM cannot continue. Partial capture
+cannot seal, including a capacity refusal at the read or abandonment
+before the successor. This is actual Reference-to-Reference capture and
+replay of one fenced managed effect, **not** general recording of all
+runtime events or native cohort replay. The prior native-writer trace
+refusal remains until full projection/retirement evidence can be staged
+and guaranteed before its indivisible write grant.

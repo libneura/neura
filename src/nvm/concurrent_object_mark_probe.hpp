@@ -22,22 +22,24 @@ public:
     static constexpr auto max_cards = Index::max_cards;
     static constexpr auto max_batch = Index::max_batch;
     static constexpr std::size_t max_concat_operands=16;
-    explicit ConcurrentObjectMarkProbe(Id capacity,bool closure,bool early,bool detach,bool scalar_write)
+    explicit ConcurrentObjectMarkProbe(Id capacity,bool closure,bool early,bool detach,bool scalar_write,bool ref_write)
         : cards_(std::make_unique<Index>(capacity)),closure_requested_(closure),early_enabled_(early),
-          detached_enabled_(early && detach),scalar_write_enabled_(early && scalar_write) {}
+          detached_enabled_(early && detach),scalar_write_enabled_(early && scalar_write),
+          ref_write_enabled_(early && ref_write) {}
     ConcurrentObjectMarkProbe(const ConcurrentObjectMarkProbe&) = delete;
     ~ConcurrentObjectMarkProbe() {
         finish();
         revoke_early(); // Shutdown owns the only early helper join.
         if (early_worker_.joinable()) early_worker_.join();
         std::fprintf(stderr,
-            "gc-object-shadow: epochs=%zu verified=%zu overlaps=%zu before_images=%zu fallback=%zu task_overlaps=%zu suspended_roots=%zu array_writes=%zu array_cut_rows=%zu array_verified_overlap=%zu array_cap_fallback=%zu array_active_fallback=%zu region_array_releases=%zu region_array_verified_retire=%zu current_cut_verified=%zu current_cut_rejected=%zu current_cut_installed=%zu rooted_cut_installed=%zu rooted_cut_declined=%zu rooted_cut_pressure=%zu early_launched=%zu early_adopted=%zu early_revoked=%zu early_pending=%zu early_scalar_exits=%zu detached_submitted=%zu detached_completed=%zu early_scalar_heap_writes=%zu\n",
+            "gc-object-shadow: epochs=%zu verified=%zu overlaps=%zu before_images=%zu fallback=%zu task_overlaps=%zu suspended_roots=%zu array_writes=%zu array_cut_rows=%zu array_verified_overlap=%zu array_cap_fallback=%zu array_active_fallback=%zu region_array_releases=%zu region_array_verified_retire=%zu current_cut_verified=%zu current_cut_rejected=%zu current_cut_installed=%zu rooted_cut_installed=%zu rooted_cut_declined=%zu rooted_cut_pressure=%zu early_launched=%zu early_adopted=%zu early_revoked=%zu early_pending=%zu early_scalar_exits=%zu detached_submitted=%zu detached_completed=%zu early_scalar_heap_writes=%zu early_ref_rewrites=%zu early_ref_checked=%zu early_ref_revalidated=%zu\n",
             epochs_, verified_, overlaps_, copied_, fallbacks_, task_overlaps_, suspended_roots_,
             array_writes_,array_cut_rows_,array_verified_overlap_,array_cap_fallback_,array_active_fallback_,
             region_array_releases_,region_array_verified_retire_,current_cut_verified_,current_cut_rejected_,current_cut_installed_,
             rooted_cut_installed_,rooted_cut_declined_,rooted_cut_pressure_,
             early_launched_,early_adopted_,early_revoked_,early_pending_,early_scalar_exits_,
-            detached_submitted_,detached_completed_,early_scalar_heap_writes_);
+            detached_submitted_,detached_completed_,early_scalar_heap_writes_,
+            early_ref_rewrites_,early_ref_checked_,early_ref_revalidated_);
     }
 
     bool active() const { return cards_ != nullptr; }
@@ -45,7 +47,15 @@ public:
         revoke_early();
         if (cards_ && cards_->publish(edges) != handle) fallback();
     }
-    void write(std::uint64_t handle,std::span<const Id> edges,bool typed_mutation,bool on_child,bool array) {
+    void write(std::uint64_t handle,std::span<const Id> edges,bool typed_mutation,bool on_child,bool array,
+               bool recheck=false) {
+        if (recheck) {
+            if (allows_ref_write() && typed_mutation && !array && handle<=UINT32_MAX &&
+                cards_->replace_for_exact_recheck(early_->ticket,static_cast<Id>(handle),edges))
+                ++early_ref_rewrites_;
+            else fallback();
+            return;
+        }
         revoke_early();
         if (!cards_) return;
         bool retained_own_row=false;
@@ -93,6 +103,7 @@ public:
         return scalar_write_enabled_ && early_live_ && !early_scalar_heap_writes_;
     }
     void note_scalar_write() { ++early_scalar_heap_writes_; }
+    bool allows_ref_write() const { return ref_write_enabled_ && early_live_ && !early_ref_rewrites_; }
 
     // Called for selected canonical exits, before applying any assignment.
     // A streak avoids attempting a speculative cut during ordinary object
@@ -147,15 +158,27 @@ public:
         }
         // try_lock inside finish_current; never obtain the result by
         // waiting or by advancing this helper on the owner.
-        auto cut=cards_->finish_current(early_->ticket,fresh_roots);
-        if (cut) {
+        const auto validate=[&](auto frontier,const Index::Result& result) {
             try {
-                if (commit(cut->frontier(),fresh_roots,std::span<const Id>(cut->exact().reachable))) {
+                if (commit(frontier,fresh_roots,std::span<const Id>(result.reachable))) {
                     early_live_=false;
                     ++early_adopted_;
                     return true;
                 }
             } catch (const std::bad_alloc&) {}
+            return false;
+        };
+        if (early_ref_rewrites_) {
+            auto historical=cards_->finish_after_exact_rewrite(early_->ticket,fresh_roots);
+            if (historical) {
+                ++early_ref_checked_;
+                if (validate(historical->frontier,historical->historical)) {
+                    ++early_ref_revalidated_;
+                    return true;
+                }
+            }
+        } else if (auto cut=cards_->finish_current(early_->ticket,fresh_roots)) {
+            if (validate(cut->frontier(),cut->exact())) return true;
         }
         revoke_early();
         return false;
@@ -333,7 +356,8 @@ private:
     std::size_t region_array_releases_=0,region_array_verified_retire_=0,current_cut_verified_=0,current_cut_rejected_=0;
     std::size_t current_cut_installed_=0;
     bool current_attempted_=false;
-    const bool closure_requested_,early_enabled_,detached_enabled_,scalar_write_enabled_;
+    const bool closure_requested_,early_enabled_,detached_enabled_,scalar_write_enabled_,ref_write_enabled_;
+    std::size_t early_ref_rewrites_=0,early_ref_checked_=0,early_ref_revalidated_=0;
     std::size_t detached_submitted_=0,detached_completed_=0,early_scalar_heap_writes_=0;
     std::size_t rooted_cut_installed_=0,rooted_cut_declined_=0,rooted_cut_pressure_=0;
     struct Early {

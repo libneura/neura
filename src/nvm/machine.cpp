@@ -3,6 +3,7 @@
 #include "observable_stream.hpp"
 #include "resident_spawn_authority.hpp"
 #include "resident_fifo_authority.hpp"
+#include "reference_field_authority.hpp"
 #include "providers.hpp"
 
 #include "addressable.hpp"
@@ -1123,14 +1124,15 @@ public:
 #ifndef NEURA_WASM_RUNTIME
           , detail::ResidentHostWaitProbe* host_probe = nullptr
 #endif
-          )
+          , ReferenceI32FieldAuthority* reference_field = nullptr)
         : image_(image), types_(image), limits_(limits), ceiling_steps_(limits.max_steps), resident_spawn_authority_(replay),
-          resident_fifo_authority_(fifo_trace), entry_(entry) {
+          resident_fifo_authority_(fifo_trace), reference_field_(reference_field), entry_(entry) {
 #ifndef NEURA_WASM_RUNTIME
         resident_host_probe_ = host_probe;
 #endif
         check_device();
         check_task_settings();
+        if (reference_field_) reference_field_->attach(image_);
         const bool early_fifo_attach = resident_fifo_authority_ && (resident_fifo_authority_->numeric_adoption() ||
                                         resident_fifo_authority_->global_step_denial_limit() || resident_host_trace());
         if (early_fifo_attach) resident_fifo_authority_->attach(image_, arguments);
@@ -1170,6 +1172,7 @@ public:
     ~State() {
         if (resident_spawn_authority_ && !finished_) resident_spawn_authority_->abandon();
         if (resident_fifo_authority_ && !finished_) resident_fifo_authority_->abandon();
+        if (reference_field_ && !finished_) reference_field_->abandon();
         if (limits_.observable_stream && !finished_) limits_.observable_stream->abandon();
 #ifndef NEURA_WASM_RUNTIME
         stop_resident_scope();
@@ -1269,8 +1272,12 @@ public:
         const bool detach=early && release && std::string_view(release)=="1";
         const auto* scalar=std::getenv("NEURA_EXPERIMENT_GC_EARLY_SCALAR_WRITE");
         const bool scalar_write=early && scalar && std::string_view(scalar)=="1";
+        const auto* ref=std::getenv("NEURA_EXPERIMENT_GC_EARLY_REF_WRITE");
+        const bool ref_write=early && ref && std::string_view(ref)=="1";
         if (detach && scalar_write)
             throw std::invalid_argument("early scalar heap write verification excludes detached release");
+        if (ref_write && (detach || scalar_write))
+            throw std::invalid_argument("early reference write verification excludes scalar-write and detached release trials");
         // Positive allowlist: anything with another route to managed
         // writes, object identities/aliases or retention is ineligible.
         if (item_ || image_.native_library || !image_.callbacks.empty() || !image_.imports.empty() ||
@@ -1358,7 +1365,7 @@ public:
             }
         try {
             concurrent_object_probe_=std::make_unique<detail::ConcurrentObjectMarkProbe>(
-                detail::ConcurrentEdgeCards::max_cards,closure,early,detach,scalar_write);
+                detail::ConcurrentEdgeCards::max_cards,closure,early,detach,scalar_write,ref_write);
         } catch (const std::bad_alloc&) {
             std::fputs("gc-object-shadow: disabled (initial bounded allocation failed)\n", stderr);
         }
@@ -1899,7 +1906,8 @@ public:
 #endif
     {
         if ((resident_spawn_authority_ && resident_spawn_authority_->failed()) ||
-            (resident_fifo_authority_ && resident_fifo_authority_->failed()))
+            (resident_fifo_authority_ && resident_fifo_authority_->failed()) ||
+            (reference_field_ && reference_field_->failed()))
             throw std::invalid_argument("a refused resident replay cannot advance");
 #ifndef NEURA_WASM_RUNTIME
         require_resident_authority_thread();
@@ -2111,7 +2119,8 @@ public:
 #endif
     {
         if ((resident_spawn_authority_ && resident_spawn_authority_->failed()) ||
-            (resident_fifo_authority_ && resident_fifo_authority_->failed()))
+            (resident_fifo_authority_ && resident_fifo_authority_->failed()) ||
+            (reference_field_ && reference_field_->failed()))
             throw std::invalid_argument("a refused resident replay cannot advance");
 #ifndef NEURA_WASM_RUNTIME
         require_resident_authority_thread();
@@ -3412,6 +3421,8 @@ private:
         if (!limits_.keep_regions_at_end) release_all_regions();
         finished_ = std::move(event);
         if (resident_fifo_authority_) resident_fifo_authority_->finished();
+        if (reference_field_) reference_field_->finish(finished_->kind == Event::Kind::Completed
+            ? std::optional{static_cast<std::uint32_t>(finished_->status)} : std::nullopt);
         stop_tracking_heap();
 #ifndef NEURA_WASM_RUNTIME
         if (resident_spawn_authority_ && !resident_spawn_authority_->failed()) {
@@ -4427,7 +4438,8 @@ private:
                   ObjectMark::max_edges==Heap::max_rooted_cut_edges &&
                   ObjectMark::max_roots==Heap::max_rooted_cut_roots);
 
-    void update_concurrent_object_card(std::uint64_t handle, bool new_entry, bool typed_mutation = false) {
+    void update_concurrent_object_card(std::uint64_t handle, bool new_entry, bool typed_mutation = false,
+                                       bool recheck=false) {
         auto& proof = *concurrent_object_probe_;
         if (!proof.active()) return;
         try {
@@ -4463,7 +4475,8 @@ private:
             }
             const auto edges = std::span(row).first(used);
             if (new_entry) proof.publish(handle, edges);
-            else proof.write(handle,edges,typed_mutation,scheduler_ && scheduler_->current!=0,kind==EntryKind::Array);
+            else proof.write(handle,edges,typed_mutation,scheduler_ && scheduler_->current!=0,
+                             kind==EntryKind::Array,recheck);
         } catch (const std::bad_alloc&) { proof.fallback(); }
     }
 
@@ -4530,6 +4543,39 @@ private:
         return allowed;
     }
 
+    bool early_ref_heap_write_shape(const nvr::Exit& exit) const {
+        return exit.kind==nvr::ExitKind::State && exit.operation==nvr::StateOp::WriteField &&
+               exit.arguments.size()==2 && type(exit.arguments[0].type).kind==nvr::TypeKind::Object &&
+               type(exit.arguments[1].type).kind==nvr::TypeKind::Object;
+    }
+
+    bool qualify_early_ref_heap_write(const nvr::Exit& exit,Heap::Ref item,std::uint64_t new_handle) {
+        auto& proof=*concurrent_object_probe_;
+        if (!proof.early_live()) return false;
+        bool allowed=proof.allows_ref_write() && early_ref_heap_write_shape(exit) &&
+            exact_object_closure_context() && !heap_.has_storage_aliases() &&
+            heap_.kind(item)==EntryKind::Object && heap_.type(item)==type(exit.arguments[0].type).reference &&
+            !heap_.in_region(item) && !heap_.has_published_storage(item) &&
+            exit.immediate<heap_.field_count(item) && heap_.field_count(item)<=ObjectMark::max_edges &&
+            exit.immediate<image_.layouts[heap_.type(item)].fields.size() &&
+            image_.layouts[heap_.type(item)].fields[exit.immediate]==exit.arguments[1].type &&
+            heap_.initialized(item,exit.immediate);
+        if (allowed) {
+            const auto old_handle=heap_.field(item,exit.immediate);
+            const auto target_layout=type(exit.arguments[1].type).reference;
+            const auto plain_target=[&](auto handle) {
+                const auto found=heap_.find(handle);
+                return found && heap_.kind(found)==EntryKind::Object && heap_.type(found)==target_layout &&
+                       !heap_.in_region(found) && !heap_.has_published_storage(found);
+            };
+            // A valid guest write can still fail this trial. No optional
+            // handle inspection adds a trap or touches the ordinary effect.
+            allowed=old_handle!=new_handle && plain_target(old_handle) && plain_target(new_handle);
+        }
+        if (!allowed) proof.revoke_early();
+        return allowed;
+    }
+
     void note_early_object_exit(const Frame& frame,const nvr::Exit& exit) {
         auto& proof=*concurrent_object_probe_;
         if (!proof.early_enabled() || !proof.active()) return;
@@ -4565,8 +4611,9 @@ private:
             // A single exact scalar overwrite can preserve this ticket.
             // Shape is only a precondition; the actual State handler must
             // still validate live typed physical storage before committing.
-            const bool defer_to_write=scalar_slots && proof.allows_scalar_write() &&
-                early_scalar_heap_write_shape(exit);
+            const bool defer_to_write=scalar_slots &&
+                ((proof.allows_scalar_write() && early_scalar_heap_write_shape(exit)) ||
+                 (proof.allows_ref_write() && early_ref_heap_write_shape(exit)));
             if (!to_soft_cut && !defer_to_write) proof.revoke_early();
         }
         if (proof.preview_after_scalar(scalar)) {
@@ -19531,6 +19578,38 @@ private:
 #endif
     }
 
+    std::optional<ReferenceI32FieldAuthority::Word> reference_field_word(
+            const nvr::Exit& exit, Heap::Ref item, std::uint64_t handle,
+            bool writing, std::optional<std::uint64_t> new_bits) {
+        const auto plan = reference_field_->sites();
+        const auto frame = frames_.back();
+        if (frame.function != plan.function || frame.block != (writing ? plan.write_block : plan.read_block))
+            return {};
+        const auto selected = writing ? plan.write_exit : plan.read_exit;
+        const auto& fn = image_.functions[frame.function];
+        const auto& exits = fn.blocks[frame.block].exits;
+        // The fixed verified selected cut cannot publish an alternate exit,
+        // aliases, assignments, retyped fields or a missing initialized word.
+        // This is serial custody, not the stronger parallel ownership proof.
+        const auto layout = heap_.type(item);
+        if (selected >= exits.size() || &exit != &exits[selected] ||
+            !scheduler_ || !scheduler_->current || !exit.assignments.empty() ||
+            heap_.kind(item) != EntryKind::Object || heap_.has_storage_aliases() ||
+            heap_.has_published_storage(item) || heap_.retained_storage(handle) ||
+            layout >= image_.layouts.size() || exit.immediate >= image_.layouts[layout].fields.size() ||
+            type(exit.arguments.front().type) != nvr::Type{nvr::TypeKind::Object, 0, layout} ||
+            type(image_.layouts[layout].fields[exit.immediate]) != nvr::Type{nvr::TypeKind::Signed, 32} ||
+            !heap_.initialized(item, exit.immediate) ||
+            (!writing && exit.arguments.size() != 1) || (writing && (!new_bits || exit.arguments.size() != 2))) {
+            reference_field_->reject();
+            std::terminate();
+        }
+        const auto old = heap_.field(item, exit.immediate);
+        return ReferenceI32FieldAuthority::Word{
+            {scheduler_->current, scheduler_->ticks, steps_, frame.function, frame.block}, selected,
+            handle, layout, static_cast<std::uint32_t>(old), static_cast<std::uint32_t>(new_bits.value_or(old))};
+    }
+
     std::uint64_t state(const nvr::Exit& exit, const std::vector<std::uint64_t>& args) {
         const auto& types = exit.arguments;
         switch (exit.operation) {
@@ -19644,16 +19723,29 @@ private:
 #endif
             {
                 const auto item = state_receiver(exit, args[0]);
-                if (heap_.initialized(item, exit.immediate)) return heap_.field(item, exit.immediate);
+                if (heap_.initialized(item, exit.immediate)) {
+                    if (reference_field_) [[unlikely]] {
+                        if (const auto word = reference_field_word(exit, item, args[0], false, {}))
+                            reference_field_->read(*word);
+                    }
+                    return heap_.field(item, exit.immediate);
+                }
             }
             if (args.size() == 2) return args[1];
             fault(TrapKind::UninitializedField, "field " + std::to_string(exit.immediate));
         }
         case nvr::StateOp::WriteField: {
             const auto item = state_receiver(exit, args[0]);
+            const auto traced = reference_field_ ?
+                reference_field_word(exit, item, args[0], true, args.size() == 2 ? std::optional{args[1]} : std::nullopt) : std::nullopt;
+            if (traced) reference_field_->before_store(*traced);
 #ifndef NEURA_WASM_RUNTIME
-            const bool early_scalar_write=concurrent_object_probe_ && concurrent_object_probe_->early_live() &&
-                qualify_early_scalar_heap_write(exit,item);
+            bool early_scalar_write=false,early_ref_write=false;
+            if (concurrent_object_probe_ && concurrent_object_probe_->early_live()) {
+                if (concurrent_object_probe_->allows_ref_write() && args.size()==2)
+                    early_ref_write=qualify_early_ref_heap_write(exit,item,args[1]);
+                else early_scalar_write=qualify_early_scalar_heap_write(exit,item);
+            }
 #endif
             for (std::size_t i = 1; i < args.size(); ++i) {
                 const auto at = exit.immediate + static_cast<std::uint32_t>(i - 1);
@@ -19664,13 +19756,14 @@ private:
                                                      heap_.initialized(item, at), args[i]});
                 heap_.set_field(item, at, args[i]);
             }
+            if (traced) reference_field_->after_store();
 #ifndef NEURA_WASM_RUNTIME
             if (early_scalar_write) concurrent_object_probe_->note_scalar_write();
             if (concurrent_object_probe_ && concurrent_object_probe_->active()) [[unlikely]] {
                 const auto& fields = image_.layouts[heap_.type(item)].fields;
                 const auto changed = std::span(fields).subspan(exit.immediate, args.size() - 1);
                 if (std::ranges::any_of(changed, [&](auto slot) { return nvr::is_reference(type(slot).kind); }))
-                    update_concurrent_object_card(args[0], false, true);
+                    update_concurrent_object_card(args[0],false,true,early_ref_write);
             }
 #endif
             return 0;
@@ -20377,6 +20470,7 @@ private:
     std::uint64_t scoped_credit_generation_ = 0;
     ResidentSpawnAuthority* resident_spawn_authority_ = nullptr;
     ResidentFifoAuthority* resident_fifo_authority_ = nullptr;
+    ReferenceI32FieldAuthority* reference_field_ = nullptr;
 #ifndef NEURA_WASM_RUNTIME
     detail::ResidentHostWaitProbe* resident_host_probe_ = nullptr;
 #endif
@@ -21219,6 +21313,37 @@ Execution::Execution(const nvr::Image& image, std::span<const std::string> args,
                      ResidentFifoAuthority& replay)
     : state_(std::make_unique<State>(image, args, limits, std::nullopt, nullptr, &replay)) {}
 
+Execution::Execution(const nvr::Image& image, RunLimits limits, ReferenceI32FieldAuthority& trace)
+    : state_(std::make_unique<State>(image, std::span<const std::string>{}, limits, std::nullopt, nullptr, nullptr,
+#ifndef NEURA_WASM_RUNTIME
+                                    nullptr,
+#endif
+                                    &trace)) {}
+
+std::unique_ptr<Execution> ReferenceI32FieldAuthority::start(const nvr::Image& image, ReferenceI32FieldAuthority& tape) {
+    if (!image.transferable_layouts || !image.imports.empty() || !image.callbacks.empty() || image.native_library ||
+        tier_shadow_enabled() || tier_check_enabled() || std::getenv("NEURA_EXPERIMENT_GC_JOURNAL") ||
+        std::getenv("NEURA_VERIFY_VM_ROOTS"))
+        throw std::invalid_argument("private field tape requires host-free plain Reference");
+    for (const auto& fn : image.functions) for (const auto& block : fn.blocks) for (const auto& exit : block.exits) {
+        if (exit.kind == nvr::ExitKind::Host ||
+            (exit.kind == nvr::ExitKind::Scheduler &&
+             !(exit.scheduler == nvr::SchedulerOp::ScopeEnter && exit.arguments.empty()) &&
+             exit.scheduler != nvr::SchedulerOp::ScopeExit && exit.scheduler != nvr::SchedulerOp::Spawn &&
+             exit.scheduler != nvr::SchedulerOp::Join) ||
+            (exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::Kernel))
+            throw std::invalid_argument("unsupported operation for private field tape");
+    }
+    RunLimits limits;
+    limits.tier = 0;
+    limits.jit = jit::Mode::Off;
+    limits.task_quantum = 1;
+    limits.max_tasks = 3;
+    limits.max_steps = 4096;
+    limits.profile = true;
+    return std::unique_ptr<Execution>(new Execution(image, limits, tape));
+}
+
 ResidentSpawnCut Execution::resident_spawn_cut() const { return state_->resident_spawn_cut(); }
 
 Execution::Execution(const nvr::Image& image, std::uint32_t entry, std::span<const std::string> arguments,
@@ -21544,6 +21669,7 @@ std::uint64_t Execution::peak_tasks() const { return state_->peak_tasks(); }
 #ifndef NEURA_WASM_RUNTIME
 std::vector<Execution::Tier3Frame> Execution::tier3_frames() const { return state_->tier3_frames(); }
 Execution::Tier3Ending Execution::tier3_run(const tier3::Program& program, std::uint32_t entry) {
+    if (state_->reference_field_) throw std::logic_error("private field tape has only canonical advancement");
     return state_->tier3_run(program, entry);
 }
 std::vector<std::uint64_t> Execution::heap_snapshot() const { return state_->heap_snapshot(); }
@@ -21568,6 +21694,7 @@ void Execution::deliver(std::uint64_t sequence, const HostCompletion& completion
     if (state_->shadow_) state_->shadow_deliver(sequence, completion);
 }
 std::size_t Execution::advance_clock(std::int64_t now) {
+    if (state_->reference_field_) throw std::logic_error("private field tape has only canonical advancement");
     const auto expired = state_->advance_clock(now);
     if (state_->shadow_) state_->shadow_advance_clock(now, expired);
     return expired;
@@ -21588,6 +21715,7 @@ std::string Execution::location(std::uint32_t function, std::uint32_t block) con
 }
 
 std::optional<Event> Execution::begin_step(GraphStep& step) {
+    if (state_->reference_field_) throw std::logic_error("private field tape has only canonical advancement");
     if (state_->limits_.observable_stream && state_->limits_.observable_stream->allows_async_checkpoint())
         state_->unsupported_observable("mixed async checkpoint requires whole reference or slice advancement");
     auto event = state_->begin_step(step);
@@ -21596,12 +21724,14 @@ std::optional<Event> Execution::begin_step(GraphStep& step) {
 }
 
 std::optional<Event> Execution::finish_step(std::span<const std::int64_t> outputs) {
+    if (state_->reference_field_) throw std::logic_error("private field tape has only canonical advancement");
     auto event = state_->finish_step(outputs);
     if (event && state_->shadow_) state_->shadow_event(*event);
     return event;
 }
 
 Event Execution::fail_step(std::size_t node) {
+    if (state_->reference_field_) throw std::logic_error("private field tape has only canonical advancement");
     auto event = state_->fail_step(node);
     if (state_->shadow_) state_->shadow_event(event);
     return event;

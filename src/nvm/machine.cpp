@@ -11026,7 +11026,8 @@ private:
     };
 
     static void reduce_native(const FrameStack& held, const ReductionPlan& plan,
-                              ReductionWorkspace& output) noexcept {
+                              ReductionWorkspace& output, void (*checkpoint)(void*) noexcept = nullptr,
+                              void* checkpoint_context = nullptr) noexcept {
         // Only slots in immutable scalar descriptors may be loaded. Reads
         // consult this local overlay first; the actual continuation is const.
         std::array<std::optional<std::uint64_t>, ScalarSliceJob::max_slots> delta{};
@@ -11078,7 +11079,9 @@ private:
             if (lane != block.graph->input_lanes) std::terminate();
             output.order[output.executed++] = n;
             visited[n] = true;
-            row.failed_node = evaluate_nodes(*block.graph, row.wires);
+            row.failed_node = checkpoint && output.executed == 1 ?
+                evaluate_kernel<true, true>(*block.graph, row.wires, checkpoint, checkpoint_context) :
+                evaluate_nodes(*block.graph, row.wires);
             if (row.failed_node) { output.stop = ReductionStop::GraphOverflow; return; }
             std::uint32_t selector = 0;
             for (unsigned bit = 0; bit < block.selector_width; ++bit) {
@@ -11107,6 +11110,51 @@ private:
                 delta[exit.assignments[i].first] = writes[i];
             cursor = exit.resume;
         }
+    }
+
+    bool prepare_reduction_plan(const FrameStack& stack, std::size_t allowed,
+                                ReductionPlan& plan, ReductionWorkspace& output) {
+        if (stack.empty() || !allowed || allowed > reduction_blocks) return false;
+        plan.depth = stack.size();
+        plan.credit = allowed;
+        const auto& header = stack.header(plan.depth - 1);
+        plan.function = header.function;
+        plan.initial_cursor = header.block;
+        const auto& fn = image_.functions[plan.function];
+        if (fn.frame_types.size() > ScalarSliceJob::max_slots || !stack.hooks.empty()) return false;
+        const auto prepare = [&](std::uint32_t cursor, std::size_t slot) {
+            ScalarGraphBlock verified;
+            if (!prepare_scalar_block(fn, cursor, verified)) return false;
+            output.rows[slot].wires = std::move(verified.wires);
+            plan.blocks[slot] = {verified.graph, cursor, verified.selector, verified.selector_width,
+                                 std::move(verified.inputs), std::move(verified.exits), verified.exit_count, {}};
+            for (std::size_t i = 0; i < verified.exit_count; ++i) {
+                const auto& exit = fn.blocks[cursor].exits[i];
+                if (exit.kind == nvr::ExitKind::Trap) plan.blocks[slot].terminals[i] = ReductionStop::Trap;
+                else if (exit.kind == nvr::ExitKind::Continue && exit.poll)
+                    plan.blocks[slot].terminals[i] = ReductionStop::Poll;
+            }
+            return true;
+        };
+        if (!prepare(plan.initial_cursor, 0)) return false;
+        plan.count = 1;
+        for (std::size_t i = 0; i < plan.count && plan.count < allowed; ++i) {
+            const auto& current = plan.blocks[i];
+            for (std::size_t n = 0; n < current.exit_count && plan.count < allowed; ++n) {
+                const auto next = current.exits[n].resume;
+                auto prepared = std::span(plan.blocks).first(plan.count);
+                if (next != nvr::absent && std::ranges::find(prepared, next, &ReducedBlock::cursor) == prepared.end() &&
+                    prepare(next, plan.count)) ++plan.count;
+            }
+        }
+        // Resize, not just reserve: subsequent retirement uses spans and
+        // previously prepared plans, including assignment result scratch.
+        for (auto& prepared : std::span(plan.blocks).first(plan.count)) {
+            if (outputs_.size() < prepared.graph->outputs.size()) outputs_.resize(prepared.graph->outputs.size());
+            if (inputs_.size() < prepared.graph->input_lanes) inputs_.resize(prepared.graph->input_lanes);
+            (void)block_plan(plan.function, prepared.cursor);
+        }
+        return true;
     }
 
     std::optional<std::optional<Event>> try_resident_reduction(std::uint64_t allowance) {
@@ -11141,60 +11189,20 @@ private:
                                              frames_.remaining_steps() + 1});
         ReductionPlan plan;
         ReductionWorkspace output;
-        plan.depth = depth;
-        plan.credit = allowed;
-        const auto& header = frames_.header(plan.depth - 1);
-        plan.function = header.function;
-        plan.initial_cursor = header.block;
-        const auto& fn = image_.functions[plan.function];
-        if (fn.frame_types.size() > ScalarSliceJob::max_slots || !frames_.hooks.empty()) return std::nullopt;
-        const auto prepare = [&](std::uint32_t cursor, std::size_t slot) {
-            ScalarGraphBlock verified;
-            if (!prepare_scalar_block(fn, cursor, verified)) return false;
-            output.rows[slot].wires = std::move(verified.wires);
-            plan.blocks[slot] = {verified.graph, cursor, verified.selector, verified.selector_width,
-                                 std::move(verified.inputs), std::move(verified.exits), verified.exit_count, {}};
-            for (std::size_t i = 0; i < verified.exit_count; ++i) {
-                const auto& exit = fn.blocks[cursor].exits[i];
-                if (exit.kind == nvr::ExitKind::Trap) plan.blocks[slot].terminals[i] = ReductionStop::Trap;
-                else if (exit.kind == nvr::ExitKind::Continue && exit.poll)
-                    plan.blocks[slot].terminals[i] = ReductionStop::Poll;
-            }
-            return true;
-        };
         if (allowed < 2) {
-            if (ResidentTurnPlan::inspect(image_, types_, plan.function, plan.initial_cursor)) {
+            const auto& header = frames_.header(depth - 1);
+            if (ResidentTurnPlan::inspect(image_, types_, header.function, header.block)) {
                 ++resident.stats.reduction_budget_refusals;
                 if (selected_start) ++resident.stats.whole_turn_credit_refusals;
             }
             return std::nullopt;
         }
         try {
-            // Prepare graph storage and mutable interpreter-plan scratch on
-            // the authority before offering a loan; workers see the frozen plan.
-            if (!prepare(plan.initial_cursor, 0)) return std::nullopt;
-            plan.count = 1;
-            std::size_t max_outputs = plan.blocks[0].graph->outputs.size();
-            for (std::size_t i = 0; i < plan.count && plan.count < allowed; ++i) {
-                const auto& current = plan.blocks[i];
-                for (std::size_t n = 0; n < current.exit_count && plan.count < allowed; ++n) {
-                    const auto next = current.exits[n].resume;
-                    if (next == nvr::absent || std::ranges::find(std::span(plan.blocks).first(plan.count),
-                                                                next, &ReducedBlock::cursor) !=
-                                                std::span(plan.blocks).first(plan.count).end()) continue;
-                    if (prepare(next, plan.count)) {
-                        max_outputs = std::max(max_outputs, plan.blocks[plan.count].graph->outputs.size());
-                        ++plan.count;
-                    }
-                }
-            }
-            if (plan.count < 2) return std::nullopt;
-            (void)lanes(outputs_, max_outputs);
-            for (auto& block : std::span(plan.blocks).first(plan.count))
-                (void)block_plan(plan.function, block.cursor);
+            if (!prepare_reduction_plan(frames_, allowed, plan, output) || plan.count < 2) return std::nullopt;
         } catch (const std::bad_alloc&) {
             return std::nullopt;
         }
+        const auto& fn = image_.functions[plan.function];
         if (resident.root_generation == UINT64_MAX) return std::nullopt;
         const auto root = register_escrow_roots(task, ++resident.root_generation, frames_);
         if (!root) return std::nullopt;
@@ -11345,11 +11353,273 @@ private:
         return std::optional<std::optional<Event>>{std::in_place, std::nullopt};
     }
 
+    // Inspect only the opaque result's structural path. Canonical retirement
+    // below still validates graph inputs and derives each selected exit from
+    // its native graph wires before applying it to the actual continuation.
+    bool full_cohort_turn(const ReductionPlan& plan, const ReductionWorkspace& result) const noexcept {
+        if (result.executed == 0 || result.executed > plan.count || result.executed > plan.credit) return false;
+        auto cursor = plan.initial_cursor;
+        std::array<bool, reduction_blocks> visited{};
+        for (std::size_t i = 0; i < result.executed; ++i) {
+            const auto row = result.order[i];
+            if (row >= plan.count || std::exchange(visited[row], true)) return false;
+            const auto& block = plan.blocks[row];
+            if (block.cursor != cursor) return false;
+            const auto& evaluated = result.rows[row];
+            const bool last = i + 1 == result.executed;
+            if (evaluated.failed_node)
+                return last && result.stop == ReductionStop::GraphOverflow && result.endpoint == cursor &&
+                    *evaluated.failed_node < block.graph->nodes.size();
+            if (evaluated.selected >= block.exit_count) return false;
+            const auto& exit = image_.functions[plan.function].blocks[cursor].exits[evaluated.selected];
+            if (last) {
+                if (result.endpoint != cursor) return false;
+                return (exit.kind == nvr::ExitKind::Continue && exit.poll && result.stop == ReductionStop::Poll) ||
+                    (exit.kind == nvr::ExitKind::Trap && result.stop == ReductionStop::Trap);
+            }
+            if (exit.kind != nvr::ExitKind::Continue || exit.poll) return false;
+            cursor = exit.resume;
+        }
+        return false;
+    }
+
+    std::optional<std::optional<Event>> try_resident_cohort(std::uint64_t allowance) {
+        auto& resident = *resident_scope_;
+        auto& schedule = *scheduler_;
+        const auto& anchor = resident.selected_anchor;
+        const auto task = schedule.current, tick = schedule.ticks;
+        if (!task || frames_.empty() || schedule.runnable.size() < 2 || resident.current_worker != 0 ||
+            resident.cohort_batch || !anchor.claim || *anchor.claim != resident.live(task) ||
+            anchor.scope != current_task().context || anchor.tick != tick || schedule.polls || schedule.deciding ||
+            anchor.before_steps >= steps_ || steps_ - anchor.before_steps != 1 || anchor.depth != frames_.size() ||
+            anchor.function != frames_.back().function || anchor.block != frames_.back().block)
+            return std::nullopt;
+        if (tick > UINT64_MAX - 2 || resident.root_generation > UINT64_MAX - 3) return std::nullopt;
+        const auto peer_a = schedule.runnable[0], peer_b = schedule.runnable[1];
+        if (!peer_a || !peer_b || task == peer_a || task == peer_b || peer_a == peer_b) return std::nullopt;
+        const std::array ids{task, peer_a, peer_b};
+        const std::array tasks{&current_task(), &schedule.tasks.at(peer_a), &schedule.tasks.at(peer_b)};
+        const std::array origins{&frames_, &tasks[1]->continuation.suspended(), &tasks[2]->continuation.suspended()};
+        for (std::size_t i = 0; i < tasks.size(); ++i) {
+            const auto& child = *tasks[i];
+            if (!child.started || child.deferred_fault || child.close_on_wake || origins[i]->empty() ||
+                cancelled(child.context) || child.state != (i ? TaskState::Runnable : TaskState::Running))
+                return std::nullopt;
+        }
+        const auto initial_steps = steps_;
+        // Cap all precomputed work to the real slice/global allowance.
+        // A's first block is already charged, but still counts in allowance.
+        const auto max_per_turn = std::min({static_cast<std::uint64_t>(reduction_blocks),
+            allowance / ids.size(), (limits_.max_steps - initial_steps + 1) / ids.size()});
+        if (!max_per_turn) {
+            ++resident.stats.cohort_budget_refusals;
+            return std::nullopt;
+        }
+        struct Lane {
+            ReductionPlan plan;
+            ReductionWorkspace result;
+            std::uint64_t scope = 0, call_credit = 0;
+            std::optional<ParallelWorkers::Claim> claim;
+            std::optional<TurnReceipt> receipt;
+            bool rooted = false, accessed = false;
+        };
+        std::array<Lane, 3> lanes;
+        std::array<std::optional<PreparedResidentRequeue>, 3> requeues;
+        ResidentFrameBatchEscrow escrow(*this, resident.heap_access);
+        try {
+            for (std::size_t i = 0; i < lanes.size(); ++i) {
+                auto& lane = lanes[i];
+                lane.scope = tasks[i]->context;
+                lane.call_credit = origins[i]->remaining_steps();
+                const auto charged = !i && lane.call_credit != UINT64_MAX ? 1U : 0U;
+                const auto available = std::min(max_per_turn, lane.call_credit + charged);
+                if (!available) {
+                    ++resident.stats.cohort_budget_refusals;
+                    return std::nullopt;
+                }
+                if (!prepare_reduction_plan(*origins[i], static_cast<std::size_t>(available), lane.plan, lane.result))
+                    return std::nullopt;
+            }
+            if (limits_.schedule) {
+                auto& trace = *limits_.schedule;
+                if (trace.max_size() - trace.size() < 2) return std::nullopt;
+                if (trace.capacity() - trace.size() < 2)
+                    trace.reserve(trace.size() + std::min(trace.max_size() - trace.size(),
+                                                          std::max(std::size_t{2}, trace.size() / 2)));
+            }
+            for (std::size_t i = 0; i < lanes.size(); ++i) {
+                const auto& prior = i ? requeues[i - 1]->successor : schedule.runnable;
+                requeues[i].emplace(PreparedResidentRequeue{ids[i], tick + i, 0, prior, {}});
+                if (i) {
+                    if (prior.empty() || prior.front() != ids[i]) return std::nullopt;
+                    requeues[i]->successor.pop_front();
+                }
+                requeues[i]->successor.push_back(ids[i]);
+                if (!requeues[i]->matches_queue(prior, i != 0)) return std::nullopt;
+            }
+            std::array<ResidentFrameBatchEscrow::Request, 3> requests{};
+            for (std::size_t i = 0; i < lanes.size(); ++i) {
+                const auto& plan = lanes[i].plan;
+                requests[i] = {origins[i], {i, {ids[i], resident.find(ids[i]).task->generation,
+                    ++resident.root_generation, plan.function, plan.initial_cursor}}};
+            }
+            if (!escrow.prepare(requests)) return std::nullopt;
+        } catch (const std::bad_alloc&) {
+            return std::nullopt;
+        }
+        const bool reject_head = limits_.reject_first_resident_peer_head && !resident.exercised_head_refusal;
+        if (reject_head) resident.exercised_head_refusal = true;
+        if (!resident.reserve_cohort({peer_a, peer_b}, reject_head)) {
+            ++resident.stats.cohort_head_refusals;
+            return std::nullopt;
+        }
+        lanes[0].claim = anchor.claim;
+        lanes[1].claim = resident.cohort_grants[0]->claim;
+        lanes[2].claim = resident.cohort_grants[1]->claim;
+        for (std::size_t i = 0; i < lanes.size(); ++i) {
+            lanes[i].rooted = escrow.rooted(i);
+            requeues[i]->owner = lanes[i].claim;
+        }
+        const std::array tickets{escrow.ticket(0), escrow.ticket(1), escrow.ticket(2)};
+        const auto authority = std::this_thread::get_id();
+        std::atomic<unsigned> reached{0}, graph_work{0};
+        struct Checkpoint {
+            std::atomic<unsigned>& reached;
+            std::atomic<unsigned>& graph_work;
+            unsigned bit;
+            bool seen = false;
+            void arrive(bool checked_node) noexcept {
+                if (std::exchange(seen, true)) return;
+                if (checked_node) graph_work.fetch_or(bit, std::memory_order_release);
+                reached.fetch_or(bit, std::memory_order_acq_rel);
+                reached.notify_all();
+                for (auto arrived = reached.load(std::memory_order_acquire); arrived != 7;
+                     arrived = reached.load(std::memory_order_acquire)) reached.wait(arrived, std::memory_order_acquire);
+            }
+        };
+        escrow.detach();
+        const std::array held{&escrow.held(0), &escrow.held(1), &escrow.held(2)};
+        resident.on_workers([&](std::size_t worker) {
+            auto& lane = lanes[worker];
+            Checkpoint sync{reached, graph_work, 1U << worker};
+            lane.receipt = evaluate_frame_loan(*held[worker], lane.plan.depth, tickets[worker], *lane.claim,
+                resident.coordinator, *resident.heap_workers[worker], worker, lane.accessed, authority,
+                [&](const FrameStack& stack) -> std::optional<std::size_t> {
+                    reduce_native(stack, lane.plan, lane.result, [](void* raw) noexcept {
+                        static_cast<Checkpoint*>(raw)->arrive(true);
+                    }, &sync);
+                    return {};
+                });
+            sync.arrive(false); // Malformed/refused lane must release the others.
+        });
+        escrow.restore();
+
+        ++resident.stats.cohorts_issued;
+        const bool overlap = graph_work.load(std::memory_order_acquire) == 7;
+        if (overlap) {
+            ++resident.stats.cohorts_overlapped;
+            if (lanes[0].rooted && lanes[1].rooted && lanes[2].rooted &&
+                lanes[0].plan.function != lanes[1].plan.function && lanes[0].plan.function != lanes[2].plan.function &&
+                lanes[1].plan.function != lanes[2].plan.function) ++resident.stats.cohorts_distinct_functions;
+        }
+        bool full = true;
+        for (std::size_t i = 0; i < lanes.size(); ++i) {
+            const auto& lane = lanes[i];
+            if (!lane.receipt || !lane.receipt->matches(tickets[i], *lane.claim, 0) ||
+                !resident.coordinator.owns_claim(i, *lane.claim) || origins[i]->size() != lane.plan.depth ||
+                origins[i]->back().function != lane.plan.function || origins[i]->back().block != lane.plan.initial_cursor ||
+                origins[i]->remaining_steps() != lane.call_credit || tasks[i]->context != lane.scope)
+                fault(TrapKind::InvalidTaskOperation, "resident cohort: lost exact frame receipt");
+            full = full && full_cohort_turn(lane.plan, lane.result);
+        }
+        if (!full) {
+            ++resident.stats.cohort_endpoint_refusals;
+            resident.restore_cohort();
+            return std::nullopt; // A's first canonical block remains begun; no returned data applied.
+        }
+
+        const auto verify_current = [&](std::size_t i, std::uint32_t cursor) {
+            const auto& lane = lanes[i];
+            if (schedule.deciding || schedule.current != ids[i] || schedule.ticks != tick + i ||
+                frames_.size() != lane.plan.depth || frames_.back().function != lane.plan.function ||
+                frames_.back().block != cursor || current_task().context != lane.scope ||
+                resident.current_worker != i || resident.live(ids[i]) != *lane.claim)
+                fault(TrapKind::InvalidTaskOperation, "resident cohort: stale canonical turn");
+        };
+        const bool publish_witness = overlap && !resident.stats.first_cohort[0].task;
+        for (std::size_t i = 0; i < lanes.size(); ++i) {
+            auto& lane = lanes[i];
+            auto& recipe = *requeues[i];
+            if (i) {
+                if (!schedule.deciding || !frames_.empty() || schedule.ticks != tick + i - 1 ||
+                    schedule.runnable.empty() || schedule.runnable.front() != ids[i] ||
+                    !recipe.matches_queue(schedule.runnable, true) || cancelled(tasks[i]->context)) {
+                    resident.restore_cohort();
+                    return std::optional<std::optional<Event>>{std::in_place, std::nullopt};
+                }
+                resident.cohort_select_next = true;
+            }
+            const auto first_step = steps_ + static_cast<unsigned>(i != 0);
+            for (std::size_t j = 0; j < lane.result.executed; ++j) {
+                const auto row_index = lane.result.order[j];
+                const auto& chosen = lane.plan.blocks[row_index];
+                const auto& row = lane.result.rows[row_index];
+                if (i || j) {
+                    if (steps_ + 1 != first_step + j) std::terminate();
+                    if (auto event = begin_active_step<false, true>())
+                        return std::optional<std::optional<Event>>{std::in_place, std::move(event)};
+                }
+                verify_current(i, chosen.cursor);
+                if (steps_ != first_step + j || active_block_ != &image_.functions[lane.plan.function].blocks[chosen.cursor] ||
+                    &image_.graphs[active_block_->graph] != chosen.graph ||
+                    !std::ranges::equal(materialize_inputs(), std::span(row.wires).first(chosen.graph->input_lanes)))
+                    fault(TrapKind::InvalidTaskOperation, "resident cohort: stale graph inputs");
+                const bool last = j + 1 == lane.result.executed;
+                if (publish_witness && last)
+                    resident.stats.first_cohort[i] = {ids[i], tick + i, first_step, steps_,
+                                                     lane.plan.function, lane.plan.initial_cursor, chosen.cursor};
+                std::optional<Event> event;
+                if (row.failed_node) event = fail_step(*row.failed_node);
+                else {
+                    auto values = std::span(outputs_).first(chosen.graph->outputs.size());
+                    for (std::size_t n = 0; n < values.size(); ++n) values[n] = row.wires[chosen.graph->outputs[n]];
+                    if (select(*active_block_, *active_plan_) != row.selected)
+                        fault(TrapKind::InvalidTaskOperation, "resident cohort: stale graph selector");
+                    recipe.step = steps_;
+                    if (last && lane.result.stop == ReductionStop::Poll)
+                        prepared_resident_requeue_ = &recipe;
+                    struct ResetRecipe {
+                        PreparedResidentRequeue*& recipe;
+                        ~ResetRecipe() { recipe = nullptr; }
+                    } reset{prepared_resident_requeue_};
+                    event = finish_active_step();
+                }
+                if (event) {
+                    if (event->kind == Event::Kind::Trapped) {
+                        resident.stats.cohort_unspent_on_trap += lanes.size() - i - 1;
+                        if (i == 1) ++resident.stats.cohort_middle_traps;
+                    }
+                    return std::optional<std::optional<Event>>{std::in_place, std::move(event)};
+                }
+                if (last) {
+                    if (!schedule.deciding || !frames_.empty() || resident.current || schedule.runnable.empty() ||
+                        schedule.runnable.back() != ids[i] || resident.find(ids[i]).previous != lane.claim)
+                        fault(TrapKind::InvalidTaskOperation, "resident cohort: poll failed to end exact turn");
+                    if (i) ++resident.stats.cohort_peer_turns;
+                }
+            }
+        }
+        ++resident.stats.cohorts_retired;
+        return std::optional<std::optional<Event>>{std::in_place, std::nullopt};
+    }
+
     std::optional<Event> resident_scope_step(std::vector<std::int64_t>& scratch, std::uint64_t allowance) {
         if (auto event = begin_active_step<false, true>()) return event;
         auto& resident = *resident_scope_;
         try {
-            if (auto reduced = try_resident_reduction(allowance)) return std::move(*reduced);
+            if (resident_cohort_mode()) {
+                if (auto cohort = try_resident_cohort(allowance)) return std::move(*cohort);
+            } else if (auto reduced = try_resident_reduction(allowance)) return std::move(*reduced);
         } catch (const Fault& failure) {
             active_block_ = nullptr;
             return trap(failure);

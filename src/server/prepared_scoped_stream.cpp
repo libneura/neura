@@ -59,7 +59,7 @@ public:
 
     bool renew_lifecycle(Clock::time_point until) {
         std::unique_lock lock(owner_);
-        if (!leased_ || phase_ != Phase::Ready || lease_request_ || credit_request_) return false;
+        if (!leased_ || phase_ != Phase::Ready || lease_request_ || credit_request_ || headroom_query_) return false;
         const auto now = Clock::now();
         if (now >= lease_until_ || until <= lease_until_ + transport::lease_supervisor_margin ||
             until > now + transport::lease_window || next_lease_ == UINT64_MAX)
@@ -79,7 +79,7 @@ public:
     std::optional<nvm::Execution::ScopedAppCredit> grant_execution_credit(std::uint64_t steps) {
         std::unique_lock lock(owner_);
         if (!leased_ || !committed_lease_ || phase_ != Phase::Ready || Clock::now() >= lease_until_ || lease_request_ ||
-            credit_caller_ || credit_request_ || next_credit_ == UINT64_MAX || !steps ||
+            credit_caller_ || credit_request_ || headroom_query_ || next_credit_ == UINT64_MAX || !steps ||
             steps > nvm::Execution::max_scoped_app_credit ||
             std::ranges::any_of(slots_, [](const Lane& lane) { return lane.job || lane.key; })) return {};
         const auto stamp = ++next_credit_;
@@ -91,6 +91,23 @@ public:
         });
         credit_caller_ = false;
         return phase_ == Phase::Ready && completed_credit_ == stamp ? latest_credit_ : std::nullopt;
+    }
+
+    std::optional<PreparedScopedStreamSupervisor::ExecutionHeadroom> observe_execution_headroom(Clock::time_point deadline) {
+        std::unique_lock lock(owner_);
+        const auto now = Clock::now();
+        if (!duplex_ || !lease_nonce_ || phase_ != Phase::Ready || deadline <= now || deadline > now + transport::headroom_wait ||
+            now >= lease_until_ || lease_request_ || credit_request_ || headroom_caller_ || headroom_query_) return {};
+        const auto cutoff = std::min(deadline, lease_until_);
+        headroom_query_ = cutoff;
+        latest_headroom_.reset();
+        headroom_caller_ = true;
+        wake();
+        (void)lifecycle_updated_.wait_until(lock, cutoff, [&] {
+            return phase_ != Phase::Ready || !headroom_query_;
+        });
+        headroom_caller_ = false;
+        return phase_ == Phase::Ready ? latest_headroom_ : std::nullopt;
     }
 
     std::size_t retained_requests() {
@@ -496,7 +513,7 @@ private:
                 const auto data = std::span(control_.payload);
                 const nvm::Execution::ScopedAppCredit credit{mux::read_le(data.first(8)),
                     mux::read_le(data.subspan(8, 8)), mux::read_le(data.subspan(16, 8))};
-                if (credit.generation != control_.key->generation || credit.charged < last_credit_charge_ ||
+                if (credit.generation != control_.key->generation || credit.charged < std::max(last_credit_charge_, last_headroom_charge_) ||
                     credit.ceiling > ScopedStreamProfileV2::lifetime_steps || credit.charged >= credit.ceiling ||
                     credit.ceiling - credit.charged != credit_request_->steps)
                     return false;
@@ -508,11 +525,25 @@ private:
             lifecycle_updated_.notify_all();
             return true;
         }
+        case Control::ObserveHeadroom: {
+            const auto now = Clock::now();
+            if (!headroom_query_ || !control_.key || now >= lease_until_) return false;
+            const auto observed = transport::validate_headroom(control_.payload, control_.key->generation, lease_nonce_,
+                std::max(last_credit_charge_, last_headroom_charge_));
+            if (!observed) return false;
+            last_headroom_charge_ = observed->charged;
+            if (phase_ == Phase::Ready && now < *headroom_query_)
+                latest_headroom_ = PreparedScopedStreamSupervisor::ExecutionHeadroom{observed->charged, observed->limit};
+            headroom_query_.reset();
+            lifecycle_updated_.notify_all();
+            return true;
+        }
         case Control::CommitLease:
             if (Clock::now() >= lease_until_ || !lease_request_ || !lease_request_->commit) return false;
             if (phase_ == Phase::Ready) {
                 lease_until_ = lease_request_->commit->until;
                 committed_lease_ = lease_request_->stamp;
+                lease_nonce_ = lease_request_->commit->deadline.time_inode;
             }
             lease_request_.reset();
             lifecycle_updated_.notify_all();
@@ -722,7 +753,14 @@ private:
             else if (lease_request_) {
                 start_control(lease_request_->commit ? Control::CommitLease : Control::ProbeLease);
             } else if (credit_request_) start_control(Control::GrantCredit);
-            else if (needs_bank() && std::ranges::any_of(slots_, [](const Lane& lane) {
+            else if (headroom_query_) {
+                if (Clock::now() < *headroom_query_) start_control(Control::ObserveHeadroom);
+                else {
+                    // A queued timeout has sent no wire work.
+                    headroom_query_.reset();
+                    lifecycle_updated_.notify_all();
+                }
+            } else if (needs_bank() && std::ranges::any_of(slots_, [](const Lane& lane) {
                 return lane.job && !lane.key && !lane.job->done && !lane.job->cancelled &&
                        Clock::now() < lane.job->deadline;
             })) start_control(Control::RenewBank);
@@ -826,12 +864,16 @@ private:
     const Clock::time_point admit_until_;
     const bool leased_, duplex_;
     Clock::time_point lease_until_;
-    std::uint64_t committed_lease_ = 0, next_lease_ = 0, last_challenge_ = 0;
+    std::uint64_t committed_lease_ = 0, next_lease_ = 0, last_challenge_ = 0, lease_nonce_ = 0;
     std::optional<LeaseRequest> lease_request_{};
     std::optional<CreditRequest> credit_request_{};
     std::optional<nvm::Execution::ScopedAppCredit> latest_credit_{};
     std::uint64_t next_credit_ = 0, completed_credit_ = 0, last_credit_charge_ = 0;
     bool credit_caller_ = false;
+    std::optional<Clock::time_point> headroom_query_;
+    std::optional<PreparedScopedStreamSupervisor::ExecutionHeadroom> latest_headroom_;
+    std::uint64_t last_headroom_charge_ = 0;
+    bool headroom_caller_ = false;
     std::condition_variable lifecycle_updated_;
     WorkerMuxSocket wire_;
     nvm::ReactorWakeup wake_{1};
@@ -883,6 +925,11 @@ std::unique_ptr<PreparedScopedStreamSupervisor> PreparedScopedStreamSupervisor::
 bool PreparedScopedStreamSupervisor::renew_lifecycle(Clock::time_point until) { return state_->renew_lifecycle(until); }
 std::optional<nvm::Execution::ScopedAppCredit> PreparedScopedStreamSupervisor::grant_execution_credit(std::uint64_t steps) {
     return state_->grant_execution_credit(steps);
+}
+
+std::optional<PreparedScopedStreamSupervisor::ExecutionHeadroom> PreparedScopedStreamSupervisor::observe_execution_headroom(
+        Clock::time_point deadline) {
+    return state_->observe_execution_headroom(deadline);
 }
 
 PreparedScopedStreamSupervisor::PreparedScopedStreamSupervisor(PreparedMuxProcess process, Clock::time_point started,
@@ -1036,6 +1083,17 @@ std::optional<nvm::Execution::ScopedAppCredit> RecoverableScopedDuplex::grant_ex
         owned = ready(generation);
     }
     return owned ? owned->grant_execution_credit(steps) : std::nullopt;
+}
+
+std::optional<RecoverableScopedDuplex::Worker::ExecutionHeadroom> RecoverableScopedDuplex::observe_execution_headroom(
+        std::uint64_t generation, Clock::time_point deadline) {
+    const std::lock_guard serial(control_);
+    Worker* owned;
+    {
+        const std::lock_guard lock(state_lock_);
+        owned = ready(generation);
+    }
+    return owned ? owned->observe_execution_headroom(deadline) : std::nullopt;
 }
 
 void RecoverableScopedDuplex::begin_drain(Clock::time_point cutoff) {

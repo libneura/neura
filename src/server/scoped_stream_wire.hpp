@@ -25,14 +25,15 @@ static_assert(MuxClock::anchor_size <= limits.body_bytes);
 
 // Distinct process authority and request-deadline grants share only
 // authenticated transport framing. No absolute or wall clock crosses it.
-enum class Control { RenewBank, Drain, ProbeLease, CommitLease, GrantCredit };
+enum class Control { RenewBank, Drain, ProbeLease, CommitLease, GrantCredit, ObserveHeadroom };
 constexpr auto lease_startup = std::chrono::seconds(2);
 constexpr auto lease_window = std::chrono::milliseconds(2500);
 constexpr auto lease_supervisor_margin = std::chrono::milliseconds(10);
+constexpr auto headroom_wait = std::chrono::milliseconds(150);
 constexpr auto lease_window_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(lease_window).count();
 constexpr std::uint64_t lease_device = UINT64_MAX - 1, credit_device = UINT64_MAX - 2;
 constexpr std::size_t credit_bytes = 24;
-constexpr std::size_t lease_probe_size = 8;
+constexpr std::size_t lease_probe_size = 8, headroom_bytes = 32;
 
 inline std::vector<std::uint8_t> encode_control(Control op) {
     if (op == Control::RenewBank) return scoped_wire::encode(scoped_wire::Control::Renew);
@@ -40,16 +41,18 @@ inline std::vector<std::uint8_t> encode_control(Control op) {
     nvm::ServerRequest request;
     request.method = "NVMCTL";
     request.target = op == Control::ProbeLease ? "/probe-supervisor-lease" :
-        op == Control::CommitLease ? "/commit-supervisor-lease" : "/grant-execution-credit";
+        op == Control::CommitLease ? "/commit-supervisor-lease" :
+        op == Control::GrantCredit ? "/grant-execution-credit" : "/observe-v3-headroom";
     return encode_assign(request);
 }
 
 inline std::optional<Control> decode_control(const Frame& frame, const std::optional<MuxDeadline>& grant,
-                                             bool leased) {
+                                             bool leased, bool duplex = false) {
     if (auto op = scoped_wire::decode(frame, grant))
         return *op == scoped_wire::Control::Renew ? Control::RenewBank : Control::Drain;
     if (!leased || frame.kind != FrameKind::Assign) return {};
     if (!grant && frame.body == encode_control(Control::ProbeLease)) return Control::ProbeLease;
+    if (duplex && !grant && frame.body == encode_control(Control::ObserveHeadroom)) return Control::ObserveHeadroom;
     if (grant && grant->time_device == lease_device && grant->time_inode && grant->bound_ns > 0 &&
         grant->bound_ns <= lease_window_ns && frame.body == encode_control(Control::CommitLease))
         return Control::CommitLease;
@@ -61,7 +64,31 @@ inline std::optional<Control> decode_control(const Frame& frame, const std::opti
 
 inline constexpr std::size_t control_bytes(Control op) {
     return op == Control::RenewBank ? MuxClock::anchor_size : op == Control::ProbeLease ? lease_probe_size :
-           op == Control::GrantCredit ? credit_bytes : 0;
+           op == Control::GrantCredit ? credit_bytes : op == Control::ObserveHeadroom ? headroom_bytes : 0;
+}
+
+// This control is an observation, not a grant or a promise of future
+// admission. Its scope is one exact, authenticated V3 worker/lease.
+struct HeadroomReceipt {
+    std::uint64_t control, lease, charged, limit;
+};
+
+inline std::vector<std::uint8_t> encode_headroom(const HeadroomReceipt& receipt) {
+    std::vector<std::uint8_t> payload;
+    for (const auto value : {receipt.control, receipt.lease, receipt.charged, receipt.limit})
+        mux::append_le(payload, value, 8);
+    return payload;
+}
+
+inline std::optional<HeadroomReceipt> validate_headroom(std::span<const std::uint8_t> payload,
+        std::uint64_t control, std::uint64_t lease, std::uint64_t minimum_charge) {
+    if (payload.size() != headroom_bytes || !control || !lease) return {};
+    const HeadroomReceipt observed{mux::read_le(payload.first(8)), mux::read_le(payload.subspan(8, 8)),
+        mux::read_le(payload.subspan(16, 8)), mux::read_le(payload.subspan(24, 8))};
+    if (observed.control != control || observed.lease != lease ||
+        observed.limit != ScopedStreamProfileV2::lifetime_steps ||
+        observed.charged < minimum_charge || observed.charged > observed.limit) return {};
+    return observed;
 }
 
 // MuxClock rejects duplicate/expired/unknown tokens at consumption. The

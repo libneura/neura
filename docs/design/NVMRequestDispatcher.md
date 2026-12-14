@@ -950,3 +950,26 @@ bodies on sockets already held open. It requires exact increases
 of eight socket descriptors and then two eventfds, with no change
 in any other descriptor class. A 503 on a third existing transport
 is checked without closing that connection or changing these plateaus.
+
+The build-tree runner also accepts an explicit diagnostic
+`--drain-at-steps N` after the image path. It is off by default.
+The threshold must be positive and leave at least 16,384 steps
+below the unchanged 2,000,000-step VM hard stop. The pinned V3
+worker must report authentic startup steps below the threshold before
+any bind. During the bounded run the owner takes short periodic
+read-only samples. The private receipt names the exact control
+generation and current committed process lease and carries
+monotonic charged steps plus the fixed hard ceiling. Numeric output
+retains the last authenticated observation; the exit line is not a
+final VM counter after drain. This is not the quiescent
+execution-credit command: it changes neither charge,
+allowance, request deadline nor process lease.
+
+Reaching the threshold closes fresh admissions and uses normal
+bounded drain with reason `step_headroom`; it does not revoke
+already routed eligible work or retry failed work. A missing fresh
+sample closes admission without assuming old headroom is still
+available. A sample is not a worst-case reservation, so a VM
+hard stop can still preempt a planned drain (for example under
+unsampled work). The 30-second fallback, all per-request and
+service caps, and installed modes are unchanged.

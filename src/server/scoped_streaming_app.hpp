@@ -27,6 +27,8 @@ public:
     bool ready() const { return ready_ && !draining_ && !failed_ && !completed_; }
     bool completed() const { return completed_; }
     bool failed() const { return failed_; }
+    // The single worker owner samples this only between VM slices.
+    std::uint64_t charged_steps() const { return vm_.steps(); }
 
     std::optional<Admission> enqueue(std::string_view target, Clock::time_point deadline, std::optional<std::string> body = {}) {
         if (!ready()) return {};

@@ -24,6 +24,8 @@ constexpr std::string_view option = "--trusted-staged-v3";
 constexpr std::size_t max_connections = 8, max_status = 8;
 using HostAdmission = ConnectionLifecycle<max_connections, scoped_stream_wire::lanes>;
 constexpr auto process_lifetime = 30s;
+constexpr std::uint64_t min_step_reserve = 16'384;
+using Headroom = Service::Worker::ExecutionHeadroom;
 static_assert(std::atomic<bool>::is_always_lock_free);
 std::atomic<bool> stopping{false}, inspect{false};
 
@@ -43,11 +45,12 @@ struct Options {
     std::filesystem::path image;
     worker::ImageDigest pin;
     std::uint16_t port;
+    std::optional<std::uint64_t> drain_at_steps{};
 };
 
 Options parse(int argc, char** argv) {
-    if (argc != 5 || argv[1] != option || std::string_view(argv[4]).empty())
-        throw std::invalid_argument("expected --trusted-staged-v3 <approved SHA-256> <127.0.0.1:port> <image.nvr>");
+    if ((argc != 5 && argc != 7) || argv[1] != option || std::string_view(argv[4]).empty())
+        throw std::invalid_argument("expected --trusted-staged-v3 <approved SHA-256> <127.0.0.1:port> <image.nvr> [--drain-at-steps N]");
     Options out{argv[4], {}, 0};
     const auto approval = neura::project::Sha256Digest::parse(argv[2]);
     if (!approval) throw std::invalid_argument("explicit reviewed SHA-256 image pin required");
@@ -66,6 +69,15 @@ Options parse(int argc, char** argv) {
     const auto [end, error] = std::from_chars(port.data(), port.data() + port.size(), out.port);
     if (error != std::errc{} || end != port.data() + port.size())
         throw std::invalid_argument("invalid private loopback port");
+    if (argc == 7) {
+        const std::string_view setting = argv[5], text = argv[6];
+        std::uint64_t threshold{};
+        const auto [after, failure] = std::from_chars(text.data(), text.data() + text.size(), threshold);
+        if (setting != "--drain-at-steps" || failure != std::errc{} || after != text.data() + text.size() ||
+            !threshold || threshold > ScopedStreamProfileV2::lifetime_steps - min_step_reserve)
+            throw std::invalid_argument("step headroom requires a positive threshold and at least 16384 hard-limit reserve steps");
+        out.drain_at_steps = threshold;
+    }
     return out;
 }
 
@@ -125,7 +137,8 @@ DescriptorSample descriptors() {
 
 void report(std::string_view event, std::uint16_t port, const Service::Snapshot& info,
             std::size_t connections, const Admission& admission, const HostAdmission::Snapshot& host,
-            std::chrono::milliseconds drain_left = 0ms) {
+            std::chrono::milliseconds drain_left = 0ms, std::string_view reason = {},
+            const std::optional<Headroom>& headroom = {}) {
     const auto& work = info.worker;
     const auto fds = descriptors();
     std::cout << "private-staged event=" << event << " phase=" << phase(info.phase)
@@ -142,7 +155,10 @@ void report(std::string_view event, std::uint16_t port, const Service::Snapshot&
               << " active=" << work.confirmed_active << " confirmed=" << work.confirmed_total
               << " pre_vm_retired=" << work.retired_before_vm << " lost=" << work.lost
               << " staged_bytes=" << work.staged_bytes << " writers=" << work.writers
-              << " drain_ms=" << drain_left.count() << std::endl;
+              << " drain_ms=" << drain_left.count();
+    if (!reason.empty()) std::cout << " reason=" << reason;
+    if (headroom) std::cout << " vm_steps=" << headroom->charged << " vm_step_limit=" << headroom->limit;
+    std::cout << std::endl;
 }
 
 int run(Options args) {
@@ -157,6 +173,14 @@ int run(Options args) {
         (void)service.join_drained();
         return 1;
     }
+
+    std::optional<Headroom> headroom;
+    if (args.drain_at_steps) {
+        headroom = service.observe_execution_headroom(ready.generation, Clock::now() + scoped_stream_wire::headroom_wait);
+        if (!headroom || headroom->charged >= *args.drain_at_steps)
+            throw std::invalid_argument("step headroom policy has no authenticated startup headroom");
+    }
+    if (stopping.load()) return 1;
 
     const http::ListenEndpoint endpoint{"127.0.0.1", args.port, {}};
     http::ListenerLimits limits;
@@ -187,29 +211,49 @@ int run(Options args) {
         std::stop_source& source;
         ~Stop() { source.request_stop(); }
     } stop{close};
-    auto renewal = Clock::now() + 700ms;
+    auto renewal = Clock::now() + 700ms, sample_after = Clock::now() + 25ms;
     const auto end = Clock::now() + process_lifetime;
     std::size_t reports = 0;
     Admission admission;
     bool failed = false;
+    std::string_view stop_reason;
     ready = service.snapshot();
     if (ready.phase != Service::Phase::Ready || stopping.load()) return 1;
-    report("bound", port, ready, 0, admission, host.snapshot());
+    report("bound", port, ready, 0, admission, host.snapshot(), 0ms, {}, headroom);
     while (!stopping.load() && Clock::now() < end) {
         std::erase_if(connections, [](const auto& connection) { return connection.exited->load(); });
         const auto state = service.snapshot();
-        if (state.phase != Service::Phase::Ready || connection_failure.load()) { failed = true; break; }
+        if (state.phase != Service::Phase::Ready || connection_failure.load()) {
+            failed = true;
+            stop_reason = "worker_failure";
+            break;
+        }
         const auto now = Clock::now();
         if (inspect.exchange(false) && reports < max_status) {
-            report("status", port, state, connections.size(), admission, host.snapshot());
+            report("status", port, state, connections.size(), admission, host.snapshot(), 0ms, {}, headroom);
             ++reports;
         }
         if (now >= renewal) {
             if (!service.renew_lifecycle(state.generation, now + scoped_stream_wire::lease_window)) {
                 failed = true;
+                stop_reason = "lease_unavailable";
                 break;
             }
             renewal = Clock::now() + 700ms;
+        }
+        if (args.drain_at_steps && Clock::now() >= sample_after) {
+            const auto sample = service.observe_execution_headroom(state.generation, Clock::now() + scoped_stream_wire::headroom_wait);
+            if (!sample) {
+                failed = true;
+                stop_reason = "headroom_unavailable";
+                break;
+            }
+            headroom = sample;
+            if (headroom->charged >= *args.drain_at_steps) {
+                stop_reason = "step_headroom";
+                break;
+            }
+            sample_after = Clock::now() + 25ms;
         }
         auto entry = listener->accept_until(Clock::now() + 20ms);
         if (entry.status == http::AcceptStatus::Exhausted) {
@@ -268,12 +312,13 @@ int run(Options args) {
         admission.peak = std::max(admission.peak, connections.size());
     }
 
+    if (stop_reason.empty()) stop_reason = stopping.load() ? "operator_stop" : "run_lifetime";
     const auto drain_by = Clock::now() + 1300ms;
     host.begin_drain();
     service.begin_drain(drain_by);
     listener.reset();
     report("stopping", port, service.snapshot(), connections.size(), admission, host.snapshot(),
-           std::max(0ms, std::chrono::duration_cast<std::chrono::milliseconds>(drain_by - Clock::now())));
+           std::max(0ms, std::chrono::duration_cast<std::chrono::milliseconds>(drain_by - Clock::now())), stop_reason, headroom);
     const auto terminal = service.join_drained();
     // The reaped child's HTTP failures are still written by their owners.
     // Parked keep-alive connections are closed only after that bounded window.
@@ -282,7 +327,7 @@ int run(Options args) {
         std::this_thread::sleep_for(2ms);
     close.request_stop();
     connections.clear();
-    report("exit", port, service.snapshot(), 0, admission, host.snapshot());
+    report("exit", port, service.snapshot(), 0, admission, host.snapshot(), 0ms, stop_reason, headroom);
     return !failed && !connection_failure.load() && terminal == Service::Phase::Graceful ? 0 : 1;
 }
 } // namespace

@@ -44,8 +44,9 @@ class ScopedStreamWorker final : public PreparedScopedFixture {
         Slot transport{};
         Control operation = Control::Drain;
         Clock::time_point lease_until{};
-        std::uint64_t credit = 0;
+        std::uint64_t credit = 0, lease_nonce = 0;
         std::optional<nvm::Execution::ScopedAppCredit> grant{};
+        std::optional<transport::HeadroomReceipt> headroom{};
         bool sent_payload = false;
     };
 
@@ -144,6 +145,7 @@ private:
         const auto now = Clock::now();
         if (now >= expires_ || control_.lease_until <= expires_) return false;
         expires_ = control_.lease_until;
+        committed_lease_nonce_ = control_.lease_nonce;
         authorized_ = true;
         return true;
     }
@@ -189,12 +191,13 @@ private:
             auto& slot = control_.transport;
             if (frame.kind == FrameKind::Assign) {
                 if (slot.route || draining_) return false;
-                const auto op = transport::decode_control(frame, grant, leased_);
+                const auto op = transport::decode_control(frame, grant, leased_, duplex_);
                 if (!op) return false;
                 control_.operation = *op;
                 if (*op == Control::CommitLease) {
                     if (!challenge_ || grant->time_inode != challenge_) return false;
                     control_.lease_until = challenge_at_ + std::chrono::nanoseconds(grant->bound_ns);
+                    control_.lease_nonce = challenge_;
                     challenge_ = 0; // never restore a consumed grant on error
                     if (control_.lease_until <= expires_) return false;
                 } else if (*op == Control::GrantCredit) {
@@ -216,6 +219,11 @@ private:
             case Control::GrantCredit:
                 if (!physical() && Clock::now() < expires_)
                     control_.grant = app_.grant_execution_credit(key.generation, control_.credit);
+                return true;
+            case Control::ObserveHeadroom:
+                if (!duplex_ || !authorized_ || !committed_lease_nonce_ || Clock::now() >= expires_) return false;
+                control_.headroom = transport::HeadroomReceipt{key.generation, committed_lease_nonce_,
+                    app_.charged_steps(), ScopedStreamProfileV2::lifetime_steps};
                 return true;
             case Control::Drain: return true;
             }
@@ -371,6 +379,9 @@ private:
                 mux::append_le(payload, grant.generation, 8);
                 mux::append_le(payload, grant.charged, 8);
                 mux::append_le(payload, grant.ceiling, 8);
+            } else if (control_.operation == Control::ObserveHeadroom) {
+                if (!control_.headroom) return false;
+                payload = transport::encode_headroom(*control_.headroom);
             } else mux::append_le(payload, challenge_, transport::lease_probe_size);
             return control_.sent_payload = deliver(slot, FrameKind::BodyChunk, std::move(payload));
         }
@@ -404,7 +415,7 @@ private:
     ControlSlot control_;
     MuxClock::Anchors tokens_{};
     Clock::time_point expires_{}, challenge_at_{};
-    std::uint64_t anchor_ = 0, next_token_ = 0, next_challenge_ = 0, challenge_ = 0;
+    std::uint64_t anchor_ = 0, next_token_ = 0, next_challenge_ = 0, challenge_ = 0, committed_lease_nonce_ = 0;
     std::size_t cursor_ = 0;
     bool draining_ = false, app_draining_ = false, eof_ = false, authorized_ = false;
 };

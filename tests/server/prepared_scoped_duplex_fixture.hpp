@@ -237,7 +237,8 @@ void duplex_worker_recovery(const char* image, const char* denied) {
     confinement(replacement.pid);
     check(!service.replace_lost(original.generation) &&
           !service.renew_lifecycle(original.generation, Clock::now() + 2s) &&
-          !service.grant_execution_credit(original.generation, 16'384),
+          !service.grant_execution_credit(original.generation, 16'384) &&
+          !service.observe_execution_headroom(original.generation, Clock::now() + 100ms),
           "a delayed generation-specific control retained replacement authority");
     const auto fresh_new = credit(replacement.generation);
     check(fresh_new.generation == fresh_old.generation && fresh_new.charged == fresh_old.charged &&
@@ -511,10 +512,11 @@ void duplex_stale_frame(const char* image) {
         send(key, 0, FrameKind::Assign, wire::encode_control(op), grant);
         send(key, 1, FrameKind::BodyEnd);
         const auto head = decode_head(take(key, FrameKind::Head));
-        check(head && head->status == (op == wire::Control::ProbeLease ? 200u : 204u),
+        const auto bytes = wire::control_bytes(op);
+        check(head && head->status == (bytes ? 200u : 204u) && head->body_length == static_cast<std::int64_t>(bytes),
               "scoped duplex lease control was not authenticated");
         std::vector<std::uint8_t> answer;
-        if (op == wire::Control::ProbeLease) answer = take(key, FrameKind::BodyChunk);
+        if (bytes) answer = take(key, FrameKind::BodyChunk);
         (void)take(key, FrameKind::BodyEnd);
         (void)take(key, FrameKind::Done);
         check(socket.retire(key), "could not retire exact scoped duplex lifecycle control");
@@ -522,7 +524,24 @@ void duplex_stale_frame(const char* image) {
     };
     const auto nonce = control(1, wire::Control::ProbeLease);
     check(nonce.size() == wire::lease_probe_size, "missing scoped duplex probe");
-    (void)control(2, wire::Control::CommitLease, MuxDeadline{2'350'000'000, wire::lease_device, mux::read_le(nonce)});
+    const auto active_lease = mux::read_le(nonce);
+    (void)control(2, wire::Control::CommitLease, MuxDeadline{2'350'000'000, wire::lease_device, active_lease});
+    const auto sample = control(3, wire::Control::ObserveHeadroom);
+    const auto initial_headroom = wire::validate_headroom(sample, 3, active_lease, 0);
+    const Frame command{FrameKind::Assign, wire::encode_control(wire::Control::ObserveHeadroom)};
+    check(initial_headroom && initial_headroom->charged &&
+          wire::decode_control(command, {}, true, true) == wire::Control::ObserveHeadroom &&
+          !wire::decode_control(command, {}, true, false) && !wire::decode_control(command, {}, false, true) &&
+          !wire::decode_control(command, MuxDeadline{1, wire::credit_device, 3}, true, true),
+          "read-only headroom accepted another role or a resource grant");
+    auto malformed = *initial_headroom;
+    ++malformed.limit;
+    check(!wire::validate_headroom(sample, 4, active_lease, 0) &&
+          !wire::validate_headroom(sample, 3, active_lease + 1, 0) &&
+          !wire::validate_headroom(sample, 3, active_lease, initial_headroom->charged + 1) &&
+          !wire::validate_headroom(wire::encode_headroom(malformed), 3, active_lease, 0) &&
+          !wire::validate_headroom(std::span(sample).first(sample.size() - 1), 3, active_lease, 0),
+          "headroom accepted stale control/lease, rollback, invalid limits or truncated bytes");
 
     const auto assign = [&](MuxKey key, std::size_t length, std::uint64_t token) {
         nvm::ServerRequest request;
@@ -588,7 +607,10 @@ void duplex_stale_frame(const char* image) {
     settle(8, ScopedStreamLease::Kind::Finish);
     (void)take(current, FrameKind::Done);
     check(socket.retire(current), "fresh scoped duplex output retained route debt");
-    (void)control(3, wire::Control::Drain);
+    const auto later = wire::validate_headroom(control(4, wire::Control::ObserveHeadroom), 4, active_lease,
+                                               initial_headroom->charged + 1);
+    check(later && later->limit == initial_headroom->limit, "live charge observation did not grow without minting credit");
+    (void)control(5, wire::Control::Drain);
     check(::shutdown(socket.descriptor(), SHUT_WR) == 0 && owned.reap_until(Clock::now() + 1s),
           "scope retirement did not permit clean authenticated process exit");
     reaped(child);

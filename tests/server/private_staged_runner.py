@@ -23,17 +23,20 @@ def approval(image):
     return hashlib.sha256(image.read_bytes()).hexdigest()
 
 
-def args(binary, image, pin, port=0, host="127.0.0.1"):
-    return [binary, "--trusted-staged-v3", pin, f"{host}:{port}", image]
+def args(binary, image, pin, port=0, host="127.0.0.1", drain_at=None):
+    command = [binary, "--trusted-staged-v3", pin, f"{host}:{port}", image]
+    if drain_at is not None:
+        command.extend(("--drain-at-steps", str(drain_at)))
+    return command
 
 
-def refuses(binary, image, pin, reason, host="127.0.0.1"):
+def refuses(binary, image, pin, reason, host="127.0.0.1", drain_at=None):
     # Keep our exact port occupied: a bind attempt would fail with a listener
     # diagnostic rather than the earlier image, role, or interface rejection.
     with socket.socket() as port:
         port.bind(("127.0.0.1", 0))
         port.listen(1)
-        command = args(binary, image, pin, port.getsockname()[1], host)
+        command = args(binary, image, pin, port.getsockname()[1], host, drain_at)
         result = subprocess.run(command, capture_output=True, timeout=4, text=True)
     if result.returncode == 77:
         raise SystemExit(77)
@@ -41,8 +44,8 @@ def refuses(binary, image, pin, reason, host="127.0.0.1"):
 
 
 class Runner:
-    def __init__(self, binary, image):
-        self.process = subprocess.Popen(args(binary, image, approval(image)), stdout=subprocess.PIPE,
+    def __init__(self, binary, image, drain_at=None):
+        self.process = subprocess.Popen(args(binary, image, approval(image), drain_at=drain_at), stdout=subprocess.PIPE,
                                         stderr=subprocess.PIPE)
         self.lines = bytearray()
         self.ready = None
@@ -290,11 +293,66 @@ def persistent_transport_drain(binary, image):
         assert final["drain_request_refusals"] == "2" and final["confirmed"] == final["accepted"] == "3", final
 
 
+def planned_headroom_drain(binary, image):
+    # Calibrate from the unchanged SDK App and two exact successful calls.
+    # Reuse their inputs in the actual threshold test, not a fixture guess
+    # about instruction, build, or compiler version costs.
+    first_target, next_target = "/?budget-first", "/?budget-next"
+    outcomes = ((200, b"/?budget-first:11:1:97|done"), (200, b"/?budget-next:12:1:98|done"))
+    measured = []
+    with Runner(binary, image, drain_at=100_000) as calibration:
+        startup = int(calibration.ready["vm_steps"])
+        assert 0 < startup < 100_000 and calibration.ready["vm_step_limit"] == "2000000", calibration.ready
+        for index, (target, body) in enumerate(((first_target, b"a"), (next_target, b"b"))):
+            with request(calibration.port, target, 1, body) as client:
+                assert answer(client) == outcomes[index]
+            # The second query occurs after several actual lease renewals.
+            time.sleep(2.65 if index == 1 else 0.12)
+            view = calibration.status_when(lambda r: r["requests"] == r["retained"] == "0" and
+                                           int(r["vm_steps"]) > (measured[-1] if measured else startup))
+            assert view["pid"] == str(calibration.worker) and view["generation"] == "1", view
+            measured.append(int(view["vm_steps"]))
+        calibration.process.terminate()
+        assert calibration.stopped("graceful", 0)["reason"] == "operator_stop"
+
+    threshold = measured[0] + max(1, (measured[1] - measured[0]) // 2)
+    assert startup < measured[0] < threshold <= measured[1]
+    with Runner(binary, image, drain_at=threshold) as owner, ExitStack() as peers:
+        assert int(owner.ready["vm_steps"]) == startup and owner.ready["vm_step_limit"] == "2000000", owner.ready
+        reused = peers.enter_context(request(owner.port, first_target, 1, b"a"))
+        assert answer(reused) == outcomes[0]
+        first = owner.status_when(lambda r: r["retained"] == r["requests"] == "0" and
+                                  int(r["vm_steps"]) >= measured[0])
+        assert first["pid"] == str(owner.worker) and measured[0] <= int(first["vm_steps"]) < threshold, first
+        held = peers.enter_context(request(owner.port, "/?headroom-owned", 2, b"c"))
+        old = owner.staged(1)
+        assert old["confirmed"] == "1" and old["pid"] == str(owner.worker), old
+        send_request(reused, owner.port, next_target, 1, b"b")
+        assert answer(reused) == outcomes[1]
+        stop = owner.event("stopping")
+        assert stop["reason"] == "step_headroom" and stop["phase"] == "draining", stop
+        assert stop["pid"] == str(owner.worker) and stop["generation"] == "1", stop
+        assert int(stop["vm_steps"]) >= threshold and stop["vm_step_limit"] == "2000000", stop
+        assert stop["uploading"] == stop["staged_bytes"] == "1", stop
+        owner.unavailable()
+        send_request(reused, owner.port, "/?headroom-refused", 1, b"z")
+        assert answer(reused) == (503, b"")
+        held.sendall(b"d")
+        assert answer(held) == (200, b"/?headroom-owned:13:2:199|done")
+        terminal = owner.stopped("graceful", 0)
+        assert terminal["reason"] == "step_headroom" and terminal["confirmed"] == "3", terminal
+        assert terminal["lost"] == "0" and terminal["drain_request_refusals"] == "1", terminal
+    print(f"private runner headroom: baseline {startup}, calibrated {measured}, threshold {threshold}; graceful/no retry")
+
+
 def verify(binary, image, prior, alien):
     refuses(binary, image, "00" * 32, "digest")
     refuses(binary, prior, approval(prior), "authenticate")
     refuses(binary, alien, approval(alien), "authenticate")
     refuses(binary, image, approval(image), "numeric IPv4 loopback", host="0.0.0.0")
+    refuses(binary, image, approval(image), "positive threshold", drain_at=0)
+    refuses(binary, image, approval(image), "hard-limit reserve", drain_at=2_000_000)
+    refuses(binary, image, approval(image), "no authenticated startup headroom", drain_at=1)
     # Even a correct digest cannot turn direct CLI invocation into a worker.
     direct = subprocess.run([binary, "--nwm2-prepared-worker", approval(image), "8", str(os.getpid()),
                              "scoped-duplex-reviewed-leased-v3"], capture_output=True, timeout=3)
@@ -353,4 +411,5 @@ def verify(binary, image, prior, alien):
         assert externally_started.stopped("graceful", 0)["confirmed"] == "1"
     overload_and_shutdown(binary, image)
     persistent_transport_drain(binary, image)
+    planned_headroom_drain(binary, image)
     print("private build-tree runner: refused prebind, early overload shed, graceful and hard drain, fatal reap, fresh start")

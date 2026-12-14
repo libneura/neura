@@ -4478,7 +4478,7 @@ if(BUILD_TESTING)
         server-worker-wire server-worker-channel server-worker-mux server-worker-mux-socket
         server-worker-mux-loop server-mux-bodyless-app server-mux-service-replay
         server-native-app-response-fixture server-versioned-app-root server-initialized-app-seed server-scoped-heap-app
-        server-scoped-app-replay server-dynamic-scoped-app server-prepared-scoped-app server-prepared-scoped-embedding server-prepared-scoped-replay server-prepared-outbound-stream server-scoped-stream-loopback server-prepared-scoped-stream server-prepared-scoped-duplex
+        server-scoped-app-replay server-dynamic-scoped-app server-prepared-scoped-app server-prepared-scoped-embedding server-prepared-scoped-replay server-prepared-outbound-stream server-scoped-stream-loopback server-prepared-scoped-stream server-prepared-scoped-duplex server-private-staged-service-runner
         nvm-prepared-benchmark-compatibility nvm-linux-release-evidence nvm-prepared-lifecycle-evidence
         nvm-parallel-task-lifecycle-model nvm-parallel-heap-gate-model nvm-reference-pair-reservation-model nvm-parallel-replay-model
         concurrency-legacy-traces nvm-internal-reference-replay nvm-bounded-replay-qualification nvm-reference-root-audit

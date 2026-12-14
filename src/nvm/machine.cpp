@@ -1279,6 +1279,10 @@ public:
         const bool ref_write=early && ref && std::string_view(ref)=="1";
         const auto* pair=std::getenv("NEURA_EXPERIMENT_GC_EARLY_REF_PAIR");
         const bool ref_pair=early && pair && std::string_view(pair)=="1";
+        const auto* same=std::getenv("NEURA_EXPERIMENT_GC_EARLY_REF_SAME_FIELD");
+        const bool ref_same=early && same && std::string_view(same)=="1";
+        if (ref_same && (ref_write || ref_pair || detach || scalar_write))
+            throw std::invalid_argument("early same-field reference verification requires its exclusive private trial");
         if (ref_pair && (ref_write || detach || scalar_write))
             throw std::invalid_argument("early reference pair verification requires its exclusive private trial");
         if (detach && scalar_write)
@@ -1373,7 +1377,7 @@ public:
         try {
             concurrent_object_probe_=std::make_unique<detail::ConcurrentObjectMarkProbe>(
                 detail::ConcurrentEdgeCards::max_cards,closure,early,detach,scalar_write,
-                ref_pair ? 2U : ref_write ? 1U : 0U);
+                (ref_pair || ref_same) ? 2U : ref_write ? 1U : 0U,ref_same);
         } catch (const std::bad_alloc&) {
             std::fputs("gc-object-shadow: disabled (initial bounded allocation failed)\n", stderr);
         }
@@ -4578,7 +4582,8 @@ private:
                type(exit.arguments[1].type).kind==nvr::TypeKind::Object;
     }
 
-    bool qualify_early_ref_heap_write(const nvr::Exit& exit,Heap::Ref item,std::uint64_t new_handle) {
+    bool qualify_early_ref_heap_write(const nvr::Exit& exit,Heap::Ref item,std::uint64_t owner,
+                                      std::uint64_t new_handle) {
         auto& proof=*concurrent_object_probe_;
         if (!proof.early_live()) return false;
         bool allowed=proof.allows_ref_write() && early_ref_heap_write_shape(exit) &&
@@ -4599,7 +4604,8 @@ private:
             };
             // A valid guest write can still fail this trial. No optional
             // handle inspection adds a trap or touches the ordinary effect.
-            allowed=old_handle!=new_handle && plain_target(old_handle) && plain_target(new_handle);
+            allowed=old_handle!=new_handle && plain_target(old_handle) && plain_target(new_handle) &&
+                proof.accepts_ref_destination(owner,exit.immediate,old_handle,new_handle);
         }
         if (!allowed) proof.revoke_early();
         return allowed;
@@ -19969,7 +19975,7 @@ private:
             bool early_scalar_write=false,early_ref_write=false;
             if (concurrent_object_probe_ && concurrent_object_probe_->early_live()) {
                 if (concurrent_object_probe_->allows_ref_write() && args.size()==2)
-                    early_ref_write=qualify_early_ref_heap_write(exit,item,args[1]);
+                    early_ref_write=qualify_early_ref_heap_write(exit,item,args[0],args[1]);
                 else early_scalar_write=qualify_early_scalar_heap_write(exit,item);
             }
 #endif

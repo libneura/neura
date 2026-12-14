@@ -23,10 +23,10 @@ public:
     static constexpr auto max_batch = Index::max_batch;
     static constexpr std::size_t max_concat_operands=16;
     explicit ConcurrentObjectMarkProbe(Id capacity,bool closure,bool early,bool detach,bool scalar_write,
-                                       unsigned ref_write_width)
+                                       unsigned ref_write_width,bool same_ref_field)
         : cards_(std::make_unique<Index>(capacity)),closure_requested_(closure),early_enabled_(early),
           detached_enabled_(early && detach),scalar_write_enabled_(early && scalar_write),
-          ref_write_width_(early ? ref_write_width : 0) {}
+          ref_write_width_(early ? ref_write_width : 0),same_ref_field_(early && same_ref_field) {}
     ConcurrentObjectMarkProbe(const ConcurrentObjectMarkProbe&) = delete;
     ~ConcurrentObjectMarkProbe() {
         finish();
@@ -105,6 +105,20 @@ public:
     }
     void note_scalar_write() { ++early_scalar_heap_writes_; }
     bool allows_ref_write() const { return early_live_ && early_ref_rewrites_<ref_write_width_; }
+    bool accepts_ref_destination(std::uint64_t owner,std::uint32_t field,std::uint64_t prior,std::uint64_t next) {
+        if (!same_ref_field_) return true;
+        if (early_ref_rewrites_==0) {
+            // Tentative until the normal store and first card receipt both
+            // commit. Only an accepted receipt enables the second write.
+            first_ref_owner_=owner;
+            first_ref_field_=field;
+            first_ref_target_=prior;
+            first_ref_replacement_=next;
+            return true;
+        }
+        return owner==first_ref_owner_ && field==first_ref_field_ && prior==first_ref_replacement_ &&
+               next!=first_ref_target_;
+    }
 
     // Called for selected canonical exits, before applying any assignment.
     // A streak avoids attempting a speculative cut during ordinary object
@@ -127,8 +141,9 @@ public:
         early_attempted_=true;
         Index::Ticket ticket;
         try {
-            ticket=cards_->begin(roots,ref_write_width_==2 ? Index::ExactRewriteWidth::DistinctPair :
-                                                           Index::ExactRewriteWidth::One);
+            const auto width=same_ref_field_ ? Index::ExactRewriteWidth::SameRowPair :
+                ref_write_width_==2 ? Index::ExactRewriteWidth::DistinctPair : Index::ExactRewriteWidth::One;
+            ticket=cards_->begin(roots,width);
             if (!ticket) return;
             early_=std::make_shared<Early>(ticket);
             early_worker_=std::jthread([task=early_] {
@@ -360,6 +375,9 @@ private:
     bool current_attempted_=false;
     const bool closure_requested_,early_enabled_,detached_enabled_,scalar_write_enabled_;
     const unsigned ref_write_width_;
+    const bool same_ref_field_;
+    std::uint64_t first_ref_owner_=0,first_ref_target_=0,first_ref_replacement_=0;
+    std::uint32_t first_ref_field_=0;
     std::size_t early_ref_rewrites_=0,early_ref_checked_=0,early_ref_revalidated_=0;
     std::size_t detached_submitted_=0,detached_completed_=0,early_scalar_heap_writes_=0;
     std::size_t rooted_cut_installed_=0,rooted_cut_declined_=0,rooted_cut_pressure_=0;

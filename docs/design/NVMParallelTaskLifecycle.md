@@ -2175,3 +2175,62 @@ ready/field/terminal mismatches, and a denied group whose three actual
 initialized field words remain unchanged. Claims are confined to this
 strict closed profile; arbitrary managed data, unsupported effects and
 general multicore replay remain outside it.
+
+#### Two distinct sealed waves on one timeline
+
+A separate private manifest binds exactly two W3 native writer groups
+with genuine canonical Reference retirement between them. The original
+one-wave manifest, event encoding and replay remain unchanged. This new
+policy neither changes worker admission nor infers a physical group from
+a serial replay. Capture proves distinct actual grants, fixes each group's
+first journal ordinal, exact charged step interval, and preceding ordinary
+block count while the group is revocable, and accepts its journal
+publication only at that exact still-live frontier. A second adjacent
+native opportunity simply takes the ordinary path until there has been
+an actual separately retired Reference block. Both groups use the same
+sequencer, same typed canonical cut, and unchanged no-wait sealed
+publication barrier. The private v2 archive binds start and end evidence
+to the group sequence, actual canonical choice and the independently
+counted closing block and charged span. Replay independently validates
+three distinct logical tasks, consecutive ticks and stable ready count,
+one matching initialized private read/write pair per task, legal polls and
+at least one actual intervening ordinary block. Markers are metadata only:
+they never supply a guest value or choose the next runnable task.
+
+A one-row-short **second** reservation does not roll back the first valid
+journal group or its writes; it preserves the ordinary prefix and all
+three actual initialized second-wave target words before aborting without
+advancing the later charged step, writer grant, or journal ordinal. A
+mismatched old word or missing final row of a later field event (including
+a syntactically framed shortened capture) refuses before that actual
+field store on Reference, not before unrelated earlier valid effects.
+An actually truncated archive fails decode. The test independently
+repeats both waves, verifies exact whole-run terminal and compiled
+optimized/unoptimized behavior, and rejects attempts to use the other
+manifest for either version. Host effects, more than two groups in this
+profile, arbitrary traces, and public/default recording are not enabled.
+
+#### Four owners and an actual change in the ready inventory
+
+The separately manifested private v3 policy can admit exactly two
+nonadjacent four-owner writer waves with different ready counts. It does
+not reinterpret the original v1 or v2 policies, bytes or archive limits.
+Both cut sizes must fit the already bounded journal and exact typed
+effect proof before the irrevocable grant. An eligible-looking candidate
+with the same ready inventory as the previously accepted wave simply
+falls through the unchanged ordinary Reference path; it cannot serve as
+v3's second proof or discharge the terminal requirement.
+
+The ordinary source fixture uses four real task-local objects. Its parent
+initially remains runnable while its children begin processing, and
+later actually parks on Join while those same four children remain ready.
+The first sealed wave starts with five runnable tasks and the second
+with four. Capture and fresh W1 independently validate the actual full
+Selected FIFO order/ready counts, each marker, all typed read/write
+preimages and results, and the computed terminal accounting. The second
+wave's malformed or truncated field event cannot publish that actual
+effect, and a one-row-short reservation for it preserves all first-wave
+writes and their committed prefix while leaving every second-wave target
+unchanged. No input, choice or result from the archive drives guest
+execution. This is a private host-free normal-completion compatibility
+profile, not a generalized native recording mode or capacity claim.

@@ -1,0 +1,70 @@
+import Std.Program as program;
+
+let Leaf = class (
+    export let alpha: int = 71;
+    export let beta: int = 83;
+    export let gamma: int = 97;
+);
+
+const first = func(word: int) -> bool {
+    let leaf: Leaf = new;
+    let remaining = 31;
+    while (remaining > 0) {
+        leaf.alpha = leaf.alpha + word;
+        remaining -= 1;
+    }
+    return leaf.alpha == 71 + 31 * word && leaf.beta == 83 && leaf.gamma == 97;
+};
+
+const second = func(word: int) -> bool {
+    let leaf: Leaf = new;
+    let remaining = 32;
+    while (remaining > 0) {
+        leaf.beta = leaf.beta + word;
+        remaining -= 1;
+    }
+    return leaf.beta == 83 + 32 * word && leaf.alpha == 71 && leaf.gamma == 97;
+};
+
+const third = func(word: int) -> bool {
+    let leaf: Leaf = new;
+    let remaining = 33;
+    while (remaining > 0) {
+        leaf.gamma = leaf.gamma + word;
+        remaining -= 1;
+    }
+    return leaf.gamma == 97 + 33 * word && leaf.alpha == 71 && leaf.beta == 83;
+};
+
+const fourth = func(word: int) -> bool {
+    let leaf: Leaf = new;
+    let remaining = 34;
+    while (remaining > 0) {
+        leaf.alpha = leaf.alpha - word;
+        remaining -= 1;
+    }
+    return leaf.alpha == 71 - 34 * word && leaf.beta == 83 && leaf.gamma == 97;
+};
+
+const count = func(target: int) -> int {
+    let current = 0;
+    while (current < target) {
+        current += 1;
+    }
+    return current;
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope (group) {
+            let a = spawn first(1);
+            let b = spawn second(7);
+            let c = spawn third(11);
+            let d = spawn fourth(3);
+            if (count(12) != 12 || !a.join() || !b.join() || !c.join() || !d.join()) {
+                return program.ExitCode.Failure;
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

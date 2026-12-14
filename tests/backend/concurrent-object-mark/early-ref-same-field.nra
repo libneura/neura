@@ -1,0 +1,74 @@
+// Two ordinary writes of the same initialized physical field.
+import Std.Program as program;
+
+let Node = class (export id: int);
+let Wide = class (
+    export let x0: int = 1;
+    export let x1: int = 1;
+    export let x2: int = 1;
+    export let x3: int = 1;
+    export let x4: int = 1;
+    export let x5: int = 1;
+    export let x6: int = 1;
+    export let x7: int = 1;
+    export let x8: int = 1;
+    export let x9: int = 1;
+    export let x10: int = 1;
+    export let x11: int = 1;
+    export let x12: int = 1;
+    export let x13: int = 1;
+    export let x14: int = 1;
+    export let x15: int = 1;
+);
+let Bond = class (export keep: Node) (
+    export let edge: Node = new Node(0);
+);
+let Carrier = class (
+    export let scratch: Node = new Node(9);
+    export let wide: Wide = new Wide();
+);
+const prepare = func(id: int, drop_old: bool) -> Bond {
+    last old = new Node(id);
+    last keep: Node = if (drop_old) new Node(id + 1) else old;
+    last bond: Bond = new Bond(keep);
+    bond.edge = old;
+    return bond;
+};
+const initially = func(a: Bond, b: Bond, c: Bond) -> bool =>
+    a.edge.id == 7 && b.edge.id == 17 && c.edge.id == 27;
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last drop_old = args.length == 1;
+        last restores = args.length == 2;
+        last third = args.length == 3;
+        last distinct = args.length == 4;
+        last a = prepare(7, drop_old);
+        last b = prepare(17, false);
+        last c = prepare(27, false);
+        if (!initially(a, b, c)) { return program.ExitCode.Failure; }
+        last next_a = new Node(13);
+        last next_b = new Node(23);
+        last next_c = new Node(33);
+        last final_target: Node = if (restores) a.edge else next_b;
+        last carrier: Carrier = new;
+        // Leave the first soft collection for the final Wide allocation.
+        for (let i = 0; i < 83; i += 1) { carrier.scratch = new Node(i); }
+        let sum: int64 = 0;
+        for (let i = 0; i < 180000; i += 1) { sum += (i & 7) as int64; }
+        a.edge = next_a;
+        if (distinct) { b.edge = next_b; }
+        else { a.edge = final_target; }
+        if (third) { c.edge = next_c; }
+        carrier.wide = new Wide();
+        last want_a = if (distinct) 13 else if (restores) 7 else 23;
+        last want_b = if (distinct) 23 else 17;
+        last want_c = if (third) 33 else 27;
+        last want_keep = if (drop_old) 8 else 7;
+        return if (sum == 630000 && a.edge.id == want_a && b.edge.id == want_b && c.edge.id == want_c &&
+                   a.keep.id == want_keep && b.keep.id == 17 && c.keep.id == 27 &&
+                   next_a.id == 13 && next_b.id == 23 && next_c.id == 33 &&
+                   carrier.scratch.id == 82 && carrier.wide.x0 == 1)
+            program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

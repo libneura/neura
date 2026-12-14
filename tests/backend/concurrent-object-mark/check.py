@@ -50,7 +50,8 @@ def main(compiler, runner):
 
         def build(fixture):
             image = base / (fixture + ".nvr")
-            options = ["--no-optimize"] if fixture in ("array-overwrite", "early-cut", "early-scalar-write", "early-ref-write", "early-ref-pair") else []
+            options = ["--no-optimize"] if fixture in ("array-overwrite", "early-cut", "early-scalar-write", "early-ref-write", "early-ref-pair",
+                                                         "early-ref-same-field") else []
             subprocess.run([compiler, "build", *options, here / (fixture + ".nra"), "-o", image],
                            env=env, check=True, timeout=30)
             return image
@@ -58,7 +59,7 @@ def main(compiler, runner):
         image = build("overwrite")
 
         def run(mode,image_path=image,cells="600",before=(),args=(),closure=False,early=False,detach=False,
-                scalar_write=False,ref_write=False,ref_pair=False):
+                scalar_write=False,ref_write=False,ref_pair=False,ref_same=False):
             child_env = dict(env)
             if closure:
                 child_env["NEURA_EXPERIMENT_GC_CLOSURE_CUT"] = "1"
@@ -72,6 +73,8 @@ def main(compiler, runner):
                 child_env["NEURA_EXPERIMENT_GC_EARLY_REF_WRITE"] = "1"
             if ref_pair:
                 child_env["NEURA_EXPERIMENT_GC_EARLY_REF_PAIR"] = "1"
+            if ref_same:
+                child_env["NEURA_EXPERIMENT_GC_EARLY_REF_SAME_FIELD"] = "1"
             return subprocess.run([runner, "--stats", "--tier=0", "--jit=off",
                 "--max-heap-cells", str(cells), "--gc=" + mode, *before, image_path, "--", *args],
                 env=child_env, capture_output=True, timeout=15)
@@ -244,6 +247,28 @@ def main(compiler, runner):
         for combined in ({"ref_write":True},{"detach":True},{"scalar_write":True}):
             refused = run(mode,image_path=pair_subject,closure=True,early=True,ref_pair=True,**combined)
             check(refused.returncode and b"requires its exclusive private trial" in refused.stderr and
+                  not SUMMARY.search(refused.stderr),refused.stderr)
+
+        same_subject = build("early-ref-same-field")
+        for args, enabled, expected in (
+            ((), True, (1,1,0,0,2,1,1)),
+            (("x",), True, (1,0,1,0,2,1,0)),
+            (("x","y"), True, (1,0,1,0,1,0,0)),
+            (("x","y","z"), True, (1,0,1,0,2,0,0)),
+            (("x","y","z","w"), True, (1,0,1,0,1,0,0)),
+            ((), False, (1,0,1,0,0,0,0)),
+        ):
+            baseline = run("serial",image_path=same_subject,args=args)
+            trial = run(mode,image_path=same_subject,args=args,closure=True,early=True,ref_same=enabled)
+            early_witness, edge = EARLY.search(trial.stderr), REF_WRITE.search(trial.stderr)
+            check(baseline.returncode == 0 and machine_outcome(trial) == machine_outcome(baseline) and
+                  early_witness and edge and int(early_witness[5]) >= 16 and
+                  (*map(int,early_witness.groups()[:4]),*map(int,edge.groups())) == expected and
+                  DETACHED.search(trial.stderr).groups() == (b"0",b"0"), trial.stderr)
+            print(early_witness.group().decode(),edge.group().decode())
+        for combined in ({"ref_write":True},{"ref_pair":True},{"detach":True},{"scalar_write":True}):
+            refused = run(mode,image_path=same_subject,closure=True,early=True,ref_same=True,**combined)
+            check(refused.returncode and b"early same-field reference verification requires" in refused.stderr and
                   not SUMMARY.search(refused.stderr),refused.stderr)
 
         # Exact immutable text is generated in temporary SDK fixture source,

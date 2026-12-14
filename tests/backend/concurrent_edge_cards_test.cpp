@@ -502,6 +502,73 @@ void distinct_rewrite_pair_requires_exact_receipts() {
     }
 }
 
+// The worker has read only the head, not the row the owner changes
+// twice. Neither the intermediate nor the final edge belongs to its cut.
+void repeated_row_keeps_original_before_image() {
+    using neura::nvm::Heap;
+    Heap heap;
+    Index cards(6);
+    const auto make=[&](std::size_t fields) {
+        const auto h=heap.create_object(static_cast<Id>(fields),fields);
+        const auto id=cards.publish({});
+        check(id && *id==h,"copied/physical same-row ID differs");
+        return *id;
+    };
+    const auto head=make(1),owner=make(1),old=make(0),middle=make(0),last=make(0);
+    heap.set_field(heap.find(head),0,owner);
+    heap.set_field(heap.find(owner),0,old);
+    check(cards.replace(head,std::array{owner}) && cards.replace(owner,std::array{old}),
+          "same-row seed failed");
+    const std::array roots{head};
+    auto job=cards.begin(roots,Index::ExactRewriteWidth::SameRowPair);
+    check(static_cast<bool>(job),"same-row ticket unavailable");
+    std::latch pending(1),resume(1);
+    Mark first=Mark::Cancelled;
+    std::jthread worker([&] {
+        first=job->step(1);
+        pending.count_down();
+        resume.wait();
+        finish_on_worker(job,1);
+    });
+    pending.wait();
+    heap.set_field(heap.find(owner),0,middle);
+    const bool edited=cards.replace_for_exact_recheck(job,owner,std::array{middle});
+    const bool incomplete=cards.finish_after_exact_rewrite(job,roots).has_value();
+    const bool restored=cards.replace_for_exact_recheck(job,owner,std::array{old});
+    const bool malformed=cards.replace_for_exact_recheck(job,owner,std::array{last+42});
+    const bool foreign=cards.replace_for_exact_recheck(job,head,std::array{middle});
+    heap.set_field(heap.find(owner),0,last);
+    const bool second=cards.replace_for_exact_recheck(job,owner,std::array{last});
+    const bool third=cards.replace_for_exact_recheck(job,owner,std::array{middle});
+    const bool still_pending=cards.finish_after_exact_rewrite(job,roots).has_value();
+    resume.count_down();
+    worker.join();
+    check(first==Mark::Pending && edited && second && !incomplete && !restored && !malformed &&
+          !foreign && !third && !still_pending && !cards.finish_current(job,roots),
+          "same-row tentative/malformed/extra write escaped the strict receipt");
+    auto exact=cards.finish_after_exact_rewrite(job,roots);
+    check(exact && exact->historical.retained_before_images==1 &&
+          exact->historical.reachable==std::vector<Id>{head,owner,old} &&
+          !cards.finish_after_exact_rewrite(job,roots),
+          "worker observed an overwritten original card or a receipt was reused");
+    const auto visit=[&](Heap::Ref ref,const auto& offer) {
+        const std::array<std::size_t,1> typed{0};
+        heap.visit_fields_reverse(ref,std::span(typed).first(heap.field_count(ref)),offer);
+    };
+    check(!heap.install_rooted_closure_cut(exact->frontier,exact->historical.reachable,roots,visit),
+          "an initial edge image authorized an incompatible final graph");
+    for (auto h=heap.next_live(0);h;h=heap.next_live(h))
+        check(!heap.marked(heap.find(h)),"refused same-row plan partially marked the heap");
+    std::vector<std::uint64_t> todo{head},removed;
+    for (std::size_t i=0;i<todo.size();++i) {
+        const auto ref=heap.find(todo[i]);
+        if (ref && heap.mark(ref)) visit(ref,[&](auto h){todo.push_back(h);});
+    }
+    heap.sweep([&](auto h,auto){removed.push_back(h);});
+    check(removed==std::vector<std::uint64_t>{old,middle} && heap.find(last) &&
+          heap.field(heap.find(owner),0)==last,"serial fallback lost the final owner edge");
+}
+
 // Exercise the existing physical handoff with the checked rooted mask,
 // before any canonical serial mark. This is a Heap composition test,
 // not permission to combine the two application execution modes.
@@ -657,6 +724,7 @@ int main() {
         pending_worker_scalar_heap_word();
         one_changed_row_requires_fresh_physical_proof();
         distinct_rewrite_pair_requires_exact_receipts();
+        repeated_row_keeps_original_before_image();
         rooted_mask_to_detached_sweep();
         repeated_concurrent_differential();
         refusal_and_lifetime();

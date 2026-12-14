@@ -46,7 +46,10 @@ private:
     };
 public:
     enum class Mark { Pending, Complete, Cancelled };
-    enum class ExactRewriteWidth : std::uint8_t { One=1, DistinctPair=2 };
+    enum class ExactRewriteWidth : std::uint8_t { One, DistinctPair, SameRowPair };
+    static constexpr std::size_t receipt_count(ExactRewriteWidth width) {
+        return width==ExactRewriteWidth::One ? 1 : 2;
+    }
     struct Result {
         // Exactly the marked snapshot IDs, in discovery order.
         std::vector<Id> reachable;
@@ -153,7 +156,7 @@ public:
         std::vector<Id> reachable_;
         std::size_t cursor_ = 0, rows_read_ = 0;
         bool done_ = false;
-        // Ordered, distinct rows, each owning its first before-image.
+        // Ordered receipts. The explicit same-row mode owns only the first image.
         // These receipts are owner-only; the copied visitor never reads them.
         std::array<Id,2> rewritten_rows_{};
         std::size_t rewrites_=0;
@@ -198,18 +201,27 @@ public:
     bool replace_for_exact_recheck(const Ticket& ticket,Id id,std::span<const Id> edges) {
         require_owner();
         if (!ticket || active_!=ticket ||
-            ticket->rewrites_>=static_cast<std::size_t>(ticket->rewrite_width_) ||
+            ticket->rewrites_>=receipt_count(ticket->rewrite_width_) ||
             revision_==UINT64_MAX || revision_<ticket->rewrites_ ||
             revision_-ticket->rewrites_!=ticket->revision_ || high_!=ticket->frontier_ ||
-            !id || id>high_ || !valid_row(edges) ||
-            std::ranges::find(ticket->rewritten_rows_,id)!=ticket->rewritten_rows_.end()) return false;
+            !id || id>high_ || !valid_row(edges)) return false;
+        const bool reuse_first=ticket->rewrites_==1 && ticket->rewrite_width_==ExactRewriteWidth::SameRowPair;
+        const bool already_rewritten=std::ranges::find(ticket->rewritten_rows_,id)!=ticket->rewritten_rows_.end();
+        if (reuse_first!=already_rewritten) return false;
         auto& card=store_->cards[id-1];
         std::unique_lock lock(card.mutex,std::try_to_lock);
-        if (!lock || !card.current.live || card.saved_epoch==epoch_ ||
+        if (!lock || !card.current.live || (card.saved_epoch==epoch_)!=reuse_first ||
             std::ranges::equal(edges,std::span(card.current.edges).first(card.current.count))) return false;
-        card.before=card.current;
-        card.saved_epoch=epoch_;
-        ++retained_;
+        if (reuse_first) {
+            // The original before-image is read-only on the second
+            // successful mutation. Do not rebase, restore, or overwrite it.
+            if (retained_!=1 || !card.before.live ||
+                std::ranges::equal(edges,std::span(card.before.edges).first(card.before.count))) return false;
+        } else {
+            card.before=card.current;
+            card.saved_epoch=epoch_;
+            ++retained_;
+        }
         card.current=row(edges);
         ++revision_;
         ticket->rewritten_rows_[ticket->rewrites_++]=id;
@@ -222,7 +234,8 @@ public:
     }
     Ticket begin(std::span<const Id> roots,ExactRewriteWidth width=ExactRewriteWidth::One) {
         require_owner();
-        if ((width!=ExactRewriteWidth::One && width!=ExactRewriteWidth::DistinctPair) ||
+        if ((width!=ExactRewriteWidth::One && width!=ExactRewriteWidth::DistinctPair &&
+             width!=ExactRewriteWidth::SameRowPair) ||
             active_ || roots.size() > max_roots || epoch_ == UINT64_MAX ||
             std::ranges::any_of(roots, [&](Id h) { return h > high_; })) return {};
         // All allocations happen before publication; a failed begin leaves
@@ -290,8 +303,9 @@ public:
     }
     std::optional<HistoricalRewrite> finish_after_exact_rewrite(const Ticket& ticket,std::span<const Id> roots) {
         require_owner();
-        if (!ticket || active_!=ticket || ticket->rewrites_!=static_cast<std::size_t>(ticket->rewrite_width_) ||
-            retained_!=ticket->rewrites_ || revision_<ticket->rewrites_ ||
+        if (!ticket || active_!=ticket || ticket->rewrites_!=receipt_count(ticket->rewrite_width_) ||
+            retained_!=(ticket->rewrite_width_==ExactRewriteWidth::SameRowPair ? 1 : ticket->rewrites_) ||
+            revision_<ticket->rewrites_ ||
             revision_-ticket->rewrites_!=ticket->revision_ || high_!=ticket->frontier_ || roots.size()>max_roots ||
             std::ranges::any_of(roots,[&](Id id){return id>high_;})) return {};
         std::array<Id,max_roots> normalized{};

@@ -10426,7 +10426,8 @@ private:
         resident.stats.rooted_worker_blocks += 2;
         resident.stats.returned_frame_packets += 2;
         resident.stats.worker_child_graphs += 2;
-        if (positive.load(std::memory_order_acquire) == 3) {
+        const bool overlapped = positive.load(std::memory_order_acquire) == 3;
+        if (overlapped) {
             ++resident.stats.paired_graph_overlaps;
             if (channel_pair && ++resident.stats.channel_pair_overlaps == 1)
                 resident.stats.first_channel_pair = {*primary_wake, *peer_wake};
@@ -10444,7 +10445,11 @@ private:
         if (event) {
             retirement->revoke();
             ++resident.stats.peer_steps_revoked;
-            if (channel_pair) ++resident.stats.channel_pair_peer_revoked;
+            if (channel_pair) {
+                ++resident.stats.channel_pair_peer_revoked;
+                if (overlapped && event->kind == Event::Kind::Trapped)
+                    ++resident.stats.channel_pair_overlapping_primary_traps;
+            }
             return std::optional<std::optional<Event>>{std::in_place, std::move(event)};
         }
         const bool injected = controls_this_pair && limits_.reject_first_resident_peer_result && !resident.exercised_result_refusal;

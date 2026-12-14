@@ -434,13 +434,21 @@ void verify_resident_channel_pairs(const nvr::Image& image, const nvr::Image& bu
               !cancelled.native->channel_delivered, "cancelled waits published an unsupported pair or sent a value");
     }
     const std::array<std::string, 2> overflow{"overflow", "poll"};
-    const auto reference_trap = run(image, false, 7, 2, overflow);
-    const auto resident_trap = native(image, 7, 2, overflow);
-    same(reference_trap, resident_trap);
-    lifecycle(resident_trap);
-    check(resident_trap.outcome.kind == nvm::Event::Kind::Trapped &&
-          resident_trap.native->channel_pair_peer_revoked == 1 && resident_trap.native->stopped_claims == 2,
-          "canonical arithmetic trap did not revoke an admitted channel peer before charging or committing it");
+    for (const auto& [quantum, slice] : {std::pair{1U, 2U}, std::pair{2U, 7U}}) {
+        const auto reference_trap = run(image, false, slice, quantum, overflow);
+        const auto resident_trap = native(image, slice, quantum, overflow);
+        same(reference_trap, resident_trap);
+        lifecycle(resident_trap);
+        const auto& stats = *resident_trap.native;
+        check(resident_trap.outcome.kind == nvm::Event::Kind::Trapped &&
+              stats.channel_pair_peer_revoked == 1 && stats.channel_pair_overlapping_primary_traps == 1 &&
+              stats.stopped_claims == 2,
+              "canonical arithmetic trap did not revoke an actually overlapping channel peer before charging it");
+        std::cout << "resident channel pair q=" << quantum << " slice=" << slice
+                  << " actual_overlapping_trap=" << stats.channel_pair_overlapping_primary_traps
+                  << " peer_revoked=" << stats.channel_pair_peer_revoked << " stopped=" << stats.stopped_claims
+                  << " steps=" << resident_trap.steps << '\n';
+    }
     const auto rejected = native(buffered, 7, 2, {});
     lifecycle(rejected);
     check(rejected.outcome.trap.kind == nvm::TrapKind::InvalidTaskOperation &&

@@ -11,7 +11,7 @@ const busy = func(seed: int) -> int {
 
 const overflow_on_poll = func -> int {
     let total = 0;
-    for (let i = 2147483633; i > 0; i++) {
+    for (let i = 2147483634; i > 0; i++) {
         total += i % 5;
     }
     return total;

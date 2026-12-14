@@ -440,6 +440,7 @@ struct ResidentScopeStats {
     std::uint64_t channel_delivered = 0, channel_closed = 0, channel_cancelled = 0;
     std::uint64_t late_channel_wakes_refused = 0, stopped_channel_waits = 0;
     std::uint64_t channel_pair_overlaps = 0, channel_pair_peer_retired = 0, channel_pair_peer_revoked = 0;
+    std::uint64_t channel_pair_overlapping_primary_traps = 0;
     std::uint64_t channel_pair_head_refusals = 0, channel_pair_budget_refusals = 0, channel_pair_cancel_refusals = 0;
     std::array<ChannelWake, 2> first_channel_pair{};
 };

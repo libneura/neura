@@ -23,20 +23,22 @@ def approval(image):
     return hashlib.sha256(image.read_bytes()).hexdigest()
 
 
-def args(binary, image, pin, port=0, host="127.0.0.1", drain_at=None):
+def args(binary, image, pin, port=0, host="127.0.0.1", drain_at=None, canary=None):
     command = [binary, "--trusted-staged-v3", pin, f"{host}:{port}", image]
     if drain_at is not None:
         command.extend(("--drain-at-steps", str(drain_at)))
+    if canary is not None:
+        command.extend(("--canary-seconds", str(canary)))
     return command
 
 
-def refuses(binary, image, pin, reason, host="127.0.0.1", drain_at=None):
+def refuses(binary, image, pin, reason, host="127.0.0.1", drain_at=None, canary=None):
     # Keep our exact port occupied: a bind attempt would fail with a listener
     # diagnostic rather than the earlier image, role, or interface rejection.
     with socket.socket() as port:
         port.bind(("127.0.0.1", 0))
         port.listen(1)
-        command = args(binary, image, pin, port.getsockname()[1], host, drain_at)
+        command = args(binary, image, pin, port.getsockname()[1], host, drain_at, canary)
         result = subprocess.run(command, capture_output=True, timeout=4, text=True)
     if result.returncode == 77:
         raise SystemExit(77)
@@ -44,8 +46,8 @@ def refuses(binary, image, pin, reason, host="127.0.0.1", drain_at=None):
 
 
 class Runner:
-    def __init__(self, binary, image, drain_at=None):
-        self.process = subprocess.Popen(args(binary, image, approval(image), drain_at=drain_at), stdout=subprocess.PIPE,
+    def __init__(self, binary, image, drain_at=None, canary=None):
+        self.process = subprocess.Popen(args(binary, image, approval(image), drain_at=drain_at, canary=canary), stdout=subprocess.PIPE,
                                         stderr=subprocess.PIPE)
         self.lines = bytearray()
         self.ready = None
@@ -343,6 +345,67 @@ def planned_headroom_drain(binary, image):
         assert terminal["reason"] == "step_headroom" and terminal["confirmed"] == "3", terminal
         assert terminal["lost"] == "0" and terminal["drain_request_refusals"] == "1", terminal
     print(f"private runner headroom: baseline {startup}, calibrated {measured}, threshold {threshold}; graceful/no retry")
+
+
+def verify_canary(binary, image, prior, alien):
+    # Time is real steady time, not a fake lease clock. The paced eight
+    # attempts are derived from the full grant (not measured fixture cost).
+    duration = 36
+    for bad in (34, 61, "36ms", 2**64):
+        refuses(binary, image, approval(image), "35 to 60 seconds", canary=bad)
+    refuses(binary, image, "00" * 32, "digest", canary=duration)
+    refuses(binary, prior, approval(prior), "authenticate", canary=duration)
+    refuses(binary, alien, approval(alien), "authenticate", canary=duration)
+    with Runner(binary, image, canary=duration) as owner:
+        began = time.monotonic()
+        first = owner.ready
+        fixed = int(first["vm_step_limit"])
+        startup = int(first["vm_steps"])
+        window = int(first["vm_window"])
+        attempts = (window - startup - int(first["vm_service_reserve"])) // 4096
+        assert fixed == 2_000_000 and window - startup == 33_792 and attempts == 8, first
+        assert int(first["canary_seconds"]) == duration and int(first["canary_attempt_limit"]) == attempts, first
+        assert first["vm_reserved"] == first["vm_escrow_active"] == first["canary_attempts"] == "0", first
+
+        # Reserve the final opportunity for a genuine body staged across
+        # planned drain. The penultimate one must start after the legacy cut.
+        interval = (duration - 4) / (attempts - 2)
+        for i in range(attempts - 1):
+            time.sleep(max(0, began + i * interval - time.monotonic()))
+            dispatched = time.monotonic() - began
+            target = f"/?canary-{i}"
+            with request(owner.port, target, 1, b"c") as peer:
+                assert answer(peer) == (200, f"{target}:{11+i}:1:99|done".encode())
+            print(f"private canary request={i+1} dispatched_after_s={dispatched:.3f} expected_heap_counter={11+i}",
+                  flush=True)
+        assert dispatched > 30, dispatched
+        quiet = owner.status_when(lambda r: all(r[k] == "0" for k in
+                                   ("sockets", "transports", "requests", "owners", "retained",
+                                    "staged_bytes", "writers", "vm_reserved", "vm_escrow_active")))
+        fd_plateau(first, quiet, 0, 0)
+        assert quiet["pid"] == first["pid"] and quiet["generation"] == first["generation"], quiet
+        assert startup < int(quiet["vm_steps"]) < window and int(quiet["vm_window"]) == window, quiet
+        assert quiet["vm_step_limit"] == first["vm_step_limit"] and quiet["confirmed"] == str(attempts - 1), quiet
+
+        time.sleep(max(0, began + duration - 0.7 - time.monotonic()))
+        with request(owner.port, "/?canary-held", 2, b"a") as held:
+            active = owner.staged(1)
+            assert active["canary_attempts"] == str(attempts) and active["confirmed"] == str(attempts - 1), active
+            fd_plateau(first, active, 1, 1)
+            with request(owner.port, "/?canary-over-budget", 1, b"z") as excess:
+                assert answer(excess) == (503, b"")
+            stop = owner.event("stopping")
+            assert time.monotonic() - began >= duration - 0.2, stop
+            assert stop["reason"] == "canary_lifetime" and stop["phase"] == "draining", stop
+            assert stop["pid"] == first["pid"] and stop["canary_refusals"] == "1", stop
+            assert stop["owners"] == stop["uploading"] == "1" and stop["confirmed"] == str(attempts - 1), stop
+            owner.unavailable()
+            held.sendall(b"b")
+            assert answer(held) == (200, b"/?canary-held:18:2:195|done")
+        final = owner.stopped("graceful", 0)
+        assert final["canary_attempts"] == final["confirmed"] == str(attempts), final
+        assert final["lost"] == final["pre_vm_retired"] == "0" and final["canary_refusals"] == "1", final
+    print("36-second private SDK canary: same pinned heap/PID, real HTTP, fixed VM grant, bounded descriptors, exact drain/reap")
 
 
 def verify(binary, image, prior, alien):

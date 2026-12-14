@@ -139,7 +139,7 @@ private:
         limits.max_tasks = 8;
         limits.max_pending_requests = ScopedStreamProfileV2::lanes;
         if (supervised_credits) limits.scoped_app_credit_lanes = ScopedStreamProfileV2::lanes;
-        limits.scoped_app_request_steps = 4'096;
+        limits.scoped_app_request_steps = ScopedStreamProfileV2::request_steps;
         limits.scoped_app_cleanup_steps = 512;
         limits.scoped_app_checkpoint_margin = 2'816;
         for (std::size_t i = 0; i < profile_.imports(); ++i)

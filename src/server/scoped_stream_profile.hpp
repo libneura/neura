@@ -9,6 +9,7 @@ namespace neura::server {
 class ScopedStreamProfileV2 {
 public:
     static constexpr std::uint64_t lifetime_steps = 2'000'000;
+    static constexpr std::uint64_t request_steps = 4'096;
     enum class Operation : unsigned { Receive, Permit, Open, Chunk, Close };
     static constexpr unsigned lanes = 2;
 

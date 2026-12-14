@@ -24,9 +24,10 @@ def main():
     profiles.add_argument("--confined-stream-v2", action="store_true")
     profiles.add_argument("--scoped-duplex-v3", action="store_true")
     profiles.add_argument("--private-staged-runner", action="store_true")
+    profiles.add_argument("--private-staged-canary", action="store_true")
     args = parser.parse_args()
 
-    duplex = args.scoped_duplex_v3 or args.private_staged_runner
+    duplex = args.scoped_duplex_v3 or args.private_staged_runner or args.private_staged_canary
     args.work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.work) as temporary:
         root = Path(temporary).resolve()
@@ -68,6 +69,9 @@ def main():
             foreign = root / "forbidden.nvr"
             preview.write_text(preview.read_text().replace("neura.service.scoped.duplex.permit", "neura.app.config", 1))
             subprocess.run([bin_dir / "neura", "build", args.fixtures / source, "-o", foreign], check=True, timeout=20)
+            if args.private_staged_canary:
+                private_staged_runner.verify_canary(args.fixture, image, prior, foreign)
+                return
             if args.private_staged_runner:
                 private_staged_runner.verify(args.fixture, image, prior, foreign)
                 return

@@ -894,7 +894,7 @@ options. The App is compiled with the stock SDK from private ABI
 source; the SDK does not ship this ABI as a public binding.
 
 The foreground renews the child's bounded process lease during a
-30-second diagnostic run window, then drains; existing per-request
+30-second diagnostic run window by default, then drains; existing per-request
 deadlines and VM caps still apply. SIGTERM or SIGINT closes admissions
 and begins a bounded drain. A fatal child loss closes this listener,
 retires exact owned routes and exits nonzero after reaping rather than
@@ -1003,3 +1003,23 @@ still fail the process. Existing typed quiescent renewals can replace a
 finite operational window, not increase the hard cap or resurrect a
 stale request. This is an explicit private embedding API and proof, not
 an automatic or indefinite service budget policy.
+
+A separate build-tree-only `--canary-seconds N` mode accepts a duration
+from 35 through 60 seconds, exclusive of `--drain-at-steps`. Before
+listening it verifies a live authenticated pre-request grant of 33,792
+additional steps against the original lifetime counter. This covers only
+eight full 4,096-step attempt tickets plus the 1,024-step service reserve.
+Once a valid request has an HTTP owner, an attempt ticket is consumed even
+if that owner later aborts before the App wakes. The runner returns 503
+without entering the child after those eight tickets. This host policy
+does not recycle tickets even when the VM returns unused scope escrow.
+The operator should pace attempts over the chosen interval; the runner
+bounds their total and concurrency, not their send rate or success.
+
+Child process lease renewal is distinct from VM credit: this mode never
+renews VM credit, resets charged steps, or extends a request deadline.
+Status snapshots show authenticated escrow samples while ready; stop/exit
+lines reuse the last sample rather than claiming a final VM counter.
+At the wall-time bound, reason `canary_lifetime` uses the existing planned
+drain and exact process reap. This is a short same-heap continuity check,
+not a production policy, throughput benchmark or 24-hour qualification.

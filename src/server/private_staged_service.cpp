@@ -24,6 +24,11 @@ constexpr std::string_view option = "--trusted-staged-v3";
 constexpr std::size_t max_connections = 8, max_status = 8;
 using HostAdmission = ConnectionLifecycle<max_connections, scoped_stream_wire::lanes>;
 constexpr auto process_lifetime = 30s;
+constexpr auto minimum_canary = 35s, maximum_canary = 60s;
+constexpr std::uint64_t canary_credit = 33'792;
+constexpr auto canary_max_attempts =
+    (canary_credit - scoped_stream_wire::escrow_service_reserve) / ScopedStreamProfileV2::request_steps;
+static_assert(canary_max_attempts == 8 && canary_credit <= neura::nvm::Execution::max_scoped_app_credit);
 constexpr std::uint64_t min_step_reserve = 16'384;
 using Headroom = Service::Worker::ExecutionHeadroom;
 static_assert(std::atomic<bool>::is_always_lock_free);
@@ -46,11 +51,31 @@ struct Options {
     worker::ImageDigest pin;
     std::uint16_t port;
     std::optional<std::uint64_t> drain_at_steps{};
+    std::optional<std::chrono::seconds> canary{};
+};
+
+// Lifetime attempt tickets are never returned, even when the App has not
+// consumed any steps. This host bound is deliberately stricter than the VM's
+// returned-unused-escrow accounting; it bounds all offered attempts, including
+// invalid bodies and disconnects, without predicting any App's actual cost.
+struct Canary {
+    std::chrono::seconds duration;
+    std::atomic<std::uint64_t> attempted{0}, refused{0};
+
+    bool allow() {
+        auto seen = attempted.load();
+        while (seen < canary_max_attempts) {
+            if (attempted.compare_exchange_weak(seen, seen + 1)) return true;
+        }
+        seen = refused.load();
+        while (seen != UINT64_MAX && !refused.compare_exchange_weak(seen, seen + 1)) {}
+        return false;
+    }
 };
 
 Options parse(int argc, char** argv) {
     if ((argc != 5 && argc != 7) || argv[1] != option || std::string_view(argv[4]).empty())
-        throw std::invalid_argument("expected --trusted-staged-v3 <approved SHA-256> <127.0.0.1:port> <image.nvr> [--drain-at-steps N]");
+        throw std::invalid_argument("expected --trusted-staged-v3 <approved SHA-256> <127.0.0.1:port> <image.nvr> [--drain-at-steps N | --canary-seconds N]");
     Options out{argv[4], {}, 0};
     const auto approval = neura::project::Sha256Digest::parse(argv[2]);
     if (!approval) throw std::invalid_argument("explicit reviewed SHA-256 image pin required");
@@ -73,10 +98,19 @@ Options parse(int argc, char** argv) {
         const std::string_view setting = argv[5], text = argv[6];
         std::uint64_t threshold{};
         const auto [after, failure] = std::from_chars(text.data(), text.data() + text.size(), threshold);
-        if (setting != "--drain-at-steps" || failure != std::errc{} || after != text.data() + text.size() ||
-            !threshold || threshold > ScopedStreamProfileV2::lifetime_steps - min_step_reserve)
-            throw std::invalid_argument("step headroom requires a positive threshold and at least 16384 hard-limit reserve steps");
-        out.drain_at_steps = threshold;
+        const bool parsed = failure == std::errc{} && after == text.data() + text.size();
+        if (setting == "--canary-seconds") {
+            if (!parsed || threshold < static_cast<std::uint64_t>(minimum_canary.count()) ||
+                threshold > static_cast<std::uint64_t>(maximum_canary.count()))
+                throw std::invalid_argument("private canary duration must be 35 to 60 seconds");
+            out.canary = std::chrono::seconds(threshold);
+        } else if (setting == "--drain-at-steps") {
+            if (!parsed || !threshold || threshold > ScopedStreamProfileV2::lifetime_steps - min_step_reserve)
+                throw std::invalid_argument("step headroom requires a positive threshold and at least 16384 hard-limit reserve steps");
+            out.drain_at_steps = threshold;
+        } else {
+            throw std::invalid_argument("unsupported private runner option");
+        }
     }
     return out;
 }
@@ -138,7 +172,7 @@ DescriptorSample descriptors() {
 void report(std::string_view event, std::uint16_t port, const Service::Snapshot& info,
             std::size_t connections, const Admission& admission, const HostAdmission::Snapshot& host,
             std::chrono::milliseconds drain_left = 0ms, std::string_view reason = {},
-            const std::optional<Headroom>& headroom = {}) {
+            const std::optional<Headroom>& headroom = {}, const Canary* canary = nullptr) {
     const auto& work = info.worker;
     const auto fds = descriptors();
     std::cout << "private-staged event=" << event << " phase=" << phase(info.phase)
@@ -158,6 +192,17 @@ void report(std::string_view event, std::uint16_t port, const Service::Snapshot&
               << " drain_ms=" << drain_left.count();
     if (!reason.empty()) std::cout << " reason=" << reason;
     if (headroom) std::cout << " vm_steps=" << headroom->charged << " vm_step_limit=" << headroom->limit;
+    if (canary) {
+        std::cout << " canary_seconds=" << canary->duration.count()
+                  << " canary_attempt_limit=" << canary_max_attempts
+                  << " canary_attempts=" << canary->attempted.load()
+                  << " canary_refusals=" << canary->refused.load();
+        if (headroom && headroom->escrow) {
+            const auto& cut = *headroom->escrow;
+            std::cout << " vm_window=" << cut.window << " vm_service_reserve=" << cut.service
+                      << " vm_reserved=" << cut.reserved << " vm_escrow_active=" << cut.active;
+        }
+    }
     std::cout << std::endl;
 }
 
@@ -174,7 +219,21 @@ int run(Options args) {
         return 1;
     }
 
+    std::optional<Canary> canary;
     std::optional<Headroom> headroom;
+    if (args.canary) {
+        canary.emplace(*args.canary);
+        const auto grant = service.enable_request_escrow(ready.generation, canary_credit);
+        if (!grant || grant->ceiling > ScopedStreamProfileV2::lifetime_steps ||
+            grant->charged > grant->ceiling || grant->ceiling - grant->charged != canary_credit)
+            throw std::invalid_argument("private canary requires an authenticated quiescent escrow grant");
+        headroom = service.observe_execution_headroom(ready.generation, Clock::now() + scoped_stream_wire::headroom_wait);
+        if (!headroom || !headroom->escrow || headroom->limit != ScopedStreamProfileV2::lifetime_steps ||
+            headroom->charged != grant->charged || headroom->escrow->window != grant->ceiling ||
+            headroom->escrow->service != scoped_stream_wire::escrow_service_reserve ||
+            headroom->escrow->active || headroom->escrow->reserved || headroom->escrow_refusals)
+            throw std::invalid_argument("private canary requires a matching authenticated unused escrow receipt");
+    }
     if (args.drain_at_steps) {
         headroom = service.observe_execution_headroom(ready.generation, Clock::now() + scoped_stream_wire::headroom_wait);
         if (!headroom || headroom->charged >= *args.drain_at_steps)
@@ -212,14 +271,15 @@ int run(Options args) {
         ~Stop() { source.request_stop(); }
     } stop{close};
     auto renewal = Clock::now() + 700ms, sample_after = Clock::now() + 25ms;
-    const auto end = Clock::now() + process_lifetime;
+    const auto end = Clock::now() + args.canary.value_or(process_lifetime);
     std::size_t reports = 0;
     Admission admission;
     bool failed = false;
     std::string_view stop_reason;
     ready = service.snapshot();
     if (ready.phase != Service::Phase::Ready || stopping.load()) return 1;
-    report("bound", port, ready, 0, admission, host.snapshot(), 0ms, {}, headroom);
+    const auto canary_info = canary ? &*canary : nullptr;
+    report("bound", port, ready, 0, admission, host.snapshot(), 0ms, {}, headroom, canary_info);
     while (!stopping.load() && Clock::now() < end) {
         std::erase_if(connections, [](const auto& connection) { return connection.exited->load(); });
         const auto state = service.snapshot();
@@ -229,7 +289,8 @@ int run(Options args) {
             break;
         }
         const auto now = Clock::now();
-        if (inspect.exchange(false) && reports < max_status) {
+        const bool snapshot = inspect.exchange(false) && reports < max_status;
+        if (snapshot && !canary) {
             report("status", port, state, connections.size(), admission, host.snapshot(), 0ms, {}, headroom);
             ++reports;
         }
@@ -255,7 +316,19 @@ int run(Options args) {
             }
             sample_after = Clock::now() + 25ms;
         }
-        auto entry = listener->accept_until(Clock::now() + 20ms);
+        if (snapshot && canary) {
+            const auto sample = service.observe_execution_headroom(state.generation, Clock::now() + scoped_stream_wire::headroom_wait);
+            if (!sample || !sample->escrow || sample->escrow->window != headroom->escrow->window ||
+                sample->limit != headroom->limit) {
+                failed = true;
+                stop_reason = "headroom_unavailable";
+                break;
+            }
+            headroom = sample;
+            report("status", port, service.snapshot(), connections.size(), admission, host.snapshot(), 0ms, {}, headroom, canary_info);
+            ++reports;
+        }
+        auto entry = listener->accept_until(std::min(end, Clock::now() + 20ms));
         if (entry.status == http::AcceptStatus::Exhausted) {
             ++admission.exhausted;
             std::this_thread::sleep_for(20ms);
@@ -297,7 +370,7 @@ int run(Options args) {
                         return;
                     }
                     auto request = transport.admit_request();
-                    if (!request) {
+                    if (!request || (canary && !canary->allow())) {
                         if (writer.start(503, {}, 0) == http::StreamStatus::Ready) (void)writer.finish();
                         return;
                     }
@@ -312,13 +385,13 @@ int run(Options args) {
         admission.peak = std::max(admission.peak, connections.size());
     }
 
-    if (stop_reason.empty()) stop_reason = stopping.load() ? "operator_stop" : "run_lifetime";
+    if (stop_reason.empty()) stop_reason = stopping.load() ? "operator_stop" : canary ? "canary_lifetime" : "run_lifetime";
     const auto drain_by = Clock::now() + 1300ms;
     host.begin_drain();
     service.begin_drain(drain_by);
     listener.reset();
     report("stopping", port, service.snapshot(), connections.size(), admission, host.snapshot(),
-           std::max(0ms, std::chrono::duration_cast<std::chrono::milliseconds>(drain_by - Clock::now())), stop_reason, headroom);
+           std::max(0ms, std::chrono::duration_cast<std::chrono::milliseconds>(drain_by - Clock::now())), stop_reason, headroom, canary_info);
     const auto terminal = service.join_drained();
     // The reaped child's HTTP failures are still written by their owners.
     // Parked keep-alive connections are closed only after that bounded window.
@@ -327,7 +400,7 @@ int run(Options args) {
         std::this_thread::sleep_for(2ms);
     close.request_stop();
     connections.clear();
-    report("exit", port, service.snapshot(), 0, admission, host.snapshot(), 0ms, stop_reason, headroom);
+    report("exit", port, service.snapshot(), 0, admission, host.snapshot(), 0ms, stop_reason, headroom, canary_info);
     return !failed && !connection_failure.load() && terminal == Service::Phase::Graceful ? 0 : 1;
 }
 } // namespace

@@ -776,19 +776,64 @@ void verify_q1_cohort(const nvr::Image& image, const nvr::Image& endpoints, cons
           full.native->cohorts_retired && full.native->cohort_head_refusals == 1 &&
           full.native->cohort_stale_result_refusals == 1,
           "compiled diverse closure cohort did not retire actual three-owner work after stale-head rejection");
-    check(full.native->cohort_suffix_restores && full.native->cohort_endpoint_refusals,
+    const auto& witness = full.native->first_cohort;
+    for (std::size_t i = 0; i < witness.size(); ++i) {
+        const auto& turn = witness[i];
+        check(turn.task && turn.tick && turn.tick <= full.schedule.size() &&
+              full.schedule[turn.tick - 1] == turn.task && turn.function < image.functions.size() &&
+              turn.first_block < image.functions[turn.function].blocks.size() &&
+              turn.last_block < image.functions[turn.function].blocks.size() && turn.last_step >= turn.first_step &&
+              turn.last_step - turn.first_step < 4 && std::ranges::any_of(
+                  image.functions[turn.function].blocks[turn.last_block].exits,
+                  [](const auto& exit) { return exit.kind == nvr::ExitKind::Continue && exit.poll; }),
+              "distinct rooted cohort was not an exact, bounded real FIFO poll turn");
+        for (std::size_t j = 0; j < i; ++j)
+            check(turn.task != witness[j].task && turn.function != witness[j].function,
+                  "cohort reused a task frame or closure body");
+        if (i)
+            check(turn.tick == witness[i - 1].tick + 1 && turn.first_step == witness[i - 1].last_step + 1,
+                  "three native outcomes retired outside exact canonical tick and step order");
+    }
+    check(full.native->cohort_suffix_restores && full.native->cohort_endpoint_refusals &&
+          full.native->cohort_effect_rollbacks,
           "effect or unavailable endpoint did not restore held FIFO claims");
     const auto short_slice = paired(image, 1);
     check(!short_slice.native->cohorts_issued && short_slice.native->cohort_budget_refusals,
           "one-step slice issued native cohort ownership");
-    (void)paired(image, 7);
-    (void)paired(image, 0, {}, 800);
+    const auto short_credit = paired(image, 7);
+    check(short_credit.native->cohort_credit_rollbacks && short_credit.native->cohort_suffix_restores,
+          "bounded proposals that exhausted native credits did not restore the exact suffix");
+    const auto global_bound = paired(image, 0, {}, 800);
+    check(global_bound.outcome.kind == nvm::Event::Kind::Trapped &&
+          global_bound.outcome.trap.kind == nvm::TrapKind::StepLimit && global_bound.steps == 800,
+          "cohort changed the global charged limit");
     const std::array<std::string, 1> overflow{"overflow"};
-    const auto trap = paired(endpoints, 0, overflow);
-    check(trap.outcome.kind == nvm::Event::Kind::Trapped && trap.native->cohort_middle_traps &&
-          trap.native->cohort_unspent_on_trap == 1 && trap.native->stopped_claims == 2,
-          "actual middle trap did not preserve the unspent third task");
-    (void)paired(channel, 0);
+    // Same ordinary arithmetic trap and reference step; the caller slice
+    // determines which bounded waves fit before reaching it.
+    const auto first_trap = paired(endpoints, 0, overflow);
+    const auto middle_trap = paired(endpoints, 17, overflow);
+    check(first_trap.outcome.kind == nvm::Event::Kind::Trapped && !first_trap.native->cohort_middle_traps &&
+          first_trap.native->cohort_unspent_on_trap == 2 && first_trap.native->stopped_claims == 3 &&
+          middle_trap.outcome.kind == nvm::Event::Kind::Trapped &&
+          (middle_trap.outcome.trap.kind == nvm::TrapKind::Program ||
+           middle_trap.outcome.trap.kind == nvm::TrapKind::GraphOverflow) &&
+          middle_trap.native->cohort_middle_traps == 1 && middle_trap.native->cohort_unspent_on_trap == 1 &&
+          middle_trap.native->stopped_claims == 2 && first_trap.steps == middle_trap.steps,
+          "actual middle arithmetic trap did not leave exactly the last live claim unspent");
+    const auto channel_run = paired(channel, 0);
+    check(channel_run.outcome.kind == nvm::Event::Kind::Completed && channel_run.outcome.status == 0 &&
+          channel_run.native->cohorts_retired && channel_run.native->channel_delivered == 4 &&
+          channel_run.native->channel_closed == 4,
+          "ordinary channel flow did not resume after three-computation wave");
+    const std::array<std::string, 1> cancel{"cancel"};
+    const auto cancelled = paired(channel, 0, cancel);
+    check(cancelled.outcome.kind == nvm::Event::Kind::Completed && cancelled.outcome.status == 0 &&
+          cancelled.native->channel_cancelled == 4, "pre-existing ordinary cancellation changed under cohort admission");
+    const std::array<std::string, 3> limited{"ordinary", "call", "limit"};
+    const auto call_bound = paired(image, 0, limited);
+    check(call_bound.outcome.kind == nvm::Event::Kind::Trapped &&
+          call_bound.outcome.trap.kind == nvm::TrapKind::StepLimit && !call_bound.native->cohorts_issued,
+          "per-call scalar step cap was bypassed");
     auto limits = settings(true, 100'000, 32, 2);
     limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopeCohort;
     reject(image, limits, "observer-free q1");

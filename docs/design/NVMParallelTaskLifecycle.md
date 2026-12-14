@@ -1302,3 +1302,40 @@ W2 and reference paths do not use the reversible API. A wider VM cohort
 still needs whole-turn receipts, complete rooted frame returns, canonical
 poll/requeue and credit validation, and ordinary fallback for a rejected
 unspent suffix.
+
+### Private q1 resident cohort
+
+The private VM cohort uses three bounded resident workers and one shared
+frame arbiter. It cannot be selected in the CLI, and does not change the
+reference, W1, or W2 modes. The admission profile is host-free Tier 0,
+ordinary FIFO, quantum one, and no external observers, chooser, or custom
+heap mode. It does not add general parallel guest effects or collector
+execution while a frame is loaned.
+
+An eligible wave starts at a freshly selected child and the exact next two
+already-started runnable child continuations. Before granting ownership the
+authority checks all three identities and scopes, reserves caller/global/call
+credit, prepares decoding and scratch, stages FIFO successors, and offers
+all three typed root packets. Workers hold three real, separate frame loans
+under the same arbiter. They may evaluate up to four verified same-frame
+scalar graphs using a private overlay; captured managed values remain rooted
+and are not dereferenced. A first-checked-node barrier measures actual overlap,
+not elapsed time or a throughput gain.
+
+Only the authority applies worker results, one checked graph at a time under
+the original block, input, selector, step and schedule semantics. A later
+turn is authorized only after the previous turn reaches its actual
+quantum-exhausting poll and publishes the expected FIFO successor. A checked
+trap terminates the run without applying any later proposal. Effects,
+inadequate credit, or an unsupported endpoint cause the unspent native suffix
+to be restored before ordinary execution resumes. Every physical frame and
+root packet is restored before either kind of settlement. Unbuffered scalar
+channel operations and cancellation remain serial authority operations; none
+run inside a worker proposal.
+
+Installed compiler fixtures cover diverse captured closures, actual
+three-way graph work and ordered retirement, stale receipts, unsupported
+effect and short-credit restore, canonical first- and middle-turn arithmetic
+traps, and unchanged reference outcomes and legacy recordings. This is an
+internal scalar subset, not general three-worker scheduling or typed parallel
+replay.

@@ -11528,12 +11528,11 @@ private:
 
         ++resident.stats.cohorts_issued;
         const bool overlap = graph_work.load(std::memory_order_acquire) == 7;
-        if (overlap) {
-            ++resident.stats.cohorts_overlapped;
-            if (lanes[0].rooted && lanes[1].rooted && lanes[2].rooted &&
-                lanes[0].plan.function != lanes[1].plan.function && lanes[0].plan.function != lanes[2].plan.function &&
-                lanes[1].plan.function != lanes[2].plan.function) ++resident.stats.cohorts_distinct_functions;
-        }
+        const bool distinct = overlap && lanes[0].rooted && lanes[1].rooted && lanes[2].rooted &&
+            lanes[0].plan.function != lanes[1].plan.function && lanes[0].plan.function != lanes[2].plan.function &&
+            lanes[1].plan.function != lanes[2].plan.function;
+        if (overlap) ++resident.stats.cohorts_overlapped;
+        if (distinct) ++resident.stats.cohorts_distinct_functions;
         bool full = true, terminal_prefix = false;
         for (std::size_t i = 0; i < lanes.size(); ++i) {
             const auto& lane = lanes[i];
@@ -11577,7 +11576,7 @@ private:
                 resident.current_worker != i || resident.live(ids[i]) != *lane.claim)
                 fault(TrapKind::InvalidTaskOperation, "resident cohort: stale canonical turn");
         };
-        const bool publish_witness = overlap && !resident.stats.first_cohort[0].task;
+        const bool publish_witness = distinct && !terminal_prefix && !resident.stats.first_cohort[0].task;
         for (std::size_t i = 0; i < lanes.size(); ++i) {
             auto& lane = lanes[i];
             auto& recipe = *requeues[i];
@@ -11628,7 +11627,7 @@ private:
                 if (event) {
                     if (event->kind == Event::Kind::Trapped) {
                         resident.stats.cohort_unspent_on_trap += lanes.size() - i - 1;
-                        if (i == 1) ++resident.stats.cohort_middle_traps;
+                        if (i == 1 && overlap) ++resident.stats.cohort_middle_traps;
                     }
                     return std::optional<std::optional<Event>>{std::in_place, std::move(event)};
                 }

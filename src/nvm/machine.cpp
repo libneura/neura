@@ -10603,16 +10603,17 @@ private:
             ResidentHeapAccess::Source{peer_id, packets[1].id.claim_generation, packets[1].id.root_generation,
                                        packets[1].id.function, packets[1].id.cursor},
         };
-        const auto offers = resident.heap_access.offer_frame_pair(sources);
+        const std::array frame_offers{ResidentHeapAccess::FrameOffer{0, sources[0]},
+                                      ResidentHeapAccess::FrameOffer{1, sources[1]}};
+        const auto offers = resident.heap_access.offer_frame_batch(frame_offers);
         if (!offers) return std::nullopt;
         const bool controls_this_pair = !resident_pair_channel_mode() || channel_pair;
         const bool wrong = controls_this_pair && limits_.reject_first_resident_peer_head && !resident.exercised_head_refusal;
         if (wrong) resident.exercised_head_refusal = true;
         if (!resident.preclaim_peer(peer_id, wrong)) {
-            for (const auto& exact : *offers)
-                if (!resident.heap_access.revoke_offered_frame(exact)) std::terminate();
+            if (!resident.heap_access.revoke_unclaimed_frame_batch(*offers)) std::terminate();
             roots.release();
-            if (!resident.heap_access.retire_frame_pair(*offers)) std::terminate();
+            if (!resident.heap_access.retire_frame_batch(*offers)) std::terminate();
             ++resident.stats.pair_head_refusals;
             if (channel_pair) ++resident.stats.channel_pair_head_refusals;
             return std::nullopt;
@@ -10647,27 +10648,26 @@ private:
                 auto& packet = packets[worker];
                 Checkpoint sync{arrived, positive, 1U << worker};
                 const TurnJob job{*packet.graph, std::span(packet.operands).first(packet.block->inputs.size()),
-                                  packet.id.frame_depth, (*offers)[worker], *packet.owner};
+                                  packet.id.frame_depth, offers->at(worker), *packet.owner};
                 packet.receipt = run_task_frame(*held[worker], job, packet.workspace, resident.coordinator,
                     *resident.heap_workers[worker], worker, packet.accessed, authority,
                     [](void* raw) noexcept { static_cast<Checkpoint*>(raw)->arrive(true); }, &sync);
                 sync.arrive(false); // Even an untouched lane must release its peer.
             });
         }
-        for (unsigned i = 0; i < packets.size(); ++i)
-            if (!packets[i].accessed && !resident.heap_access.revoke_offered_frame((*offers)[i])) std::terminate();
+        if (!resident.heap_access.revoke_unclaimed_frame_batch(*offers)) std::terminate();
         roots.release(); // Original frames are restored BEFORE lease retirement and any effects.
-        if (!resident.heap_access.retire_frame_pair(*offers)) std::terminate();
+        if (!resident.heap_access.retire_frame_batch(*offers)) std::terminate();
         const auto receipt_ok = [&](unsigned index) {
             const auto& packet = packets[index];
-            if (!packet.receipt || !packet.receipt->matches((*offers)[index], *packet.owner, packet.graph->nodes.size()))
+            if (!packet.receipt || !packet.receipt->matches(offers->at(index), *packet.owner, packet.graph->nodes.size()))
                 return false;
-            if (packet.receipt->matches((*offers)[1U - index], *packet.owner, packet.graph->nodes.size()))
+            if (packet.receipt->matches(offers->at(1U - index), *packet.owner, packet.graph->nodes.size()))
                 std::terminate();
             ++resident.stats.stale_capsule_receipts_refused;
             const auto& previous = resident.find(packet.id.task).previous;
             if (previous) {
-                if (packet.receipt->matches((*offers)[index], *previous, packet.graph->nodes.size())) std::terminate();
+                if (packet.receipt->matches(offers->at(index), *previous, packet.graph->nodes.size())) std::terminate();
                 ++resident.stats.stale_capsule_receipts_refused;
             }
             resident.note_rooted_capsule(packet.id.task, packet.rooted);

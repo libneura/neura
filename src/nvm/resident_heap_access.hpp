@@ -16,7 +16,7 @@
 
 namespace neura::nvm {
 
-// One authority and at most two enrolled residents for one run. A real frame loan
+// One authority and a fixed-capacity set of enrolled residents for one run. A real frame loan
 // excludes authority heap access even before the worker claims it and after
 // the worker returns it: only the authority can restore its original frame and
 // retire custody. The distinct detached mode lets only copied typed scalars
@@ -31,7 +31,8 @@ class ResidentHeapAccess {
     enum class Phase : std::uint8_t { Idle, Offered, Owned, Returned };
 
 public:
-    static constexpr std::size_t max_workers = 2;
+    static constexpr std::size_t max_workers = 8;
+    using FrameMask = std::uint8_t;
     static constexpr std::size_t max_operands = 128;
 
     struct Source {
@@ -65,6 +66,31 @@ public:
 
     using FrameTicket = Ticket<Kind::Frame>;
     using DetachedTicket = Ticket<Kind::Detached>;
+
+    struct FrameOffer {
+        std::size_t worker;
+        Source source;
+    };
+
+    // Caller may copy the closed set as an exact receipt. Individual frame
+    // capabilities are indexed in offer order; only the complete receipt
+    // can revoke or retire a native batch.
+    class FrameBatch {
+    public:
+        std::size_t size() const noexcept { return count_; }
+        const FrameTicket& at(std::size_t i) const noexcept {
+            if (i >= count_ || !tickets_[i]) std::terminate();
+            return *tickets_[i];
+        }
+
+    private:
+        friend class ResidentHeapAccess;
+        FrameBatch() = default;
+        std::array<std::optional<FrameTicket>, max_workers> tickets_{};
+        std::size_t count_ = 0;
+        FrameMask mask_ = 0;
+        bool compatibility_pair_ = false;
+    };
 
     class HeapAccess {
     public:
@@ -181,24 +207,29 @@ public:
         return frame_ticket(0);
     }
 
-    // W2 publishes both exact frame offers under one mutex or publishes
-    // neither. Actual scheduler ownership and legal frame selection remain
-    // the caller's responsibility; this guard never activates a strict claim.
-    std::optional<std::array<FrameTicket, 2>> offer_frame_pair(const std::array<Source, 2>& sources) {
+    // Atomically publish all exact offers, or none. No record, slot
+    // serial, or heap authority changes if even the last offer is invalid.
+    std::optional<FrameBatch> offer_frame_batch(std::span<const FrameOffer> offers) {
         std::lock_guard lock(mutex_);
-        if (width_ != 2 || heap_depth_ || sources[0].task == sources[1].task ||
-            !offerable(0, sources[0], 2) || !offerable(1, sources[1], 2)) return std::nullopt;
-        publish(0, Kind::Frame, sources[0]);
-        publish(1, Kind::Frame, sources[1]);
-        pair_live_ = true;
-        return std::array{frame_ticket(0), frame_ticket(1)};
+        return offer_frame_batch_locked(offers, false);
     }
 
-    // Width-two mode can also execute one ordinary selected graph. A solo
-    // ticket may never be mixed with a partial or returned pair.
+    // The compatibility wrapper preserves the prior index/order protocol
+    // for existing standalone two-frame users. New users carry FrameBatch.
+    std::optional<std::array<FrameTicket, 2>> offer_frame_pair(const std::array<Source, 2>& sources) {
+        const std::array offers{FrameOffer{0, sources[0]}, FrameOffer{1, sources[1]}};
+        std::lock_guard lock(mutex_);
+        if (width_ != 2) return std::nullopt;
+        const auto batch = offer_frame_batch_locked(offers, true);
+        if (!batch) return std::nullopt;
+        return std::array{batch->at(0), batch->at(1)};
+    }
+
+    // A solo frame remains independent of batch custody, including a
+    // partially returned set. Wider guards do not imply a wider VM mode.
     std::optional<FrameTicket> offer_solo_frame(std::size_t index, Source source) {
         std::lock_guard lock(mutex_);
-        if (width_ != 2 || index >= width_ || heap_depth_ || pair_live_ || !idle() ||
+        if (width_ == 1 || index >= width_ || heap_depth_ || frame_batch_ || !idle() ||
             !offerable(index, source, 1)) return std::nullopt;
         publish(index, Kind::Frame, source);
         return frame_ticket(index);
@@ -206,9 +237,10 @@ public:
 
     bool retire_solo_frame(const FrameTicket& exact) {
         std::lock_guard lock(mutex_);
-        if (width_ != 2 || !authority_thread() || pair_live_ || !matches(exact) ||
-            workers_[exact.worker_].phase != Phase::Returned ||
-            workers_[1 - exact.worker_].phase != Phase::Idle) return false;
+        if (width_ == 1 || !authority_thread() || frame_batch_ || !matches(exact) ||
+            workers_[exact.worker_].phase != Phase::Returned) return false;
+        for (std::size_t i = 0; i < width_; ++i)
+            if (i != exact.worker_ && workers_[i].phase != Phase::Idle) return false;
         workers_[exact.worker_].phase = Phase::Idle;
         return true;
     }
@@ -219,22 +251,47 @@ public:
         return width_ == 1 && settle(exact, Phase::Returned);
     }
 
+    // Returned/revoked members still pin the entire authority until
+    // every loan and exact root publication has actually been restored.
+    bool retire_frame_batch(const FrameBatch& exact) {
+        std::lock_guard lock(mutex_);
+        return retire_frame_batch_locked(exact);
+    }
+
     bool retire_frame_pair(const std::array<FrameTicket, 2>& exact) {
         std::lock_guard lock(mutex_);
-        if (width_ != 2 || !authority_thread() || !pair_live_ || exact[0].worker_ != 0 || exact[1].worker_ != 1 ||
-            workers_[0].phase != Phase::Returned || workers_[1].phase != Phase::Returned ||
-            !matches(exact[0]) || !matches(exact[1])) return false;
-        workers_[0].phase = workers_[1].phase = Phase::Idle;
-        pair_live_ = false;
+        if (width_ != 2 || !compatibility_pair_ || exact[0].worker_ != 0 || exact[1].worker_ != 1)
+            return false;
+        FrameBatch batch;
+        batch.count_ = exact.size();
+        batch.mask_ = 3;
+        batch.compatibility_pair_ = true;
+        for (std::size_t i = 0; i < exact.size(); ++i) batch.tickets_[i] = exact[i];
+        return retire_frame_batch_locked(batch);
+    }
+
+    // Must run before submission or after the physical workers drain.
+    // The single locked transaction refuses if any member is still Owned;
+    // otherwise every outstanding Offered member becomes Returned, without
+    // reopening heap admission. Already Returned members are unchanged.
+    bool revoke_unclaimed_frame_batch(const FrameBatch& exact) {
+        std::lock_guard lock(mutex_);
+        if (!matches_frame_batch_locked(exact)) return false;
+        for (std::size_t i = 0; i < exact.count_; ++i) {
+            const auto phase = workers_[exact.at(i).worker_].phase;
+            if (phase != Phase::Offered && phase != Phase::Returned) return false;
+        }
+        for (std::size_t i = 0; i < exact.count_; ++i)
+            workers_[exact.at(i).worker_].phase = Phase::Returned;
         return true;
     }
 
-    // Order matters even if submission races cancellation: forbid an
-    // unclaimed worker first, then restore the frame and retire the loan.
+    // Preserve single-frame and old compatibility-pair revocation only.
+    // A new batch cannot be fractured by handing out individual tickets.
     bool revoke_offered_frame(const FrameTicket& exact) {
         std::lock_guard lock(mutex_);
-        if (!authority_thread() || !matches(exact) || workers_[exact.worker_].phase != Phase::Offered)
-            return false;
+        if (!authority_thread() || (frame_batch_ && !compatibility_pair_) ||
+            !matches(exact) || workers_[exact.worker_].phase != Phase::Offered) return false;
         workers_[exact.worker_].phase = Phase::Returned;
         return true;
     }
@@ -313,7 +370,7 @@ private:
 
     static std::size_t checked_width(std::size_t width) {
         if (width == 0 || width > max_workers)
-            throw std::invalid_argument("resident heap access supports exactly one or two native workers");
+            throw std::invalid_argument("resident heap access worker width is outside its bounded capacity");
         return width;
     }
 
@@ -366,6 +423,57 @@ private:
                source.function != nvr::absent && source.block != nvr::absent;
     }
 
+    static FrameMask frame_bit(std::size_t index) noexcept { return static_cast<FrameMask>(1U << index); }
+
+    std::optional<FrameBatch> offer_frame_batch_locked(std::span<const FrameOffer> offers, bool legacy) {
+        if (offers.size() < 2 || offers.size() > width_ || heap_depth_ || frame_batch_ || !idle()) return {};
+        FrameMask mask = 0;
+        for (std::size_t i = 0; i < offers.size(); ++i) {
+            const auto& item = offers[i];
+            if (item.worker >= width_ || (mask & frame_bit(item.worker)) ||
+                !offerable(item.worker, item.source, offers.size())) return {};
+            for (std::size_t j = 0; j < i; ++j)
+                if (offers[j].source.task == item.source.task ||
+                    offers[j].source.frame_epoch == item.source.frame_epoch) return {};
+            mask |= frame_bit(item.worker);
+        }
+        FrameBatch batch;
+        batch.mask_ = mask;
+        batch.count_ = offers.size();
+        batch.compatibility_pair_ = legacy;
+        for (std::size_t i = 0; i < offers.size(); ++i) {
+            const auto& item = offers[i];
+            publish(item.worker, Kind::Frame, item.source);
+            batch.tickets_[i] = frame_ticket(item.worker);
+        }
+        frame_batch_ = mask;
+        compatibility_pair_ = legacy;
+        return batch;
+    }
+
+    bool matches_frame_batch_locked(const FrameBatch& exact) const noexcept {
+        if (!authority_thread() || !frame_batch_ || exact.mask_ != frame_batch_ || exact.count_ < 2 ||
+            exact.count_ > width_ || exact.compatibility_pair_ != compatibility_pair_) return false;
+        FrameMask seen = 0;
+        for (std::size_t i = 0; i < exact.count_; ++i) {
+            const auto& ticket = exact.at(i);
+            if (!matches(ticket) || (seen & frame_bit(ticket.worker_))) return false;
+            seen |= frame_bit(ticket.worker_);
+        }
+        return seen == frame_batch_;
+    }
+
+    bool retire_frame_batch_locked(const FrameBatch& exact) noexcept {
+        if (!matches_frame_batch_locked(exact)) return false;
+        for (std::size_t i = 0; i < exact.count_; ++i)
+            if (workers_[exact.at(i).worker_].phase != Phase::Returned) return false;
+        for (std::size_t i = 0; i < exact.count_; ++i)
+            workers_[exact.at(i).worker_].phase = Phase::Idle;
+        frame_batch_ = 0;
+        compatibility_pair_ = false;
+        return true;
+    }
+
     void publish(std::size_t index, Kind kind, Source source) noexcept {
         auto& slot = workers_[index];
         slot.serial = ++serial_;
@@ -416,7 +524,8 @@ private:
     std::array<WorkerSlot, max_workers> workers_{};
     std::uint64_t serial_ = 0;
     std::size_t heap_depth_ = 0;
-    bool closed_ = false, pair_live_ = false;
+    bool closed_ = false, compatibility_pair_ = false;
+    FrameMask frame_batch_ = 0;
     std::array<Scalar, max_operands> words_{};
     std::size_t word_count_ = 0;
 };

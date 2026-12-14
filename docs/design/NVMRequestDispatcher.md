@@ -1066,6 +1066,15 @@ held older provider and checks a successor route's actual signed output.
 Its admitted route and packet pump are fixture-owned; no prepared Ready
 handshake, Unix socket transport, listener, or installed role is enabled.
 
+A separate Linux SQLite/SDK executable mode qualifies a finite single-route
+prepared child using a distinct pinned role and Ready identity. It sends
+and receives real bounded NWM2 frames on the inherited Unix socket; the
+parent owns the SQLite snapshot and the child never receives its bytes,
+path, handle or credentials. It admits one exact compiled App request and
+compares signed output or cancelled closure. The App runs its two ordinary
+lanes; only one receives work. This fixture is not an HTTP writer, renewable
+service lifecycle, configured backend, or public/installed role.
+
 #### Standalone provider prerequisite
 
 The optional Linux SQLite build includes a native test for a fixed,

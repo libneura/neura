@@ -51,12 +51,21 @@ public:
             const auto receipt = routes_.assign(*saved);
             if (!receipt) continue;
             switch (routes_.settle_assignment(*receipt)) {
-            case R::AssignResult::Delivered: saved.reset(); return true;
+            case R::AssignResult::Delivered:
+                assignments_.at(receipt->request.slot) = *receipt;
+                saved.reset(); return true;
             case R::AssignResult::Capacity: return false;
             case R::AssignResult::Invalid: throw std::logic_error("invalid lookup VM assignment");
             }
         }
         return false;
+    }
+    std::optional<R::Receipt> last_assignment(R::Key key) {
+        routes_.require_owner();
+        if (key.slot >= assignments_.size()) return {};
+        const auto& receipt = assignments_[key.slot];
+        if (!receipt || receipt->request != key || routes_.delivered_owner(key) != receipt->owner) return {};
+        return receipt;
     }
     bool permit() {
         routes_.require_owner();
@@ -191,6 +200,7 @@ private:
     std::optional<nvm::Event> current_;
     std::array<std::optional<nvm::Event>, ScopedLookupProfileV4::lanes> receives_{};
     std::array<std::optional<Offer>, ScopedLookupProfileV4::lanes> calls_{};
+    std::array<std::optional<R::Receipt>, ScopedLookupProfileV4::lanes> assignments_{};
     std::array<std::uint64_t, ScopedLookupProfileV4::lanes> consumed_{};
 };
 

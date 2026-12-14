@@ -46,6 +46,11 @@ def lookup_preflight(args, root, bin_dir, library):
     subprocess.run([args.fixture, "--compiled-vm-receipts", good], check=True, timeout=10)
     if args.private_lookup_wire_bridge:
         subprocess.run([args.fixture, "--compiled-lookup-bridge", good], check=True, timeout=10)
+    if args.private_lookup_prepared:
+        result = subprocess.run([args.fixture, "--compiled-lookup-prepared", good, v3, wrong_name], timeout=20)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
 
 
 def main():
@@ -65,6 +70,7 @@ def main():
     profiles.add_argument("--private-staged-canary", action="store_true")
     profiles.add_argument("--private-lookup-preflight", action="store_true")
     profiles.add_argument("--private-lookup-wire-bridge", action="store_true")
+    profiles.add_argument("--private-lookup-prepared", action="store_true")
     args = parser.parse_args()
 
     duplex = args.scoped_duplex_v3 or args.private_staged_runner or args.private_staged_canary
@@ -80,7 +86,7 @@ def main():
             (bin_dir / "lib").symlink_to(shared_libs, target_is_directory=True)
         library = root / "stdlib"
         shutil.copytree(args.stdlib, library)
-        if args.private_lookup_preflight or args.private_lookup_wire_bridge:
+        if args.private_lookup_preflight or args.private_lookup_wire_bridge or args.private_lookup_prepared:
             lookup_preflight(args, root, bin_dir, library)
             return
         stream_v2 = args.scoped_stream_v2 or args.confined_stream_v2

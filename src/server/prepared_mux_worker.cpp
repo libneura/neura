@@ -43,6 +43,7 @@ constexpr auto scoped_stream_magic = std::array<std::uint8_t, 4>{'N', 'S', 'S', 
 constexpr auto credited_ingress_magic = std::array<std::uint8_t, 4>{'N', 'I', 'C', '1'};
 constexpr auto bounded_ingress_magic = std::array<std::uint8_t, 4>{'N', 'I', 'B', '1'};
 constexpr auto leased_duplex_magic = std::array<std::uint8_t, 4>{'N', 'D', 'L', '3'};
+constexpr auto lookup_fixture_magic = std::array<std::uint8_t,4>{'N','L','F','4'};
 constexpr auto leased_stream_magic = std::array<std::uint8_t, 4>{'N', 'S', 'L', '2'};
 constexpr std::string_view scoped_fixture = "scoped-reference-fixture-v2";
 constexpr std::uint64_t max_requests = MuxClock::anchor_count;
@@ -313,6 +314,10 @@ PreparedMuxProcess PreparedMuxProcess::start_leased_scoped_duplex(const Prepared
     return start_profile("/proc/self/exe", image, MuxClock::anchor_count, deadline, {}, Profile::LeasedScopedDuplex);
 }
 
+PreparedMuxProcess PreparedMuxProcess::start_lookup_transport_fixture(const PreparedMuxImage& image, Clock::time_point deadline) {
+    return start_profile("/proc/self/exe", image, MuxClock::anchor_count, deadline, {}, Profile::LookupTransportFixture);
+}
+
 PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path& executable, const PreparedMuxImage& image,
                                                       std::size_t requests, Clock::time_point deadline,
                                                       std::stop_token cancel, Profile profile) {
@@ -365,7 +370,8 @@ PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path
         : profile == Profile::ReviewedOutboundStream ? std::string_view(reviewed_stream_role)
         : profile == Profile::ReviewedScopedStream ? std::string_view(reviewed_scoped_stream_role)
         : profile == Profile::LeasedScopedStream ? std::string_view(leased_scoped_stream_role)
-        : profile == Profile::LeasedScopedDuplex ? std::string_view(leased_scoped_duplex_role) : scoped_fixture);
+        : profile == Profile::LeasedScopedDuplex ? std::string_view(leased_scoped_duplex_role)
+        : profile == Profile::LookupTransportFixture ? std::string_view(lookup_transport_fixture_role) : scoped_fixture);
     char* argv[] = {program.data(), option.data(), digest.data(), request_count.data(), owner.data(),
                     profile != Profile::BodylessApp ? role.data() : nullptr, nullptr};
     char* env[] = {nullptr};
@@ -392,7 +398,8 @@ PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path
                     : profile == Profile::ReviewedOutboundStream ? reviewed_stream_magic
                     : profile == Profile::ReviewedScopedStream ? scoped_stream_magic
                     : profile == Profile::LeasedScopedStream ? leased_stream_magic
-                    : profile == Profile::LeasedScopedDuplex ? leased_duplex_magic : ready_magic);
+                    : profile == Profile::LeasedScopedDuplex ? leased_duplex_magic
+                    : profile == Profile::LookupTransportFixture ? lookup_fixture_magic : ready_magic);
     return worker;
 #endif
     (void)executable; (void)image; (void)requests; (void)deadline; (void)cancel; (void)profile;
@@ -446,7 +453,7 @@ void PreparedMuxProcess::terminate() noexcept {
 }
 
 namespace {
-enum class PreparedRole { Existing, IsolatedFixture, OutboundFixture, ReviewedStream, ReviewedScopedStream, LeasedScopedStream, BoundedIngressFixture, CreditedIngress, LeasedScopedDuplex };
+enum class PreparedRole { Existing, IsolatedFixture, OutboundFixture, ReviewedStream, ReviewedScopedStream, LeasedScopedStream, BoundedIngressFixture, CreditedIngress, LeasedScopedDuplex, LookupTransportFixture };
 
 int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, PreparedReviewedAppFactory make_reviewed,
                  PreparedRole explicit_role = PreparedRole::Existing) {
@@ -458,6 +465,7 @@ int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, Prepa
     const bool scoped_stream = explicit_role == PreparedRole::ReviewedScopedStream;
     const bool leased_stream = explicit_role == PreparedRole::LeasedScopedStream;
     const bool leased_duplex = explicit_role == PreparedRole::LeasedScopedDuplex;
+    const bool lookup_fixture = explicit_role == PreparedRole::LookupTransportFixture;
     const bool scoped = make_scoped || make_reviewed;
     const bool private_role = scoped || isolated_dispatch_fixture || bounded_ingress_fixture || credited_ingress;
     const auto role = make_reviewed ? std::string_view(PreparedMuxProcess::reviewed_scoped_role)
@@ -468,12 +476,13 @@ int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, Prepa
         : reviewed_stream ? std::string_view(PreparedMuxProcess::reviewed_stream_role)
         : scoped_stream ? std::string_view(PreparedMuxProcess::reviewed_scoped_stream_role)
         : leased_stream ? std::string_view(PreparedMuxProcess::leased_scoped_stream_role)
-        : leased_duplex ? std::string_view(PreparedMuxProcess::leased_scoped_duplex_role) : scoped_fixture;
+        : leased_duplex ? std::string_view(PreparedMuxProcess::leased_scoped_duplex_role)
+        : lookup_fixture ? std::string_view(PreparedMuxProcess::lookup_transport_fixture_role) : scoped_fixture;
     if (!PreparedMuxProcess::spawn_supported() || argc != (private_role ? 6 : 5) ||
         (private_role && std::string_view(argv[5]) != role))
         throw std::invalid_argument("prepared worker needs supported spawn and dedicated inherited descriptors");
     const auto requests = number(argv[3]), expected_parent = number(argv[4]);
-    if (requests > max_requests || ((make_reviewed || scoped_stream || leased_stream || leased_duplex) && requests != MuxClock::anchor_count) ||
+    if (requests > max_requests || ((make_reviewed || scoped_stream || leased_stream || leased_duplex || lookup_fixture) && requests != MuxClock::anchor_count) ||
         ((outbound_stream_fixture || reviewed_stream) && requests != 1) ||
         expected_parent != static_cast<std::uint64_t>(::getppid()) ||
         ::getuid() != ::geteuid() || ::getgid() != ::getegid() || !MuxClock::local_stream(PreparedMuxProcess::socket_fd))
@@ -512,7 +521,7 @@ int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, Prepa
         send_ready(ready_fd, actual, boot_deadline, make_reviewed ? reviewed_magic
                    : outbound_stream_fixture ? outbound_stream_magic : reviewed_stream ? reviewed_stream_magic
                    : scoped_stream ? scoped_stream_magic : leased_stream ? leased_stream_magic
-                   : leased_duplex ? leased_duplex_magic : scoped_magic);
+                   : leased_duplex ? leased_duplex_magic : lookup_fixture ? lookup_fixture_magic : scoped_magic);
         // The fixture supervisor owns its overall watchdog and drives
         // graceful shutdown. Do not roll the prepared App at a fixed age.
         return child->run(Clock::time_point::max()) ? 0 : 70;
@@ -558,6 +567,11 @@ int run_prepared_reviewed_scoped_stream(int argc, char** argv, PreparedScopedFac
 int run_prepared_leased_scoped_duplex(int argc, char** argv, PreparedScopedFactory factory) {
     if (!factory) throw std::invalid_argument("missing leased scoped duplex adapter");
     return run_prepared(argc, argv, factory, nullptr, PreparedRole::LeasedScopedDuplex);
+}
+
+int run_prepared_lookup_transport_fixture(int argc, char** argv, PreparedScopedFactory factory) {
+    if (!factory) throw std::invalid_argument("missing prepared lookup transport fixture");
+    return run_prepared(argc, argv, factory, nullptr, PreparedRole::LookupTransportFixture);
 }
 
 int run_prepared_leased_scoped_stream(int argc, char** argv, PreparedScopedFactory factory) {

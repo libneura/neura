@@ -3,6 +3,7 @@
 #include "server/scoped_lookup_child_bridge.hpp"
 #include "util/sha256.hpp"
 #include <sqlite3.h>
+#include "lookup_prepared_fixture.hpp"
 #endif
 #include "server/scoped_lookup_profile.hpp"
 #include "server/scoped_lookup_wire.hpp"
@@ -38,10 +39,10 @@ public:
     }
     static bool read() { return read_; }
     static void release() { release_ = true; }
-    static Owner open(std::string bytes) {
+    static Owner open(std::string bytes, std::uint64_t generation=1) {
         read_ = release_ = false;
         const auto pin = util::sha256_hex(bytes);
-        return Owner(1, std::move(bytes), pin, load);
+        return Owner(generation, std::move(bytes), pin, load);
     }
 };
 } // namespace neura::server::private_lookup
@@ -159,6 +160,247 @@ public:
     }
 
 #ifdef NEURA_PRIVATE_LOOKUP_BRIDGE
+
+    class PreparedChild final : public worker::PreparedScopedFixture {
+    public:
+        PreparedChild(int fd, std::shared_ptr<const nvr::Image> image, std::size_t count)
+            : pipe_(fd,worker::PeerRole::Worker,Clock::now()+std::chrono::seconds(4)),
+              vm_(ScopedLookupProfileV4::verify(std::move(image))), bridge_(vm_) {
+            require(count == worker::MuxClock::anchor_count,"invalid lookup fixture anchor count");
+        }
+        int wake_descriptor() const override { return wake_.watch().descriptor(); }
+        void check_ready(Clock::time_point until) override {
+            advance(vm_,2048,[&](const auto&) {
+                require(Clock::now()<until,"lookup fixture expired during verified VM startup");
+                return std::ranges::all_of(vm_.receives_,[](const auto& e) { return e.has_value(); });
+            });
+        }
+        bool run(Clock::time_point watchdog) override {
+            using namespace lookup_prepared_fixture;
+            pipe_.bound = std::min(watchdog,Clock::now()+4s);
+            std::uint64_t seed{};
+            require(::getrandom(&seed,sizeof(seed),GRND_NONBLOCK)==sizeof(seed),"lookup fixture anchor entropy failed");
+            worker::MuxClock::Anchors bank;
+            seed = (seed & 0x00ff'ffff'ffff'ffffULL) + 1;
+            for (auto& token : bank) token = seed++;
+            const auto anchor = worker::MuxClock::now();
+            require(anchor.has_value(),"lookup fixture missing monotonic anchor");
+            send_anchors(pipe_,bank);
+
+            const auto envelope = pipe_.read(FrameKind::Assign);
+            const auto request = worker::decode_assign(envelope.frame.body);
+            const auto before = Clock::now();
+            const auto sample = worker::MuxClock::now();
+            require(request && request->kind==nvm::ServerRequest::request && request->method=="POST" &&
+                    request->target=="/?lookup" && request->body_length==1 && envelope.deadline && sample,
+                    "lookup fixture rejected Assign");
+            const auto due = worker::MuxClock::anchored_due(*anchor,*sample,bank,*envelope.deadline);
+            require(due && *due>*sample && *due-*sample <= 2'000'000'000ULL,"lookup fixture original deadline invalid");
+            const auto deadline = before+std::chrono::nanoseconds(*due-*sample);
+            const auto data = pipe_.read(FrameKind::BodyChunk);
+            const auto end = pipe_.read(FrameKind::BodyEnd);
+            require(data.frame.body.size()==1 && data.frame.body[0]=='c' && end.frame.body.empty(),
+                    "lookup fixture invalid staged body");
+            const auto route_key = vm_.enqueue(request->target,deadline,"c");
+            require(route_key && vm_.assign_next(),"lookup fixture could not admit real VM route");
+            const auto assigned = vm_.last_assignment(*route_key);
+            require(assigned.has_value(),"lookup fixture lost exact assignment receipt");
+            const auto marker = mark(*assigned);
+            pipe_.send(FrameKind::Call,marker);
+            require(pipe_.read(FrameKind::Return).frame.body==marker,"lookup marker lacked exact owner ACK");
+
+            std::optional<VM::Offer> offered;
+            advance(vm_,2048,[&](const auto& event) {
+                if (vm_.is(event,Op::Permit)) require(vm_.permit(),"lookup prepared worker lost permitted receipt");
+                else if (vm_.is(event,Op::Lookup)) {
+                    offered = vm_.stage_lookup();
+                    require(offered && offered->receipt.request==*route_key &&
+                            offered->receipt.owner==assigned->owner && offered->receipt.sequence>assigned->sequence,
+                            "lookup receipt mismatched admitted identity");
+                    return true;
+                }
+                return false;
+            });
+            require(bridge_.bind(route,lookup_call,*offered) &&
+                    bridge_.pump(route,pipe_.sequence,[&](const auto& packet) { return pipe_.try_queue(packet); })==Bridge::Send::Queued,
+                    "lookup fixture could not queue Call");
+            pipe_.flush();
+            auto answer = pipe_.read(FrameKind::Return,FrameKind::Cancel);
+            bool cancelled = answer.frame.kind==FrameKind::Cancel;
+            if (cancelled) {
+                require(bridge_.cancel(route),"lookup fixture Cancel lacked exact outgoing route");
+                advance(vm_,2048,[&](const auto& e) {
+                    if (e.kind!=nvm::Event::Kind::Cancel) return false;
+                    require(e.sequence==offered->receipt.sequence && vm_.consume_cancel(),"lookup fixture Cancel named wrong VM wait");
+                    return true;
+                });
+                answer=pipe_.read(FrameKind::Return);
+            }
+            const auto status=bridge_.receive({route,worker::Direction::HostToWorker,0,FrameKind::Return,answer.frame.body});
+            require(status==(cancelled ? VM::Return::Retired : VM::Return::Delivered) &&
+                    !bridge_.outstanding(route),"prepared lookup Return failed exact settlement");
+            if (cancelled) {
+                closed(vm_,offered->receipt.request);
+                pipe_.send(FrameKind::Head,worker::encode_head({503,{},0}));
+            } else {
+                send_diagnostic_output(*offered);
+            }
+            pipe_.send(FrameKind::BodyEnd);
+            pipe_.send(FrameKind::Done);
+            return pipe_.stream.retire(route);
+        }
+    private:
+        using Bridge = ScopedLookupChildBridge;
+        void send_diagnostic_output(const VM::Offer& offer) {
+            using namespace lookup_prepared_fixture;
+            std::string body;
+            bool opened = false;
+            advance(vm_,2048,[&](const auto& e) {
+                if (!vm_.is(e,Op::Open) && !vm_.is(e,Op::Chunk) && !vm_.is(e,Op::Close)) return false;
+                const auto& values = e.request.arguments;
+                require(!values.empty() &&
+                        vm_.vm_.scoped_host_request_scope(e.task,e.request.sequence)==offer.receipt.owner.scope &&
+                        e.task==offer.receipt.owner.task,"fixture output escaped request scope");
+                if (vm_.is(e,Op::Open)) {
+                    require(!opened && values.size()==2 && values[1].bits==200,"invalid fixture Open");
+                    opened=true;
+                } else if (vm_.is(e,Op::Chunk)) {
+                    require(opened && values.size()==2 && values[1].bytes.size()<=256-body.size(),"invalid fixture Chunk");
+                    body+=values[1].bytes;
+                } else {
+                    require(opened && values.size()==1,"invalid fixture Close");
+                    vm_.vm_.deliver(e.request.sequence,nvm::HostCompletion::ok());
+                    return true;
+                }
+                vm_.vm_.deliver(e.request.sequence,nvm::HostCompletion::ok());
+                return false;
+            });
+            advance(vm_,2048,[&](const auto&) {
+                const auto finished = vm_.take(offer.receipt.request);
+                if (!finished) return false;
+                require(finished->result==VM::R::Result::Unanswered,"diagnostic fixture impersonated an HTTP writer");
+                return true; // Observe bounded output only after its structured scope ends.
+            });
+            pipe_.send(FrameKind::Head,worker::encode_head({200,{},static_cast<std::int64_t>(body.size())}));
+            pipe_.send(FrameKind::BodyChunk,{reinterpret_cast<const std::uint8_t*>(body.data()),body.size()});
+        }
+        lookup_prepared_fixture::Pipe pipe_;
+        VM vm_;
+        Bridge bridge_;
+        nvm::ReactorWakeup wake_{1};
+    };
+
+public:
+    static int prepared_child(int argc,char** argv) {
+        return worker::run_prepared_lookup_transport_fixture(argc,argv,[](
+            int fd,std::shared_ptr<const nvr::Image> image,std::size_t count)
+                ->std::unique_ptr<worker::PreparedScopedFixture> {
+            return std::make_unique<PreparedChild>(fd,std::move(image),count);
+        });
+    }
+
+    static void prepared_transport(const char* compiled, const char* old_v3, const char* wrong_signature) {
+        using namespace lookup_prepared_fixture;
+        using worker::PreparedMuxImage;
+        using worker::PreparedMuxProcess;
+        using Host = private_lookup::Relay;
+        using Gate = private_lookup::OwnerProbe;
+        const auto pin = [](const char* path) {
+            const auto file = util::sha256_file(path);
+            require(file.has_value(),"prepared lookup fixture could not hash compiled image");
+            worker::ImageDigest digest{};
+            auto digit=[](char c) { return c>='a' ? c-'a'+10 : c-'0'; };
+            for (std::size_t i=0;i<digest.size();++i)
+                digest[i]=static_cast<std::uint8_t>((digit(file->hex[2*i])<<4)|digit(file->hex[2*i+1]));
+            return PreparedMuxImage::pin(path,digest);
+        };
+        for (const auto* refused : {old_v3,wrong_signature}) {
+            bool failed=false;
+            try {
+                auto invalid=PreparedMuxProcess::start_lookup_transport_fixture(pin(refused),Clock::now()+2s);
+            } catch (const std::exception&) { failed=true; }
+            require(failed,"prepared V4 incorrectly authenticated a legacy/wrong SDK role");
+        }
+        const auto reviewed = pin(compiled);
+        sqlite3* db = nullptr;
+        const auto opened = sqlite3_open(":memory:",&db);
+        std::unique_ptr<sqlite3,decltype(&sqlite3_close)> close(db,sqlite3_close);
+        require(opened==SQLITE_OK && sqlite3_exec(db,"CREATE TABLE catalog(key INTEGER PRIMARY KEY,value INTEGER);"
+                "INSERT INTO catalog VALUES(7,-42)",nullptr,nullptr,nullptr)==SQLITE_OK,
+                "prepared lookup fixture catalog creation failed");
+        sqlite3_int64 size=0;
+        std::unique_ptr<unsigned char,decltype(&sqlite3_free)> bytes(sqlite3_serialize(db,"main",&size,0),sqlite3_free);
+        require(bytes && size>0 && size<=static_cast<sqlite3_int64>(private_lookup::catalog_limit),"bad prepared catalog");
+        const std::string catalog(reinterpret_cast<const char*>(bytes.get()),static_cast<std::size_t>(size));
+        close.reset();
+        for (const bool cancel : {false,true}) {
+            // Spawn/authenticate before the host native provider is opened.
+            // Only the sealed App image and supervisor endpoint reach fd4/fd3.
+            const auto startup=Clock::now()+2s;
+            auto process=PreparedMuxProcess::start_lookup_transport_fixture(reviewed,startup);
+            const auto pid=process.pid();
+            const auto anchors=process.receive_anchors(startup);
+            Pipe host_wire(process.release_socket(),worker::PeerRole::Host,Clock::now()+3s);
+            auto provider=Gate::open(catalog,static_cast<std::uint64_t>(pid));
+            struct Unhold { ~Unhold() { Gate::release(); } } unhold;
+            Host broker(provider);
+
+            const auto time=worker::MuxClock::now();
+            require(time.has_value(),"prepared lookup host lacks monotonic time");
+            const auto original=Clock::now()+1600ms;
+            const auto grant=worker::MuxClock::remaining(anchors.front(),*time+1'600'000'000ULL);
+            require(grant.has_value(),"prepared lookup host could not make anchored original deadline");
+            nvm::ServerRequest head;
+            head.method="POST"; head.target="/?lookup"; head.body_length=1;
+            host_wire.send(FrameKind::Assign,worker::encode_assign(head),grant);
+            constexpr std::array<std::uint8_t,1> staged{'c'};
+            host_wire.send(FrameKind::BodyChunk,staged);
+            host_wire.send(FrameKind::BodyEnd);
+            const auto marker=host_wire.read(FrameKind::Call);
+            const auto admitted=admission(marker);
+            host_wire.send(FrameKind::Return,marker.frame.body);
+            const auto lookup=host_wire.read(FrameKind::Call);
+            const worker::MuxPacket packet{route,Direction::WorkerToHost,0,FrameKind::Call,lookup.frame.body,lookup.deadline};
+            const auto checked=wire::decode_call(packet,admitted);
+            require(checked && checked->key==7 &&
+                    broker.accept(packet,admitted,provider.generation(),original)==Host::Intake::Staged &&
+                    Gate::wait(Gate::read),"real prepared App lookup did not reach host-owned SQLite");
+            if (cancel) {
+                require(broker.revoke(route,checked->id),"prepared lookup host failed exact revoke");
+                host_wire.send(FrameKind::Cancel);
+                require(broker.flush(route,[](auto,auto) { return Host::Send::Backpressure; })==Host::Flush::Backpressure,
+                        "prepared lookup cancelled mailbox was not held");
+            } else Gate::release();
+            require(Gate::wait([&] {
+                return broker.flush(route,[&](worker::MuxKey key,std::span<const std::uint8_t> bytes) {
+                    require(key==route,"prepared lookup Reply owner mismatch");
+                    const auto queued=host_wire.try_queue({key,Direction::HostToWorker,host_wire.sequence,FrameKind::Return,bytes});
+                    if (queued==worker::MuxResult::Backpressure) return Host::Send::Backpressure;
+                    require(queued==worker::MuxResult::Accepted,"prepared lookup Reply not queued");
+                    return Host::Send::Queued;
+                })==Host::Flush::Queued;
+            }),"prepared host lookup Return failed");
+            host_wire.flush();
+            const auto reply=worker::decode_head(host_wire.read(FrameKind::Head).frame.body);
+            require(reply && reply->status==(cancel?503:200),"prepared child synthesized incorrect result");
+            if (!cancel) {
+                const auto chunk=host_wire.read(FrameKind::BodyChunk).frame.body;
+                require(std::string(chunk.begin(),chunk.end())=="/?lookup:11:1:99:value:-42|done",
+                        "actual child App never observed signed SQLite value");
+            }
+            (void)host_wire.read(FrameKind::BodyEnd);
+            (void)host_wire.read(FrameKind::Done);
+            require(host_wire.stream.retire(route) && process.pid()==pid &&
+                    process.reap_until(Clock::now()+1s) && process.pid()<0,
+                    "prepared lookup fixture worker did not exit cleanly/reap exactly");
+            broker.disconnect();
+            if (cancel) require(broker.physical_debt(),"prepared process reap incorrectly repaid live SQLite debt");
+            Gate::release();
+            require(Gate::wait([&] { return !broker.physical_debt(); }),"prepared lookup host leaked physical debt");
+        }
+        std::cout << "authenticated single-route child fixture: SDK V4 / NWM2 socket / host-only SQLite signed value and cancel\n";
+    }
+
     static void wire_bridge(ScopedLookupProfileV4 profile) {
         using Bridge = ScopedLookupChildBridge;
         namespace w = worker;
@@ -479,6 +721,18 @@ void compiled(char** paths) {
 
 int main(int argc, char** argv) {
     try {
+#ifdef NEURA_PRIVATE_LOOKUP_BRIDGE
+        if (argc > 1 && std::string_view(argv[1]) == PreparedMuxProcess::command) {
+            if (argc != 6 || std::string_view(argv[5]) != PreparedMuxProcess::lookup_transport_fixture_role)
+                throw std::invalid_argument("wrong private lookup fixture role");
+            return ScopedLookupVmProbe::prepared_child(argc,argv);
+        }
+        if (argc == 5 && std::string_view(argv[1]) == "--compiled-lookup-prepared") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::prepared_transport(argv[2],argv[3],argv[4]);
+            return 0;
+        }
+#endif
         if (argc == 1) { profiles(); envelopes(); }
         else if (argc == 7 && std::string_view(argv[1]) == "--compiled-v4") compiled(argv+2);
         else if (argc == 3 && std::string_view(argv[1]) == "--compiled-vm-receipts") {

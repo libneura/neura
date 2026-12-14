@@ -19,7 +19,7 @@ public:
     std::optional<Admission> enqueue(std::string_view target, Clock::time_point deadline,
                                      std::optional<std::string> body = {}) {
         routes_.require_owner();
-        if (body.has_value() != profile_.duplex()) return {};
+        if (body.has_value() != (profile_ ? profile_->duplex() : true)) return {};
         const auto key = routes_.enqueue(target, deadline, std::move(body));
         if (!key) return {};
         auto& slot = slots_.at(key->slot);
@@ -40,8 +40,16 @@ public:
     bool handle(const nvm::Event& event) {
         routes_.require_owner();
         if (event.kind != nvm::Event::Kind::HostRequest || !event.overlapping || event.started) return false;
-        const auto operation = profile_.operation(event.request.import);
-        if (operation == Operation::Receive || operation == Operation::Permit) return false;
+        if (!profile_) return false;
+        return handle_mapped(event,profile_->operation(event.request.import));
+    }
+
+private:
+    friend class ScopedLookupVm;
+    bool handle_mapped(const nvm::Event& event, Operation operation) {
+        routes_.require_owner();
+        if (!event.overlapping || event.started || event.kind != nvm::Event::Kind::HostRequest ||
+            (operation != Operation::Open && operation != Operation::Chunk && operation != Operation::Close)) return false;
         const auto origin = routes_.live_origin(event);
         const auto& args = event.request.arguments;
         if (!origin || args.size() != (operation == Operation::Close ? 1u : 2u)) return false;
@@ -91,6 +99,7 @@ public:
         return true;
     }
 
+public:
     bool cancellation_event(const nvm::Event& event) {
         routes_.require_owner();
         if (event.kind != nvm::Event::Kind::Cancel) return false;
@@ -180,6 +189,9 @@ public:
 private:
     friend class ScopedStreamingAppV2;
     ScopedAppStreams(Registry& routes, const ScopedStreamProfileV2& profile)
+        : ScopedAppStreams(routes,&profile) {}
+
+    ScopedAppStreams(Registry& routes, const ScopedStreamProfileV2* profile)
         : routes_(routes), profile_(profile), slots_(routes.slots_.size()) {
         if (!routes_.uses_live_clock()) throw std::invalid_argument("live scoped streaming does not support synthetic clocks");
     }
@@ -207,7 +219,7 @@ private:
     }
 
     Registry& routes_;
-    const ScopedStreamProfileV2& profile_;
+    const ScopedStreamProfileV2* const profile_;
     std::vector<Slot> slots_;
 };
 

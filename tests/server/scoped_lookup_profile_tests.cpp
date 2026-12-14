@@ -3,6 +3,7 @@
 #include "server/scoped_lookup_child_bridge.hpp"
 #include "util/sha256.hpp"
 #include <sqlite3.h>
+#include <future>
 #include "lookup_prepared_fixture.hpp"
 #endif
 #include "server/scoped_lookup_profile.hpp"
@@ -485,6 +486,161 @@ public:
         std::cout << "authenticated retained child: sequential SDK V4/NWM2 generations, host SQLite Busy and signed recovery\n";
     }
 
+
+    static void owned_stream_overlap(ScopedLookupProfileV4 profile) {
+        using namespace std::chrono_literals;
+        namespace w = worker;
+        namespace wire = scoped_lookup_wire;
+        using Host = private_lookup::Relay;
+        using Gate = private_lookup::OwnerProbe;
+        using Lease = ScopedStreamLease;
+
+        sqlite3* db = nullptr;
+        const auto opened=sqlite3_open(":memory:",&db);
+        std::unique_ptr<sqlite3,decltype(&sqlite3_close)> close(db,sqlite3_close);
+        require(opened==SQLITE_OK && sqlite3_exec(db,"CREATE TABLE catalog(key INTEGER PRIMARY KEY,value INTEGER);"
+                "INSERT INTO catalog VALUES(7,-42)",nullptr,nullptr,nullptr)==SQLITE_OK,"overlap catalog setup failed");
+        sqlite3_int64 size=0;
+        std::unique_ptr<unsigned char,decltype(&sqlite3_free)> bytes(sqlite3_serialize(db,"main",&size,0), sqlite3_free);
+        require(bytes && size>0 && size<=static_cast<sqlite3_int64>(private_lookup::catalog_limit),"overlap catalog too large");
+        close.reset();
+        auto provider=Gate::open({reinterpret_cast<const char*>(bytes.get()),static_cast<std::size_t>(size)});
+        struct Unhold { ~Unhold() { Gate::release(); } } unhold;
+        Host broker(provider);
+        VM vm(std::move(profile),VM::Output::ScopedWriter);
+
+        // Each connection-output owner runs on its own bounded fixture thread.
+        // No VM pointer or provider authority enters either writer.
+        struct Sink {
+            std::future<std::string> result;
+            std::jthread thread;
+        };
+        const auto writer = [](const ScopedAppStreams::Admission& admitted,VM::R::Origin scope) {
+            std::promise<std::string> done;
+            auto result=done.get_future();
+            std::jthread thread([writer=admitted.writer,key=admitted.key,scope,done=std::move(done)](std::stop_token stop) mutable {
+                try {
+                    require(writer->claim_writer(),"could not claim exact connection writer");
+                    std::string text;
+                    bool open=false;
+                    std::uint64_t previous=0;
+                    while (!stop.stop_requested()) {
+                        if (auto offer=writer->take()) {
+                            const auto& receipt=offer->receipt;
+                            require(receipt.request==key && receipt.scope==scope && receipt.sequence>previous &&
+                                    writer->authorize(receipt),"writer received another scope or out-of-order receipt");
+                            previous=receipt.sequence;
+                            if (receipt.kind==Lease::Kind::Open) {
+                                require(!open && offer->bytes.empty(),"unexpected owned Open");
+                                open=true;
+                            } else if (receipt.kind==Lease::Kind::Chunk) {
+                                require(open && !offer->bytes.empty() && offer->bytes.size()<=Lease::bytes_limit-text.size(),
+                                        "unexpected owned Chunk");
+                                text+=offer->bytes;
+                            } else require(open && offer->bytes.empty(),"unexpected owned Finish");
+                            require(writer->complete(receipt,true),"owned writer did not physically acknowledge");
+                            if (receipt.kind==Lease::Kind::Finish) {
+                                done.set_value(std::move(text));
+                                return;
+                            }
+                        } else std::this_thread::sleep_for(1ms);
+                    }
+                    throw std::runtime_error("writer stopped before scoped Finish");
+                } catch (...) { done.set_exception(std::current_exception()); }
+            });
+            return Sink{std::move(result),std::move(thread)};
+        };
+        std::optional<VM::Offer> lookup;
+        auto drive=[&](auto done) {
+            const auto bound=Clock::now()+2s;
+            while (!done() && Clock::now()<bound) {
+                if (const auto e=vm.advance()) {
+                    require(!e->timer && e->kind!=nvm::Event::Kind::Trapped && e->kind!=nvm::Event::Kind::Completed,
+                            "overlap VM failed or used an unsupported timer");
+                    if (vm.is(*e,Op::Receive)) (void)vm.assign_next();
+                    else if (vm.is(*e,Op::Permit)) require(vm.permit(),"overlap failed actual Permit");
+                    else if (vm.is(*e,Op::Lookup)) {
+                        require(!lookup,"lookup-free peer attempted SQLite");
+                        lookup=vm.stage_lookup();
+                        require(lookup.has_value(),"overlap failed to stage real scoped lookup");
+                    } else if (e->kind==nvm::Event::Kind::HostRequest)
+                        require(vm.offer_stream(),"overlap VM failed to offer owner-confined output");
+                    else if (e->kind==nvm::Event::Kind::Cancel)
+                        throw std::runtime_error("one live route unexpectedly cancelled a peer");
+                    else if (e->kind==nvm::Event::Kind::Waiting) std::this_thread::sleep_for(1ms);
+                }
+            }
+            require(done(),"overlap failed to finish within bounded owner turns");
+        };
+
+        const auto a=vm.enqueue_stream("/?lookup",Clock::now()+2s,"c");
+        require(a.has_value() && !vm.enqueue("/?lookup",Clock::now()+1s,"bad"),"overlap output configuration leaked old raw mode");
+        (void)vm.assign_next();
+        drive([&] { return lookup.has_value(); });
+        const auto work=*lookup;
+        const auto admission_a=vm.last_assignment(a->key);
+        require(admission_a && work.key==7 && work.receipt.request==a->key && work.receipt.owner==admission_a->owner,
+                "A did not park an exact live lookup");
+        auto writer_a=writer(*a,admission_a->owner);
+        const w::MuxKey routed_a{0,1};
+        const auto& ar=work.receipt;
+        const wire::Identity id{1,ar.request.slot,ar.request.domain,ar.request.generation,ar.owner.task,ar.owner.scope,ar.sequence};
+        const wire::Admission host_admission{routed_a,1,id.slot,id.domain,id.generation,id.task,id.scope,admission_a->sequence};
+        const auto call=wire::encode(wire::Call{id,work.key});
+        require(broker.accept({routed_a,w::Direction::WorkerToHost,0,w::FrameKind::Call,call},host_admission,
+                              provider.generation(),work.deadline)==Host::Intake::Staged &&
+                Gate::wait(Gate::read) && broker.physical_debt(),
+                "A SQLite post-query publication did not remain physically held");
+
+        const auto b=vm.enqueue_stream("/?peer",Clock::now()+2s,"d");
+        require(b && b->key.slot!=a->key.slot && b->key.domain==a->key.domain && a->writer!=b->writer,
+                "B did not admit independent route and writer in same execution");
+        (void)vm.assign_next();
+        std::optional<VM::R::Receipt> admission_b;
+        drive([&] {
+            admission_b=vm.last_assignment(b->key);
+            return admission_b.has_value();
+        });
+        require(admission_b->owner.task!=admission_a->owner.task && admission_b->owner.scope!=admission_a->owner.scope,
+                "two admitted routes shared task/scope authority");
+        auto writer_b=writer(*b,admission_b->owner);
+        drive([&] { return writer_b.result.wait_for(0ms)==std::future_status::ready; });
+        require(writer_b.result.get()=="/?peer:11:1:100:no-lookup|done" &&
+                b->writer->terminal()==Lease::Terminal::Complete &&
+                a->writer->terminal()==Lease::Terminal::Pending &&
+                writer_a.result.wait_for(0ms)!=std::future_status::ready && broker.physical_debt() &&
+                broker.flush(routed_a,[](auto,auto) { return Host::Send::Queued; })==Host::Flush::Pending,
+                "B neither produced useful output nor left A's wire/provider/writer ownership intact");
+
+        std::optional<Lease::Terminal> retired_b;
+        drive([&] {
+            if (!retired_b) retired_b=vm.take_stream(b->key);
+            return retired_b.has_value();
+        });
+        require(*retired_b==Lease::Terminal::Complete && broker.physical_debt() && !vm.take_stream(a->key),
+                "B physical Finish incorrectly freed A");
+        Gate::release();
+        require(Gate::wait([&] {
+            return broker.flush(routed_a,[&](w::MuxKey key,std::span<const std::uint8_t> data) {
+                const auto reply=wire::decode_reply({key,w::Direction::HostToWorker,0,w::FrameKind::Return,data},routed_a,id);
+                require(reply && vm.complete(work,reply->result)==VM::Return::Delivered,
+                        "original A did not receive exact SQLite result");
+                return Host::Send::Queued;
+            })==Host::Flush::Queued;
+        }),"A provider did not publish signed result after release");
+        drive([&] { return writer_a.result.wait_for(0ms)==std::future_status::ready; });
+        require(writer_a.result.get()=="/?lookup:12:1:99:value:-42|done" &&
+                a->writer->terminal()==Lease::Terminal::Complete && !broker.physical_debt(),
+                "A lost its retained App state or independent owned Finish");
+        std::optional<Lease::Terminal> retired_a;
+        drive([&] {
+            if (!retired_a) retired_a=vm.take_stream(a->key);
+            return retired_a.has_value();
+        });
+        require(*retired_a==Lease::Terminal::Complete && Gate::reads()==1,"overlap did not retire both lanes exactly");
+        std::cout << "two live SDK App scopes: real peer writer finished while A held host SQLite debt\n";
+    }
+
     static void wire_bridge(ScopedLookupProfileV4 profile) {
         using Bridge = ScopedLookupChildBridge;
         namespace w = worker;
@@ -810,6 +966,10 @@ int main(int argc, char** argv) {
             if (argc != 6 || std::string_view(argv[5]) != PreparedMuxProcess::lookup_transport_fixture_role)
                 throw std::invalid_argument("wrong private lookup fixture role");
             return ScopedLookupVmProbe::prepared_child(argc,argv);
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-owned-overlap") {
+            ScopedLookupVmProbe::owned_stream_overlap(ScopedLookupProfileV4::verify(load_compiled(argv[2])));
+            return 0;
         }
         if (argc == 5 && std::string_view(argv[1]) == "--compiled-lookup-prepared") {
             if (!PreparedMuxProcess::spawn_supported()) return 77;

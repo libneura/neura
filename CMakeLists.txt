@@ -2851,6 +2851,14 @@ if(BUILD_TESTING AND NEURA_SDK)
                     --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
                     --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-bridge-test")
                 set_tests_properties(server-private-scoped-lookup-bridge PROPERTIES TIMEOUT 150 LABELS nvm-scheduler-diagnostics)
+                add_test(NAME server-private-scoped-lookup-owned-overlap COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-owned-overlap
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-owned-overlap-test")
+                set_tests_properties(server-private-scoped-lookup-owned-overlap PROPERTIES TIMEOUT 150 LABELS nvm-scheduler-diagnostics)
                 add_test(NAME server-private-scoped-lookup-prepared COMMAND "${Python3_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-prepared
                     --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"

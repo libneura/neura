@@ -3,12 +3,12 @@
 #include "server/scoped_app_registry.hpp"
 #include "server/scoped_lookup_profile.hpp"
 #include "server/scoped_lookup_wire.hpp"
-#include "server/scoped_stream_profile.hpp"
+#include "server/scoped_app_streams.hpp"
 
 namespace neura::server {
 
-// Isolated VM-side V4 candidate only: no prepared worker, sockets, provider
-// factory or stream output. The fixture, not a listener, drives this owner.
+// Isolated VM-side V4 candidate only. It may use the existing stream
+// writer ownership without launching a worker, provider or listener.
 class ScopedLookupVm {
 public:
     using R = ScopedAppRegistry;
@@ -21,16 +21,18 @@ public:
         bool operator==(const Offer&) const = default;
     };
     enum class Return { Delivered, Retired, Stale };
+    enum class Output { ReceiptOnly, ScopedWriter };
 
-    explicit ScopedLookupVm(ScopedLookupProfileV4 profile)
-        : profile_(std::move(profile)), vm_(profile_.image(), std::span<const std::string>{}, limits()),
-          routes_(vm_, ScopedLookupProfileV4::lanes) {}
+    explicit ScopedLookupVm(ScopedLookupProfileV4 profile, Output output = Output::ReceiptOnly)
+        : profile_(std::move(profile)), output_(output), vm_(profile_.image(), std::span<const std::string>{}, limits()),
+          routes_(vm_, ScopedLookupProfileV4::lanes), streams_(routes_,nullptr) {}
     ScopedLookupVm(const ScopedLookupVm&) = delete;
     ScopedLookupVm& operator=(const ScopedLookupVm&) = delete;
 
     std::optional<nvm::Event> advance() {
         routes_.require_owner();
-        routes_.expire();
+        if (output_ == Output::ScopedWriter) streams_.service();
+        else routes_.expire();
         current_ = vm_.advance_slice(64);
         if (current_ && is(*current_, Op::Receive)) {
             auto it = std::ranges::find_if(receives_, [](const auto& r) { return !r; });
@@ -42,7 +44,32 @@ public:
 
     std::optional<R::Key> enqueue(std::string_view path, Clock::time_point due, std::string bytes) {
         routes_.require_owner();
+        if (output_ != Output::ReceiptOnly) return {};
         return routes_.enqueue(path, due, std::move(bytes));
+    }
+    std::optional<ScopedAppStreams::Admission> enqueue_stream(std::string_view path,Clock::time_point due,std::string bytes) {
+        routes_.require_owner();
+        if (output_ != Output::ScopedWriter) return {};
+        return streams_.enqueue(path,due,std::move(bytes));
+    }
+    // No externally supplied VM event or output operation may authorize an
+    // effect. Only the saved, exact current V4 HostRequest selects this map.
+    bool offer_stream() {
+        routes_.require_owner();
+        if (output_ != Output::ScopedWriter || !current_) return false;
+        using Mapped = ScopedAppStreams::Operation;
+        std::optional<Mapped> mapped;
+        if (is(*current_,Op::Open)) mapped=Mapped::Open;
+        if (is(*current_,Op::Chunk)) mapped=Mapped::Chunk;
+        if (is(*current_,Op::Close)) mapped=Mapped::Close;
+        if (!mapped) return false;
+        const auto event = std::exchange(current_, {});
+        return streams_.handle_mapped(*event,*mapped);
+    }
+    std::optional<ScopedStreamLease::Terminal> take_stream(R::Key key) {
+        routes_.require_owner();
+        if (output_ != Output::ScopedWriter || retains_call(key)) return {};
+        return streams_.take(key);
     }
     bool assign_next() {
         routes_.require_owner();
@@ -131,22 +158,28 @@ public:
         return Return::Delivered;
     }
 
-    bool cancel(R::Key key) { return routes_.cancel(key); }
+    bool cancel(R::Key key) {
+        return output_ == Output::ScopedWriter ? streams_.cancel(key) : routes_.cancel(key);
+    }
     std::optional<R::Outcome> take(R::Key key) {
         routes_.require_owner();
-        if (key.slot < calls_.size() && calls_[key.slot] && calls_[key.slot]->receipt.request == key)
+        if (output_ != Output::ReceiptOnly || retains_call(key))
             return {}; // Retain the VM registry slot while the old wire receipt exists.
         return routes_.take(key);
     }
     bool consume_cancel() {
         routes_.require_owner();
         if (!current_ || current_->kind != nvm::Event::Kind::Cancel) return false;
-        return routes_.cancellation_event(*std::exchange(current_, {}));
+        const auto event = std::exchange(current_, {});
+        return output_ == Output::ScopedWriter ? streams_.cancellation_event(*event) : routes_.cancellation_event(*event);
     }
 
 private:
     friend class ScopedLookupChildBridge;
 
+    bool retains_call(R::Key key) const {
+        return key.slot < calls_.size() && calls_[key.slot] && calls_[key.slot]->receipt.request == key;
+    }
     void require_owner() const { routes_.require_owner(); }
 
     bool valid_offer(const Offer& offer) {
@@ -162,7 +195,7 @@ private:
         const auto i = offer.receipt.request.slot;
         if (i >= calls_.size() || calls_[i] != offer)
             throw std::logic_error("abandoned lookup was not owned");
-        (void)routes_.cancel(offer.receipt.request);
+        (void)cancel(offer.receipt.request);
         calls_[i].reset();
     }
     friend class ScopedLookupVmProbe; // Diagnostic output consumer, never installed.
@@ -194,9 +227,11 @@ private:
         return out;
     }
     const ScopedLookupProfileV4 profile_;
+    const Output output_;
     const std::vector<std::uint8_t> modes_ = std::vector<std::uint8_t>(6, 2);
     nvm::Execution vm_;
     R routes_;
+    ScopedAppStreams streams_;
     std::optional<nvm::Event> current_;
     std::array<std::optional<nvm::Event>, ScopedLookupProfileV4::lanes> receives_{};
     std::array<std::optional<Offer>, ScopedLookupProfileV4::lanes> calls_{};
@@ -204,4 +239,4 @@ private:
     std::array<std::uint64_t, ScopedLookupProfileV4::lanes> consumed_{};
 };
 
-} // namespace neura::serverdiff --git a/tests/server/scoped_lookup_profile_tests.cpp b/tests/server/scoped_lookup_profile_tests.cpp
+} // namespace neura::server

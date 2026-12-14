@@ -1080,6 +1080,17 @@ retires. The original single cancelled route still proves physical debt
 survives prepared child reap. This is not an HTTP writer, concurrent lookup
 qualification, renewable service lifecycle, or installed role.
 
+A separate in-process SDK/SQLite fixture selects the V4 owned-writer
+adapter and shares one execution and registry across two live scopes.
+The lookup-free peer delivers its entire correct output through a separate
+writer thread and the existing Open/Chunk/Finish lease while the first
+request's detached SQLite completion remains physically outstanding.
+Only after peer completion and scoped retirement does the first request
+receive its signed value and finish through its own writer. This physical
+hold delays publication after a real query, not an open SQLite statement.
+The fixture does not admit overlapping outer routes over the authenticated
+worker socket or expose an HTTP or installed mode.
+
 #### Standalone provider prerequisite
 
 The optional Linux SQLite build includes a native test for a fixed,

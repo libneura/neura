@@ -52,6 +52,7 @@ public:
     bool recording() const noexcept override { return journal_.has_value(); }
     bool failed() const noexcept override { return rejected_; }
     bool complete() const noexcept { return complete_; }
+    const std::optional<ResidentFifoAbortedWave>& abandoned_wave() const noexcept { return abandoned_wave_; }
 
     std::vector<std::uint8_t> encode() const {
         if (!journal_ || !complete_ || rejected_)
@@ -113,6 +114,7 @@ public:
         if (native_ == NativeProof::third_poll) third_poll_ = pending_;
         if (native_ == NativeProof::middle_trap) middle_trap_ = pending_;
         native_.reset();
+        last_block_ = pending_;
         pending_.reset();
         ++committed_;
     }
@@ -121,7 +123,8 @@ public:
                   std::uint64_t result, const std::string& detail) override {
         const auto phase = trapped ? Phase::Trapped : Phase::Completed;
         set_cut(site, phase);
-        if (pending_) fail(Reason::Incomplete, "FIFO terminal crossed an uncommitted block");
+        if (pending_) fail(recording() ? Reason::Incomplete : Reason::Mismatch,
+                           "FIFO terminal crossed an uncommitted block");
         if (recording() && ((trapped && middle_trap_ != site) || (!trapped && !third_poll_)))
             fail(Reason::Incomplete, "FIFO capture lacks the required actual multiworker terminal witness");
         if (trapped) {
@@ -141,6 +144,14 @@ public:
         if (rejected_ || !terminal_ || complete_ || (journal_ && !journal_->finish(0)))
             fail(Reason::Incomplete, "FIFO VM did not settle its pending terminal");
         complete_ = true;
+    }
+
+    void restored_unspent(const ResidentFifoAbortedWave& pulse) noexcept override {
+        if (!recording() || !rejected_ || abandoned_wave_ || !pulse.restored || pulse.restored > 2)
+            std::terminate();
+        // The physical cut must name the *same* last block this journal
+        // authorized: a prior wave's evidence cannot qualify this refusal.
+        if (pulse.accepted_poll && last_block_ == pulse.accepted_poll) abandoned_wave_ = pulse;
     }
 
     void abandon() noexcept override {
@@ -277,7 +288,8 @@ private:
     std::optional<parallel_trace::Journal> journal_;
     std::optional<parallel_trace::Gate> gate_;
     std::optional<parallel_trace::Journal::Ticket> block_credit_;
-    std::optional<ResidentFifoSite> pending_, cut_, third_poll_, middle_trap_;
+    std::optional<ResidentFifoSite> pending_, cut_, third_poll_, middle_trap_, last_block_;
+    std::optional<ResidentFifoAbortedWave> abandoned_wave_;
     std::optional<NativeProof> native_;
     std::optional<Phase> phase_;
     std::size_t committed_ = 0;

@@ -123,7 +123,8 @@ void mismatch(std::span<const std::uint8_t> raw, const std::vector<std::string>&
     throw std::runtime_error("VM accepted a tampered typed FIFO record");
 }
 
-void incomplete(std::span<const std::uint8_t> raw, std::size_t capacity, unsigned slice, bool require_unwitnessed) {
+void incomplete(std::span<const std::uint8_t> raw, std::size_t capacity, unsigned slice, bool require_unwitnessed,
+                std::span<const pt::Operation> selected_wave = {}) {
     const std::vector<std::string> args;
     Transcript transcript(raw, args, capacity);
     nvm::Execution vm(transcript.image(), args, limits(true), transcript);
@@ -144,6 +145,25 @@ void incomplete(std::span<const std::uint8_t> raw, std::size_t capacity, unsigne
             const auto before = transcript.last_phase() == Phase::Block ? 1U : 0U;
             check(vm.steps() + before == transcript.last_cut()->step,
                   "journal exhaustion charged or published the refused transition");
+        }
+        if (!selected_wave.empty()) {
+            const auto& cut = *transcript.last_cut();
+            const auto& wave = transcript.abandoned_wave();
+            const auto& middle = selected_wave[1];
+            check(transcript.last_phase() == Phase::Selected && cut.task == middle.task &&
+                  cut.tick == middle.occurrence && cut.step == middle.input &&
+                  vm.tick() + 1 == cut.tick && vm.steps() == cut.step && wave && wave->overlapped &&
+                  wave->restored == 2 && wave->selector_tick == selected_wave[0].occurrence &&
+                  wave->accepted_poll && wave->accepted_poll->task == selected_wave[0].task &&
+                  wave->accepted_poll->tick == vm.tick() && wave->accepted_poll->step == vm.steps(),
+                  "incomplete middle selection did not preserve the actual first poll and restore the exact suffix");
+            for (std::size_t lane = 0; lane < wave->unselected.size(); ++lane) {
+                const auto& pending = wave->unselected[lane];
+                const auto& expected = selected_wave[lane + 1];
+                check(pending.task == expected.task && pending.expected_tick == expected.occurrence &&
+                      ((std::uint64_t(pending.function) << 32) | pending.block) == expected.site &&
+                      pending.expected_tick > vm.tick(), "a restored task cohort was not the exact uncharged B/C");
+            }
         }
         refuses([&] { (void)transcript.encode(); });
         refuses([&] { (void)vm.advance(); });
@@ -166,7 +186,8 @@ void verify(std::span<const std::uint8_t> raw, bool overflow) {
     check(std::ranges::count_if(rows.events, [](const auto& event) { return phase(event.operation, Phase::Block); }) ==
           static_cast<std::ptrdiff_t>(w3.steps), "archive dropped or duplicated a logical block charge");
     if (overflow) {
-        check(w3.event.kind == nvm::Event::Kind::Trapped && w3.event.trap.kind == nvm::TrapKind::Program &&
+        check(w3.event.kind == nvm::Event::Kind::Trapped &&
+              (w3.event.trap.kind == nvm::TrapKind::Program || w3.event.trap.kind == nvm::TrapKind::GraphOverflow) &&
               w3.workers.cohort_middle_traps == 1 && w3.workers.cohort_unspent_on_trap == 1 &&
               w3.workers.stopped_claims == 2 && native_row + 2 == rows.events.size() &&
               phase(terminal, Phase::Trapped) && terminal.task == proof->task &&
@@ -184,6 +205,11 @@ void verify(std::span<const std::uint8_t> raw, bool overflow) {
             check(last[i].task != last[j].task && (last[i].site >> 32) != (last[j].site >> 32) &&
                   last[i].occurrence == last[j].occurrence + i - j,
                   "typed distinct-function cohort does not represent three consecutive real FIFO choices");
+        const auto middle = static_cast<std::size_t>(std::ranges::find_if(rows.events, [&](const auto& e) {
+            return e.operation == last[1];
+        }) - rows.events.begin());
+        check(middle < native_row, "distinct wave lacks an actual middle selection");
+        incomplete(raw, middle, 0, false, last);
     }
     for (unsigned slice : {0U, 1U, 7U}) {
         Transcript replay(raw, args, bytes);
@@ -211,6 +237,27 @@ void verify(std::span<const std::uint8_t> raw, bool overflow) {
     changed = rows;
     changed.events[native_row].operation.result ^= 1;
     mismatch(raw, args, changed, native_row, Phase::Block);
+    // Preserve archive shape while substituting a different real site for
+    // a normal block, so the exact live VM rejects before logical charge.
+    changed = rows;
+    const auto identity_row = static_cast<std::size_t>(std::ranges::find_if(changed.events, [](const auto& event) {
+        return phase(event.operation, Phase::Block) && event.operation.input != UINT64_MAX;
+    }) - changed.events.begin());
+    auto& block_identity = changed.events.at(identity_row).operation;
+    const auto before_pc = block_identity.site;
+    const auto exit_index = static_cast<std::uint32_t>(block_identity.input);
+    for (std::uint32_t function = 0; function < capture.image().functions.size(); ++function) {
+        const auto& fn = capture.image().functions[function];
+        for (std::uint32_t cursor = 0; cursor < fn.blocks.size(); ++cursor) {
+            const auto replacement = (std::uint64_t(function) << 32) | cursor;
+            const auto& exits = fn.blocks[cursor].exits;
+            if (replacement != before_pc && exit_index < exits.size() &&
+                static_cast<unsigned>(exits[exit_index].kind) == (block_identity.input >> 32))
+                block_identity.site = replacement;
+        }
+    }
+    check(block_identity.site != before_pc, "no shape-compatible alternate real block site");
+    mismatch(raw, args, changed, identity_row, Phase::Block, true);
     changed = rows;
     ++changed.events.back().operation.result;
     mismatch(raw, args, changed, changed.events.size() - 1, overflow ? Phase::Trapped : Phase::Completed);
@@ -224,7 +271,7 @@ void verify(std::span<const std::uint8_t> raw, bool overflow) {
     std::cout << "typed_fifo overflow=" << overflow << " logical_rows=" << rows.events.size()
               << " canonical_steps=" << w3.steps << " typed_native_commit=" << native_row
               << " physical_workers=3 fresh_w1=3 unspent=" << w3.workers.cohort_unspent_on_trap
-              << " mismatch_precommit=3 malformed_preattach=3 legacy_exact=1 general_m6=not-qualified\n";
+              << " mismatch_precommit=4 malformed_preattach=3 legacy_exact=1 general_m6=not-qualified\n";
 }
 } // namespace
 
@@ -247,7 +294,7 @@ int main(int argc, char** argv) try {
     }
     refuses([&] { (void)abandoned.encode(); });
     check(abandoned.failed(), "abandonment trace remained sealable");
-    std::cout << "capacity_precommit=3 unwitnessed_incomplete=1 abandoned_incomplete=1\n";
+    std::cout << "capacity_precommit=4 abandoned_wave_suffix=2 unwitnessed_incomplete=1 abandoned_incomplete=1\n";
     return 0;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

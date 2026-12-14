@@ -1316,3 +1316,44 @@ connects the bounded authority only to one ordinary host-free ResidentScope
 Spawn and its exact signed-i32 outer terminal. It does not attach the general
 observable channel or host stream, alter paired worker dispatch, or enable
 a public replay format.
+
+### Private resident FIFO W3 to W1 transcript
+
+A closed internal execution path captures three-worker, quantum-one, Tier-0
+resident FIFO work and checks it against a new single-worker resident
+execution. It uses the existing conservative v5 Journal and Gate with
+domain-separated private shared-operation phases; other v5 profiles and
+legacy traces do not change. The manifest binds the exact compiled image
+bytes, ordered input arguments, and the fixed runtime profile. Logical rows
+contain no native worker indices, allocator addresses, or physical timing.
+
+A selection row is authorized before choosing the exact ready FIFO head.
+Each canonical block reserves recording capacity and checks its identity
+before its logical charge; after evaluation, its selected exit and a
+64-bit fingerprint of the graph output lanes (or the exact checked
+arithmetic fault node) are checked before canonical application. The
+fingerprint is a bounded divergence check, not a cryptographic proof of
+every value or an archive of managed object data. The terminal commit
+checks the exact task, tick, block count, source site and result/trap
+fingerprint before terminal publication; capture is sealed only after
+actual teardown. Replay reruns checked operations instead of injecting
+archived results. There are no external provider effects in this profile.
+
+Capture also requires a live Machine proof: a third canonical poll from a
+fully retired distinct-frame wave, or a real overlapping middle arithmetic
+trap with the last task unspent. The proof is not a logical event replay
+must fabricate. The fixture checks the captured proof against the actual
+typed rows and verifies exact outcomes, FIFO choices and charges on a
+fresh single-worker coordinator. A program that only ran under too-short
+slices cannot seal a multiworker capture. Exhaustion and abandonment mark
+capture incomplete; divergence of a valid archive is reported separately
+and cannot continue or publish an unauthorized transition. The short
+journal test ties the last accepted poll to the same actual parallel wave
+and its exact restored suffix before a second selection or charge.
+This is not an authenticated claim about who produced an archive.
+
+These rows check canonical control flow for the supported resident subset,
+not general replay of all shared-state or I/O operations. Hosts, timers,
+arbitrary synchronization, observers, relaxed atomics, other scheduler
+policies and unsupported faults are outside this profile. No new CLI,
+default, general M6 qualification or speed claim follows from this proof.

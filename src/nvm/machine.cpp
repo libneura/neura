@@ -11520,14 +11520,27 @@ private:
         struct UnwindCohort {
             ResidentFrameBatchEscrow& frames;
             ResidentScopeDispatcher& resident;
+            ResidentFifoAuthority* transcript;
+            ResidentFifoAbortedWave pulse;
             ~UnwindCohort() {
                 frames.restore();
                 if (resident.cohort_batch) {
+                    for (auto i = 0U; i < resident.cohort_grants.size(); ++i)
+                        if (resident.cohort_grants[i]) {
+                            if (resident.cohort_grants[i]->claim.task().payload != pulse.unselected[i].task)
+                                std::terminate();
+                            ++pulse.restored;
+                        }
                     resident.cohort_select_next = false;
                     resident.restore_cohort();
+                    if (transcript && transcript->failed()) transcript->restored_unspent(pulse);
                 }
             }
-        } unwind{escrow, resident};
+        } unwind{escrow, resident, resident_fifo_authority_, {}};
+        unwind.pulse.selector_tick = tick;
+        for (auto i = 0U; i < unwind.pulse.unselected.size(); ++i)
+            unwind.pulse.unselected[i] = {ids[i + 1], tick + i + 1, lanes[i + 1].plan.function,
+                                         lanes[i + 1].plan.initial_cursor};
         lanes[0].claim = anchor.claim;
         lanes[1].claim = resident.cohort_grants[0]->claim;
         lanes[2].claim = resident.cohort_grants[1]->claim;
@@ -11571,6 +11584,7 @@ private:
 
         ++resident.stats.cohorts_issued;
         const bool overlap = graph_work.load(std::memory_order_acquire) == 7;
+        unwind.pulse.overlapped = overlap;
         const bool distinct = overlap && lanes[0].rooted && lanes[1].rooted && lanes[2].rooted &&
             lanes[0].plan.function != lanes[1].plan.function && lanes[0].plan.function != lanes[2].plan.function &&
             lanes[1].plan.function != lanes[2].plan.function;
@@ -11686,6 +11700,7 @@ private:
                     if (!schedule.deciding || !frames_.empty() || resident.current || schedule.runnable.empty() ||
                         schedule.runnable.back() != ids[i] || resident.find(ids[i]).previous != lane.claim)
                         fault(TrapKind::InvalidTaskOperation, "resident cohort: poll failed to end exact turn");
+                    unwind.pulse.accepted_poll = ResidentFifoSite{ids[i], tick + i, steps_, lane.plan.function, chosen.cursor};
                     if (i) ++resident.stats.cohort_peer_turns;
                 }
             }

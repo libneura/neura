@@ -5064,10 +5064,11 @@ private:
         std::deque<std::uint64_t> successor;
         std::optional<ParallelWorkers::Claim> owner;
 
-        bool matches_queue(const std::deque<std::uint64_t>& prior) const noexcept {
-            return !successor.empty() && prior.size() == successor.size() - 1 &&
-                successor.back() == task &&
-                std::equal(prior.begin(), prior.end(), successor.begin());
+        bool matches_queue(const std::deque<std::uint64_t>& prior, bool skip_head = false) const noexcept {
+            if (prior.size() < skip_head || successor.empty() ||
+                prior.size() - skip_head != successor.size() - 1 || successor.back() != task)
+                return false;
+            return std::equal(prior.begin() + skip_head, prior.end(), successor.begin());
         }
     };
 
@@ -10744,8 +10745,9 @@ private:
         }
         if (resident_requeue_probe_ && resident_requeue_probe_->reject_first_staged_successor &&
             !resident_requeue_probe_->rejected_successors)
-            requeues[0]->successor.back() = peer_id;
-        if (!requeues[0]->matches_queue(schedule.runnable) || resident.live(primary_id) != primary_owner) {
+            requeues[1]->successor.back() = primary_id;
+        if (!requeues[0]->matches_queue(schedule.runnable) ||
+            !requeues[1]->matches_queue(requeues[0]->successor, true) || resident.live(primary_id) != primary_owner) {
             ++resident.stats.staged_poll_requeue_refusals;
             if (resident_requeue_probe_) ++resident_requeue_probe_->rejected_successors;
             return std::nullopt; // No strict FIFO take or frame movement took place.
@@ -10875,6 +10877,7 @@ private:
             suspended.header(suspended.size() - 1).block == actual_peer.cursor &&
             suspended.remaining_steps() == actual_peer.call_steps_remaining &&
             peer.context == actual_peer.scope && peer.state == TaskState::Runnable &&
+            requeues[1]->matches_queue(schedule.runnable, true) &&
             resident.prepared_peer && *resident.prepared_peer == *packets[1].owner &&
             resident.coordinator.owns_claim(1, *packets[1].owner);
         if (injected) ++actual_peer.root_generation; // Exercise the actual stale-receipt check, not the queue.

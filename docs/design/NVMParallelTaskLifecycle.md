@@ -1205,3 +1205,29 @@ existing two-worker pair. A wider pure FIFO wave additionally requires
 verified full-turn yield or terminal branches for every preceding peer,
 and a no-growth canonical queue publication path. The current canonical
 deque push after a poll does not supply that guarantee.
+
+### Prepared canonical poll requeue
+
+Before a qualifying resident pair takes the next strict FIFO claim, the
+authority builds both exact successor deques. The primary is already
+absent from the live canonical queue. Its successor appends it to the
+current tail. The peer's successor removes the exact old head from that
+preview and appends the peer. Both transitions and the claim/credit
+stamps are validated before using the recipe; a stale final recipe
+declines before any native grant. The peer's live queue is rechecked
+against its preview before the authority charges the second step.
+
+At an actual quantum-exhausting poll, the authority checks the logical
+task, tick, step, exact live claim and complete prior FIFO. It then uses
+the ordinary task suspension and root publication, swaps in the prepared
+same-allocator deque without growth, yields the native claim to the
+injection tail and marks the canonical decision. No callback occurs
+inside this interval. The allocation tripwire observes ordinary compiled
+positive polls and ends before the external Park event, which retains
+its prior meaning and order. This is not a no-allocation promise for
+graph execution, general scheduler effects, diagnostic or trap assembly,
+or observers.
+
+Reference scheduling and ordinary unprepared parks are unchanged.
+The pair remains the existing bounded two-worker profile; no incomplete
+whole-turn declaration authorizes a larger native suffix.

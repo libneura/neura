@@ -225,6 +225,10 @@ void verify(std::span<const std::uint8_t> raw, bool overflow) {
     q2_mode.task_quantum = 2;
     refuses([&] { nvm::Execution invalid(q2_refused.image(), args, q2_mode, q2_refused); });
     check(!q2_refused.incarnation() && !q2_refused.failed(), "q2 attached to an existing q1 replay archive");
+    q2_mode.scheduler_execution = nvm::SchedulerExecution::ResidentScopeQ2HelperBridge;
+    refuses([&] { nvm::Execution invalid(q2_refused.image(), args, q2_mode, q2_refused); });
+    check(!q2_refused.incarnation() && !q2_refused.failed(),
+          "q2 helper bridge attached to an existing q1 replay archive");
 
     auto old_w3 = limits(true), old_reference = limits(false);
     old_reference.scheduler_execution = nvm::SchedulerExecution::Reference;

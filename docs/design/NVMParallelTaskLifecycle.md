@@ -1373,3 +1373,43 @@ compatibility paths. The typed W3-to-W1 transcript is still precisely
 quantum one and refuses the new profile before attachment. This is a
 bounded experimental scheduling capability, not support for arbitrary
 access to shared memory, external work, or scheduling-policy changes.
+
+### Private quantum-two authority helper bridge
+
+In a separate helper profile, a selected task may cross a real direct scalar
+helper Call and Return and then resume bounded native scalar work under the
+same full logical claim. The helper has a fixed, acyclic, poll-free shape:
+scalar parameter, result and locals, ordinary local branches, interior
+return or checked arithmetic trap, no other calls, heap/scheduler effects,
+hooks, foreign code or external resources. The operand and result slot must
+match the loaded image. Ordinary task compilation emits a poll on the Call.
+Only an actual transition from zero to one poll can cross the bridge; a
+Call from an already consumed poll remains on the ordinary path, which
+pushes its callee before yielding at the exhausted poll.
+
+The bridge does not acquire B/C preclaims for the helper segment. The
+authority runs the original checked Call, push, helper body and interior
+Return. Frame shape and exact return slot/resume are checked on real stack
+state. No original frame proxy or root packet survives push/pop. Ordinary
+frame allocation and serial collection are allowed with no borrowed arena;
+caller and parked sibling roots remain visible to the canonical walker.
+The helper's step/frame ceiling and surrounding step limits keep their
+canonical precedence. Short slices stop with an ordinary still-owned
+continuation; they retain no bridge state and borrow no detached frames.
+
+After Return the current task, scope, claim, tick and one spent poll must
+still match. A fresh typed caller root packet and exclusive physical frame
+loan can then evaluate a bounded same-frame scalar suffix. That suffix
+must have multiple blocks, read the real initialized returned word, and
+end at its one remaining poll. Each native row is rechecked and charged
+through the existing dispatcher. Only the real q2 exhausted poll publishes
+the preallocated FIFO successor. Unsupported shapes and short residual
+credit continue ordinarily from the already completed Call/Return; no
+computed suffix is applied. The closure's managed state stays rooted and
+never enters detached scalar evaluation.
+
+The legacy q2 recording remains the oracle for charged steps, poll
+decisions, arithmetic/call-budget failure and final results. The existing
+typed v5 transcript still admits only its exact q1 resident profile; it
+does not attach to either private q2 mode. No public/default change or
+generic cross-call parallel scheduling guarantee follows.

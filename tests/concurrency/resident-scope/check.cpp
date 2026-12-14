@@ -684,7 +684,7 @@ void verify_selected_q1_turn(const nvr::Image& image, const nvr::Image& channel)
         } else {
             const auto& first = stats.first_whole_turn;
             check(stats.whole_turn_yields && stats.whole_turn_multi_block && first.task &&
-                  first.first_step <= first.last_step && first.last_step - first.first_step < 4 &&
+                  first.first_step < first.last_step && first.last_step - first.first_step < 4 &&
                   first.function < image.functions.size() &&
                   first.first_block < image.functions[first.function].blocks.size() &&
                   first.last_block < image.functions[first.function].blocks.size() &&

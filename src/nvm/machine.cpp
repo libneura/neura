@@ -11242,10 +11242,10 @@ private:
                         suspended.header(plan.depth - 1).function != plan.function ||
                         suspended.header(plan.depth - 1).block != exit.resume)
                         fault(TrapKind::InvalidTaskOperation, "resident reduction: canonical whole-turn retirement mismatch");
-                    if (++resident.stats.whole_turn_yields == 1)
+                    ++resident.stats.whole_turn_yields;
+                    if (output.executed > 1 && ++resident.stats.whole_turn_multi_block == 1)
                         resident.stats.first_whole_turn = {task, tick, initial_step, steps_, plan.function,
                                                           plan.initial_cursor, block.cursor};
-                    if (output.executed > 1) ++resident.stats.whole_turn_multi_block;
                 }
             } else if (last && !exit.poll && exit.kind == nvr::ExitKind::Continue) {
                 // Any surviving prefix stops at the real unchanged next

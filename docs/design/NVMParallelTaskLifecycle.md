@@ -2050,3 +2050,40 @@ replay of one fenced managed effect, **not** general recording of all
 runtime events or native cohort replay. The prior native-writer trace
 refusal remains until full projection/retirement evidence can be staged
 and guaranteed before its indivisible write grant.
+
+### Whole audited native writer rows before the irrevocable grant
+
+A separate diagnostic capture may carry the full bounded **binary output
+vector** from each selected row of a proven ordinary private writer turn,
+including selectors, assignment/result lanes, and the real ending poll.
+The worker produces the vector from its already evaluated immutable graph
+once; the serial suffix authority only captures its own independently
+necessary rows. A nonbinary or over-capacity vector never becomes a partial
+digest. The turn's output lengths and selected exit are checked again
+against its immutable image, and the actual first store's numeric lane
+must be recoverable from the selected vector without evaluating that
+graph again. Empty graph vectors and nonempty selectors are distinct
+evidence, even when the final store depends on earlier rows.
+
+The closed audit is limited to an actual initialized i32 ReadField
+snapshot feeding one fused numeric WriteField on the same proven private
+backing, with a complete bounded quantum-one FIFO turn. The authority
+adds checked read/write effect words, exact task/scope and selected
+function, per-task tick, global step, graph and exit to every row while
+all native owners are armed but still revocable. The existing census,
+full root packets, same-physical-backing checks, no-grow turn accounting
+and freshness checks remain mandatory. No worker receives a journal,
+authority pointer, raw outside frame data, or a substitute trace value.
+
+An independent ordinary single-worker Reference run observes the actual
+full selected graph outputs and actual initialized field words. The
+diagnostic gate compares every offered row to this oracle and tests a
+bounded all-lane journal reservation. A changed wire or short reservation
+revokes all armed workers; the runtime verifies unchanged actual target
+and neighboring words, no credit expenditure, and uses the ordinary
+Reference path. The test gate releases its reservation even for a valid
+wave: **this is an all-worker recording preflight prerequisite, not a
+published native trace**. Native recording stays closed until one policy
+can combine all non-wave canonical rows, selected/Block/typed effects and
+legal terminal events with exactly one no-grow pre-grant sequencer, then
+validate the same archive from a fresh serial authority.

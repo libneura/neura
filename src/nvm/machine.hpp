@@ -39,6 +39,7 @@ class ObservableStream;
 class ResidentSpawnAuthority;
 class ResidentFifoAuthority;
 class ReferenceI32FieldAuthority;
+struct WriterProvenanceProbe;
 struct ResidentSpawnCut;
 
 // Test hooks of the shadow-run oracle of NEURA_TIER_CHECK=2
@@ -426,6 +427,8 @@ struct ReferencePairReservationEvidence {
     unsigned native_writer_snapshot_refusals = 0;
     unsigned native_writer_snapshot_stale_refusals = 0;
     unsigned native_writer_snapshot_stores = 0;
+    WriterProvenanceProbe* writer_provenance = nullptr;
+    unsigned native_writer_provenance_refusals = 0;
 };
 
 // Private Tier-0 proof: prepare bounded scalar Spawn storage separately from

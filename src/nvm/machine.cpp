@@ -4,6 +4,7 @@
 #include "resident_spawn_authority.hpp"
 #include "resident_fifo_authority.hpp"
 #include "reference_field_authority.hpp"
+#include "native_writer_provenance.hpp"
 #include "providers.hpp"
 
 #include "addressable.hpp"
@@ -1769,6 +1770,13 @@ public:
 #else
             const auto& pair = *limits_.reference_pair_reservation;
             const auto width = pair.native_scalar_width;
+            if (pair.writer_provenance && (reference_field_ || resident_fifo_authority_ || resident_spawn_authority_ ||
+                 limits_.observable_stream || limits_.verify_concurrent_object_mark || limits_.task_quantum != 1 ||
+                 !image_.imports.empty() || limits_.scheduler_execution != SchedulerExecution::Reference ||
+                 (pair.writer_provenance->mode == WriterProvenanceProbe::Mode::NativePregrant
+                    ? !pair.verify_native_scalar_object_stores || !pair.use_worker_writer_snapshot
+                    : pair.verify_native_stores || pair.verify_native_scalar_fragments)))
+                throw std::invalid_argument("writer row audit requires an isolated unrecorded q1 oracle or native pregrant");
             if ((pair.use_worker_writer_projection && !pair.verify_native_scalar_object_stores) ||
                 (!pair.use_worker_writer_projection && (pair.witness_worker_writer_projection ||
                  pair.refuse_first_worker_writer_projection || pair.use_worker_writer_snapshot)) ||
@@ -10706,6 +10714,8 @@ private:
                 Kind kind = Kind::Scalar;
                 unsigned count = 0;
                 std::array<std::pair<std::uint32_t, std::uint64_t>, max_assignments> assignments{};
+                std::optional<WriterRowWires> wires;
+                std::uint32_t selected = nvr::absent;
             };
             std::uint32_t start, layout;
             unsigned count = 0;
@@ -10831,6 +10841,15 @@ private:
         return belongs;
     }
 
+    static std::optional<WriterRowWires> writer_graph_outputs(const ScalarGraphBlock& block) noexcept {
+        WriterRowWires packed;
+        if (block.graph->outputs.size() > WriterRowWires::maximum) return {};
+        for (const auto output : block.graph->outputs) {
+            if (output >= block.wires.size() || !packed.append(block.wires[output])) return {};
+        }
+        return packed;
+    }
+
     // Detached, no heap or FrameStack access. Freeze only the scalar rows
     // before the first WriteField. The immutable image's graph may be
     // referenced by the graph plans; all other inputs and work are local.
@@ -10867,6 +10886,7 @@ private:
         std::optional<std::uint64_t> store_word;
         std::uint32_t store_exit = nvr::absent;
         const nvr::Graph* store_graph = nullptr;
+        bool capture_wires = false;
 
         template<class AtGraph>
         void run(AtGraph&& at_graph) noexcept {
@@ -10892,6 +10912,10 @@ private:
                     row.pc = pc;
                     row.resume = read.resume;
                     row.kind = Row::Kind::SnapshotRead;
+                    if (capture_wires) {
+                        row.wires.emplace(); // Certified empty graph in freeze_writer_prefix.
+                        row.selected = 0;
+                    }
                     row.assignments[row.count++] = {read.result, read.bits};
                     job.slots[read.result] = read.bits;
                     job.initialized[read.result] = rewritten[read.result] = true;
@@ -10964,6 +10988,10 @@ private:
                     selected_exits[count] = selected;
                 }
                 auto& row = store ? store_row : rows[count++];
+                if (capture_wires) {
+                    row.wires = writer_graph_outputs(block);
+                    row.selected = selected;
+                }
                 row.pc = pc;
                 row.resume = exit.resume;
                 for (unsigned i = 0; i < exit.assignments.size(); ++i) {
@@ -11283,6 +11311,10 @@ private:
                 else turn.emplace(ReservedReferenceTurn{id, frame.function, pc, {}, 0, &task,
                     input, *value, stack.remaining_steps(), handle, store.immediate, *replacement, 0, 0});
                 if (worker_store) receipt = prefix->store_row;
+                else if (evidence.writer_provenance) {
+                    receipt.wires.emplace(); // The direct effect's checked graph is empty.
+                    receipt.selected = 0;
+                }
                 receipt.kind = Kind::Store;
                 receipt.resume = pc = store.resume;
                 continue;
@@ -11315,6 +11347,10 @@ private:
                 exit.assignments.size() > Object::max_assignments) return {};
             receipt.kind = exit.poll ? Kind::Poll : Kind::Scalar;
             receipt.resume = exit.resume;
+            if (evidence.writer_provenance) {
+                receipt.wires = writer_graph_outputs(row);
+                receipt.selected = row.proposed_exit;
+            }
             for (unsigned i = 0; i < exit.assignments.size(); ++i) {
                 const auto slot = exit.assignments[i].slot;
                 receipt.assignments[receipt.count++] = {slot, row.writes[i].value};
@@ -16690,7 +16726,69 @@ private:
         bool granted = false;
         bool injected = false;
         bool injected_prearm = false;
+        bool offered_provenance = false;
         const unsigned withdraw_lane = width == 2 ? 0 : width / 2;
+        const auto prepare_provenance = [&]() noexcept {
+            auto* probe = evidence.writer_provenance;
+            if (!probe) return true;
+            std::array<WriterCanonicalRow, maximum * ReservedReferenceTurn::Object::max_rows> output{};
+            std::size_t size = 0;
+            using Kind = ReservedReferenceTurn::Object::Row::Kind;
+            using Effect = WriterCanonicalRow::Effect;
+            for (std::size_t i = 0; i < width; ++i) {
+                const auto& turn = *turns[i];
+                const auto* object = turn.object ? &*turn.object : nullptr;
+                if (!object || !object->snapshot || object->second_store || !object->worker_rhs ||
+                    turn.value.kind != nvr::ValueKind::Lanes || !lanes[i].old_initialized ||
+                    object->count < 3 || object->count > object->rows.size()) return false;
+                const auto& snap = *object->snapshot;
+                const auto& fn = image_.functions[turn.function];
+                const auto& fields = image_.layouts[object->layout].fields;
+                if (turn.index >= fields.size() || turn.index != snap.field || turn.handle != snap.handle ||
+                    snap.bits != lanes[i].old_word || type(fields[turn.index]) != nvr::Type{nvr::TypeKind::Signed, 32})
+                    return false;
+                bool saw_read = false, saw_write = false;
+                for (const auto& row : std::span(object->rows).first(object->count)) {
+                    const auto& block = fn.blocks[row.pc];
+                    if (!row.wires || row.wires->count != image_.graphs[block.graph].outputs.size() ||
+                        row.selected >= block.exits.size()) return false;
+                    const auto selection = block.exits.size() == 1 ? std::optional<std::uint64_t>{0} :
+                        row.wires->extract(block.selector_start, nvr::selector_lanes(block.exits.size()));
+                    const auto& exit = block.exits[row.selected];
+                    if (selection != row.selected || exit.resume != row.resume ||
+                        exit.poll != (row.kind == Kind::Poll)) return false;
+                    auto& cut = output[size];
+                    cut = {turn.task, turn.owner->context, tick + i + 1, steps_before + size + 1, turn.function,
+                        row.pc, block.graph, row.selected, row.resume, exit.kind, exit.poll, *row.wires, std::nullopt};
+                    ++size;
+                    switch (row.kind) {
+                    case Kind::SnapshotRead:
+                        if (saw_read || saw_write || exit.kind != nvr::ExitKind::State ||
+                            exit.operation != nvr::StateOp::ReadField) return false;
+                        saw_read = true;
+                        cut.effect = Effect{Effect::Kind::Read, snap.handle, snap.layout, snap.field,
+                            fields[turn.index], snap.bits, snap.bits};
+                        break;
+                    case Kind::Store:
+                        if (!saw_read || saw_write || exit.kind != nvr::ExitKind::State ||
+                            exit.operation != nvr::StateOp::WriteField ||
+                            row.wires->extract(turn.value.index, turn.value.width) != turn.replacement) return false;
+                        saw_write = true;
+                        cut.effect = Effect{Effect::Kind::Write, turn.handle, object->layout,
+                            static_cast<std::uint32_t>(turn.index), fields[turn.index],
+                            lanes[i].old_word, turn.replacement};
+                        break;
+                    case Kind::Scalar:
+                    case Kind::Poll:
+                        if (exit.kind != nvr::ExitKind::Continue) return false;
+                        break;
+                    }
+                }
+                if (!saw_read || !saw_write || object->rows[object->count - 1].kind != Kind::Poll) return false;
+            }
+            offered_provenance = true;
+            return probe->pregrant(std::span(output).first(size));
+        };
         {
             std::array<std::optional<ScalarFrameEscrow>, maximum> holds{};
             std::array<const FrameStack*, maximum> detached{};
@@ -16909,6 +17007,11 @@ private:
                         ++evidence.native_writer_snapshot_stale_refusals;
                         if (!gate->abort_prepared_pair()) std::terminate();
                     }
+                    if (fresh && !prepare_provenance()) {
+                        fresh = false;
+                        ++evidence.native_writer_provenance_refusals;
+                        if (!gate->abort_prepared_pair()) std::terminate();
+                    }
                     granted = fresh && gate->grant_prepared_pair();
                     if (granted) {
                         // Both full turns' reserved logical credits are
@@ -16973,6 +17076,7 @@ private:
                 if (turn.replacement > std::numeric_limits<std::uint32_t>::max()) ++evidence.high_words;
             }
         }
+        if (offered_provenance) evidence.writer_provenance->settled(granted);
         if (injected) ++evidence.lost_owner_aborts;
         if (injected_prearm) ++evidence.native_writer_prearm_aborts;
         if (granted) {
@@ -17821,6 +17925,8 @@ private:
 
     bool run_reference_pair_reservation(std::uint64_t allowance) {
         auto& evidence = *limits_.reference_pair_reservation;
+        if (evidence.writer_provenance && evidence.writer_provenance->mode == WriterProvenanceProbe::Mode::SerialOracle)
+            return false;
         const bool scalar = evidence.verify_native_scalar_fragments;
         if (limits_.observable_stream && !compatible_observable_resident())
             unsupported_observable("unsupported resident observable reservation");
@@ -17860,6 +17966,7 @@ private:
                     return false;
                 }
                 for (unsigned i = 0; i < width; ++i) {
+                    projections[i].capture_wires = evidence.writer_provenance != nullptr;
                     stamps[i] = freeze_writer_prefix(ready[i], projections[i], evidence.use_worker_writer_snapshot);
                     if (!stamps[i]) return false;
                 }
@@ -18874,6 +18981,20 @@ private:
 #include "tier_shadow.inc"
 
     void observe_selected_step(FrameTurn turn, const nvr::Block& block, std::uint32_t selected) {
+        if (auto* oracle = writer_serial_oracle()) [[unlikely]] {
+            const auto frame = turn.frames.back();
+            const auto& exit = block.exits[selected];
+            WriterRowWires packed;
+            const auto count = image_.graphs[block.graph].outputs.size();
+            if (count <= WriterRowWires::maximum &&
+                std::ranges::all_of(std::span(turn.work.outputs).first(count),
+                    [&](auto word) { return packed.append(word); })) {
+                const auto task = scheduler_ ? scheduler_->current : 0;
+                oracle->oracle_row({task, task ? current_task().context : 0, scheduler_ ? scheduler_->ticks : 0,
+                    steps_, frame.function, frame.block, block.graph, selected, exit.resume, exit.kind, exit.poll,
+                    packed, std::nullopt});
+            }
+        }
         if (resident_fifo_authority_ && resident_fifo_authority_->numeric_adoption() &&
             !admissible_numeric_exit(block.exits[selected])) {
             resident_fifo_authority_->refuse_unavailable_adoption_effect();
@@ -19578,6 +19699,26 @@ private:
 #endif
     }
 
+    WriterProvenanceProbe* writer_serial_oracle() const noexcept {
+        const auto* evidence = limits_.reference_pair_reservation;
+        auto* probe = evidence ? evidence->writer_provenance : nullptr;
+        return probe && probe->mode == WriterProvenanceProbe::Mode::SerialOracle ? probe : nullptr;
+    }
+
+    void observe_writer_oracle_field(const nvr::Exit& exit, Heap::Ref ref, std::uint64_t handle,
+                                     std::optional<std::uint64_t> replacement) {
+        auto* oracle = writer_serial_oracle();
+        if (!oracle || heap_.kind(ref) != EntryKind::Object ||
+            !heap_.initialized(ref, exit.immediate)) return;
+        const auto layout = heap_.type(ref), field = exit.immediate;
+        const auto type_index = image_.layouts[layout].fields[field];
+        if (type(type_index) != nvr::Type{nvr::TypeKind::Signed, 32}) return;
+        using Kind = WriterCanonicalRow::Effect::Kind;
+        const auto old = heap_.field(ref, field);
+        oracle->oracle_effect(steps_, {replacement ? Kind::Write : Kind::Read, handle, layout,
+            field, type_index, old, replacement.value_or(old)});
+    }
+
     std::optional<ReferenceI32FieldAuthority::Word> reference_field_word(
             const nvr::Exit& exit, Heap::Ref item, std::uint64_t handle,
             bool writing, std::optional<std::uint64_t> new_bits) {
@@ -19724,6 +19865,7 @@ private:
             {
                 const auto item = state_receiver(exit, args[0]);
                 if (heap_.initialized(item, exit.immediate)) {
+                    observe_writer_oracle_field(exit, item, args[0], {});
                     if (reference_field_) [[unlikely]] {
                         if (const auto word = reference_field_word(exit, item, args[0], false, {}))
                             reference_field_->read(*word);
@@ -19736,6 +19878,7 @@ private:
         }
         case nvr::StateOp::WriteField: {
             const auto item = state_receiver(exit, args[0]);
+            if (args.size() == 2) observe_writer_oracle_field(exit, item, args[0], args[1]);
             const auto traced = reference_field_ ?
                 reference_field_word(exit, item, args[0], true, args.size() == 2 ? std::optional{args[1]} : std::nullopt) : std::nullopt;
             if (traced) reference_field_->before_store(*traced);

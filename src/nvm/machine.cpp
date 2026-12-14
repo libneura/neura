@@ -6580,7 +6580,7 @@ private:
             // may use the reserved wake; retained peer and legacy routes
             // preserve their original notification and cursor semantics.
             if (observable_exit) {
-                publish_reserved_ready_send(turn, target, prepared, *observable_exit);
+                publish_reserved_rendezvous(turn, target, prepared, *observable_exit, false);
             } else {
                 if (probe) {
                     ++probe->entered_fence;
@@ -6649,14 +6649,19 @@ private:
     }
 
     void channel_reverse_handoff(const ReferenceTurn& turn, Channel& source, const Waiter& waiter,
-                                 std::deque<std::uint64_t>* successor = nullptr) {
+                                 std::deque<std::uint64_t>* successor = nullptr,
+                                 ReservedChannelWake* reserved = nullptr) {
         source.senders.pop_front();
         const auto value = offered_value(waiter);
         emit(TaskEvent::Kind::Send, waiter.task, source.number);
+        // In the observer-free reserved route, install the active stash
+        // before the native sender can be ready. Old observer order remains.
+        if (reserved) stash(turn.task, value, source.type);
         if (successor)
-            complete_parked(waiter.task, scheduler_->tasks.at(waiter.task), nvr::SchedulerOutcome::Done, successor);
+            complete_parked(waiter.task, scheduler_->tasks.at(waiter.task), nvr::SchedulerOutcome::Done,
+                            successor, reserved);
         else complete_waiter(waiter, nvr::SchedulerOutcome::Done);
-        stash(turn.task, value, source.type);
+        if (!reserved) stash(turn.task, value, source.type);
         emit(TaskEvent::Kind::Receive, turn.id, source.number);
         channel_commit(ChannelCommitKind::HandOffReceive, source, turn.id, value, waiter.task);
     }
@@ -7949,10 +7954,11 @@ private:
         const auto block = frame.block;
         const bool observed_send = limits_.observable_stream && exit.scheduler == Op::ChannelSend;
 #ifndef NEURA_WASM_RUNTIME
-        const bool reserved_ready_send = exit.scheduler == Op::ChannelSend && ready_sends_ && ready_sends_->active &&
-            !ready_sends_->carry && !detached_turn_ &&
-            // Legacy task record and replay always install this table, even for zero imports.
-            !limits_.host_modes && !limits_.observable_stream && !resident_fifo_authority_ && !resident_spawn_authority_;
+        const bool reservable = resident_rendezvous_reservation_enabled();
+        if (reservable && exit.scheduler == Op::ChannelReceive && !exit.poll && exit.assignments.empty() &&
+            try_reserve_reverse_handoff(turn, arguments.front(), {frame, exit.resume, exit.result_slot}))
+            return;
+        const bool reserved_ready_send = reservable && exit.scheduler == Op::ChannelSend && ready_sends_->active;
 #else
         constexpr bool reserved_ready_send = false;
 #endif
@@ -13304,6 +13310,15 @@ private:
         return valid_inputs ? std::move(result) : std::nullopt;
     }
 
+    bool resident_rendezvous_reservation_enabled() const noexcept {
+        // Legacy task record and replay always install this table, even for
+        // zero imports. Retained and detached peers keep their old paths.
+        return resident_ready_send_mode() && resident_scope_ && ready_sends_ && !ready_sends_->carry &&
+            !detached_turn_ && !limits_.host_modes && !limits_.observable_stream && !resident_fifo_authority_ &&
+            !resident_spawn_authority_ && !limits_.observer && !limits_.block_observer &&
+            !limits_.channel_commit_observer && !limits_.join_commit_observer && !limits_.task_dump;
+    }
+
     struct ReadySendStamp {
         std::uint64_t handle;
         ResidentScopeStats::ReadySendWitness witness;
@@ -13311,24 +13326,33 @@ private:
         std::optional<ParallelWorkers::ClaimWait> prepared_wait = {};
         std::optional<ParallelWorkers::Claim> predecessor = {};
     };
-    void publish_reserved_ready_send(const ReferenceTurn& turn, Channel& target,
-                                     ReadySendStamp& prepared, const ObservableExit& exit) {
+    void publish_reserved_rendezvous(const ReferenceTurn& turn, Channel& target,
+                                      ReadySendStamp& prepared, const ObservableExit& exit, bool parked_sender) {
         // Holding the authority heap lease certifies all physical frame/root
         // loans have returned; do not carry the lease or permit over a poll.
-        const auto heap_authority = require_resident_heap("reserving the ready-send wake");
-        const auto head = target.receivers.front();
-        const auto fail = [&]() { fault(TrapKind::InvalidTaskOperation, "stale ready-send wake reservation"); };
+        const auto heap_authority = require_resident_heap("reserving the channel wake");
+        const auto& fifo = parked_sender ? target.senders : target.receivers;
+        const auto expected = parked_sender ? TaskState::Sending : TaskState::Receiving;
+        const auto fail = [&]() { fault(TrapKind::InvalidTaskOperation, parked_sender
+            ? "stale ready-receive wake reservation" : "stale ready-send wake reservation"); };
+        if (fifo.empty()) fail();
+        const auto head = fifo.front();
         const auto position = scheduler_->tasks.find(head.task);
         if (position == scheduler_->tasks.end()) fail();
         auto& parked = position->second;
         const auto& frame = parked.continuation.suspended();
         const auto& send_types = image_.functions[exit.frame.function].frame_types;
         if (turn.task.state != TaskState::Running || scheduler_->current != turn.id || scheduler_->deciding ||
-            target.closed || target.capacity || !target.buffer.empty() || !target.senders.empty() ||
+            target.closed || target.capacity || !target.buffer.empty() ||
+            !(parked_sender ? target.receivers : target.senders).empty() ||
             !resident_spawn_i32(target.type) || cancelled(turn.task.context) || head.select_arm() ||
-            head.task == turn.id || !head.generation || parked.state != TaskState::Receiving ||
+            head.task == turn.id || !head.generation || parked.state != expected ||
+            head.task != prepared.witness.receiver || head.generation != prepared.witness.park_tick ||
+            turn.id != prepared.witness.sender || target.number != prepared.witness.channel ||
             parked.since_tick != head.generation || parked.waiting_for != prepared.handle ||
             cancelled(parked.context) || frame.empty() || parked.stashed || parked.close_on_wake || parked.deferred_fault ||
+            (parked_sender && (turn.task.stashed || parked.wait_value != prepared.witness.payload ||
+                !resident_spawn_i32(parked.wait_value_type) || !types_.assignable(parked.wait_value_type, target.type))) ||
             exit.result >= send_types.size() || type(send_types[exit.result]).kind != nvr::TypeKind::Unsigned ||
             type(send_types[exit.result]).width != 32 ||
             prepared.witness.tick != scheduler_->ticks || prepared.witness.step != steps_ ||
@@ -13347,7 +13371,7 @@ private:
         if (!resident_scope_->coordinator.owns_claim(resident_scope_->current_worker, owner)) fail();
         const auto& cell = resident_scope_->find(head.task);
         const ResidentScopeDispatcher::ChannelPark prior{{head.task, head.generation, target.number},
-            parked.context, frame.size(), header.function, header.block, slot, true};
+            parked.context, frame.size(), header.function, header.block, slot, !parked_sender};
         if (!cell.channel_wait || !cell.wait || !cell.previous || !cell.task || cell.spent_wait ||
             cell.wait->task() != *cell.task || cell.wait->task() != cell.previous->task() ||
             cell.wait != prepared.prepared_wait || cell.previous != prepared.predecessor ||
@@ -13360,19 +13384,32 @@ private:
         const auto bits = frame.slots(top)[slot];
         const auto init = frame.initialized(top)[slot];
         const auto active_cursor = exit.frame.block;
-        const auto queue_size = target.receivers.size();
+        const auto queue_size = fifo.size();
+        const auto active_stashed = turn.task.stashed;
+        const auto active_stash = turn.task.stash;
+        const auto active_stash_type = turn.task.stash_type;
+        const auto offer = parked.wait_value;
+        const auto offer_type = parked.wait_value_type;
+        const auto active_result = exit.frame.slots[exit.result];
+        const auto active_initialized = exit.frame.initialized[exit.result];
         const auto unchanged = [&]() {
             return resident_scope_->coordinator.can_notify_parked_claim(live_wait) &&
                 cell.wait == live_wait && !cell.spent_wait && cell.provenance && !cell.provenance->result &&
                 !cell.provenance->reclaimed && cell.provenance->park == prior && frame.slots(top)[slot] == bits &&
                 frame.initialized(top)[slot] == init && !parked.stashed && exit.frame.block == active_cursor &&
-                target.receivers.size() == queue_size && target.receivers.front().generation == head.generation &&
-                target.receivers.front().task == head.task && parked.state == TaskState::Receiving &&
+                fifo.size() == queue_size && fifo.front().generation == head.generation &&
+                fifo.front().task == head.task && parked.state == expected &&
+                parked.wait_value == offer && parked.wait_value_type == offer_type &&
+                turn.task.stashed == active_stashed && turn.task.stash == active_stash &&
+                turn.task.stash_type == active_stash_type &&
+                exit.frame.slots[exit.result] == active_result && exit.frame.initialized[exit.result] == active_initialized &&
                 scheduler_->runnable.size() + 1 == prepared.successor.size() &&
                 std::equal(scheduler_->runnable.begin(), scheduler_->runnable.end(), prepared.successor.begin());
         };
         auto* const probe = ready_sends_->probe;
-        const bool test_refusal = probe && probe->refuse_first_wake_reservation && !probe->api_refusals_unchanged;
+        const bool test_refusal = probe && (parked_sender
+            ? probe->refuse_first_reverse_reservation && !probe->reverse_api_refusals_unchanged
+            : probe->refuse_first_wake_reservation && !probe->api_refusals_unchanged);
         auto blocker = [&]() -> std::optional<ParallelWorkers::WakeReservation> {
             if (test_refusal) return resident_scope_->coordinator.reserve_parked_wake(live_wait);
             return {};
@@ -13382,35 +13419,84 @@ private:
         if (!maybe_permit) {
             if (blocker) {
                 if (!blocker->abort_before_effect() || !unchanged()) std::terminate();
-                ++probe->api_refusals_unchanged;
+                ++(parked_sender ? probe->reverse_api_refusals_unchanged : probe->api_refusals_unchanged);
             }
             fail(); // An actual refusal must never reach old notify.
         }
         if (blocker) std::terminate(); // Two open reservations must not coexist.
         ReservedChannelWake reserved{live_wait, std::move(*maybe_permit)};
-        if (probe) ++probe->reserved_wakes;
-        const bool test_abort = probe && probe->abort_first_wake_open && !probe->aborted_unchanged;
+        if (probe) ++(parked_sender ? probe->reverse_reserved : probe->reserved_wakes);
+        const bool test_abort = !parked_sender && probe && probe->abort_first_wake_open && !probe->aborted_unchanged;
         if (test_abort) {
             if (!reserved.permit.abort_before_effect() || !unchanged()) std::terminate();
             ++probe->aborted_unchanged;
         } else {
             if (!reserved.permit.seal()) fail();
-            if (probe) ++probe->sealed_wakes;
+            if (probe) ++(parked_sender ? probe->reverse_sealed : probe->sealed_wakes);
         }
         [&]() noexcept {
             if (probe) {
-                ++probe->entered_fence;
+                ++(parked_sender ? probe->reverse_entered : probe->entered_fence);
                 if (probe->allocation_fence) probe->allocation_fence->store(true, std::memory_order_release);
             }
             static_assert(noexcept(scheduler_->runnable.swap(prepared.successor)));
             exit.frame.block = exit.resume;
             // Complete/stash the receiver and spend its original ClaimWait
             // before publishing the sealed wake. Neither phase can poll.
-            channel_handoff(turn, target, prepared.witness.payload, head, &prepared.successor,
-                            test_abort ? nullptr : &reserved);
+            if (parked_sender) channel_reverse_handoff(turn, target, head, &prepared.successor, &reserved);
+            else channel_handoff(turn, target, prepared.witness.payload, head, &prepared.successor,
+                                 test_abort ? nullptr : &reserved);
             write_result(exit.frame, exit.result, static_cast<std::uint64_t>(nvr::SchedulerOutcome::Done));
-            if (probe && !test_abort) ++probe->published_reserved_wakes;
+            if (probe && !test_abort) {
+                if (parked_sender) {
+                    if (++probe->reverse_published == 1) {
+                        probe->first_reverse_waiter = head.task;
+                        probe->first_reverse_step = steps_;
+                        probe->first_reverse_offer = prepared.witness.payload;
+                    }
+                } else ++probe->published_reserved_wakes;
+            }
+            if (probe && parked_sender) {
+                if (probe->allocation_fence) probe->allocation_fence->store(false, std::memory_order_release);
+                ++probe->reverse_left;
+            }
         }();
+    }
+
+    bool try_reserve_reverse_handoff(const ReferenceTurn& turn, std::uint64_t handle, const ObservableExit& active) {
+        const auto registered = scheduler_->channels.find(handle);
+        if (registered == scheduler_->channels.end()) return false; // Preserve the ordinary invalid-channel fault/PC.
+        auto& source = registered->second;
+        if (source.closed || source.capacity || !source.buffer.empty() || !source.receivers.empty() ||
+            source.senders.empty() || !resident_spawn_i32(source.type) ||
+            source.senders.front().select_arm() || active.result == nvr::absent ||
+            turn.task.stashed || cancelled(turn.task.context)) return false;
+        const auto head = source.senders.front();
+        const auto found = scheduler_->tasks.find(head.task);
+        if (found == scheduler_->tasks.end())
+            fault(TrapKind::InvalidTaskOperation, "stale ready-receive wake reservation");
+        const auto& sender = found->second;
+        // Unsupported dispositions still use the existing canonical path.
+        if (sender.stashed || sender.close_on_wake || sender.deferred_fault || cancelled(sender.context)) return false;
+        if (sender.state != TaskState::Sending || sender.since_tick != head.generation || sender.waiting_for != handle ||
+            sender.wait_value > UINT32_MAX || !resident_spawn_i32(sender.wait_value_type) ||
+            !types_.assignable(sender.wait_value_type, source.type))
+            fault(TrapKind::InvalidTaskOperation, "stale ready-receive wake reservation");
+        const auto& cell = resident_scope_->find(head.task);
+        const ResidentScopeStats::ReadySendWitness stamp{.sender = turn.id, .receiver = head.task,
+            .channel = source.number, .park_tick = head.generation, .tick = scheduler_->ticks, .step = steps_,
+            .payload = static_cast<std::uint32_t>(sender.wait_value)};
+        std::optional<ReadySendStamp> next;
+        try {
+            // Only speculative storage construction may decline to the old path.
+            // Witness names are actor/waiter here and never reported as forwards.
+            next.emplace(handle, stamp, scheduler_->runnable);
+            next->successor.push_back(head.task);
+        } catch (const std::bad_alloc&) { return false; }
+        next->prepared_wait = cell.wait;
+        next->predecessor = cell.previous;
+        publish_reserved_rendezvous(turn, source, *next, active, true);
+        return true;
     }
 
     struct ReadyNumericOrigin {

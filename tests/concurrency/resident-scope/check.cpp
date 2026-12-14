@@ -1679,6 +1679,65 @@ void verify_ready_send(const nvr::Image& image, const nvr::Image* mixed = nullpt
     }
 }
 
+void verify_reserved_reverse(const nvr::Image& image) {
+    for (unsigned quantum : {1U, 2U}) {
+        const auto execute = [&](bool native, unsigned slice, nvm::ResidentReadySendProbe* probe = nullptr,
+                                 std::uint64_t cap = 100'000) {
+            return run(image, native, slice, quantum, {}, cap, 32, std::uint64_t{1} << 26,
+                std::uint64_t{1} << 32, false, false, false, false, false, nullptr, false, false,
+                nvm::RunLimits{}.max_frames, true, probe);
+        };
+        const auto reference = execute(false, 0);
+        for (unsigned slice : {0U, 1U}) {
+            nvm::ResidentReadySendProbe positive{&poll_allocation_fence};
+            const auto actual = execute(true, slice, &positive);
+            same(reference, actual);
+            check(actual.outcome.kind == nvm::Event::Kind::Completed && !actual.outcome.status && actual.native &&
+                  actual.native->workers_started == 1 && actual.native->workers_joined == 1 &&
+                  actual.native->channel_delivered == 4 && actual.native->channel_cancelled == 2 &&
+                  actual.native->channel_closed == 2 && actual.channel_receipts &&
+                  actual.channel_receipts->selected == 8 && actual.channel_receipts->stale_receipts_refused == 8 &&
+                  actual.channel_receipts->sent == 2 && actual.channel_receipts->received == 2 &&
+                  positive.reverse_reserved == 2 && positive.reverse_sealed == 2 && positive.reverse_published == 2 &&
+                  positive.reverse_entered == 2 && positive.reverse_left == 2 &&
+                  positive.first_reverse_waiter == 1 && positive.first_reverse_offer == static_cast<std::uint32_t>(-41) &&
+                  positive.first_reverse_step && !poll_allocation_fence.load(std::memory_order_acquire),
+                  "real FIFO fixture did not use exactly two native reserved sender wakes");
+            std::cout << "resident reverse q=" << quantum << " slice=" << slice << " signed_offer=-41"
+                      << " wake=" << positive.first_reverse_waiter << " first_step=" << positive.first_reverse_step
+                      << " reserved/published=" << positive.reverse_reserved << "/" << positive.reverse_published
+                      << " steps=" << actual.steps << '\n';
+            if (slice != 1) continue;
+            nvm::ResidentReadySendProbe negative{&poll_allocation_fence};
+            negative.refuse_first_reverse_reservation = true;
+            const auto refused = execute(true, 1, &negative);
+            check(refused.outcome.kind == nvm::Event::Kind::Trapped &&
+                  refused.outcome.trap.kind == nvm::TrapKind::InvalidTaskOperation &&
+                  refused.outcome.trap.detail.starts_with("stale ready-receive wake reservation (task ") &&
+                  refused.steps == positive.first_reverse_step && refused.native && !refused.native->channel_delivered &&
+                  refused.native->stopped_channel_waits == 2 && refused.native->workers_joined == 1 &&
+                  refused.channel_receipts && !refused.channel_receipts->staged && !refused.channel_receipts->selected &&
+                  !refused.channel_receipts->unselected_at_stop && negative.reverse_api_refusals_unchanged == 1 &&
+                  !negative.reverse_reserved && !negative.reverse_sealed && !negative.reverse_published &&
+                  !negative.reverse_entered && !poll_allocation_fence.load(std::memory_order_acquire),
+                  "actual reverse reservation refusal altered the FIFO, offered value or blocked sender");
+            std::cout << "resident reverse q=" << quantum << " api_refused_unchanged=1 stopped_waits="
+                      << refused.native->stopped_channel_waits << '\n';
+        }
+
+        // Observer-enabled resident channel mode remains on the old path.
+        const auto observed = run(image, true, 1, quantum, {}, 100'000, 32, std::uint64_t{1} << 26,
+            std::uint64_t{1} << 32, false, false, false, true);
+        same(run(image, false, 1, quantum, {}), observed);
+        auto native = settings(true, 100'000, 32, quantum);
+        native.scheduler_execution = nvm::SchedulerExecution::ResidentScopeReadySend;
+        const auto canonical = settings(false, 100'000, 32, quantum);
+        const auto trace = nvm::record(image, {}, {}, native);
+        check(nvm::write_trace(trace) == nvm::write_trace(nvm::record(image, {}, {}, canonical)) &&
+              nvm::replay(image, trace, {}, canonical).matches, "reserved reverse wake changed legacy archives");
+    }
+}
+
 void verify_pending_turn(const nvr::Image& image) {
     const auto eval = [&](nvm::ResidentPendingTurnProbe& probe, std::uint64_t slice = 0,
                           std::span<const std::string> args = {}, std::uint64_t cap = 100'000) {
@@ -1932,6 +1991,9 @@ void verify_detached_turn(const nvr::Image& image) {
 int main(int argc, char** argv) {
     try {
         if (argc == 2) { verify_ready_send(load(argv[1])); return 0; }
+        if (argc == 3 && std::string_view(argv[2]) == "--reserved-reverse") {
+            verify_reserved_reverse(load(argv[1])); return 0;
+        }
         if (argc == 4 && std::string_view(argv[1]) == "--tier0-frame-workspaces") {
             verify_interleaved_reference_turns(load(argv[2]), load(argv[3])); return 0;
         }

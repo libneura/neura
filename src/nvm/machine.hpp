@@ -490,6 +490,11 @@ struct ResidentReadySendProbe {
     bool abort_first_wake_open = false, refuse_first_wake_reservation = false;
     std::uint64_t reserved_wakes = 0, sealed_wakes = 0, published_reserved_wakes = 0, aborted_unchanged = 0;
     std::uint64_t api_refusals_unchanged = 0;
+    bool refuse_first_reverse_reservation = false;
+    std::uint64_t reverse_entered = 0, reverse_left = 0, reverse_reserved = 0, reverse_sealed = 0,
+                  reverse_published = 0, reverse_api_refusals_unchanged = 0;
+    std::uint64_t first_reverse_waiter = 0, first_reverse_step = 0;
+    std::uint32_t first_reverse_offer = 0;
 };
 
 // Private sent-to-next-choice diagnostic, separate from logical accounting.

@@ -2341,3 +2341,17 @@ live parked FIFO, frame value and initialization, stash, wake provenance
 and ready state, and faults before the first send publishes. This tests
 an API refusal, not a simulated terminal stop or a stale proposal in
 preparation.
+
+The same restricted resident authority can reserve the complement:
+an ordinary active receive on an open unbuffered signed-i32 channel
+whose eligible FIFO head is already a strictly parked producer. The
+typed offer remains in its actual suspended task until exact wake
+authorization. The shared preparation verifies the sender/receiver
+direction, outcome slot, wait generation and owner, active frame and
+staged ready order; the reserved reverse commit installs the active
+stash and the producer's canonical result before native publication.
+A real denied API reservation leaves both result slots, the producer's
+offer and parked state, the receiver's stash, and FIFO/ready state
+unchanged before faulting. Unsupported directions, buffered/try
+operations and observer/legacy/retained-peer routes stay on their old
+paths. This is not a new recording or scheduler policy.

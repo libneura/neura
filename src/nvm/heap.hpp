@@ -798,6 +798,109 @@ public:
         return shared_handle(handle) ? storage_aliases_.at(handle).marked : marked(ref);
     }
 
+#ifndef NEURA_WASM_RUNTIME
+    static constexpr std::uint64_t max_serial_verified_cut_handles=4096;
+
+    // Private diagnostic only: the single Heap owner has already marked
+    // the current safepoint serially and is still between mark and sweep.
+    // The complete canonical mask is the authority. Merely holding a
+    // copied result or a frontier ID is not sufficient to install anything.
+    bool reinstall_serial_verified_cut(std::uint64_t frontier,std::span<const std::uint32_t> candidate) noexcept {
+        if (!frontier || frontier!=last_handle() || frontier>max_serial_verified_cut_handles ||
+            candidate.size()>frontier || has_storage_aliases()) return false;
+
+        // Bounded preflight with no mark writes. Physical pointers never
+        // leave this owner, and no allocation, callback or reclaim occurs
+        // between this read pass and the infallible installation pass.
+        std::array<Ref,max_serial_verified_cut_handles> plan{};
+        std::size_t used=0;
+        for (auto handle=next_live(0);handle;handle=next_live(handle)) {
+            const auto item=find(handle);
+            if (!item || has_published_storage(item)) return false;
+            switch (kind(item)) {
+            case EntryKind::Object: case EntryKind::Array:
+            case EntryKind::Text: case EntryKind::Bytes: break;
+            default: return false;
+            }
+            if (marked(item)) {
+                if (used==candidate.size() || candidate[used]!=handle) return false;
+                plan[used++]=item;
+            }
+        }
+        // Whole ordered equality rejects omitted or additional marks,
+        // duplicates, stale/tombstoned names and unissued handles.
+        if (used!=candidate.size()) return false;
+        for (std::size_t i=0;i<used;++i)
+            plan[i].entry_->flags&=static_cast<std::uint8_t>(~marked_flag);
+        for (std::size_t i=0;i<used;++i)
+            plan[i].entry_->flags|=marked_flag;
+        return true;
+    }
+
+    static constexpr std::size_t max_rooted_cut_nodes=64,max_rooted_cut_edges=16,max_rooted_cut_roots=1024;
+
+    // The sole canonical Heap owner validates a bounded copied candidate
+    // at an exclusive safepoint. The edge callback must be the read-only
+    // canonical typed visitor; it may not allocate in or change Heap state.
+    // No ordinary mark bit is consulted as a reachability witness.
+    template<class Edges>
+    bool install_rooted_closure_cut(std::uint64_t frontier,std::span<const std::uint32_t> discovery,
+                                    std::span<const std::uint32_t> roots,Edges&& visit_edges) {
+        if (!frontier || frontier!=last_handle() || frontier>max_serial_verified_cut_handles ||
+            discovery.size()>max_rooted_cut_nodes || roots.size()>max_rooted_cut_roots ||
+            has_storage_aliases()) return false;
+        for (auto handle=next_live(0);handle;handle=next_live(handle)) {
+            const auto ref=find(handle);
+            if (!ref || marked(ref) || has_published_storage(ref)) return false;
+            switch (kind(ref)) {
+            case EntryKind::Object: case EntryKind::Array:
+                if (length(ref)>max_rooted_cut_edges) return false;
+                break;
+            case EntryKind::Text: case EntryKind::Bytes: break;
+            default: return false;
+            }
+        }
+
+        constexpr std::uint8_t member=1,rooted=2;
+        std::array<std::uint8_t,max_serial_verified_cut_handles+1> state{};
+        std::array<Ref,max_rooted_cut_nodes> plan{};
+        for (std::size_t at=0;at<discovery.size();++at) {
+            const auto id=discovery[at];
+            if (!id || id>frontier || state[id]) return false;
+            plan[at]=find(id);
+            if (!plan[at]) return false; // A result itself may not name a tombstone.
+            state[id]=member;
+        }
+
+        bool valid=true;
+        const auto visit=[&](std::uint64_t id) {
+            if (!valid || !id) return;
+            if (id>frontier) { valid=false; return; }
+            if (!find(id)) return; // As in the ordinary marker, nil and stale edges are not live.
+            if (!(state[id]&member)) { valid=false; return; }
+            state[id]|=rooted;
+        };
+        for (auto root:roots) visit(root);
+        if (!valid) return false;
+        for (std::size_t at=0;at<discovery.size();++at) {
+            // Every declared node must itself have been reached from a
+            // true root or an earlier real edge. Closure alone would
+            // accept unrelated nodes and even disconnected cycles.
+            if (!(state[discovery[at]]&rooted)) return false;
+            std::size_t edges=0;
+            visit_edges(plan[at],[&](std::uint64_t target) {
+                if (++edges>max_rooted_cut_edges) valid=false;
+                else visit(target);
+            });
+            if (!valid) return false;
+        }
+        // Full proof before first mark write. No allocation, callback,
+        // exception, or Heap ownership transfer after this point.
+        for (std::size_t at=0;at<discovery.size();++at) plan[at].entry_->flags|=marked_flag;
+        return true;
+    }
+#endif
+
     // Region entries (NVR 1.7): an entry a storage region owns carries the
     // flag, which native code reads (flags_offset) to send its appends to the
     // reference path, where they count stack cells.

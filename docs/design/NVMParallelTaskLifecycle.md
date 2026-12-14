@@ -1854,14 +1854,13 @@ preparation, not arbitrary managed execution or writable graph ownership.
 ### Ordinary paired scalar object writes
 
 The internal reference-FIFO reservation also has a separately enabled
-host-free q1 rule for two ordinary managed scalar-object stores. From each
-actual ready head it must certify a scalar selector with no assignments,
-one direct typed WriteField, and the exact scalar continuation that
-updates one initialized numeric slot and takes the existing backedge
-poll. No compiler- or fixture-inserted poll is necessary. The authority
-checks both scalar outcomes before publication; a trap, invalid
-initializer, unsupported branch, caller credit, or insufficient task
-budget leaves both applications to the ordinary interpreter.
+host-free q1 rule for ordinary managed scalar-object stores. Its original
+three-row case was a scalar branch, one direct typed WriteField, and the
+scalar update and natural backedge Poll. No compiler- or fixture-inserted
+poll is necessary. The authority now certifies the actual scalar rows and
+their assignments before publication; a trap, invalid initializer,
+unsupported effect, caller credit, or insufficient task budget leaves
+the whole candidate prefix to the ordinary interpreter.
 
 Before publishing either physical claim, a bounded census requires that
 each target is present only in its exact suspended owner's frame roots.
@@ -1876,12 +1875,49 @@ posting effects through the irrevocable grant. Both resident physical
 workers store their exact scalar word and its own backing's initialization
 bit. A missing owner before grant cannot mutate either field.
 
-After both loans return, the authority charges the six proven logical
-rows and retires the original branch, field exit and poll in FIFO order
-through the existing no-grow publication. It uses the prevalidated
-numeric post-store value and cannot evaluate a potentially trapping
-suffix after publication. There are no shared references in either
-scalar object or a writable capability after that boundary. Recording
+After all loans return, the authority charges each proven logical row
+and retires the original scalar selections, field exit and Poll in FIFO
+order through the existing no-grow publication. It uses prevalidated
+numeric results and cannot evaluate a potentially trapping suffix
+after publication. There are no shared references in the admitted
+scalar objects or a writable capability after that boundary. Recording
 and replay refuse the experiment at attachment; earlier reservation
 profiles, ordinary reference paths and defaults are unchanged. This
 does not authorize general mutable graphs or concurrent collection.
+
+
+The same rule admits an internal configured width of two through four.
+The authority either certifies the entire contiguous oldest FIFO prefix
+or admits none; it does not skip a middle task, substitute a later one,
+or wait when the prefix is ineligible. Each member follows its actual
+decoded control flow to the first q1 Poll, not a syntactic loop pattern.
+The fixed receipt admits at most eight non-repeated rows, eight scalar
+assignments per row, and exactly one ordinary scalar field store. All
+graphs and simultaneous assignments are checked against a copied scalar
+projection; the managed receiver and original-frame store value may
+not change before the store. Intermediate scalar results initialize
+only copied slots until retirement. A checked trap, unsupported effect,
+second store, repeated pre-poll PC, unknown operand, or bound exhaustion
+declines the whole prefix without publishing.
+
+Before any worker can arm, each task must supply its exact row-count
+credits, complete rooted frames, and a physically distinct eligible
+backing. Logical escrow is the sum of those row counts, not a constant
+multiple of width. After the physical stores, the authority applies the
+certified scalar results and charges every original row in FIFO order,
+then publishes the canonical Poll without rereading already-written
+objects. The old two-array writer and its pre-arm migration stay
+separate. No ordinary object writer gate ever permits a collector.
+
+One bounded physical pool executes all admitted native writes. The
+coordinator binds exact logical task claims independent of physical
+worker index; the shared grant cannot commit until all original field
+loans are held. Failure, including a lost middle owner or partial pool
+startup, restores every original unspent continuation without moving its
+FIFO position. A granted cohort restores every rooted frame before any
+authoritative retirement and rotates exactly the certified FIFO prefix
+by its full width. Tests use ordinary separate functions in a single
+structured scope, with writes to differing scalar fields and a real
+later-path inbound alias and arithmetic trap. The fixed small cohort
+rule is not a general mutable graph scheduler, guarantees no throughput
+improvement, and adds no supported recording mode.

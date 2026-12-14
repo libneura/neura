@@ -82,6 +82,42 @@ void verify_exclusive_wide_store() {
     std::cout << "exclusive_live_wide_store=1 stale_or_wrong_authorizations_refused=6\n";
 }
 
+void verify_store_cohort_peer_root_exclusion() {
+    using Gate = PrivateHeapReadGate;
+    nvr::Image image;
+    image.types = {{nvr::TypeKind::Unsigned, 64, 0}};
+    image.layouts.resize(1);
+    image.layouts.front().fields = {0};
+    Heap heap;
+    std::array<ManagedRoot, Gate::maximum_store_width> roots;
+    for (auto& root : roots) root = {heap.create_object(0, 1), 0, EntryKind::Object};
+    unsigned refused = 0;
+    for (const std::size_t width : {3, 4}) {
+        ParallelWorkers native(width, width, ParallelWorkers::Ownership::StrictClaims);
+        std::array<Gate::WideStorePermit, Gate::maximum_store_width> permits;
+        for (std::size_t i = 0; i < width; ++i)
+            permits[i] = {native.submit(i + 1).value(), roots[i], 0, i + 11};
+        Gate gate(heap, native, image, std::span(permits).first(width));
+        for (std::size_t i = 0; i < width; ++i) {
+            const auto claim = native.take_claim(i);
+            check(claim && claim->task() == permits[i].ticket, "cohort root test took wrong task");
+            for (std::size_t j = 0; j < width; ++j) {
+                if (i == j) continue;
+                const std::array leaked{roots[i], roots[j]};
+                check(!gate.begin(i, *claim, leaked), "cohort admitted its own root with a peer backing");
+                ++refused;
+            }
+            check(gate.begin(i, *claim, std::span(roots).subspan(i, 1)) &&
+                  gate.finish(i, *claim) && native.complete_claim(i, *claim),
+                  "peer root rejection spent the unmodified owner's exact claim");
+        }
+        check(!gate.grant_prepared_pair(), "root-only claim accidentally armed a cohort store");
+        native.stop();
+    }
+    check(refused == 18, "wide cohort did not test all ordered peer root pairs");
+    std::cout << "cohort_peer_root_refusals=" << refused << " width=3,4 exact_own_roots=accepted\n";
+}
+
 void verify_ordinary_object_field_bits() {
     using Gate = PrivateHeapReadGate;
     using Store = Gate::Store;
@@ -110,6 +146,7 @@ void verify_ordinary_object_field_bits() {
     }
     check(rejected == 2, "same physical object or non-scalar layout could be borrowed for mutation");
     Gate gate(heap, native, image, proof);
+    check(!gate.request(), "ordinary scalar object grants cannot be combined with a collector");
     std::latch first_acquired(1), armed(2), grant(1), written(2);
     const auto worker = [&](std::size_t index) {
         const auto claim = native.try_take_exact_injection_claim(index, proof[index].ticket);
@@ -502,6 +539,7 @@ void verify_shared_readers() {
 int main() {
     verify_exclusive_wide_store();
     verify_disjoint_live_writes();
+    verify_store_cohort_peer_root_exclusion();
     verify_ordinary_object_field_bits();
     verify_sealed_prearm_writer_claims();
     nvr::Image image;

@@ -1335,7 +1335,9 @@ public:
                 }
             }
         try {
-            concurrent_object_probe_ = std::make_unique<detail::ConcurrentObjectMarkProbe>(detail::ConcurrentEdgeCards::max_cards);
+            const auto* trial=std::getenv("NEURA_EXPERIMENT_GC_CLOSURE_CUT");
+            concurrent_object_probe_=std::make_unique<detail::ConcurrentObjectMarkProbe>(
+                detail::ConcurrentEdgeCards::max_cards,trial && std::string_view(trial)=="1");
         } catch (const std::bad_alloc&) {
             std::fputs("gc-object-shadow: disabled (initial bounded allocation failed)\n", stderr);
         }
@@ -1741,10 +1743,12 @@ public:
             const auto width = pair.native_scalar_width;
             if (pair.verify_native_scalar_object_stores &&
                 (!pair.verify_native_stores || pair.verify_native_writer_handoff || pair.verify_native_join_park ||
+                 pair.native_scalar_object_width < 2 ||
+                 pair.native_scalar_object_width > PrivateHeapReadGate::maximum_store_width ||
                  limits_.task_quantum != 1 || limits_.scheduler_execution != SchedulerExecution::Reference ||
                  !image_.imports.empty() || limits_.observer || limits_.chooser || limits_.block_observer ||
                  limits_.task_dump || limits_.channel_commit_observer || limits_.join_commit_observer ||
-                 resident_fifo_authority_ || resident_spawn_authority_))
+                 limits_.verify_concurrent_object_mark || resident_fifo_authority_ || resident_spawn_authority_))
                 throw std::invalid_argument("ordinary managed stores require an unrecorded host-free q1 FIFO authority");
             if ((pair.verify_native_stores && pair.verify_native_scalar_fragments) ||
                 (pair.verify_native_scalar_steal && !pair.verify_native_scalar_fragments) ||
@@ -4392,6 +4396,10 @@ private:
     }
 
     using ObjectMark = detail::ConcurrentObjectMarkProbe;
+    static_assert(ObjectMark::max_cards==Heap::max_serial_verified_cut_handles &&
+                  ObjectMark::max_batch==Heap::max_rooted_cut_nodes &&
+                  ObjectMark::max_edges==Heap::max_rooted_cut_edges &&
+                  ObjectMark::max_roots==Heap::max_rooted_cut_roots);
 
     void update_concurrent_object_card(std::uint64_t handle, bool new_entry, bool typed_mutation = false) {
         auto& proof = *concurrent_object_probe_;
@@ -4474,8 +4482,19 @@ private:
             std::vector<ObjectMark::Id> expected;
             for (auto h=heap_.next_live(0);h;h=heap_.next_live(h))
                 if (heap_.marked(h,heap_.find(h))) expected.push_back(static_cast<ObjectMark::Id>(h));
-            if (current) proof.seal_current_cut(actual->ids(),std::move(expected));
-            else proof.start(actual->ids(),std::move(expected),actual->suspended);
+            if (current) {
+                const auto install=[&](auto frontier,auto marked) {
+                    // Only the canonical owner at this finished mark cut.
+                    // Never adopt a copied mark across weak/provider roots,
+                    // unsettled traversal or a scheduler-resource sweep.
+                    if (item_ || fleet_heap_ || !soft_cells_.empty() ||
+                        !mark_work_.empty() || !channel_work_.empty() ||
+                        (scheduler_ && (!scheduler_->channels.empty() || !scheduler_->timers.empty() ||
+                                        !scheduler_->guards.empty()))) return false;
+                    return heap_.reinstall_serial_verified_cut(frontier,marked);
+                };
+                proof.seal_current_cut(actual->ids(),std::move(expected),install);
+            } else proof.start(actual->ids(),std::move(expected),actual->suspended);
         } catch (const std::bad_alloc&) { proof.fallback(); }
     }
 
@@ -4506,8 +4525,8 @@ private:
     }
 #endif
 
-    void collect_live(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation,
-                      const PublishedRoots* published = nullptr) {
+    void collect_live(std::span<const std::uint64_t> temporary_roots,const Heap::Builder* allocation,
+                      const PublishedRoots* published=nullptr,[[maybe_unused]] bool soft_allocation=false) {
         const TierTimes::Scope timing(times_, TierTimes::Category::Collection);
 #ifndef NEURA_WASM_RUNTIME
         // A normal allocation in the authority task may collect while
@@ -4539,10 +4558,32 @@ private:
 #endif
         TierTimes::Clock::time_point phase_start{};
         if (times_) phase_start = TierTimes::Clock::now();
-        mark_reachable(temporary_roots, allocation, published);
+        bool installed_rooted_cut=false;
+#ifndef NEURA_WASM_RUNTIME
+        if (current_object_cut && concurrent_object_probe_->closure_requested()) {
+            auto& proof=*concurrent_object_probe_;
+            if (!soft_allocation || published || scheduler_ || item_ || fleet_heap_ || !soft_cells_.empty() ||
+                !mark_work_.empty() || !channel_work_.empty() || limits_.observable_stream ||
+                escrow_root_table_ || image_.transferable_layouts || !image_.imports.empty()) {
+                proof.decline_rooted_cut(!soft_allocation);
+            } else if (const auto fresh=visit_object_probe_roots(temporary_roots,allocation)) {
+                installed_rooted_cut=proof.try_rooted_cut(fresh->ids(),[&](auto frontier,auto roots,auto discovery) {
+                    // No application state is touched until exact rooted
+                    // closure has been checked against actual physical
+                    // entries. Use the same typed edge visitor as serial.
+                    return heap_.install_rooted_closure_cut(frontier,discovery,roots,
+                        [&](Heap::Ref item,const auto& offer){visit_heap_edges(item,offer);});
+                });
+            } else {
+                proof.decline_rooted_cut();
+                proof.fallback();
+            }
+        }
+#endif
+        if (!installed_rooted_cut) mark_reachable(temporary_roots, allocation, published);
         if (times_) times_->collection_mark(TierTimes::Clock::now() - phase_start);
 #ifndef NEURA_WASM_RUNTIME
-        if (concurrent_object_probe_)
+        if (concurrent_object_probe_ && !installed_rooted_cut)
             verify_object_probe_cut(temporary_roots,allocation,current_object_cut);
         if (snapshot) {
             try {
@@ -4795,7 +4836,8 @@ private:
 
 #endif
 
-    void collect(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
+    void collect(std::span<const std::uint64_t> temporary_roots,const Heap::Builder* allocation,
+                 bool soft_allocation=false) {
 #ifndef NEURA_WASM_RUNTIME
         // Check before tracing, starting a collection epoch or releasing
         // anything. A canonical AllocateObject may already hold a lease.
@@ -4875,14 +4917,15 @@ private:
             limits_.scalar_pair_evidence->verify_resident_root_safepoint &&
             collect_resident_root_safepoint(temporary_roots, allocation)) return;
 #endif
-        collect_live(temporary_roots, allocation);
+        collect_live(temporary_roots,allocation,nullptr,soft_allocation);
     }
 
-    void collect_checkpoint(std::span<const std::uint64_t> roots, const Heap::Builder* allocation) {
+    void collect_checkpoint(std::span<const std::uint64_t> roots,const Heap::Builder* allocation,
+                            bool soft_allocation=false) {
 #ifndef NEURA_WASM_RUNTIME
         if (gc_journal_) gc_journal_->finish_epoch();
 #endif
-        collect(roots, allocation);
+        collect(roots,allocation,soft_allocation);
         begin_gc_journal_epoch();
     }
 
@@ -4925,7 +4968,11 @@ private:
             fault(TrapKind::HeapLimit, std::string(action) + std::to_string(cells) + " cells");
         }
         if (cells > next_collection_ - std::min(live_cells_, next_collection_)) {
-            collect_checkpoint(temporary_roots, allocation);
+            // A rooted candidate is never used to settle an allocation
+            // which already exceeds the hard budget. Other collection
+            // callers, including post-eviction, also remain serial.
+            collect_checkpoint(temporary_roots,allocation,
+                               cells<=limits_.max_heap_cells-live_cells_);
         }
         // The request does not fit after a collection (next_collection_ never
         // exceeds the limit, so one ran). The heap-limit trap is the only
@@ -8696,13 +8743,14 @@ private:
     // ownership. Bounded scalar branches may lead to another verified
     // block; a poll or trap can only end the copied slice.
     bool prepare_scalar_block(const nvr::Function& fn, std::uint32_t cursor, ScalarGraphBlock& plan,
-                              bool terminal_wake = false, bool terminal_join = false, bool traverse_poll = false) const {
+                              bool terminal_wake = false, bool terminal_join = false, bool traverse_poll = false,
+                              bool allow_empty_graph = false) const {
         if (cursor >= fn.blocks.size()) return false;
         plan = {};
         const auto& block = fn.blocks[cursor];
         if (block.graph >= image_.graphs.size() || block.exits.empty() || block.exits.size() > 8) return false;
         const auto& graph = image_.graphs[block.graph];
-        if (graph.input_lanes > 1024 || (!terminal_wake && !terminal_join && graph.nodes.empty()) || graph.nodes.size() > 4096 ||
+        if (graph.input_lanes > 1024 || (!terminal_wake && !terminal_join && !allow_empty_graph && graph.nodes.empty()) || graph.nodes.size() > 4096 ||
             graph.outputs.size() > 1024 || block.inputs.size() > ScalarSliceJob::max_slots) return false;
         std::size_t edges = 0, high_water = graph.input_lanes;
         for (const auto& node : graph.nodes) {
@@ -10472,9 +10520,22 @@ private:
         std::uintptr_t backing_begin;
         std::uintptr_t backing_end;
         struct Object {
-            std::uint32_t start, layout, slot;
-            std::uint64_t bits;
+            static constexpr unsigned max_rows = 8, max_assignments = 8;
+            struct Row {
+                enum class Kind { Scalar, Store, Poll };
+                std::uint32_t pc = 0, resume = 0;
+                Kind kind = Kind::Scalar;
+                unsigned count = 0;
+                std::array<std::pair<std::uint32_t, std::uint64_t>, max_assignments> assignments{};
+            };
+            std::uint32_t start, layout;
+            unsigned count = 0;
+            std::array<Row, max_rows> rows{};
         };
+
+        unsigned credits(unsigned quantum) const noexcept {
+            return object ? object->count : 1 + quantum;
+        }
         std::optional<Object> object{};
     };
 
@@ -10575,11 +10636,9 @@ private:
         return belongs;
     }
 
-    // The actual reference loop ready head has a branching scalar graph,
-    // then one direct WriteField, then a real decrement/poll graph. Evaluate
-    // the two scalar rows from unchanged slots before granting either
-    // writer: an invalid selector/uninitialized read/trap declines the
-    // entire pair, so no post-publication evaluator may trap.
+    // Certify the actual bounded path to this task's first poll. Only the
+    // scalar projection changes during preflight, including simultaneous
+    // assignment inputs and initialization. No graph can read the heap.
     std::optional<ReservedReferenceTurn> admit_reference_object_turn(std::uint64_t id,
             ReferencePairReservationEvidence& evidence) {
         auto& task = scheduler_->tasks.at(id);
@@ -10592,73 +10651,104 @@ private:
         if (fn.frame_types.size() > ScalarSliceJob::max_slots) return {};
         ScalarSliceJob projection;
         projection.prepared = 1;
+        std::array<bool, ScalarSliceJob::max_slots> rewritten{};
         for (std::size_t i = 0; i < fn.frame_types.size(); ++i) {
             if (!detached_scalar(fn.frame_types[i]) || !stack.initialized(depth)[i]) continue;
             projection.initialized[i] = true;
             projection.slots[i] = stack.slots(depth)[i];
         }
-        const auto scalar_row = [&](std::uint32_t pc, bool terminal) -> const nvr::Exit* {
+        using Object = ReservedReferenceTurn::Object;
+        using Kind = Object::Row::Kind;
+        Object proof{frame.block, 0};
+        std::optional<ReservedReferenceTurn> turn;
+        auto pc = frame.block;
+        while (proof.count < proof.rows.size()) {
+            if (pc >= fn.blocks.size() ||
+                std::ranges::any_of(std::span(proof.rows).first(proof.count),
+                                   [pc](const auto& row) { return row.pc == pc; })) return {};
+            const auto& block = fn.blocks[pc];
+            const auto& graph = image_.graphs[block.graph];
+            auto& receipt = proof.rows[proof.count++];
+            receipt.pc = pc;
+            if (block.exits.size() == 1 && block.exits.front().kind == nvr::ExitKind::State &&
+                block.exits.front().operation == nvr::StateOp::WriteField) {
+                const auto& store = block.exits.front();
+                if (turn || !block.inputs.empty() || graph.input_lanes || !graph.nodes.empty() ||
+                    !graph.outputs.empty() || store.poll || store.result_slot != nvr::absent ||
+                    store.arguments.size() != 2 || !store.assignments.empty()) return {};
+                const auto& receiver = store.arguments[0];
+                if (receiver.kind != nvr::ValueKind::Slot || receiver.index >= fn.frame_types.size() ||
+                    !stack.initialized(depth)[receiver.index] || type(receiver.type).kind != nvr::TypeKind::Object ||
+                    !types_.same(receiver.type, fn.frame_types[receiver.index])) return {};
+                const auto handle = stack.slots(depth)[receiver.index];
+                const auto backing = heap_.find(handle);
+                if (!backing || !compatible(backing, receiver.type) || heap_.kind(backing) != EntryKind::Object ||
+                    heap_.in_region(backing) || heap_.has_published_storage(backing) || scheduler_object(handle)) return {};
+                proof.layout = heap_.type(backing);
+                const auto& fields = image_.layouts[proof.layout].fields;
+                if (fields.size() != heap_.field_count(backing) || fields.size() > 32 || store.immediate >= fields.size() ||
+                    !types_.same(fields[store.immediate], store.arguments[1].type) ||
+                    !std::ranges::all_of(fields, [&](auto field) { return detached_scalar(field); })) return {};
+                const auto value = scalar_operand(fn, store.arguments[1], 0);
+                // The native owner resolves the value from its ORIGINAL
+                // frame. A rewritten operand needs a different loan protocol.
+                if (!value || (value->kind == nvr::ValueKind::Slot && rewritten[value->index])) return {};
+                const auto replacement = resolve_scalar_slot(stack, *value);
+                if (!replacement) return {};
+                const ScalarOperand field{nvr::ValueKind::Constant, 0, 32, store.immediate};
+                turn.emplace(ReservedReferenceTurn{id, frame.function, pc, {}, 0, &task,
+                    {receiver.index, receiver.type, field}, *value, stack.remaining_steps(), handle,
+                    store.immediate, *replacement, 0, 0});
+                receipt.kind = Kind::Store;
+                receipt.resume = pc = store.resume;
+                continue;
+            }
+
             auto& row = projection.blocks[0];
-            if (!prepare_scalar_block(fn, pc, row, false, false, true)) return nullptr;
+            if (!prepare_scalar_block(fn, pc, row, false, false, true, true)) return {};
             projection.cursor = pc;
             projection.evaluated = 0;
             projection.evaluate();
-            if (terminal && projection.evaluated == 1 && row.proposed_exit == nvr::absent) {
+            if (projection.evaluated != 1) return {}; // Uninitialized input, no canonical charge.
+            if (row.proposed_exit >= block.exits.size()) {
                 bool traps = row.failed.has_value();
                 if (!traps) {
-                    std::uint32_t exit = 0;
+                    std::uint32_t selected = 0;
                     bool binary = true;
                     for (unsigned i = 0; i < row.selector_width; ++i) {
                         const auto value = row.wires[row.graph->outputs[row.selector + i]];
                         if (value != 0 && value != 1) { binary = false; break; }
-                        exit |= static_cast<std::uint32_t>(value) << i;
+                        selected |= static_cast<std::uint32_t>(value) << i;
                     }
-                    traps = binary && exit < fn.blocks[pc].exits.size() &&
-                            fn.blocks[pc].exits[exit].kind == nvr::ExitKind::Trap;
+                    traps = binary && selected < block.exits.size() &&
+                            block.exits[selected].kind == nvr::ExitKind::Trap;
                 }
                 if (traps) ++evidence.native_scalar_object_trap_refusals;
+                return {};
             }
-            return row.proposed_exit < fn.blocks[pc].exits.size()
-                ? &fn.blocks[pc].exits[row.proposed_exit] : nullptr;
-        };
-        const auto* branch = scalar_row(frame.block, false);
-        if (!branch || branch->kind != nvr::ExitKind::Continue || branch->poll || !branch->assignments.empty()) return {};
-        const auto store_pc = branch->resume;
-        const auto& block = fn.blocks[store_pc];
-        const auto& graph = image_.graphs[block.graph];
-        if (!block.inputs.empty() || graph.input_lanes || !graph.nodes.empty() || !graph.outputs.empty() ||
-            block.exits.size() != 1) return {};
-        const auto& store = block.exits.front();
-        if (store.kind != nvr::ExitKind::State || store.operation != nvr::StateOp::WriteField || store.poll ||
-            store.result_slot != nvr::absent || store.arguments.size() != 2 || !store.assignments.empty()) return {};
-        const auto& receiver = store.arguments[0];
-        if (receiver.kind != nvr::ValueKind::Slot || receiver.index >= fn.frame_types.size() ||
-            !stack.initialized(depth)[receiver.index] || type(receiver.type).kind != nvr::TypeKind::Object ||
-            !types_.same(receiver.type, fn.frame_types[receiver.index])) return {};
-        const auto handle = stack.slots(depth)[receiver.index];
-        const auto backing = heap_.find(handle);
-        if (!backing || !compatible(backing, receiver.type) || heap_.kind(backing) != EntryKind::Object ||
-            heap_.in_region(backing) || heap_.has_published_storage(backing) || scheduler_object(handle)) return {};
-        const auto layout = heap_.type(backing);
-        const auto& fields = image_.layouts[layout].fields;
-        if (fields.size() != heap_.field_count(backing) || fields.size() > 32 || store.immediate >= fields.size() ||
-            !types_.same(fields[store.immediate], store.arguments[1].type) ||
-            !std::ranges::all_of(fields, [&](auto field) { return detached_scalar(field); })) return {};
-        const auto value = scalar_operand(fn, store.arguments[1], 0);
-        const auto replacement = value ? resolve_scalar_slot(stack, *value) : std::nullopt;
-        if (!replacement) return {};
-        const auto* poll = scalar_row(store.resume, true);
-        if (!poll || poll->kind != nvr::ExitKind::Continue || !poll->poll || poll->resume != frame.block ||
-            poll->assignments.size() != 1 || poll->assignments[0].slot == receiver.index) return {};
-        if (!exclusive_scalar_object(id, handle)) {
-            ++evidence.native_scalar_object_alias_refusals;
-            return {};
+            const auto& exit = block.exits[row.proposed_exit];
+            if (exit.kind != nvr::ExitKind::Continue ||
+                exit.assignments.size() > Object::max_assignments) return {};
+            receipt.kind = exit.poll ? Kind::Poll : Kind::Scalar;
+            receipt.resume = exit.resume;
+            for (unsigned i = 0; i < exit.assignments.size(); ++i) {
+                const auto slot = exit.assignments[i].slot;
+                receipt.assignments[receipt.count++] = {slot, row.writes[i].value};
+                projection.slots[slot] = row.writes[i].value;
+                projection.initialized[slot] = rewritten[slot] = true;
+            }
+            if (exit.poll) {
+                if (!turn) return {};
+                if (!exclusive_scalar_object(id, turn->handle)) {
+                    ++evidence.native_scalar_object_alias_refusals;
+                    return {};
+                }
+                turn->object = proof;
+                return turn;
+            }
+            pc = exit.resume;
         }
-        const ScalarOperand field{nvr::ValueKind::Constant, 0, 32, store.immediate};
-        return ReservedReferenceTurn{id, frame.function, store_pc, {store.resume}, poll->resume, &task,
-            {receiver.index, receiver.type, field}, *value, stack.remaining_steps(), handle,
-            store.immediate, *replacement, 0, 0, ReservedReferenceTurn::Object{frame.block, layout,
-                poll->assignments.front().slot, projection.blocks[0].writes[0].value}};
+        return {}; // Do not cut an arbitrary turn short.
     }
 
     // Bounded resident worker indices and one fixed-capacity mailbox. A submitted
@@ -15823,18 +15913,21 @@ private:
 
     // All throwing setup precedes the irrevocable grant. Workers can only
     // read their own detached frame operands and then write one proven
-    // physical W8 word. Neither they nor the authority can run the VM,
+    // physical scalar word. Neither they nor the authority can run the VM,
     // allocate in the Heap, operate a provider, or collect in this window.
-    bool execute_reserved_native_stores(const ReservedReferenceTurn& first,
-                                        const ReservedReferenceTurn& second,
+    bool execute_reserved_native_stores(std::span<const ReservedReferenceTurn* const> turns,
                                         ReferencePairReservationEvidence& evidence) {
-        if (heap_.has_storage_aliases()) return false;
-        auto* pool = reference_native_workers(evidence);
+        constexpr auto maximum = PrivateHeapReadGate::maximum_store_width;
+        const auto width = static_cast<unsigned>(turns.size());
+        const bool migrate = evidence.verify_native_writer_handoff;
+        if (width < 2 || width > maximum || (width != 2 && (!turns.front()->object || migrate)) ||
+            heap_.has_storage_aliases()) return false;
+        const auto mask = (1U << width) - 1;
+        auto* pool = reference_native_workers(evidence, width);
         if (!pool) return false;
         const auto epoch = collections_;
         const auto tick = scheduler_->ticks;
         const auto steps_before = steps_;
-        const std::array turns{&first, &second};
         struct Lane {
             std::span<const ManagedRoot> roots;
             std::uint64_t old_word = 0;
@@ -15846,16 +15939,23 @@ private:
             std::uint64_t charged = 0;
             std::thread::id thread;
         };
-        std::array<Lane, 2> lanes;
-        ScopedEscrowRoots publication(*this);
-        auto& one = first.owner->continuation.suspended();
-        auto& two = second.owner->continuation.suspended();
-        publication.first = register_escrow_roots(first.task, reference_pair_attempts_, one);
-        if (!publication.first) return false;
-        publication.second = register_escrow_roots(second.task, reference_pair_attempts_, two);
-        if (!publication.second) return false;
-        const std::array packets{find_escrow_roots(*publication.first), find_escrow_roots(*publication.second)};
-        if (!packets[0] || !packets[1]) std::terminate();
+        std::array<Lane, maximum> lanes;
+        struct Publications {
+            State& state;
+            std::array<std::optional<EscrowRootKey>, maximum> keys{};
+            ~Publications() {
+                for (std::size_t i = keys.size(); i-- > 0;) if (keys[i]) state.unregister_escrow_roots(*keys[i]);
+            }
+        } publication{*this};
+        std::array<FrameStack*, maximum> origins{};
+        std::array<const EscrowRootPacket*, maximum> packets{};
+        for (std::size_t i = 0; i < width; ++i) {
+            origins[i] = &turns[i]->owner->continuation.suspended();
+            publication.keys[i] = register_escrow_roots(turns[i]->task, reference_pair_attempts_, *origins[i]);
+            if (!publication.keys[i]) return false;
+            packets[i] = find_escrow_roots(*publication.keys[i]);
+            if (!packets[i]) std::terminate();
+        }
         const auto initialized = [&](const ReservedReferenceTurn& turn, Heap::Ref ref, std::uint64_t at) {
             return !turn.object || heap_.initialized(ref, static_cast<std::uint32_t>(at));
         };
@@ -15884,23 +15984,21 @@ private:
                 lane.right = cell(turn, ref, turn.index + 1);
             }
         };
-        fill(0, one);
-        fill(1, two);
-        ParallelWorkers native(2, 2, ParallelWorkers::Ownership::StrictClaims);
-        const auto ticket_a = native.submit(first.task);
-        const auto ticket_b = native.submit(second.task);
-        if (!ticket_a || !ticket_b) return false;
-        const std::array tickets{*ticket_a, *ticket_b};
-        const auto permit = [&](std::size_t i) {
+        ParallelWorkers native(width, width, ParallelWorkers::Ownership::StrictClaims);
+        std::array<std::optional<ParallelWorkers::Task>, maximum> tickets{};
+        std::vector<PrivateHeapReadGate::WideStorePermit> permits;
+        permits.reserve(width);
+        for (std::size_t i = 0; i < width; ++i) {
+            fill(i, *origins[i]);
             const auto& turn = *turns[i];
+            tickets[i] = native.submit(turn.task);
+            if (!tickets[i]) return false;
             const ManagedRoot root{turn.handle, turn.object ? turn.object->layout : turn.input.type,
                                    turn.object ? EntryKind::Object : EntryKind::Array};
-            return PrivateHeapReadGate::WideStorePermit{tickets[i], root, turn.index, turn.replacement};
-        };
-        std::array permits{permit(0), permit(1)};
-        const bool migrate = evidence.verify_native_writer_handoff;
+            permits.push_back({*tickets[i], root, turn.index, turn.replacement});
+        }
         std::optional<PrivateHeapReadGate> gate;
-        if (!migrate) gate.emplace(heap_, native, image_, permits);
+        if (!migrate) gate.emplace(heap_, native, image_, std::span<const PrivateHeapReadGate::WideStorePermit>(permits));
         struct Transfer {
             std::optional<ParallelWorkers::Claim> old;
             std::optional<ParallelWorkers::Claim> fresh;
@@ -15937,13 +16035,17 @@ private:
         bool granted = false;
         bool injected = false;
         bool injected_prearm = false;
+        const unsigned withdraw_lane = width == 2 ? 0 : width / 2;
         {
-            ScalarFrameEscrow hold_a(one), hold_b(two);
-            const std::array<const FrameStack*, 2> detached{&hold_a.held, &hold_b.held};
+            std::array<std::optional<ScalarFrameEscrow>, maximum> holds{};
+            std::array<const FrameStack*, maximum> detached{};
+            for (std::size_t i = 0; i < width; ++i) {
+                holds[i].emplace(*origins[i]);
+                detached[i] = &holds[i]->held;
+            }
             const auto logical = [&](const ParallelWorkers::Claim& claim) noexcept {
-                const unsigned i = claim.task() == tickets[0] ? 0 : 1;
-                if (claim.task() != tickets[i]) std::terminate();
-                return i;
+                for (unsigned i = 0; i < width; ++i) if (claim.task() == tickets[i]) return i;
+                std::terminate();
             };
             const auto exact = [&](unsigned i) noexcept {
                 const auto& held = *detached[i];
@@ -16032,7 +16134,7 @@ private:
                                     armed.fetch_or(bit, std::memory_order_release);
                                     signal(arrivals, bit);
                                     auto state = command.load(std::memory_order_acquire);
-                                    while (state == Await || (state == Withdraw && i == 1)) {
+                                    while (state == Await || (state == Withdraw && i != withdraw_lane)) {
                                         command.wait(state, std::memory_order_acquire);
                                         state = command.load(std::memory_order_acquire);
                                     }
@@ -16041,7 +16143,7 @@ private:
                                             std::terminate();
                                         signal(stored, bit);
                                         // Both physical writes happen before either loan ends.
-                                        await(stored, 3);
+                                        await(stored, mask);
                                     }
                                 }
                             }
@@ -16065,7 +16167,7 @@ private:
             }
             if (migrate) {
                 await(migrated, 3);
-                if (!one.empty() || !two.empty()) std::terminate();
+                if (!origins[0]->empty() || !origins[1]->empty()) std::terminate();
                 for (unsigned i = 0; i < 2; ++i) {
                     const auto& transit = handoffs[i];
                     if (!transit.old || !transit.fresh || transit.frame != detached[i] || !exact(i))
@@ -16082,7 +16184,7 @@ private:
                     injected_prearm = true;
                 }
                 try {
-                    gate.emplace(heap_, native, image_, permits);
+                    gate.emplace(heap_, native, image_, std::span<const PrivateHeapReadGate::WideStorePermit>(permits));
                     if (injected_prearm) std::terminate(); // The lost exact owner cannot be sealed.
                 } catch (const std::bad_alloc&) {
                     // No gate was published; drain all surviving claims.
@@ -16093,20 +16195,24 @@ private:
                 permission.notify_all();
             }
             if (gate) {
-                await(arrivals, 3);
-                if (armed.load(std::memory_order_acquire) != 3) {
+                await(arrivals, mask);
+                if (armed.load(std::memory_order_acquire) != mask) {
                     gate->abort_prepared_pair();
                     send(Abort);
                 } else if (withdraw) {
                     send(Withdraw);
-                    await(finished, 1);
+                    await(finished, 1U << withdraw_lane);
                     // The first owner's loan was abandoned while the
                     // peer still holds its own already-armed loan.
                     if (gate->grant_prepared_pair()) std::terminate();
                     injected = true;
                     send(Abort);
                 } else {
-                    if (!one.empty() || !two.empty() || lanes[0].thread == lanes[1].thread) std::terminate();
+                    for (std::size_t i = 0; i < width; ++i) {
+                        if (!origins[i]->empty() || lanes[i].thread == std::this_thread::get_id()) std::terminate();
+                        for (std::size_t j = 0; j < i; ++j)
+                            if (lanes[i].thread == lanes[j].thread) std::terminate();
+                    }
                     granted = gate->grant_prepared_pair();
                     if (granted) {
                         // Both full turns' reserved logical credits are
@@ -16120,15 +16226,15 @@ private:
             // Both callbacks have returned and released their own claims
             // before this scope destroys the detached frame payload.
             if (!pool->drain(*wave)) std::terminate();
-            evidence.native_worker_park_cycles += 2;
+            evidence.native_worker_park_cycles += width;
             if (wave->generation > 1) {
-                if (stale_claims.load(std::memory_order_acquire) != 3) std::terminate();
+                if (stale_claims.load(std::memory_order_acquire) != mask) std::terminate();
                 ++evidence.native_reused_waves;
-                evidence.stale_native_claim_refusals += 2;
+                evidence.stale_native_claim_refusals += width;
             }
         }
         if (steps_ != steps_before || collections_ != epoch || scheduler_->ticks != tick ||
-            (granted && (stored.load() != 3 || settled.load() != 3))) std::terminate();
+            (granted && (stored.load() != mask || settled.load() != mask))) std::terminate();
         for (std::size_t i = 0; i < turns.size(); ++i) {
             const auto& lane = lanes[i];
             const auto& turn = *turns[i];
@@ -16160,8 +16266,17 @@ private:
             }
             ++evidence.both_live_borrows;
             ++evidence.native_grants;
-            if (first.object) ++evidence.native_scalar_object_grants;
-            evidence.native_writes += 2;
+            if (turns.front()->object) {
+                ++evidence.native_scalar_object_grants;
+                evidence.native_scalar_object_peak_width = std::max(evidence.native_scalar_object_peak_width, width);
+                for (const auto* turn : turns) {
+                    const auto rows = turn->object->count;
+                    if (!evidence.native_scalar_object_min_rows || rows < evidence.native_scalar_object_min_rows)
+                        evidence.native_scalar_object_min_rows = rows;
+                    evidence.native_scalar_object_max_rows = std::max(evidence.native_scalar_object_max_rows, rows);
+                }
+            }
+            evidence.native_writes += width;
         }
         return granted;
     }
@@ -16200,15 +16315,15 @@ private:
 
     void retire_reserved_fifo_poll(std::uint64_t id, Task& task, std::uint32_t function,
                                    std::uint32_t poll, std::uint32_t resume,
-                                   const ReservedReferenceTurn::Object* update = nullptr) noexcept {
+                                   std::span<const std::pair<std::uint32_t, std::uint64_t>> updates = {}) noexcept {
         auto& schedule = *scheduler_;
         auto& ready = schedule.runnable;
         auto frame = frames_.back();
         if (frame.block != poll) std::terminate();
         charge_reserved_fifo_step(task, function);
-        if (update) {
-            frame.slots[update->slot] = update->bits;
-            frame.initialized[update->slot] = 1;
+        for (const auto& [slot, bits] : updates) {
+            frame.slots[slot] = bits;
+            frame.initialized[slot] = 1;
         }
         frame.block = resume;
         // Preflight excludes external interactions and proves at least
@@ -16229,8 +16344,23 @@ private:
                                  object ? object->start : admitted.store, admitted.call_steps);
         if (object) {
             if (!native_wrote) std::terminate(); // No partial authoritative store has been admitted.
-            charge_reserved_fifo_step(task, admitted.function); // Certified branch with no assignments.
-            frames_.back().block = admitted.store;
+            using Kind = ReservedReferenceTurn::Object::Row::Kind;
+            for (const auto& row : std::span(object->rows).first(object->count)) {
+                const auto updates = std::span(row.assignments).first(row.count);
+                if (row.kind == Kind::Poll) {
+                    retire_reserved_fifo_poll(admitted.task, task, admitted.function, row.pc, row.resume, updates);
+                    return;
+                }
+                auto frame = frames_.back();
+                if (frame.block != row.pc) std::terminate();
+                charge_reserved_fifo_step(task, admitted.function);
+                for (const auto& [slot, bits] : updates) {
+                    frame.slots[slot] = bits;
+                    frame.initialized[slot] = 1;
+                }
+                frame.block = row.resume;
+            }
+            std::terminate(); // A complete receipt always ends at the first poll.
         }
         charge_reserved_fifo_step(task, admitted.function);
         if (!native_wrote &&
@@ -16239,7 +16369,7 @@ private:
         frames_.back().block = admitted.polls.front();
         for (unsigned i = 0; i < limits_.task_quantum; ++i) {
             const auto next = i + 1 == limits_.task_quantum ? admitted.resume : admitted.polls[i + 1];
-            retire_reserved_fifo_poll(admitted.task, task, admitted.function, admitted.polls[i], next, object);
+            retire_reserved_fifo_poll(admitted.task, task, admitted.function, admitted.polls[i], next);
         }
     }
 
@@ -16987,26 +17117,43 @@ private:
         if (scalar) return run_fifo_scalar_reservation(allowance, evidence);
         if (limits_.channel_commit_observer) return false;
         const bool fields = evidence.verify_native_scalar_object_stores;
-        const auto credits = 2U * (1U + static_cast<unsigned>(limits_.task_quantum) + (fields ? 1U : 0U));
+        constexpr auto maximum = PrivateHeapReadGate::maximum_store_width;
+        const unsigned width = fields ? evidence.native_scalar_object_width : 2;
         auto& ready = scheduler_->runnable;
-        std::optional<ReservedReferenceTurn> one, two;
+        if (width < 2 || width > maximum || ready.size() < width ||
+            scheduler_->ticks > UINT64_MAX - width) return false;
+        const auto quantum = static_cast<unsigned>(limits_.task_quantum);
+        unsigned credits = 0;
+        std::array<std::optional<ReservedReferenceTurn>, maximum> objects{};
+        std::array<const ReservedReferenceTurn*, maximum> candidates{};
+        const auto prefix = std::span(candidates).first(width);
         try {
-            const auto admit = [&](auto task) {
-                return fields ? admit_reference_object_turn(task, evidence) : admit_reference_store_turn(task);
-            };
-            one = admit(ready[0]);
-            if (!one) return false;
-            two = admit(ready[1]);
+            for (unsigned i = 0; i < width; ++i) {
+                const auto aliases = evidence.native_scalar_object_alias_refusals;
+                const auto traps = evidence.native_scalar_object_trap_refusals;
+                objects[i] = fields ? admit_reference_object_turn(ready[i], evidence) : admit_reference_store_turn(ready[i]);
+                if (!objects[i]) {
+                    if (fields && i && (evidence.native_scalar_object_alias_refusals != aliases ||
+                                        evidence.native_scalar_object_trap_refusals != traps))
+                        ++evidence.native_scalar_object_prefix_refusals;
+                    return false; // Do not replace a middle refusal with a later task or publish a prefix subset.
+                }
+                candidates[i] = &*objects[i];
+                const auto& current = *candidates[i];
+                credits += current.credits(quantum);
+                for (unsigned j = 0; j < i; ++j) {
+                    const auto& prior = *candidates[j];
+                    if (current.task == prior.task || current.handle == prior.handle ||
+                        (fields ? heap_.find(current.handle) == heap_.find(prior.handle) :
+                            (current.backing_end > prior.backing_begin && prior.backing_end > current.backing_begin)))
+                        return false;
+                }
+            }
         } catch (const std::bad_alloc&) {
-            // Do not consume or change authority uses on a failed preflight.
             return false;
         }
-        if (!two || one->task == two->task || one->handle == two->handle ||
-            (fields ? heap_.find(one->handle) == heap_.find(two->handle) :
-                (one->backing_end > two->backing_begin && two->backing_end > one->backing_begin)))
-            return false;
         if (allowance < credits || steps_ > limits_.max_steps || limits_.max_steps - steps_ < credits ||
-            one->call_steps < credits / 2 || two->call_steps < credits / 2) {
+            std::ranges::any_of(prefix, [&](auto turn) { return turn->call_steps < turn->credits(quantum); })) {
             ++evidence.budget_refusals;
             return false;
         }
@@ -17023,10 +17170,11 @@ private:
                 ready.size() == count && std::equal(ready.begin(), ready.end(), original.begin()) &&
                 scheduler_->deciding && frames_.empty() &&
                 (!limits_.schedule || limits_.schedule->size() == schedule_size) &&
-                one->owner->continuation.suspended().remaining_steps() == one->call_steps &&
-                two->owner->continuation.suspended().remaining_steps() == two->call_steps;
+                std::ranges::all_of(prefix, [](auto turn) {
+                    return turn->owner->continuation.suspended().remaining_steps() == turn->call_steps;
+                });
         };
-        if (!reserve_fifo_publication(evidence)) {
+        if (!reserve_fifo_publication(evidence, width)) {
             if (!unchanged()) std::terminate();
             return false;
         }
@@ -17043,7 +17191,7 @@ private:
         bool native_wrote = false;
         if (evidence.verify_native_stores) {
             try {
-                native_wrote = execute_reserved_native_stores(*one, *two, evidence);
+                native_wrote = execute_reserved_native_stores(prefix, evidence);
             } catch (const std::bad_alloc&) {
                 // No throwing allocator operation follows a successful grant.
                 if (evidence.publication_in_progress) std::terminate();
@@ -17056,14 +17204,13 @@ private:
             }
         }
         pair_publication(evidence, true);
-        retire_reserved_fifo_turn(*one, native_wrote);
-        retire_reserved_fifo_turn(*two, native_wrote);
+        for (const auto* turn : prefix) retire_reserved_fifo_turn(*turn, native_wrote);
         pair_publication(evidence, false);
         if (collections_ != epoch || ready.size() != count || steps_ != before + credits ||
-            scheduler_->ticks != tick + 2 ||
-            (limits_.schedule && limits_.schedule->size() != schedule_size + 2)) std::terminate();
+            scheduler_->ticks != tick + width ||
+            (limits_.schedule && limits_.schedule->size() != schedule_size + width)) std::terminate();
         for (std::size_t i = 0; i < count; ++i)
-            if (ready[i] != original[(i + 2) % count]) std::terminate();
+            if (ready[i] != original[(i + width) % count]) std::terminate();
         evidence.retired_steps += credits;
         if (!fields) {
             evidence.wide_store_poll_steps += credits - 2;

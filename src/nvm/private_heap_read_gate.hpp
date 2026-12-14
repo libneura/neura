@@ -171,24 +171,30 @@ public:
             throw std::invalid_argument("a native wide store requires one exclusive owner and no collector");
     }
 
-    // Standalone two-writer proof. Construction runs under the caller's
-    // exclusive authority. The two immutable physical ranges must be
-    // distinct before either worker can borrow. The shared Heap mutex is
-    // only a world/collection fence, never the ownership rule for a cell.
+    static constexpr unsigned maximum_store_width = 4;
+
+    // Legacy array permits remain exactly a pair. Ordinary disjoint scalar
+    // object permits can select a bounded FIFO prefix; every mutable loan
+    // still belongs to one immutable strict claim in a single heap domain.
     PrivateHeapReadGate(Heap& heap, ParallelWorkers& scheduler, const nvr::Image& verified,
                         std::array<WideStorePermit, 2> disjoint)
-        : heap_(heap), scheduler_(scheduler), types_(verified.types), layouts_(verified.layouts), workers_(2),
-          roots_(2, root_capacity, 2), mode_(ReaderMode::Shared), write_(), disjoint_(disjoint) {
+        : PrivateHeapReadGate(heap, scheduler, verified, std::span<const WideStorePermit>(disjoint)) {}
+
+    PrivateHeapReadGate(Heap& heap, ParallelWorkers& scheduler, const nvr::Image& verified,
+                        std::span<const WideStorePermit> disjoint)
+        : heap_(heap), scheduler_(scheduler), types_(verified.types), layouts_(verified.layouts),
+          workers_(checked_store_width(disjoint)), roots_(workers_.size(), root_capacity, workers_.size()),
+          mode_(ReaderMode::Shared), write_(), disjoint_(std::in_place, disjoint.begin(), disjoint.end()) {
         if (!validate_disjoint() || !validate_prearm_handoffs())
-            throw std::invalid_argument("paired stores require disjoint exact backing and live sealed claims");
+            throw std::invalid_argument("store cohort requires distinct exact backing and live sealed claims");
     }
 
     // Authority-only, single decision. No grant before both validated,
-    // held capabilities are ready. This is an irrevocable store grant, not
+    // held capabilities in the exact offered prefix are ready. This is an irrevocable store grant, not
     // a replacement for the VM's earlier scheduling and budget decisions.
     bool grant_prepared_pair() {
         if (!disjoint_ || std::this_thread::get_id() != authority_ ||
-            pair_ready_.load(std::memory_order_acquire) != 3) return false;
+            pair_ready_.load(std::memory_order_acquire) != ((1U << disjoint_->size()) - 1)) return false;
         auto expected = PairDecision::Open;
         return pair_decision_.compare_exchange_strong(expected, PairDecision::Committed, std::memory_order_acq_rel);
     }
@@ -211,12 +217,15 @@ public:
                 const auto& permit = (*disjoint_)[*lane];
                 if (permit.handoff && permit.handoff->to != worker) return false;
                 const auto& own = (*disjoint_)[*lane].receiver;
-                const auto& peer = (*disjoint_)[1 - *lane].receiver;
                 if (!std::ranges::any_of(complete, [&](const auto& root) {
                         return root.handle == own.handle && root.heap_type == own.heap_type && root.kind == own.kind;
-                    }) || std::ranges::any_of(complete, [&](const auto& root) {
-                        return root.handle == peer.handle;
                     })) return false;
+                for (std::size_t i = 0; i < disjoint_->size(); ++i) {
+                    if (i == *lane) continue;
+                    const auto peer = (*disjoint_)[i].receiver.handle;
+                    if (std::ranges::any_of(complete, [peer](const auto& root) { return root.handle == peer; }))
+                        return false;
+                }
                 std::lock_guard lock(phase_mutex_);
                 if (disjoint_closed_) return false;
             }
@@ -313,7 +322,8 @@ public:
 
     std::optional<Epoch> request() {
         std::lock_guard lock(phase_mutex_);
-        if (stopped_ || pending_ || write_ || (disjoint_ && (*disjoint_)[0].handoff)) return std::nullopt;
+        if (stopped_ || pending_ || write_ || (disjoint_ &&
+            ((*disjoint_)[0].handoff || (*disjoint_)[0].receiver.kind == EntryKind::Object))) return std::nullopt;
         pending_ = roots_.request();
         if (pending_ && disjoint_) disjoint_closed_ = true;
         return pending_;
@@ -450,6 +460,8 @@ private:
     // denied by writer_lane/current, not by a mutable grant table.
     bool validate_prearm_handoffs() {
         if (!disjoint_) return false;
+        if (disjoint_->size() != 2)
+            return std::ranges::none_of(*disjoint_, [](const auto& permit) { return permit.handoff.has_value(); });
         const auto& a = (*disjoint_)[0].handoff;
         const auto& b = (*disjoint_)[1].handoff;
         if (!a && !b) return true;
@@ -505,17 +517,34 @@ private:
         return ref;
     }
 
+    static std::size_t checked_store_width(std::span<const WideStorePermit> stores) {
+        if (stores.size() < 2 || stores.size() > maximum_store_width ||
+            (stores.size() != 2 && stores.front().receiver.kind != EntryKind::Object))
+            throw std::invalid_argument("invalid native store cohort width");
+        return stores.size();
+    }
+
     bool validate_disjoint() const {
         if (!disjoint_ || heap_.has_storage_aliases()) return false;
-        const auto& a = (*disjoint_)[0];
-        const auto& b = (*disjoint_)[1];
+        const auto& stores = *disjoint_;
+        if (stores.front().receiver.kind == EntryKind::Object) {
+            std::array<std::optional<Heap::Ref>, maximum_store_width> physical{};
+            for (std::size_t i = 0; i < stores.size(); ++i) {
+                const auto& permit = stores[i];
+                physical[i] = physical_scalar_object(permit);
+                if (!physical[i] || permit.ticket.incarnation != stores.front().ticket.incarnation) return false;
+                for (std::size_t j = 0; j < i; ++j)
+                    if (permit.ticket == stores[j].ticket || permit.ticket.payload == stores[j].ticket.payload ||
+                        permit.receiver.handle == stores[j].receiver.handle || physical[i] == physical[j]) return false;
+            }
+            return true;
+        }
+        if (stores.size() != 2) return false;
+        const auto& a = stores[0];
+        const auto& b = stores[1];
         if (a.ticket == b.ticket || a.ticket.incarnation != b.ticket.incarnation ||
             a.ticket.payload == b.ticket.payload || a.receiver.handle == b.receiver.handle ||
             a.receiver.kind != b.receiver.kind) return false;
-        if (a.receiver.kind == EntryKind::Object) {
-            const auto x = physical_scalar_object(a), y = physical_scalar_object(b);
-            return x && y && *x != *y;
-        }
         const auto x = physical_region_range(a), y = physical_region_range(b);
         return x && y && (x->end <= y->first || y->end <= x->first);
     }
@@ -582,8 +611,8 @@ private:
     std::shared_mutex heap_mutex_;
     const ReaderMode mode_;
     const std::optional<WideStorePermit> write_;
-    const std::optional<std::array<WideStorePermit, 2>> disjoint_;
-    std::array<bool, 2> spent_{};
+    const std::optional<std::vector<WideStorePermit>> disjoint_;
+    std::array<bool, maximum_store_width> spent_{};
     const std::thread::id authority_ = std::this_thread::get_id();
     std::atomic<unsigned> pair_ready_ = 0;
     std::atomic<PairDecision> pair_decision_ = PairDecision::Open;

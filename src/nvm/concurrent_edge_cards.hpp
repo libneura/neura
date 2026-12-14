@@ -61,13 +61,15 @@ public:
         CurrentCut(const CurrentCut&)=delete;
         std::uint64_t epoch() const { return epoch_; }
         std::uint64_t revision() const { return revision_; }
+        Id frontier() const { return frontier_; }
         const Result& exact() const & { return exact_; }
         Result take() && { return std::move(exact_); }
     private:
         friend class ConcurrentEdgeCards;
-        CurrentCut(std::uint64_t epoch,std::uint64_t revision,Result result)
-            : epoch_(epoch),revision_(revision),exact_(std::move(result)) {}
+        CurrentCut(std::uint64_t epoch,std::uint64_t revision,Id frontier,Result result)
+            : epoch_(epoch),revision_(revision),frontier_(frontier),exact_(std::move(result)) {}
         std::uint64_t epoch_,revision_;
+        Id frontier_;
         Result exact_;
     };
     class Job {
@@ -239,7 +241,7 @@ public:
         const auto epoch=ticket->epoch_;
         auto match=finish(ticket);
         if (!match) return {};
-        return CurrentCut(epoch,revision_,std::move(*match));
+        return CurrentCut(epoch,revision_,ticket->frontier_,std::move(*match));
     }
 private:
     static std::span<const Id> normalize(std::span<const Id> roots,std::array<Id,max_roots>& output) {

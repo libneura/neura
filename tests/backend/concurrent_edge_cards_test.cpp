@@ -119,6 +119,107 @@ void exact_current_cut() {
     }
 }
 
+void serial_verified_physical_installation() {
+    using Heap=neura::nvm::Heap;
+    Heap heap;
+    const auto root=heap.create_object(0,1),stale=heap.create_object(0,0),
+               leaf=heap.create_object(0,0),dead=heap.create_object(0,0);
+    heap.free(stale);
+    heap.set_field(heap.find(root),0,leaf);
+    heap.mark(heap.find(root));
+    heap.mark(heap.find(leaf));
+    const auto exact=std::array<Id,2>{static_cast<Id>(root),static_cast<Id>(leaf)};
+    const auto unchanged=[&] {
+        return heap.find(root) && heap.find(leaf) && heap.find(dead) && !heap.find(stale) &&
+               heap.marked(heap.find(root)) && heap.marked(heap.find(leaf)) && !heap.marked(heap.find(dead));
+    };
+    const auto expect_refusal=[&](auto plan,std::uint64_t frontier) {
+        check(!heap.reinstall_serial_verified_cut(frontier,plan) && unchanged(),
+              "invalid adoption touched part of the authoritative mask");
+    };
+    auto corrupt=exact;
+    corrupt[1]=exact[0]; // Duplicate.
+    expect_refusal(corrupt,heap.last_handle());
+    corrupt[1]=static_cast<Id>(stale); // Tombstone.
+    expect_refusal(corrupt,heap.last_handle());
+    corrupt[1]=static_cast<Id>(dead); // Existing, but not marked.
+    expect_refusal(corrupt,heap.last_handle());
+    corrupt[1]=static_cast<Id>(heap.last_handle()+1); // Unissued.
+    expect_refusal(corrupt,heap.last_handle());
+    corrupt[1]=0;
+    expect_refusal(corrupt,heap.last_handle());
+    corrupt={exact[1],exact[0]};
+    expect_refusal(corrupt,heap.last_handle());
+    expect_refusal(std::span(exact).first(1),heap.last_handle()); // Missing final live mark.
+    expect_refusal(exact,heap.last_handle()-1); // Obsolete physical frontier.
+    const auto earlier_frontier=heap.last_handle();
+    const auto successor=heap.create_object(0,0); // Real post-frontier storage.
+    expect_refusal(exact,earlier_frontier);
+    check(heap.reinstall_serial_verified_cut(heap.last_handle(),exact) && unchanged(),
+          "complete physical mark cut did not install");
+    std::vector<std::uint64_t> dropped;
+    heap.sweep([&](auto h,auto){dropped.push_back(h);});
+    check(dropped==std::vector<std::uint64_t>{dead,successor} && heap.find(root) && heap.find(leaf) &&
+          !heap.marked(heap.find(root)) && !heap.marked(heap.find(leaf)),
+          "canonical sweep consumed the wrong complete installed mask");
+
+    Heap aliased;
+    const auto backing=aliased.create_object(0,0);
+    const auto alias=aliased.retain_storage(backing,aliased.find(backing));
+    check(alias!=backing,"test failed to create physical alias");
+    aliased.mark(alias,aliased.find(alias));
+    check(!aliased.reinstall_serial_verified_cut(aliased.last_handle(),std::array<Id,1>{static_cast<Id>(alias)}) &&
+          aliased.marked(alias,aliased.find(alias)) && !aliased.marked(backing,aliased.find(backing)),
+          "copy installer changed a distinct alias mark");
+}
+
+void exact_physical_rooted_closure() {
+    using Heap=neura::nvm::Heap;
+    Heap heap;
+    const auto object=[&]{return static_cast<Id>(heap.create_object(0,1));};
+    const auto root=object(),first=object(),back=object(),unrooted=object(),cycle=object(),stale=object();
+    const auto link=[&](Id from,Id to){heap.set_field(heap.find(from),0,to);};
+    link(root,first);
+    link(first,back);
+    link(back,first);
+    link(unrooted,cycle);
+    link(cycle,unrooted);
+    heap.free(stale);
+    const auto typed=[&](Heap::Ref row,const auto& offer) {
+        heap.visit_fields_reverse(row,std::array<std::size_t,1>{0},offer);
+    };
+    const auto roots=std::array<Id,3>{0,stale,root};
+    const auto missing_marks=[&] {
+        for (auto id=heap.next_live(0);id;id=heap.next_live(id))
+            if (heap.marked(heap.find(id))) return false;
+        return true;
+    };
+    const auto rejects=[&](auto candidate,auto claimed_roots) {
+        check(!heap.install_rooted_closure_cut(heap.last_handle(),candidate,claimed_roots,typed) &&
+              missing_marks(),"failed exact live closure partially installed marks");
+    };
+    rejects(std::array<Id,2>{root,first},roots);
+    rejects(std::array<Id,3>{first,root,back},roots);
+    rejects(std::array<Id,4>{root,first,back,back},roots);
+    rejects(std::array<Id,5>{root,first,back,unrooted,cycle},roots); // Closed but not rooted.
+    rejects(std::array<Id,4>{root,first,back,stale},roots);
+    rejects(std::array<Id,3>{root,first,back},std::array<Id,2>{root,unrooted});
+    rejects(std::array<Id,3>{root,first,back},std::array<Id,2>{root,stale+1});
+    check(!heap.install_rooted_closure_cut(heap.last_handle()-1,std::array<Id,3>{root,first,back},roots,typed) &&
+          missing_marks(),"stale physical frontier installed before checking all nodes");
+    check(heap.install_rooted_closure_cut(heap.last_handle(),std::array<Id,3>{root,first,back},roots,typed) &&
+          heap.marked(heap.find(root)) && heap.marked(heap.find(first)) && heap.marked(heap.find(back)),
+          "exact rooted cycle was not installed from empty canonical bits");
+    check(!heap.install_rooted_closure_cut(heap.last_handle(),std::array<Id,3>{root,first,back},roots,typed) &&
+          heap.marked(heap.find(root)) && heap.marked(heap.find(first)) && heap.marked(heap.find(back)) &&
+          !heap.marked(heap.find(unrooted)),"dirty canonical bits changed on refusal");
+    std::vector<std::uint64_t> reclaimed;
+    heap.sweep([&](auto handle,auto){reclaimed.push_back(handle);});
+    check(reclaimed==std::vector<std::uint64_t>{unrooted,cycle} && heap.find(root) &&
+          heap.find(first) && heap.find(back) && !heap.marked(heap.find(back)),
+          "sole serial sweep kept disconnected cycle or freed true closure");
+}
+
 // Exercise this prerequisite with real Neura Object storage. The fixture
 // explicitly mediates all mutations; this is not a production Heap barrier.
 // In particular, the helper must finish after actual Heap storage disappears.
@@ -265,6 +366,8 @@ int main() {
         mutation_during_mark();
         retire_an_already_saved_row();
         exact_current_cut();
+        serial_verified_physical_installation();
+        exact_physical_rooted_closure();
         actual_heap_handoff();
         repeated_concurrent_differential();
         refusal_and_lifetime();

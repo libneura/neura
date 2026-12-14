@@ -46,12 +46,14 @@ nvm::RunLimits settings() {
 }
 
 Run run(const nvr::Image& image, unsigned mode, bool native, unsigned slice,
-        bool withdraw = false, std::uint64_t cap = 100'000) {
+        bool withdraw = false, std::uint64_t cap = 100'000, unsigned width = 2, unsigned start_limit = 8) {
     auto limits = settings();
     limits.max_steps = cap;
     Run out;
     out.evidence.verify_native_stores = native;
     out.evidence.verify_native_scalar_object_stores = native;
+    out.evidence.native_scalar_object_width = width;
+    out.evidence.native_worker_start_limit = start_limit;
     out.evidence.withdraw_first_native_owner = withdraw;
     out.evidence.allocation_fence = &allocation_fence;
     if (native) limits.reference_pair_reservation = &out.evidence;
@@ -89,9 +91,125 @@ void parity(const Run& a, const Run& b) {
 }
 
 int main(int argc, char** argv) try {
-    require(argc == 2, "expected a compiler-produced ordinary scalar object writer image");
+    require(argc == 2 || argc == 3, "expected a compiler-produced ordinary scalar object writer image");
     std::ifstream in(argv[1], std::ios::binary);
     const auto image = nvr::load(std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), {}));
+    if (argc == 3) {
+        if (std::string_view(argv[2]) == "--bounded-turn") {
+            for (const auto width : {3U, 4U}) {
+                const auto ordinary = run(image, 0, false, 0);
+                const auto native = run(image, 0, true, 0, false, 100'000, width);
+                parity(ordinary, native);
+                const auto& proof = native.evidence;
+                require(native.end.kind == Kind::Completed && !native.end.status && native.collections &&
+                        proof.native_grants && proof.native_grants == proof.both_live_borrows &&
+                        proof.native_writes == proof.native_grants * width &&
+                        proof.native_scalar_object_peak_width == width &&
+                        proof.native_scalar_object_min_rows < proof.native_scalar_object_max_rows &&
+                        proof.native_scalar_object_max_rows > 3 && proof.native_scalar_object_max_rows <= 8 &&
+                        proof.retired_steps > 3 * proof.native_writes &&
+                        proof.native_worker_starts == width && proof.native_worker_joins == width,
+                        "no real mixed-length canonical turn with additional scalar rows");
+                const auto revoked = run(image, 0, true, 0, true, 100'000, width);
+                parity(ordinary, revoked);
+                require(revoked.evidence.lost_owner_aborts == 1 && revoked.evidence.returned_steps > 3 * width &&
+                        revoked.evidence.native_writes, "middle owner withdrawal did not return the full variable credit");
+                for (const auto slice : {1U, 3U * width, 31U}) {
+                    const auto sliced = run(image, 0, true, slice, false, 100'000, width);
+                    parity(run(image, 0, false, slice), sliced);
+                    require((slice != 31U && !sliced.evidence.native_writes && sliced.evidence.budget_refusals) ||
+                            (slice == 31U && sliced.evidence.native_writes),
+                            "the caller slice did not bound the whole actual prefix");
+                }
+                for (const auto mode : {1U, 2U, 3U, 4U}) {
+                    const auto refused = run(image, mode, true, 0, false, 100'000, width);
+                    parity(run(image, mode, false, 0), refused);
+                    require(!refused.evidence.native_writes, "unsupported actual prefix impermissibly stored");
+                    if (mode == 2) require(refused.evidence.native_scalar_object_prefix_refusals &&
+                                           refused.evidence.native_scalar_object_alias_refusals,
+                                           "missing middle alias refusal");
+                    if (mode == 3) require(refused.end.kind == Kind::Trapped && refused.end.trap.reason == 1 &&
+                                           refused.evidence.native_scalar_object_prefix_refusals &&
+                                           refused.evidence.native_scalar_object_trap_refusals,
+                                           "missing real middle arithmetic trap");
+                }
+                for (const auto cap : {196U, 323U, 449U}) {
+                    const auto limited = run(image, 0, true, 0, false, cap, width);
+                    parity(run(image, 0, false, 0, false, cap), limited);
+                    require(limited.end.kind == Kind::Trapped && limited.end.trap.kind == nvm::TrapKind::StepLimit,
+                            "longer native turns changed global budget termination");
+                }
+                std::cout << "ordinary bounded object turns width=" << width << " waves=" << proof.native_grants
+                          << " writes=" << proof.native_writes << " rows=" << proof.native_scalar_object_min_rows
+                          << ".." << proof.native_scalar_object_max_rows << " retired=" << proof.retired_steps
+                          << " refunded=" << revoked.evidence.returned_steps << " steps=" << native.steps
+                          << " ticks=" << native.tick << " gc=" << native.collections << '\n';
+            }
+            return 0;
+        }
+        require(std::string_view(argv[2]) == "--cohort", "unknown ordinary writer profile test");
+        for (const unsigned width : {3U, 4U}) {
+            for (unsigned mode = 0; mode < 4; ++mode) for (const auto slice : {0U, 1U, 17U}) {
+                const auto ref = run(image, mode, false, slice);
+                const auto native = run(image, mode, true, slice, false, 100'000, width);
+                parity(ref, native);
+                const auto& proof = native.evidence;
+                if (!mode && (!slice || proof.native_grants)) {
+                    require(native.end.kind == Kind::Completed && !native.end.status && native.collections &&
+                            proof.native_grants && proof.native_scalar_object_peak_width == width &&
+                            proof.native_grants == proof.both_live_borrows &&
+                            proof.native_writes == width * proof.native_grants &&
+                            proof.retired_steps == 3 * width * proof.native_grants &&
+                            proof.native_worker_starts == width && proof.native_worker_joins == width,
+                            "no real disjoint scalar-object cohort of the advertised physical width");
+                }
+                if (mode == 1 || slice == 1)
+                    require(!proof.native_writes, "cancelled or too short a slice did not refuse the cohort");
+                if (mode == 2)
+                    require(proof.native_scalar_object_alias_refusals && proof.native_scalar_object_prefix_refusals &&
+                            !proof.native_writes, "a real middle backing alias did not abort the current whole prefix");
+                if (mode == 3)
+                    require(native.end.kind == Kind::Trapped && native.end.trap.reason == 1 && !proof.native_writes &&
+                            proof.native_scalar_object_trap_refusals && proof.native_scalar_object_prefix_refusals,
+                            "a real prospective middle trap let some prefix writes commit");
+                std::cout << "ordinary scalar-object cohort width=" << width << " mode=" << mode << " slice=" << slice
+                          << " waves=" << proof.native_grants << " words=" << proof.native_writes
+                          << " prefix_refused=" << proof.native_scalar_object_prefix_refusals
+                          << " alias_refused=" << proof.native_scalar_object_alias_refusals
+                          << " trap_refused=" << proof.native_scalar_object_trap_refusals
+                          << " steps=" << native.steps << " ticks=" << native.tick << " gc=" << native.collections << '\n';
+            }
+            const auto revoked = run(image, 0, true, 0, true, 100'000, width);
+            parity(run(image, 0, false, 0), revoked);
+            require(revoked.evidence.lost_owner_aborts == 1 && revoked.evidence.returned_steps == 3 * width &&
+                    revoked.evidence.native_scalar_object_peak_width == width,
+                    "withdrawing one middle physical owner failed to preserve the whole prefix and its credits");
+            const auto partial = run(image, 0, true, 0, false, 100'000, width, width - 1);
+            parity(run(image, 0, false, 0), partial);
+            require(partial.evidence.native_worker_starts == width - 1 &&
+                    partial.evidence.native_worker_joins == width - 1 &&
+                    !partial.evidence.native_writes && partial.evidence.returned_steps == partial.evidence.reserved_steps,
+                    "partial native startup leaked a worker or committed a partial prefix");
+            for (const auto cap : {120U, 186U, 261U}) {
+                const auto limited = run(image, 0, true, 17, false, cap, width);
+                parity(run(image, 0, false, 17, false, cap), limited);
+                require(limited.end.kind == Kind::Trapped && limited.end.trap.kind == nvm::TrapKind::StepLimit,
+                        "the wider prefix bypassed the cumulative reference step budget");
+            }
+        }
+        for (const auto invalid : {1U, 5U}) {
+            nvm::ReferencePairReservationEvidence evidence;
+            evidence.verify_native_stores = evidence.verify_native_scalar_object_stores = true;
+            evidence.native_scalar_object_width = invalid;
+            auto limits = settings();
+            limits.reference_pair_reservation = &evidence;
+            bool refused = false;
+            try { nvm::Execution unsupported(image, {}, limits); }
+            catch (const std::invalid_argument&) { refused = true; }
+            require(refused && !evidence.native_worker_starts && !evidence.reservations, "invalid cohort width was not refused at admission");
+        }
+        return 0;
+    }
     for (unsigned mode = 0; mode < 4; ++mode) for (const auto slice : {0U, 1U, 6U, 11U}) {
         const auto reference = run(image, mode, false, slice);
         const auto native = run(image, mode, true, slice);

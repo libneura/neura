@@ -2008,6 +2008,26 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         set_tests_properties(nvm-native-ordinary-object-write PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib
             LABELS nvm-scheduler-diagnostics)
 
+        add_test(NAME nvm-native-ordinary-object-cohort COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_native_object_write_test>"
+            "-DCHECK_ARG=--cohort"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/native-object-cohort.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/native-object-cohort"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-channel-wake/check.cmake")
+        set_tests_properties(nvm-native-ordinary-object-cohort PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib
+            LABELS nvm-scheduler-diagnostics)
+
+        add_test(NAME nvm-native-ordinary-object-bounded-turn COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_native_object_write_test>"
+            "-DCHECK_ARG=--bounded-turn"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/native-object-bounded-turn.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/native-object-bounded-turn"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-channel-wake/check.cmake")
+        set_tests_properties(nvm-native-ordinary-object-bounded-turn PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib
+            LABELS nvm-scheduler-diagnostics)
+
         add_executable(neura_live_private_read_test tests/concurrency/private-heap-permit/live-read.cpp src/nvm/parallel_trace.cpp)
         target_link_libraries(neura_live_private_read_test PRIVATE neura_nvm neura_hash)
         neura_target_defaults(neura_live_private_read_test)

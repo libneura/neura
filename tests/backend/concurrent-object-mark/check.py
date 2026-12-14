@@ -18,7 +18,10 @@ ARRAY = re.compile(rb"array_writes=(\d+) array_cut_rows=(\d+) array_verified_ove
 REGION = re.compile(rb"region_array_releases=(\d+) region_array_verified_retire=(\d+)")
 
 
-CURRENT = re.compile(rb"current_cut_verified=(\d+) current_cut_rejected=(\d+)")
+CURRENT = re.compile(rb"current_cut_verified=(\d+) current_cut_rejected=(\d+) current_cut_installed=(\d+)")
+
+
+ROOTED = re.compile(rb"rooted_cut_installed=(\d+) rooted_cut_declined=(\d+) rooted_cut_pressure=(\d+)")
 
 
 def check(condition, detail):
@@ -47,10 +50,13 @@ def main(compiler, runner):
 
         image = build("overwrite")
 
-        def run(mode, image_path=image, cells="600", before=(), args=()):
+        def run(mode,image_path=image,cells="600",before=(),args=(),closure=False):
+            child_env = dict(env)
+            if closure:
+                child_env["NEURA_EXPERIMENT_GC_CLOSURE_CUT"] = "1"
             return subprocess.run([runner, "--stats", "--tier=0", "--jit=off",
                 "--max-heap-cells", str(cells), "--gc=" + mode, *before, image_path, "--", *args],
-                env=env, capture_output=True, timeout=15)
+                env=child_env, capture_output=True, timeout=15)
 
         mode = "verify-concurrent-object-mark"
         base_result = run("serial")
@@ -62,7 +68,7 @@ def main(compiler, runner):
         epochs, verified, overlap, copies, fallback, children, suspended = map(int, proof.groups())
         check(epochs == verified + 1 and overlap > 0 and copies >= overlap and fallback == 1, proof.group())
         proof_current = CURRENT.search(result.stderr)
-        check(proof_current and proof_current.groups() == (b"1", b"0"), result.stderr)
+        check(proof_current and proof_current.groups() == (b"1", b"0", b"1"), result.stderr)
 
         # An oversized immutable startup collection exhausts the bounded
         # diagnostic representation before any epoch (normal execution still works).
@@ -70,7 +76,7 @@ def main(compiler, runner):
         blocked = run(mode, args=arguments)
         check(machine_outcome(blocked) == machine_outcome(run("serial", args=arguments)), blocked.stderr)
         check(SUMMARY.search(blocked.stderr).groups() == (b"0", b"0", b"0", b"0", b"1", b"0", b"0") and
-              CURRENT.search(blocked.stderr).groups() == (b"0", b"0"), blocked.stderr)
+              CURRENT.search(blocked.stderr).groups() == (b"0", b"0", b"0"), blocked.stderr)
 
         low = run(mode, cells="1")
         check(low.returncode and machine_outcome(low) == machine_outcome(run("serial", cells="1")), low.stderr)
@@ -95,7 +101,7 @@ def main(compiler, runner):
         check(writes == 1200 and rows >= verified > 0 and cap_fallback == active_fallback == 0, array_run.stderr)
         region = REGION.search(array_run.stderr)
         check(region and tuple(map(int, region.groups())) == (1, 1) and
-              CURRENT.search(array_run.stderr).groups() == (b"1", b"0"), array_run.stderr)
+              CURRENT.search(array_run.stderr).groups() == (b"1", b"0", b"1"), array_run.stderr)
         # One over-cap array allocated only after many ordinary stores. Its
         # exact active epoch is cancelled as a whole, not counted as a mark
         # result; canonical serial work continues with unchanged statistics.
@@ -114,6 +120,41 @@ def main(compiler, runner):
             if args:
                 trapped = ARRAY.search(shadow_trap.stderr)
                 check(trapped and int(trapped[1]) == writes and int(trapped[3]) > 0, shadow_trap.stderr)
+
+        check(ROOTED.search(result.stderr).groups() == (b"0", b"0", b"0") and
+              ROOTED.search(array_run.stderr).groups() == (b"0", b"0", b"0"), "closure activated without nested opt-in")
+        for subject in (image, arrays):
+            baseline = run("serial", image_path=subject)
+            serial_with_env = run("serial", image_path=subject, closure=True)
+            check(machine_outcome(serial_with_env) == machine_outcome(baseline) and
+                  not ROOTED.search(serial_with_env.stderr), serial_with_env.stderr)
+            rooted = run(mode, image_path=subject, closure=True)
+            adoption = ROOTED.search(rooted.stderr)
+            check(machine_outcome(rooted) == machine_outcome(baseline) and adoption and
+                  adoption.groups() == (b"1", b"0", b"0") and
+                  CURRENT.search(rooted.stderr).groups() == (b"0", b"0", b"0"), rooted.stderr)
+            print(adoption.group().decode())
+
+        scope_declined = run(mode, image_path=tasks, before=task_options, closure=True)
+        check(machine_outcome(scope_declined) == machine_outcome(task_base) and
+              ROOTED.search(scope_declined.stderr).groups() == (b"0", b"1", b"0"), scope_declined.stderr)
+        # Below the 256-cell initial soft threshold, but above this
+        # compiled image's measured 30-cell startup floor. Require actual
+        # guest execution and a live diagnostic epoch, not a setup trap.
+        for pressure_cells, should_finish in (("48", True), ("40", False)):
+            pressure = run(mode, image_path=arrays, cells=pressure_cells, closure=True)
+            pressure_steps = re.search(rb"stats: steps ([1-9][0-9]*),", pressure.stderr)
+            pressure_epoch = SUMMARY.search(pressure.stderr)
+            pressure_cut = ROOTED.search(pressure.stderr)
+            check((pressure.returncode == 0) == should_finish and
+                  (should_finish or b"heap limit exceeded" in pressure.stderr) and
+                  machine_outcome(pressure) == machine_outcome(run("serial", image_path=arrays, cells=pressure_cells)) and
+                  pressure_steps and pressure_epoch and int(pressure_epoch[1]) > 0 and
+                  pressure_cut and pressure_cut.groups() == (b"0", b"1", b"1"), pressure.stderr)
+        low_rooted = run(mode, image_path=arrays, cells="1", closure=True)
+        check(low_rooted.returncode and machine_outcome(low_rooted) ==
+              machine_outcome(run("serial",image_path=arrays,cells="1")) and
+              ROOTED.search(low_rooted.stderr)[1] == b"0", low_rooted.stderr)
 
         for name, diagnostic in (
             ("unsupported", b"unsupported state operation"), ("channels", b"unsupported scheduler operation"),

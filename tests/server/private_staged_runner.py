@@ -182,6 +182,13 @@ def verify(binary, image, prior, alien):
 
     with Runner(binary, image) as externally_started:
         assert externally_started.worker != first_pid
+        # Beyond the initial 2.5 s process lease, not merely a quick ready/read
+        # probe. Only the real runner can have extended this exact child.
+        time.sleep(2.65)
+        externally_started.process.send_signal(signal.SIGUSR1)
+        heartbeat = externally_started.event("status")
+        assert heartbeat["phase"] == "ready" and heartbeat["pid"] == str(externally_started.worker), heartbeat
+        assert heartbeat["generation"] == "1" and heartbeat["confirmed"] == "0", heartbeat
         with request(externally_started.port, "/?fresh", 1, b"d") as peer:
             assert answer(peer) == (200, b"/?fresh:11:1:100|done")
         externally_started.process.terminate()

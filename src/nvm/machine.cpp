@@ -1678,10 +1678,10 @@ private:
         return !image_.transferable_layouts && fleet_heap_ == nullptr;
     }
 
-    std::uint64_t collection_growth(std::uint64_t live) const {
-        if (!uses_serial_collection_policy()) return std::max<std::uint64_t>(256, live / 2);
-        const auto ramp = std::uint64_t{256} << std::min<std::uint64_t>(collection_count_, 12U);
-        return std::max<std::uint64_t>(ramp, live <= (std::numeric_limits<std::uint64_t>::max() / 2) ? live * 2 : live);
+    // Keep slack proportional to the live set. A long run at a steady
+    // live size must not retain more garbage just because it collected often.
+    static std::uint64_t collection_growth(std::uint64_t live) {
+        return std::max<std::uint64_t>(256, live / 2);
     }
 
     void collect(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
@@ -1750,7 +1750,6 @@ private:
             if (scheduler_) release_scheduler_object(handle);
             remove_live_cells(cells);
         });
-        ++collection_count_;
         const auto headroom = limits_.max_heap_cells - live_cells_;
         next_collection_ = live_cells_ + std::min(headroom, collection_growth(live_cells_));
     }
@@ -5135,7 +5134,6 @@ private:
     FleetHeapCells* fleet_heap_ = nullptr;
     // The largest live heap size the run reached, in cells.
     std::uint64_t peak_cells_ = 0;
-    std::uint64_t collection_count_ = 0;
     Heap::TextCounters text_baseline_{};
     std::vector<std::uint64_t> function_steps_;
     std::uint64_t next_collection_ = std::min<std::uint64_t>(256, limits_.max_heap_cells);

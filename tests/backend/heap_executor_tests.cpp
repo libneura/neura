@@ -360,6 +360,30 @@ NEURA_TEST(heap, scalar_elements_do_not_keep_objects_alive) {
     }
 }
 
+NEURA_TEST(heap, steady_live_set_bounds_serial_collection_slack) {
+    // Each allocation overwrites the only object slot in use. At a trace
+    // the argument array and the previous object retain three cells. The
+    // collector's 256-cell minimum window should remain sufficient however
+    // many times this happens. This checks policy, not cross-tier identity.
+    const nvr::Value two{ValueKind::Constant, 6, 1};
+    auto image = scalar_elements_image(state_block(Op::RepeatCollection, 2, 1, {two, two}, 5));
+    auto& make = image.functions[1];
+    make.blocks.clear();
+    for (std::uint32_t block = 0; block < 1024; ++block)
+        make.blocks.push_back(state_block(Op::AllocateObject, block + 1, 0));
+    make.blocks.push_back(return_block());
+    image = nvr::load(nvr::encode(image));
+
+    nvm::RunLimits limits;
+    limits.tier = 0;
+    for (const std::uint64_t cap : {128, 4096}) {
+        limits.max_heap_cells = cap;
+        const auto run = finish(image, limits);
+        check(run.event.kind == nvm::Event::Kind::Completed, describe(run, image));
+        check(run.peak <= std::min<std::uint64_t>(cap, 3 + 256), "collection slack stays bounded");
+    }
+}
+
 NEURA_TEST(heap, hard_limit_traces_before_admitting_a_serial_allocation) {
     const nvr::Value repeated{ValueKind::Constant, 6, 1};
     auto image = scalar_elements_image(state_block(Op::RepeatCollection, 2, 1, {repeated, repeated}, 5));

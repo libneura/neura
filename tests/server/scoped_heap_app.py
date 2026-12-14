@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 import dynamic_scoped_app
+import private_staged_runner
 
 
 def main():
@@ -22,8 +23,10 @@ def main():
     profiles.add_argument("--scoped-stream-v2", action="store_true")
     profiles.add_argument("--confined-stream-v2", action="store_true")
     profiles.add_argument("--scoped-duplex-v3", action="store_true")
+    profiles.add_argument("--private-staged-runner", action="store_true")
     args = parser.parse_args()
 
+    duplex = args.scoped_duplex_v3 or args.private_staged_runner
     args.work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.work) as temporary:
         root = Path(temporary).resolve()
@@ -37,15 +40,15 @@ def main():
         library = root / "stdlib"
         shutil.copytree(args.stdlib, library)
         stream_v2 = args.scoped_stream_v2 or args.confined_stream_v2
-        overlay = "scoped-duplex" if args.scoped_duplex_v3 else "scoped-stream" if stream_v2 else "scoped-app"
+        overlay = "scoped-duplex" if duplex else "scoped-stream" if stream_v2 else "scoped-app"
         preview = library / "std" / "service" / f"{overlay}.nra"
         preview.parent.mkdir(parents=True, exist_ok=True)
         assert not preview.exists(), "test binding must not shadow a shipped SDK module"
-        binding_source = ("scoped-duplex-abi-v3.nra" if args.scoped_duplex_v3 else
+        binding_source = ("scoped-duplex-abi-v3.nra" if duplex else
                           "scoped-stream-abi-v2.nra" if stream_v2 else "scoped-heap-app-binding.nra")
         shutil.copy2(args.fixtures / binding_source, preview)
         image = root / "app.nvr"
-        if args.scoped_duplex_v3:
+        if duplex:
             source = "scoped-duplex-app-v3.nra"
         elif stream_v2:
             source = "scoped-stream-app-v2.nra"
@@ -57,7 +60,7 @@ def main():
             source = "scoped-heap-app.nra"
         subprocess.run([bin_dir / "neura", "build", args.fixtures / source, "-o", image],
                        check=True, timeout=30)
-        if args.scoped_duplex_v3:
+        if duplex:
             prior = root / "v2.nvr"
             shutil.copy2(args.fixtures / "scoped-stream-abi-v2.nra", preview.with_name("scoped-stream.nra"))
             subprocess.run([bin_dir / "neura", "build", args.fixtures / "scoped-stream-app-v2.nra", "-o", prior],
@@ -65,6 +68,9 @@ def main():
             foreign = root / "forbidden.nvr"
             preview.write_text(preview.read_text().replace("neura.service.scoped.duplex.permit", "neura.app.config", 1))
             subprocess.run([bin_dir / "neura", "build", args.fixtures / source, "-o", foreign], check=True, timeout=20)
+            if args.private_staged_runner:
+                private_staged_runner.verify(args.fixture, image, prior, foreign)
+                return
             result = subprocess.run([args.fixture, "--verify-scoped-duplex", image, prior, foreign], timeout=30)
             if result.returncode == 77:
                 raise SystemExit(77)

@@ -109,6 +109,9 @@ public:
     std::optional<nvm::Execution::ScopedAppCredit> grant_execution_credit(std::uint64_t generation, std::uint64_t steps);
     // Terminal owner stop is distinct from a worker loss. It cannot be reversed.
     void begin_drain(Clock::time_point cutoff);
+    // Requires owner stop; joins the exact child before returning its
+    // terminal phase. HTTP owner threads remain the embedding's responsibility.
+    Phase join_drained();
     // One explicit replacement attempt. An authenticated startup exception
     // is propagated with the controller left closed, never falling back.
     bool replace_lost(std::uint64_t generation);

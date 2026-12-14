@@ -1047,6 +1047,17 @@ void RecoverableScopedDuplex::begin_drain(Clock::time_point cutoff) {
     if (worker_) worker_->begin_drain(cutoff);
 }
 
+RecoverableScopedDuplex::Phase RecoverableScopedDuplex::join_drained() {
+    const std::lock_guard serial(control_);
+    Worker* owned;
+    {
+        const std::lock_guard lock(state_lock_);
+        if (!stopping_) throw std::logic_error("stop scoped duplex admission before joining");
+        owned = worker_.get();
+    }
+    return owned ? status(owned->join()) : Phase::Lost;
+}
+
 bool RecoverableScopedDuplex::replace_lost(std::uint64_t generation) {
     const std::lock_guard serial(control_);
     std::unique_ptr<Worker> retired;

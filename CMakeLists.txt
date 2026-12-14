@@ -1497,6 +1497,14 @@ if(UNIX AND NOT EMSCRIPTEN)
     neura_add_tool(neura-server-host core src/server/server_host.cpp neura_server_worker neura_server_listeners
         neura_server_http neura_core_library Threads::Threads)
     add_dependencies(neura neura-server-host)
+    # Build-tree application entry for the explicitly trusted private V3
+    # profile. Intentionally not added through neura_add_tool or installed.
+    if(BUILD_TESTING AND NEURA_SDK AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(neura-private-staged-service src/server/private_staged_service.cpp)
+        target_link_libraries(neura-private-staged-service PRIVATE neura_server_worker neura_server_listeners
+            neura_server_http neura_nvm neura_project neura_hash Threads::Threads)
+        neura_target_defaults(neura-private-staged-service)
+    endif()
 elseif(WIN32)
     neura_windows_hook(server_tools)
 endif()
@@ -2712,6 +2720,16 @@ if(BUILD_TESTING AND NEURA_SDK)
                 --fixture "$<TARGET_FILE:neura_prepared_scoped_stream>"
                 --work "${CMAKE_CURRENT_BINARY_DIR}/server-prepared-scoped-duplex-test")
             set_tests_properties(server-prepared-scoped-duplex PROPERTIES TIMEOUT 65 SKIP_RETURN_CODE 77)
+        endif()
+        if(TARGET neura-private-staged-service AND TARGET neurac)
+            add_test(NAME server-private-staged-service-runner COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-staged-runner
+                --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                --fixture "$<TARGET_FILE:neura-private-staged-service>"
+                --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-staged-service-test")
+            set_tests_properties(server-private-staged-service-runner PROPERTIES TIMEOUT 65 SKIP_RETURN_CODE 77)
         endif()
         if(TARGET neura_scoped_stream_loopback AND TARGET neurac)
             add_test(NAME server-scoped-stream-loopback COMMAND "${Python3_EXECUTABLE}"

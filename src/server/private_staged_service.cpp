@@ -1,0 +1,222 @@
+// Build-tree-only trusted, pinned, Linux HTTP/1 application runner.
+#include "server/http_listener.hpp"
+#include "server/prepared_scoped_stream.hpp"
+#include "server/process_confinement.hpp"
+#include "server/scoped_stream_wire.hpp"
+#include "project/lock.hpp"
+
+#include <charconv>
+#include <csignal>
+#include <iostream>
+#include <thread>
+
+namespace {
+using namespace std::chrono_literals;
+using namespace neura::server;
+using Service = RecoverableScopedDuplex;
+using Clock = Service::Clock;
+
+constexpr std::string_view option = "--trusted-staged-v3";
+constexpr std::size_t max_connections = 8, max_status = 8;
+constexpr auto process_lifetime = 30s;
+static_assert(std::atomic<bool>::is_always_lock_free);
+std::atomic<bool> stopping{false}, inspect{false};
+
+void on_signal(int signal) noexcept {
+    (signal == SIGUSR1 ? inspect : stopping).store(true, std::memory_order_relaxed);
+}
+void setup_signals() {
+    struct sigaction action{};
+    action.sa_handler = on_signal;
+    if (::sigemptyset(&action.sa_mask)) throw std::runtime_error("cannot initialize private runner signals");
+    for (const int signal : {SIGINT, SIGTERM, SIGUSR1})
+        if (::sigaction(signal, &action, nullptr)) throw std::runtime_error("cannot install private runner signals");
+    // SIGCHLD is deliberately untouched: PreparedMuxProcess owns its reap.
+}
+
+struct Options {
+    std::filesystem::path image;
+    worker::ImageDigest pin;
+    std::uint16_t port;
+};
+
+Options parse(int argc, char** argv) {
+    if (argc != 5 || argv[1] != option || std::string_view(argv[4]).empty())
+        throw std::invalid_argument("expected --trusted-staged-v3 <approved SHA-256> <127.0.0.1:port> <image.nvr>");
+    Options out{argv[4], {}, 0};
+    const auto approval = neura::project::Sha256Digest::parse(argv[2]);
+    if (!approval) throw std::invalid_argument("explicit reviewed SHA-256 image pin required");
+    const auto hex = approval->hex();
+    for (std::size_t i = 0; i < out.pin.size(); ++i) {
+        unsigned byte{};
+        const auto begin = hex.data() + 2 * i;
+        const auto [end, error] = std::from_chars(begin, begin + 2, byte, 16);
+        if (error != std::errc{} || end != begin + 2) throw std::invalid_argument("invalid image pin");
+        out.pin[i] = static_cast<std::uint8_t>(byte);
+    }
+    std::string_view port = argv[3];
+    constexpr std::string_view loopback = "127.0.0.1:";
+    if (!port.starts_with(loopback)) throw std::invalid_argument("private staged service binds numeric IPv4 loopback only");
+    port.remove_prefix(loopback.size());
+    const auto [end, error] = std::from_chars(port.data(), port.data() + port.size(), out.port);
+    if (error != std::errc{} || end != port.data() + port.size())
+        throw std::invalid_argument("invalid private loopback port");
+    return out;
+}
+
+const char* phase(Service::Phase status) {
+    switch (status) {
+        case Service::Phase::Ready: return "ready";
+        case Service::Phase::Draining: return "draining";
+        case Service::Phase::Graceful: return "graceful";
+        case Service::Phase::Forced: return "forced";
+        case Service::Phase::Lost: return "lost";
+        case Service::Phase::Replacing: return "replacing";
+    }
+    return "invalid";
+}
+
+void report(std::string_view event, std::uint16_t port, const Service::Snapshot& info,
+            std::size_t connections, std::chrono::milliseconds drain_left = 0ms) {
+    const auto& work = info.worker;
+    std::cout << "private-staged event=" << event << " phase=" << phase(info.phase)
+              << " port=" << port << " generation=" << info.generation << " pid=" << info.pid
+              << " sockets=" << connections << " owners=" << info.connection_owners << " retained=" << work.owned
+              << " uploading=" << work.uploading << " awaiting=" << work.unconfirmed
+              << " active=" << work.confirmed_active << " confirmed=" << work.confirmed_total
+              << " pre_vm_retired=" << work.retired_before_vm << " lost=" << work.lost
+              << " staged_bytes=" << work.staged_bytes << " writers=" << work.writers
+              << " drain_ms=" << drain_left.count() << std::endl;
+}
+
+int run(Options args) {
+    setup_signals();
+    confinement::disable_core_files();
+    confinement::protect_host();
+    Service service(PreparedScopedStreamImage::pin(args.image, args.pin));
+    auto ready = service.snapshot();
+    if (ready.phase != Service::Phase::Ready) return 1;
+    if (stopping.load()) {
+        service.begin_drain(Clock::now());
+        (void)service.join_drained();
+        return 1;
+    }
+
+    const http::ListenEndpoint endpoint{"127.0.0.1", args.port, {}};
+    http::ListenerLimits limits;
+    limits.connections = max_connections;
+    limits.http.http2 = {false, false, 1};
+    limits.http.head_timeout = 1200ms;
+    limits.http.request_timeout = 1700ms;
+    limits.http.body_idle_timeout = 1200ms;
+    limits.http.min_body_rate = 0;
+    limits.http.request = {1024, 256};
+    limits.http.response_bytes = 512;
+    std::optional<http::ListenerSet> listener;
+    listener.emplace(std::span(&endpoint, 1), limits); // after sealed App and lease startup
+    const auto port = listener->endpoints().front().port;
+    const auto address = "127.0.0.1:" + std::to_string(port);
+    const auto localhost = "localhost:" + std::to_string(port);
+
+    struct Connection {
+        std::shared_ptr<std::atomic<bool>> exited;
+        std::jthread join;
+    };
+    std::atomic<bool> connection_failure{false};
+    std::stop_source close;
+    std::vector<Connection> connections;
+    connections.reserve(max_connections);
+    struct Stop {
+        std::stop_source& source;
+        ~Stop() { source.request_stop(); }
+    } stop{close};
+    auto renewal = Clock::now() + 700ms;
+    const auto end = Clock::now() + process_lifetime;
+    std::size_t reports = 0;
+    bool failed = false;
+    ready = service.snapshot();
+    if (ready.phase != Service::Phase::Ready || stopping.load()) return 1;
+    report("bound", port, ready, 0);
+    while (!stopping.load() && Clock::now() < end) {
+        std::erase_if(connections, [](const auto& connection) { return connection.exited->load(); });
+        const auto state = service.snapshot();
+        if (state.phase != Service::Phase::Ready || connection_failure.load()) { failed = true; break; }
+        const auto now = Clock::now();
+        if (inspect.exchange(false) && reports < max_status) {
+            report("status", port, state, connections.size());
+            ++reports;
+        }
+        if (now >= renewal) {
+            if (!service.renew_lifecycle(state.generation, now + scoped_stream_wire::lease_window)) {
+                failed = true;
+                break;
+            }
+            renewal = Clock::now() + 700ms;
+        }
+        if (connections.size() >= max_connections) {
+            std::this_thread::sleep_for(15ms);
+            continue;
+        }
+        auto entry = listener->accept_until(Clock::now() + 20ms);
+        if (entry.status == http::AcceptStatus::Exhausted) std::this_thread::sleep_for(20ms);
+        if (entry.status != http::AcceptStatus::Accepted) continue;
+        auto socket = std::move(*entry.connection);
+        if (socket.peer_address() != "127.0.0.1" || socket.secure()) continue;
+        auto exited = std::make_shared<std::atomic<bool>>(false);
+        connections.push_back({exited, std::jthread([&, exited, socket = std::move(socket)]() mutable {
+            try {
+                const http::ObservedTcpResponder respond = [&](const auto& head, auto& body, auto& writer,
+                                                               auto deadline, const auto& disconnected) {
+                    if (stopping.load() || Clock::now() >= end) {
+                        if (writer.start(503, {}, 0) == http::StreamStatus::Ready) (void)writer.finish();
+                        return;
+                    }
+                    const auto hosts = std::ranges::count_if(head.headers, [](const auto& h) { return h.name == "host"; });
+                    const bool allowed = hosts == 1 && std::ranges::any_of(head.headers, [&](const auto& h) {
+                        return h.name == "host" && (h.value == address || h.value == localhost);
+                    });
+                    if (!allowed) {
+                        if (writer.start(421, {}, 0) == http::StreamStatus::Ready) (void)writer.finish();
+                        return;
+                    }
+                    (void)service.serve_duplex_loopback(head, body, writer, "127.0.0.1", deadline, disconnected);
+                };
+                (void)std::move(socket).serve_observed(respond, close.get_token());
+            } catch (...) { connection_failure.store(true); }
+            exited->store(true);
+        })});
+    }
+
+    const auto drain_by = Clock::now() + 1300ms;
+    service.begin_drain(drain_by);
+    listener.reset();
+    report("stopping", port, service.snapshot(), connections.size(),
+           std::max(0ms, std::chrono::duration_cast<std::chrono::milliseconds>(drain_by - Clock::now())));
+    const auto terminal = service.join_drained();
+    // The reaped child's HTTP failures are still written by their owners.
+    // Parked keep-alive connections are closed only after that bounded window.
+    const auto finish_by = drain_by + http::late_response_window;
+    while (service.snapshot().connection_owners && Clock::now() < finish_by)
+        std::this_thread::sleep_for(2ms);
+    close.request_stop();
+    connections.clear();
+    report("exit", port, service.snapshot(), 0);
+    return !failed && !connection_failure.load() && terminal == Service::Phase::Graceful ? 0 : 1;
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        if (argc > 1 && std::string_view(argv[1]) == worker::PreparedMuxProcess::command) {
+            if (argc != 6 || std::string_view(argv[5]) != worker::PreparedMuxProcess::leased_scoped_duplex_role)
+                throw std::invalid_argument("wrong private runner child role");
+            return run_prepared_scoped_stream_child(argc, argv);
+        }
+        auto opts = parse(argc, argv);
+        if (!worker::PreparedMuxProcess::spawn_supported()) return 77;
+        return run(std::move(opts));
+    } catch (const std::exception& e) {
+        std::cerr << "private staged service: " << e.what() << '\n';
+        return 1;
+    }
+}

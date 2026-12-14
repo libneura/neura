@@ -869,3 +869,37 @@ replaces the lost child, drains two already owned requests on its
 replacement, and verifies exact reaping and restoration of the parent's
 descriptor count. These are local diagnostic correctness checks, not
 sustained performance, production soak, or W10 results.
+
+#### Internal application runner
+
+The Linux SDK build tree with tests enabled includes
+`neura-private-staged-service`. It is not installed by a component,
+does not add a `neura serve` option, and runs only the explicitly trusted
+V3 image approved by a caller-supplied digest. The digest is an operator
+pin, not a signature or a claim that arbitrary untrusted code is safe.
+
+```text
+neura-private-staged-service --trusted-staged-v3 <approved SHA-256> 127.0.0.1:<port> <image.nvr>
+```
+
+A zero port asks for an ephemeral port. The sealed image, exact V3 ABI,
+authenticated confined child and bounded initial lease must all pass
+before a listener is bound. The runner only accepts IPv4 loopback,
+plain HTTP/1 and a matching local authority. It uses eight connection
+owners at most and the existing two application lanes/256-byte body
+cap. Inputs and outputs remain owned by the originating connection;
+the child receives neither a listening socket nor ambient host
+credentials. It does not accept TLS, configuration or provider
+options. The App is compiled with the stock SDK from private ABI
+source; the SDK does not ship this ABI as a public binding.
+
+The foreground renews the child's bounded process lease during a
+30-second diagnostic run window, then drains; existing per-request
+deadlines and VM caps still apply. SIGTERM or SIGINT closes admissions
+and begins a bounded drain. A fatal child loss closes this listener,
+retires exact owned routes and exits nonzero after reaping rather than
+restarting, replaying or falling back. A new invocation starts a fresh
+App. Lifecycle stdout has numeric resource counts and no request
+content; a bounded number of SIGUSR1 snapshots exposes local owner,
+lane and staged-byte counts. These are internal diagnostics, not a
+deployment protocol, telemetry exporter, or full M7 qualification.

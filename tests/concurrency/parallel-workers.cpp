@@ -819,12 +819,13 @@ void reversible_prefix_native_custody() {
     drained.arrive_and_wait();
     for (auto& worker : workers) worker.join();
     CHECK((results == std::array{225U, 484U, 1089U}));
-    CHECK(pool.authorize_exact_injection_front(batch, exact[0]));
+    { NoAllocation guard; CHECK(pool.authorize_exact_injection_front(batch, exact[0])); }
     CHECK(pool.yield_global(0, exact[0].claim));
     CHECK(pool.restore_exact_injection_suffix(batch, std::span(exact).last(2)));
-    CHECK(pool.take_claim(1)->immediately_after(exact[1].claim));
-    CHECK(pool.take_claim(2)->immediately_after(exact[2].claim));
-    CHECK(pool.take_claim(0)->immediately_after(exact[0].claim));
+    for (const auto i : {1U, 2U, 0U}) {
+        const auto claim = pool.take_claim(i).value();
+        CHECK(claim.immediately_after(exact[i].claim) && pool.complete_claim(i, claim));
+    }
     pool.stop();
 }
 

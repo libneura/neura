@@ -1258,3 +1258,47 @@ boundaries, canonical channel closure, an arithmetic trap and short
 credits, plus cancellation and byte-identical legacy replay. The witness
 is diagnostic evidence of the completed selected turn, not permission
 to reserve a peer or admit a larger native wave.
+
+### Reversible native injection prefix
+
+The strict coordinator offers a bounded, private reservation distinct from
+the existing immediate prefix acquisition. One authority may reserve one
+ordered block of up to eight exact injection heads. Every request names a
+unique idle worker, the full task identity, and the exact preceding tenure
+(or a never-acquired task). A reservation may also name the exact current
+incumbent. Validation includes the final request and requires enough tenure
+space to issue the grant and still reacquire after rollback. A failed request
+does not change any FIFO link, grant, worker ownership, or tenure.
+
+During the reservation, fresh acquisitions and steals cannot bypass an
+unspent prefix. Producers and authorized owners may still append work. The
+opaque coordinator-incarnation and batch serial are checked together with
+full worker/claim identity at settlement. Unspent claims own native custody
+but cannot complete, arm a wait or yield; the authority may authorize only the
+next grant, and only after the exact predecessor no longer owns its claim.
+Authorization does not certify that the predecessor yielded, that a
+canonical poll occurred, or that a guest effect is legal. That decision
+remains with the VM authority.
+
+An authority abandoning work restores its physical continuations and roots
+and waits for all affected native readers to leave before calling rollback.
+Rollback accepts only the exact complete unspent suffix. Under one mutex it
+checks all claims before prepending their existing intrusive slots in
+original order, ahead of work appended during the reservation. Those slots
+already count toward capacity, so even a producer filling the last free slot
+cannot force a late allocation or leave a partial restore. The abandoned
+tenure is not rewound; later acquisition must name it as predecessor. An old
+wait receipt cannot become valid again. Canonical wake provenance stays in
+the VM: an adapter must not treat speculative ownership or rollback as a
+genuine canonical dispatch. Releasing the last restriction wakes waiting
+consumers. Terminal stop invalidates the batch, discards runnable slots, and
+leaves exact held owners able to drain their claims.
+
+The standalone native fixture covers wrong and stale final receipts,
+predecessor liveness, slot exhaustion, full and partial-prefix restoration,
+concurrent blocked acquisition, stop races, and coordinator-address reuse.
+This is coordinator behavior, not a VM activation. The existing resident
+W2 and reference paths do not use the reversible API. A wider VM cohort
+still needs whole-turn receipts, complete rooted frame returns, canonical
+poll/requeue and credit validation, and ordinary fallback for a rejected
+unspent suffix.

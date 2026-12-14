@@ -5008,7 +5008,7 @@ private:
                      (resident_channel_mode() && (state == TaskState::Sending || state == TaskState::Receiving))) {
                 std::optional<ResidentScopeStats::ChannelWake> stamp;
                 if (resident_pair_channel_mode() && (state == TaskState::Sending || state == TaskState::Receiving))
-                    stamp = {turn.id, scheduler_->ticks, channel(turn.task.waiting_for).number};
+                    stamp = ResidentScopeStats::ChannelWake{turn.id, scheduler_->ticks, channel(turn.task.waiting_for).number};
                 resident_scope_->park(turn.id, state, stamp);
             }
             else std::terminate(); // Rejected by resident profile validation.

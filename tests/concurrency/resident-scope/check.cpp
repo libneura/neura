@@ -33,7 +33,7 @@ struct Snapshot {
     std::vector<std::uint64_t> schedule, functions;
     std::vector<Observer::Row> events;
     std::optional<nvm::ResidentScopeStats> native;
-    std::uint64_t first_pair_budget_refusal = 0;
+    std::uint64_t first_pair_budget_refusal = 0, first_channel_pair_budget_refusal = 0;
 };
 
 nvm::RunLimits settings(bool native, std::uint64_t steps, std::uint64_t task_cap, unsigned quantum) {
@@ -78,9 +78,12 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
             const auto before = execution.steps();
             const auto event = execution.advance_slice(allowance);
             check(execution.steps() - before <= allowance, "resident worker spent past its caller's exact slice");
-            if (pair && !result.first_pair_budget_refusal) {
+            if (pair && (!result.first_pair_budget_refusal || (channels && !result.first_channel_pair_budget_refusal))) {
                 const auto stats = execution.resident_scope_stats();
-                if (stats && stats->pair_budget_refusals) result.first_pair_budget_refusal = execution.steps();
+                if (stats && stats->pair_budget_refusals && !result.first_pair_budget_refusal)
+                    result.first_pair_budget_refusal = execution.steps();
+                if (stats && stats->channel_pair_budget_refusals && !result.first_channel_pair_budget_refusal)
+                    result.first_channel_pair_budget_refusal = execution.steps();
             }
             if (!event) continue;
             result.outcome = *event;
@@ -339,8 +342,9 @@ void verify_resident_channels(const nvr::Image& image, const nvr::Image& buffere
 void verify_resident_channel_pairs(const nvr::Image& image, const nvr::Image& buffered) {
     constexpr auto heap = std::uint64_t{1} << 26, handles = std::uint64_t{1} << 32;
     const auto native = [&](const nvr::Image& media, unsigned slice, unsigned quantum,
-                            std::span<const std::string> args, bool wrong_head = false, bool stale_result = false) {
-        return run(media, true, slice, quantum, args, 100'000, 32, heap, handles, true, wrong_head, stale_result, true);
+                            std::span<const std::string> args, bool wrong_head = false, bool stale_result = false,
+                            std::uint64_t steps = 100'000) {
+        return run(media, true, slice, quantum, args, steps, 32, heap, handles, true, wrong_head, stale_result, true);
     };
     const auto lifecycle = [](const Snapshot& sample) {
         const auto& stats = *sample.native;
@@ -362,8 +366,16 @@ void verify_resident_channel_pairs(const nvr::Image& image, const nvr::Image& bu
                   stats.completed == 5 && !stats.stopped_channel_waits,
                   "compiled channel cohort did not park, close, send correct words, and join");
             if (slice == 1) {
-                check(stats.channel_pair_budget_refusals && !stats.pairs_issued && !stats.channel_pair_overlaps,
+                const auto cap = resident.first_channel_pair_budget_refusal;
+                check(cap && stats.channel_pair_budget_refusals && !stats.pairs_issued && !stats.channel_pair_overlaps,
                       "one-step cutoff granted a second credit or did not reach a real channel-pair candidate");
+                const auto capped_reference = run(image, false, 7, quantum, {}, cap);
+                const auto capped = native(image, 7, quantum, {}, false, false, cap);
+                same(capped_reference, capped);
+                lifecycle(capped);
+                check(capped.outcome.trap.kind == nvm::TrapKind::StepLimit && capped.steps == cap &&
+                      capped.native->channel_pair_budget_refusals && !capped.native->channel_pair_overlaps,
+                      "global step cap changed the canonical outcome or charged a second woken task");
             } else {
                 const auto& a = stats.first_channel_pair[0];
                 const auto& b = stats.first_channel_pair[1];

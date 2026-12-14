@@ -4,6 +4,7 @@
 #include "jit/jit.hpp"
 #include "nvr/image.hpp"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>

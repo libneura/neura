@@ -4429,7 +4429,7 @@ if(BUILD_TESTING)
     # This intentionally lists the focused scheduler changes and their legacy
     # boundary checks, not the production qualification or performance suite.
     set(neura_scheduler_diagnostics
-        nvm-resource-budget nvm-internal-parallel-trace nvm-parallel-workers
+        nvm-resource-budget nvm-internal-parallel-trace nvm-parallel-workers nvm-internal-resident-scope
         backend-concurrent-edge-cards backend-concurrent-object-mark backend-gc-journal backend-gc-journal-run
         nvm-mutator-rendezvous nvm-rendezvous-roots nvm-h1-host-join-roots nvm-private-heap-read-gate nvm-internal-shared-heap-proof
         nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-channel-claim-replay nvm-observable-channel-stream nvm-observable-cancel-batch nvm-observable-scope-deadline nvm-observable-clock-checkpoint nvm-observable-ordinary-async-host nvm-observable-mixed-async-scope nvm-observable-cancellable-host-choice nvm-worker-join-completion nvm-internal-channel-replay

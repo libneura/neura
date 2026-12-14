@@ -1510,7 +1510,6 @@ public:
 
     // A concurrent image needs a positive quantum; reject it before any run state exists.
     void check_task_settings() const {
-        check_observable_profile();
         if (limits_.scheduler_execution == SchedulerExecution::ResidentScope) {
 #ifdef NEURA_WASM_RUNTIME
             throw std::invalid_argument("resident scope dispatcher requires a native execution");
@@ -1518,6 +1517,7 @@ public:
             check_resident_scope_settings();
 #endif
         }
+        check_observable_profile();
         if (image_.transferable_layouts && limits_.task_quantum == 0) {
             throw std::invalid_argument("task quantum must be positive");
         }
@@ -9682,8 +9682,11 @@ private:
             limits_.tier_shadow || tier_shadow_enabled() || limits_.chooser || limits_.task_dump ||
             limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence ||
             limits_.prepared_spawn_evidence || limits_.reference_pair_reservation ||
-            limits_.background_heap_release || limits_.verify_background_mark ||
-            limits_.host_scope_tracking || limits_.scoped_app_request_steps || limits_.channel_commit_observer)
+            limits_.background_heap_release || limits_.verify_background_mark || limits_.verify_concurrent_object_mark ||
+            limits_.observable_stream || limits_.host_scope_tracking || limits_.scoped_app_request_steps ||
+            limits_.scoped_app_credit_lanes || limits_.channel_commit_observer ||
+            std::getenv("NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT") || std::getenv("NEURA_VERIFY_H1_HOST_ROOTS") ||
+            std::getenv("NEURA_VERIFY_VM_ROOTS") || std::getenv("NEURA_EXPERIMENT_GC_JOURNAL"))
             throw std::invalid_argument("resident scope admission: requires an isolated host-free tier-0 root execution");
         if (limits_.max_tasks > ResidentScopeDispatcher::capacity)
             throw std::invalid_argument("resident scope admission: max_tasks exceeds 32 live tickets");

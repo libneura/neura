@@ -1,4 +1,5 @@
 #include "nvm/machine.hpp"
+#include "nvm/parallel_trace.hpp"
 #include "nvm/trace_file.hpp"
 #include "nvr/format.hpp"
 
@@ -224,6 +225,17 @@ int main(int argc, char** argv) {
               "root-capacity refusal fixture is not an ordinary legal recursive program");
         reject(recursive, settings(true, 100'000, 32, 1), "recursive call chain");
         reject(image, settings(true, 100'000, 33, 1), "max_tasks");
+        {
+            namespace pt = nvm::parallel_trace;
+            pt::ObservableChannelStream stream(pt::Manifest{}, 4);
+            auto limits = settings(true, 100'000, 32, 1);
+            limits.observable_stream = &stream;
+            reject(image, limits, "resident scope admission");
+            check(stream.state() == pt::State::open, "incompatible resident scope attached observable authority");
+            limits.observable_stream = nullptr;
+            limits.verify_concurrent_object_mark = true;
+            reject(image, limits, "resident scope admission");
+        }
         {
             auto limits = settings(true, 100'000, 32, 1);
             nvm::Execution execution(image, std::span<const std::string>{}, limits);

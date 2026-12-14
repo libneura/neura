@@ -654,7 +654,7 @@ set(neura_diagnostic_pages_inc "")
 foreach(page IN LISTS neura_diagnostic_pages)
     get_filename_component(code "${page}" NAME_WE)
     file(READ "${page}" text)
-    string(APPEND neura_diagnostic_pages_inc "{\"${code}\", R\"neura_page(${text})neura_page\"},\n")
+    string(APPEND neura_diagnostic_pages_inc "{\"${code}\", R\"neura_page(${text})neura_page\"sv},\n")
 endforeach()
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/neura/diagnostic_pages.inc"
     CONTENT "${neura_diagnostic_pages_inc}" @ONLY)

@@ -10,11 +10,32 @@
 #include <iostream>
 #include <latch>
 #include <memory>
+#include <new>
 #include <stdexcept>
 #include <thread>
 #include <type_traits>
 
 using neura::nvm::ParallelWorkers;
+
+static_assert(!std::is_constructible_v<ParallelWorkers::InjectionBatch, std::uint64_t, std::uint64_t>);
+namespace {
+thread_local bool no_allocation = false;
+struct NoAllocation {
+    NoAllocation() { no_allocation = true; }
+    ~NoAllocation() { no_allocation = false; }
+};
+}
+
+void* operator new(std::size_t size) {
+    if (no_allocation) std::abort();
+    if (auto* p = std::malloc(size ? size : 1)) return p;
+    throw std::bad_alloc();
+}
+void* operator new[](std::size_t size) { return ::operator new(size); }
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { ::operator delete(p); }
+void operator delete(void* p, std::size_t) noexcept { ::operator delete(p); }
+void operator delete[](void* p, std::size_t) noexcept { ::operator delete(p); }
 
 static_assert(!std::is_constructible_v<ParallelWorkers::Claim, ParallelWorkers::Task, std::uint64_t>,
               "Only the coordinator may mint an execution claim");
@@ -655,6 +676,161 @@ void exact_injection_prefix_competes_atomically(bool stop) {
     for (unsigned i = 0; i < 4; ++i) CHECK(!pool.try_take_claim(i));
 }
 
+void reversible_prefix_exact_fifo(bool commit_first) {
+    using Request = ParallelWorkers::InjectionRequest;
+    using Grant = ParallelWorkers::InjectionGrant;
+    ParallelWorkers pool(4, 5, ParallelWorkers::Ownership::StrictClaims);
+    const auto a = pool.submit(100).value();
+    const auto a_claim = pool.take_claim(0).value();
+    const auto b = pool.submit(101).value();
+    const auto old_b = pool.take_claim(1).value();
+    const auto wait = pool.arm_claim_wait(1, old_b, ParallelWorkers::WaitQueue::Injection).value();
+    CHECK(pool.commit_claim_park(1, old_b, wait) && pool.notify_claim(wait));
+    const auto c = pool.submit(102).value();
+    const auto r = pool.submit(103).value();
+    const std::array requests{Request{1, b, old_b}, Request{2, c, {}}};
+    std::array<std::optional<Grant>, 2> granted{};
+    auto wrong = requests;
+    ++wrong.back().task.payload;
+    CHECK(!pool.reserve_exact_injection_prefix(wrong, granted) && !granted[0] && !granted[1]);
+    wrong = requests;
+    wrong.back().worker = 0; // Occupied last lane.
+    CHECK(!pool.reserve_exact_injection_prefix(wrong, granted) && !granted[0] && !granted[1]);
+    const auto batch = [&] { NoAllocation guard; return pool.reserve_exact_injection_prefix(requests, granted).value(); }();
+    const std::array all{*granted[0], *granted[1]};
+    CHECK(all[0].claim.immediately_after(old_b) && all[1].claim.initial_tenure());
+    CHECK(!pool.notify_claim(wait) && !pool.cancel_claim_wait(wait));
+    CHECK(!pool.try_take_claim(3) && !pool.try_take_exact_injection_claim(3, r) && !pool.try_steal_claim(3, 0));
+    CHECK(pool.owns_claim(1, all[0].claim) && !pool.yield_global(1, all[0].claim) &&
+          !pool.complete_claim(1, all[0].claim) && !pool.arm_claim_wait(1, all[0].claim));
+    CHECK(!pool.authorize_exact_injection_front(batch, all[1]));
+    auto corrupt = all;
+    ++corrupt.back().worker;
+    CHECK(!pool.restore_exact_injection_suffix(batch, corrupt)); // Wrong last lane, neither lost.
+    CHECK(!pool.restore_exact_injection_suffix(batch, std::span(all).last(1)));
+    CHECK(pool.owns_claim(1, all[0].claim) && pool.owns_claim(2, all[1].claim));
+    const auto tail = pool.submit(104).value(); // Fill remaining capacity during batch.
+    CHECK(!pool.submit(105));
+    CHECK(pool.yield_global(0, a_claim)); // Incumbent A commits and appends.
+    if (commit_first) {
+        CHECK(pool.authorize_exact_injection_front(batch, all[0]));
+        CHECK(!pool.authorize_exact_injection_front(batch, all[0]));
+        CHECK(pool.yield_global(1, all[0].claim)); // B commits and appends.
+        CHECK(!pool.restore_exact_injection_suffix(batch, all));
+    }
+    const auto suffix = std::span(all).subspan(commit_first);
+    { NoAllocation guard; CHECK(pool.restore_exact_injection_suffix(batch, suffix)); }
+    CHECK(!pool.restore_exact_injection_suffix(batch, suffix));
+    CHECK(!pool.submit(105));
+    CHECK(!pool.owns_claim(2, all[1].claim) && !pool.complete_claim(2, all[1].claim));
+    const auto take = [&](std::size_t worker, ParallelWorkers::Task task,
+                          std::optional<ParallelWorkers::Claim> previous = {}) {
+        const std::array request{Request{worker, task, previous}};
+        std::array<std::optional<ParallelWorkers::Claim>, 1> next{};
+        CHECK(pool.try_take_exact_injection_prefix(request, next));
+        CHECK(next[0]->task() == task);
+        if (previous) CHECK(next[0]->immediately_after(*previous));
+        return *next[0];
+    };
+    if (!commit_first) {
+        const auto resumed_b = take(1, b, all[0].claim);
+        CHECK(!pool.complete_claim(1, all[0].claim) && !pool.cancel_claim_wait(wait));
+        CHECK(pool.complete_claim(1, resumed_b));
+    }
+    const auto resumed_c = take(2, c, all[1].claim);
+    CHECK(!pool.yield_global(2, all[1].claim) && pool.complete_claim(2, resumed_c));
+    CHECK(pool.complete_claim(3, take(3, r)));
+    CHECK(pool.complete_claim(3, take(3, tail)));
+    CHECK(pool.complete_claim(0, take(0, a, a_claim)));
+    if (commit_first) CHECK(pool.complete_claim(1, take(1, b, all[0].claim)));
+    CHECK(!pool.try_take_claim(0));
+}
+
+void reversible_prefix_blocks_competition(bool stop) {
+    using Request = ParallelWorkers::InjectionRequest;
+    using Grant = ParallelWorkers::InjectionGrant;
+    ParallelWorkers pool(4, 3, ParallelWorkers::Ownership::StrictClaims);
+    const auto a = pool.submit(201).value(), b = pool.submit(202).value();
+    CHECK(pool.submit(203)); // A competing take must not steal this tail.
+    const std::array requests{Request{0, a, {}}, Request{1, b, {}}};
+    std::array<std::optional<Grant>, 2> granted{};
+    const auto batch = pool.reserve_exact_injection_prefix(requests, granted).value();
+    const std::array all{*granted[0], *granted[1]};
+    std::barrier start(3);
+    std::latch rejected(1);
+    std::atomic<unsigned> winners = 0;
+    const auto take = [&] {
+        start.arrive_and_wait();
+        std::optional<ParallelWorkers::Claim> claim;
+        try { claim = pool.take_claim(2); }
+        catch (const std::logic_error&) { rejected.count_down(); return; }
+        CHECK(++winners == 1);
+        if (stop) CHECK(!claim);
+        else CHECK(claim && claim->task() == a && claim->immediately_after(all[0].claim) &&
+                   pool.complete_claim(2, *claim));
+    };
+    std::jthread contender(take), other(take);
+    start.arrive_and_wait();
+    rejected.wait(); // Real blocked competing take although an injection tail exists.
+    if (stop) pool.stop();
+    else CHECK(pool.restore_exact_injection_suffix(batch, all));
+    contender.join();
+    other.join();
+    CHECK(winners == 1);
+}
+
+void reversible_prefix_stop_race() {
+    using Request = ParallelWorkers::InjectionRequest;
+    using Grant = ParallelWorkers::InjectionGrant;
+    ParallelWorkers pool(2, 2, ParallelWorkers::Ownership::StrictClaims);
+    const auto a = pool.submit(211).value(), b = pool.submit(212).value();
+    const std::array requests{Request{0, a, {}}, Request{1, b, {}}};
+    std::array<std::optional<Grant>, 2> granted{};
+    const auto batch = pool.reserve_exact_injection_prefix(requests, granted).value();
+    const std::array all{*granted[0], *granted[1]};
+    std::barrier start(2);
+    bool restored = false;
+    std::jthread actor([&] { start.arrive_and_wait(); restored = pool.restore_exact_injection_suffix(batch, all); });
+    start.arrive_and_wait();
+    pool.stop();
+    actor.join();
+    CHECK(!pool.authorize_exact_injection_front(batch, all[0]) && !pool.restore_exact_injection_suffix(batch, all));
+    CHECK(pool.complete_claim(0, all[0].claim) == !restored);
+    CHECK(pool.complete_claim(1, all[1].claim) == !restored);
+    CHECK(!pool.try_take_claim(0) && !pool.try_take_claim(1));
+}
+
+void reversible_prefix_receipt_aba() {
+    using Request = ParallelWorkers::InjectionRequest;
+    using Grant = ParallelWorkers::InjectionGrant;
+    alignas(ParallelWorkers) std::byte storage[sizeof(ParallelWorkers)];
+    auto* pool = std::construct_at(reinterpret_cast<ParallelWorkers*>(storage), 1, 1,
+                                   ParallelWorkers::Ownership::StrictClaims);
+    const std::array first{Request{0, pool->submit(301).value(), {}}};
+    std::array<std::optional<Grant>, 1> granted{};
+    const auto old = pool->reserve_exact_injection_prefix(first, granted).value();
+    pool->stop();
+    CHECK(pool->complete_claim(0, granted[0]->claim));
+    std::destroy_at(pool);
+    pool = std::construct_at(reinterpret_cast<ParallelWorkers*>(storage), 1, 1,
+                             ParallelWorkers::Ownership::StrictClaims);
+    const std::array requests{Request{0, pool->submit(301).value(), {}}};
+    granted[0].reset();
+    const auto batch = pool->reserve_exact_injection_prefix(requests, granted).value();
+    const std::array exact{*granted[0]};
+    CHECK(!pool->restore_exact_injection_suffix(old, exact) && !pool->authorize_exact_injection_front(old, exact[0]));
+    CHECK(pool->restore_exact_injection_suffix(batch, exact));
+    const std::array again{Request{0, requests[0].task, exact[0].claim}};
+    granted[0].reset();
+    const auto newer = pool->reserve_exact_injection_prefix(again, granted).value();
+    const std::array fresh{*granted[0]};
+    CHECK(!pool->restore_exact_injection_suffix(batch, fresh) && !pool->authorize_exact_injection_front(batch, fresh[0]));
+    CHECK(!pool->restore_exact_injection_suffix(newer, exact));
+    CHECK(pool->authorize_exact_injection_front(newer, fresh[0]) && pool->complete_claim(0, fresh[0].claim));
+    pool->stop();
+    std::destroy_at(pool);
+}
+
 int main() {
     reconstructed_coordinator_rejects_retired_tickets();
     duplicate_waiting_consumers_are_rejected();
@@ -671,6 +847,9 @@ int main() {
     exact_injection_refusal_preserves_local_and_global_order();
     exact_injection_rejects_aba_and_disabled_mode();
     exact_injection_prefix_conserves_queue_and_tenures();
+    reversible_prefix_exact_fifo(false);
+    reversible_prefix_exact_fifo(true);
+    reversible_prefix_receipt_aba();
     for (unsigned i = 0; i != 100; ++i) {
         concurrent_wake_and_shutdown();
         strict_cancel_park_and_notify_race();
@@ -679,5 +858,8 @@ int main() {
         exact_injection_two_workers_race_for_one_generation(true);
         exact_injection_prefix_competes_atomically(false);
         exact_injection_prefix_competes_atomically(true);
+        reversible_prefix_blocks_competition(false);
+        reversible_prefix_blocks_competition(true);
+        reversible_prefix_stop_race();
     }
 }

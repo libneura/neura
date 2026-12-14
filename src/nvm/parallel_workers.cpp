@@ -119,7 +119,7 @@ std::optional<ParallelWorkers::Claim>
 ParallelWorkers::try_take_exact_injection_claim(std::size_t index, Task expected) {
     if (ownership_ != Ownership::StrictClaims) return std::nullopt;
     std::lock_guard lock(mutex_);
-    if (stopped_ || index >= workers_.size() || injection_.head == empty) return std::nullopt;
+    if (stopped_ || batch_pending() || index >= workers_.size() || injection_.head == empty) return std::nullopt;
     const auto& worker = workers_[index];
     const auto head = injection_.head;
     if (worker.taking || worker.current != empty || ticket(head) != expected ||
@@ -127,33 +127,118 @@ ParallelWorkers::try_take_exact_injection_claim(std::size_t index, Task expected
     return claim_popped(index, pop(injection_));
 }
 
-bool ParallelWorkers::try_take_exact_injection_prefix(std::span<const InjectionRequest> requests,
-                                                         std::span<std::optional<Claim>> claims) {
-    if (ownership_ != Ownership::StrictClaims || requests.empty() || requests.size() != claims.size() ||
-        requests.size() > max_exact_injection_prefix) return false;
-    std::lock_guard lock(mutex_);
-    if (stopped_) return false;
+bool ParallelWorkers::validate_injection_prefix(std::span<const InjectionRequest> requests, bool reversible) const {
+    if (stopped_ || batch_pending() || requests.empty() || requests.size() > max_exact_injection_prefix)
+        return false;
     auto slot = injection_.head;
-    // A read-only pass, including the last lane. No caller receipt, queue
-    // link, tenure, running slot or worker-local fairness state changes.
+    // A read-only pass, including the last lane. No queue links, tenures,
+    // running slots, or worker-local fairness state change on refusal.
     for (std::size_t i = 0; i < requests.size(); ++i) {
         const auto& expected = requests[i];
-        if (slot == empty || expected.worker >= workers_.size() || claims[i]) return false;
+        if (slot == empty || expected.worker >= workers_.size()) return false;
         const auto& worker = workers_[expected.worker];
         if (worker.taking || worker.current != empty || ticket(slot) != expected.task) return false;
         const auto& record = slots_[slot];
-        // Woken slots may retain their former worker solely for wait routing;
-        // FIFO membership, Runnable state and absent live claim are decisive.
-        if (record.state != State::Runnable ||
-            record.tenure == std::numeric_limits<std::uint64_t>::max()) return false;
+        // Reversible reservations must leave one fresh tenure for reuse.
+        const auto last = std::numeric_limits<std::uint64_t>::max() - (reversible ? 1 : 0);
+        if (record.state != State::Runnable || record.tenure >= last) return false;
         if (expected.previous ? Claim{expected.task, record.tenure} != *expected.previous : record.tenure != 0)
             return false;
         for (std::size_t j = 0; j < i; ++j)
             if (requests[j].worker == expected.worker || requests[j].task == expected.task) return false;
         slot = record.next;
     }
+    return true;
+}
+
+bool ParallelWorkers::try_take_exact_injection_prefix(std::span<const InjectionRequest> requests,
+                                                     std::span<std::optional<Claim>> claims) {
+    if (ownership_ != Ownership::StrictClaims || requests.size() != claims.size()) return false;
+    std::lock_guard lock(mutex_);
+    if (!validate_injection_prefix(requests, false)) return false;
+    for (const auto& claim : claims)
+        if (claim) return false;
     for (std::size_t i = 0; i < requests.size(); ++i)
         claims[i] = claim_popped(requests[i].worker, pop(injection_));
+    return true;
+}
+
+std::optional<ParallelWorkers::InjectionBatch> ParallelWorkers::reserve_exact_injection_prefix(
+    std::span<const InjectionRequest> requests, std::span<std::optional<InjectionGrant>> grants) {
+    if (ownership_ != Ownership::StrictClaims || requests.size() != grants.size()) return std::nullopt;
+    std::lock_guard lock(mutex_);
+    if (batch_serial_ == std::numeric_limits<std::uint64_t>::max() || !validate_injection_prefix(requests, true))
+        return std::nullopt;
+    for (const auto& grant : grants)
+        if (grant) return std::nullopt;
+    batch_size_ = requests.size();
+    for (std::size_t i = 0; i < batch_size_; ++i) {
+        const auto worker = requests[i].worker;
+        const auto slot = pop(injection_);
+        const InjectionGrant grant{worker, claim_popped(worker, slot)};
+        slots_[slot].unspent_prefix = true;
+        grants[i] = batch_grants_[i] = grant;
+    }
+    return InjectionBatch{incarnation_, ++batch_serial_};
+}
+
+bool ParallelWorkers::batch_matches(const InjectionBatch& batch) const {
+    return !stopped_ && batch_pending() && batch.incarnation_ == incarnation_ && batch.serial_ == batch_serial_;
+}
+
+bool ParallelWorkers::batch_owns(const InjectionGrant& grant) const {
+    if (!owned(grant.worker, grant.claim)) return false;
+    const auto& slot = slots_[grant.claim.task().slot];
+    return slot.unspent_prefix && slot.state == State::Running && slot.worker == grant.worker && slot.next == empty;
+}
+
+void ParallelWorkers::clear_batch() noexcept {
+    for (auto i = batch_front_; i < batch_size_; ++i)
+        batch_grants_[i].reset();
+    batch_front_ = batch_size_ = 0;
+}
+
+bool ParallelWorkers::authorize_exact_injection_front(const InjectionBatch& batch, const InjectionGrant& grant) {
+    if (ownership_ != Ownership::StrictClaims) return false;
+    std::lock_guard lock(mutex_);
+    if (!batch_matches(batch) || batch_grants_[batch_front_] != grant || !batch_owns(grant)) return false;
+    slots_[grant.claim.task().slot].unspent_prefix = false;
+    batch_grants_[batch_front_++].reset();
+    if (!batch_pending()) {
+        clear_batch();
+        ready_.notify_all();
+    }
+    return true;
+}
+
+bool ParallelWorkers::restore_exact_injection_suffix(const InjectionBatch& batch,
+                                                      std::span<const InjectionGrant> suffix) {
+    if (ownership_ != Ownership::StrictClaims) return false;
+    std::lock_guard lock(mutex_);
+    if (!batch_matches(batch) || suffix.size() != batch_size_ - batch_front_ ||
+        suffix.size() > slots_.size() - runnable_) return false;
+    for (std::size_t i = 0; i < suffix.size(); ++i)
+        if (batch_grants_[batch_front_ + i] != suffix[i] || !batch_owns(suffix[i])) return false;
+
+    // Intrusive, fixed slots: one locked publication, no callback or
+    // allocation. Preserve pending injection work, including tail appends
+    // by earlier authorized claims while the unspent suffix was fenced.
+    for (std::size_t i = suffix.size(); i != 0; --i) {
+        const auto& grant = suffix[i - 1];
+        const auto index = grant.claim.task().slot;
+        auto& slot = slots_[index];
+        workers_[grant.worker].current = empty;
+        slot.worker = empty;
+        slot.operation = 0;
+        slot.notified = slot.unspent_prefix = false;
+        slot.state = State::Runnable;
+        slot.next = injection_.head;
+        injection_.head = index;
+        if (injection_.tail == empty) injection_.tail = index;
+        ++runnable_;
+    }
+    clear_batch();
+    ready_.notify_all();
     return true;
 }
 
@@ -165,7 +250,7 @@ std::optional<ParallelWorkers::Claim> ParallelWorkers::try_steal_claim(std::size
     const auto& worker = workers_[index];
     if (worker.taking || worker.current != empty)
         throw std::logic_error("parallel worker already has a consumer");
-    if (stopped_ || index == peer || workers_[peer].local.head == empty) return std::nullopt;
+    if (stopped_ || batch_pending() || index == peer || workers_[peer].local.head == empty) return std::nullopt;
     return claim_popped(index, pop(workers_[peer].local));
 }
 
@@ -180,8 +265,8 @@ std::optional<ParallelWorkers::Claim> ParallelWorkers::take_owned(std::size_t in
         bool& taking;
         ~ClearTaking() { taking = false; }
     } clear{worker.taking};
-    if (block) ready_.wait(lock, [&] { return stopped_ || runnable_ != 0; });
-    if (stopped_ || runnable_ == 0) return std::nullopt;
+    if (block) ready_.wait(lock, [&] { return stopped_ || (!batch_pending() && runnable_ != 0); });
+    if (stopped_ || batch_pending() || runnable_ == 0) return std::nullopt;
 
     std::size_t slot;
     if (injection_.head != empty &&
@@ -218,7 +303,8 @@ bool ParallelWorkers::complete(std::size_t worker, Task task) {
 bool ParallelWorkers::complete_claim(std::size_t worker, Claim claim) {
     if (ownership_ != Ownership::StrictClaims) return false;
     std::lock_guard lock(mutex_);
-    return owned(worker, claim) && complete_owned(worker, claim.task_);
+    return owned(worker, claim) && (!slots_[claim.task_.slot].unspent_prefix || stopped_) &&
+           complete_owned(worker, claim.task_);
 }
 
 bool ParallelWorkers::owns_claim(std::size_t worker, const Claim& claim) {
@@ -252,7 +338,8 @@ bool ParallelWorkers::yield_claim(std::size_t worker, Claim claim, WaitQueue que
     std::lock_guard lock(mutex_);
     if (stopped_ || !owned(worker, claim)) return false;
     auto& slot = slots_[claim.task_.slot];
-    if (slot.state != State::Running || slot.tenure == std::numeric_limits<std::uint64_t>::max()) return false;
+    if (slot.state != State::Running || slot.unspent_prefix ||
+        slot.tenure == std::numeric_limits<std::uint64_t>::max()) return false;
     workers_[worker].current = empty;
     slot.worker = empty;
     slot.operation = 0;
@@ -269,7 +356,7 @@ bool ParallelWorkers::valid(ClaimWait wait) const {
 
 std::optional<std::uint64_t> ParallelWorkers::arm_wait_owned(std::size_t index, WaitQueue queue) {
     auto& slot = slots_[index];
-    if (stopped_ || slot.state != State::Running || serial_ == std::numeric_limits<std::uint64_t>::max() ||
+    if (stopped_ || slot.state != State::Running || slot.unspent_prefix || serial_ == std::numeric_limits<std::uint64_t>::max() ||
         slot.tenure == std::numeric_limits<std::uint64_t>::max()) return std::nullopt;
     slot.state = State::Parking;
     slot.operation = ++serial_;
@@ -363,6 +450,7 @@ bool ParallelWorkers::cancel_claim_wait(ClaimWait wait) {
 void ParallelWorkers::stop() {
     std::lock_guard lock(mutex_);
     stopped_ = true;
+    clear_batch();
     injection_ = {};
     for (auto& worker : workers_) worker.local = {};
     for (std::size_t i = 0; i < slots_.size(); ++i) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -111,6 +112,43 @@ public:
     // to publish VM effects, roots, or any user's logical scheduling event.
     bool try_take_exact_injection_prefix(std::span<const InjectionRequest> requests,
                                          std::span<std::optional<Claim>> claims);
+    struct InjectionGrant {
+        std::size_t worker;
+        Claim claim;
+        bool operator==(const InjectionGrant&) const = default;
+    };
+
+    class InjectionBatch {
+    public:
+        bool operator==(const InjectionBatch&) const = default;
+
+    private:
+        friend class ParallelWorkers;
+        InjectionBatch(std::uint64_t incarnation, std::uint64_t serial) : incarnation_(incarnation), serial_(serial) {}
+        std::uint64_t incarnation_;
+        std::uint64_t serial_;
+    };
+
+    // A reversible prefix issues exact physical claims but fences all new
+    // takes/steals until the unspent suffix has been resolved. One batch per
+    // coordinator; the authority must settle it, or stop and drain. Unspent
+    // claims may read caller-owned immutable continuation state but cannot
+    // yield, complete, or arm a wait. Other owners and producers may append.
+    std::optional<InjectionBatch> reserve_exact_injection_prefix(
+        std::span<const InjectionRequest> requests, std::span<std::optional<InjectionGrant>> grants);
+
+    // Release the restriction on precisely the next exact grant. This API
+    // does NOT authorize a language effect or certify that the turn is legal.
+    bool authorize_exact_injection_front(const InjectionBatch& batch, const InjectionGrant& grant);
+
+    // Return the ENTIRE remaining ordered suffix to the shared FIFO head,
+    // keeping issued tenures consumed. The caller must first restore its
+    // suspended frames/roots, cease all reads by these owners and retain
+    // these grants as the predecessor tickets for subsequent reacquisition.
+    // Refusals perform no writes. stop() invalidates the batch and allows
+    // exact held claims to complete instead of publishing runnable work.
+    bool restore_exact_injection_suffix(const InjectionBatch& batch, std::span<const InjectionGrant> suffix);
+
     // Take only the specified peer's local head; does not wait for work
     // and never consumes injection or the caller's own local queue.
     std::optional<Claim> try_steal_claim(std::size_t worker, std::size_t peer);
@@ -171,6 +209,7 @@ private:
         std::size_t next = empty;
         std::size_t worker = empty;
         bool notified = false;
+        bool unspent_prefix = false;
         WaitQueue wait_queue = WaitQueue::Local;
     };
     struct Queue {
@@ -198,6 +237,15 @@ private:
     std::size_t runnable_ = 0;
     std::uint64_t serial_ = 0;
     bool stopped_ = false;
+
+    std::uint64_t batch_serial_ = 0;
+    std::array<std::optional<InjectionGrant>, max_exact_injection_prefix> batch_grants_;
+    std::size_t batch_front_ = 0, batch_size_ = 0;
+    bool batch_pending() const { return batch_front_ != batch_size_; }
+    bool batch_matches(const InjectionBatch& batch) const;
+    bool batch_owns(const InjectionGrant& grant) const;
+    bool validate_injection_prefix(std::span<const InjectionRequest> requests, bool reversible) const;
+    void clear_batch() noexcept;
 
     void push(Queue& queue, std::size_t slot);
     std::size_t pop(Queue& queue);

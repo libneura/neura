@@ -5082,7 +5082,7 @@ private:
     ResidentRequeueProbe* resident_requeue_probe_ = nullptr;
 
     void attach_resident_requeue_probe(ResidentRequeueProbe& probe) {
-        if (started_ || resident_requeue_probe_ || !resident_pair_mode())
+        if (started_ || resident_requeue_probe_ || (!resident_pair_mode() && !resident_cohort_mode()))
             throw std::invalid_argument("resident requeue probe requires an unstarted private pair execution");
         resident_requeue_probe_ = &probe;
     }
@@ -10433,7 +10433,7 @@ private:
             return word.kind == nvr::TypeKind::Signed && word.width == 32;
         };
         if ((pair && limits_.task_quantum > 2) ||
-            (!pair && (limits_.reject_first_resident_peer_result || (!cohort && limits_.reject_first_resident_peer_head))))
+            (!pair && !cohort && (limits_.reject_first_resident_peer_result || limits_.reject_first_resident_peer_head)))
             throw std::invalid_argument("resident scope admission: pair profile requires task quantum 1 or 2");
         for (const auto& fn : image_.functions) for (const auto& block : fn.blocks) {
             const auto& graph = image_.graphs[block.graph];
@@ -11389,6 +11389,7 @@ private:
         const auto& anchor = resident.selected_anchor;
         const auto task = schedule.current, tick = schedule.ticks;
         if (!task || frames_.empty() || schedule.runnable.size() < 2 || resident.current_worker != 0 ||
+            !schedule.requests.empty() || !schedule.deadlines.empty() || !schedule.cancellations.empty() ||
             resident.cohort_batch || !anchor.claim || *anchor.claim != resident.live(task) ||
             anchor.scope != current_task().context || anchor.tick != tick || schedule.polls || schedule.deciding ||
             anchor.before_steps >= steps_ || steps_ - anchor.before_steps != 1 || anchor.depth != frames_.size() ||
@@ -11554,6 +11555,13 @@ private:
                         })) ++resident.stats.cohort_effect_rollbacks;
                 }
             }
+        }
+        if (limits_.reject_first_resident_peer_result && !resident.exercised_result_refusal) {
+            resident.exercised_result_refusal = true;
+            if (lanes[1].receipt->matches(tickets[2], *lanes[1].claim, 0)) std::terminate();
+            ++resident.stats.cohort_stale_result_refusals;
+            resident.restore_cohort();
+            return std::nullopt;
         }
         if (!full) {
             ++resident.stats.cohort_endpoint_refusals;

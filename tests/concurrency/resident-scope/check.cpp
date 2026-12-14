@@ -114,6 +114,7 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
     if (cohort && native) {
         limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopeCohort;
         limits.reject_first_resident_peer_head = stale_head;
+        limits.reject_first_resident_peer_result = stale_result;
     }
     limits.schedule = &result.schedule;
     if (!cohort) limits.observer = &observer;
@@ -743,8 +744,14 @@ void verify_q1_cohort(const nvr::Image& image, const nvr::Image& endpoints, cons
     constexpr auto heap = std::uint64_t{1} << 26, handles = std::uint64_t{1} << 32;
     const auto get = [&](const nvr::Image& media, bool resident, unsigned slice,
                          std::span<const std::string> args = {}, std::uint64_t cap = 100'000, bool wrong = false) {
-        return run(media, resident, slice, 1, args, cap, 32, heap, handles, false, wrong,
-                   false, false, false, nullptr, true);
+        nvm::ResidentRequeueProbe probe{&poll_allocation_fence};
+        auto result = run(media, resident, slice, 1, args, cap, 32, heap, handles, false, wrong,
+                          wrong, false, false, resident ? &probe : nullptr, true);
+        if (resident)
+            check(probe.entered_fence == result.native->prepared_poll_requeues &&
+                  probe.left_fence == probe.entered_fence && !poll_allocation_fence.load(std::memory_order_acquire),
+                  "cohort did not preserve the exact canonical no-allocation requeue");
+        return result;
     };
     const auto paired = [&](const nvr::Image& media, unsigned slice, std::span<const std::string> args = {},
                             std::uint64_t cap = 100'000, bool wrong = false) {
@@ -757,7 +764,8 @@ void verify_q1_cohort(const nvr::Image& image, const nvr::Image& endpoints, cons
                   << " waves=" << st.cohorts_issued << " overlap=" << st.cohorts_overlapped
                   << " distinct=" << st.cohorts_distinct_functions << " retired=" << st.cohorts_retired
                   << " restores=" << st.cohort_suffix_restores << " credit=" << st.cohort_budget_refusals
-                  << " head=" << st.cohort_head_refusals << " middle_traps=" << st.cohort_middle_traps
+                  << " credit_restores=" << st.cohort_credit_rollbacks << " effect=" << st.cohort_effect_rollbacks
+                  << " stale=" << st.cohort_stale_result_refusals << " head=" << st.cohort_head_refusals << " middle_traps=" << st.cohort_middle_traps
                   << " unspent=" << st.cohort_unspent_on_trap << " stopped=" << st.stopped_claims
                   << " step=" << got.steps << std::endl;
         return got;
@@ -765,7 +773,8 @@ void verify_q1_cohort(const nvr::Image& image, const nvr::Image& endpoints, cons
     const auto full = paired(image, 0, {}, 100'000, true);
     check(full.outcome.kind == nvm::Event::Kind::Completed && full.outcome.status == 0 &&
           full.native->cohorts_overlapped && full.native->cohorts_distinct_functions &&
-          full.native->cohorts_retired && full.native->cohort_head_refusals == 1,
+          full.native->cohorts_retired && full.native->cohort_head_refusals == 1 &&
+          full.native->cohort_stale_result_refusals == 1,
           "compiled diverse closure cohort did not retire actual three-owner work after stale-head rejection");
     check(full.native->cohort_suffix_restores && full.native->cohort_endpoint_refusals,
           "effect or unavailable endpoint did not restore held FIFO claims");

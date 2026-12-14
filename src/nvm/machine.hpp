@@ -472,7 +472,7 @@ struct ResidentScopeStats {
     std::uint64_t cohorts_retired = 0, cohort_peer_turns = 0, cohort_middle_traps = 0;
     std::uint64_t cohort_budget_refusals = 0, cohort_endpoint_refusals = 0, cohort_suffix_restores = 0;
     std::uint64_t cohort_head_refusals = 0, cohort_unspent_on_trap = 0;
-    std::uint64_t cohort_effect_rollbacks = 0, cohort_credit_rollbacks = 0;
+    std::uint64_t cohort_effect_rollbacks = 0, cohort_credit_rollbacks = 0, cohort_stale_result_refusals = 0;
     std::array<WholeTurnWitness, 3> first_cohort{};
 
 };

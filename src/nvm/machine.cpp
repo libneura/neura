@@ -11057,8 +11057,13 @@ private:
             anchor.tick == tick && anchor.before_steps < initial_step && initial_step - anchor.before_steps == 1 &&
             anchor.depth == depth && anchor.function == frames_.header(depth - 1).function &&
             anchor.block == frames_.header(depth - 1).block && !scheduler_->polls && !scheduler_->deciding;
-        const bool had_competitor = !scheduler_->runnable.empty();
-        const auto original_head = had_competitor ? scheduler_->runnable.front() : UINT64_MAX;
+        // A selected certificate owns a bounded immutable FIFO witness.
+        // Neither native graph execution nor the receipt can choose work.
+        std::array<std::uint64_t, ResidentScopeDispatcher::capacity> ready_before;
+        const auto ready_count = selected_start ? scheduler_->runnable.size() : 0;
+        if (ready_count > ready_before.size()) return std::nullopt;
+        if (ready_count) std::ranges::copy(scheduler_->runnable, ready_before.begin());
+        const bool had_competitor = ready_count != 0;
         if (cancelled(context)) {
             ++resident.stats.reduction_cancel_refusals;
             if (selected_start) ++resident.stats.whole_turn_cancel_refusals;
@@ -11234,8 +11239,9 @@ private:
                     ++resident.stats.whole_turn_uncontended_polls;
                 } else {
                     const auto& suspended = current_task().continuation.suspended();
-                    if (!scheduler_->deciding || !frames_.empty() || scheduler_->runnable.empty() ||
-                        scheduler_->runnable.front() != original_head || scheduler_->runnable.back() != task ||
+                    if (!scheduler_->deciding || !frames_.empty() || scheduler_->runnable.size() != ready_count + 1 ||
+                        scheduler_->runnable.back() != task ||
+                        !std::equal(ready_before.begin(), ready_before.begin() + ready_count, scheduler_->runnable.begin()) ||
                         scheduler_->ticks != anchor.tick || current_task().state != TaskState::Runnable ||
                         current_task().since_tick != tick || resident.current ||
                         resident.find(task).previous != anchor.claim || suspended.size() != plan.depth ||

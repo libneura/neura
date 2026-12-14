@@ -1279,3 +1279,24 @@ It verifies journal shortage, actual rejected queue admission,
 and exact issue/result refusal without publishing or completing
 the affected strict task. It deliberately does not attach to
 the VM dispatcher or qualify ResidentScope replay.
+
+
+### Bounded interleaved issue and terminal receipts
+
+`ResidentReceiptTable` extends the independent Spawn prerequisite
+to up to 32 live logical child receipts, each holding its terminal
+credit across intervening issues and completions. Replay validates
+the full bounded issue/terminal grammar before admitting any work,
+then checks each exact logical operation at preparation. Its table
+is preallocated, and a physical coordinator incarnation, strict
+task slot/generation, and current claim are checked locally but
+never serialized. A reused slot cannot turn a retired or foreign
+receipt into live completion authority.
+
+The `nvm-resident-receipt-table` fixture uses real strict queue
+operations for three issues with overlap, out-of-issue-order
+completion, same-slot reuse, and one-worker park/resume replay.
+The planned exact VM hook qualification, including the earlier
+outer-child Return cut and unchanged state on rejection, is in
+[SpawnTerminalReplay.md](../../tests/concurrency/resident-scope/SpawnTerminalReplay.md).
+The table is not yet attached to ResidentScope or public replay.

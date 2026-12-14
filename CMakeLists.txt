@@ -1619,6 +1619,15 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_test(NAME nvm-resident-issue-admission COMMAND neura_resident_issue_admission_test)
     set_tests_properties(nvm-resident-issue-admission PROPERTIES TIMEOUT 15)
 
+    add_executable(neura_resident_receipt_table_test
+        src/nvm/parallel_workers.cpp src/nvm/parallel_trace.cpp
+        tests/concurrency/resident-scope/receipt-table.cpp)
+    target_include_directories(neura_resident_receipt_table_test PRIVATE src)
+    target_link_libraries(neura_resident_receipt_table_test PRIVATE Threads::Threads)
+    neura_target_defaults(neura_resident_receipt_table_test)
+    add_test(NAME nvm-resident-receipt-table COMMAND neura_resident_receipt_table_test)
+    set_tests_properties(nvm-resident-receipt-table PROPERTIES TIMEOUT 15)
+
     add_executable(neura_mutator_rendezvous_tests
         src/nvm/mutator_rendezvous.cpp tests/concurrency/mutator-rendezvous.cpp)
     target_include_directories(neura_mutator_rendezvous_tests PRIVATE src)

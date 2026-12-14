@@ -1,0 +1,18 @@
+import Std.Program as program;
+
+const child = func(seed: int) -> int {
+    let total = seed;
+    for (let i = 0; i < 8; i++) { total = total * 3 + i; }
+    return total;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let seed = if (args.length == 0) 5 else 7;
+        let expected = if (args.length == 0) 34441 else 47563;
+        scope {
+            let submitted = spawn child(seed);
+            return if (submitted.join() == expected) program.ExitCode.Ok else program.ExitCode.Failure;
+        }
+    };
+);

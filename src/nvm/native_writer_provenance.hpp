@@ -63,6 +63,11 @@ struct WriterProvenanceProbe {
     virtual void oracle_row(const WriterCanonicalRow&) {}
     virtual void oracle_effect(std::uint64_t, WriterCanonicalRow::Effect) {}
     virtual bool pregrant(std::span<const WriterCanonicalRow>) noexcept { return false; }
+    // Invoked only after successful sealing of every exact live loan and
+    // before any legal native write. A real bounded component may commit
+    // its staged journal rows here, but this observer is not an execution
+    // recorder and cannot seal an archive of the entire VM.
+    virtual bool publish_sealed() noexcept { return true; }
     virtual void settled(bool) noexcept {}
 };
 

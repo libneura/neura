@@ -17,6 +17,109 @@ void check(bool condition, const char* message) {
     std::abort();
 }
 
+void verify_scoped_sealed_store_decision() {
+    using Gate = PrivateHeapReadGate;
+    enum class Test { Commit, Refuse, Drop, WithdrawFirst, StopFirst, StopSealed };
+    for (const auto test : {Test::Commit, Test::Refuse, Test::Drop, Test::WithdrawFirst, Test::StopFirst, Test::StopSealed}) {
+        nvr::Image image;
+        image.types = {{nvr::TypeKind::Unsigned, 64, 0}, {nvr::TypeKind::Array, 0, 0}};
+        Heap heap;
+        const std::array<std::uint64_t, 3> old{37, 71, 83};
+        std::array<ManagedRoot, 2> roots;
+        ParallelWorkers native(2, 2, ParallelWorkers::Ownership::StrictClaims);
+        std::array<Gate::WideStorePermit, 2> permits;
+        for (std::size_t i = 0; i < roots.size(); ++i) {
+            const auto handle = heap.create_collection(EntryKind::Array, 1, ElementWidth::W8, old);
+            heap.set_region(heap.find(handle));
+            roots[i] = {handle, 1, EntryKind::Array};
+            const auto task = native.submit(i + 41);
+            check(task.has_value(), "sealed fixture missed native ticket");
+            permits[i] = {*task, roots[i], 1, 119 + i};
+        }
+        Gate gate(heap, native, image, permits);
+        std::latch first(1), armed(2), try_while_ineligible(1), tried(2), settle(1);
+        std::atomic<unsigned> published = 0;
+        const bool will_store = test == Test::Commit || test == Test::StopSealed;
+        const bool will_seal = test != Test::WithdrawFirst && test != Test::StopFirst;
+        const auto worker = [&](unsigned index) {
+            const auto claim = native.take_claim(index);
+            check(claim && claim->task() == permits[index].ticket &&
+                  gate.begin(index, *claim, std::span(roots).subspan(index, 1)), "actual sealed owner claim");
+            if (!index) first.count_down();
+            {
+                auto loan = gate.borrow(index, *claim);
+                check(loan && loan->prepare_wide_store(roots[index].handle, 1, 1, permits[index].bits) ==
+                           Gate::Store::Prepared, "actual sealed owner must arm before decision");
+                armed.count_down();
+                try_while_ineligible.wait();
+                check(loan->commit_wide_store() == Gate::Store::Refused, "armed or sealed alone made a physical store");
+                if (test == Test::WithdrawFirst && !index)
+                    check(loan->withdraw_prepared_store(), "early cooperative loss must close the decision");
+                if (will_seal)
+                    check(!loan->withdraw_prepared_store() && !gate.seal_prepared_pair(),
+                          "sealed worker can neither withdraw nor publish");
+                tried.count_down();
+                settle.wait();
+                if (will_store) {
+                    check(published.load(std::memory_order_acquire) == 1,
+                          "writer became eligible before the publication callback");
+                    check(loan->commit_wide_store() == Gate::Store::Written, "published sealed store never happened");
+                }
+                check(loan->commit_wide_store() == Gate::Store::Refused, "store repeated or survived refusal");
+            }
+            check(gate.finish(index, *claim) && native.complete_claim(index, *claim), "release exact owner once");
+        };
+        std::jthread a(worker, 0);
+        first.wait();
+        std::jthread b_thread(worker, 1);
+        armed.wait();
+        if (test == Test::StopFirst) gate.stop();
+        if (will_seal) {
+            auto token = gate.seal_prepared_pair();
+            check(token && !gate.abort_prepared_pair() && !gate.grant_prepared_pair(), "seal unique before any store");
+            auto moved = std::move(*token);
+            unsigned accidental_calls = 0;
+            const auto stale = [&]() noexcept { ++accidental_calls; return true; };
+            check(!token->publish(stale), "moved-from token authorized publication");
+            std::jthread foreign([&] {
+                check(!moved.publish(stale), "foreign native thread decided sealed token");
+            });
+            foreign.join();
+            if (test == Test::StopSealed) {
+                std::jthread stop([&] { gate.stop(); });
+                stop.join(); // stop is real and concurrent with custody, not a fake decision bit
+            }
+            try_while_ineligible.count_down();
+            tried.wait();
+            if (test != Test::Drop) {
+                check(moved.publish([&]() noexcept {
+                    check(!moved.publish(stale) && !gate.seal_prepared_pair(),
+                          "publisher can reenter the same token or mint another one");
+                    if (will_store) published.fetch_add(1, std::memory_order_release);
+                    return will_store; // publication rollback on false
+                }) == will_store, "exact publisher return chooses the whole decision");
+                check(!moved.publish(stale), "spent token survived publication");
+            }
+            check(!accidental_calls, "stale, foreign or reentrant token ran publisher");
+        } else {
+            try_while_ineligible.count_down();
+            tried.wait();
+            check(!gate.seal_prepared_pair(), "already stopped or withdrawn cohort minted a seal");
+        }
+        settle.count_down();
+        a.join();
+        b_thread.join();
+        for (unsigned i = 0; i < roots.size(); ++i) {
+            const auto ref = heap.find(roots[i].handle);
+            check(heap.element(ref, 0) == old[0] && heap.element(ref, 2) == old[2] &&
+                  heap.element(ref, 1) == (will_store ? permits[i].bits : old[1]),
+                  "sealed decision wrote a neighbor or made a subset effect");
+        }
+        check(!gate.seal_prepared_pair(), "retired native arm revived after final settlement");
+    }
+    std::cout << "sealed_store_token_commit_refuse_drop_withdraw_stop=6 passed\n";
+}
+
 void verify_exclusive_wide_store() {
     nvr::Image image;
     image.types = {{nvr::TypeKind::Unsigned, 64, 0}, {nvr::TypeKind::Array, 0, 0}};
@@ -697,6 +800,7 @@ void verify_shared_readers() {
 }
 
 int main() {
+    verify_scoped_sealed_store_decision();
     verify_exclusive_wide_store();
     verify_disjoint_live_writes();
     verify_store_cohort_peer_root_exclusion();

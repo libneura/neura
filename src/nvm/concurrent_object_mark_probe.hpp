@@ -22,10 +22,11 @@ public:
     static constexpr auto max_cards = Index::max_cards;
     static constexpr auto max_batch = Index::max_batch;
     static constexpr std::size_t max_concat_operands=16;
-    explicit ConcurrentObjectMarkProbe(Id capacity,bool closure,bool early,bool detach,bool scalar_write,bool ref_write)
+    explicit ConcurrentObjectMarkProbe(Id capacity,bool closure,bool early,bool detach,bool scalar_write,
+                                       unsigned ref_write_width)
         : cards_(std::make_unique<Index>(capacity)),closure_requested_(closure),early_enabled_(early),
           detached_enabled_(early && detach),scalar_write_enabled_(early && scalar_write),
-          ref_write_enabled_(early && ref_write) {}
+          ref_write_width_(early ? ref_write_width : 0) {}
     ConcurrentObjectMarkProbe(const ConcurrentObjectMarkProbe&) = delete;
     ~ConcurrentObjectMarkProbe() {
         finish();
@@ -103,7 +104,7 @@ public:
         return scalar_write_enabled_ && early_live_ && !early_scalar_heap_writes_;
     }
     void note_scalar_write() { ++early_scalar_heap_writes_; }
-    bool allows_ref_write() const { return ref_write_enabled_ && early_live_ && !early_ref_rewrites_; }
+    bool allows_ref_write() const { return early_live_ && early_ref_rewrites_<ref_write_width_; }
 
     // Called for selected canonical exits, before applying any assignment.
     // A streak avoids attempting a speculative cut during ordinary object
@@ -126,7 +127,8 @@ public:
         early_attempted_=true;
         Index::Ticket ticket;
         try {
-            ticket=cards_->begin(roots);
+            ticket=cards_->begin(roots,ref_write_width_==2 ? Index::ExactRewriteWidth::DistinctPair :
+                                                           Index::ExactRewriteWidth::One);
             if (!ticket) return;
             early_=std::make_shared<Early>(ticket);
             early_worker_=std::jthread([task=early_] {
@@ -168,7 +170,7 @@ public:
             } catch (const std::bad_alloc&) {}
             return false;
         };
-        if (early_ref_rewrites_) {
+        if (early_ref_rewrites_ || ref_write_width_==2) {
             auto historical=cards_->finish_after_exact_rewrite(early_->ticket,fresh_roots);
             if (historical) {
                 ++early_ref_checked_;
@@ -356,7 +358,8 @@ private:
     std::size_t region_array_releases_=0,region_array_verified_retire_=0,current_cut_verified_=0,current_cut_rejected_=0;
     std::size_t current_cut_installed_=0;
     bool current_attempted_=false;
-    const bool closure_requested_,early_enabled_,detached_enabled_,scalar_write_enabled_,ref_write_enabled_;
+    const bool closure_requested_,early_enabled_,detached_enabled_,scalar_write_enabled_;
+    const unsigned ref_write_width_;
     std::size_t early_ref_rewrites_=0,early_ref_checked_=0,early_ref_revalidated_=0;
     std::size_t detached_submitted_=0,detached_completed_=0,early_scalar_heap_writes_=0;
     std::size_t rooted_cut_installed_=0,rooted_cut_declined_=0,rooted_cut_pressure_=0;

@@ -46,6 +46,7 @@ private:
     };
 public:
     enum class Mark { Pending, Complete, Cancelled };
+    enum class ExactRewriteWidth : std::uint8_t { One=1, DistinctPair=2 };
     struct Result {
         // Exactly the marked snapshot IDs, in discovery order.
         std::vector<Id> reachable;
@@ -107,9 +108,9 @@ public:
     private:
         friend class ConcurrentEdgeCards;
         Job(std::shared_ptr<Store> store,Id frontier,std::uint64_t epoch,std::uint64_t revision,
-            std::span<const Id> roots,std::span<const Id> normalized)
+            std::span<const Id> roots,std::span<const Id> normalized,ExactRewriteWidth width)
             : store_(std::move(store)),frontier_(frontier),epoch_(epoch),revision_(revision),
-              cut_roots_(normalized.begin(),normalized.end()),marked_(static_cast<std::size_t>(frontier)+1,false) {
+              rewrite_width_(width),cut_roots_(normalized.begin(),normalized.end()),marked_(static_cast<std::size_t>(frontier)+1,false) {
             work_.reserve(frontier);
             // Defer root-card reads to the helper. No graph row is touched
             // on start, even when the root packet names many live entries.
@@ -145,13 +146,17 @@ public:
         std::shared_ptr<Store> store_;
         const Id frontier_;
         const std::uint64_t epoch_,revision_;
+        const ExactRewriteWidth rewrite_width_;
         std::vector<Id> cut_roots_; // Owner-generated normalized roots, not a worker-owned root packet.
         std::vector<std::uint8_t> marked_;
         std::vector<Id> work_;
         std::vector<Id> reachable_;
         std::size_t cursor_ = 0, rows_read_ = 0;
         bool done_ = false;
-        Id rewritten_row_=0; // Owner only. A helper never reads this receipt.
+        // Ordered, distinct rows, each owning its first before-image.
+        // These receipts are owner-only; the copied visitor never reads them.
+        std::array<Id,2> rewritten_rows_{};
+        std::size_t rewrites_=0;
         std::atomic<bool> stop_{false};
         std::mutex driver_;
     };
@@ -187,13 +192,17 @@ public:
         }
         return change(id, row(edges),retained_own_row);
     }
-    // The sole exception is explicit, one-shot and never a CurrentCut.
+    // Each admitted rewrite belongs to a fixed one- or two-receipt plan.
+    // This path is explicitly historical and never a CurrentCut.
     // No revision rebasing or waiting for an in-flight helper row read.
     bool replace_for_exact_recheck(const Ticket& ticket,Id id,std::span<const Id> edges) {
         require_owner();
-        if (!ticket || active_!=ticket || ticket->rewritten_row_ ||
-            revision_==UINT64_MAX || revision_!=ticket->revision_ || high_!=ticket->frontier_ ||
-            !id || id>high_ || !valid_row(edges)) return false;
+        if (!ticket || active_!=ticket ||
+            ticket->rewrites_>=static_cast<std::size_t>(ticket->rewrite_width_) ||
+            revision_==UINT64_MAX || revision_<ticket->rewrites_ ||
+            revision_-ticket->rewrites_!=ticket->revision_ || high_!=ticket->frontier_ ||
+            !id || id>high_ || !valid_row(edges) ||
+            std::ranges::find(ticket->rewritten_rows_,id)!=ticket->rewritten_rows_.end()) return false;
         auto& card=store_->cards[id-1];
         std::unique_lock lock(card.mutex,std::try_to_lock);
         if (!lock || !card.current.live || card.saved_epoch==epoch_ ||
@@ -203,7 +212,7 @@ public:
         ++retained_;
         card.current=row(edges);
         ++revision_;
-        ticket->rewritten_row_=id;
+        ticket->rewritten_rows_[ticket->rewrites_++]=id;
         return true;
     }
     bool retire(Id id,bool* original_row_retained=nullptr) {
@@ -211,16 +220,17 @@ public:
         if (original_row_retained) *original_row_retained=false;
         return change(id,{},nullptr,original_row_retained);
     }
-    Ticket begin(std::span<const Id> roots) {
+    Ticket begin(std::span<const Id> roots,ExactRewriteWidth width=ExactRewriteWidth::One) {
         require_owner();
-        if (active_ || roots.size() > max_roots || epoch_ == UINT64_MAX ||
+        if ((width!=ExactRewriteWidth::One && width!=ExactRewriteWidth::DistinctPair) ||
+            active_ || roots.size() > max_roots || epoch_ == UINT64_MAX ||
             std::ranges::any_of(roots, [&](Id h) { return h > high_; })) return {};
         // All allocations happen before publication; a failed begin leaves
         // barrier state untouched. The owner must fall back if it cannot
         // represent a required edge/graph in the bounded index.
         std::array<Id,max_roots> normalized{};
         const auto exact=normalize(roots,normalized);
-        Ticket job(new Job(store_,high_,epoch_+1,revision_,roots,exact));
+        Ticket job(new Job(store_,high_,epoch_+1,revision_,roots,exact,width));
         job->reachable_.reserve(high_);
         ++epoch_;
         retained_ = 0;
@@ -280,8 +290,9 @@ public:
     }
     std::optional<HistoricalRewrite> finish_after_exact_rewrite(const Ticket& ticket,std::span<const Id> roots) {
         require_owner();
-        if (!ticket || active_!=ticket || !ticket->rewritten_row_ || !revision_ ||
-            revision_-1!=ticket->revision_ || high_!=ticket->frontier_ || roots.size()>max_roots ||
+        if (!ticket || active_!=ticket || ticket->rewrites_!=static_cast<std::size_t>(ticket->rewrite_width_) ||
+            retained_!=ticket->rewrites_ || revision_<ticket->rewrites_ ||
+            revision_-ticket->rewrites_!=ticket->revision_ || high_!=ticket->frontier_ || roots.size()>max_roots ||
             std::ranges::any_of(roots,[&](Id id){return id>high_;})) return {};
         std::array<Id,max_roots> normalized{};
         if (!std::ranges::equal(normalize(roots,normalized),ticket->cut_roots_)) return {};

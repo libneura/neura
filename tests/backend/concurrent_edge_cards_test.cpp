@@ -423,6 +423,85 @@ void one_changed_row_requires_fresh_physical_proof() {
     }
 }
 
+// Force real copied progress to be pending while the owner rewrites two
+// independent real object rows, then prove the final canonical graph.
+void distinct_rewrite_pair_requires_exact_receipts() {
+    using neura::nvm::Heap;
+    for (int variant=0;variant<4;++variant) {
+        Heap heap;
+        Index cards(8);
+        const auto make=[&](std::size_t fields) {
+            const auto h=heap.create_object(0,fields);
+            const auto id=cards.publish({});
+            check(id && *id==h,"copied/real pair allocation differs");
+            return *id;
+        };
+        const auto a=make(2),b=make(2),c=make(1),old_a=make(0),old_b=make(0),next_a=make(0),next_b=make(0);
+        const Id preserve=variant==1 ? 0 : old_a;
+        heap.set_field(heap.find(a),0,old_a); heap.set_field(heap.find(a),1,preserve);
+        heap.set_field(heap.find(b),0,old_b); heap.set_field(heap.find(b),1,old_b);
+        const std::array before_a{old_a,preserve};
+        check(cards.replace(a,std::span(before_a).first(preserve ? 2 : 1)) &&
+              cards.replace(b,std::array{old_b,old_b}),"initial copied pair row rejected");
+        const std::array packet{a,b,c,next_a,next_b};
+        const auto roots=std::span(packet).first(variant==2 ? 4 : packet.size());
+        auto job=cards.begin(roots,Index::ExactRewriteWidth::DistinctPair);
+        check(static_cast<bool>(job),"pair ticket unavailable");
+        std::latch pending(1),resume(1);
+        Mark first=Mark::Cancelled;
+        std::jthread worker([&] {
+            first=job->step(1);
+            pending.count_down();
+            resume.wait();
+            finish_on_worker(job,1);
+        });
+        pending.wait();
+        heap.set_field(heap.find(a),0,next_a);
+        const std::array after_a{next_a,preserve};
+        const auto ra=std::span(after_a).first(preserve ? 2 : 1);
+        const bool edited_a=cards.replace_for_exact_recheck(job,a,ra);
+        const bool partial=cards.finish_after_exact_rewrite(job,roots).has_value();
+        const bool duplicate=cards.replace_for_exact_recheck(job,a,std::array{next_b});
+        heap.set_field(heap.find(b),0,next_b);
+        const bool edited_b=cards.replace_for_exact_recheck(job,b,std::array{next_b,old_b});
+        const bool extra=cards.replace_for_exact_recheck(job,c,std::array{next_a});
+        bool ordinary_extra=true;
+        if (variant==3) {
+            // An ordinary third write cannot be ignored or retroactively
+            // included in the authenticated rewrite revision.
+            heap.set_field(heap.find(c),0,next_a);
+            ordinary_extra=cards.replace(c,std::array{next_a});
+        }
+        resume.count_down();
+        worker.join();
+        check(first==Mark::Pending && edited_a && edited_b && !partial && !duplicate && !extra &&
+              ordinary_extra && !cards.finish_current(job,roots),"pair transaction lost exact copied ownership");
+        auto result=cards.finish_after_exact_rewrite(job,roots);
+        check((variant==3 ? !result : result && result->historical.retained_before_images==2),
+              "wrong pair revision or missing first records");
+        const auto visit=[&](Heap::Ref item,const auto& offer) {
+            const std::array<std::size_t,2> typed{0,1};
+            heap.visit_fields_reverse(item,std::span(typed).first(heap.field_count(item)),offer);
+        };
+        const bool adopted=result && heap.install_rooted_closure_cut(result->frontier,result->historical.reachable,roots,visit);
+        check(adopted==(variant==0),"physical graph accepted an added, unrooted or unqualified third update");
+        if (!adopted) {
+            for (auto h=heap.next_live(0);h;h=heap.next_live(h))
+                check(!heap.marked(heap.find(h)),"pair rejection changed the physical mark plane");
+            std::vector<std::uint64_t> todo(roots.begin(),roots.end());
+            for (std::size_t i=0;i<todo.size();++i) {
+                auto ref=heap.find(todo[i]);
+                if (ref && heap.mark(ref)) visit(ref,[&](auto h){todo.push_back(h);});
+            }
+        }
+        std::vector<std::uint64_t> dropped;
+        heap.sweep([&](auto h,auto){dropped.push_back(h);});
+        check(dropped==(variant==1 ? std::vector<std::uint64_t>{old_a} : std::vector<std::uint64_t>{}) &&
+              heap.field(heap.find(a),0)==next_a && heap.field(heap.find(b),0)==next_b,
+              "owner sweep or reference outputs disagree with the actual final pair graph");
+    }
+}
+
 // Exercise the existing physical handoff with the checked rooted mask,
 // before any canonical serial mark. This is a Heap composition test,
 // not permission to combine the two application execution modes.
@@ -577,6 +656,7 @@ int main() {
         actual_heap_handoff();
         pending_worker_scalar_heap_word();
         one_changed_row_requires_fresh_physical_proof();
+        distinct_rewrite_pair_requires_exact_receipts();
         rooted_mask_to_detached_sweep();
         repeated_concurrent_differential();
         refusal_and_lifetime();

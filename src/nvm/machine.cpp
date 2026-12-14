@@ -1275,6 +1275,10 @@ public:
         const bool scalar_write=early && scalar && std::string_view(scalar)=="1";
         const auto* ref=std::getenv("NEURA_EXPERIMENT_GC_EARLY_REF_WRITE");
         const bool ref_write=early && ref && std::string_view(ref)=="1";
+        const auto* pair=std::getenv("NEURA_EXPERIMENT_GC_EARLY_REF_PAIR");
+        const bool ref_pair=early && pair && std::string_view(pair)=="1";
+        if (ref_pair && (ref_write || detach || scalar_write))
+            throw std::invalid_argument("early reference pair verification requires its exclusive private trial");
         if (detach && scalar_write)
             throw std::invalid_argument("early scalar heap write verification excludes detached release");
         if (ref_write && (detach || scalar_write))
@@ -1366,7 +1370,8 @@ public:
             }
         try {
             concurrent_object_probe_=std::make_unique<detail::ConcurrentObjectMarkProbe>(
-                detail::ConcurrentEdgeCards::max_cards,closure,early,detach,scalar_write,ref_write);
+                detail::ConcurrentEdgeCards::max_cards,closure,early,detach,scalar_write,
+                ref_pair ? 2U : ref_write ? 1U : 0U);
         } catch (const std::bad_alloc&) {
             std::fputs("gc-object-shadow: disabled (initial bounded allocation failed)\n", stderr);
         }
@@ -17012,7 +17017,13 @@ private:
                         ++evidence.native_writer_provenance_refusals;
                         if (!gate->abort_prepared_pair()) std::terminate();
                     }
-                    granted = fresh && gate->grant_prepared_pair();
+                    if (fresh) {
+                        if (auto* probe = evidence.writer_provenance) {
+                            auto seal = gate->seal_prepared_pair();
+                            granted = seal && seal->publish([&]() noexcept { return probe->publish_sealed(); });
+                            if (!granted) ++evidence.native_writer_provenance_refusals;
+                        } else granted = gate->grant_prepared_pair();
+                    }
                     if (granted) {
                         // Both full turns' reserved logical credits are
                         // irrevocable. The authority retires them in

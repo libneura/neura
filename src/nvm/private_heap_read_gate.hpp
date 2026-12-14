@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <atomic>
 #include <array>
+#include <functional>
+#include <type_traits>
 #include <mutex>
 #include <limits>
 #include <shared_mutex>
@@ -82,7 +84,7 @@ private:
         struct Field { Heap::Ref ref; FieldWord word; };
         std::optional<Field> second_field{};
     };
-    enum class PairDecision { Open, Committed, Aborted };
+    enum class PairDecision { Open, Sealed, Committed, Aborted };
 
 public:
     // At most one bounded read or armed backing write. No view or Ref escapes. A Borrow is
@@ -129,6 +131,18 @@ public:
             if (!owned_here() || !gate_->disjoint_ || std::exchange(attempted_, true)) return Store::Refused;
             return gate_->prepare_field_store(gate_->workers_[worker_], handle, layout, first, second,
                                               second_receiver, armed_);
+        }
+
+        // Cooperative relinquishment only. An already sealed decision owns
+        // this exact arm until it publishes or aborts; the worker must keep
+        // its rooted borrow instead of tearing it down behind that decision.
+        bool withdraw_prepared_store() noexcept {
+            if (!owned_here() || !armed_ || !gate_->disjoint_) return false;
+            auto expected = PairDecision::Open;
+            if (!gate_->pair_decision_.compare_exchange_strong(expected, PairDecision::Aborted,
+                    std::memory_order_acq_rel) && expected != PairDecision::Aborted) return false;
+            armed_.reset();
+            return true;
         }
 
         Store commit_wide_store() noexcept {
@@ -208,12 +222,67 @@ public:
             throw std::invalid_argument("store cohort requires distinct exact backing and live sealed claims");
     }
 
-    // Authority-only, single decision. No grant before both validated,
-    // held capabilities in the exact offered prefix are ready. This is an irrevocable store grant, not
-    // a replacement for the VM's earlier scheduling and budget decisions.
+    ~PrivateHeapReadGate() {
+        if (pair_decision_.load(std::memory_order_acquire) == PairDecision::Sealed) std::terminate();
+    }
+
+    // One lexical authority, one lifetime, no external callbacks under a
+    // gate/heap lock. The workers must hold their exact already-armed loans
+    // until the owner settles this decision. No new owner admission, park or
+    // collect can substitute them. A stop/withdrawal that already won Open
+    // prevents sealing. One arriving after Sealed cannot drop these live
+    // loans behind the publication; it may stop future admissions.
+    class SealedStoreGrant {
+    public:
+        SealedStoreGrant(const SealedStoreGrant&) = delete;
+        SealedStoreGrant& operator=(const SealedStoreGrant&) = delete;
+        SealedStoreGrant(SealedStoreGrant&& other) noexcept : gate_(std::exchange(other.gate_, nullptr)) {}
+        SealedStoreGrant& operator=(SealedStoreGrant&&) = delete;
+        ~SealedStoreGrant() {
+            if (gate_) {
+                if (!authority()) std::terminate();
+                decide(*gate_, PairDecision::Aborted);
+            }
+        }
+
+        // Before calling, the authority has already staged its exact
+        // bounded journal group and transition. publish must neither
+        // allocate nor wait for a worker. If it returns false it has made
+        // no trace record visible. Once it returns true there is no
+        // second, fallible arm/grant check before making the writes legal.
+        template<typename Publish>
+            requires std::is_nothrow_invocable_r_v<bool, Publish>
+        bool publish(Publish&& publish) noexcept {
+            if (!authority()) return false;
+            auto* gate = std::exchange(gate_, nullptr); // Consume before any publisher code.
+            const bool accepted = std::invoke(std::forward<Publish>(publish));
+            decide(*gate, accepted ? PairDecision::Committed : PairDecision::Aborted);
+            return accepted;
+        }
+
+    private:
+        friend class PrivateHeapReadGate;
+        explicit SealedStoreGrant(PrivateHeapReadGate& gate) noexcept : gate_(&gate) {}
+        bool authority() const noexcept { return gate_ && gate_->authority_ == std::this_thread::get_id(); }
+        static void decide(PrivateHeapReadGate& gate, PairDecision result) noexcept {
+            // Only this move-only token can leave Sealed. In particular a
+            // pending provider/worker/collector/stop cannot break the seal.
+            gate.pair_decision_.store(result, std::memory_order_release);
+        }
+        PrivateHeapReadGate* gate_;
+    };
+
+    [[nodiscard]] std::optional<SealedStoreGrant> seal_prepared_pair() noexcept {
+        if (!can_decide_prepared_pair()) return {};
+        auto expected = PairDecision::Open;
+        if (!pair_decision_.compare_exchange_strong(expected, PairDecision::Sealed, std::memory_order_acq_rel)) return {};
+        return SealedStoreGrant(*this);
+    }
+
+    // Leave the unrecorded path at its original single decision. It
+    // cannot bypass a different authority's already acquired seal.
     bool grant_prepared_pair() {
-        if (!disjoint_ || std::this_thread::get_id() != authority_ ||
-            pair_ready_.load(std::memory_order_acquire) != ((1U << disjoint_->size()) - 1)) return false;
+        if (!can_decide_prepared_pair()) return false;
         auto expected = PairDecision::Open;
         return pair_decision_.compare_exchange_strong(expected, PairDecision::Committed, std::memory_order_acq_rel);
     }
@@ -391,8 +460,10 @@ public:
     }
 
     // Cancels future access; does not revoke an acquired collector or
-    // destruct a packet behind a live owner. Destroy only after all workers
-    // and collectors return. Abandoned parked packets are held until stop.
+    // destruct a packet behind a live owner. Stop before sealing wins and
+    // denies that cohort; after sealing it cannot revoke a live grant or
+    // publish on the owner's behalf. Destroy only after all owner tokens,
+    // workers and collectors return. Abandoned parked packets are held until stop.
     void stop() {
         std::lock_guard lock(phase_mutex_);
         stopped_ = true;
@@ -644,10 +715,15 @@ private:
         return Store::Prepared;
     }
 
+    bool can_decide_prepared_pair() const noexcept {
+        return disjoint_ && std::this_thread::get_id() == authority_ &&
+            pair_ready_.load(std::memory_order_acquire) == ((1U << disjoint_->size()) - 1);
+    }
+
     void abandon_armed_store() noexcept {
         auto expected = PairDecision::Open;
         if (!pair_decision_.compare_exchange_strong(expected, PairDecision::Aborted, std::memory_order_acq_rel) &&
-            expected == PairDecision::Committed) std::terminate();
+            (expected == PairDecision::Sealed || expected == PairDecision::Committed)) std::terminate();
     }
 
     Heap& heap_;

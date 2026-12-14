@@ -2087,3 +2087,43 @@ published native trace**. Native recording stays closed until one policy
 can combine all non-wave canonical rows, selected/Block/typed effects and
 legal terminal events with exactly one no-grow pre-grant sequencer, then
 validate the same archive from a fresh serial authority.
+
+### Sealed native writer component publication
+
+An authority-only scoped token now acquires `Open → Sealed` only when
+every exact physical loan is armed. Neither sealing nor preparing journal
+space makes any heap write legal. A worker may cooperatively withdraw an
+armed loan before the seal; that decision aborts the whole wave. A stop
+before sealing does the same. After sealing, the live rooted owners
+cannot lawfully be withdrawn: a cooperative withdrawal refuses without
+dropping its arm, and stop may stop future work but cannot break this
+decision's custody. Dropping a live sealed loan outside this protocol is an
+invariant failure rather than permission to skip an accepted effect.
+
+The authority calls only a bounded, already-staged publisher while the
+workers still cannot write. The publisher receives no VM, heap, frame,
+or worker data/pointer from the grant. The journal's contiguous
+`SharedBatch::commit` is the logical publication point for the component:
+it either makes the entire group visible or refuses before publishing any
+row. Only that outcome makes the token set `Committed` or `Aborted` via
+a single release store. There is no second fallible arm/owner operation
+after publication. Workers additionally wait on the original command
+and require the published state before their exact one-shot setter.
+A publisher must not wait for a worker or re-enter the VM. A moved-from,
+foreign, spent or re-entered token cannot run the publisher. Destruction
+without publication abandons the seal; a successfully consumed token
+cannot discard an accepted journal segment. Existing unrecorded calls
+retain their original direct single atomic grant and cannot bypass a
+sealed decision.
+
+The genuine ordinary W3/W4 probe exercises one actual exact journal
+component covering real selected output vectors and initialized i32
+read/write effects. It demonstrates accepted publication before physical
+effects, a journal closed **after sealing** refusing all physical writes,
+and loss of an armed owner before sealing refusing that candidate's
+publication. This test journal is deliberately not a native execution
+archive, never receives a completion footer, and cannot be replayed as a
+whole VM. A future separate policy must still bind every non-wave
+canonical row, exact scheduling readiness, whole-run accounting, legal
+terminal state and fresh Reference replay before native recording can
+be admitted.

@@ -2310,7 +2310,7 @@ NEURA_TEST(tier3, a_scaled_product_recovers_the_original_direct_or_osr_frame_on_
         l->ir.expect_valid("constant scaled product");
         check_equal(l->ir.count_of("strength.induction_product"), std::uint64_t{1}, "the checked product is reduced");
         for (const auto entry : {0U, 1U}) {
-            for (const auto [start, end] : std::array<std::pair<unsigned, unsigned>, 7>{{
+            for (const auto& [start, end] : std::array<std::pair<unsigned, unsigned>, 7>{{
                     {0, 0}, {1, 2}, {0, 5}, {3, 4}, {41, 42}, {41, 44}, {255, 4}}}) {
                 const auto expected = run_scalar_loop(before, entry, start, end);
                 auto actual = run_scalar_loop(l->ir.f, entry, start, end);
@@ -2355,7 +2355,7 @@ NEURA_TEST(tier3, a_scaled_product_recovers_the_original_direct_or_osr_frame_on_
         check(l->ir.block_of(off_id) == l->head && l->ir.f.insts[off_id].op == t3::Op::Phi,
               "checked offset became a header phi");
         for (const auto entry : {0U, 1U}) {
-            for (const auto [start, end] : std::array<std::pair<unsigned, unsigned>, 8>{{
+            for (const auto& [start, end] : std::array<std::pair<unsigned, unsigned>, 8>{{
                     {0, 0}, {0, 4}, {1, 5}, {2, 6}, {0, 11}, {0, 12}, {255, 4}, {0, 250}}}) {
                 const auto expected = run_scalar_loop(before, entry, start, end);
                 auto actual = run_scalar_loop(l->ir.f, entry, start, end);

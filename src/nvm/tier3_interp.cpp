@@ -299,8 +299,13 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                     const auto c = operand(0);
                     const auto k_delta = in.operands[1] != none ? operand(1) - context.K : 0;
                     const auto reserve = operand(2);
-                    const auto total = static_cast<unsigned __int128>(c) + k_delta + reserve + in.imm;
-                    if (total > context.room) return deoptimize(in, Reason::Budget);
+                    bool overflow = false;
+                    const auto add = [&](std::uint64_t a, std::uint64_t b) {
+                        if (a > ~std::uint64_t{0} - b) overflow = true;
+                        return a + b;
+                    };
+                    const auto total = add(add(add(c, k_delta), reserve), in.imm);
+                    if (overflow || total > context.room) return deoptimize(in, Reason::Budget);
                     break;
                 }
                 // C, the kernel steps charged since the room was computed, and P.

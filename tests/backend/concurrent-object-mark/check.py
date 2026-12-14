@@ -34,6 +34,8 @@ ROLLING = re.compile(rb"gc-rolling-final: cuts=(\d+) posted=(\d+) checked=(\d+) 
                      rb" first=(\d+) last=(\d+)")
 PREMARK = re.compile(rb"gc-rolling-early: armed=(\d+) examined=(\d+) matched=(\d+)"
                      rb" declined=(\d+) stale=(\d+) changed=(\d+) avoided=(\d+)")
+LIST_APPEND = re.compile(rb"gc-rolling-list: fast=(\d+) slow=(\d+) old_cut=(\d+)"
+                         rb" incoming_cut=(\d+) temporary_only=(\d+) after_cut=(\d+)")
 PREFLIGHT = re.compile(rb"gc-rolling-preflight: checked=(\d+) prepared=(\d+) agreed=(\d+) declined=(\d+)")
 
 
@@ -45,7 +47,7 @@ def check(condition, detail):
 def machine_outcome(result):
     return (result.returncode, result.stdout,
             [line for line in result.stderr.splitlines() if not line.startswith((b"gc-object-shadow:",b"gc-rolling-final:",b"gc-rolling-early:",
-                                    b"gc-rolling-preflight:"))])
+                                    b"gc-rolling-preflight:",b"gc-rolling-list:"))])
 
 
 def main(compiler, runner):
@@ -58,7 +60,7 @@ def main(compiler, runner):
         def build(fixture):
             image = base / (fixture + ".nvr")
             options = ["--no-optimize"] if fixture in ("array-overwrite", "early-cut", "early-scalar-write", "early-ref-write", "early-ref-pair",
-                                                         "early-ref-same-field", "rolling-final", "rolling-early") else []
+                                                         "early-ref-same-field", "rolling-final", "rolling-early", "rolling-list") else []
             subprocess.run([compiler, "build", *options, here / (fixture + ".nra"), "-o", image],
                            env=env, check=True, timeout=30)
             return image
@@ -67,7 +69,7 @@ def main(compiler, runner):
 
         def run(mode,image_path=image,cells="600",before=(),args=(),closure=False,early=False,detach=False,
                 scalar_write=False,ref_write=False,ref_pair=False,ref_same=False,rolling=False,premark=False,
-                preflight=False):
+                preflight=False,reference_list=False):
             child_env = dict(env)
             if closure:
                 child_env["NEURA_EXPERIMENT_GC_CLOSURE_CUT"] = "1"
@@ -87,6 +89,8 @@ def main(compiler, runner):
                 child_env["NEURA_EXPERIMENT_GC_ROLLING_FINAL"] = "1"
             if premark:
                 child_env["NEURA_EXPERIMENT_GC_ROLLING_EARLY"] = "1"
+            if reference_list:
+                child_env["NEURA_EXPERIMENT_GC_ROLLING_REFERENCE_LIST"] = "1"
             if preflight:
                 child_env["NEURA_EXPERIMENT_GC_ROLLING_PREFLIGHT"] = "1"
             return subprocess.run([runner, "--stats", "--tier=0", "--jit=off",
@@ -304,6 +308,40 @@ def main(compiler, runner):
         ):
             refused=run(mode,image_path=subject,rolling=True,**options)
             check(refused.returncode and error in refused.stderr and not ROLLING.search(refused.stderr),refused.stderr)
+
+        list_subject = build("rolling-list")
+        serial_list = run("serial",image_path=list_subject,rolling=True,reference_list=True)
+        check(serial_list.returncode == 0 and not LIST_APPEND.search(serial_list.stderr),serial_list.stderr)
+        list_trial = run(mode,image_path=list_subject,rolling=True,reference_list=True)
+        list_proof = LIST_APPEND.search(list_trial.stderr)
+        list_oracle = ROLLING.search(list_trial.stderr)
+        check(machine_outcome(list_trial)==machine_outcome(serial_list) and list_proof and
+              list_oracle and int(list_oracle[3])>0 and list_oracle[4]==list_oracle[7]==b"0",
+              list_trial.stderr)
+        fast,slow,old,incoming,temporary_only,after = map(int,list_proof.groups())
+        check(fast>0 and slow>=old>=incoming>0 and 0<=temporary_only<=incoming and after>0,
+              list_proof.group())
+        print(list_proof.group().decode())
+        # With the soft watermark pinned to the hard limit, the same
+        # append still collects and commits, but must never issue an
+        # eligible old/incoming/new shadow receipt or mark comparison.
+        pressure_base=run("serial",image_path=list_subject,cells="256")
+        pressure=run(mode,image_path=list_subject,cells="256",rolling=True,reference_list=True)
+        pressure_list=LIST_APPEND.search(pressure.stderr)
+        pressure_oracle=ROLLING.search(pressure.stderr)
+        check(pressure_base.returncode==0 and machine_outcome(pressure)==machine_outcome(pressure_base) and
+              pressure_list and pressure_list.groups()==(b"1",b"1",b"0",b"0",b"0",b"0") and
+              pressure_oracle and pressure_oracle[2]==pressure_oracle[3]==pressure_oracle[4]==b"0" and
+              int(pressure_oracle[6])>0,pressure.stderr)
+        print(pressure_list.group().decode(), pressure_oracle.group().decode())
+        refused=run(mode,image_path=list_subject,cells="1",rolling=True,reference_list=True)
+        failed=LIST_APPEND.search(refused.stderr)
+        check(refused.returncode and machine_outcome(refused)==machine_outcome(run("serial",image_path=list_subject,cells="1")) and
+              failed and failed.groups()==(b"0",)*6,refused.stderr)
+        for subject, extra in ((list_subject,{"premark":True}),(build("unsupported"),{})):
+            denied=run(mode,image_path=subject,rolling=True,reference_list=True,**extra)
+            check(denied.returncode and b"rolling reference list shadow excludes early" in denied.stderr
+                  if extra else denied.returncode and b"unsupported state operation" in denied.stderr,denied.stderr)
 
         early_subject = build("rolling-early")
         baseline = run("serial",image_path=early_subject)

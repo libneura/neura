@@ -644,6 +644,79 @@ void rolling_final_preserves_the_pending_serial_cut() {
     rejected->close();
 }
 
+void rolling_list_store_cannot_rewrite_a_claimed_packet() {
+    using neura::nvm::Heap;
+    using neura::nvm::EntryKind;
+    using neura::nvm::ElementWidth;
+    using Audit=neura::nvm::detail::RollingFinalMark;
+    struct Gate {
+        std::atomic<bool> entered{},released{};
+    } gate;
+    const auto latch=[](void* context) noexcept {
+        auto& g=*static_cast<Gate*>(context);
+        g.entered.store(true,std::memory_order_release);
+        g.released.wait(false,std::memory_order_acquire);
+    };
+    auto audit=std::make_unique<Audit>(false,false,false,latch,&gate);
+    struct Release {
+        Gate& gate;
+        ~Release() { gate.released.store(true,std::memory_order_release); gate.released.notify_all(); }
+    } release{gate};
+    Heap heap;
+    const auto old=heap.create_object(0,0);
+    const auto incoming=heap.create_object(0,0);
+    // Force growth on the first append, without later overwriting the
+    // pointer occupied by the old retained child.
+    const auto h=heap.create_filled(EntryKind::List,1,ElementWidth::W8,8,old);
+    const auto ref=heap.find(h);
+    const auto row=[&](auto at) {
+        const auto item=heap.find(at);
+        Audit::Row out{true,static_cast<std::uint8_t>(heap.kind(item)),0,heap.type(item),heap.length(item),{}};
+        if (at==h)
+            heap.visit_elements_reverse(item,[&](auto edge) { out.edges[out.used++]=static_cast<Id>(edge); });
+        return out;
+    };
+    audit->publish(old,row(old));
+    audit->publish(incoming,row(incoming));
+    audit->publish(h,row(h));
+    const auto census=[&](const auto& receive) {
+        for (auto at=heap.next_live(0);at;at=heap.next_live(at))
+            if (!receive(at,row(at),heap.marked(at,heap.find(at)))) return false;
+        return true;
+    };
+    const auto root=std::array{static_cast<Id>(h)};
+    const auto seal=[&] {
+        const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(2);
+        do {
+            if (audit->seal(true,heap.last_handle(),root,census)) return true;
+            std::this_thread::yield();
+        } while (audit->active() && std::chrono::steady_clock::now()<until);
+        return false;
+    };
+    check(heap.mark(ref) && heap.mark(heap.find(old)) && seal(),"old list row was not sealed");
+    const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(2);
+    while (!gate.entered.load(std::memory_order_acquire) && std::chrono::steady_clock::now()<until)
+        std::this_thread::yield();
+    check(gate.entered.load(std::memory_order_acquire),"worker did not claim old list packet");
+    const auto address=reinterpret_cast<std::uintptr_t>(heap.elements(ref).data);
+    heap.append(ref,incoming);
+    check(ref==heap.find(h) && heap.length(ref)==9 && heap.version(ref)==1 &&
+          reinterpret_cast<std::uintptr_t>(heap.elements(ref).data)!=address &&
+          heap.element(ref,0)==old && heap.element(ref,8)==incoming,"controlled real list relocation not observed");
+    audit->rewrite(h,row(h));
+    const auto busy=audit->counts().busy;
+    check(heap.mark(heap.find(incoming)) &&
+          !audit->seal(true,heap.last_handle(),root,census) && audit->counts().busy==busy+1,
+          "busy old packet was displaced by committed list rewrite");
+    gate.released.store(true,std::memory_order_release);
+    gate.released.notify_all();
+    check(seal(),"post-append typed row was not sealed");
+    audit->close();
+    const auto stats=audit->counts();
+    check(stats.checked==2 && stats.posted==2 && !stats.mismatch && !stats.poisoned,
+          "immutable old and new physical list graphs were not independently qualified");
+}
+
 void bounded_premark_reuses_only_a_proven_final_set() {
     using Audit=neura::nvm::detail::RollingFinalMark;
     using Row=Audit::Row;
@@ -928,6 +1001,7 @@ int main() {
         distinct_rewrite_pair_requires_exact_receipts();
         repeated_row_keeps_original_before_image();
         rolling_final_preserves_the_pending_serial_cut();
+        rolling_list_store_cannot_rewrite_a_claimed_packet();
         bounded_premark_reuses_only_a_proven_final_set();
         owner_preflight_shares_one_census_without_writing_marks();
         rooted_mask_to_detached_sweep();

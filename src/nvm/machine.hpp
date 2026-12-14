@@ -493,6 +493,10 @@ struct ResidentReadySendProbe {
     bool refuse_first_reverse_reservation = false;
     std::uint64_t reverse_entered = 0, reverse_left = 0, reverse_reserved = 0, reverse_sealed = 0,
                   reverse_published = 0, reverse_api_refusals_unchanged = 0;
+    bool abort_first_park_open = false, refuse_first_park_reservation = false;
+    std::uint64_t park_reserved = 0, park_sealed = 0, park_committed = 0, park_aborted_unchanged = 0,
+                  park_api_refusals_unchanged = 0, first_reserved_park_step = 0,
+                  park_frame_fifo_checks = 0, park_rooted_packets = 0;
     std::uint64_t first_reverse_waiter = 0, first_reverse_step = 0;
     std::uint32_t first_reverse_offer = 0;
 };

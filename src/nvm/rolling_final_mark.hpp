@@ -142,9 +142,14 @@ public:
         return counted==proof.count;
     }
 
-    explicit RollingFinalMark(bool report=false,bool early=false,bool preflight=false)
+    // A test harness may latch the worker after it claims the immutable
+    // packet. No live Heap or result is accessible through this callback.
+    using WorkerLatch=void(*)(void*) noexcept;
+    explicit RollingFinalMark(bool report=false,bool early=false,bool preflight=false,
+                              WorkerLatch test_latch=nullptr,void* test_context=nullptr)
         : incarnation_(mint_incarnation()),report_(report),early_enabled_(early),
           preflight_enabled_(early && preflight),active_(incarnation_!=0),
+          test_latch_(test_latch),test_context_(test_context),
           worker_(active_ ? std::thread([this]{run();}) : std::thread{}) {}
     RollingFinalMark(const RollingFinalMark&)=delete;
     ~RollingFinalMark() {
@@ -170,6 +175,9 @@ public:
     std::uint64_t matched_premarks() const { return matched_; }
     std::uint64_t discarded_premarks() const { return stale_; }
     void poison() { if (active_) { active_=false; ++counts_.poisoned; } }
+    bool matches_owner_row(std::uint64_t id,const Row& row) const {
+        return active_ && id && id<=frontier_ && current_[id]==row;
+    }
     void publish(std::uint64_t id,const Row& row) {
         if (!active_) return;
         if (frontier_==max_handle || id!=frontier_+1 || !valid(row,static_cast<Id>(id)) || !bump()) {
@@ -439,6 +447,7 @@ private:
             if (slot_!=Slot::Queued) return;
             slot_=Slot::Running;
             lock.unlock();
+            if (test_latch_) test_latch_(test_context_);
             bool equal=false;
             if (pending_.early)
                 witness_=build_premark(pending_.rows,pending_.stamp.frontier,
@@ -470,6 +479,8 @@ private:
     bool closing_=false,equal_=false;
     Stamp submitted_,result_;
     Packet pending_;
+    const WorkerLatch test_latch_;
+    void* const test_context_;
     std::thread worker_;
 };
 } // namespace neura::nvm::detail

@@ -2381,3 +2381,25 @@ settlement, which never enqueues after stop. A signal that won before
 stop is suppressed by the normal terminal rule. The coordinator does
 not commit language close/cancel, carry logical trace ordinals, take VM
 roots, or authorize any actual VM park in this change.
+
+The coordinator permit is used by one existing unrecorded ordinary
+resident operation: a valid blocking signed-i32 send that finds an
+open unbuffered channel without a receiver. The advancing authority
+checks the exact active frame, result slot, owner and heap/root custody,
+stages a bounded sender FIFO successor, then obtains and seals the
+native permit before changing cursor, frames, task wait metadata or FIFO.
+The sealed interval moves the exact continuation into the task and
+publishes its resident park receipt before directly committing the
+native slot. No worker callback runs in this interval. Terminal stop and
+other VM operations cannot enter the single-authority interval;
+unexpected native readiness/suppression here is not a successful VM
+park. Unsupported, retained-peer, observer and legacy tape paths are
+unchanged. There is no provider delivery or tape ordinal in this path.
+
+The installed mixed FIFO source exercises actual prepared parks and
+genuine later receive, cancel and close; API refusal and open revocation
+inspect the still-owned live frame/result and preallocated FIFO before
+faulting or using the existing canonical route. An exact budget trap
+after park drains a genuinely parked sender without waking it. The
+separate coordinator tests cover concurrent early signal and stop;
+the VM regression does not simulate an illegal reentrant stop.

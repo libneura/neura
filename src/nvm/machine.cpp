@@ -1189,6 +1189,11 @@ public:
         if (concurrent_object_probe_ && concurrent_object_probe_->detached_enabled())
             concurrent_object_probe_->note_detached_completion(heap_.drain_detached_release());
         concurrent_object_probe_.reset();
+        if (rolling_reference_lists_)
+            std::fprintf(stderr,"gc-rolling-list: fast=%llu slow=%llu old_cut=%llu incoming_cut=%llu temporary_only=%llu after_cut=%llu\n",
+                static_cast<unsigned long long>(rolling_list_fast_),static_cast<unsigned long long>(rolling_list_slow_),
+                static_cast<unsigned long long>(rolling_list_old_cut_),static_cast<unsigned long long>(rolling_list_incoming_cut_),
+                static_cast<unsigned long long>(rolling_list_temporary_only_),static_cast<unsigned long long>(rolling_list_after_cut_));
         rolling_final_.reset();
         restore_all_persistent_hosts();
         if (gc_journal_) {
@@ -1289,6 +1294,10 @@ public:
         const bool early_rolling=rolling && early_rolling_policy && std::string_view(early_rolling_policy)=="1";
         const auto* preflight_policy=std::getenv("NEURA_EXPERIMENT_GC_ROLLING_PREFLIGHT");
         const bool preflight=early_rolling && preflight_policy && std::string_view(preflight_policy)=="1";
+        const auto* list_policy=std::getenv("NEURA_EXPERIMENT_GC_ROLLING_REFERENCE_LIST");
+        const bool list=rolling && list_policy && std::string_view(list_policy)=="1";
+        if (list && early_rolling)
+            throw std::invalid_argument("rolling reference list shadow excludes early and preflight modes");
         if (rolling && (closure || image_.transferable_layouts))
             throw std::invalid_argument("rolling final mark shadow requires a non-task image and excludes closure trials");
         if (ref_same && (ref_write || ref_pair || detach || scalar_write))
@@ -1350,6 +1359,10 @@ public:
                         return array.kind==nvr::TypeKind::Array &&
                                type(array.reference).kind==nvr::TypeKind::Object;
                     };
+                    const auto list_argument=[&] {
+                        return list && !exit.arguments.empty() &&
+                               rolling_reference_list_type(exit.arguments.front().type);
+                    };
                     switch (exit.operation) {
                     case Op::AllocateObject: case Op::WriteField: case Op::ReadField:
                     case Op::ReadTag: case Op::FreeObject: case Op::ReadGlobal: case Op::WriteGlobal:
@@ -1362,12 +1375,19 @@ public:
                         // transfer, resumption protocol or alias is admitted.
                         continue;
                     case Op::AllocateCollection: case Op::RegionCollection:
-                        if (!rolling && object_array(exit.immediate)) continue; // Fixed arrays only, no repeat/aggregate/list.
+                        if (!rolling && object_array(exit.immediate)) continue; // Fixed arrays only.
+                        if (list && exit.operation==Op::AllocateCollection && rolling_reference_list_type(exit.immediate))
+                            continue;
+                        break;
+                    case Op::AppendElement:
+                        if (list_argument() && exit.arguments.size()==2) continue;
                         break;
                     case Op::ReadElement: case Op::WriteElement:
+                        if (exit.operation==Op::ReadElement && list_argument()) continue;
                         if (!rolling && !exit.arguments.empty() && object_array(exit.arguments.front().type)) continue;
                         break;
                     case Op::ReadLength:
+                        if (list_argument()) continue;
                         if (!exit.arguments.empty() &&
                             (type(exit.arguments.front().type).kind==nvr::TypeKind::Array ||
                              (detach && type(exit.arguments.front().type).kind==nvr::TypeKind::Text)))
@@ -1389,6 +1409,7 @@ public:
         try {
             if (rolling) {
                 rolling_final_=std::make_unique<detail::RollingFinalMark>(true,early_rolling,preflight);
+                rolling_reference_lists_=list;
                 return;
             }
             concurrent_object_probe_=std::make_unique<detail::ConcurrentObjectMarkProbe>(
@@ -4498,14 +4519,27 @@ private:
                   ObjectMark::max_edges==Heap::max_rooted_cut_edges &&
                   ObjectMark::max_roots==Heap::max_rooted_cut_roots);
 
+    bool rolling_reference_list_type(std::uint32_t id) const {
+        const auto& t=type(id);
+        return t.kind==nvr::TypeKind::List && !components_of(id) &&
+               type(t.reference).kind==nvr::TypeKind::Object;
+    }
+
+    struct RollingListAppend {
+        std::uint64_t id=0,incoming=0,length=0,version=0;
+        bool observed=false;
+    };
+
     std::optional<detail::RollingFinalMark::Row> rolling_final_row(Heap::Ref ref) {
         using Shadow=detail::RollingFinalMark;
         if (!ref || heap_.in_region(ref) || heap_.has_published_storage(ref)) return {};
         const auto kind=heap_.kind(ref);
-        if (kind!=EntryKind::Object && kind!=EntryKind::Array && kind!=EntryKind::Text && kind!=EntryKind::Bytes)
+        if (kind!=EntryKind::Object && kind!=EntryKind::Array && kind!=EntryKind::Text && kind!=EntryKind::Bytes &&
+            !(rolling_reference_lists_ && kind==EntryKind::List && rolling_reference_list_type(heap_.type(ref))))
             return {};
         Shadow::Row row{true,static_cast<std::uint8_t>(kind),0,heap_.type(ref),heap_.length(ref),{}};
-        if ((kind==EntryKind::Object || kind==EntryKind::Array) && row.length>Shadow::max_edges) return {};
+        if ((kind==EntryKind::Object || kind==EntryKind::Array || kind==EntryKind::List) &&
+            row.length>Shadow::max_edges) return {};
         bool exact=true;
         visit_heap_edges(ref,[&](auto h) {
             if (!h) return;
@@ -4536,6 +4570,37 @@ private:
             else if (created) observer.publish(handle,*row);
             else observer.rewrite(handle,*row);
         } catch (const std::bad_alloc&) { observer.poison(); }
+    }
+
+    void observe_rolling_list_cut(std::span<const std::uint64_t> temporary,const Heap::Builder* builder,
+                                  const PublishedRoots* published,bool eligible) {
+        if (!rolling_list_in_progress_ || !eligible || builder || published || !rolling_final_->active()) return;
+        auto& witness=*rolling_list_in_progress_;
+        const auto ref=heap_.find(witness.id);
+        if (witness.observed || temporary.size()!=2 || temporary[0]!=witness.id ||
+            temporary[1]!=witness.incoming || !ref || heap_.length(ref)!=witness.length ||
+            heap_.version(ref)!=witness.version || !heap_.marked(witness.id,ref)) return;
+        try {
+            const auto row=rolling_final_row(ref);
+            if (!row || !rolling_final_->matches_owner_row(witness.id,*row)) {
+                rolling_final_->poison();
+                return;
+            }
+        } catch (const std::bad_alloc&) { rolling_final_->poison(); return; }
+        witness.observed=true;
+        ++rolling_list_old_cut_;
+        const auto incoming=heap_.find(witness.incoming);
+        if (!incoming || !heap_.marked(witness.incoming,incoming)) return;
+        ++rolling_list_incoming_cut_;
+        try {
+            // Check actual fresh strong root inventory without this exit's
+            // temporary arguments, not an assumption about lowered slots.
+            bool otherwise_rooted=false;
+            const auto see=[&](auto id) { otherwise_rooted|=id==witness.incoming; };
+            visit_roots({},nullptr,see,[&](auto id,WorkerRootSource){see(id);},
+                [&](auto,auto id,TaskRootSource){see(id);});
+            if (!otherwise_rooted) ++rolling_list_temporary_only_;
+        } catch (const std::bad_alloc&) { /* No evidence, no guest effect. */ }
     }
 
     void update_concurrent_object_card(std::uint64_t handle, bool new_entry, bool typed_mutation = false,
@@ -4879,9 +4944,23 @@ private:
                 const auto roots=eligible && observer.active() ?
                     visit_object_probe_roots(temporary_roots,allocation) : std::nullopt;
                 if (eligible && observer.active() && !roots) observer.poison();
-                observer.seal(eligible,heap_.last_handle(),roots ? roots->ids() :
-                    std::span<const detail::RollingFinalMark::Id>{},
-                    [&](const auto& receive) { return rolling_physical_census(receive); });
+                observe_rolling_list_cut(temporary_roots,allocation,published,eligible);
+                bool saw_after=false;
+                const bool sealed=observer.seal(eligible,heap_.last_handle(),roots ? roots->ids() :
+                    std::span<const detail::RollingFinalMark::Id>{},[&](const auto& receive) {
+                        return rolling_physical_census([&](auto id,const auto& row,bool marked) {
+                            if (rolling_list_after_ && id==rolling_list_after_->id && marked &&
+                                row.length==rolling_list_after_->length &&
+                                (!rolling_list_after_->incoming || (row.used &&
+                                    row.edges.front()==rolling_list_after_->incoming)))
+                                saw_after=true;
+                            return receive(id,row,marked);
+                        });
+                    });
+                if (sealed && saw_after && observer.active()) {
+                    ++rolling_list_after_cut_;
+                    rolling_list_after_.reset();
+                }
             } catch (const std::bad_alloc&) { observer.poison(); }
         }
         if (concurrent_object_probe_ && !installed_rooted_cut && !concurrent_object_probe_->early_enabled())
@@ -7955,6 +8034,9 @@ private:
         const bool observed_send = limits_.observable_stream && exit.scheduler == Op::ChannelSend;
 #ifndef NEURA_WASM_RUNTIME
         const bool reservable = resident_rendezvous_reservation_enabled();
+        if (reservable && exit.scheduler == Op::ChannelSend && !exit.poll && exit.assignments.empty() &&
+            try_reserve_sending_park(turn, exit, arguments, {frame, exit.resume, exit.result_slot}))
+            return;
         if (reservable && exit.scheduler == Op::ChannelReceive && !exit.poll && exit.assignments.empty() &&
             try_reserve_reverse_handoff(turn, arguments.front(), {frame, exit.resume, exit.result_slot}))
             return;
@@ -12408,6 +12490,12 @@ private:
                 cell.wait = coordinator.arm_claim_wait(current_worker, owner, ParallelWorkers::WaitQueue::Injection);
                 if (!cell.wait || !coordinator.commit_claim_park(current_worker, owner, *cell.wait)) std::terminate();
             });
+            finish_park_receipt(cell, owner, id, state, stamp);
+        }
+
+        void finish_park_receipt(Ticket& cell, const ParallelWorkers::Claim& owner,
+                                 std::uint64_t id, TaskState state,
+                                 const std::optional<ChannelPark>& stamp) noexcept {
             cell.previous = owner;
             current.reset();
             ++stats.parked;
@@ -12427,6 +12515,20 @@ private:
             case TaskState::HostWait: if (host_waits) break; [[fallthrough]];
             default: std::terminate();
             }
+        }
+
+        void commit_prearmed_send(Ticket& cell, const ParallelWorkers::Claim& owner,
+                                  const ChannelPark& stamp, ParallelWorkers::ClaimWait wait,
+                                  ParallelWorkers::ParkReservation& permit) noexcept {
+            // The VM continuation is now already suspended and the authority
+            // owns the exact ticket. There is no worker callback, allocation,
+            // user observer, host notice, or selector during publication.
+            cell.wait = wait;
+            finish_park_receipt(cell, owner, stamp.wake.task, TaskState::Sending, stamp);
+            // Early readiness or terminal suppression are coordinator
+            // outcomes, but this host-free single authority cannot enter
+            // another VM operation/stop in the lexical sealed interval.
+            if (permit.commit() != ParallelWorkers::ParkPublication::Parked) std::terminate();
         }
 
         void park_host(const OrdinaryHostWait& origin) noexcept {
@@ -13461,6 +13563,159 @@ private:
                 ++probe->reverse_left;
             }
         }();
+    }
+
+    bool try_reserve_sending_park(const ReferenceTurn& turn, const nvr::Exit& exit,
+                                  const std::vector<std::uint64_t>& args, const ObservableExit& active) {
+        const auto handle = args[0];
+        const auto found = scheduler_->channels.find(handle);
+        if (found == scheduler_->channels.end()) return false;
+        auto& target = found->second;
+        if (target.closed || target.capacity || !target.buffer.empty() || !target.receivers.empty() ||
+            !resident_spawn_i32(target.type) || active.result == nvr::absent || turn.task.stashed ||
+            turn.task.close_on_wake || turn.task.deferred_fault || cancelled(turn.task.context)) return false;
+        const auto value = args[1];
+        const auto value_type = exit.arguments[1].type;
+        if (value > UINT32_MAX || !resident_spawn_i32(value_type) || !types_.assignable(value_type, target.type))
+            return false; // Leave unsupported sends on the existing canonical path.
+        const auto fail = [&] { fault(TrapKind::InvalidTaskOperation, "stale sending-park reservation"); };
+        const auto heap = require_resident_heap("pre-arming a resident sender park");
+        const auto& active_types = image_.functions[active.frame.function].frame_types;
+        if (turn.task.state != TaskState::Running || scheduler_->current != turn.id || scheduler_->deciding ||
+            turn.frames.empty() || !turn.task.continuation.suspended().empty() || !scheduler_->ticks ||
+            active.result >= active_types.size() || type(active_types[active.result]).kind != nvr::TypeKind::Unsigned ||
+            type(active_types[active.result]).width != 32 ||
+            std::ranges::find(target.senders, turn.id, &Waiter::task) != target.senders.end() ||
+            std::ranges::find(scheduler_->runnable, turn.id) != scheduler_->runnable.end()) fail();
+        const auto owner = resident_scope_->live(turn.id);
+        auto& native = resident_scope_->find(turn.id);
+        if (!native.task || *native.task != owner.task() || native.wait || native.spent_wait ||
+            (native.provenance && (native.provenance->result || native.provenance->native_successor)) ||
+            !resident_scope_->coordinator.owns_claim(resident_scope_->current_worker, owner)) fail();
+
+        std::optional<std::deque<Waiter>> next;
+        try {
+            next.emplace(target.senders);
+            next->push_back({turn.id, nvr::absent, scheduler_->ticks});
+        } catch (const std::bad_alloc&) {
+            return false; // Failed speculative storage cannot park the task.
+        }
+        const ResidentScopeDispatcher::ChannelPark stamp{{turn.id, scheduler_->ticks, target.number},
+            turn.task.context, turn.frames.size(), active.frame.function, active.resume, active.result, false};
+
+        auto* const probe = ready_sends_->probe;
+        const bool refuse = probe && probe->refuse_first_park_reservation && !probe->park_api_refusals_unchanged;
+        const bool abort = probe && probe->abort_first_park_open && !probe->park_aborted_unchanged;
+        struct RootWitness { std::size_t frame, slot; std::uint64_t handle; };
+        std::optional<RootWitness> rooted;
+        const auto top = stamp.depth - 1;
+        const auto* const words = turn.frames.slots(top);
+        const auto* const initialized = turn.frames.initialized(top);
+        if (probe) {
+            // Identify a real typed, initialized managed root in the active
+            // continuation. The diagnostic never passes its handle to a worker.
+            for (std::size_t index = 0; index != stamp.depth && !rooted; ++index) {
+                const auto& frame_types = image_.functions[turn.frames.header(index).function].frame_types;
+                for (std::size_t slot = 0; slot != frame_types.size(); ++slot) {
+                    if (!nvr::is_reference(type(frame_types[slot]).kind) ||
+                        !turn.frames.initialized(index)[slot]) continue;
+                    const auto raw = turn.frames.slots(index)[slot];
+                    if (raw && heap_.find(raw)) {
+                        rooted = RootWitness{index, slot, raw};
+                        break;
+                    }
+                }
+            }
+        }
+        const auto root_intact = [&](const FrameStack& frames) {
+            return !rooted || (frames.initialized(rooted->frame)[rooted->slot] &&
+                frames.slots(rooted->frame)[rooted->slot] == rooted->handle && heap_.find(rooted->handle));
+        };
+        auto unchanged = [&] {
+            // Snapshot-only diagnostics; do not export any managed word.
+            const auto cursor = active.frame.block;
+            const auto bits = active.frame.slots[active.result];
+            const auto init = active.frame.initialized[active.result];
+            const auto old_handle = turn.task.waiting_for;
+            const auto old_slot = turn.task.join_slot;
+            const auto old_value = turn.task.wait_value;
+            const auto old_type = turn.task.wait_value_type;
+            const auto old_stashed = turn.task.stashed;
+            const auto old_previous = native.previous;
+            return [&, cursor, bits, init, old_handle, old_slot, old_value, old_type, old_stashed, old_previous] {
+                return active.frame.block == cursor && active.frame.slots[active.result] == bits &&
+                    active.frame.initialized[active.result] == init && turn.task.state == TaskState::Running &&
+                    turn.frames.size() == stamp.depth && turn.frames.slots(top) == words &&
+                    turn.frames.initialized(top) == initialized && root_intact(turn.frames) &&
+                    turn.task.continuation.suspended().empty() && turn.task.waiting_for == old_handle &&
+                    turn.task.join_slot == old_slot && turn.task.wait_value == old_value &&
+                    turn.task.wait_value_type == old_type && turn.task.stashed == old_stashed &&
+                    !native.wait && !native.spent_wait && native.previous == old_previous &&
+                    resident_scope_->coordinator.owns_claim(resident_scope_->current_worker, owner) &&
+                    target.senders.size() + 1 == next->size() &&
+                    std::equal(target.senders.begin(), target.senders.end(), next->begin(),
+                        [](const Waiter& a, const Waiter& b) {
+                            return a.task == b.task && a.arm == b.arm && a.generation == b.generation;
+                        }) && std::ranges::find(scheduler_->runnable, turn.id) == scheduler_->runnable.end();
+            };
+        }();
+
+        auto blocker = [&]() -> std::optional<ParallelWorkers::ParkReservation> {
+            if (refuse) return resident_scope_->coordinator.reserve_claim_park(resident_scope_->current_worker, owner);
+            return {};
+        }();
+        if (refuse && !blocker) std::terminate();
+        auto permit = resident_scope_->coordinator.reserve_claim_park(resident_scope_->current_worker, owner);
+        if (!permit) {
+            if (blocker) {
+                if (!blocker->abort_before_suspend() || !unchanged()) std::terminate();
+                ++probe->park_api_refusals_unchanged;
+            }
+            fail(); // A real refused pre-arm must not fall through to the old park.
+        }
+        if (blocker) std::terminate();
+        if (probe) ++probe->park_reserved;
+        if (abort) {
+            if (!permit->abort_before_suspend() || !unchanged()) std::terminate();
+            ++probe->park_aborted_unchanged;
+            return false; // Diagnostic revocation only; canonical legacy park remains available.
+        }
+        const auto wait = permit->seal();
+        if (!wait) fail();
+        if (probe) ++probe->park_sealed;
+        [&]() noexcept {
+            static_assert(noexcept(target.senders.swap(*next)));
+            if (probe && probe->allocation_fence) probe->allocation_fence->store(true, std::memory_order_release);
+            active.frame.block = active.resume;
+            turn.task.waiting_for = handle;
+            turn.task.join_slot = active.result;
+            turn.task.wait_value = value;
+            turn.task.wait_value_type = value_type;
+            target.senders.swap(*next);
+            publish_suspended_turn(turn, TaskState::Sending);
+            scheduler_->deciding = true;
+            resident_scope_->commit_prearmed_send(native, owner, stamp, *wait, *permit);
+            if (probe && probe->allocation_fence) probe->allocation_fence->store(false, std::memory_order_release);
+        }();
+        if (probe) {
+            // Check the actual suspended owner at this exact park boundary,
+            // before any subsequent step/cap fault can discard the wait.
+            const auto& parked = turn.task.continuation.suspended();
+            const auto& head = target.senders.back();
+            if (!turn.frames.empty() || parked.size() != stamp.depth || parked.header(top).block != active.resume ||
+                parked.header(top).function != stamp.function || parked.slots(top) != words ||
+                parked.initialized(top) != initialized || !root_intact(parked) ||
+                head.task != turn.id || head.generation != stamp.wake.park_tick || head.select_arm() ||
+                turn.task.state != TaskState::Sending || turn.task.waiting_for != handle ||
+                turn.task.wait_value != value || turn.task.join_slot != active.result ||
+                native.wait != *wait || native.previous != owner ||
+                !resident_scope_->coordinator.can_notify_parked_claim(*wait)) std::terminate();
+            ++probe->park_frame_fifo_checks;
+            if (rooted) ++probe->park_rooted_packets;
+            if (!probe->park_committed) probe->first_reserved_park_step = steps_;
+            ++probe->park_committed;
+        }
+        return true;
     }
 
     bool try_reserve_reverse_handoff(const ReferenceTurn& turn, std::uint64_t handle, const ObservableExit& active) {
@@ -20197,6 +20452,34 @@ private:
                         std::span<const std::uint64_t> words) {
         const auto* fields = components_of(list_type);
         const auto cells = words.size();
+#ifndef NEURA_WASM_RUNTIME
+        const bool auditing=rolling_reference_lists_ && rolling_final_->active();
+        RollingListAppend witness{};
+        if (auditing) [[unlikely]] {
+            if (fields || words.size()!=1 || !rolling_reference_list_type(list_type) ||
+                !rolling_reference_list_type(heap_.type(item)) || heap_.in_region(item) ||
+                heap_.has_storage_aliases() || heap_.has_published_storage(item))
+                rolling_final_->poison();
+            else witness={handle,words.front(),heap_.length(item),heap_.version(item),false};
+        }
+        const auto committed=[&](bool slow) {
+            if (!witness.id || !rolling_final_->active()) return;
+            if (heap_.find(handle)!=item || heap_.length(item)!=witness.length+1 ||
+                heap_.version(item)!=witness.version+1 || heap_.element(item,witness.length)!=witness.incoming) {
+                rolling_final_->poison();
+                return;
+            }
+            track_rolling_final_row(handle,false);
+            if (!rolling_final_->active()) return;
+            if (slow) ++rolling_list_slow_;
+            else ++rolling_list_fast_;
+            if (witness.observed || (rolling_list_after_ && rolling_list_after_->id==handle)) {
+                witness.length++;
+                witness.version++;
+                rolling_list_after_=witness;
+            }
+        };
+#endif
         const auto store = [&] {
             if (fields) heap_.append_words(item, words);
             else heap_.append(item, words.front());
@@ -20210,8 +20493,18 @@ private:
         if (cells <= next_collection_ - std::min(live_cells_, next_collection_)) {
             store();
             add_live_cells(cells);
+#ifndef NEURA_WASM_RUNTIME
+            if (auditing) [[unlikely]] committed(false);
+#endif
             return;
         }
+#ifndef NEURA_WASM_RUNTIME
+        struct ClearListCut {
+            RollingListAppend*& slot;
+            ~ClearListCut() { if (slot) slot=nullptr; }
+        } clear{rolling_list_in_progress_};
+        if (witness.id) rolling_list_in_progress_=&witness;
+#endif
         if (fields) {
             auto roots = component_roots(*fields, words);
             roots.push_back(handle);
@@ -20223,6 +20516,9 @@ private:
         }
         store();
         add_live_cells(cells);
+#ifndef NEURA_WASM_RUNTIME
+        if (auditing) [[unlikely]] committed(true);
+#endif
     }
 
     std::uint64_t append_run(const nvr::Exit& exit, std::span<const std::uint64_t> args) {
@@ -21274,6 +21570,11 @@ private:
     std::unique_ptr<detail::MarkProbe> mark_probe_;
     std::unique_ptr<detail::ConcurrentObjectMarkProbe> concurrent_object_probe_;
     std::unique_ptr<detail::RollingFinalMark> rolling_final_;
+    bool rolling_reference_lists_=false;
+    RollingListAppend* rolling_list_in_progress_=nullptr; // stack-owned, cleared on all exits
+    std::optional<RollingListAppend> rolling_list_after_;
+    std::uint64_t rolling_list_fast_=0,rolling_list_slow_=0,rolling_list_old_cut_=0,
+        rolling_list_incoming_cut_=0,rolling_list_temporary_only_=0,rolling_list_after_cut_=0;
     bool verify_vm_roots_ = false;
     bool verify_parked_relay_ = false;
     bool verify_h1_host_roots_ = false, verified_h1_host_roots_ = false, h1_conversion_witnessed_ = false;

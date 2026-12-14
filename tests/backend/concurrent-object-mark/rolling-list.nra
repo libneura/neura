@@ -1,0 +1,26 @@
+// A one-cell append crosses the actual initial 256-cell soft boundary.
+// Prior allocations are deliberately calibrated without special runtime hooks.
+import Std.Program as program;
+let Node = class (export id: int);
+let Holder = class (export let edge: Node) ();
+const churn = func(holder: Holder, count: int) -> int {
+    for (let i = 0; i < count; i += 1) {
+        holder.edge = new Node(i);
+    }
+    return holder.edge.id;
+};
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last holder: Holder = new Holder(new Node(0));
+        last nodes: List<Node> = new([new Node(1)]);
+        last first = new Node(2);
+        nodes.append(first);
+
+        last before: int = churn(holder,106);
+        nodes.append(new Node(3));
+        last after: int = churn(holder,620);
+        return if (nodes.length == 3 && nodes[0].id == 1 &&
+                   nodes[1].id == 2 && nodes[2].id == 3 && before == 105 && after == 619)
+            program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

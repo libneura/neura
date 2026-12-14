@@ -1703,11 +1703,57 @@ void verify_reserved_reverse(const nvr::Image& image) {
                   positive.first_reverse_waiter == 1 && positive.first_reverse_offer == static_cast<std::uint32_t>(-41) &&
                   positive.first_reverse_step && !poll_allocation_fence.load(std::memory_order_acquire),
                   "real FIFO fixture did not use exactly two native reserved sender wakes");
+            check(positive.park_reserved == 4 && positive.park_sealed == 4 && positive.park_committed == 4 &&
+                  positive.park_frame_fifo_checks == 4 && positive.park_rooted_packets == 4 &&
+                  positive.first_reserved_park_step < positive.first_reverse_step &&
+                  !positive.park_aborted_unchanged && !positive.park_api_refusals_unchanged &&
+                  actual.native->send_parks == 4 && actual.native->late_channel_wakes_refused == 8,
+                  "real blocked sends did not pre-arm, suspend and wake on subsequent canonical operations");
             std::cout << "resident reverse q=" << quantum << " slice=" << slice << " signed_offer=-41"
                       << " wake=" << positive.first_reverse_waiter << " first_step=" << positive.first_reverse_step
                       << " reserved/published=" << positive.reverse_reserved << "/" << positive.reverse_published
-                      << " steps=" << actual.steps << '\n';
+                      << " steps=" << actual.steps << " prearmed_parks=" << positive.park_committed
+                      << " first_park=" << positive.first_reserved_park_step << '\n';
             if (slice != 1) continue;
+            nvm::ResidentReadySendProbe prearm_refusal{&poll_allocation_fence};
+            prearm_refusal.refuse_first_park_reservation = true;
+            const auto blocked = execute(true, 1, &prearm_refusal);
+            check(blocked.outcome.kind == nvm::Event::Kind::Trapped &&
+                  blocked.outcome.trap.kind == nvm::TrapKind::InvalidTaskOperation &&
+                  blocked.outcome.trap.detail.starts_with("stale sending-park reservation (task ") &&
+                  blocked.steps == positive.first_reserved_park_step && blocked.native &&
+                  !blocked.native->send_parks && !blocked.native->stopped_channel_waits &&
+                  !blocked.native->channel_delivered && blocked.native->workers_joined == 1 &&
+                  blocked.channel_receipts && !blocked.channel_receipts->staged && !blocked.channel_receipts->selected &&
+                  prearm_refusal.park_api_refusals_unchanged == 1 && !prearm_refusal.park_reserved &&
+                  !prearm_refusal.park_sealed && !prearm_refusal.park_committed &&
+                  !prearm_refusal.park_frame_fifo_checks && !prearm_refusal.park_rooted_packets,
+                  "actual pre-arm API refusal altered the live owner or parked a native continuation");
+
+            nvm::ResidentReadySendProbe revoked{&poll_allocation_fence};
+            revoked.abort_first_park_open = true;
+            const auto after_revoke = execute(true, 1, &revoked);
+            same(reference, after_revoke);
+            check(after_revoke.native && after_revoke.native->send_parks == 4 &&
+                  revoked.park_reserved == 4 && revoked.park_sealed == 3 && revoked.park_committed == 3 &&
+                  revoked.park_aborted_unchanged == 1 && !revoked.park_api_refusals_unchanged,
+                  "revoked pre-arm could not preserve the old canonical suspension and eventual delivery");
+
+            nvm::ResidentReadySendProbe at_boundary{&poll_allocation_fence};
+            const auto limited_park = execute(true, 1, &at_boundary, positive.first_reserved_park_step);
+            same(execute(false, 1, nullptr, positive.first_reserved_park_step), limited_park);
+            check(limited_park.outcome.trap.kind == nvm::TrapKind::StepLimit && limited_park.native &&
+                  at_boundary.park_committed == 1 && at_boundary.park_frame_fifo_checks == 1 &&
+                  at_boundary.park_rooted_packets == 1 && limited_park.native->stopped_channel_waits == 1 &&
+                  !limited_park.native->channel_delivered && limited_park.native->workers_joined == 1 &&
+                  limited_park.channel_receipts && !limited_park.channel_receipts->staged &&
+                  !limited_park.channel_receipts->selected,
+                  "terminal drain after exact prepared park published an unselected wake");
+            std::cout << "resident prearm q=" << quantum << " api_refused_unchanged="
+                      << prearm_refusal.park_api_refusals_unchanged << " revoke=" << revoked.park_aborted_unchanged
+                      << " terminal_waits=" << limited_park.native->stopped_channel_waits <<
+                      " frame_fifo_checks=" << at_boundary.park_frame_fifo_checks <<
+                      " rooted=" << at_boundary.park_rooted_packets << '\n';
             nvm::ResidentReadySendProbe negative{&poll_allocation_fence};
             negative.refuse_first_reverse_reservation = true;
             const auto refused = execute(true, 1, &negative);

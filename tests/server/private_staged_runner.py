@@ -119,7 +119,8 @@ class Runner:
         final = self.event("exit")
         assert final["phase"] == expected, final
         assert all(final[field] == "0" for field in
-                   ("sockets", "owners", "retained", "uploading", "awaiting", "active", "writers", "staged_bytes")), final
+                   ("sockets", "owners", "retained", "uploading", "awaiting", "active", "writers", "staged_bytes",
+                    "transports", "requests", "retiring_transports")), final
         assert self.process.wait(timeout=3) == code
         assert not Path(f"/proc/{self.worker}").exists(), f"exact worker {self.worker} was not reaped"
         return final
@@ -130,10 +131,18 @@ class Runner:
             assert probe.connect_ex(("127.0.0.1", self.port)) != 0, "stopping runner remained listening"
 
 
-def request(port, target, size, part=b"", host=None):
-    fd = socket.create_connection(("127.0.0.1", port), timeout=2)
+def send_request(fd, port, target, size, part=b"", host=None):
     authority = host if host is not None else f"127.0.0.1:{port}"
     fd.sendall(f"POST {target} HTTP/1.1\r\nHost: {authority}\r\nContent-Length: {size}\r\n\r\n".encode() + part)
+
+
+def request(port, target, size, part=b"", host=None):
+    fd = socket.create_connection(("127.0.0.1", port), timeout=2)
+    try:
+        send_request(fd, port, target, size, part, host)
+    except BaseException:
+        fd.close()
+        raise
     return fd
 
 
@@ -231,6 +240,36 @@ def overload_and_shutdown(binary, image):
         assert 0 < int(hard["fds"]) <= int(owner.ready["fds"]), hard
 
 
+def persistent_transport_drain(binary, image):
+    with Runner(binary, image) as owner, ExitStack() as peers:
+        reused = peers.enter_context(request(owner.port, "/?same-socket-first", 1, b"a"))
+        assert answer(reused) == (200, b"/?same-socket-first:11:1:97|done")
+        first = owner.status_when(lambda r: r["retained"] == "0" and r["requests"] == "0")
+        assert first["transports"] == first["accepted"] == first["confirmed"] == "1", first
+        send_request(reused, owner.port, "/?same-socket-next", 1, b"b")
+        assert answer(reused) == (200, b"/?same-socket-next:12:1:98|done")
+        second = owner.status_when(lambda r: r["retained"] == "0" and r["requests"] == "0")
+        assert second["transports"] == second["accepted"] == "1" and second["confirmed"] == "2", second
+
+        idle = peers.enter_context(socket.create_connection(("127.0.0.1", owner.port), timeout=1))
+        owned = peers.enter_context(request(owner.port, "/?already-owned", 2, b"c"))
+        before = owner.staged(1)
+        assert before["transports"] == before["accepted"] == "3" and before["requests"] == "1", before
+        owner.process.terminate()
+        stop = owner.event("stopping")
+        assert stop["phase"] == "draining" and stop["requests"] == "1" and stop["transports"] == "3", stop
+        assert stop["drain_request_refusals"] == "0", stop
+        owner.unavailable()
+        send_request(reused, owner.port, "/?reused-after-drain", 1, b"q")
+        assert answer(reused) == (503, b"")
+        send_request(idle, owner.port, "/?first-after-drain", 1, b"r")
+        assert answer(idle) == (503, b"")
+        owned.sendall(b"d")
+        assert answer(owned) == (200, b"/?already-owned:13:2:199|done")
+        final = owner.stopped("graceful", 0)
+        assert final["drain_request_refusals"] == "2" and final["confirmed"] == final["accepted"] == "3", final
+
+
 def verify(binary, image, prior, alien):
     refuses(binary, image, "00" * 32, "digest")
     refuses(binary, prior, approval(prior), "authenticate")
@@ -293,4 +332,5 @@ def verify(binary, image, prior, alien):
         externally_started.process.terminate()
         assert externally_started.stopped("graceful", 0)["confirmed"] == "1"
     overload_and_shutdown(binary, image)
+    persistent_transport_drain(binary, image)
     print("private build-tree runner: refused prebind, early overload shed, graceful and hard drain, fatal reap, fresh start")

@@ -920,3 +920,22 @@ incomplete upload that remains live past the shorter supervisor drain
 deadline forces exact child reap and exit 1, instead of a successful
 shutdown or automatic retry. It does not reach the App. The fatal
 child-loss path remains distinguishable from this orderly forced drain.
+
+The private HTTP/1 runner shares a bounded host admission gate across
+connection owners. A move-only transport lease is acquired once per
+accepted owner and may issue successive request leases on keep-alive,
+at most one at a time per connection. The shared request cap is two.
+A transport that closes while a request lease remains cannot lend its
+slot until that request releases. This gate accounts for host admission;
+the existing relay still independently owns physical worker slots and
+completion debt. Finishing an HTTP response is not a license to skip
+physical route retirement.
+
+Drain closes transport and request admission under the same lock, before
+the listener and authenticated worker are asked to stop. In-flight
+leases remain valid until their owners release them or existing bounded
+shutdown enforces the cutoff. A preaccepted header-idle socket and a
+previously used keep-alive socket cannot start new App work after that
+boundary. If still open, they receive 503 on an otherwise eligible
+request. Separate numeric lifetimes and drain refusal counts verify the
+distinction without exposing input data.

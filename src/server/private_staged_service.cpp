@@ -1,4 +1,5 @@
 // Build-tree-only trusted, pinned, Linux HTTP/1 application runner.
+#include "server/connection_lifecycle.hpp"
 #include "server/http_listener.hpp"
 #include "server/prepared_scoped_stream.hpp"
 #include "server/process_confinement.hpp"
@@ -20,6 +21,7 @@ using Clock = Service::Clock;
 
 constexpr std::string_view option = "--trusted-staged-v3";
 constexpr std::size_t max_connections = 8, max_status = 8;
+using HostAdmission = ConnectionLifecycle<max_connections, scoped_stream_wire::lanes>;
 constexpr auto process_lifetime = 30s;
 static_assert(std::atomic<bool>::is_always_lock_free);
 std::atomic<bool> stopping{false}, inspect{false};
@@ -95,12 +97,16 @@ int descriptors() {
 }
 
 void report(std::string_view event, std::uint16_t port, const Service::Snapshot& info,
-            std::size_t connections, const Admission& admission, std::chrono::milliseconds drain_left = 0ms) {
+            std::size_t connections, const Admission& admission, const HostAdmission::Snapshot& host,
+            std::chrono::milliseconds drain_left = 0ms) {
     const auto& work = info.worker;
     std::cout << "private-staged event=" << event << " phase=" << phase(info.phase)
               << " port=" << port << " generation=" << info.generation << " pid=" << info.pid
               << " sockets=" << connections << " accepted=" << admission.accepted << " refused=" << admission.refused
               << " peak_sockets=" << admission.peak << " exhausted=" << admission.exhausted << " fds=" << descriptors()
+              << " transports=" << host.transports << " requests=" << host.requests
+              << " retiring_transports=" << host.retiring_transports
+              << " drain_request_refusals=" << host.drain_request_refusals
               << " owners=" << info.connection_owners << " retained=" << work.owned
               << " uploading=" << work.uploading << " awaiting=" << work.unconfirmed
               << " active=" << work.confirmed_active << " confirmed=" << work.confirmed_total
@@ -143,6 +149,7 @@ int run(Options args) {
         std::jthread join;
     };
     std::atomic<bool> connection_failure{false};
+    HostAdmission host;
     std::stop_source close;
     std::vector<Connection> connections;
     connections.reserve(max_connections);
@@ -157,14 +164,14 @@ int run(Options args) {
     bool failed = false;
     ready = service.snapshot();
     if (ready.phase != Service::Phase::Ready || stopping.load()) return 1;
-    report("bound", port, ready, 0, admission);
+    report("bound", port, ready, 0, admission, host.snapshot());
     while (!stopping.load() && Clock::now() < end) {
         std::erase_if(connections, [](const auto& connection) { return connection.exited->load(); });
         const auto state = service.snapshot();
         if (state.phase != Service::Phase::Ready || connection_failure.load()) { failed = true; break; }
         const auto now = Clock::now();
         if (inspect.exchange(false) && reports < max_status) {
-            report("status", port, state, connections.size(), admission);
+            report("status", port, state, connections.size(), admission, host.snapshot());
             ++reports;
         }
         if (now >= renewal) {
@@ -193,15 +200,20 @@ int run(Options args) {
             std::this_thread::sleep_for(2ms);
             continue;
         }
+        if (stopping.load() || Clock::now() >= end) host.begin_drain();
+        auto transport = host.admit_transport();
+        if (!transport) {
+            ++admission.refused;
+            std::this_thread::sleep_for(2ms);
+            continue;
+        }
         auto exited = std::make_shared<std::atomic<bool>>(false);
-        connections.push_back({exited, std::jthread([&, exited, socket = std::move(socket)]() mutable {
+        connections.push_back({exited, std::jthread([&, exited, socket = std::move(socket),
+                                                     transport = std::move(*transport)]() mutable {
             try {
                 const http::ObservedTcpResponder respond = [&](const auto& head, auto& body, auto& writer,
                                                                auto deadline, const auto& disconnected) {
-                    if (stopping.load() || Clock::now() >= end) {
-                        if (writer.start(503, {}, 0) == http::StreamStatus::Ready) (void)writer.finish();
-                        return;
-                    }
+                    if (stopping.load() || Clock::now() >= end) host.begin_drain();
                     const auto hosts = std::ranges::count_if(head.headers, [](const auto& h) { return h.name == "host"; });
                     const bool allowed = hosts == 1 && std::ranges::any_of(head.headers, [&](const auto& h) {
                         return h.name == "host" && (h.value == address || h.value == localhost);
@@ -210,10 +222,16 @@ int run(Options args) {
                         if (writer.start(421, {}, 0) == http::StreamStatus::Ready) (void)writer.finish();
                         return;
                     }
+                    auto request = transport.admit_request();
+                    if (!request) {
+                        if (writer.start(503, {}, 0) == http::StreamStatus::Ready) (void)writer.finish();
+                        return;
+                    }
                     (void)service.serve_duplex_loopback(head, body, writer, "127.0.0.1", deadline, disconnected);
                 };
                 (void)std::move(socket).serve_observed(respond, close.get_token());
             } catch (...) { connection_failure.store(true); }
+            transport.close();
             exited->store(true);
         })});
         ++admission.accepted;
@@ -221,19 +239,20 @@ int run(Options args) {
     }
 
     const auto drain_by = Clock::now() + 1300ms;
+    host.begin_drain();
     service.begin_drain(drain_by);
     listener.reset();
-    report("stopping", port, service.snapshot(), connections.size(), admission,
+    report("stopping", port, service.snapshot(), connections.size(), admission, host.snapshot(),
            std::max(0ms, std::chrono::duration_cast<std::chrono::milliseconds>(drain_by - Clock::now())));
     const auto terminal = service.join_drained();
     // The reaped child's HTTP failures are still written by their owners.
     // Parked keep-alive connections are closed only after that bounded window.
     const auto finish_by = drain_by + http::late_response_window;
-    while (service.snapshot().connection_owners && Clock::now() < finish_by)
+    while (host.snapshot().requests && Clock::now() < finish_by)
         std::this_thread::sleep_for(2ms);
     close.request_stop();
     connections.clear();
-    report("exit", port, service.snapshot(), 0, admission);
+    report("exit", port, service.snapshot(), 0, admission, host.snapshot());
     return !failed && !connection_failure.load() && terminal == Service::Phase::Graceful ? 0 : 1;
 }
 } // namespace

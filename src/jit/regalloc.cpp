@@ -1245,30 +1245,100 @@ private:
             has_stack_[v] = true;
         }
 
-        // Native slots by lifetime hull: a slot is free again once the hull of
-        // its last vreg has ended.
-        std::sort(native.begin(), native.end(), [&](std::uint32_t a, std::uint32_t b) {
-            const Pos sa = life_[a].front().from, sb = life_[b].front().from;
-            return sa != sb ? sa < sb : a < b;
+        // Coalesce phi-connected native spill vregs whose exact live ranges do
+        // not overlap, so spilled phi webs (e.g. dead-in-loop inlined callee
+        // temporaries) share a single StackSlot with zero edge copy moves.
+        std::vector<std::uint32_t> native_idx(f_.vreg_count, kNone);
+        for (std::uint32_t i = 0; i < native.size(); ++i) native_idx[native[i]] = i;
+        std::vector<std::uint32_t> uf_parent(native.size());
+        std::vector<std::vector<Range>> comp_ranges(native.size());
+        for (std::uint32_t i = 0; i < native.size(); ++i) {
+            uf_parent[i] = i;
+            comp_ranges[i] = life_[native[i]];
+        }
+        const auto uf_find = [&](std::uint32_t x) {
+            while (uf_parent[x] != x) x = uf_parent[x] = uf_parent[uf_parent[x]];
+            return x;
+        };
+        const auto ranges_disjoint = [](const std::vector<Range>& a, const std::vector<Range>& b) {
+            std::size_t i = 0, j = 0;
+            while (i < a.size() && j < b.size()) {
+                if (a[i].to <= b[j].from) ++i;
+                else if (b[j].to <= a[i].from) ++j;
+                else return false;
+            }
+            return true;
+        };
+        const auto ranges_merge = [](const std::vector<Range>& a, const std::vector<Range>& b) {
+            std::vector<Range> out;
+            out.reserve(a.size() + b.size());
+            std::size_t i = 0, j = 0;
+            while (i < a.size() || j < b.size()) {
+                const Range next = (j == b.size() || (i < a.size() && a[i].from < b[j].from)) ? a[i++] : b[j++];
+                if (!out.empty() && out.back().to >= next.from) {
+                    out.back().to = std::max(out.back().to, next.to);
+                } else {
+                    out.push_back(next);
+                }
+            }
+            return out;
+        };
+        std::vector<std::uint32_t> block_order(f_.blocks.size());
+        for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) block_order[b] = b;
+        std::stable_sort(block_order.begin(), block_order.end(), [&](std::uint32_t a, std::uint32_t b) {
+            return depth_[a] > depth_[b];
         });
-        using Busy = std::pair<Pos, std::uint32_t>;
-        std::priority_queue<Busy, std::vector<Busy>, std::greater<Busy>> busy;
-        std::priority_queue<std::uint32_t, std::vector<std::uint32_t>, std::greater<std::uint32_t>> free;
-        for (const auto v : native) {
-            const Pos from = life_[v].front().from;
-            while (!busy.empty() && busy.top().first <= from) {
-                free.push(busy.top().second);
-                busy.pop();
+        for (const auto b : block_order) {
+            for (const auto& phi : f_.blocks[b].phis) {
+                const auto di = native_idx[phi.def.id];
+                if (di == kNone) continue;
+                for (const auto& in : phi.inputs) {
+                    const auto ui = native_idx[in.id];
+                    if (ui == kNone) continue;
+                    const auto ra = uf_find(di);
+                    const auto rb = uf_find(ui);
+                    if (ra == rb) continue;
+                    if (!ranges_disjoint(comp_ranges[ra], comp_ranges[rb])) continue;
+                    comp_ranges[ra] = ranges_merge(comp_ranges[ra], comp_ranges[rb]);
+                    comp_ranges[rb].clear();
+                    uf_parent[rb] = ra;
+                }
             }
-            std::uint32_t slot;
-            if (free.empty()) {
-                slot = stack_slots_++;
+        }
+
+        // Assign StackSlots to coalesced components by exact range interference
+        // (checked against each slot's occupied intervals).
+        std::vector<std::uint32_t> roots;
+        roots.reserve(native.size());
+        for (std::uint32_t i = 0; i < native.size(); ++i) {
+            if (uf_parent[i] == i) roots.push_back(i);
+        }
+        std::sort(roots.begin(), roots.end(), [&](std::uint32_t a, std::uint32_t b) {
+            const Pos sa = comp_ranges[a].front().from, sb = comp_ranges[b].front().from;
+            return sa != sb ? sa < sb : native[a] < native[b];
+        });
+        std::vector<std::vector<Range>> slot_ranges;
+        std::vector<std::uint32_t> root_slot(native.size(), kNone);
+        for (const auto r : roots) {
+            const auto& cr = comp_ranges[r];
+            std::uint32_t chosen = kNone;
+            for (std::uint32_t s = 0; s < slot_ranges.size(); ++s) {
+                if (slot_ranges[s].back().to <= cr.front().from || ranges_disjoint(slot_ranges[s], cr)) {
+                    chosen = s;
+                    break;
+                }
+            }
+            if (chosen == kNone) {
+                chosen = stack_slots_++;
+                slot_ranges.push_back(cr);
             } else {
-                slot = free.top();
-                free.pop();
+                slot_ranges[chosen] = ranges_merge(slot_ranges[chosen], cr);
             }
-            busy.push({life_[v].back().to, slot});
-            stack_loc_[v] = {LocKind::Stack, slot};
+            root_slot[r] = chosen;
+        }
+        for (std::uint32_t i = 0; i < native.size(); ++i) {
+            const auto v = native[i];
+            stack_loc_[v] = {LocKind::Stack, root_slot[uf_find(i)]};
             has_stack_[v] = true;
         }
     }

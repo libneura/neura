@@ -1,4 +1,5 @@
 #include "tier3_passes.hpp"
+#include "tier3_frame_liveness.hpp"
 #include "environment.hpp"
 
 #include "lift/evaluate.hpp"
@@ -1234,6 +1235,12 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
         compact(f);
         check(name);
     };
+    const auto prune_sparse = [&] {
+        if (f.variant == Variant::SparseFrames && !find_loops(f, Cfg(f)).empty()) {
+            detail::prune_dead_frame_slots(image, f);
+        }
+    };
+    prune_sparse();
     run("fold and propagate", [&] { simplify(f, counts); });
     run("value numbering", [&] { number_values(f, counts); });
     run("check elimination", [&] { eliminate_checks(image, f, counts); });
@@ -1243,10 +1250,12 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     run("guarded heap bounds", [&] { guard_heap_bounds(f, counts, checked_loops); });
     if (optimize_loop_elements(image, f, counts, checked_loops)) {
         compact(f);
+        prune_sparse();
         check("loop elements");
         run("value numbering", [&] { number_values(f, counts); });
         run("fold and propagate", [&] { simplify(f, counts); });
     }
+    prune_sparse();
     run("dead code removal", [&] { remove_dead(f, counts); });
     run("checkpoint lengths", [&] { compute_budgets(f); });
     f.pass_counts = std::move(counts);

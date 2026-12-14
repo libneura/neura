@@ -75,7 +75,7 @@ std::uint32_t head_state(const Function& f, const Loop& loop) {
         if (in.op == Op::Phi) continue;
         if (in.op != Op::Budget || in.state == none) return none;
         const auto& state = f.states[in.state];
-        if (state.caller != none || state.function != f.function || state.block != header.origin_block) return none;
+        if (state.function != header.origin_function || state.block != header.origin_block) return none;
         return in.state;
     }
     return none;
@@ -187,22 +187,26 @@ std::uint32_t preheader_state(Function& f, const Loop& loop, std::uint32_t) {
         if (f.insts[id].op != Op::Phi) break;
         phis[id] = entry_operand(f, loop, id);
     }
-    FrameState state = f.states[source];
     const auto map = [&](std::uint32_t v) {
         const auto found = phis.find(v);
         return found == phis.end() ? v : found->second;
     };
-    if (state.blocks != none) state.blocks = map(state.blocks);
-    if (state.kernel_steps != none) state.kernel_steps = map(state.kernel_steps);
-    for (auto& slot : state.slots) {
-        if (slot.kind == StateSlot::Kind::Value) slot.value = map(static_cast<std::uint32_t>(slot.value));
-    }
-    for (auto& flag : state.flags) {
-        if (flag.kind == StateFlag::Kind::Value) flag.value = map(flag.value);
-    }
-    const auto id = static_cast<std::uint32_t>(f.states.size());
-    f.states.push_back(std::move(state));
-    return id;
+    const auto clone_chain = [&](auto&& self, std::uint32_t s) -> std::uint32_t {
+        FrameState state = f.states[s];
+        if (state.caller != none) state.caller = self(self, state.caller);
+        if (state.blocks != none) state.blocks = map(state.blocks);
+        if (state.kernel_steps != none) state.kernel_steps = map(state.kernel_steps);
+        for (auto& slot : state.slots) {
+            if (slot.kind == StateSlot::Kind::Value) slot.value = map(static_cast<std::uint32_t>(slot.value));
+        }
+        for (auto& flag : state.flags) {
+            if (flag.kind == StateFlag::Kind::Value) flag.value = map(flag.value);
+        }
+        const auto id = static_cast<std::uint32_t>(f.states.size());
+        f.states.push_back(std::move(state));
+        return id;
+    };
+    return clone_chain(clone_chain, source);
 }
 
 bool loop_preflight_disabled(const Function& f, const Loop& loop, std::span<const LoopSite> checked_loops) {

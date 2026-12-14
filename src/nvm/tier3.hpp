@@ -511,6 +511,8 @@ struct DispatchRecord {
     void record(std::uint64_t tag);
     // The recorded tags in recording order; false when megamorphic.
     bool read(std::vector<std::uint64_t>& tags) const;
+    // The first up to `size` recorded tags even when megamorphic.
+    void read_recorded(std::vector<std::uint64_t>& tags) const;
 };
 
 // What the inliner reads from the cache: each function's Tier 2 program and
@@ -550,7 +552,8 @@ BuildResult build(const nvr::Image& image, const tier2::Region& program, bool ve
 
 // Builds the standard IR for a callee clone. Its outlined helper edges
 // replay the original image block with the frame chain supplied by inlining.
-BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, bool carry_kernel_steps = false);
+BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program,
+                                bool carry_kernel_steps = false, bool partial = false);
 
 // The violations of the verifier's rules (V1-V10) in `function`; empty when
 // it is well formed. Each message starts with the rule's name.

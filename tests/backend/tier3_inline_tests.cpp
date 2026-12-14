@@ -218,6 +218,67 @@ NEURA_TEST(tier3, a_dispatch_whose_receivers_change_after_compilation_misses_int
     }
 }
 
+NEURA_TEST(tier3, an_ineligible_profiled_target_keeps_its_generic_call) {
+    if (!programs_run()) return;
+    const auto image = inline_image(environment);
+    auto options = inline_options();
+    options.native_inlining = false;
+    nvm::TierCache cache(image, options);
+    compare_with_tier_0(image, cache, "collect dispatch regions", {"dispatch", "20"});
+    const auto root = cache.program(function_named(image, "weigh"), std::uint64_t{1} << 40).region;
+    check(root != nullptr && !root->dispatch_tables.empty(), "the mixed dispatch has a built region");
+    if (!root || root->dispatch_tables.empty()) return;
+    const auto excluded = function_named(image, "Stick.weight");
+    t3::DispatchRecord record;
+    for (const auto& [tag, exit] : root->dispatch_tables.front().exits) record.record(tag);
+    std::map<std::string, std::uint64_t> refusals;
+    const t3::InlineSource source{
+        [&](std::uint32_t function) -> t3::InlineSource::CalleeProgram {
+            if (function == excluded) return {nullptr, true};
+            return {cache.program(function, std::uint64_t{1} << 40).region, true};
+        },
+        [&](const nvm::tier2::Region& program, std::uint32_t table) -> const t3::DispatchRecord* {
+            return &program == root && table == 0 ? &record : nullptr;
+        },
+        refusals};
+    auto built = t3::build(image, *root, true);
+    check(built.program != nullptr, "the dispatch region can be lowered");
+    if (!built.program) return;
+    auto& ir = built.program->ir;
+    check(t3::inline_calls(image, ir, source, true).empty(), "the partial dispatch verifies");
+    check(ir.class_tested_dispatches > 0 && inlines(ir, function_named(image, "Square.weight")),
+          "an eligible arm still inlines");
+    check(!inlines(ir, excluded) && std::any_of(ir.insts.begin(), ir.insts.end(), [&](const t3::Inst& in) {
+        return in.op == t3::Op::Call && in.imm == excluded;
+    }), "the unavailable arm retains its original call");
+}
+
+NEURA_TEST(tier3, a_partial_text_callee_runs_its_cold_exit_with_the_original_frame) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "partial-text-callee.nra"});
+    for (const auto mode : {nvm::TierOptions::Tier3::Interp, nvm::TierOptions::Tier3::Native}) {
+        if (mode == nvm::TierOptions::Tier3::Native && !jit::native::supported()) continue;
+        auto options = inline_options();
+        options.tier3 = mode;
+        nvm::TierCache cache(image, options);
+        for (int repeat = 0; repeat < 2; ++repeat) {
+            compare_with_tier_0(image, cache, "no slice", {});
+            compare_with_tier_0(image, cache, "slice on the last iteration", {"abc"});
+            compare_with_tier_0(image, cache, "non-boundary slice traps at the callee", {"é"});
+        }
+        const auto ref = run_captured(image, limits_at(0), std::nullopt, {"é"});
+        check(!ref.result.completed && ref.result.trap.kind == nvm::TrapKind::InvalidText, "the fallback has a UTF-8 trap");
+        for (const auto steps : {ref.result.steps - 1, ref.result.steps, ref.result.steps + 1})
+            compare_with_tier_0(image, cache, "step around cold slice", {"é"},
+                                [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        if (thresholds_kept()) {
+            const auto* sum = native_ir(cache, function_named(image, "sum"));
+            check(sum && sum->outlined_helper_exits && inlines(*sum, function_named(image, "width")),
+                  "the direct branch runs in a partial clone with a replayed exit");
+        }
+    }
+}
+
 NEURA_TEST(tier3, property_dispatch_through_adapters_accessors_and_overrides_is_inlined_like_a_method) {
     // docs/design/Records030.md, Lowering and artifacts: an interface property
     // read is a dispatch site of the hidden getter, a generated field adapter

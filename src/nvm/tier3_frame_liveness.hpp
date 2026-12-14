@@ -224,13 +224,11 @@ inline bool precommit_deopt(const Inst& inst) {
     }
 }
 
-// A state shared with commit, an inlined frame or a possible
-// observer still has its full payload. Keep initialized flags unchanged.
+// A state shared with a commit or a caller frame still has its full payload.
+// Leaf pre-commit deopt states (including inlined frames) omit dead scalar
+// slots while keeping initialized flags unchanged.
 inline std::size_t prune_dead_frame_slots(const nvr::Image& image, Function& function) {
-    if (function.variant != Variant::SparseFrames || function.entries.size() != 1 ||
-        function.function >= image.functions.size()) {
-        return 0;
-    }
+    if (function.variant != Variant::SparseFrames) return 0;
     enum class Use : std::uint8_t { None, DeoptOnly, Full };
     std::vector<Use> uses(function.states.size());
     for (const auto& frame : function.states) {
@@ -247,11 +245,14 @@ inline std::size_t prune_dead_frame_slots(const nvr::Image& image, Function& fun
     }
 
     if (std::none_of(uses.begin(), uses.end(), [](Use use) { return use == Use::DeoptOnly; })) return 0;
-    const FrameLiveness live(image, function.function);
+    std::map<std::uint32_t, FrameLiveness> liveness;
     std::size_t pruned = 0;
     for (std::size_t i = 0; i < function.states.size(); ++i) {
         auto& frame = function.states[i];
-        if (uses[i] != Use::DeoptOnly || frame.caller != none || frame.function != function.function) continue;
+        if (uses[i] != Use::DeoptOnly || frame.function >= image.functions.size()) continue;
+        auto it = liveness.find(frame.function);
+        if (it == liveness.end()) it = liveness.emplace(frame.function, FrameLiveness(image, frame.function)).first;
+        const auto& live = it->second;
         for (std::uint32_t slot = 0; slot < frame.slots.size(); ++slot) {
             auto& value = frame.slots[slot];
             if (value.kind == StateSlot::Kind::Unchanged || value.kind == StateSlot::Kind::Dead) continue;

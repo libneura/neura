@@ -286,7 +286,11 @@ int main(int argc, char** argv) try {
     incomplete(raw, Transcript::max_records, 1, true);
     Transcript incompatible(raw, {}, 64);
     refuses([&] { nvm::Execution refused(incompatible.image(), {}, limits(false), incompatible); });
-    check(!incompatible.incarnation() && !incompatible.failed(), "incompatible recorder touched actual ownership");
+    auto q2 = limits(true);
+    q2.scheduler_execution = nvm::SchedulerExecution::ResidentScopeCohortQ2;
+    q2.task_quantum = 2;
+    refuses([&] { nvm::Execution refused(incompatible.image(), {}, q2, incompatible); });
+    check(!incompatible.incarnation() && !incompatible.failed(), "incompatible or q2 recorder touched actual ownership");
     Transcript abandoned(raw, {}, Transcript::max_records);
     {
         nvm::Execution vm(abandoned.image(), {}, limits(true), abandoned);

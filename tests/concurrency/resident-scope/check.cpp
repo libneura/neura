@@ -112,7 +112,8 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
         limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopeReduction;
     }
     if (cohort && native) {
-        limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopeCohort;
+        limits.scheduler_execution = quantum == 2 ? nvm::SchedulerExecution::ResidentScopeCohortQ2 :
+                                                   nvm::SchedulerExecution::ResidentScopeCohort;
         limits.reject_first_resident_peer_head = stale_head;
         limits.reject_first_resident_peer_result = stale_result;
     }
@@ -855,6 +856,111 @@ void verify_q1_cohort(const nvr::Image& image, const nvr::Image& endpoints, cons
           "private three-worker run changed the ordinary legacy archive");
 }
 
+void verify_q2_cohort(const nvr::Image& mixed, const nvr::Image& endpoints, const nvr::Image& channel) {
+    constexpr auto heap = std::uint64_t{1} << 26, handles = std::uint64_t{1} << 32;
+    const auto evaluate = [&](const nvr::Image& image, unsigned slice, std::span<const std::string> args = {},
+                              std::uint64_t cap = 100'000, bool stale = false) {
+        nvm::ResidentRequeueProbe probe{&poll_allocation_fence};
+        const auto native = run(image, true, slice, 2, args, cap, 32, heap, handles, false, stale,
+                                stale, false, false, &probe, true);
+        const auto baseline = run(image, false, slice, 2, args, cap, 32, heap, handles, false, false,
+                                  false, false, false, nullptr, true);
+        same(baseline, native);
+        const auto& stats = *native.native;
+        check(stats.workers_started == 3 && stats.workers_joined == 3 && !stats.pairs_issued &&
+              probe.entered_fence == probe.left_fence && probe.entered_fence == stats.prepared_poll_requeues &&
+              !poll_allocation_fence.load(std::memory_order_acquire),
+              "q2 cohort left ownership or changed the exact no-allocation publication boundary");
+        std::cout << "q2 cohort slice=" << slice << " input=" << args.size() << " cap=" << cap
+                  << " waves=" << stats.cohorts_issued << " overlap=" << stats.cohorts_overlapped
+                  << " distinct=" << stats.cohorts_distinct_functions << " retired=" << stats.cohorts_retired
+                  << " retained_polls=" << stats.q2_cohort_retained_polls << " recurrent=" << stats.q2_cohort_repeated_after_poll
+                  << " guarded=" << probe.entered_fence << " restored=" << stats.cohort_suffix_restores
+                  << " credit=" << stats.cohort_budget_refusals << " credit_restore=" << stats.cohort_credit_rollbacks
+                  << " effect=" << stats.cohort_effect_rollbacks << " head=" << stats.cohort_head_refusals
+                  << " stale=" << stats.cohort_stale_result_refusals << " middle=" << stats.cohort_middle_traps
+                  << " unspent=" << stats.cohort_unspent_on_trap << " stopped=" << stats.stopped_claims
+                  << " steps=" << native.steps << std::endl;
+        return native;
+    };
+
+    const auto witnessed = evaluate(endpoints, 0, {}, 100'000, true);
+    const auto& stats = *witnessed.native;
+    check(witnessed.outcome.kind == nvm::Event::Kind::Completed && witnessed.outcome.status == 0 &&
+          stats.cohorts_overlapped && stats.cohorts_distinct_functions && stats.cohorts_retired &&
+          stats.q2_cohort_retained_polls && stats.q2_cohort_repeated_after_poll &&
+          stats.cohort_head_refusals == 1 && stats.cohort_stale_result_refusals == 1,
+          "actual q2 scheduler did not execute and retire a repeated-block rooted cohort after two real refusals");
+    const auto& first = stats.first_cohort;
+    const auto is_poll = [&](std::uint32_t function, std::uint32_t cursor) {
+        return function < endpoints.functions.size() && cursor < endpoints.functions[function].blocks.size() &&
+               std::ranges::any_of(endpoints.functions[function].blocks[cursor].exits, [](const auto& exit) {
+                   return exit.kind == nvr::ExitKind::Continue && exit.poll;
+               });
+    };
+    unsigned recurrent = 0;
+    for (std::size_t i = 0; i < first.size(); ++i) {
+        const auto& turn = first[i];
+        const auto& poll = stats.first_q2_cohort[i];
+        recurrent += poll.repeated_after_poll;
+        check(turn.task && turn.tick && witnessed.schedule.at(turn.tick - 1) == turn.task &&
+              turn.first_step <= poll.first_poll_step && poll.first_poll_step < turn.last_step &&
+              turn.last_step - turn.first_step < 12 && is_poll(turn.function, poll.first_poll_cursor) &&
+              is_poll(turn.function, turn.last_block),
+              "q2 witness does not have two individually charged canonical poll occurrences");
+        for (std::size_t j = 0; j < i; ++j)
+            check(turn.task != first[j].task && turn.function != first[j].function,
+                  "q2 witness physically reused a task or had identical bodies");
+        if (i) check(turn.tick == first[i - 1].tick + 1 && turn.first_step == first[i - 1].last_step + 1,
+                     "q2 first-poll retention changed following task order or double charged");
+    }
+    check(recurrent, "no actual repeated-PC after the non-yielding first poll");
+    const auto too_short = evaluate(endpoints, 5);
+    check(!too_short.native->cohorts_issued && !too_short.native->q2_cohort_retained_polls &&
+          too_short.native->cohort_budget_refusals, "q2 candidate took ownership without two poll budgets per task");
+    const auto clipped = evaluate(endpoints, 13);
+    check(clipped.native->cohort_credit_rollbacks && clipped.native->cohort_suffix_restores,
+          "partial q2 proposal was not rolled back at the caller credit cut");
+    const auto global_cap = evaluate(endpoints, 0, {}, 800);
+    check(global_cap.outcome.trap.kind == nvm::TrapKind::StepLimit && global_cap.steps == 800,
+          "q2 proposal spent past the real global limit");
+    const auto effects = evaluate(mixed, 0);
+    check(effects.outcome.status == 0 && effects.native->cohort_effect_rollbacks && effects.native->cohort_suffix_restores,
+          "q2 declined no call/return/scheduler boundary before resuming ordinary effects");
+    const std::array<std::string, 3> call_cap{"ordinary", "call", "limit"};
+    const auto call_bound = evaluate(mixed, 0, call_cap);
+    check(call_bound.outcome.trap.kind == nvm::TrapKind::StepLimit && !call_bound.native->cohorts_issued,
+          "q2 bypassed an ordinary per-call cap");
+    const std::array<std::string, 1> cancel{"cancel"};
+    const auto cancelled = evaluate(channel, 0, cancel);
+    check(cancelled.outcome.status == 0 && cancelled.native->channel_cancelled == 4,
+          "ordinary cancellation changed under q2 owner gating");
+    const std::array<std::string, 1> overflow{"overflow"};
+    bool middle = false;
+    for (auto slice : {0U, 17U, 19U, 21U, 23U, 25U, 27U, 29U, 31U, 33U, 35U, 37U, 39U, 41U, 43U, 47U}) {
+        const auto trap = evaluate(endpoints, slice, overflow);
+        check(trap.outcome.kind == nvm::Event::Kind::Trapped &&
+              (trap.outcome.trap.kind == nvm::TrapKind::Program || trap.outcome.trap.kind == nvm::TrapKind::GraphOverflow),
+              "ordinary q2 arithmetic trap was omitted");
+        if (trap.native->cohort_middle_traps) {
+            check(trap.native->cohort_unspent_on_trap == 1 && trap.native->stopped_claims == 2,
+                  "middle q2 arithmetic trap charged or retired its untouched suffix");
+            middle = true;
+            break;
+        }
+    }
+    check(middle, "q2 fixture has no actual overlapping middle arithmetic trap");
+    auto mode = settings(true, 100'000, 32, 2);
+    mode.scheduler_execution = nvm::SchedulerExecution::ResidentScopeCohortQ2;
+    const auto canonical = settings(false, 100'000, 32, 2);
+    const auto trace = nvm::record(endpoints, {}, {}, mode);
+    check(nvm::write_trace(trace) == nvm::write_trace(nvm::record(endpoints, {}, {}, canonical)) &&
+          nvm::replay(endpoints, trace, {}, canonical).matches,
+          "q2 cohort changed legacy canonical trace or fallback replay");
+    mode.task_quantum = 1;
+    reject(endpoints, mode, "observer-free q2");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1022,6 +1128,7 @@ int main(int argc, char** argv) {
         verify_prepared_poll_requeue(mixed, channel_pair);
         verify_selected_q1_turn(load(argv[10]), channel_pair);
         verify_q1_cohort(mixed, load(argv[10]), channel_pair);
+        verify_q2_cohort(mixed, load(argv[10]), channel_pair);
         return 0;
     } catch (const std::exception& failure) {
         std::cerr << failure.what() << '\n';

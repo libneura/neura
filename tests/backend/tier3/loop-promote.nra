@@ -4,7 +4,7 @@ import Std.Core.Int32 as int32s;
 import Std.Program as program;
 import Std.Core.Result as result;
 
-let accumulate = func(acc: float64[list], other: float64[list], idx: int, start: int, n: int) -> float64 {
+let accumulate = func(acc: List<float64>, other: List<float64>, idx: int, start: int, n: int) -> float64 {
     for (let j = start; j < n; j = j + 1) {
         let v = other[j];
         acc[idx] = acc[idx] + v * 0.5;
@@ -17,8 +17,8 @@ let P = module:program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
         let mode = args[0];
         let n = result.value_or<int32>(int32s.parse(args[1]), 0);
-        let a: float64[list] = new;
-        let b: float64[list] = new;
+        let a: List<float64> = new;
+        let b: List<float64> = new;
         for (let k = 0; k < 8; k = k + 1) {
             a.append(1.0 + (k as float64) * 0.125);
             b.append(2.0 + (k as float64) * 0.25);

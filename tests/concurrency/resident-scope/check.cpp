@@ -986,6 +986,7 @@ void verify_helper_bridge(const nvr::Image& image, const nvr::Image& channel) {
                   " returns=" << st.helper_returns << " suffixes=" << st.helper_suffixes <<
                   " second_poll_refusals=" << st.helper_second_poll_refusals << " cuts=" << st.helper_credit_cuts <<
                   " call_sweeps=" << st.helper_call_collections << " total_sweeps=" << native.collections <<
+                  " peak=" << native.heap <<
                   " steps=" << native.steps << " witness=" << first.task << "/" << first.tick <<
                   " call=" << first.caller << ":" << first.call_cursor << " helper=" << first.callee <<
                   ":" << first.return_cursor << " suffix=" << first.resume << ":" << first.final_poll <<

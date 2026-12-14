@@ -11846,10 +11846,9 @@ private:
                 return assignment.slot < caller.frame_types.size() && detached_scalar(caller.frame_types[assignment.slot]) &&
                        detached_scalar(assignment.value.type);
             })) return std::nullopt;
-        if (schedule.polls != 0) {
-            ++resident.stats.helper_second_poll_refusals;
-            return std::nullopt; // Ordinary Call publishes the real callee before the exhausted poll.
-        }
+        // For the second poll, the ordinary Call path below pushes and
+        // parks its real callee. It must not be fused with this turn.
+        if (schedule.polls != 0) return std::nullopt;
         if (allowance < 2) {
             ++resident.stats.helper_credit_cuts;
             return std::nullopt; // The already begun Call remains ordinary.
@@ -11865,7 +11864,8 @@ private:
         if (event) return std::optional<std::optional<Event>>{std::in_place, std::move(event)};
         const auto valid_turn = [&] {
             return !schedule.deciding && schedule.current == id && schedule.ticks == tick && schedule.polls == 1 &&
-                resident.current_worker == index && resident.live(id) == claim && current_task().context == scope &&
+                resident.current && resident.current_worker == index && resident.live(id) == claim &&
+                current_task().context == scope &&
                 !resident.cohort_batch;
         };
         if (!valid_turn() || frames_.size() != depth + 1 ||
@@ -14353,10 +14353,37 @@ private:
             frame.block = exit.resume;
             if (exit.poll && scheduler_) poll();
             return std::nullopt;
-        case nvr::ExitKind::Call:
+        case nvr::ExitKind::Call: {
+#ifndef NEURA_WASM_RUNTIME
+            const bool second_helper = resident_helper_mode() && resident_scope_ && scheduler_ &&
+                scheduler_->current && scheduler_->polls == 1 && !scheduler_->runnable.empty() &&
+                exit.poll && scalar_helper(image_.functions[exit.target]);
+            std::optional<ParallelWorkers::Claim> caller_owner;
+            std::uint64_t task = 0, tick = 0;
+            std::size_t depth = 0;
+            if (second_helper) {
+                task = scheduler_->current;
+                tick = scheduler_->ticks;
+                depth = frames_.size();
+                caller_owner = resident_scope_->live(task);
+            }
+#endif
             push_frame(exit.target, arguments, exit.result_slot, exit.resume);
             if (exit.poll && scheduler_) poll();
+#ifndef NEURA_WASM_RUNTIME
+            if (second_helper) {
+                const auto& parked = current_task().continuation.suspended();
+                if (!scheduler_->deciding || !frames_.empty() || resident_scope_->current ||
+                    scheduler_->ticks != tick || scheduler_->current != task || scheduler_->runnable.empty() ||
+                    scheduler_->runnable.back() != task || resident_scope_->find(task).previous != caller_owner ||
+                    parked.size() != depth + 1 || parked.header(depth).function != exit.target ||
+                    parked.header(depth).block != 0)
+                    fault(TrapKind::InvalidTaskOperation, "resident helper: exhausted Call failed to park its callee");
+                ++resident_scope_->stats.helper_second_poll_refusals;
+            }
+#endif
             return std::nullopt;
+        }
         case nvr::ExitKind::Return:
             return return_from_frame(arguments);
         case nvr::ExitKind::State: {

@@ -1352,31 +1352,9 @@ private:
 
     // --- Storage regions (NVR 1.7) ---------------------------------------
 
-    bool region_released(std::uint64_t handle) const {
-        if (released_handles_.empty()) return false;
-        auto at = released_handles_.upper_bound(handle);
-        if (at == released_handles_.begin()) return false;
-        --at;
-        return handle <= at->second;
-    }
+    bool region_released(std::uint64_t handle) const { return released_handles_.contains(handle); }
 
-    void note_released(std::uint64_t handle) {
-        auto next = released_handles_.lower_bound(handle);
-        if (next != released_handles_.end() && next->first == handle + 1) {
-            const auto last = next->second;
-            next = released_handles_.erase(next);
-            next = released_handles_.emplace_hint(next, handle, last);
-        } else {
-            next = released_handles_.emplace_hint(next, handle, handle);
-        }
-        if (next != released_handles_.begin()) {
-            auto before = std::prev(next);
-            if (before->second + 1 == next->first) {
-                before->second = next->second;
-                released_handles_.erase(next);
-            }
-        }
-    }
+    void note_released(std::uint64_t handle) { released_handles_.note(handle); }
 
     void ensure_stack_cells(std::uint64_t cells, std::string_view action) const {
         if (cells > limits_.max_stack_cells || live_stack_cells_ > limits_.max_stack_cells - cells) {
@@ -1696,6 +1674,12 @@ private:
         return !image_.transferable_layouts && fleet_heap_ == nullptr;
     }
 
+    std::uint64_t collection_growth(std::uint64_t live) const {
+        if (!uses_serial_collection_policy()) return std::max<std::uint64_t>(256, live / 2);
+        const auto ramp = std::uint64_t{256} << std::min<std::uint64_t>(collection_count_, 12U);
+        return std::max<std::uint64_t>(ramp, live <= (std::numeric_limits<std::uint64_t>::max() / 2) ? live * 2 : live);
+    }
+
     void collect(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
         const TierTimes::Scope timing(times_, TierTimes::Category::Collection);
         for (std::size_t i = 0; i < const_values_.size(); ++i) {
@@ -1762,8 +1746,9 @@ private:
             if (scheduler_) release_scheduler_object(handle);
             remove_live_cells(cells);
         });
+        ++collection_count_;
         const auto headroom = limits_.max_heap_cells - live_cells_;
-        next_collection_ = live_cells_ + std::min(headroom, std::max<std::uint64_t>(256, live_cells_ / 2));
+        next_collection_ = live_cells_ + std::min(headroom, collection_growth(live_cells_));
     }
 
     bool allocation_may_collect(std::uint64_t cells) const {
@@ -1787,7 +1772,7 @@ private:
         if (cells > next_collection_ - live_cells_) {
             const auto projected = live_cells_ + cells;
             next_collection_ = projected + std::min(limits_.max_heap_cells - projected,
-                                                    std::max<std::uint64_t>(256, projected / 2));
+                                                    collection_growth(projected));
         }
     }
 
@@ -4910,10 +4895,77 @@ private:
     std::uint64_t region_serial_ = 0;
     std::vector<std::uint64_t> static_handles_;
     mutable std::optional<std::vector<std::string>> policy_names_;
-    std::map<std::uint64_t, std::uint64_t> released_handles_;
+    class ReleasedHandles {
+    public:
+        void note(std::uint64_t handle) {
+            if (!dirty_) {
+                if (intervals_.empty()) {
+                    intervals_.emplace_back(handle, handle);
+                    return;
+                }
+                auto& back = intervals_.back();
+                if (handle == back.second + 1) {
+                    ++back.second;
+                    return;
+                }
+                if (handle > back.second + 1) {
+                    intervals_.emplace_back(handle, handle);
+                    return;
+                }
+                dirty_ = true;
+            }
+            intervals_.emplace_back(handle, handle);
+        }
+
+        bool contains(std::uint64_t handle) const {
+            if (intervals_.empty()) return false;
+            compact();
+            auto at = std::upper_bound(
+                intervals_.begin(), intervals_.end(), handle,
+                [](std::uint64_t key, const std::pair<std::uint64_t, std::uint64_t>& entry) {
+                    return key < entry.first;
+                });
+            if (at == intervals_.begin()) return false;
+            --at;
+            return handle <= at->second;
+        }
+
+        std::size_t size() const {
+            compact();
+            return intervals_.size();
+        }
+
+        bool operator!=(const ReleasedHandles& other) const {
+            compact();
+            other.compact();
+            return intervals_ != other.intervals_;
+        }
+
+    private:
+        void compact() const {
+            if (!dirty_) return;
+            std::sort(intervals_.begin(), intervals_.end());
+            std::size_t out = 0;
+            for (const auto& cur : intervals_) {
+                if (out == 0 || cur.first > intervals_[out - 1].second + 1) {
+                    intervals_[out++] = cur;
+                } else if (cur.second > intervals_[out - 1].second) {
+                    intervals_[out - 1].second = cur.second;
+                }
+            }
+            intervals_.resize(out);
+            dirty_ = false;
+        }
+
+        mutable std::vector<std::pair<std::uint64_t, std::uint64_t>> intervals_;
+        mutable bool dirty_ = false;
+    };
+
+    ReleasedHandles released_handles_;
     FleetHeapCells* fleet_heap_ = nullptr;
     // The largest live heap size the run reached, in cells.
     std::uint64_t peak_cells_ = 0;
+    std::uint64_t collection_count_ = 0;
     Heap::TextCounters text_baseline_{};
     std::vector<std::uint64_t> function_steps_;
     std::uint64_t next_collection_ = std::min<std::uint64_t>(256, limits_.max_heap_cells);

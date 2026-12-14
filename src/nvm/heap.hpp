@@ -600,8 +600,11 @@ public:
     }
 
     std::uint64_t cells_released_by(std::uint64_t handle, Ref ref) const {
-        const auto alias = storage_aliases_.find(handle);
-        return (alias == storage_aliases_.end() || alias->second.peer == 0) ? cells(ref) : 0;
+        if (!storage_aliases_.empty()) {
+            const auto alias = storage_aliases_.find(handle);
+            if (alias != storage_aliases_.end() && alias->second.peer != 0) return 0;
+        }
+        return cells(ref);
     }
 
     // Frees a live handle. The executor has subtracted cells_released_by()
@@ -612,7 +615,7 @@ public:
         auto& item = stored->entries[handle & page_mask];
         drop_handle(handle, std::exchange(item, nullptr));
         if (--stored->live == 0 && page < ((blocks_.native.last + 1) >> page_bits)) {
-            delete std::exchange(stored, nullptr);
+            recycle_page(std::exchange(stored, nullptr));
             // The page's index stays in live_pages_ until it is compacted,
             // once at least half of the list is released pages.
             if (++released_pages_ * 2 > live_pages_.size()) compact_pages();
@@ -631,9 +634,11 @@ public:
     // Handles sharing an entry have distinct roots. The ordinary mark bit
     // is sufficient for all storage that has only one live handle.
     bool mark(std::uint64_t handle, Ref ref) {
-        if (const auto alias = storage_aliases_.find(handle);
-            alias != storage_aliases_.end() && alias->second.peer != 0)
-            return !std::exchange(alias->second.marked, true);
+        if (!storage_aliases_.empty()) {
+            const auto alias = storage_aliases_.find(handle);
+            if (alias != storage_aliases_.end() && alias->second.peer != 0)
+                return !std::exchange(alias->second.marked, true);
+        }
         return mark(ref);
     }
 
@@ -719,22 +724,44 @@ public:
         // the released ones from live_pages_ as it goes.
         std::size_t kept = 0;
         swept_pages_ = 0;
+        const bool has_aliases = !storage_aliases_.empty();
+        const auto last_page = (blocks_.native.last + 1) >> page_bits;
         for (std::size_t at = 0; at < live_pages_.size(); ++at) {
             const auto page = live_pages_[at];
             auto& stored = pages_[page];
             if (!stored) continue;
             ++swept_pages_;
-            for (std::size_t index = 0; index < page_size; ++index) {
-                auto& item = stored->entries[index];
-                if (!item) continue;
-                const auto handle = (static_cast<std::uint64_t>(page) << page_bits) | index;
-                if (clear_mark(handle, item)) continue;
-                dropped(handle, cells_released_by(handle, Ref{item}));
-                drop_handle(handle, std::exchange(item, nullptr));
-                --stored->live;
+            if (stored->live != 0) {
+                std::size_t unseen = stored->live;
+                if (!has_aliases) {
+                    for (std::size_t index = 0; index < page_size && unseen != 0; ++index) {
+                        auto& item = stored->entries[index];
+                        if (!item) continue;
+                        --unseen;
+                        if ((item->flags & marked_flag) != 0) {
+                            item->flags &= static_cast<std::uint8_t>(~marked_flag);
+                            continue;
+                        }
+                        const auto handle = (static_cast<std::uint64_t>(page) << page_bits) | index;
+                        dropped(handle, cells(Ref{item}));
+                        release(std::exchange(item, nullptr));
+                        --stored->live;
+                    }
+                } else {
+                    for (std::size_t index = 0; index < page_size && unseen != 0; ++index) {
+                        auto& item = stored->entries[index];
+                        if (!item) continue;
+                        --unseen;
+                        const auto handle = (static_cast<std::uint64_t>(page) << page_bits) | index;
+                        if (clear_mark(handle, item)) continue;
+                        dropped(handle, cells_released_by(handle, Ref{item}));
+                        drop_handle(handle, std::exchange(item, nullptr));
+                        --stored->live;
+                    }
+                }
             }
-            if (stored->live == 0 && page < ((blocks_.native.last + 1) >> page_bits)) {
-                delete std::exchange(stored, nullptr);
+            if (stored->live == 0 && page < last_page) {
+                recycle_page(std::exchange(stored, nullptr));
                 continue;
             }
             live_pages_[kept++] = page;
@@ -1432,7 +1459,7 @@ private:
         if (!stored) {
             live_pages_.push_back(static_cast<std::size_t>(page));
             try {
-                stored = new Page();
+                stored = take_page();
             } catch (...) {
                 live_pages_.pop_back();
                 throw;
@@ -1497,15 +1524,21 @@ private:
     }
 
     bool clear_mark(std::uint64_t handle, Entry* item) {
-        if (const auto alias = storage_aliases_.find(handle);
-            alias != storage_aliases_.end() && alias->second.peer != 0)
-            return std::exchange(alias->second.marked, false);
+        if (!storage_aliases_.empty()) {
+            const auto alias = storage_aliases_.find(handle);
+            if (alias != storage_aliases_.end() && alias->second.peer != 0)
+                return std::exchange(alias->second.marked, false);
+        }
         const bool marked = (item->flags & marked_flag) != 0;
         item->flags &= static_cast<std::uint8_t>(~marked_flag);
         return marked;
     }
 
     void drop_handle(std::uint64_t handle, Entry* item) {
+        if (storage_aliases_.empty()) {
+            release(item);
+            return;
+        }
         const auto alias = storage_aliases_.find(handle);
         if (alias == storage_aliases_.end()) {
             release(item);
@@ -1522,6 +1555,23 @@ private:
         else storage_aliases_.erase(survivor);
     }
 
+    Page* take_page() {
+        if (!free_pages_.empty()) {
+            auto* page = free_pages_.back();
+            free_pages_.pop_back();
+            return page;
+        }
+        return new Page();
+    }
+
+    void recycle_page(Page* page) {
+        if (free_pages_.size() < 64) {
+            free_pages_.push_back(page);
+        } else {
+            delete page;
+        }
+    }
+
     void release_all() {
         for (std::size_t page = 0; page < pages_.size(); ++page) {
             const auto* stored = pages_[page];
@@ -1532,6 +1582,8 @@ private:
             }
             delete stored;
         }
+        for (auto* page : free_pages_) delete page;
+        free_pages_.clear();
     }
 
     // Handles index a two-level table of pages directly: a page is allocated
@@ -1568,6 +1620,7 @@ private:
     // page before it. The index of a page that free() releases stays until
     // a sweep or compact_pages() removes it; released_pages_ counts those.
     std::vector<std::size_t> live_pages_;
+    std::vector<Page*> free_pages_;
     std::size_t released_pages_ = 0;
     std::size_t swept_pages_ = 0;
     std::uint64_t last_identity_ = 0;

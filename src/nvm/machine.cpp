@@ -10411,6 +10411,95 @@ private:
         FrameStack held_;
     };
 
+    class ResidentFrameBatchEscrow {
+    public:
+        struct Request {
+            FrameStack* source;
+            ResidentHeapAccess::FrameOffer offer;
+        };
+
+        ResidentFrameBatchEscrow(State& authority, ResidentHeapAccess& heap) noexcept
+            : authority_(authority), heap_(heap) {}
+        ResidentFrameBatchEscrow(const ResidentFrameBatchEscrow&) = delete;
+        ResidentFrameBatchEscrow& operator=(const ResidentFrameBatchEscrow&) = delete;
+        ~ResidentFrameBatchEscrow() { restore(); }
+
+        bool prepare(std::span<const Request> requests) {
+            if (count_ || requests.size() < 2 || requests.size() > slots_.size()) return false;
+            count_ = requests.size();
+            std::array<ResidentHeapAccess::FrameOffer, ResidentHeapAccess::max_workers> offers{};
+            for (std::size_t i = 0; i < count_; ++i) {
+                auto& own = slots_[i];
+                const auto& request = requests[i];
+                if (!request.source) return false;
+                for (std::size_t j = 0; j < i; ++j)
+                    if (slots_[j].source == request.source) return false;
+                own.source = request.source;
+                offers[i] = request.offer;
+                const auto& source = request.offer.source;
+                const auto& frame = *request.source;
+                if (frame.empty() || frame.header(frame.size() - 1).function != source.function ||
+                    frame.header(frame.size() - 1).block != source.block) return false;
+                own.root = authority_.register_escrow_roots(source.task, source.frame_epoch, frame);
+                if (!own.root) return false;
+            }
+            batch_ = heap_.offer_frame_batch(std::span(offers).first(count_));
+            return batch_.has_value();
+        }
+
+        // Called only after native claims are atomically reserved. No further
+        // frame, root, or coordinator storage is needed to publish the wave.
+        void detach() noexcept {
+            if (!batch_) std::terminate();
+            for (std::size_t i = 0; i < count_; ++i) {
+                if (slots_[i].custody || !slots_[i].root) std::terminate();
+                slots_[i].custody.emplace(*slots_[i].source);
+            }
+        }
+
+        bool rooted(std::size_t i) const noexcept {
+            if (!batch_ || i >= count_ || !slots_[i].root) std::terminate();
+            return authority_.find_escrow_roots(*slots_[i].root)->count != 0;
+        }
+
+        ResidentHeapAccess::FrameTicket ticket(std::size_t i) const noexcept {
+            if (!batch_) std::terminate();
+            return batch_->at(i);
+        }
+
+        const FrameStack& held(std::size_t i) const noexcept {
+            if (!batch_ || i >= count_ || !slots_[i].custody) std::terminate();
+            return slots_[i].custody->held();
+        }
+
+        // At pre-grant rollback or after the wave physically drains. The
+        // arbiter still denies heap entry after individual returns and
+        // after revocation; restore real frames before removing their roots.
+        void restore() noexcept {
+            if (batch_ && !heap_.revoke_unclaimed_frame_batch(*batch_)) std::terminate();
+            for (std::size_t i = 0; i < count_; ++i) slots_[i].custody.reset();
+            for (std::size_t i = 0; i < count_; ++i) {
+                auto& slot = slots_[i];
+                if (slot.root) authority_.unregister_escrow_roots(*std::exchange(slot.root, std::nullopt));
+                slot.source = nullptr;
+            }
+            if (batch_ && !heap_.retire_frame_batch(*std::exchange(batch_, std::nullopt))) std::terminate();
+            count_ = 0;
+        }
+
+    private:
+        struct Lane {
+            FrameStack* source = nullptr; // Authority only.
+            std::optional<EscrowRootKey> root;
+            std::optional<TaskFrameLoan> custody;
+        };
+        State& authority_;
+        ResidentHeapAccess& heap_;
+        std::array<Lane, ResidentHeapAccess::max_workers> slots_{};
+        std::optional<ResidentHeapAccess::FrameBatch> batch_;
+        std::size_t count_ = 0;
+    };
+
     struct TurnWorkspace {
         std::span<std::int64_t> wires;
     };
@@ -10532,7 +10621,6 @@ private:
             const nvr::Graph* graph;
             std::array<ScalarOperand, 128> operands{};
             TurnWorkspace workspace;
-            std::optional<EscrowRootKey> root;
             std::optional<ParallelWorkers::Claim> owner;
             std::optional<TurnReceipt> receipt;
             bool accessed = false;
@@ -10547,7 +10635,7 @@ private:
             Packet packet{{task, context, resident.find(task).task->generation, 0, remaining,
                            chosen.function(), chosen.cursor(), stack.size()}, &block, &graph, {},
                           {lanes(resident.wires[worker], std::size_t{graph.input_lanes} + graph.nodes.size())},
-                          {}, {}, {}, false, false};
+                          {}, {}, false, false};
             for (std::size_t i = 0; i < block.inputs.size(); ++i) {
                 const auto& input = block.inputs[i];
                 packet.operands[i] = {input.kind, input.index, nvr::lane_count(type(input.type)),
@@ -10582,38 +10670,21 @@ private:
         auto retirement = ResidentPairRetirement::admit(
             packets[0].id, packets[1].id, tick, before, allowance, limits_.max_steps - before);
         if (!retirement) return std::nullopt;
-        struct Roots {
-            State& authority;
-            std::array<Packet, 2>& packets;
-            void release() noexcept {
-                for (auto& packet : packets)
-                    if (packet.root) authority.unregister_escrow_roots(*std::exchange(packet.root, std::nullopt));
-            }
-            ~Roots() { release(); }
-        } roots{*this, packets};
-        for (unsigned i = 0; i < packets.size(); ++i) {
-            auto& packet = packets[i];
-            packet.root = register_escrow_roots(packet.id.task, packet.id.root_generation, *origins[i]);
-            if (!packet.root) return std::nullopt;
-            packet.rooted = find_escrow_roots(*packet.root)->count != 0;
-        }
-        std::array sources{
-            ResidentHeapAccess::Source{primary_id, packets[0].id.claim_generation, packets[0].id.root_generation,
-                                       packets[0].id.function, packets[0].id.cursor},
-            ResidentHeapAccess::Source{peer_id, packets[1].id.claim_generation, packets[1].id.root_generation,
-                                       packets[1].id.function, packets[1].id.cursor},
+        const std::array requests{
+            ResidentFrameBatchEscrow::Request{origins[0], {0, {primary_id, packets[0].id.claim_generation,
+                packets[0].id.root_generation, packets[0].id.function, packets[0].id.cursor}}},
+            ResidentFrameBatchEscrow::Request{origins[1], {1, {peer_id, packets[1].id.claim_generation,
+                packets[1].id.root_generation, packets[1].id.function, packets[1].id.cursor}}},
         };
-        const std::array frame_offers{ResidentHeapAccess::FrameOffer{0, sources[0]},
-                                      ResidentHeapAccess::FrameOffer{1, sources[1]}};
-        const auto offers = resident.heap_access.offer_frame_batch(frame_offers);
-        if (!offers) return std::nullopt;
+        ResidentFrameBatchEscrow escrow(*this, resident.heap_access);
+        if (!escrow.prepare(requests)) return std::nullopt;
+        const std::array tickets{escrow.ticket(0), escrow.ticket(1)};
+        for (unsigned i = 0; i < packets.size(); ++i) packets[i].rooted = escrow.rooted(i);
         const bool controls_this_pair = !resident_pair_channel_mode() || channel_pair;
         const bool wrong = controls_this_pair && limits_.reject_first_resident_peer_head && !resident.exercised_head_refusal;
         if (wrong) resident.exercised_head_refusal = true;
         if (!resident.preclaim_peer(peer_id, wrong)) {
-            if (!resident.heap_access.revoke_unclaimed_frame_batch(*offers)) std::terminate();
-            roots.release();
-            if (!resident.heap_access.retire_frame_batch(*offers)) std::terminate();
+            escrow.restore();
             ++resident.stats.pair_head_refusals;
             if (channel_pair) ++resident.stats.channel_pair_head_refusals;
             return std::nullopt;
@@ -10641,33 +10712,30 @@ private:
         std::atomic<unsigned> arrived{0}, positive{0};
         const auto authority = std::this_thread::get_id();
         {
-            std::array<std::optional<TaskFrameLoan>, 2> custody;
-            for (unsigned i = 0; i < custody.size(); ++i) custody[i].emplace(*origins[i]);
-            const std::array held{&custody[0]->held(), &custody[1]->held()};
-            resident.on_workers([&resident, &packets, &offers, &held, &arrived, &positive, authority](std::size_t worker) {
+            escrow.detach();
+            const std::array held{&escrow.held(0), &escrow.held(1)};
+            resident.on_workers([&resident, &packets, &tickets, &held, &arrived, &positive, authority](std::size_t worker) {
                 auto& packet = packets[worker];
                 Checkpoint sync{arrived, positive, 1U << worker};
                 const TurnJob job{*packet.graph, std::span(packet.operands).first(packet.block->inputs.size()),
-                                  packet.id.frame_depth, offers->at(worker), *packet.owner};
+                                  packet.id.frame_depth, tickets[worker], *packet.owner};
                 packet.receipt = run_task_frame(*held[worker], job, packet.workspace, resident.coordinator,
                     *resident.heap_workers[worker], worker, packet.accessed, authority,
                     [](void* raw) noexcept { static_cast<Checkpoint*>(raw)->arrive(true); }, &sync);
                 sync.arrive(false); // Even an untouched lane must release its peer.
             });
         }
-        if (!resident.heap_access.revoke_unclaimed_frame_batch(*offers)) std::terminate();
-        roots.release(); // Original frames are restored BEFORE lease retirement and any effects.
-        if (!resident.heap_access.retire_frame_batch(*offers)) std::terminate();
+        escrow.restore(); // Actual frames restored before roots, batch, then canonical effects.
         const auto receipt_ok = [&](unsigned index) {
             const auto& packet = packets[index];
-            if (!packet.receipt || !packet.receipt->matches(offers->at(index), *packet.owner, packet.graph->nodes.size()))
+            if (!packet.receipt || !packet.receipt->matches(tickets[index], *packet.owner, packet.graph->nodes.size()))
                 return false;
-            if (packet.receipt->matches(offers->at(1U - index), *packet.owner, packet.graph->nodes.size()))
+            if (packet.receipt->matches(tickets[1U - index], *packet.owner, packet.graph->nodes.size()))
                 std::terminate();
             ++resident.stats.stale_capsule_receipts_refused;
             const auto& previous = resident.find(packet.id.task).previous;
             if (previous) {
-                if (packet.receipt->matches(offers->at(index), *previous, packet.graph->nodes.size())) std::terminate();
+                if (packet.receipt->matches(tickets[index], *previous, packet.graph->nodes.size())) std::terminate();
                 ++resident.stats.stale_capsule_receipts_refused;
             }
             resident.note_rooted_capsule(packet.id.task, packet.rooted);

@@ -1386,7 +1386,7 @@ private:
             // K, stored into the context before the call.
             if (in.operands[1] != t3::none) inst.uses.push_back(any(vreg(in.operands[1])));
             inst.defs.push_back(fixed(vreg(id), rax));
-            inst.clobbers_gpr = in.op == Op::Helper ? caller_saved_gpr : allocatable_gpr;
+            inst.clobbers_gpr = caller_saved_gpr;
             inst.clobbers_xmm = allocatable_xmm;
             inst.is_call = true;
             return;
@@ -1461,8 +1461,11 @@ private:
             Step step;
             step.kind = Kind::Switch;
             step.inst = id;
-            step.imm = f_.blocks[block_of_[id]].succs.size();
-            emit(std::move(step)).uses.push_back(reg(operand));
+            const auto count = f_.blocks[block_of_[id]].succs.size();
+            step.imm = count;
+            auto& inst = emit(std::move(step));
+            inst.uses.push_back(reg(operand));
+            if (count > 4) inst.temps_gpr = 1;
             return;
         }
         case Op::Dispatch: {
@@ -1478,7 +1481,16 @@ private:
             step.kind = Kind::Dispatch;
             step.inst = id;
             step.imm = in.imm;
-            emit(std::move(step)).uses.push_back(reg(operand));
+            const bool wide = table.exits.size() > 16 && table.exits.size() <= 0x7fffffffU / 16 &&
+                std::adjacent_find(table.exits.begin(), table.exits.end(), [](const auto& a, const auto& b) {
+                    return a.first >= b.first;
+                }) == table.exits.end();
+            const std::uint64_t span = wide ? table.exits.back().first - table.exits.front().first : 0;
+            const bool dense = wide && (span < 2 * table.exits.size() || (span < 4 * table.exits.size() && span < 256));
+            step.dense_dispatch = dense;
+            auto& inst = emit(std::move(step));
+            inst.uses.push_back(reg(operand));
+            if (wide) inst.temps_gpr = dense ? 1 : 3;
             return;
         }
         default: lower_heap(id, in); return;

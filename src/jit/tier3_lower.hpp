@@ -94,6 +94,8 @@ struct Step {
     std::uint32_t state = nvm::tier3::none;
     // Why its stub deoptimizes (an nvm::tier3::Reason).
     std::uint8_t reason = 0;
+    // A wide dispatch whose tag span fits a compact jump table.
+    bool dense_dispatch = false;
     std::uint64_t imm = 0;
     std::uint32_t index = 0;
     std::uint8_t width = 0;

@@ -136,6 +136,9 @@ public:
     void data8(std::uint8_t value);
     void data16(std::uint16_t value);
     void data32(std::uint32_t value);
+    // A signed offset target - base. Base precedes this word in the same
+    // contiguous block of table data (no intervening jump or alignment).
+    void data32_offset(Label target, Label base);
     void data64(std::uint64_t value);
     void data(const void* bytes, std::size_t count);
     // `count` bytes of multi-byte nops (instruction forms of 1 to 9 bytes).

@@ -1,0 +1,24 @@
+let console = import:Std.Io.Console;
+let program = import:Std.Program;
+
+let NativeCallRegisters = module:program.Entry (
+    let descend = func(n: int, a: int64, b: int64, c: int64, d: int64, e: int64, f: int64) -> int64 {
+        if (n == 0) {
+            return (a + b * 3 + c * 5 + d * 7 + e * 11 + f * 13) & 65535;
+        }
+        last x = (a + 17 * b) & 65535;
+        last y = (c + 19 * d) & 65535;
+        last z = (e + 23 * f) & 65535;
+        last answer = descend(n - 1, d, x, f, y, b, z);
+        return (answer + x * 5 + y * 7 + z * 11) & 65535;
+    };
+
+    export let.override main = func(args: string[]) -> program.ExitCode {
+        let value: int64 = args.length as int64;
+        for (let i = 0; i < 15; i++) {
+            value = descend(20, value, i as int64, 13, 17, 19, 23);
+        }
+        console.print_line(value.to_string());
+        return program.ExitCode.Ok;
+    };
+);

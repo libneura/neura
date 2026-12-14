@@ -663,6 +663,31 @@ NEURA_TEST(tier3, machine_code_pushes_and_pops_frames_in_place_at_the_frame_limi
 
 // --- The IR -----------------------------------------------------------------------
 
+NEURA_TEST(tier3, nested_native_calls_preserve_live_values_and_permuted_arguments) {
+    if (!programs_run() || !jit::native::supported()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "native-call-registers.nra"});
+    auto options = inline_options();
+    options.tier3 = nvm::TierOptions::Tier3::Native;
+    options.native_inlining = false;
+    nvm::TierCache cache(image, options);
+    if (!cache.machine_code()) return;
+    for (const auto& args : std::vector<std::vector<std::string>>{{}, {"one", "two"}}) {
+        const auto reference = run_captured(image, limits_at(0), std::nullopt, args);
+        check(reference.result.completed, "the recursive register-pressure fixture completes");
+        for (int repeat = 0; repeat < 2; ++repeat)
+            check_same(run_captured(image, limits_at(2, &cache), std::nullopt, args), reference, "nested native result");
+        for (const std::uint32_t frames : {2, 16, 20, 21, 32}) {
+            compare_with_tier_0(image, cache, "register arguments at a frame limit", args,
+                                [&](nvm::RunLimits& limits) { limits.max_frames = frames; });
+        }
+        for (const auto steps : {reference.result.steps / 2, reference.result.steps - 1}) {
+            compare_with_tier_0(image, cache, "register arguments at a step limit", args,
+                                [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+    }
+    if (thresholds_kept()) check(cache.statistics().native.cell_entries > 0, "calls entered a native callee directly");
+}
+
 NEURA_TEST(tier3, a_recursive_function_is_not_inlined_into_itself) {
     if (!programs_run()) return;
     const auto image = inline_image(environment);

@@ -1730,6 +1730,18 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/scalar-pair/check.cmake")
         set_tests_properties(nvm-scalar-pair PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
 
+        add_executable(neura_resident_fifo_replay_test src/nvm/parallel_trace.cpp
+            tests/concurrency/resident-scope/fifo-replay.cpp)
+        target_link_libraries(neura_resident_fifo_replay_test PRIVATE neura_nvm neura_hash)
+        neura_target_defaults(neura_resident_fifo_replay_test)
+        add_test(NAME nvm-resident-fifo-replay COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_resident_fifo_replay_test>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/turn-endpoints.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/resident-fifo-replay"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-channel-wake/check.cmake")
+        set_tests_properties(nvm-resident-fifo-replay PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
+
         add_executable(neura_resident_vm_spawn_replay_test
             src/nvm/parallel_trace.cpp tests/concurrency/resident-scope/vm-spawn-replay.cpp)
         target_link_libraries(neura_resident_vm_spawn_replay_test PRIVATE neura_nvm neura_hash)

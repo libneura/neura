@@ -1822,3 +1822,30 @@ a typed frame root, and differing numeric handles do not prove an
 exclusive writable reachable graph. Ownership under those publication and
 teardown paths still needs a compiler/verifier certificate or a bounded
 revalidated runtime capability before concurrent mutation is admissible.
+
+
+### Bounded resident field continuations
+
+The same rooted q1 pair may offer up to four ordered scalar fields of one
+exact receiver per worker. Each extra row must be a verified same-function
+ReadField successor, with no graph computation, polls, cycles, receiver
+overwrite or managed result. Compiler-emitted pre-row scalar slot moves
+must use initialized words and cannot target the receiver. The worker
+neither runs the moves nor changes initialization, cursors, scheduler state
+or credits. It can only fetch the sealed ordered field list; an uninitialized
+field stops that lane before the following load. Admission validates the
+entire list under one heap arbiter, with aggregate available step credit.
+Frame and root restoration precede any result consumption.
+
+The authority consumes an owned result only on the real charged row for
+its exact strict claim and canonical cursor. The peer additionally requires
+its fresh exact FIFO selection and successor tenure; each further row
+must be the next charged row under that same selection. A managed effect,
+new selection, cancellation, collection or terminal trap can discard an
+unspent tail; it cannot consume a credit or let that tail publish. There
+are no physical loans across those boundaries or any caller slice. An
+ordinary compiled test covers both directions of typed field order, actual
+local and peer retirement and distinct values, write invalidation,
+pre-cancellation, step denial and natural collection; unchanged reference
+and old replay paths remain separate. This is bounded read-only continuation
+preparation, not arbitrary managed execution or writable graph ownership.

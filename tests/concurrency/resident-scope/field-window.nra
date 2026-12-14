@@ -1,0 +1,74 @@
+import Std.Program as program;
+
+let Register = class (
+    export let a: int = 0;
+    export let b: int = 0;
+    export let c: int = 0;
+    export let d: int = 0;
+    export let sample = func(x: int) -> int {
+        last one = a;
+        last two = b;
+        last three = c;
+        last four = d;
+        return (one << 7) ^ (two << 5) ^ (three << 1) ^ four ^ x;
+    };
+);
+let Mirror = class:Register (
+    export override let sample = func(x: int) -> int {
+        last one = d;
+        last two = c;
+        last three = b;
+        last four = a;
+        return (one << 7) ^ (two << 5) ^ (three << 1) ^ four ^ x;
+    };
+);
+let Scratch = class (
+    export let number: int = 0;
+);
+
+const work = func(seed: int, mirror: bool, alter: bool, overflow: bool) -> int {
+    let meter: Register = new Register();
+    if (mirror) {
+        meter = new Mirror();
+    }
+    meter.a = seed;
+    meter.b = 20;
+    meter.c = 30;
+    meter.d = 40;
+    let total = if (overflow) 2147483647 else 0;
+    for (let i = 0; i < 48; i++) {
+        total += meter.sample(i);
+        if (alter) {
+            meter.a = meter.a + 1;
+        }
+    }
+    return total;
+};
+
+const pressure = func() -> int {
+    let i = 0;
+    while (i < 250) {
+        last scratch: Scratch = new;
+        scratch.number = i;
+        i = scratch.number + 1;
+    }
+    return i;
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let mutate = args.length == 1;
+        scope (group) {
+            if (args.length == 2) {
+                group.cancel();
+            }
+            let left = spawn work(7, false, mutate, args.length == 3);
+            let right = spawn work(77, true, mutate, false);
+            if (pressure() != 250 || left.join() != (if (mutate) 188776 else 13672) ||
+                right.join() != (if (mutate) 290992 else 290408)) {
+                return program.ExitCode.Failure;
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

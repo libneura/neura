@@ -108,7 +108,7 @@ public:
         ResidentHeapAccess* owner_;
     };
 
-    // A single actual object-field load, only during the exact physical
+    // Fixed scalar object-field loads, only during the exact physical
     // frame loan. The authority still owns the complete rooted frame
     // publication, establishes its logical Claim, and must not access or
     // collect the heap while the loan is live.
@@ -117,11 +117,15 @@ public:
         std::uint64_t bits = 0;
         bool operator==(const ScalarFieldResult&) const = default;
     };
+    inline static constexpr std::size_t scalar_field_window = 4;
+    struct ScalarFieldCell { std::uint32_t field; nvr::Type type; };
     struct ScalarFieldOffer {
         FrameOffer frame;
         ManagedRoot root;
         std::uint32_t field;
         nvr::Type type;
+        std::array<ScalarFieldCell, scalar_field_window - 1> suffix{};
+        std::uint8_t count = 1; // First field plus a bounded same-backing suffix.
     };
 
     // The only worker API for paired managed reads. Its lifetime is nested
@@ -134,28 +138,31 @@ public:
         ScalarFieldBorrow& operator=(const ScalarFieldBorrow&) = delete;
         ScalarFieldBorrow(ScalarFieldBorrow&& other) noexcept
             : owner_(std::exchange(other.owner_, nullptr)), ticket_(other.ticket_), thread_(other.thread_),
-              heap_(other.heap_), root_(other.root_), field_(other.field_), attempted_(other.attempted_) {}
+              heap_(other.heap_), root_(other.root_), fields_(other.fields_), count_(other.count_), next_(other.next_) {}
         ScalarFieldBorrow& operator=(ScalarFieldBorrow&&) = delete;
         ~ScalarFieldBorrow() { if (owner_) owner_->release_paired_field(ticket_); }
 
         ScalarFieldResult read() noexcept {
-            if (!owner_ || thread_ != std::this_thread::get_id() || std::exchange(attempted_, true)) return {};
-            return load_scalar_field(*heap_, root_, field_);
+            if (!owner_ || thread_ != std::this_thread::get_id() || next_ >= count_) return {};
+            const auto result = load_scalar_field(*heap_, root_, fields_[next_++]);
+            if (result.kind != ScalarFieldResult::Kind::Read) next_ = count_;
+            return result;
         }
 
     private:
         friend class ResidentHeapAccess;
         ScalarFieldBorrow(ResidentHeapAccess& owner, const FrameTicket& ticket,
-                          const Heap& heap, ManagedRoot root, std::uint32_t field) noexcept
+                          const Heap& heap, ManagedRoot root,
+                          const std::array<std::uint32_t, scalar_field_window>& fields, std::size_t count) noexcept
             : owner_(&owner), ticket_(ticket), thread_(std::this_thread::get_id()),
-              heap_(&heap), root_(root), field_(field) {}
+              heap_(&heap), root_(root), fields_(fields), count_(count) {}
         ResidentHeapAccess* owner_;
         FrameTicket ticket_;
         std::thread::id thread_;
         const Heap* heap_;
         ManagedRoot root_;
-        std::uint32_t field_;
-        bool attempted_ = false;
+        std::array<std::uint32_t, scalar_field_window> fields_;
+        std::size_t count_, next_ = 0;
     };
 
     class PinnedScalarField {
@@ -315,14 +322,21 @@ public:
         if (!authority_thread() || width_ != 2 || closed_ || heap_depth_ || frame_batch_ || !idle() ||
             requested[0].root.handle == requested[1].root.handle)
             return {};
-        for (const auto& candidate : requested)
-            if (!valid_scalar_field(heap, image, candidate.root, candidate.field, candidate.type)) return {};
+        for (const auto& candidate : requested) {
+            if (!candidate.count || candidate.count > scalar_field_window ||
+                !valid_scalar_field(heap, image, candidate.root, candidate.field, candidate.type)) return {};
+            for (const auto& cell : std::span(candidate.suffix).first(candidate.count - 1))
+                if (!valid_scalar_field(heap, image, candidate.root, cell.field, cell.type)) return {};
+        }
         if (heap.find(requested[0].root.handle) == heap.find(requested[1].root.handle)) return {};
         const std::array offers{requested[0].frame, requested[1].frame};
         auto batch = offer_frame_batch_locked(offers, false);
         if (!batch) return {};
-        for (const auto& candidate : requested)
-            paired_fields_[candidate.frame.worker] = {&heap, candidate.root, candidate.field, false};
+        for (const auto& candidate : requested) {
+            auto& permit = paired_fields_[candidate.frame.worker];
+            permit = {&heap, candidate.root, {candidate.field}, candidate.count, false};
+            for (std::size_t i = 1; i < candidate.count; ++i) permit.fields[i] = candidate.suffix[i - 1].field;
+        }
         return batch;
     }
 
@@ -542,7 +556,7 @@ private:
         auto& permit = paired_fields_[worker];
         if (!permit.heap || permit.borrowed) return {};
         permit.borrowed = true;
-        return ScalarFieldBorrow(*this, frame_ticket(worker), *permit.heap, permit.root, permit.field);
+        return ScalarFieldBorrow(*this, frame_ticket(worker), *permit.heap, permit.root, permit.fields, permit.count);
     }
 
     void release_paired_field(const FrameTicket& exact) noexcept {
@@ -698,7 +712,8 @@ private:
     struct PairField {
         const Heap* heap = nullptr;
         ManagedRoot root{};
-        std::uint32_t field = 0;
+        std::array<std::uint32_t, scalar_field_window> fields{};
+        std::size_t count = 0;
         bool borrowed = false;
     };
     std::array<PairField, 2> paired_fields_{};

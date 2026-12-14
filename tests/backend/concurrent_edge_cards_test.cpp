@@ -46,13 +46,16 @@ void mutation_during_mark() {
     });
     first_scan.wait();
     auto published = graph.publish({});
-    const bool rewired = published && graph.replace(2, std::array<Id, 1>{*published});
-    const bool rewired_again = graph.replace(2, {});
+    bool saved_new=true,saved_original=false,saved_again=true;
+    const bool new_write=published && graph.replace(*published,{},&saved_new);
+    const bool rewired = published && graph.replace(2, std::array<Id, 1>{*published},&saved_original);
+    const bool rewired_again = graph.replace(2, {},&saved_again);
     const bool retired = graph.retire(3);
     edited.count_down();
     marker.join();
-    check(initial == Mark::Pending && after == Mark::Complete && rewired && rewired_again && retired,
-          "real helper/authority overlap witness failed");
+    check(initial == Mark::Pending && after == Mark::Complete && rewired && rewired_again && retired &&
+          new_write && !saved_new && saved_original && !saved_again,
+          "copied-row receipt did not distinguish pre-cut, repeat and post-cut writes");
     auto first = graph.finish(job);
     check(first && first->rows_read == 5 && first->retained_before_images == 2, "epoch copied more than its changed old cards");
     expect(*first, {1, 2, 3, 4});
@@ -64,6 +67,23 @@ void mutation_during_mark() {
     auto second = graph.finish(following);
     check(second && second->retained_before_images == 0, "old snapshots leaked across epoch reuse");
     expect(*second, {1, 2, *published});
+}
+
+void retire_an_already_saved_row() {
+    Index graph(3);
+    check(graph.publish({})==1 && graph.publish(std::array<Id,1>{1})==2,"retirement setup");
+    const auto old=graph.begin(std::array<Id,1>{2});
+    check(old && old->step(1)==Mark::Pending,"old rooted row not active");
+    bool saved=false,original=false,postcut=true;
+    const auto later=graph.publish({});
+    check(later && graph.replace(2,{},&saved) && saved &&
+          graph.retire(2,&original) && original &&
+          graph.retire(*later,&postcut) && !postcut,"retire lost old ownership or admitted post-cut row");
+    std::jthread helper(finish_on_worker,old,1);
+    helper.join();
+    auto result=graph.finish(old);
+    check(result && result->retained_before_images==1,"retirement copied an already saved row again");
+    expect(*result,{1,2});
 }
 
 // Exercise this prerequisite with real Neura Object storage. The fixture
@@ -210,6 +230,7 @@ void refusal_and_lifetime() {
 int main() {
     try {
         mutation_during_mark();
+        retire_an_already_saved_row();
         actual_heap_handoff();
         repeated_concurrent_differential();
         refusal_and_lifetime();

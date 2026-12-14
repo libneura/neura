@@ -23,27 +23,49 @@ public:
     ~ConcurrentObjectMarkProbe() {
         finish();
         std::fprintf(stderr,
-            "gc-object-shadow: epochs=%zu verified=%zu overlaps=%zu before_images=%zu fallback=%zu task_overlaps=%zu suspended_roots=%zu\n",
-            epochs_, verified_, overlaps_, copied_, fallbacks_, task_overlaps_, suspended_roots_);
+            "gc-object-shadow: epochs=%zu verified=%zu overlaps=%zu before_images=%zu fallback=%zu task_overlaps=%zu suspended_roots=%zu array_writes=%zu array_cut_rows=%zu array_verified_overlap=%zu array_cap_fallback=%zu array_active_fallback=%zu region_array_releases=%zu region_array_verified_retire=%zu\n",
+            epochs_, verified_, overlaps_, copied_, fallbacks_, task_overlaps_, suspended_roots_,
+            array_writes_,array_cut_rows_,array_verified_overlap_,array_cap_fallback_,array_active_fallback_,
+            region_array_releases_,region_array_verified_retire_);
     }
 
     bool active() const { return cards_ != nullptr; }
     void publish(std::uint64_t handle, std::span<const Id> edges) {
         if (cards_ && cards_->publish(edges) != handle) fallback();
     }
-    void write(std::uint64_t handle, std::span<const Id> edges, bool typed_mutation, bool on_child) {
+    void write(std::uint64_t handle,std::span<const Id> edges,bool typed_mutation,bool on_child,bool array) {
         if (!cards_) return;
-        if (handle > UINT32_MAX || !cards_->replace(static_cast<Id>(handle), edges)) {
+        bool retained_own_row=false;
+        if (handle>UINT32_MAX || !cards_->replace(static_cast<Id>(handle),edges,&retained_own_row)) {
             fallback();
             return;
         }
-        if (typed_mutation) observe_mutator(on_child);
+        if (array) {
+            ++array_writes_;
+            if (retained_own_row) ++array_cut_rows_;
+        }
+        if (typed_mutation) observe_mutator(on_child,array && retained_own_row);
     }
-    void retire(std::uint64_t handle, bool from_program, bool on_child = false) {
+    void array_capacity_exhausted() {
+        ++array_cap_fallback_;
+        if (job_) ++array_active_fallback_;
+        fallback();
+    }
+    void retire(std::uint64_t handle,bool from_program,bool on_child=false,bool region_array=false) {
         if (!cards_) return;
-        if (handle > UINT32_MAX || !cards_->retire(static_cast<Id>(handle))) {
+        bool original_row_retained=false;
+        if (handle>UINT32_MAX || !cards_->retire(static_cast<Id>(handle),&original_row_retained)) {
             fallback();
             return;
+        }
+        if (region_array) {
+            ++region_array_releases_;
+            // A preceding element write may have saved this row already.
+            // Count only a precise old root in the authoritative mask,
+            // then publish this witness only after that cut matches.
+            if (job_ && original_row_retained &&
+                std::ranges::binary_search(job_->expected,static_cast<Id>(handle)))
+                ++job_->region_array_retires;
         }
         if (from_program) observe_mutator(on_child);
     }
@@ -93,6 +115,8 @@ public:
             ++overlaps_;
             if (job_->on_child) ++task_overlaps_;
         }
+        if (job_->array_cut_overlap) ++array_verified_overlap_;
+        region_array_verified_retire_+=job_->region_array_retires;
         suspended_roots_ += job_->suspended_roots;
         job_.reset();
     }
@@ -118,13 +142,15 @@ private:
         std::binary_semaphore resume{0};
         Index::Mark first = Index::Mark::Cancelled;
         bool failed = false; // Helper writes; only read once it is joined.
-        bool released = false, mutated = false, on_child = false; // Authority only.
+        std::size_t region_array_retires=0; // Authority only; part of the same verified epoch.
+        bool released = false, mutated = false, on_child = false, array_cut_overlap = false; // Authority only.
         std::jthread worker; // Joined before any of the referenced members die.
     };
-    void observe_mutator(bool on_child) {
+    void observe_mutator(bool on_child,bool exact_array_cut=false) {
         if (!job_ || job_->released || job_->first != Index::Mark::Pending) return;
         job_->mutated = true;
         job_->on_child = on_child;
+        job_->array_cut_overlap=exact_array_cut;
         allow_worker();
     }
     void allow_worker() {
@@ -137,6 +163,8 @@ private:
     std::unique_ptr<Work> job_;
     std::size_t epochs_ = 0, verified_ = 0, overlaps_ = 0, copied_ = 0, fallbacks_ = 0;
     std::size_t task_overlaps_ = 0, suspended_roots_ = 0;
+    std::size_t array_writes_=0,array_cut_rows_=0,array_verified_overlap_=0,array_cap_fallback_=0,array_active_fallback_=0;
+    std::size_t region_array_releases_=0,region_array_verified_retire_=0;
 };
 
 } // namespace neura::nvm::detail

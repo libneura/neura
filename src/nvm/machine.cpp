@@ -1301,15 +1301,35 @@ public:
                     default: break;
                     }
                     throw std::invalid_argument("unsupported scheduler operation in concurrent object mark verification");
-                case Kind::State:
+                case Kind::State: {
+                    const auto object_array=[&](std::uint32_t index) {
+                        const auto& array=type(index);
+                        return array.kind==nvr::TypeKind::Array &&
+                               type(array.reference).kind==nvr::TypeKind::Object;
+                    };
                     switch (exit.operation) {
                     case Op::AllocateObject: case Op::WriteField: case Op::ReadField:
                     case Op::ReadTag: case Op::FreeObject: case Op::ReadGlobal: case Op::WriteGlobal:
                     case Op::ClassIs: case Op::ClassCast:
                         continue;
+                    case Op::EnterRegion: case Op::ReleaseRegion:
+                        // Lexical custody only. No region object, repeat,
+                        // transfer, resumption protocol or alias is admitted.
+                        continue;
+                    case Op::AllocateCollection: case Op::RegionCollection:
+                        if (object_array(exit.immediate)) continue; // Fixed arrays only, no repeat/aggregate/list.
+                        break;
+                    case Op::ReadElement: case Op::WriteElement:
+                        if (!exit.arguments.empty() && object_array(exit.arguments.front().type)) continue;
+                        break;
+                    case Op::ReadLength:
+                        if (!exit.arguments.empty() && type(exit.arguments.front().type).kind==nvr::TypeKind::Array)
+                            continue;
+                        break;
                     default: break;
                     }
                     [[fallthrough]];
+                }
                 default:
                     throw std::invalid_argument("unsupported state operation in concurrent object mark verification");
                 }
@@ -3520,6 +3540,15 @@ private:
         for (const auto handle : handles) {
             const auto item = heap_.find(handle);
             if (!item) continue;
+#ifndef NEURA_WASM_RUNTIME
+            if (concurrent_object_probe_) [[unlikely]] {
+                const bool array=heap_.kind(item)==EntryKind::Array;
+                // The index owns the copied row, never this Heap storage.
+                // All lexical, frame-unwind and task cleanup routes converge
+                // here. Retire before freeing; handles remain monotonic.
+                concurrent_object_probe_->retire(handle,array,scheduler_ && scheduler_->current!=0,array);
+            }
+#endif
             remove_stack_cells(heap_.cells(item));
             heap_.free(handle);
             note_released(handle);
@@ -4366,9 +4395,16 @@ private:
             std::size_t used = 0;
             const auto kind = heap_.kind(ref);
             if (kind == EntryKind::Object || kind == EntryKind::Array) {
-                // The only collection admitted here is the read-only startup
-                // argument array; there is no mutation path for it in the profile.
-                if ((kind == EntryKind::Array && !new_entry) || heap_.length(ref) > row.size()) {
+                // Entry kinds were checked at eligibility. A fresh array
+                // is either the immutable startup argument array or a fixed
+                // object-reference array. Only the latter can be written.
+                if (heap_.length(ref)>row.size()) {
+                    if (kind==EntryKind::Array) proof.array_capacity_exhausted();
+                    else proof.fallback();
+                    return;
+                }
+                if (kind==EntryKind::Array && !new_entry &&
+                    type(type(heap_.type(ref)).reference).kind!=nvr::TypeKind::Object) {
                     proof.fallback();
                     return;
                 }
@@ -4385,7 +4421,7 @@ private:
             }
             const auto edges = std::span(row).first(used);
             if (new_entry) proof.publish(handle, edges);
-            else proof.write(handle, edges, typed_mutation, scheduler_ && scheduler_->current != 0);
+            else proof.write(handle,edges,typed_mutation,scheduler_ && scheduler_->current!=0,kind==EntryKind::Array);
         } catch (const std::bad_alloc&) { proof.fallback(); }
     }
 
@@ -11702,6 +11738,8 @@ private:
         struct FieldDeclaration {
             std::uint64_t handle;
             std::uint32_t receiver_type, field, result_type;
+            std::array<ResidentHeapAccess::ScalarFieldCell, ResidentHeapAccess::scalar_field_window - 1> suffix{};
+            std::uint8_t count = 1;
         };
 
         bool prepare(std::span<const Request> requests) {
@@ -11725,7 +11763,8 @@ private:
                 if (root == roots.end() || root->kind != EntryKind::Object ||
                     !authority_.types_.derives(root->heap_type, authority_.type(field.receiver_type).reference))
                     return false;
-                offers[i] = {requests[i].offer, *root, field.field, authority_.type(field.result_type)};
+                offers[i] = {requests[i].offer, *root, field.field, authority_.type(field.result_type),
+                             field.suffix, field.count};
             }
             batch_ = heap_.offer_scalar_field_pair(offers, authority_.heap_, authority_.image_);
             return batch_.has_value();
@@ -15042,34 +15081,54 @@ private:
              mode == SchedulerExecution::ResidentScopeChannels || mode == SchedulerExecution::ResidentScopePairChannels);
     }
 
+    struct ResidentFieldRow {
+        std::uint32_t block, field, result;
+        std::uint64_t bits = 0;
+    };
+    using ResidentFieldRows = std::array<ResidentFieldRow, ResidentHeapAccess::scalar_field_window>;
+
     struct ResidentFieldPreview {
         std::uint64_t actor, task, scope, tick, step, since, epoch, handle;
         std::size_t depth;
-        std::uint32_t function, block, field, slot, result;
+        std::uint32_t function, slot;
         ParallelWorkers::Claim preview;
-        std::uint64_t bits;
+        ResidentFieldRows rows;
+        std::size_t next, count;
+        std::uint64_t next_step = 0; // First future peer row acquires the canonical charge anchor.
+
+        bool matches(const nvr::Exit& exit, const Frame& frame) const noexcept {
+            const auto& row = rows[next];
+            return frame.function == function && frame.block == row.block &&
+                exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::ReadField &&
+                exit.arguments.size() == 1 && exit.arguments[0].kind == nvr::ValueKind::Slot &&
+                exit.arguments[0].index == slot && exit.immediate == row.field && exit.result_slot == row.result;
+        }
     };
-    std::optional<ResidentFieldPreview> resident_field_peer_;
+    std::optional<ResidentFieldPreview> resident_field_own_, resident_field_peer_;
     std::uint64_t resident_field_frontier_ = 0;
 
     void invalidate_resident_field_peer() noexcept {
+        resident_field_own_.reset();
         if (!resident_field_peer_) return;
         resident_field_peer_.reset();
         if (resident_field_frontier_ != UINT64_MAX) ++resident_field_frontier_;
         ++resident_scope_->stats.resident_field_peer_revoked;
     }
 
-    // This bounded authority corridor is the no-write proof. A receipt is
-    // usable through only the original caller's Continue or a strictly local
-    // Return (no region, hook, scope or boundary teardown), then the exact
-    // peer ReadField. Garbage collection and all other effects revoke before
-    // the mutation, even if that mutation later traps or changes no bits.
+    // Only exact readonly continuation rows and the original strictly local
+    // corridor keep any detached word live. GC and all other authority effects
+    // revoke both cuts before they can use the heap, even if a write traps.
     void fence_resident_field_exit(const nvr::Exit& exit, const Frame& frame) noexcept {
+        if (resident_field_own_) {
+            const auto& own = *resident_field_own_;
+            if (scheduler_->current == own.task && scheduler_->ticks == own.tick &&
+                own.next_step == steps_ && own.matches(exit, frame)) return;
+            resident_field_own_.reset();
+        }
         if (!resident_field_peer_) return;
         const auto& candidate = *resident_field_peer_;
         if (scheduler_->current == candidate.task && scheduler_->ticks == candidate.tick + 1 &&
-            frame.function == candidate.function && frame.block == candidate.block &&
-            exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::ReadField) return;
+            (!candidate.next_step || candidate.next_step == steps_) && candidate.matches(exit, frame)) return;
         if (scheduler_->current == candidate.actor && scheduler_->ticks == candidate.tick &&
             steps_ >= candidate.step && steps_ - candidate.step <= 8) {
             if (exit.kind == nvr::ExitKind::Continue) return;
@@ -15081,6 +15140,7 @@ private:
     }
 
     void select_resident_field_peer(std::uint64_t id) noexcept {
+        resident_field_own_.reset();
         if (!resident_field_peer_) return;
         const auto& candidate = *resident_field_peer_;
         if (id != candidate.task || scheduler_->ticks != candidate.tick ||
@@ -15088,25 +15148,77 @@ private:
             invalidate_resident_field_peer();
     }
 
-    std::optional<ResidentHeapAccess::ScalarFieldResult> consume_resident_field_peer(
+    std::optional<ResidentHeapAccess::ScalarFieldResult> consume_resident_field_window(
         const nvr::Exit& exit, std::span<const std::uint64_t> args) {
-        if (!resident_field_peer_) return {};
-        const auto& candidate = *resident_field_peer_;
-        const auto& frame = frames_.back();
-        if (scheduler_->current != candidate.task || scheduler_->ticks != candidate.tick + 1 ||
+        const bool own = resident_field_own_.has_value();
+        auto& window = own ? resident_field_own_ : resident_field_peer_;
+        if (!window || scheduler_->current != window->task) return {};
+        auto& candidate = *window;
+        const auto live = resident_scope_->live(candidate.task);
+        if (scheduler_->ticks != candidate.tick + (own ? 0u : 1u) ||
+            (candidate.next_step && candidate.next_step != steps_) ||
             current_task().context != candidate.scope || cancelled(candidate.scope) ||
-            frames_.size() != candidate.depth || frame.function != candidate.function || frame.block != candidate.block ||
-            exit.immediate != candidate.field || exit.result_slot != candidate.result ||
-            exit.arguments[0].index != candidate.slot || args[0] != candidate.handle ||
-            resident_field_frontier_ != candidate.epoch ||
-            !resident_scope_->live(candidate.task).immediately_after(candidate.preview)) {
+            frames_.size() != candidate.depth || !candidate.matches(exit, frames_.back()) ||
+            args[0] != candidate.handle || resident_field_frontier_ != candidate.epoch ||
+            !(own ? live == candidate.preview : live.immediately_after(candidate.preview))) {
             invalidate_resident_field_peer();
             return {};
         }
-        const auto bits = candidate.bits;
-        resident_field_peer_.reset();
-        ++resident_scope_->stats.resident_field_peer_commits;
+        const auto bits = candidate.rows[candidate.next++].bits;
+        if (candidate.next == candidate.count || steps_ == UINT64_MAX) window.reset();
+        else candidate.next_step = steps_ + 1;
+        if (own) ++resident_scope_->stats.resident_field_local_receipts;
+        else ++resident_scope_->stats.resident_field_peer_commits;
         return ResidentHeapAccess::ScalarFieldResult{ResidentHeapAccess::ScalarFieldResult::Kind::Read, bits};
+    }
+
+    // Only static, input-free consecutive same-receiver field exits may
+    // enter the suffix. A loan does not execute a graph, initialize a slot,
+    // move the original PC, or deliver a trap. The real interpreter performs
+    // each charge, including after a short caller slice.
+    ResidentFrameBatchEscrow::FieldDeclaration prepare_resident_field_rows(
+        const nvr::Function& fn, const Frame& frame, const nvr::Exit& first, std::uint64_t handle,
+        std::uint64_t suffix_cap, ResidentFieldRows& rows) const {
+        const auto receiver = first.arguments[0];
+        ResidentFrameBatchEscrow::FieldDeclaration result{handle, receiver.type, first.immediate,
+                                                            fn.frame_types[first.result_slot]};
+        rows[0] = {frame.block, first.immediate, first.result_slot};
+        // No graph/heap work hides in simultaneous scalar slot moves. Only
+        // the authority executes them; this proof tracks initialization of
+        // the pre-row sources and prohibits overwriting the pinned receiver.
+        std::array<std::uint32_t, ResidentHeapAccess::scalar_field_window * 5> initialized{};
+        std::size_t initialized_count = 0;
+        const auto* row = &first;
+        while (result.count < rows.size() && result.count <= suffix_cap) {
+            const auto next = row->resume;
+            if (row->poll || row->result_slot == receiver.index || next >= fn.blocks.size() ||
+                std::ranges::any_of(std::span(rows).first(result.count), [&](const auto& r) { return r.block == next; }))
+                break;
+            initialized[initialized_count++] = row->result_slot;
+            for (const auto& assignment : row->assignments)
+                initialized[initialized_count++] = assignment.slot;
+            const auto& block = fn.blocks[next];
+            if (!block.inputs.empty() || block.exits.size() != 1 || !image_.graphs[block.graph].nodes.empty()) break;
+            row = &block.exits.front();
+            if (row->kind != nvr::ExitKind::State || row->operation != nvr::StateOp::ReadField || row->poll ||
+                row->assignments.size() > 4 || row->arguments.size() != 1 || row->arguments[0] != receiver ||
+                row->result_slot >= fn.frame_types.size() || row->result_slot == receiver.index ||
+                !detached_scalar(fn.frame_types[row->result_slot])) break;
+            const auto known = std::span(initialized).first(initialized_count);
+            const bool assignments_valid = std::ranges::all_of(row->assignments, [&](const auto& a) {
+                const auto& value = a.value;
+                return a.slot < fn.frame_types.size() && a.slot != receiver.index &&
+                    value.kind == nvr::ValueKind::Slot && value.index < fn.frame_types.size() &&
+                    detached_scalar(fn.frame_types[a.slot]) && types_.same(fn.frame_types[a.slot], value.type) &&
+                    types_.same(fn.frame_types[value.index], value.type) &&
+                    (frame.initialized[value.index] || std::ranges::find(known, value.index) != known.end());
+            });
+            if (!assignments_valid) break;
+            rows[result.count] = {next, row->immediate, row->result_slot};
+            result.suffix[result.count - 1] = {row->immediate, type(fn.frame_types[row->result_slot])};
+            ++result.count;
+        }
+        return result;
     }
 
     std::optional<ResidentHeapAccess::ScalarFieldResult> try_resident_field_pair(
@@ -15116,7 +15228,8 @@ private:
         auto& resident = *resident_scope_;
         auto& schedule = *scheduler_;
         if (limits_.scheduler_execution != SchedulerExecution::ResidentScopePair || resident.width != 2 ||
-            limits_.task_quantum != 1 || resident.current_worker != 0 || resident.prepared_peer || resident_field_peer_ ||
+            limits_.task_quantum != 1 || resident.current_worker != 0 || resident.prepared_peer ||
+            resident_field_own_ || resident_field_peer_ ||
             resident_field_frontier_ == UINT64_MAX || resident.root_generation > UINT64_MAX - 2 ||
             schedule.ticks == UINT64_MAX || schedule.runnable.empty() || steps_ >= limits_.max_steps ||
             !schedule.requests.empty() || !schedule.deadlines.empty() || !schedule.cancellations.empty())
@@ -15152,10 +15265,15 @@ private:
             ResidentFrameBatchEscrow::Request{&peer, {1, {b, cell.task->generation,
                 ++resident.root_generation, bf.function, bf.block}}},
         };
-        const std::array fields{
-            ResidentFrameBatchEscrow::FieldDeclaration{a_handle, a_exit.arguments[0].type, a_exit.immediate,
-                image_.functions[af.function].frame_types[a_exit.result_slot]},
-            ResidentFrameBatchEscrow::FieldDeclaration{b_handle, expected, b_exit.immediate, fn.frame_types[b_exit.result_slot]},
+        std::array<ResidentFieldRows, 2> rows{};
+        // A's first row was charged; its suffix and all B reads fit within
+        // the shared remaining step bound as well as the frame limits.
+        const auto future = limits_.max_steps - steps_;
+        const auto primary = prepare_resident_field_rows(image_.functions[af.function], af, a_exit, a_handle,
+            std::min(frames_.remaining_steps(), future - 1), rows[0]);
+        const std::array fields{primary,
+            prepare_resident_field_rows(fn, bf, b_exit, b_handle,
+                std::min(peer.remaining_steps() - 1, future - primary.count), rows[1]),
         };
         ResidentFrameBatchEscrow escrow(*this, resident.heap_access);
         if (!escrow.prepare_fields(requests, fields)) return {};
@@ -15172,6 +15290,7 @@ private:
         const std::array depths{a_depth, b_depth};
         const std::array receiver_slots{a_exit.arguments[0].index, slot};
         std::array<Access::ScalarFieldResult, 2> results{};
+        std::array<std::size_t, 2> copied{};
         std::array<std::optional<TurnReceipt>, 2> receipts{};
         std::array<bool, 2> accessed{};
         std::atomic<unsigned> ready{0}, live{0};
@@ -15195,7 +15314,13 @@ private:
                     auto field = exact_word ? access.borrow_paired_scalar_field() : std::nullopt;
                     joined = true;
                     join(field.has_value());
-                    if (field) results[worker] = field->read();
+                    if (field) for (std::size_t i = 0; i < fields[worker].count; ++i) {
+                        const auto result = field->read();
+                        if (i == 0) results[worker] = result;
+                        if (result.kind != Kind::Read) break;
+                        rows[worker][i].bits = result.bits;
+                        ++copied[worker];
+                    }
                     return {};
                 });
             if (!joined) join(false);
@@ -15211,18 +15336,22 @@ private:
             return {};
         if (++resident.stats.resident_field_pair_waves == 1)
             resident.stats.resident_field_first_pair_step = steps_;
-        resident.stats.resident_field_reads += 2;
-        if (results[0].kind == Kind::Read && results[1].kind == Kind::Read)
+        resident.stats.resident_field_reads += std::max(copied[0], std::size_t{1}) +
+                                                  std::max(copied[1], std::size_t{1});
+        if (copied[0] > 1)
+            resident_field_own_.emplace(ResidentFieldPreview{a, a, current_task().context, schedule.ticks, steps_, 0,
+                resident_field_frontier_, a_handle, a_depth, af.function, receiver_slots[0],
+                incumbent, rows[0], 1, copied[0], steps_ + 1});
+        if (copied[0] && copied[1])
             resident_field_peer_.emplace(ResidentFieldPreview{a, b, task.context, schedule.ticks, steps_, task.since_tick,
-                resident_field_frontier_, b_handle, b_depth, requests[1].offer.source.function,
-                requests[1].offer.source.block, b_exit.immediate, slot, b_exit.result_slot, grant->claim, results[1].bits});
+                resident_field_frontier_, b_handle, b_depth, bf.function, slot, grant->claim, rows[1], 0, copied[1]});
         return results[0];
     }
 
     std::optional<ResidentHeapAccess::ScalarFieldResult> try_resident_scalar_field(
             const nvr::Exit& exit, std::span<const std::uint64_t> args) {
         if (!resident_scope_ || !resident_plain_frame_port() || frames_.empty() ||
-            args.size() != 1 || exit.arguments.size() != 1 || !exit.assignments.empty() ||
+            args.size() != 1 || exit.arguments.size() != 1 ||
             exit.arguments[0].kind != nvr::ValueKind::Slot || !args[0] ||
             gc_journal_active() || future_heap_read_)
             return {};
@@ -15239,7 +15368,8 @@ private:
             !detached_scalar(fn.frame_types[exit.result_slot]) || type(expected).kind != nvr::TypeKind::Object ||
             !types_.same(expected, fn.frame_types[slot]) || !frame.initialized[slot] ||
             frame.slots[slot] != args[0] || resident.root_generation == UINT64_MAX) return {};
-        if (auto retained = consume_resident_field_peer(exit, args)) return retained;
+        if (auto retained = consume_resident_field_window(exit, args)) return retained;
+        if (!exit.assignments.empty()) return {}; // A new loan still begins at the certified original cut.
         if (auto paired = try_resident_field_pair(exit, args[0])) return paired;
         const auto claim = resident.live(id);
         const auto worker = resident.current_worker;
@@ -18428,7 +18558,8 @@ private:
         case nvr::StateOp::ReadField: {
 #ifndef NEURA_WASM_RUNTIME
             const auto resident_field = resident_scope_ ? try_resident_scalar_field(exit, args) : std::nullopt;
-            if (resident_field_peer_ && scheduler_->current == resident_field_peer_->task)
+            if (!resident_field && (resident_field_own_ ||
+                (resident_field_peer_ && scheduler_->current == resident_field_peer_->task)))
                 invalidate_resident_field_peer();
             if (resident_field) {
                 if (resident_field->kind == ResidentHeapAccess::ScalarFieldResult::Kind::Read) return resident_field->bits;
@@ -18543,12 +18674,21 @@ private:
             const auto kind = type(exit.immediate).kind == nvr::TypeKind::Array ? EntryKind::Array : EntryKind::List;
             const auto width = collection_width(exit.immediate);
             const auto words = args.size() - 1;
-            return materialize_region_collection(args[0], words, [&] {
+            const auto handle=materialize_region_collection(args[0], words, [&] {
                 auto item = Heap::Builder::collection(kind, exit.immediate, width);
                 item.reserve(words);
                 for (std::size_t i = 1; i < args.size(); ++i) item.push(args[i]);
                 return heap_.create(std::move(item));
             });
+#ifndef NEURA_WASM_RUNTIME
+            if (concurrent_object_probe_ && concurrent_object_probe_->active()) [[unlikely]] {
+                // Publish only after canonical adoption and stack charging.
+                // Static promotion stays outside this lexical profile.
+                if (args[0]==nvr::static_region_token) concurrent_object_probe_->fallback();
+                else update_concurrent_object_card(handle,true);
+            }
+#endif
+            return handle;
         }
         case nvr::StateOp::RegionRepeat: {
             auto& handles = region_handles(args[0]);
@@ -18677,6 +18817,13 @@ private:
                                       args[2]});
             }
             heap_.set_element(item, index, args[2]);
+#ifndef NEURA_WASM_RUNTIME
+            // Canonical store and its trap checks linearize first. The
+            // helper reads only prior/current complete copied rows; no
+            // safepoint can occur between this store and its publication.
+            if (concurrent_object_probe_ && concurrent_object_probe_->active()) [[unlikely]]
+                update_concurrent_object_card(args[0],false,true);
+#endif
             return 0;
         }
         case nvr::StateOp::AppendElement: {

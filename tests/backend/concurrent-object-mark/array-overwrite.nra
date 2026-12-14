@@ -1,0 +1,27 @@
+// Fixed non-aggregate arrays with typed object edges. No host operations,
+// dynamic list widths, aliases to backing memory or collector helpers.
+import Std.Program as program;
+
+let Node = class (export id: int);
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let slots: Node[] = [new Node(17),new Node(23)];
+        let sum: int64 = 0;
+        for (let i = 0; i < 1200; i += 1) {
+            let slot = i & 1;
+            slots[slot] = new Node(i & 255);
+            sum += (slots[slot].id * 2 + slots[1-slot].id) as int64;
+            if (args.length == 1 && i == 400) {
+                last part = slots[slot];
+                let oversized: Node[] = [part,part,part,part,part,part,part,part,part,
+                                          part,part,part,part,part,part,part,part];
+                if (oversized[16].id != (i & 255)) { return program.ExitCode.Failure; }
+            }
+        }
+        if (args.length == 2) {
+            slots[args.length + 9] = new Node(123);
+        }
+        return if (sum == 437728) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

@@ -371,7 +371,7 @@ void two_rooted_scalar_reads_exclude_every_heap_effect() {
         }
     }
     std::optional<Gate::FrameBatch> batch, previous;
-    std::array<Result, 2> loaded{};
+    std::array<Result, 2> loaded{}, suffix{};
     std::array<std::jthread, 2> workers;
     std::latch enrolled(2);
     std::barrier offered(3), borrowed(3), completed_read(3), both_returned(3);
@@ -396,6 +396,7 @@ void two_rooted_scalar_reads_exclude_every_heap_effect() {
                 // read capability before either can execute its load.
                 borrowed.arrive_and_wait();
                 loaded[index] = exact.read();
+                suffix[index] = exact.read();
                 CHECK(exact.read().kind == Kind::Refused);
                 completed_read.arrive_and_wait();
                 if (index == 1) release_right.arrive_and_wait();
@@ -412,6 +413,10 @@ void two_rooted_scalar_reads_exclude_every_heap_effect() {
             {{0, {11, round + 1, generation, 2, 4}}, roots[0], 0, numeric},
             {{1, {12, round + 1, generation + 1, 3, 8}}, roots[1], 0, numeric}
         }};
+        for (auto& offer : fields) {
+            offer.suffix[0] = {1, numeric};
+            offer.count = 2;
+        }
         std::uint64_t garbage = 0;
         {
             const auto authority = gate.try_heap();
@@ -422,7 +427,7 @@ void two_rooted_scalar_reads_exclude_every_heap_effect() {
         }
         if (!round) {
             auto malformed = fields;
-            malformed[1].field = 2;
+            malformed[1].suffix[0].field = 2; // Both heads valid; last cell fails all-or-none.
             CHECK(!gate.offer_scalar_field_pair(malformed, heap, image));
             malformed = fields;
             malformed[1].root = roots[0];
@@ -446,6 +451,8 @@ void two_rooted_scalar_reads_exclude_every_heap_effect() {
         CHECK((loaded[0] == Result{Kind::Read, 0xffff0000U + round}));
         CHECK((loaded[1] == (round ? Result{Kind::Read, 0xabc00000U + round}
                                  : Result{Kind::Uninitialized, 0})));
+        CHECK((suffix[0] == Result{Kind::Read, 0x12345678U}));
+        CHECK((suffix[1] == (round ? Result{Kind::Read, 0x12345678U} : Result{})));
         left_returned.arrive_and_wait();
         CHECK(!gate.try_heap() && !gate.retire_frame_batch(*batch));
         release_right.arrive_and_wait();

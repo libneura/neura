@@ -149,17 +149,19 @@ public:
         high_ = id;
         return id;
     }
-    bool replace(Id id, std::span<const Id> edges) {
+    bool replace(Id id, std::span<const Id> edges, bool* retained_own_row = nullptr) {
         require_owner();
+        if (retained_own_row) *retained_own_row=false;
         if (!valid_row(edges)) {
             invalidate();
             return false;
         }
-        return change(id, row(edges));
+        return change(id, row(edges),retained_own_row);
     }
-    bool retire(Id id) {
+    bool retire(Id id,bool* original_row_retained=nullptr) {
         require_owner();
-        return change(id, {});
+        if (original_row_retained) *original_row_retained=false;
+        return change(id,{},nullptr,original_row_retained);
     }
     Ticket begin(std::span<const Id> roots) {
         require_owner();
@@ -218,15 +220,19 @@ private:
         std::ranges::copy(edges, r.edges.begin());
         return r;
     }
-    bool change(Id id, Row replacement) {
+    bool change(Id id,Row replacement,bool* retained_own_row=nullptr,bool* original_row_retained=nullptr) {
         if (!id || id > high_) return false;
         auto& card = store_->cards[id - 1];
         std::scoped_lock lock(card.mutex);
         if (!card.current.live) return false;
-        if (active_ && id <= active_->frontier_ && card.saved_epoch != epoch_) {
-            card.before = card.current;
-            card.saved_epoch = epoch_;
-            ++retained_;
+        if (active_ && id<=active_->frontier_) {
+            if (card.saved_epoch!=epoch_) {
+                card.before=card.current;
+                card.saved_epoch=epoch_;
+                ++retained_;
+                if (retained_own_row) *retained_own_row=true;
+            }
+            if (original_row_retained) *original_row_retained=true;
         }
         card.current = replacement;
         return true;

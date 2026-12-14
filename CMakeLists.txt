@@ -1782,6 +1782,16 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         set_tests_properties(nvm-resident-field-pair PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib
             LABELS nvm-scheduler-diagnostics)
 
+        add_test(NAME nvm-resident-field-window COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_resident_field_pair_test>"
+            "-DCHECK_ARG=--window"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/field-window.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/resident-field-window"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-channel-wake/check.cmake")
+        set_tests_properties(nvm-resident-field-window PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib
+            LABELS nvm-scheduler-diagnostics)
+
         add_test(NAME nvm-resident-retained-field COMMAND ${CMAKE_COMMAND}
             "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
             "-DCHECK=$<TARGET_FILE:neura_resident_field_pair_test>"

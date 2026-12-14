@@ -11,6 +11,13 @@ SUMMARY = re.compile(rb"gc-object-shadow: epochs=(\d+) verified=(\d+) overlaps=(
                      rb" before_images=(\d+) fallback=(\d+) task_overlaps=(\d+) suspended_roots=(\d+)")
 
 
+ARRAY = re.compile(rb"array_writes=(\d+) array_cut_rows=(\d+) array_verified_overlap=(\d+)"
+                   rb" array_cap_fallback=(\d+) array_active_fallback=(\d+)")
+
+
+REGION = re.compile(rb"region_array_releases=(\d+) region_array_verified_retire=(\d+)")
+
+
 def check(condition, detail):
     if not condition:
         raise RuntimeError(detail)
@@ -30,7 +37,8 @@ def main(compiler, runner):
 
         def build(fixture):
             image = base / (fixture + ".nvr")
-            subprocess.run([compiler, "build", here / (fixture + ".nra"), "-o", image],
+            options = ["--no-optimize"] if fixture == "array-overwrite" else []
+            subprocess.run([compiler, "build", *options, here / (fixture + ".nra"), "-o", image],
                            env=env, check=True, timeout=30)
             return image
 
@@ -70,6 +78,36 @@ def main(compiler, runner):
         te, tv, to, tc, tf, child, suspended = map(int, tasks_proof.groups())
         check(te == tv and to > 0 and tc >= to and tf == 0 and child > 0 and suspended > 0, tasks_proof.group())
 
+        arrays = build("array-overwrite")
+        array_base = run("serial", image_path=arrays)
+        array_run = run(mode, image_path=arrays)
+        check(array_base.returncode == 0 and machine_outcome(array_base) == machine_outcome(array_run),
+              array_run.stderr)
+        proof_array = ARRAY.search(array_run.stderr)
+        check(proof_array and SUMMARY.search(array_run.stderr), array_run.stderr)
+        writes, rows, verified, cap_fallback, active_fallback = map(int, proof_array.groups())
+        check(writes == 1200 and rows >= verified > 0 and cap_fallback == active_fallback == 0, array_run.stderr)
+        region = REGION.search(array_run.stderr)
+        check(region and tuple(map(int, region.groups())) == (1, 1), array_run.stderr)
+        # One over-cap array allocated only after many ordinary stores. Its
+        # exact active epoch is cancelled as a whole, not counted as a mark
+        # result; canonical serial work continues with unchanged statistics.
+        overflow = run(mode, image_path=arrays, args=("oversize",))
+        check(machine_outcome(overflow) == machine_outcome(run("serial", image_path=arrays, args=("oversize",))),
+              overflow.stderr)
+        ow, orows, ov, oc, oa = map(int, ARRAY.search(overflow.stderr).groups())
+        oe, finished, _, _, of, _, _ = map(int, SUMMARY.search(overflow.stderr).groups())
+        check(0 < ow < writes and orows >= ov > 0 and oc == oa == of == 1 and oe == finished+1, overflow.stderr)
+
+        for args, cells in ((("invalid", "index"), "600"), ((), "1")):
+            ordinary_trap = run("serial", image_path=arrays, args=args, cells=cells)
+            shadow_trap = run(mode, image_path=arrays, args=args, cells=cells)
+            check(ordinary_trap.returncode and machine_outcome(ordinary_trap) == machine_outcome(shadow_trap),
+                  shadow_trap.stderr)
+            if args:
+                trapped = ARRAY.search(shadow_trap.stderr)
+                check(trapped and int(trapped[1]) == writes and int(trapped[3]) > 0, shadow_trap.stderr)
+
         for name, diagnostic in (
             ("unsupported", b"unsupported state operation"), ("channels", b"unsupported scheduler operation"),
             ("alias", b"unsupported state operation"), ("soft", b"unsupported state operation"),
@@ -95,6 +133,9 @@ def main(compiler, runner):
               "unsupported mode wrote a trace")
         print(proof.group().decode())
         print(tasks_proof.group().decode())
+        print(proof_array.group().decode())
+        print(region.group().decode())
+        print(ARRAY.search(overflow.stderr).group().decode())
 
 
 if __name__ == "__main__":

@@ -61,7 +61,8 @@ int main(int argc, char** argv) try {
     require(argc == 2 || argc == 3, "expected ordinary SDK output");
     std::ifstream in(argv[1], std::ios::binary);
     const auto image = neura::nvr::load(std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), {}));
-    if (argc == 3) {
+    const bool window = argc == 3 && std::string_view(argv[2]) == "--window";
+    if (argc == 3 && !window) {
         require(std::string_view(argv[2]) == "--retained", "unknown field fixture");
         for (std::size_t mode = 0; mode < 2; ++mode) for (const unsigned slice : {0U, 1U, 7U}) {
             const auto b = drive(image, mode, true, 1, slice);
@@ -106,7 +107,10 @@ int main(int argc, char** argv) try {
                 "both actual independently owned objects did not survive ordinary execution");
         const auto& stats = *b.stats;
         if (mode == 0) {
-            require(stats.resident_field_pair_waves && stats.resident_field_pair_waves == stats.resident_field_peer_commits &&
+            const auto waves = stats.resident_field_pair_waves;
+            require(waves && (window ?
+                    stats.resident_field_peer_commits == 4 * waves && stats.resident_field_local_receipts == 3 * waves :
+                    stats.resident_field_peer_commits == waves && !stats.resident_field_local_receipts) &&
                     !stats.resident_field_peer_revoked && stats.resident_field_collections_after_pair,
                     "no genuine paired read committed via a fresh strict peer or no later canonical collection");
             if (!first) first = stats.resident_field_first_pair_step;
@@ -118,10 +122,14 @@ int main(int argc, char** argv) try {
             require(!stats.resident_field_pair_waves && !stats.resident_field_peer_commits,
                     "actual cancelled sibling minted a paired read");
         }
-        std::cout << "ordinary disjoint fields mode=" << mode << " slice=" << slice << " pairs="
+        std::cout << (window ? "ordinary rooted field window" : "ordinary disjoint fields")
+                  << " mode=" << mode << " slice=" << slice << " pairs="
                   << stats.resident_field_pair_waves << " peer=" << stats.resident_field_peer_commits
                   << " revoked=" << stats.resident_field_peer_revoked << " steps=" << b.steps << " ticks=" << b.ticks
-                  << " actual_gc_after_pair=" << stats.resident_field_collections_after_pair << '\n';
+                  << " actual_gc_after_pair=" << stats.resident_field_collections_after_pair;
+        if (window) std::cout << " local_receipts=" << stats.resident_field_local_receipts
+                              << " native_words=" << stats.resident_field_reads;
+        std::cout << '\n';
     }
     for (const auto cap : {first, first + 1}) {
         const auto limited = drive(image, 0, true, 1, 7, cap);
@@ -131,6 +139,24 @@ int main(int argc, char** argv) try {
                 (cap == first ? !limited.stats->resident_field_pair_waves :
                                 (limited.stats->resident_field_pair_waves == 1 && limited.stats->resident_field_peer_revoked == 1)),
                 "step cap minted or spent an unearned peer result");
+    }
+    if (window) {
+        for (const auto allowance : {2U, 3U}) {
+            const auto cap = first + allowance;
+            const auto used = drive(image, 0, true, 1, 1, cap);
+            same(drive(image, 0, false, 1, 1, cap), used);
+            require(used.end.kind == Kind::Trapped && used.end.trap.kind == nvm::TrapKind::StepLimit &&
+                    used.stats->resident_field_pair_waves == 1 && used.stats->resident_field_peer_revoked == 1 &&
+                    used.stats->resident_field_local_receipts == allowance - 1 &&
+                    !used.stats->resident_field_peer_commits, "short budget did not conserve both field windows");
+        }
+        const auto stopped = drive(image, 3, true, 1, 7);
+        same(drive(image, 3, false, 1, 7), stopped);
+        require(stopped.end.kind == Kind::Trapped && stopped.end.trap.reason == 1 &&
+                stopped.stats->resident_field_pair_waves && stopped.stats->resident_field_local_receipts &&
+                stopped.stats->resident_field_peer_revoked && !stopped.stats->resident_field_peer_commits,
+                "true arithmetic trap did not retire A prefix and abandon B before selection");
+        std::cout << "real arithmetic trap with unspent peer at step=" << stopped.steps << '\n';
     }
     const auto two = drive(image, 0, true, 2, 7);
     same(drive(image, 0, false, 2, 7), two);

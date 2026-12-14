@@ -606,6 +606,7 @@ struct ResidentScopeStats {
     std::uint64_t opaque_projection_blocks = 0, opaque_child_projections = 0;
     std::uint64_t resident_field_reads = 0, resident_field_uninitialized = 0, resident_field_stale_refused = 0;
     std::uint64_t resident_field_pair_waves = 0, resident_field_peer_commits = 0, resident_field_peer_revoked = 0;
+    std::uint64_t resident_field_local_receipts = 0;
     std::uint64_t resident_field_first_pair_step = 0, resident_field_collections_after_pair = 0;
 
 };

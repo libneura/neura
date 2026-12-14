@@ -1190,7 +1190,10 @@ private:
             const auto word = arithmetic(lift::Opcode::Add, first, constant(exit.immediate, integer(bits_of(exit.immediate))),
                                          state);
             const auto data = heap_op(Op::LoadData, {Type::Ptr, 0}, entry);
-            const auto storage = heap_op(Op::LoadStorage, integer(8), entry);
+            const auto seq_kind = image_.types[types[0].type].kind;
+            const auto storage = (seq_kind == nvr::TypeKind::Text || seq_kind == nvr::TypeKind::Bytes)
+                                     ? constant(1, integer(8))
+                                     : heap_op(Op::LoadStorage, integer(8), entry);
             // The component rides in aux: its own alias class (Memory).
             const auto component = static_cast<std::uint32_t>(exit.immediate);
             if (exit.operation == StateOp::ReadComponent) {
@@ -1213,7 +1216,10 @@ private:
                 break;
             }
             const auto data = heap_op(Op::LoadData, {Type::Ptr, 0}, entry);
-            const auto storage = heap_op(Op::LoadStorage, integer(8), entry);
+            const auto seq_kind = image_.types[types[0].type].kind;
+            const auto storage = (seq_kind == nvr::TypeKind::Text || seq_kind == nvr::TypeKind::Bytes)
+                                     ? constant(1, integer(8))
+                                     : heap_op(Op::LoadStorage, integer(8), entry);
             if (exit.operation == StateOp::ReadElement) {
                 result = heap_op(Op::LoadElement, result_type, data, args[1], storage, none, declared, none, bounds);
             } else {

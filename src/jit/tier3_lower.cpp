@@ -1628,10 +1628,13 @@ private:
         case Op::StoreElement: {
             if (in.imm != 1 && in.imm != 2 && in.imm != 4 && in.imm != 8) refuse("an element width out of range");
             step.kind = in.op == Op::LoadElement ? Kind::LoadElement : Kind::StoreElement;
+            const bool fixed_storage =
+                in.imm == 8 || (known(in.operands[2]) && known_value(in.operands[2]) == in.imm);
+            step.checked = fixed_storage;
             auto& inst = emit(std::move(step));
             use(inst, 0);
             use(inst, 1);
-            inst.uses.push_back(any(value(in.operands[2])));
+            if (!fixed_storage) inst.uses.push_back(any(value(in.operands[2])));
             if (in.op == Op::StoreElement) use(inst, 3);
             else def(inst);
             return;

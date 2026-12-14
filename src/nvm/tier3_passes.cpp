@@ -1008,7 +1008,24 @@ bool number_pure(Function& f, Counts& counts) {
             }
             Key own;
             if (heap_key(in, repl, memory, own)) {
-                const auto found = table.find(own);
+                auto found = table.find(own);
+                if (found == table.end() && in.op == Op::Lookup && in.imm == 1) {
+                    Inst non_nil = in;
+                    non_nil.imm = 0;
+                    Key alt;
+                    if (heap_key(non_nil, repl, memory, alt)) found = table.find(alt);
+                } else if (found == table.end() && in.op == Op::Lookup && in.imm == 0) {
+                    Inst check;
+                    check.op = Op::CheckNotNil;
+                    check.operands[0] = in.operands[0];
+                    Key nil_key;
+                    if (heap_key(check, repl, memory, nil_key) && table.contains(nil_key)) {
+                        Inst nullable = in;
+                        nullable.imm = 1;
+                        Key alt;
+                        if (heap_key(nullable, repl, memory, alt)) found = table.find(alt);
+                    }
+                }
                 if (found != table.end()) {
                     repl.set(id, found->second);
                     removed.push_back(id);
@@ -1017,6 +1034,16 @@ bool number_pure(Function& f, Counts& counts) {
                 }
                 table[own] = id;
                 frame.added.push_back(std::move(own));
+                if (in.op == Op::Lookup && in.imm == 0) {
+                    Inst check;
+                    check.op = Op::CheckNotNil;
+                    check.operands[0] = in.operands[0];
+                    Key nil_key;
+                    if (heap_key(check, repl, memory, nil_key) && !table.contains(nil_key)) {
+                        table[nil_key] = id;
+                        frame.added.push_back(std::move(nil_key));
+                    }
+                }
                 continue;
             }
             if (implied_check(in, repl, memory, own)) {

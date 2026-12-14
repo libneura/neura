@@ -1907,26 +1907,35 @@ private:
             const auto p = gpr(ia.uses[0]);
             const auto i = gpr(ia.uses[1]);
             const bool load = step.kind == Kind::LoadElement;
+            const std::size_t val_use = step.checked ? 2 : 3;
             const auto access = [&](std::uint64_t bytes) {
                 const auto at = Mem::at(p, i, static_cast<unsigned>(bytes), 0);
                 if (load) load_heap_payload(inst.defs[0].vreg.cls, ia.defs[0], at, bytes);
-                else store_heap_payload(inst.uses[3].vreg.cls, ia.uses[3], at, bytes);
+                else store_heap_payload(inst.uses[val_use].vreg.cls, ia.uses[val_use], at, bytes);
             };
-            if (step.imm == 8) {
-                access(8);
+            if (step.imm == 8 || step.checked) {
+                access(step.imm);
                 return;
             }
             // The storage is the declared width, or eight bytes once widened.
+            // Keep the widened path out of line so the common unwidened path
+            // falls straight through without an unconditional jump.
             const auto wide = a_.label();
             const auto done = a_.label();
             if (in_register(ia.uses[2])) a_.alu(Alu::cmp, S64, gpr(ia.uses[2]), imm32(step.imm));
             else a_.alu(Alu::cmp, S64, memory(ia.uses[2]), imm32(step.imm));
             a_.jcc(Cond::ne, wide);
             access(step.imm);
-            a_.jmp(done);
-            a_.bind(wide);
-            access(8);
             a_.bind(done);
+            const auto def_cls = load ? inst.defs[0].vreg.cls : inst.uses[val_use].vreg.cls;
+            const auto val_loc = load ? ia.defs[0] : ia.uses[val_use];
+            cold_.push_back([this, wide, done, p, i, load, def_cls, val_loc] {
+                a_.bind(wide);
+                const auto at = Mem::at(p, i, 8, 0);
+                if (load) load_heap_payload(def_cls, val_loc, at, 8);
+                else store_heap_payload(def_cls, val_loc, at, 8);
+                a_.jmp(done);
+            });
             return;
         }
         case Kind::ResultWord:

@@ -1,4 +1,5 @@
 #include "tier3_passes.hpp"
+#include "tier3_frame_liveness.hpp"
 
 #include "heap.hpp"
 #include "lift/evaluate.hpp"
@@ -70,13 +71,58 @@ std::vector<Loop> find_loops(const Function& f, const Cfg& cfg) {
 std::uint32_t head_state(const Function& f, const Loop& loop) {
     const auto& header = f.blocks[loop.header];
     if (!header.image_start || header.entry != none) return none;
+    // Fast path: header starts with Op::Budget.
     for (const auto id : header.insts) {
         const auto& in = f.insts[id];
         if (in.op == Op::Phi) continue;
-        if (in.op != Op::Budget || in.state == none) return none;
-        const auto& state = f.states[in.state];
-        if (state.function != header.origin_function || state.block != header.origin_block) return none;
-        return in.state;
+        if (in.op == Op::Budget && in.state != none) {
+            const auto& state = f.states[in.state];
+            if (state.function == header.origin_function && state.block == header.origin_block) return in.state;
+            return none;
+        }
+        break;
+    }
+    // Fallback: some loops place Op::Budget on a latch block rather than the
+    // header. Any pre-commit deopt op before the first effect or CounterAdd
+    // carries the exact entry state of header.origin_block, provided every SSA
+    // value in its state chain is invariant or a header phi (so preheader_state
+    // can remap it without violating SSA dominance).
+    const Places places(f);
+    const auto valid_value = [&](std::uint32_t v) {
+        if (v == none) return true;
+        if (v >= places.block.size()) return false;
+        const auto b = places.block[v];
+        if (b == none) return false;
+        if (!loop.in_body[b]) return true;
+        return b == loop.header && f.insts[v].op == Op::Phi;
+    };
+    const auto valid_chain = [&](std::uint32_t s) {
+        for (std::uint32_t depth = 0; s != none; s = f.states[s].caller) {
+            if (s >= f.states.size() || ++depth > 64) return false;
+            const auto& st = f.states[s];
+            if (!valid_value(st.blocks) || !valid_value(st.kernel_steps)) return false;
+            for (const auto& slot : st.slots) {
+                if (slot.kind == StateSlot::Kind::Value && !valid_value(static_cast<std::uint32_t>(slot.value))) {
+                    return false;
+                }
+            }
+            for (const auto& flag : st.flags) {
+                if (flag.kind == StateFlag::Kind::Value && !valid_value(flag.value)) return false;
+            }
+        }
+        return true;
+    };
+    for (const auto id : header.insts) {
+        const auto& in = f.insts[id];
+        if (in.op == Op::Phi) continue;
+        if (in.op == Op::CounterAdd || is_effect(in)) break;
+        if (precommit_deopt(in) && in.state != none && in.state < f.states.size()) {
+            const auto& state = f.states[in.state];
+            if (state.function == header.origin_function && state.block == header.origin_block &&
+                valid_chain(in.state)) {
+                return in.state;
+            }
+        }
     }
     return none;
 }
@@ -488,6 +534,14 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     }
     std::uint32_t state = none;
     std::uint32_t preflight_state = none;
+    for (const auto& m : plan) {
+        if (!m.check) continue;
+        auto& resume = m.preflight ? preflight_state : state;
+        if (resume == none) {
+            resume = preheader_state(f, loop, preheader);
+            f.states[resume].loop_preflight = m.preflight;
+        }
+    }
     std::vector<std::uint8_t> moving(f.insts.size(), 0);
     for (const auto& m : plan) moving[m.id] = 1;
     for (auto& block : f.blocks) {
@@ -503,12 +557,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     auto& target = f.blocks[preheader].insts;
     for (const auto& m : plan) {
         if (m.check) {
-            auto& resume = m.preflight ? preflight_state : state;
-            if (resume == none) {
-                resume = preheader_state(f, loop, preheader);
-                f.states[resume].loop_preflight = m.preflight;
-            }
-            f.insts[m.id].state = resume;
+            f.insts[m.id].state = m.preflight ? preflight_state : state;
             ++counts[is_heap_check(f.insts[m.id].op) ? std::string("licm.") + heap_kind_name(f.insts[m.id].op) : std::string("licm.check")];
         } else if (is_heap_read(f.insts[m.id].op)) {
         } else if (f.insts[m.id].op != Op::Const) {
@@ -714,6 +763,7 @@ bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Coun
     std::uint64_t header_steps = 0;
     std::uint32_t c_cur = c_phi;
     std::vector<std::uint32_t> header_c_adds;
+    bool saw_budget = false;
     for (const auto b : header_chain) {
         for (const auto id : f.blocks[b].insts) {
             const auto& in = f.insts[id];
@@ -721,7 +771,11 @@ bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Coun
                 if (b != h) return false;
                 continue;
             }
-            if (in.op == Op::Budget || in.op == Op::Jump || in.op == Op::Const) continue;
+            if (in.op == Op::Budget) {
+                saw_budget = true;
+                continue;
+            }
+            if (in.op == Op::Jump || in.op == Op::Const) continue;
             if (in.op == Op::CounterAdd) {
                 if (in.operands[0] != c_cur) return false;
                 header_steps += in.imm;
@@ -733,6 +787,7 @@ bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Coun
             return false;
         }
     }
+    if (!saw_budget) return false;
     const std::uint32_t c_after_header = c_cur;
 
     // Normalize loop continuation condition: enter body when (iv < limit) or (iv <= limit).

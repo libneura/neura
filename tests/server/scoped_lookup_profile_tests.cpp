@@ -22,8 +22,10 @@
 namespace neura::server::private_lookup {
 class OwnerProbe {
     static inline std::atomic<bool> read_, release_;
+    static inline std::atomic<unsigned> reads_;
     static nvm::HostCompletion load(nvm::HostValue input) {
         auto actual = read_catalog(std::move(input));
+        ++reads_;
         read_ = true;
         if (!wait([] { return release_.load(); })) throw std::runtime_error("lookup fixture hold expired");
         return actual;
@@ -38,9 +40,11 @@ public:
         return false;
     }
     static bool read() { return read_; }
+    static unsigned reads() { return reads_; }
     static void release() { release_ = true; }
     static Owner open(std::string bytes, std::uint64_t generation=1) {
         read_ = release_ = false;
+        reads_ = 0;
         const auto pin = util::sha256_hex(bytes);
         return Owner(generation, std::move(bytes), pin, load);
     }
@@ -187,22 +191,42 @@ public:
             require(anchor.has_value(),"lookup fixture missing monotonic anchor");
             send_anchors(pipe_,bank);
 
-            const auto envelope = pipe_.read(FrameKind::Assign);
+            std::size_t served=0;
+            while (const auto envelope=pipe_.next_assignment()) {
+                serve_one(*envelope,*anchor,bank);
+                ++served;
+            }
+            return served>0 && served<=lookup_prepared_fixture::route_limit;
+        }
+    private:
+        using Bridge = ScopedLookupChildBridge;
+        void serve_one(const lookup_prepared_fixture::Pipe::Incoming& envelope,std::uint64_t anchor,
+                       worker::MuxClock::Anchors& bank) {
+            using namespace lookup_prepared_fixture;
+            const auto route = envelope.key;
             const auto request = worker::decode_assign(envelope.frame.body);
             const auto before = Clock::now();
             const auto sample = worker::MuxClock::now();
             require(request && request->kind==nvm::ServerRequest::request && request->method=="POST" &&
                     request->target=="/?lookup" && request->body_length==1 && envelope.deadline && sample,
                     "lookup fixture rejected Assign");
-            const auto due = worker::MuxClock::anchored_due(*anchor,*sample,bank,*envelope.deadline);
+            const auto due = worker::MuxClock::anchored_due(anchor,*sample,bank,*envelope.deadline);
             require(due && *due>*sample && *due-*sample <= 2'000'000'000ULL,"lookup fixture original deadline invalid");
             const auto deadline = before+std::chrono::nanoseconds(*due-*sample);
             const auto data = pipe_.read(FrameKind::BodyChunk);
             const auto end = pipe_.read(FrameKind::BodyEnd);
-            require(data.frame.body.size()==1 && data.frame.body[0]=='c' && end.frame.body.empty(),
+            require(data.frame.body.size()==1 && data.frame.body[0]>='c' && data.frame.body[0]<='e' && end.frame.body.empty(),
                     "lookup fixture invalid staged body");
-            const auto route_key = vm_.enqueue(request->target,deadline,"c");
-            require(route_key && vm_.assign_next(),"lookup fixture could not admit real VM route");
+            const auto route_key = vm_.enqueue(request->target,deadline,std::string(1,static_cast<char>(data.frame.body[0])));
+            require(route_key.has_value(),"lookup fixture could not queue real VM route");
+            if (!vm_.assign_next()) {
+                advance(vm_,2048,[&](const auto& event) {
+                    require(event.kind!=nvm::Event::Kind::Cancel &&
+                            (event.kind!=nvm::Event::Kind::HostRequest || vm_.is(event,Op::Receive)),
+                            "lookup fixture saw unrelated host effect before successor Receive");
+                    return vm_.is(event,Op::Receive) && vm_.assign_next();
+                });
+            }
             const auto assigned = vm_.last_assignment(*route_key);
             require(assigned.has_value(),"lookup fixture lost exact assignment receipt");
             const auto marker = mark(*assigned);
@@ -247,10 +271,8 @@ public:
             }
             pipe_.send(FrameKind::BodyEnd);
             pipe_.send(FrameKind::Done);
-            return pipe_.stream.retire(route);
+            require(pipe_.retire(),"lookup fixture route not physically retired");
         }
-    private:
-        using Bridge = ScopedLookupChildBridge;
         void send_diagnostic_output(const VM::Offer& offer) {
             using namespace lookup_prepared_fixture;
             std::string body;
@@ -333,9 +355,10 @@ public:
         require(bytes && size>0 && size<=static_cast<sqlite3_int64>(private_lookup::catalog_limit),"bad prepared catalog");
         const std::string catalog(reinterpret_cast<const char*>(bytes.get()),static_cast<std::size_t>(size));
         close.reset();
-        for (const bool cancel : {false,true}) {
-            // Spawn/authenticate before the host native provider is opened.
-            // Only the sealed App image and supervisor endpoint reach fd4/fd3.
+        enum class Scenario { Healthy, CancelReuse, CancelStop };
+        for (const auto scenario : {Scenario::Healthy,Scenario::CancelReuse,Scenario::CancelStop}) {
+            // Create only the authenticated child and a single supervisor
+            // socket. All native SQLite authority remains with the host.
             const auto startup=Clock::now()+2s;
             auto process=PreparedMuxProcess::start_lookup_transport_fixture(reviewed,startup);
             const auto pid=process.pid();
@@ -344,61 +367,122 @@ public:
             auto provider=Gate::open(catalog,static_cast<std::uint64_t>(pid));
             struct Unhold { ~Unhold() { Gate::release(); } } unhold;
             Host broker(provider);
+            struct Prior {
+                wire::Admission admitted;
+                std::uint64_t sequence;
+                std::vector<std::uint8_t> terminal;
+            };
+            std::optional<Prior> prior;
+            unsigned count=10;
+            const unsigned requests=scenario==Scenario::Healthy ? 2 : scenario==Scenario::CancelReuse ? 3 : 1;
 
-            const auto time=worker::MuxClock::now();
-            require(time.has_value(),"prepared lookup host lacks monotonic time");
-            const auto original=Clock::now()+1600ms;
-            const auto grant=worker::MuxClock::remaining(anchors.front(),*time+1'600'000'000ULL);
-            require(grant.has_value(),"prepared lookup host could not make anchored original deadline");
-            nvm::ServerRequest head;
-            head.method="POST"; head.target="/?lookup"; head.body_length=1;
-            host_wire.send(FrameKind::Assign,worker::encode_assign(head),grant);
-            constexpr std::array<std::uint8_t,1> staged{'c'};
-            host_wire.send(FrameKind::BodyChunk,staged);
-            host_wire.send(FrameKind::BodyEnd);
-            const auto marker=host_wire.read(FrameKind::Call);
-            const auto admitted=admission(marker);
-            host_wire.send(FrameKind::Return,marker.frame.body);
-            const auto lookup=host_wire.read(FrameKind::Call);
-            const worker::MuxPacket packet{route,Direction::WorkerToHost,0,FrameKind::Call,lookup.frame.body,lookup.deadline};
-            const auto checked=wire::decode_call(packet,admitted);
-            require(checked && checked->key==7 &&
-                    broker.accept(packet,admitted,provider.generation(),original)==Host::Intake::Staged &&
-                    Gate::wait(Gate::read),"real prepared App lookup did not reach host-owned SQLite");
-            if (cancel) {
-                require(broker.revoke(route,checked->id),"prepared lookup host failed exact revoke");
-                host_wire.send(FrameKind::Cancel);
-                require(broker.flush(route,[](auto,auto) { return Host::Send::Backpressure; })==Host::Flush::Backpressure,
-                        "prepared lookup cancelled mailbox was not held");
-            } else Gate::release();
-            require(Gate::wait([&] {
-                return broker.flush(route,[&](worker::MuxKey key,std::span<const std::uint8_t> bytes) {
-                    require(key==route,"prepared lookup Reply owner mismatch");
-                    const auto queued=host_wire.try_queue({key,Direction::HostToWorker,host_wire.sequence,FrameKind::Return,bytes});
-                    if (queued==worker::MuxResult::Backpressure) return Host::Send::Backpressure;
-                    require(queued==worker::MuxResult::Accepted,"prepared lookup Reply not queued");
-                    return Host::Send::Queued;
-                })==Host::Flush::Queued;
-            }),"prepared host lookup Return failed");
-            host_wire.flush();
-            const auto reply=worker::decode_head(host_wire.read(FrameKind::Head).frame.body);
-            require(reply && reply->status==(cancel?503:200),"prepared child synthesized incorrect result");
-            if (!cancel) {
-                const auto chunk=host_wire.read(FrameKind::BodyChunk).frame.body;
-                require(std::string(chunk.begin(),chunk.end())=="/?lookup:11:1:99:value:-42|done",
-                        "actual child App never observed signed SQLite value");
+            for (unsigned i=0;i<requests;++i) {
+                const bool cancel=scenario!=Scenario::Healthy && i==0;
+                const bool busy=scenario==Scenario::CancelReuse && i==1;
+                const MuxKey route{0,i+1};
+                require(host_wire.begin(route) && process.pid()==pid,"prepared lookup respawned or wrong outer generation");
+                if (scenario==Scenario::CancelReuse && i==2) {
+                    Gate::release();
+                    require(Gate::wait([&] { return !broker.physical_debt(); }),
+                            "prepared successor waited on unreleased physical debt");
+                }
+                const auto sample=worker::MuxClock::now();
+                require(sample.has_value(),"prepared lookup host lacks monotonic time");
+                const auto original=Clock::now()+1600ms;
+                const auto grant=worker::MuxClock::remaining(anchors.at(i),*sample+1'600'000'000ULL);
+                require(grant.has_value(),"prepared lookup host could not make fresh anchored original deadline");
+                nvm::ServerRequest head;
+                head.method="POST"; head.target="/?lookup"; head.body_length=1;
+                host_wire.send(FrameKind::Assign,worker::encode_assign(head),grant);
+                const std::array<std::uint8_t,1> staged{static_cast<std::uint8_t>('c'+i)};
+                host_wire.send(FrameKind::BodyChunk,staged);
+                host_wire.send(FrameKind::BodyEnd);
+                const auto marker=host_wire.read(FrameKind::Call);
+                const auto admitted=admission(marker);
+                if (prior) {
+                    const auto& previous=prior->admitted;
+                    require(admitted.outer.generation==previous.outer.generation+1 &&
+                            admitted.domain==previous.domain && admitted.slot==previous.slot &&
+                            admitted.generation==previous.generation+1 && admitted.task!=previous.task &&
+                            admitted.scope!=previous.scope && admitted.minimum_sequence>previous.minimum_sequence,
+                            "prepared lookup lost retained VM or reused old task/scope receipt");
+                }
+                host_wire.send(FrameKind::Return,marker.frame.body);
+                const auto lookup=host_wire.read(FrameKind::Call);
+                const worker::MuxPacket packet{route,Direction::WorkerToHost,0,FrameKind::Call,lookup.frame.body,lookup.deadline};
+                const auto checked=wire::decode_call(packet,admitted);
+                const unsigned reads=Gate::reads();
+                require(checked && checked->key==7 &&
+                        broker.accept(packet,admitted,provider.generation(),original)==
+                            (busy ? Host::Intake::Refused : Host::Intake::Staged),
+                        "real prepared App lookup used wrong provider capacity");
+                if (busy) {
+                    require(reads==1 && Gate::reads()==reads && broker.physical_debt(),
+                            "old wire/VM close refunded a held SQLite job");
+                } else {
+                    require(Gate::wait([&] { return Gate::reads()==reads+1; }),
+                            "real prepared App lookup did not reach host SQLite");
+                }
+                if (prior) {
+                    // One benign stored terminal frame from the retired lane,
+                    // not attacker-driven input or a new capability. Deliver it
+                    // before current Return to test real socket stale filtering.
+                    const worker::MuxPacket old{prior->admitted.outer,Direction::HostToWorker,
+                                               prior->sequence,FrameKind::Return,prior->terminal};
+                    const worker::MuxPacket wrong{route,Direction::HostToWorker,host_wire.sequence,
+                                                  FrameKind::Return,prior->terminal};
+                    require(!wire::decode_reply(wrong,route,checked->id),"old inner receipt matched new outer generation");
+                    const auto old_bytes=worker::encode_mux(old);
+                    require(!old_bytes.empty(),"retired fixture Return did not encode for stale check");
+                    write_test_bytes(host_wire,old_bytes);
+                }
+                if (cancel) {
+                    require(broker.revoke(route,checked->id),"prepared lookup host failed exact revoke");
+                    host_wire.send(FrameKind::Cancel);
+                    require(broker.flush(route,[](auto,auto) { return Host::Send::Backpressure; })==Host::Flush::Backpressure,
+                            "prepared lookup cancelled mailbox was not held");
+                } else if (!busy) Gate::release();
+                std::uint64_t terminal_sequence=0;
+                std::vector<std::uint8_t> terminal;
+                require(Gate::wait([&] {
+                    return broker.flush(route,[&](worker::MuxKey key,std::span<const std::uint8_t> bytes) {
+                        require(key==route,"prepared lookup Reply owner mismatch");
+                        const auto sequence=host_wire.sequence;
+                        const auto queued=host_wire.try_queue({key,Direction::HostToWorker,sequence,FrameKind::Return,bytes});
+                        if (queued==worker::MuxResult::Backpressure) return Host::Send::Backpressure;
+                        require(queued==worker::MuxResult::Accepted,"prepared lookup Reply not queued");
+                        terminal_sequence=sequence;
+                        terminal.assign(bytes.begin(),bytes.end());
+                        return Host::Send::Queued;
+                    })==Host::Flush::Queued;
+                }),"prepared host lookup Return failed");
+                host_wire.flush();
+                const auto reply=worker::decode_head(host_wire.read(FrameKind::Head).frame.body);
+                require(reply && reply->status==(cancel?503:200),"prepared child synthesized incorrect result");
+                if (!cancel) {
+                    ++count;
+                    const auto chunk=host_wire.read(FrameKind::BodyChunk).frame.body;
+                    const std::string expected="/?lookup:"+std::to_string(count)+":1:"+std::to_string(staged[0])+
+                                               (busy?":error:17|done":":value:-42|done");
+                    require(std::string(chunk.begin(),chunk.end())==expected,
+                            "actual child App lost retained state, body or typed SQLite answer");
+                }
+                (void)host_wire.read(FrameKind::BodyEnd);
+                (void)host_wire.read(FrameKind::Done);
+                require(host_wire.retire() && process.pid()==pid,"prepared logical route failed exact wire retirement");
+                if (cancel || busy) require(broker.physical_debt(),"prepared logical route completion lost physical debt");
+                prior.emplace(Prior{admitted,terminal_sequence,std::move(terminal)});
             }
-            (void)host_wire.read(FrameKind::BodyEnd);
-            (void)host_wire.read(FrameKind::Done);
-            require(host_wire.stream.retire(route) && process.pid()==pid &&
+            require(::shutdown(host_wire.stream.descriptor(),SHUT_WR)==0 &&
                     process.reap_until(Clock::now()+1s) && process.pid()<0,
-                    "prepared lookup fixture worker did not exit cleanly/reap exactly");
+                    "prepared lookup child did not drain the same PID after the final route");
             broker.disconnect();
-            if (cancel) require(broker.physical_debt(),"prepared process reap incorrectly repaid live SQLite debt");
+            if (scenario==Scenario::CancelStop)
+                require(broker.physical_debt(),"prepared process reap repaid held SQLite debt");
             Gate::release();
             require(Gate::wait([&] { return !broker.physical_debt(); }),"prepared lookup host leaked physical debt");
         }
-        std::cout << "authenticated single-route child fixture: SDK V4 / NWM2 socket / host-only SQLite signed value and cancel\n";
+        std::cout << "authenticated retained child: sequential SDK V4/NWM2 generations, host SQLite Busy and signed recovery\n";
     }
 
     static void wire_bridge(ScopedLookupProfileV4 profile) {

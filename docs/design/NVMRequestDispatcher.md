@@ -1066,14 +1066,19 @@ held older provider and checks a successor route's actual signed output.
 Its admitted route and packet pump are fixture-owned; no prepared Ready
 handshake, Unix socket transport, listener, or installed role is enabled.
 
-A separate Linux SQLite/SDK executable mode qualifies a finite single-route
-prepared child using a distinct pinned role and Ready identity. It sends
-and receives real bounded NWM2 frames on the inherited Unix socket; the
-parent owns the SQLite snapshot and the child never receives its bytes,
-path, handle or credentials. It admits one exact compiled App request and
-compares signed output or cancelled closure. The App runs its two ordinary
-lanes; only one receives work. This fixture is not an HTTP writer, renewable
-service lifecycle, configured backend, or public/installed role.
+A separate Linux SQLite/SDK executable mode uses a bounded prepared child
+with a distinct pinned role and Ready identity. It sends real NWM2 frames
+on the inherited Unix socket; only the parent owns the SQLite snapshot.
+The fixture admits up to three sequential route generations on that one
+authenticated PID and App heap. Each route has a fresh deadline anchor,
+owned App task/scope, staged body and exact result. A late Return from the
+retired generation must not count toward its successor. In a separate
+cancellation scenario, the successor observes a typed Busy while the
+cancelled query retains physical capacity, then a fresh query succeeds
+after that capacity returns. Orderly half-close happens after routed work
+retires. The original single cancelled route still proves physical debt
+survives prepared child reap. This is not an HTTP writer, concurrent lookup
+qualification, renewable service lifecycle, or installed role.
 
 #### Standalone provider prerequisite
 

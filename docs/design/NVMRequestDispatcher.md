@@ -1024,6 +1024,17 @@ At the wall-time bound, reason `canary_lifetime` uses the existing planned
 drain and exact process reap. This is a short same-heap continuity check,
 not a production policy, throughput benchmark or 24-hour qualification.
 
+The unsigned-key/signed-result lookup v4 profile and fixed envelopes are
+internal preflight and framing code only. V2 and V3 still require their
+original five imports. The sixth v4 import returns an i64 value or a
+recognized u32 error, not a unit permit. Tests bind typed structural NVR
+fixtures and check the fixed payload sizes, route/receipt matching and
+existing NWM2 Call/Return accounting. No launcher, guest execution,
+provider attachment or installed path selects v4. Future owners must
+authenticate the process, prove the actual live VM request receipt,
+revalidate cancellation and deadlines, and retire physical provider
+debt independently of the wire and VM receipts.
+
 #### Standalone provider prerequisite
 
 The optional Linux SQLite build includes a native test for a fixed,

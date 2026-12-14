@@ -62,6 +62,7 @@ public:
 
 private:
     friend class ScopedStreamProfileV2;
+    friend class ScopedLookupProfileV4;
     class Signature final : public nvm::HostService {
     public:
         explicit Signature(nvm::HostSignature signature) : signature_(std::move(signature)) {}

@@ -2130,6 +2130,12 @@ if(BUILD_TESTING AND NEURA_SDK)
         add_test(NAME server-worker-mux COMMAND neura_worker_mux_tests)
         set_tests_properties(server-worker-mux PROPERTIES TIMEOUT 30)
 
+        add_executable(neura_scoped_lookup_profile_tests tests/server/scoped_lookup_profile_tests.cpp)
+        target_link_libraries(neura_scoped_lookup_profile_tests PRIVATE neura_server_worker_wire neura_nvm)
+        neura_target_defaults(neura_scoped_lookup_profile_tests)
+        add_test(NAME server-private-scoped-lookup-profile COMMAND neura_scoped_lookup_profile_tests)
+        set_tests_properties(server-private-scoped-lookup-profile PROPERTIES TIMEOUT 15 LABELS nvm-scheduler-diagnostics)
+
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             add_executable(neura_worker_mux_socket_tests tests/server/worker_mux_socket_tests.cpp)
             target_link_libraries(neura_worker_mux_socket_tests PRIVATE neura_server_worker neura_nvm Threads::Threads)

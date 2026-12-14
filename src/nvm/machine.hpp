@@ -421,7 +421,7 @@ struct PreparedSpawnEvidence {
 
 // Private interpreter execution policy. No CLI, SDK or default-mode promise.
 enum class SchedulerExecution : std::uint8_t { Reference, ResidentScope, ResidentScopePair, ResidentScopeChannels, ResidentScopePairChannels, ResidentScopeReduction,
-    ResidentScopeCohort };
+    ResidentScopeCohort, ResidentScopeCohortQ2 };
 
 // Internal focused VM instrumentation, never a runtime option. The caller
 // owns both this record and the optional C++ allocation tripwire.
@@ -475,6 +475,13 @@ struct ResidentScopeStats {
     std::uint64_t cohort_head_refusals = 0, cohort_unspent_on_trap = 0;
     std::uint64_t cohort_effect_rollbacks = 0, cohort_credit_rollbacks = 0, cohort_stale_result_refusals = 0;
     std::array<WholeTurnWitness, 3> first_cohort{};
+    struct Q2Witness {
+        std::uint64_t first_poll_step = 0;
+        std::uint32_t first_poll_cursor = nvr::absent;
+        std::uint32_t repeated_after_poll = 0;
+    };
+    std::array<Q2Witness, 3> first_q2_cohort{};
+    std::uint64_t q2_cohort_retained_polls = 0, q2_cohort_repeated_after_poll = 0;
 
 };
 

@@ -1231,3 +1231,51 @@ A later valid fallback can still finish the same logical
 archive. This does not establish ordering of effects performed
 by parallel workers; all such effects here remain on the
 canonical reference owner. No public v5 mode is enabled.
+
+
+### Prepublication contract for ResidentScope issuance
+
+An ordinary resident continuation must not derive language
+replay order from a physical worker, queue slot, claim tenure,
+incarnation, or an event delivered after a task is published.
+The first `ResidentScope` pilot retains the single reference
+authority for Spawn and other shared language operations.
+Its task observer is already too late for precommit replay:
+the real child has been initialized and queued at that point.
+
+`ResidentIssueReplay` is an executable prerequisite for exactly
+one ordinary Spawn and one scalar completion. It uses the
+conservative Journal or Gate with a single logical order. A
+candidate binds its live parent, owning scope, next logical
+child ID, exact same-image NVR function/block site, checked
+target and call shape, joinability, and logical tick. Neither
+a physical slot nor a managed argument is exposed. The
+authority reserves issue and terminal together before the
+first child publication. Replay checks the expected issue and
+presence of its exact logical terminal before an issue can be
+published. The terminal result and live owner are checked
+before completion; a mismatch, extra receipt, abandoned grant,
+or failed VM outcome cannot seal an archive.
+
+The eventual VM call site belongs after the ordinary Spawn
+ownership, transfer, frame and resource checks, and before
+incrementing the canonical child identity or publishing either
+queue. Its owner must present the live context, reserve any
+required queue/storage capacity, and publish only after both
+the canonical task and the strict mirror accept the transition.
+Completion must check the actual logical child at the
+authoritative result boundary before changing any frame or
+queue. Any throwing or rejected publication aborts the
+archive; a post-publication observer must not substitute.
+Record the exact image and runtime profile in the manifest.
+Further task transitions and run outcomes need their own
+audited commitment vocabulary before the combined mode can
+be enabled.
+
+`nvm-resident-issue-admission` exercises the adapter with the
+real strict-claim substrate, including a physical peer steal,
+stale-tenure refusal, and replay in a fresh one-worker coordinator.
+It verifies journal shortage, actual rejected queue admission,
+and exact issue/result refusal without publishing or completing
+the affected strict task. It deliberately does not attach to
+the VM dispatcher or qualify ResidentScope replay.

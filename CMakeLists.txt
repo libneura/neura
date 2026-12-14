@@ -1610,6 +1610,15 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_test(NAME nvm-parallel-workers COMMAND neura_parallel_workers_tests)
     set_tests_properties(nvm-parallel-workers PROPERTIES TIMEOUT 15)
 
+    add_executable(neura_resident_issue_admission_test
+        src/nvm/parallel_workers.cpp src/nvm/parallel_trace.cpp
+        tests/concurrency/resident-scope/issue-admission.cpp)
+    target_include_directories(neura_resident_issue_admission_test PRIVATE src)
+    target_link_libraries(neura_resident_issue_admission_test PRIVATE Threads::Threads)
+    neura_target_defaults(neura_resident_issue_admission_test)
+    add_test(NAME nvm-resident-issue-admission COMMAND neura_resident_issue_admission_test)
+    set_tests_properties(nvm-resident-issue-admission PROPERTIES TIMEOUT 15)
+
     add_executable(neura_mutator_rendezvous_tests
         src/nvm/mutator_rendezvous.cpp tests/concurrency/mutator-rendezvous.cpp)
     target_include_directories(neura_mutator_rendezvous_tests PRIVATE src)
@@ -4448,6 +4457,7 @@ if(BUILD_TESTING)
     # boundary checks, not the production qualification or performance suite.
     set(neura_scheduler_diagnostics
         nvm-resource-budget nvm-internal-parallel-trace nvm-parallel-workers nvm-internal-resident-scope
+        nvm-resident-issue-admission
         backend-concurrent-edge-cards backend-concurrent-object-mark backend-gc-journal backend-gc-journal-run
         nvm-mutator-rendezvous nvm-rendezvous-roots nvm-h1-host-join-roots nvm-private-heap-read-gate nvm-internal-shared-heap-proof
         nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-channel-claim-replay nvm-observable-channel-stream nvm-observable-cancel-batch nvm-observable-scope-deadline nvm-observable-clock-checkpoint nvm-observable-ordinary-async-host nvm-observable-mixed-async-scope nvm-observable-cancellable-host-choice nvm-worker-join-completion nvm-internal-channel-replay

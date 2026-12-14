@@ -22,6 +22,9 @@
 #include "nvr/names.hpp"
 
 #include "kernel_binding.hpp"
+#include "neura_encoding.h"
+#include "neura_integer_text.h"
+#include "neura_text.h"
 
 #include <algorithm>
 #include <array>
@@ -4443,8 +4446,21 @@ private:
             return heap_.version(typed_entry(args[0], types[0].type));
         case nvr::StateOp::ConstructText: {
             const auto source = typed_entry(args[0], types[0].type);
-            auto item = Heap::Builder::text(
-                type(exit.immediate).kind == nvr::TypeKind::Text ? EntryKind::Text : EntryKind::Bytes, exit.immediate);
+            const auto kind = type(exit.immediate).kind == nvr::TypeKind::Text ? EntryKind::Text : EntryKind::Bytes;
+            const auto elements = heap_.elements(source);
+            if (elements.width == ElementWidth::W1) {
+                std::string saved;
+                std::string_view bytes(static_cast<const char*>(elements.data), elements.length);
+                if (kind == EntryKind::Text && !nvr::valid_utf8(bytes)) {
+                    fault(TrapKind::InvalidText);
+                }
+                if (!bytes.empty() && allocation_may_collect(Heap::text_cells(bytes.size()))) {
+                    saved.assign(bytes);
+                    bytes = saved;
+                }
+                return allocate_text(kind, exit.immediate, bytes);
+            }
+            auto item = Heap::Builder::text(kind, exit.immediate);
             item.append_elements(heap_, source);
             if (item.kind() == EntryKind::Text && !nvr::valid_utf8(item.bytes())) {
                 fault(TrapKind::InvalidText);
@@ -4513,10 +4529,25 @@ private:
     // launcher. Its observable effects are the steps it charges, the heap
     // storage it writes or allocates, and its result or trap.
 
-    enum class TrimEdge { None, Prefix, Suffix };
+    enum class FastKernel : std::uint8_t {
+        None,
+        TrimPrefix,
+        TrimSuffix,
+        TextSplit,
+        TextEndsWith,
+        TextStartsWith,
+        TextContains,
+        TextCompare,
+        TextIndexOf,
+        IntegerParseI64,
+        IntegerParseU64,
+        IntegerFormatI64,
+        IntegerFormatU64,
+        Utf8ScalarCount,
+    };
     struct BoundKernel {
         kernels::Binding binding;
-        TrimEdge trim = TrimEdge::None;
+        FastKernel fast = FastKernel::None;
     };
 
     // The binding of KERN entry `index`, worked out on first use. The loader
@@ -4533,8 +4564,19 @@ private:
                 fault(TrapKind::InvalidCompletion, "kernel " + entry.name + " has no binding");
             }
             if (entry.abi_version == 1) {
-                if (entry.name == "neura.text.space_prefix_length") slot.trim = TrimEdge::Prefix;
-                if (entry.name == "neura.text.space_suffix_start") slot.trim = TrimEdge::Suffix;
+                if (entry.name == "neura.text.space_prefix_length") slot.fast = FastKernel::TrimPrefix;
+                else if (entry.name == "neura.text.space_suffix_start") slot.fast = FastKernel::TrimSuffix;
+                else if (entry.name == "neura.text.split") slot.fast = FastKernel::TextSplit;
+                else if (entry.name == "neura.text.ends_with") slot.fast = FastKernel::TextEndsWith;
+                else if (entry.name == "neura.text.starts_with") slot.fast = FastKernel::TextStartsWith;
+                else if (entry.name == "neura.text.contains") slot.fast = FastKernel::TextContains;
+                else if (entry.name == "neura.text.compare") slot.fast = FastKernel::TextCompare;
+                else if (entry.name == "neura.text.index_of") slot.fast = FastKernel::TextIndexOf;
+                else if (entry.name == "neura.integer.parse_i64") slot.fast = FastKernel::IntegerParseI64;
+                else if (entry.name == "neura.integer.parse_u64") slot.fast = FastKernel::IntegerParseU64;
+                else if (entry.name == "neura.integer.format_i64") slot.fast = FastKernel::IntegerFormatI64;
+                else if (entry.name == "neura.integer.format_u64") slot.fast = FastKernel::IntegerFormatU64;
+                else if (entry.name == "neura.encoding.utf8_scalar_count") slot.fast = FastKernel::Utf8ScalarCount;
             }
         }
         return slot;
@@ -4614,16 +4656,25 @@ private:
 
     std::uint64_t run_kernel(const nvr::Exit& exit, const std::vector<std::uint64_t>& args) {
         const auto& bound = kernel_binding(exit.immediate);
-        if (bound.trim != TrimEdge::None) {
-            // The two scalar text offsets used by Strings.trim need no ABI
-            // frame or temporary buffers. Each exit still checks its input and
-            // charges its own declared formula before inspecting the bytes.
+        const auto* info = bound.binding.info;
+        const auto as_text = [](std::string_view sv) -> neura_text {
+            return {reinterpret_cast<const std::uint8_t*>(sv.data()), sv.size()};
+        };
+        const auto trap_status = [&](neura_status status) {
+            fault(TrapKind::Program, neura_kernel_status_message(status),
+                  static_cast<std::uint32_t>(nvr::TrapReason::ProgramFailure));
+        };
+        switch (bound.fast) {
+        case FastKernel::None:
+            break;
+        case FastKernel::TrimPrefix:
+        case FastKernel::TrimSuffix: {
             const auto text = heap_.text(typed_entry(args[0], exit.arguments[0].type));
             const std::uint64_t length = text.size();
-            charge_kernel_steps(kernels::evaluate(bound.binding.info->cost, &length));
+            charge_kernel_steps(kernels::evaluate(info->cost, &length));
             kernel_views_in_place.fetch_add(1, std::memory_order_relaxed);
             const auto space = [](unsigned char byte) { return byte == 32 || (byte >= 9 && byte <= 13); };
-            if (bound.trim == TrimEdge::Prefix) {
+            if (bound.fast == FastKernel::TrimPrefix) {
                 std::size_t start = 0;
                 while (start < text.size() && space(text[start])) ++start;
                 return start;
@@ -4631,6 +4682,190 @@ private:
             auto end = text.size();
             while (end != 0 && space(text[end - 1])) --end;
             return end;
+        }
+        case FastKernel::TextSplit: {
+            const auto s_ref = typed_entry(args[0], exit.arguments[0].type);
+            const auto sep_ref = typed_entry(args[1], exit.arguments[1].type);
+            const auto offsets_ref = typed_entry(args[3], exit.arguments[3].type);
+            const auto offsets_el = heap_.mutable_elements(offsets_ref);
+            if (offsets_el.width != ElementWidth::W8) break;
+            const auto s = heap_.text(s_ref);
+            const auto sep = heap_.text(sep_ref);
+            const std::uint64_t values[4]{s.size(), sep.size(), formula_scalar(kernels::Kind::I64, args[2]),
+                                          offsets_el.length};
+            charge_kernel_steps(kernels::evaluate(info->cost, values));
+            kernel_views_in_place.fetch_add(2, std::memory_order_relaxed);
+            if (sep.empty()) trap_status(NEURA_TRAP_EMPTY_SEPARATOR);
+            const auto limit = static_cast<std::int64_t>(args[2]);
+            if (limit < 1 || sep.size() > s.size()) return 0;
+            if (sep.size() == 1) {
+                const auto needle = static_cast<unsigned char>(sep[0]);
+                const auto* base = s.data();
+                const auto* p = base;
+                const auto* end = base + s.size();
+                auto* out = static_cast<std::int64_t*>(offsets_el.data);
+                const auto cap = offsets_el.length;
+                std::int64_t count = 0;
+                while (p < end && count < limit) {
+                    const auto* hit = static_cast<const char*>(std::memchr(p, needle, static_cast<std::size_t>(end - p)));
+                    if (!hit) break;
+                    if (static_cast<std::uint64_t>(count) < cap) out[count] = static_cast<std::int64_t>(hit - base);
+                    ++count;
+                    p = hit + 1;
+                }
+                return static_cast<std::uint64_t>(count);
+            }
+            neura_i64 result = 0;
+            const auto status = neura_k_text_split(
+                as_text(s), as_text(sep), limit,
+                neura_mut_i64{static_cast<std::int64_t*>(offsets_el.data), offsets_el.length}, &result);
+            if (status != NEURA_OK) trap_status(status);
+            return static_cast<std::uint64_t>(result);
+        }
+        case FastKernel::TextEndsWith:
+        case FastKernel::TextStartsWith: {
+            const auto s = heap_.text(typed_entry(args[0], exit.arguments[0].type));
+            const auto sub = heap_.text(typed_entry(args[1], exit.arguments[1].type));
+            const std::uint64_t values[2]{s.size(), sub.size()};
+            charge_kernel_steps(kernels::evaluate(info->cost, values));
+            kernel_views_in_place.fetch_add(2, std::memory_order_relaxed);
+            if (sub.size() > s.size()) return 0;
+            if (bound.fast == FastKernel::TextStartsWith) {
+                if (!s.empty() && (static_cast<unsigned char>(s[0]) & 0xc0U) == 0x80U) return 0;
+                if (sub.size() < s.size() && (static_cast<unsigned char>(s[sub.size()]) & 0xc0U) == 0x80U) return 0;
+                return sub.empty() || std::memcmp(s.data(), sub.data(), sub.size()) == 0;
+            }
+            const auto start = s.size() - sub.size();
+            if (start < s.size() && (static_cast<unsigned char>(s[start]) & 0xc0U) == 0x80U) return 0;
+            return sub.empty() || std::memcmp(s.data() + start, sub.data(), sub.size()) == 0;
+        }
+        case FastKernel::TextContains: {
+            const auto s = heap_.text(typed_entry(args[0], exit.arguments[0].type));
+            const auto needle = heap_.text(typed_entry(args[1], exit.arguments[1].type));
+            const std::uint64_t values[2]{s.size(), needle.size()};
+            charge_kernel_steps(kernels::evaluate(info->cost, values));
+            kernel_views_in_place.fetch_add(2, std::memory_order_relaxed);
+            if (needle.empty()) return 1;
+            if (needle.size() > s.size()) return 0;
+            if (needle.size() == 1) {
+                return std::memchr(s.data(), static_cast<unsigned char>(needle[0]), s.size()) != nullptr;
+            }
+            return neura_k_text_contains(as_text(s), as_text(needle)) != 0;
+        }
+        case FastKernel::TextCompare: {
+            const auto a = heap_.text(typed_entry(args[0], exit.arguments[0].type));
+            const auto b = heap_.text(typed_entry(args[1], exit.arguments[1].type));
+            const std::uint64_t values[2]{a.size(), b.size()};
+            charge_kernel_steps(kernels::evaluate(info->cost, values));
+            kernel_views_in_place.fetch_add(2, std::memory_order_relaxed);
+            const auto shorter = std::min(a.size(), b.size());
+            std::int32_t cmp = 0;
+            if (shorter != 0) {
+                const int r = std::memcmp(a.data(), b.data(), shorter);
+                if (r != 0) cmp = r < 0 ? -1 : 1;
+            }
+            if (cmp == 0 && a.size() != b.size()) cmp = a.size() < b.size() ? -1 : 1;
+            return static_cast<std::uint64_t>(static_cast<std::uint32_t>(cmp));
+        }
+        case FastKernel::TextIndexOf: {
+            const auto s = heap_.text(typed_entry(args[0], exit.arguments[0].type));
+            const auto needle = heap_.text(typed_entry(args[1], exit.arguments[1].type));
+            const std::uint64_t values[4]{s.size(), needle.size(), formula_scalar(kernels::Kind::I64, args[2]),
+                                          formula_scalar(kernels::Kind::I64, args[3])};
+            charge_kernel_steps(kernels::evaluate(info->cost, values));
+            kernel_views_in_place.fetch_add(2, std::memory_order_relaxed);
+            neura_i64 result = 0;
+            const auto status = neura_k_text_index_of(as_text(s), as_text(needle), static_cast<neura_i64>(args[2]),
+                                                      static_cast<neura_i64>(args[3]), &result);
+            if (status != NEURA_OK) trap_status(status);
+            return static_cast<std::uint64_t>(result);
+        }
+        case FastKernel::IntegerParseI64:
+        case FastKernel::IntegerParseU64: {
+            const auto text = heap_.text(typed_entry(args[0], exit.arguments[0].type));
+            const auto radix = static_cast<std::int64_t>(args[1]);
+            const std::uint64_t values[2]{text.size(), formula_scalar(kernels::Kind::I64, args[1])};
+            charge_kernel_steps(kernels::evaluate(info->cost, values));
+            kernel_views_in_place.fetch_add(1, std::memory_order_relaxed);
+            neura_status status = NEURA_OK;
+            neura_i64 error_offset = 0;
+            std::uint64_t parsed_bits = 0;
+            bool done = false;
+            if (radix == 10 && !text.empty()) {
+                const bool neg = text[0] == '-';
+                const std::size_t start = (neg || text[0] == '+') ? 1 : 0;
+                const std::size_t digits = text.size() - start;
+                if (digits >= 1 && digits <= 18 && !(bound.fast == FastKernel::IntegerParseU64 && neg)) {
+                    std::uint64_t acc = 0;
+                    done = true;
+                    for (std::size_t i = start; i < text.size(); ++i) {
+                        const unsigned d = static_cast<unsigned char>(text[i]) - static_cast<unsigned>('0');
+                        if (d > 9) {
+                            done = false;
+                            break;
+                        }
+                        acc = acc * 10 + d;
+                    }
+                    if (done) {
+                        parsed_bits = bound.fast == FastKernel::IntegerParseI64
+                                          ? static_cast<std::uint64_t>(neg ? -static_cast<std::int64_t>(acc)
+                                                                           : static_cast<std::int64_t>(acc))
+                                          : acc;
+                    }
+                }
+            }
+            if (!done) {
+                if (bound.fast == FastKernel::IntegerParseI64) {
+                    neura_i64 value = 0;
+                    status = neura_k_integer_parse_i64(as_text(text), radix, &value, &error_offset);
+                    parsed_bits = static_cast<std::uint64_t>(value);
+                } else {
+                    neura_u64 value = 0;
+                    status = neura_k_integer_parse_u64(as_text(text), radix, &value, &error_offset);
+                    parsed_bits = value;
+                }
+                if (status != NEURA_OK &&
+                    !(status >= NEURA_ERR_INVALID_START_BYTE && status < NEURA_TRAP_OFFSET_OUT_OF_RANGE)) {
+                    trap_status(status);
+                }
+            }
+            const auto& kentry = image_.kernels[exit.immediate];
+            const auto layout = type(kentry.result_type).reference;
+            if (heap_.last_handle() >= limits_.max_handles) fault(TrapKind::HandleLimit);
+            const auto cells = Heap::object_cells(3);
+            ensure_heap_cells(cells, "allocation of ");
+            const auto handle = insert_allocation(heap_.create_object(layout, 3), cells);
+            const auto obj = heap_.find(handle);
+            const bool err = status != NEURA_OK;
+            heap_.set_field(obj, 0, static_cast<std::uint64_t>(status));
+            heap_.set_field(obj, 1, err ? static_cast<std::uint64_t>(error_offset) : 0);
+            heap_.set_field(obj, 2, err ? 0 : parsed_bits);
+            return handle;
+        }
+        case FastKernel::IntegerFormatI64:
+        case FastKernel::IntegerFormatU64: {
+            const auto radix = static_cast<std::int64_t>(args[1]);
+            const std::uint64_t values[2]{
+                formula_scalar(bound.fast == FastKernel::IntegerFormatI64 ? kernels::Kind::I64 : kernels::Kind::U64,
+                               args[0]),
+                formula_scalar(kernels::Kind::I64, args[1])};
+            charge_kernel_steps(kernels::evaluate(info->cost, values));
+            std::uint8_t buf[65];
+            neura_out_text out{buf, 0, sizeof(buf)};
+            const auto status = bound.fast == FastKernel::IntegerFormatI64
+                                    ? neura_k_integer_format_i64(static_cast<neura_i64>(args[0]), radix, &out)
+                                    : neura_k_integer_format_u64(static_cast<neura_u64>(args[0]), radix, &out);
+            if (status != NEURA_OK) trap_status(status);
+            return allocate_text(EntryKind::Text, image_.kernels[exit.immediate].result_type,
+                                 std::string_view(reinterpret_cast<const char*>(buf), out.len));
+        }
+        case FastKernel::Utf8ScalarCount: {
+            const auto text = heap_.text(typed_entry(args[0], exit.arguments[0].type));
+            const std::uint64_t length = text.size();
+            charge_kernel_steps(kernels::evaluate(info->cost, &length));
+            kernel_views_in_place.fetch_add(1, std::memory_order_relaxed);
+            return static_cast<std::uint64_t>(neura_k_encoding_utf8_scalar_count(as_text(text)));
+        }
         }
         return run_bound_kernel(exit, args, bound.binding);
     }

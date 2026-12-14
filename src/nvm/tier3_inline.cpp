@@ -101,8 +101,8 @@ constexpr std::size_t max_class_exits = 6;
 constexpr std::size_t max_megamorphic_class_exits = 4;
 constexpr std::uint64_t max_total_ops = 20000;
 constexpr std::uint64_t max_growth = 8;
-constexpr std::uint64_t max_extended_caller_cost = 12000;
-constexpr std::uint64_t max_extended_program_cost = 24000;
+constexpr std::uint64_t max_extended_caller_cost = 6000;
+constexpr std::uint64_t max_extended_program_cost = 12000;
 
 // A function program's size in the units of the limits.
 struct Size {

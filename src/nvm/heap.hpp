@@ -271,6 +271,17 @@ public:
         return {item.data, static_cast<std::size_t>(item.head.count), item.head.storage};
     }
 
+    struct MutableElementView {
+        void* data = nullptr;
+        std::size_t length = 0;
+        ElementWidth width = ElementWidth::W8;
+    };
+
+    MutableElementView mutable_elements(Ref ref) {
+        auto& item = sequence(ref);
+        return {item.data, static_cast<std::size_t>(item.head.count), item.head.storage};
+    }
+
     // The bytes of a text or bytes entry, under the same validity rule as
     // ElementView.
     std::string_view text(Ref ref) const {

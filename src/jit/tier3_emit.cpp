@@ -2086,11 +2086,31 @@ private:
         a_.jcc(Cond::ne, slow);
         a_.movzx(S32, storage, S8, Mem::at(e, static_cast<std::int32_t>(H::storage_width_offset())));
         if (step.checked) {
-            // The value fits the storage: no bit above it.
+            // The value fits the storage: test the declared width first so the
+            // common unwidened path executes a single branch.
             const auto fits = a_.label();
-            a_.alu(Alu::cmp, S32, storage, Imm32{8});
-            a_.jcc(Cond::e, fits);
+            if (declared == 8) {
+                a_.alu(Alu::cmp, S32, storage, Imm32{8});
+                a_.jcc(Cond::e, fits);
+            } else {
+                const auto other_width = a_.label();
+                a_.alu(Alu::cmp, S32, storage, imm32(declared));
+                a_.jcc(Cond::ne, other_width);
+                if (declared == 1 || declared == 2) {
+                    a_.alu(Alu::cmp, S64, v, imm32((std::uint64_t{1} << (8 * declared)) - 1));
+                    a_.jcc(Cond::a, slow);
+                } else {
+                    a_.mov(S64, scratch, v);
+                    a_.shift(Shift::shr, S64, scratch, Imm8{32});
+                    a_.jcc(Cond::ne, slow);
+                }
+                a_.jmp(fits);
+                a_.bind(other_width);
+                a_.alu(Alu::cmp, S32, storage, Imm32{8});
+                a_.jcc(Cond::e, fits);
+            }
             for (const std::uint64_t w : {1, 2}) {
+                if (w == declared) continue;
                 const auto other = a_.label();
                 a_.alu(Alu::cmp, S32, storage, imm32(w));
                 a_.jcc(Cond::ne, other);
@@ -2099,9 +2119,11 @@ private:
                 a_.jmp(fits);
                 a_.bind(other);
             }
-            a_.mov(S64, scratch, v);
-            a_.shift(Shift::shr, S64, scratch, Imm8{32});
-            a_.jcc(Cond::ne, slow);
+            if (declared != 4) {
+                a_.mov(S64, scratch, v);
+                a_.shift(Shift::shr, S64, scratch, Imm8{32});
+                a_.jcc(Cond::ne, slow);
+            }
             a_.bind(fits);
         }
         // A full list grows in a cold path (Heap::grow, as the generic append
@@ -2133,10 +2155,12 @@ private:
             a_.alu(Alu::cmp, S32, storage, imm32(declared));
             a_.jcc(Cond::ne, wide);
             store(declared);
-            a_.jmp(stored);
-            a_.bind(wide);
-            store(8);
             a_.bind(stored);
+            cold_.push_back([this, wide, stored, count, v] {
+                a_.bind(wide);
+                a_.mov(S64, Mem::at(scratch, count, 8, 0), v);
+                a_.jmp(stored);
+            });
         }
         a_.alu(Alu::add, S64, count, Imm32{1});
         a_.mov(S64, Mem::at(e, static_cast<std::int32_t>(H::count_offset())), count);

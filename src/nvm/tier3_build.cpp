@@ -448,7 +448,13 @@ private:
     bool outline_append_run(const tier2::Op& op) const {
         if (!inline_callee_ || op.index >= region_.exits.size()) return false;
         const auto& run = *region_.exits[op.index];
+        // Only outline guarded TextFieldRange (StringBuilder.append), whose
+        // short arm (< 16 bytes) dominates typical builder calls. Bulk copy
+        // helpers like TextQuadRange (Strings.append_bytes, called from
+        // Strings.join on long lines) hit AppendRun frequently and stay faster
+        // as standalone native calls without deoptimizing.
         if (run.kind != nvr::ExitKind::State || run.operation != nvr::StateOp::AppendRun ||
+            static_cast<nvr::AppendRunKind>(run.immediate) != nvr::AppendRunKind::TextFieldRange ||
             run.arguments.size() < 4 || run.poll || !run.assignments.empty()) {
             return false;
         }

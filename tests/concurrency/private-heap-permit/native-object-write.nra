@@ -1,0 +1,46 @@
+import Std.Program as program;
+
+let Leaf = class (
+    export let cell: uint64 = 0;
+    export let neighbor: uint64 = 119;
+);
+let Holder = class (
+    export let target: Leaf;
+    export let init = func(value: Leaf) { target = value; };
+);
+let Scratch = class (export let number: int = 0;);
+
+const lane = func(word: uint64, alias: bool, traps: bool) -> bool {
+    let leaf: Leaf = new;
+    let retained: Holder? = if (alias) new Holder(leaf) else nil;
+    let turns = if (traps) 2147483646 else 48;
+    let delta = if (traps) -1 else 1;
+    while (turns > 0) {
+        leaf.cell = word;
+        turns -= delta;
+    }
+    if (retained != nil && retained.target.cell != word) { return false; }
+    return leaf.cell == word && leaf.neighbor == 119;
+};
+
+const pressure = func() -> int {
+    let i = 0;
+    while (i < 250) {
+        last scratch: Scratch = new;
+        scratch.number = i;
+        i = scratch.number + 1;
+    }
+    return i;
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope (group) {
+            if (args.length == 1) { group.cancel(); }
+            let a = spawn lane(0, args.length == 2, args.length == 3);
+            let b = spawn lane(1099511627801, args.length == 2, args.length == 3);
+            if (pressure() != 250 || !a.join() || !b.join()) { return program.ExitCode.Failure; }
+        }
+        return program.ExitCode.Ok;
+    };
+);

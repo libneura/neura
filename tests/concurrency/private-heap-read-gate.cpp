@@ -82,6 +82,69 @@ void verify_exclusive_wide_store() {
     std::cout << "exclusive_live_wide_store=1 stale_or_wrong_authorizations_refused=6\n";
 }
 
+void verify_ordinary_object_field_bits() {
+    using Gate = PrivateHeapReadGate;
+    using Store = Gate::Store;
+    nvr::Image image;
+    image.types = {{nvr::TypeKind::Unsigned, 64, 0}, {nvr::TypeKind::Object, 0, 0}};
+    image.layouts = {{nvr::absent, {0, 0}, {}}, {nvr::absent, {0, 1}, {}}};
+    Heap heap;
+    const std::array handles{heap.create_object(0, 2), heap.create_object(0, 2)};
+    for (const auto handle : handles) heap.set_field(heap.find(handle), 1, 491);
+    const auto mixed = heap.create_object(1, 2);
+    ParallelWorkers native(2, 2, ParallelWorkers::Ownership::StrictClaims);
+    const auto first = native.submit(91), second = native.submit(92);
+    check(first && second, "cannot issue scalar object owners");
+    const std::array<Gate::WideStorePermit, 2> proof{{
+        {*first, {handles[0], 0, EntryKind::Object}, 0, 0},
+        {*second, {handles[1], 0, EntryKind::Object}, 0, 0xffff000000000010ULL},
+    }};
+    auto same = proof, managed = proof;
+    same[1].receiver = same[0].receiver;
+    same[1].index = 1; // Different cell, same backing and same init-bit word.
+    managed[1].receiver = {mixed, 1, EntryKind::Object};
+    unsigned rejected = 0;
+    for (const auto& bad : {same, managed}) {
+        try { Gate failed(heap, native, image, bad); }
+        catch (const std::invalid_argument&) { ++rejected; }
+    }
+    check(rejected == 2, "same physical object or non-scalar layout could be borrowed for mutation");
+    Gate gate(heap, native, image, proof);
+    std::latch first_acquired(1), armed(2), grant(1), written(2);
+    const auto worker = [&](std::size_t index) {
+        const auto claim = native.try_take_exact_injection_claim(index, proof[index].ticket);
+        check(claim && gate.begin(index, *claim, std::span(&proof[index].receiver, 1)), "misbound field owner");
+        if (!index) first_acquired.count_down();
+        auto borrow = gate.borrow(index, *claim);
+        check(borrow && borrow->prepare_scalar_field_store(handles[index], 0, 0, proof[index].bits) == Store::Prepared &&
+              borrow->commit_wide_store() == Store::Refused, "unissued object field grant wrote or failed to arm");
+        armed.count_down();
+        grant.wait();
+        check(borrow->commit_wide_store() == Store::Written && borrow->commit_wide_store() == Store::Refused,
+              "object field failed to store exactly once");
+        written.count_down();
+        written.wait();
+        borrow.reset();
+        check(gate.finish(index, *claim) && native.complete_claim(index, *claim), "object owner was lost on return");
+    };
+    std::jthread left(worker, 0);
+    first_acquired.wait();
+    std::jthread right(worker, 1);
+    armed.wait();
+    for (const auto handle : handles)
+        check(!heap.initialized(heap.find(handle), 0), "field was initialized before the irrevocable grant");
+    check(gate.grant_prepared_pair(), "ready writers did not get their single grant");
+    grant.count_down();
+    left.join();
+    right.join();
+    for (std::size_t i = 0; i < handles.size(); ++i) {
+        const auto ref = heap.find(handles[i]);
+        check(heap.initialized(ref, 0) && heap.field(ref, 0) == proof[i].bits &&
+              heap.initialized(ref, 1) && heap.field(ref, 1) == 491, "word or neighboring init bits changed incorrectly");
+    }
+    std::cout << "paired_scalar_object_init=2 same_backing_distinct_fields_refused=1" << std::endl;
+}
+
 void verify_disjoint_live_writes() {
     using Gate = PrivateHeapReadGate;
     nvr::Image image;
@@ -439,6 +502,7 @@ void verify_shared_readers() {
 int main() {
     verify_exclusive_wide_store();
     verify_disjoint_live_writes();
+    verify_ordinary_object_field_bits();
     verify_sealed_prearm_writer_claims();
     nvr::Image image;
     image.types = {{nvr::TypeKind::Unsigned, 64, 0}, {nvr::TypeKind::Array, 0, 0}};

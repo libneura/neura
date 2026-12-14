@@ -400,6 +400,10 @@ struct ReferencePairReservationEvidence {
     unsigned native_join_reissue_reference_dispatches = 0;
     unsigned native_join_reissue_spent_refusals = 0;
     unsigned native_join_reissue_stolen_tenures = 0;
+    bool verify_native_scalar_object_stores = false;
+    unsigned native_scalar_object_grants = 0;
+    unsigned native_scalar_object_alias_refusals = 0;
+    unsigned native_scalar_object_trap_refusals = 0;
 };
 
 // Private Tier-0 proof: prepare bounded scalar Spawn storage separately from

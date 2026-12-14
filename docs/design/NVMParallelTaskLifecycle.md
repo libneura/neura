@@ -1849,3 +1849,39 @@ local and peer retirement and distinct values, write invalidation,
 pre-cancellation, step denial and natural collection; unchanged reference
 and old replay paths remain separate. This is bounded read-only continuation
 preparation, not arbitrary managed execution or writable graph ownership.
+
+
+### Ordinary paired scalar object writes
+
+The internal reference-FIFO reservation also has a separately enabled
+host-free q1 rule for two ordinary managed scalar-object stores. From each
+actual ready head it must certify a scalar selector with no assignments,
+one direct typed WriteField, and the exact scalar continuation that
+updates one initialized numeric slot and takes the existing backedge
+poll. No compiler- or fixture-inserted poll is necessary. The authority
+checks both scalar outcomes before publication; a trap, invalid
+initializer, unsupported branch, caller credit, or insufficient task
+budget leaves both applications to the ordinary interpreter.
+
+Before publishing either physical claim, a bounded census requires that
+each target is present only in its exact suspended owner's frame roots.
+Initialized global, constant, external, other-task and scheduler roots
+and every live heap or guarded/channel edge are checked. Even a second
+path through a field of the same task's own object refuses. The two
+original targets must be distinct physical scalar-only objects; retained
+and region entries, unresolved provider state, and ambiguous roots are
+excluded. The existing exact writer loan pins both complete original
+frame packets and prevents allocation, collection, destruction, and
+posting effects through the irrevocable grant. Both resident physical
+workers store their exact scalar word and its own backing's initialization
+bit. A missing owner before grant cannot mutate either field.
+
+After both loans return, the authority charges the six proven logical
+rows and retires the original branch, field exit and poll in FIFO order
+through the existing no-grow publication. It uses the prevalidated
+numeric post-store value and cannot evaluate a potentially trapping
+suffix after publication. There are no shared references in either
+scalar object or a writable capability after that boundary. Recording
+and replay refuse the experiment at attachment; earlier reservation
+profiles, ordinary reference paths and defaults are unchanged. This
+does not authorize general mutable graphs or concurrent collection.

@@ -1996,6 +1996,18 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/check.cmake")
         set_tests_properties(nvm-copied-private-read PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
 
+        add_executable(neura_native_object_write_test tests/concurrency/private-heap-permit/native-object-write.cpp)
+        target_link_libraries(neura_native_object_write_test PRIVATE neura_nvm)
+        neura_target_defaults(neura_native_object_write_test)
+        add_test(NAME nvm-native-ordinary-object-write COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_native_object_write_test>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/native-object-write.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/native-object-write"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-channel-wake/check.cmake")
+        set_tests_properties(nvm-native-ordinary-object-write PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib
+            LABELS nvm-scheduler-diagnostics)
+
         add_executable(neura_live_private_read_test tests/concurrency/private-heap-permit/live-read.cpp src/nvm/parallel_trace.cpp)
         target_link_libraries(neura_live_private_read_test PRIVATE neura_nvm neura_hash)
         neura_target_defaults(neura_live_private_read_test)

@@ -86,6 +86,39 @@ void retire_an_already_saved_row() {
     expect(*result,{1,2});
 }
 
+void exact_current_cut() {
+    Index graph(8), other(8);
+    for (auto* index:{&graph,&other}) {
+        check(index->publish({})==1 && index->publish(std::array<Id,1>{1})==2 &&
+              index->publish({})==3,"current cut setup failed");
+    }
+    const std::array<Id,2> roots{2,3};
+    auto old=graph.begin(roots);
+    auto foreign=other.begin(roots);
+    check(old && foreign && graph.still_current(old,roots) && !graph.finish_current(old,roots) &&
+          !graph.still_current(foreign,roots),"incomplete or foreign cut acquired current authority");
+    std::jthread helper(finish_on_worker,old,1);
+    helper.join();
+    check(!graph.finish_current(old,std::array<Id,1>{2}),"omitted root still authorized the current cut");
+    const auto exact=graph.finish_current(old,std::array<Id,5>{3,0,2,2,3});
+    check(exact && exact->epoch()>0 && exact->revision()>0 && exact->exact().reachable.size()==3 &&
+          !graph.finish_current(old,roots),"normalized roots failed or cut consumed twice");
+
+    for (unsigned mutation=0;mutation<3;++mutation) {
+        auto cut=graph.begin(roots);
+        check(cut && graph.still_current(cut,roots),"new exact cut not admitted");
+        finish_on_worker(cut,2);
+        if (mutation==0) check(graph.replace(2,std::array<Id,1>{1}),"equal rewrite could not commit");
+        if (mutation==1) check(bool(graph.publish({})),"new frontier could not publish");
+        if (mutation==2) check(graph.retire(3),"rooted row could not retire");
+        check(!graph.still_current(cut,roots) && !graph.finish_current(cut,roots),
+              "old comparison became current authority after a real revision");
+        auto historical=graph.finish(cut);
+        check(historical.has_value(),"revoked current certificate destroyed historical witness");
+        expect(*historical,{1,2,3});
+    }
+}
+
 // Exercise this prerequisite with real Neura Object storage. The fixture
 // explicitly mediates all mutations; this is not a production Heap barrier.
 // In particular, the helper must finish after actual Heap storage disappears.
@@ -231,6 +264,7 @@ int main() {
     try {
         mutation_during_mark();
         retire_an_already_saved_row();
+        exact_current_cut();
         actual_heap_handoff();
         repeated_concurrent_differential();
         refusal_and_lifetime();

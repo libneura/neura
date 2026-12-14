@@ -23,10 +23,10 @@ public:
     ~ConcurrentObjectMarkProbe() {
         finish();
         std::fprintf(stderr,
-            "gc-object-shadow: epochs=%zu verified=%zu overlaps=%zu before_images=%zu fallback=%zu task_overlaps=%zu suspended_roots=%zu array_writes=%zu array_cut_rows=%zu array_verified_overlap=%zu array_cap_fallback=%zu array_active_fallback=%zu region_array_releases=%zu region_array_verified_retire=%zu\n",
+            "gc-object-shadow: epochs=%zu verified=%zu overlaps=%zu before_images=%zu fallback=%zu task_overlaps=%zu suspended_roots=%zu array_writes=%zu array_cut_rows=%zu array_verified_overlap=%zu array_cap_fallback=%zu array_active_fallback=%zu region_array_releases=%zu region_array_verified_retire=%zu current_cut_verified=%zu current_cut_rejected=%zu\n",
             epochs_, verified_, overlaps_, copied_, fallbacks_, task_overlaps_, suspended_roots_,
             array_writes_,array_cut_rows_,array_verified_overlap_,array_cap_fallback_,array_active_fallback_,
-            region_array_releases_,region_array_verified_retire_);
+            region_array_releases_,region_array_verified_retire_,current_cut_verified_,current_cut_rejected_);
     }
 
     bool active() const { return cards_ != nullptr; }
@@ -69,15 +69,45 @@ public:
         }
         if (from_program) observe_mutator(on_child);
     }
-    void start(std::span<const Id> roots, std::vector<Id> serial, std::size_t suspended) {
+    bool wants_current_cut() const { return cards_ && !current_attempted_; }
+
+    bool prepare_current_cut(std::span<const Id> roots,std::size_t suspended) {
+        if (!wants_current_cut()) return false;
+        current_attempted_=true;
+        start(roots,{},suspended,true);
+        return job_!=nullptr;
+    }
+
+    void seal_current_cut(std::span<const Id> fresh_roots,std::vector<Id> serial) {
+        if (!job_ || !job_->unsealed_current) { fallback(); return; }
+        if (!cards_->still_current(job_->ticket,fresh_roots)) { ++current_cut_rejected_; fallback(); return; }
+        job_->expected=std::move(serial);
+        job_->unsealed_current=false;
+        // Do not wait for a second batch just to prove the stronger cut.
+        // Large jobs remain ordinary historical comparators and can
+        // overlap the mutator only after the real serial sweep.
+        if (job_->first==Index::Mark::Pending) return;
+        if (job_->worker.joinable()) job_->worker.join();
+        auto candidate=cards_->finish_current(job_->ticket,fresh_roots);
+        if (!candidate || job_->failed) { ++current_cut_rejected_; fallback(); return; }
+        auto marked=std::move(*candidate).take().reachable;
+        std::ranges::sort(marked);
+        if (marked!=job_->expected) { ++current_cut_rejected_; fallback(); return; }
+        ++current_cut_verified_;
+        ++verified_;
+        suspended_roots_+=job_->suspended_roots;
+        job_.reset();
+    }
+
+    void start(std::span<const Id> roots,std::vector<Id> serial,std::size_t suspended,bool current=false) {
         if (!cards_) return;
         try {
             auto ticket = cards_->begin(roots);
             if (!ticket) { fallback(); return; }
-            job_ = std::make_unique<Work>(std::move(ticket), std::move(serial), suspended);
+            job_ = std::make_unique<Work>(std::move(ticket),std::move(serial),suspended,current);
             job_->worker = std::jthread([job = job_.get()] {
                 try {
-                    job->first = job->ticket->step(1);
+                    job->first=job->ticket->step(job->unsealed_current ? Index::max_batch : 1);
                 } catch (...) { job->failed = true; }
                 job->started.count_down();
                 if (job->first != Index::Mark::Pending) return;
@@ -86,9 +116,10 @@ public:
                     while (job->ticket->step(Index::max_batch) == Index::Mark::Pending) {}
                 } catch (...) { job->failed = true; }
             });
-            // Diagnostic positive control: ensure the helper read at least
-            // one card before the mutator starts. If not yet done, the
-            // helper waits outside graph locks for a real typed mutation.
+            // Existing opt-in diagnostic handshake: one bounded initial
+            // batch. The first current-cut trial can use up to 64 rows; no
+            // second batch is required for a current-cut receipt. An
+            // incomplete helper parks outside graph locks for mutation.
             job_->started.wait();
             ++epochs_;
         } catch (const std::bad_alloc&) {
@@ -99,16 +130,12 @@ public:
     }
     void finish() {
         if (!job_) return;
+        if (job_->unsealed_current) { fallback(); return; } // Trap/oom before authoritative receipt.
         allow_worker();
         if (job_->worker.joinable()) job_->worker.join();
         auto result = cards_->finish(job_->ticket);
         if (!result || job_->failed) { fallback(); return; }
-        auto marked = std::move(result->reachable);
-        std::ranges::sort(marked);
-        if (marked != job_->expected) {
-            std::fputs("gc-object-shadow: exact epoch differs from authoritative serial mark\n", stderr);
-            std::abort();
-        }
+        if (!matches(std::move(result->reachable))) return;
         ++verified_;
         copied_ += result->retained_before_images;
         if (job_->mutated && result->retained_before_images) {
@@ -132,17 +159,24 @@ public:
         cards_.reset();
     }
 private:
+    bool matches(std::vector<Id> marked) {
+        std::ranges::sort(marked);
+        if (marked==job_->expected) return true;
+        std::fputs("gc-object-shadow: exact epoch differs from authoritative serial mark\n",stderr);
+        std::abort();
+    }
     struct Work {
-        Work(Index::Ticket t, std::vector<Id> serial, std::size_t suspended)
-            : ticket(std::move(t)), expected(std::move(serial)), suspended_roots(suspended) {}
+        Work(Index::Ticket t,std::vector<Id> serial,std::size_t suspended,bool current)
+            : ticket(std::move(t)),expected(std::move(serial)),suspended_roots(suspended),unsealed_current(current) {}
         const Index::Ticket ticket;
-        const std::vector<Id> expected;
+        std::vector<Id> expected; // Authority only, filled after serial mark for current-cut trials.
         const std::size_t suspended_roots;
         std::latch started{1};
         std::binary_semaphore resume{0};
         Index::Mark first = Index::Mark::Cancelled;
         bool failed = false; // Helper writes; only read once it is joined.
         std::size_t region_array_retires=0; // Authority only; part of the same verified epoch.
+        bool unsealed_current; // Helper only reads it before publishing the first-batch latch.
         bool released = false, mutated = false, on_child = false, array_cut_overlap = false; // Authority only.
         std::jthread worker; // Joined before any of the referenced members die.
     };
@@ -164,7 +198,8 @@ private:
     std::size_t epochs_ = 0, verified_ = 0, overlaps_ = 0, copied_ = 0, fallbacks_ = 0;
     std::size_t task_overlaps_ = 0, suspended_roots_ = 0;
     std::size_t array_writes_=0,array_cut_rows_=0,array_verified_overlap_=0,array_cap_fallback_=0,array_active_fallback_=0;
-    std::size_t region_array_releases_=0,region_array_verified_retire_=0;
+    std::size_t region_array_releases_=0,region_array_verified_retire_=0,current_cut_verified_=0,current_cut_rejected_=0;
+    bool current_attempted_=false;
 };
 
 } // namespace neura::nvm::detail

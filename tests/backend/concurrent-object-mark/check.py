@@ -18,6 +18,9 @@ ARRAY = re.compile(rb"array_writes=(\d+) array_cut_rows=(\d+) array_verified_ove
 REGION = re.compile(rb"region_array_releases=(\d+) region_array_verified_retire=(\d+)")
 
 
+CURRENT = re.compile(rb"current_cut_verified=(\d+) current_cut_rejected=(\d+)")
+
+
 def check(condition, detail):
     if not condition:
         raise RuntimeError(detail)
@@ -58,13 +61,16 @@ def main(compiler, runner):
         check(proof, result.stderr)
         epochs, verified, overlap, copies, fallback, children, suspended = map(int, proof.groups())
         check(epochs == verified + 1 and overlap > 0 and copies >= overlap and fallback == 1, proof.group())
+        proof_current = CURRENT.search(result.stderr)
+        check(proof_current and proof_current.groups() == (b"1", b"0"), result.stderr)
 
         # An oversized immutable startup collection exhausts the bounded
         # diagnostic representation before any epoch (normal execution still works).
         arguments = ["x"] * 17
         blocked = run(mode, args=arguments)
         check(machine_outcome(blocked) == machine_outcome(run("serial", args=arguments)), blocked.stderr)
-        check(SUMMARY.search(blocked.stderr).groups() == (b"0", b"0", b"0", b"0", b"1", b"0", b"0"), blocked.stderr)
+        check(SUMMARY.search(blocked.stderr).groups() == (b"0", b"0", b"0", b"0", b"1", b"0", b"0") and
+              CURRENT.search(blocked.stderr).groups() == (b"0", b"0"), blocked.stderr)
 
         low = run(mode, cells="1")
         check(low.returncode and machine_outcome(low) == machine_outcome(run("serial", cells="1")), low.stderr)
@@ -88,7 +94,8 @@ def main(compiler, runner):
         writes, rows, verified, cap_fallback, active_fallback = map(int, proof_array.groups())
         check(writes == 1200 and rows >= verified > 0 and cap_fallback == active_fallback == 0, array_run.stderr)
         region = REGION.search(array_run.stderr)
-        check(region and tuple(map(int, region.groups())) == (1, 1), array_run.stderr)
+        check(region and tuple(map(int, region.groups())) == (1, 1) and
+              CURRENT.search(array_run.stderr).groups() == (b"1", b"0"), array_run.stderr)
         # One over-cap array allocated only after many ordinary stores. Its
         # exact active epoch is cancelled as a whole, not counted as a mark
         # result; canonical serial work continues with unchanged statistics.
@@ -132,6 +139,7 @@ def main(compiler, runner):
         check(not any((base / ("must-not-exist." + suffix)).exists() for suffix in ("trace", "json")),
               "unsupported mode wrote a trace")
         print(proof.group().decode())
+        print(proof_current.group().decode())
         print(tasks_proof.group().decode())
         print(proof_array.group().decode())
         print(region.group().decode())

@@ -265,6 +265,8 @@ Trace record_tasks(const nvr::Image& image, const Bindings& bindings, std::span<
 
 Trace record(const nvr::Image& image, const Bindings& bindings, std::span<const std::string> arguments,
              RunLimits limits, TaskClock* clock) {
+    if (limits.reference_pair_reservation && limits.reference_pair_reservation->verify_native_scalar_object_stores)
+        throw std::invalid_argument("ordinary native scalar object stores do not support recording or replay");
     if (limits.scheduler_execution == SchedulerExecution::ResidentNumericPollAdoption)
         throw std::invalid_argument("resident numeric-poll adoption does not support recording or replay");
     if (limits.verify_concurrent_object_mark)
@@ -584,6 +586,8 @@ std::vector<std::pair<std::string_view, std::uint32_t>> cancellable_services(Can
 
 Replay replay(const nvr::Image& image, const Trace& expected, std::span<const std::string> arguments,
               RunLimits limits, const std::function<void(const TraceEntry&)>& answered) {
+    if (limits.reference_pair_reservation && limits.reference_pair_reservation->verify_native_scalar_object_stores)
+        throw std::invalid_argument("ordinary native scalar object stores do not support recording or replay");
     if (limits.scheduler_execution == SchedulerExecution::ResidentNumericPollAdoption)
         throw std::invalid_argument("resident numeric-poll adoption does not support recording or replay");
     if (limits.verify_concurrent_object_mark)

@@ -4,6 +4,8 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <limits>
+#include <utility>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -50,6 +52,24 @@ public:
         std::size_t rows_read = 0;
         std::size_t retained_before_images = 0;
     };
+    // The stronger result is available only at an unchanged owner cut.
+    // Even this certificate describes copied IDs, never a permission to
+    // sweep or modify a Heap.
+    class CurrentCut {
+    public:
+        CurrentCut(CurrentCut&&)=default;
+        CurrentCut(const CurrentCut&)=delete;
+        std::uint64_t epoch() const { return epoch_; }
+        std::uint64_t revision() const { return revision_; }
+        const Result& exact() const & { return exact_; }
+        Result take() && { return std::move(exact_); }
+    private:
+        friend class ConcurrentEdgeCards;
+        CurrentCut(std::uint64_t epoch,std::uint64_t revision,Result result)
+            : epoch_(epoch),revision_(revision),exact_(std::move(result)) {}
+        std::uint64_t epoch_,revision_;
+        Result exact_;
+    };
     class Job {
     public:
         Job(const Job&) = delete;
@@ -81,10 +101,10 @@ public:
         }
     private:
         friend class ConcurrentEdgeCards;
-        Job(std::shared_ptr<Store> store, Id frontier, std::uint64_t epoch,
-            std::span<const Id> roots)
-            : store_(std::move(store)), frontier_(frontier), epoch_(epoch),
-              marked_(static_cast<std::size_t>(frontier) + 1, false) {
+        Job(std::shared_ptr<Store> store,Id frontier,std::uint64_t epoch,std::uint64_t revision,
+            std::span<const Id> roots,std::span<const Id> normalized)
+            : store_(std::move(store)),frontier_(frontier),epoch_(epoch),revision_(revision),
+              cut_roots_(normalized.begin(),normalized.end()),marked_(static_cast<std::size_t>(frontier)+1,false) {
             work_.reserve(frontier);
             // Defer root-card reads to the helper. No graph row is touched
             // on start, even when the root packet names many live entries.
@@ -115,10 +135,12 @@ public:
             store_.reset();
             std::vector<std::uint8_t>{}.swap(marked_);
             std::vector<Id>{}.swap(work_);
+            std::vector<Id>{}.swap(cut_roots_);
         }
         std::shared_ptr<Store> store_;
         const Id frontier_;
-        const std::uint64_t epoch_;
+        const std::uint64_t epoch_,revision_;
+        std::vector<Id> cut_roots_; // Owner-generated normalized roots, not a worker-owned root packet.
         std::vector<std::uint8_t> marked_;
         std::vector<Id> work_;
         std::vector<Id> reachable_;
@@ -138,7 +160,7 @@ public:
     // embedding to reject this index, not evict a name that a helper holds.
     std::optional<Id> publish(std::span<const Id> edges) {
         require_owner();
-        if (high_ == store_->capacity || !valid_row(edges)) {
+        if (high_==store_->capacity || !valid_row(edges) || revision_==UINT64_MAX) {
             invalidate();
             return {};
         }
@@ -146,7 +168,8 @@ public:
         auto& card = store_->cards[id - 1];
         std::scoped_lock lock(card.mutex);
         card.current = row(edges);
-        high_ = id;
+        high_=id;
+        ++revision_;
         return id;
     }
     bool replace(Id id, std::span<const Id> edges, bool* retained_own_row = nullptr) {
@@ -170,7 +193,9 @@ public:
         // All allocations happen before publication; a failed begin leaves
         // barrier state untouched. The owner must fall back if it cannot
         // represent a required edge/graph in the bounded index.
-        Ticket job(new Job(store_, high_, epoch_ + 1, roots));
+        std::array<Id,max_roots> normalized{};
+        const auto exact=normalize(roots,normalized);
+        Ticket job(new Job(store_,high_,epoch_+1,revision_,roots,exact));
         job->reachable_.reserve(high_);
         ++epoch_;
         retained_ = 0;
@@ -202,7 +227,29 @@ public:
         active_.reset();
         return result;
     }
+    bool still_current(const Ticket& ticket,std::span<const Id> roots) const {
+        require_owner();
+        if (!ticket || active_!=ticket || revision_!=ticket->revision_ || roots.size()>max_roots ||
+            std::ranges::any_of(roots,[&](Id id){return id>high_;})) return false;
+        std::array<Id,max_roots> normalized{};
+        return std::ranges::equal(normalize(roots,normalized),ticket->cut_roots_);
+    }
+    std::optional<CurrentCut> finish_current(const Ticket& ticket,std::span<const Id> roots) {
+        if (!still_current(ticket,roots)) return {};
+        const auto epoch=ticket->epoch_;
+        auto match=finish(ticket);
+        if (!match) return {};
+        return CurrentCut(epoch,revision_,std::move(*match));
+    }
 private:
+    static std::span<const Id> normalize(std::span<const Id> roots,std::array<Id,max_roots>& output) {
+        std::size_t used=0;
+        for (auto id:roots) if (id) output[used++]=id;
+        auto known=std::span(output).first(used);
+        std::ranges::sort(known);
+        const auto unique=std::ranges::unique(known);
+        return known.first(static_cast<std::size_t>(unique.begin()-known.begin()));
+    }
     static Id checked_capacity(Id capacity) {
         if (capacity == 0 || capacity > max_cards) throw std::invalid_argument("invalid concurrent edge card capacity");
         return capacity;
@@ -221,7 +268,8 @@ private:
         return r;
     }
     bool change(Id id,Row replacement,bool* retained_own_row=nullptr,bool* original_row_retained=nullptr) {
-        if (!id || id > high_) return false;
+        if (!id || id>high_) return false;
+        if (revision_==UINT64_MAX) { invalidate(); return false; }
         auto& card = store_->cards[id - 1];
         std::scoped_lock lock(card.mutex);
         if (!card.current.live) return false;
@@ -234,14 +282,15 @@ private:
             }
             if (original_row_retained) *original_row_retained=true;
         }
-        card.current = replacement;
+        card.current=replacement;
+        ++revision_;
         return true;
     }
     const std::shared_ptr<Store> store_;
     const std::thread::id owner_ = std::this_thread::get_id();
     Ticket active_;
     Id high_ = 0;
-    std::uint64_t epoch_ = 0;
+    std::uint64_t epoch_=0,revision_=0;
     std::size_t retained_ = 0;
 };
 

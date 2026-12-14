@@ -31,6 +31,12 @@ The SDK lowers these literals to EnterRegion / RegionCollection / ReleaseRegion,
 
 The profile still refuses arbitrary region objects, repeats, transfers and static promotion, list/aggregate/resize operations, external providers, storage aliases, soft pointers, recording and replay, native tiers, and parallel application workers. The serial collector, traps, budgets and default runtime policy are unchanged. The SDK diagnostic compares real array-overwrite and trap runs against serial, and exercises cancellation from an oversized array while an earlier epoch is active. This is mutation-coverage evidence, not concurrent reclamation or a performance result.
 
+### Quiescent current-cut receipt
+
+The first eligible edge-card diagnostic cut is prepared before the serial mark. An owner receipt can describe the current cut only if the exact one-shot ticket belongs to this index, the whole typed root set is independently revisited and agrees (ignoring order, duplicates and nil), and the monotone copied graph revision has not changed. A successful publish, typed row overwrite (even equal) or retirement invalidates a current receipt; that same ticket may still be useful as a historical comparison. The test checks wrong roots, a foreign/stale ticket and each kind of revision change independently.
+
+This off-by-default proof uses the diagnostic's initial helper handshake for one bounded batch. It does not wait for extra work solely to qualify a current result: a pending batch remains a historical comparison. Only an actually completed, exact candidate is compared with the authoritative serial marks before sweep. Invalid or missing candidates fall back with normal collection unchanged. It does not install mark bits, reclaim anything, generalize SATB across heap or root mutations, or establish worker/host root handshakes or an allocation-pressure policy.
+
 ### Typed deletion-log experiment
 
 `NEURA_EXPERIMENT_GC_JOURNAL` is an opt-in diagnostic, not a collector. Unset keeps ordinary execution; `0` uses checked store helpers without recording; `1` through `4096` bound the per-execution log in handles. It records old values from initialized, typed reference fields, globals, scalar or aggregate collection positions, and soft cells before replacement or removal. It never interprets a numeric value as an edge. The entries are mutator-local; no worker consumes the log or uses it to free memory. Serial mark and sweep still make every reachability and heap-limit decision.

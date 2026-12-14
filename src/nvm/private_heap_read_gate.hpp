@@ -42,8 +42,9 @@ public:
         std::size_t to;
     };
 
-    // A single already charged store, authorized by the VM after proving
-    // exact private-region ownership and rejecting aliases.
+    // A single pre-authorized store. Array stores require exact private
+    // region ownership. Paired scalar field stores require the authority's
+    // independent managed-backing ownership proof and a complete q1 grant.
     struct WideStorePermit {
         ParallelWorkers::Task ticket;
         ManagedRoot receiver;
@@ -69,6 +70,7 @@ private:
         Heap::Ref ref;
         std::uint64_t index;
         std::uint64_t bits;
+        EntryKind kind = EntryKind::Array;
     };
     enum class PairDecision { Open, Committed, Aborted };
 
@@ -106,6 +108,12 @@ public:
             return gate_->prepare_wide_store(gate_->workers_[worker_], handle, type, index, bits, armed_);
         }
 
+        Store prepare_scalar_field_store(std::uint64_t handle, std::uint32_t layout,
+                                         std::uint32_t field, std::uint64_t bits) {
+            if (!owned_here() || !gate_->disjoint_ || std::exchange(attempted_, true)) return Store::Refused;
+            return gate_->prepare_field_store(gate_->workers_[worker_], handle, layout, field, bits, armed_);
+        }
+
         Store commit_wide_store() noexcept {
             if (!owned_here() || !armed_ || (gate_->disjoint_ &&
                 gate_->pair_decision_.load(std::memory_order_acquire) != PairDecision::Committed))
@@ -114,7 +122,9 @@ public:
             // loan. All fallible admission checks already ran. A violation
             // now is an invariant failure, not a retry/partial success.
             const auto store = *std::exchange(armed_, std::nullopt);
-            if (!gate_->heap_.store_existing_wide_region_word(store.ref, store.index, store.bits))
+            if (store.kind == EntryKind::Object)
+                gate_->heap_.set_field(store.ref, static_cast<std::uint32_t>(store.index), store.bits);
+            else if (!gate_->heap_.store_existing_wide_region_word(store.ref, store.index, store.bits))
                 std::terminate();
             return Store::Written;
         }
@@ -155,7 +165,7 @@ public:
     PrivateHeapReadGate(Heap& heap, ParallelWorkers& scheduler, const nvr::Image& verified,
                         std::size_t workers, std::size_t tasks, ReaderMode mode = ReaderMode::Exclusive,
                         std::optional<WideStorePermit> write = {})
-        : heap_(heap), scheduler_(scheduler), types_(verified.types), workers_(workers),
+        : heap_(heap), scheduler_(scheduler), types_(verified.types), layouts_(verified.layouts), workers_(workers),
           roots_(workers, root_capacity, tasks), mode_(mode), write_(write) {
         if (write_ && (write_->handoff || mode_ != ReaderMode::Exclusive || workers != 1 || tasks != 1))
             throw std::invalid_argument("a native wide store requires one exclusive owner and no collector");
@@ -167,10 +177,10 @@ public:
     // only a world/collection fence, never the ownership rule for a cell.
     PrivateHeapReadGate(Heap& heap, ParallelWorkers& scheduler, const nvr::Image& verified,
                         std::array<WideStorePermit, 2> disjoint)
-        : heap_(heap), scheduler_(scheduler), types_(verified.types), workers_(2),
+        : heap_(heap), scheduler_(scheduler), types_(verified.types), layouts_(verified.layouts), workers_(2),
           roots_(2, root_capacity, 2), mode_(ReaderMode::Shared), write_(), disjoint_(disjoint) {
         if (!validate_disjoint() || !validate_prearm_handoffs())
-            throw std::invalid_argument("wide stores require disjoint exact region arrays and live sealed claims");
+            throw std::invalid_argument("paired stores require disjoint exact backing and live sealed claims");
     }
 
     // Authority-only, single decision. No grant before both validated,
@@ -475,14 +485,58 @@ private:
         return Range{first, first + view.length * 8};
     }
 
+    std::optional<Heap::Ref> physical_scalar_object(const WideStorePermit& proof) const {
+        const Heap& heap = heap_;
+        const auto& root = proof.receiver;
+        if (root.kind != EntryKind::Object || root.heap_type >= layouts_.size() ||
+            !root.matches_live(heap) || proof.handoff) return {};
+        const auto ref = heap.find(root.handle);
+        const auto& layout = layouts_[root.heap_type];
+        if (heap.in_region(ref) || heap.has_published_storage(ref) ||
+            proof.index >= layout.fields.size() || layout.fields.size() != heap.field_count(ref) ||
+            layout.fields.size() > 32) return {};
+        for (const auto field : layout.fields) {
+            if (field >= types_.size()) return {};
+            const auto& value = types_[field];
+            if (value.kind != nvr::TypeKind::Bool &&
+                ((value.kind != nvr::TypeKind::Signed && value.kind != nvr::TypeKind::Unsigned) ||
+                 !value.width || value.width > 64)) return {};
+        }
+        return ref;
+    }
+
     bool validate_disjoint() const {
         if (!disjoint_ || heap_.has_storage_aliases()) return false;
         const auto& a = (*disjoint_)[0];
         const auto& b = (*disjoint_)[1];
+        if (a.ticket == b.ticket || a.ticket.incarnation != b.ticket.incarnation ||
+            a.ticket.payload == b.ticket.payload || a.receiver.handle == b.receiver.handle ||
+            a.receiver.kind != b.receiver.kind) return false;
+        if (a.receiver.kind == EntryKind::Object) {
+            const auto x = physical_scalar_object(a), y = physical_scalar_object(b);
+            return x && y && *x != *y;
+        }
         const auto x = physical_region_range(a), y = physical_region_range(b);
-        return a.ticket != b.ticket && a.ticket.incarnation == b.ticket.incarnation &&
-               a.ticket.payload != b.ticket.payload && a.receiver.handle != b.receiver.handle &&
-               x && y && (x->end <= y->first || y->end <= x->first);
+        return x && y && (x->end <= y->first || y->end <= x->first);
+    }
+
+    Store prepare_field_store(const Worker& worker, std::uint64_t handle, std::uint32_t layout,
+                              std::uint32_t field, std::uint64_t bits, std::optional<ArmedStore>& arm) {
+        if (!worker.claim || !disjoint_) return Store::Refused;
+        const auto i = writer_lane(*worker.claim);
+        if (!i || std::exchange(spent_[*i], true)) return Store::Refused;
+        const auto& proof = (*disjoint_)[*i];
+        if (proof.receiver.kind != EntryKind::Object || proof.receiver.handle != handle ||
+            proof.receiver.heap_type != layout || proof.index != field || proof.bits != bits ||
+            !validate_disjoint() || pair_decision_.load(std::memory_order_acquire) != PairDecision::Open ||
+            !std::ranges::any_of(packet(worker), [&](const auto& root) {
+                return root.handle == handle && root.heap_type == layout && root.kind == EntryKind::Object;
+            })) return Store::Refused;
+        const auto ref = physical_scalar_object(proof);
+        if (!ref) return Store::Refused;
+        arm = ArmedStore{*ref, field, bits, EntryKind::Object};
+        pair_ready_.fetch_or(1U << *i, std::memory_order_acq_rel);
+        return Store::Prepared;
     }
 
     Store prepare_wide_store(const Worker& worker, std::uint64_t handle, std::uint32_t type,
@@ -520,6 +574,7 @@ private:
     Heap& heap_;
     ParallelWorkers& scheduler_;
     const std::vector<nvr::Type> types_;
+    const std::span<const nvr::Layout> layouts_;
     std::vector<Worker> workers_;
     RendezvousRoots roots_;
     std::mutex phase_mutex_;

@@ -23,6 +23,7 @@
 #include "private_heap_read_gate.hpp"
 #include "rendezvous_roots.hpp"
 #include "resident_heap_access.hpp"
+#include "resident_turn_plan.hpp"
 #include "worker_array_arena.hpp"
 #include <exception>
 #include <future>
@@ -1523,7 +1524,11 @@ public:
 
     // A concurrent image needs a positive quantum; reject it before any run state exists.
     void check_task_settings() const {
-        if (limits_.scheduler_execution == SchedulerExecution::ResidentScope) {
+        if (limits_.scheduler_execution != SchedulerExecution::Reference &&
+            limits_.scheduler_execution != SchedulerExecution::ResidentScope &&
+            limits_.scheduler_execution != SchedulerExecution::ResidentScopePair)
+            throw std::invalid_argument("unknown internal scheduler execution policy");
+        if (limits_.scheduler_execution != SchedulerExecution::Reference) {
 #ifdef NEURA_WASM_RUNTIME
             throw std::invalid_argument("resident scope dispatcher requires a native execution");
 #else
@@ -4589,13 +4594,14 @@ private:
             scheduler_->tasks.try_emplace(0);
             names_ = nvr::decode_names(image_);
 #ifndef NEURA_WASM_RUNTIME
-            if (limits_.scheduler_execution == SchedulerExecution::ResidentScope) {
-                resident_scope_ = std::make_unique<ResidentScopeDispatcher>(static_cast<std::size_t>(limits_.max_tasks));
-                if (!resident_scope_->workers.start(1))
-                    fault(TrapKind::TaskLimit, "starting the resident scope worker");
-                resident_scope_->stats.workers_started = 1;
-                if (!resident_scope_->enroll_heap_worker())
-                    fault(TrapKind::TaskLimit, "enrolling the resident heap worker");
+            if (limits_.scheduler_execution != SchedulerExecution::Reference) {
+                const unsigned width = limits_.scheduler_execution == SchedulerExecution::ResidentScopePair ? 2 : 1;
+                resident_scope_ = std::make_unique<ResidentScopeDispatcher>(static_cast<std::size_t>(limits_.max_tasks), width);
+                const auto started = resident_scope_->workers.start(width);
+                resident_scope_->stats.workers_started = resident_scope_->workers.starts();
+                if (!started) fault(TrapKind::TaskLimit, "starting resident scope workers");
+                if (!resident_scope_->enroll_heap_workers())
+                    fault(TrapKind::TaskLimit, "enrolling resident heap workers");
                 resident_scope_->publish(0);
                 resident_scope_->take(0);
             }
@@ -9564,35 +9570,43 @@ private:
             std::optional<ParallelWorkers::ClaimWait> spent_wait;
         };
         std::array<Ticket, capacity> tasks{};
-        NativeFifoWorkers workers{1};
+        const unsigned width;
+        NativeFifoWorkers workers;
         ParallelWorkers coordinator;
-        std::optional<ParallelWorkers::Claim> current;
+        std::optional<ParallelWorkers::Claim> current, prepared_peer;
+        unsigned current_worker = 0;
         ResidentHeapAccess heap_access;
-        std::optional<ResidentHeapAccess::Enrollment> heap_worker;
+        std::array<std::optional<ResidentHeapAccess::Enrollment>, 2> heap_workers;
         ResidentScopeStats stats;
-        std::vector<std::int64_t> wires;
+        std::array<std::vector<std::int64_t>, 2> wires;
         std::uint64_t root_generation = 0;
         bool stopped = false;
+        bool exercised_result_refusal = false, exercised_head_refusal = false;
 
-        explicit ResidentScopeDispatcher(std::size_t limit)
-            : coordinator(1, limit, ParallelWorkers::Ownership::StrictClaims) {}
+        ResidentScopeDispatcher(std::size_t limit, unsigned count)
+            : width(count), workers(count), coordinator(count, limit, ParallelWorkers::Ownership::StrictClaims),
+              heap_access(count) {}
 
         template<class Work>
-        void on_worker(const Work& work) noexcept {
-            const auto call = [&](std::size_t worker, NativeFifoWorkers::OldClaim&) noexcept {
-                if (worker != 0) std::terminate();
-                work();
-            };
+        void on_workers(const Work& work) noexcept {
+            const auto call = [&](std::size_t worker, NativeFifoWorkers::OldClaim&) noexcept { work(worker); };
             const auto wave = workers.submit(call);
             if (!wave || !workers.drain(*wave)) std::terminate();
         }
 
-        bool enroll_heap_worker() noexcept {
-            on_worker([&] {
-                auto enrolled = heap_access.enroll_worker();
-                if (enrolled) heap_worker.emplace(std::move(*enrolled));
+        template<class Work>
+        void on_worker_at(unsigned index, const Work& work) noexcept {
+            on_workers([&](std::size_t worker) { if (worker == index) work(); });
+        }
+
+        bool enroll_heap_workers() noexcept {
+            on_workers([&](std::size_t worker) {
+                auto enrolled = heap_access.enroll_worker(worker);
+                if (enrolled) heap_workers[worker].emplace(std::move(*enrolled));
             });
-            return heap_worker.has_value();
+            return std::ranges::all_of(std::span(heap_workers).first(width), [](const auto& worker) {
+                return worker.has_value();
+            });
         }
 
         Ticket& find(std::uint64_t id) noexcept {
@@ -9612,26 +9626,56 @@ private:
             ++stats.submitted;
         }
 
+        void verify_native_claim(unsigned index, Ticket& cell, const ParallelWorkers::Claim& claim) {
+            if (cell.previous) {
+                if (!claim.immediately_after(*cell.previous) ||
+                    coordinator.owns_claim(index, *cell.previous) ||
+                    coordinator.complete_claim(index, *cell.previous)) std::terminate();
+                ++stats.stale_claims_refused;
+            }
+            if (cell.spent_wait) {
+                if (coordinator.notify_claim(*cell.spent_wait)) std::terminate();
+                cell.spent_wait.reset();
+                ++stats.late_wakes_refused;
+            }
+        }
+
+        bool preclaim_peer(std::uint64_t id, bool refuse_head) {
+            if (width != 2 || !current || current_worker != 0 || prepared_peer) std::terminate();
+            auto& cell = find(id);
+            if (cell.wait) std::terminate();
+            auto expected = *cell.task;
+            // A wrong expected identity must leave both real queues intact.
+            if (refuse_head) ++expected.generation;
+            on_worker_at(1, [&] {
+                const auto claim = coordinator.try_take_exact_injection_claim(1, expected);
+                if (!claim) return;
+                if (refuse_head || claim->task() != *cell.task) std::terminate();
+                verify_native_claim(1, cell, *claim);
+                prepared_peer = claim;
+            });
+            return prepared_peer.has_value();
+        }
+
         void take(std::uint64_t id) {
             if (current) std::terminate();
             auto& cell = find(id);
             if (cell.wait) std::terminate();
-            on_worker([&] {
-                const auto claim = coordinator.try_take_claim(0);
-                if (!claim || claim->task() != *cell.task) std::terminate();
-                if (cell.previous) {
-                    if (!claim->immediately_after(*cell.previous) ||
-                        coordinator.owns_claim(0, *cell.previous) ||
-                        coordinator.complete_claim(0, *cell.previous)) std::terminate();
-                    ++stats.stale_claims_refused;
-                }
-                if (cell.spent_wait) {
-                    if (coordinator.notify_claim(*cell.spent_wait)) std::terminate();
-                    cell.spent_wait.reset();
-                    ++stats.late_wakes_refused;
-                }
-                current = claim;
-            });
+            if (prepared_peer) {
+                if (prepared_peer->task() != *cell.task || !coordinator.owns_claim(1, *prepared_peer))
+                    std::terminate();
+                current_worker = 1;
+                current = std::exchange(prepared_peer, std::nullopt);
+            } else {
+                current_worker = 0;
+                on_worker_at(0, [&] {
+                    const auto claim = width == 1 ? coordinator.try_take_claim(0) :
+                        coordinator.try_take_exact_injection_claim(0, *cell.task);
+                    if (!claim || claim->task() != *cell.task) std::terminate();
+                    verify_native_claim(0, cell, *claim);
+                    current = claim;
+                });
+            }
             ++stats.claimed;
         }
 
@@ -9643,7 +9687,9 @@ private:
         void yield(std::uint64_t id) noexcept {
             const auto owner = live(id);
             auto& cell = find(id);
-            on_worker([&] { if (!coordinator.yield_global(0, owner)) std::terminate(); });
+            on_worker_at(current_worker, [&] {
+                if (!coordinator.yield_global(current_worker, owner)) std::terminate();
+            });
             cell.previous = owner;
             current.reset();
             ++stats.yielded;
@@ -9652,9 +9698,9 @@ private:
         void park(std::uint64_t id, bool joining) noexcept {
             const auto owner = live(id);
             auto& cell = find(id);
-            on_worker([&] {
-                cell.wait = coordinator.arm_claim_wait(0, owner, ParallelWorkers::WaitQueue::Injection);
-                if (!cell.wait || !coordinator.commit_claim_park(0, owner, *cell.wait)) std::terminate();
+            on_worker_at(current_worker, [&] {
+                cell.wait = coordinator.arm_claim_wait(current_worker, owner, ParallelWorkers::WaitQueue::Injection);
+                if (!cell.wait || !coordinator.commit_claim_park(current_worker, owner, *cell.wait)) std::terminate();
             });
             cell.previous = owner;
             current.reset();
@@ -9679,7 +9725,9 @@ private:
         void complete(std::uint64_t id) noexcept {
             const auto owner = live(id);
             auto& cell = find(id);
-            on_worker([&] { if (!coordinator.complete_claim(0, owner)) std::terminate(); });
+            on_worker_at(current_worker, [&] {
+                if (!coordinator.complete_claim(current_worker, owner)) std::terminate();
+            });
             cell = {};
             current.reset();
             ++stats.completed;
@@ -9687,13 +9735,19 @@ private:
 
         void stop() noexcept {
             if (stopped) return;
-            if (current) {
-                const auto owner = *current;
-                on_worker([&] { if (!coordinator.complete_claim(0, owner)) std::terminate(); });
+            const auto abandoned = static_cast<unsigned>(current.has_value()) + static_cast<unsigned>(prepared_peer.has_value());
+            if (abandoned || std::ranges::any_of(heap_workers, [](const auto& worker) { return worker.has_value(); })) {
+                on_workers([&](std::size_t worker) {
+                    if (current && worker == current_worker && !coordinator.complete_claim(worker, *current))
+                        std::terminate();
+                    if (prepared_peer && worker == 1 && !coordinator.complete_claim(1, *prepared_peer))
+                        std::terminate();
+                    heap_workers[worker].reset();
+                });
                 current.reset();
-                ++stats.stopped_claims;
+                prepared_peer.reset();
+                stats.stopped_claims += abandoned;
             }
-            if (heap_worker) on_worker([&] { heap_worker.reset(); });
             coordinator.stop();
             workers.stop();
             if (!heap_access.quiescent_after_worker_exit() ||
@@ -9740,6 +9794,10 @@ private:
             throw std::invalid_argument("resident scope admission: requires an isolated host-free tier-0 root execution");
         if (limits_.max_tasks > ResidentScopeDispatcher::capacity)
             throw std::invalid_argument("resident scope admission: max_tasks exceeds 32 live tickets");
+        const bool pair = limits_.scheduler_execution == SchedulerExecution::ResidentScopePair;
+        if ((pair && limits_.task_quantum > 2) ||
+            (!pair && (limits_.reject_first_resident_peer_result || limits_.reject_first_resident_peer_head)))
+            throw std::invalid_argument("resident scope admission: pair profile requires task quantum 1 or 2");
         for (const auto& fn : image_.functions) for (const auto& block : fn.blocks) {
             const auto& graph = image_.graphs[block.graph];
             if (graph.input_lanes > 2048 || graph.nodes.size() > 32768 || graph.outputs.size() > 2048 ||
@@ -9826,9 +9884,250 @@ private:
         for (std::uint32_t i = 0; i < image_.functions.size(); ++i) checked_chain(checked_chain, i, 1);
     }
 
-    std::optional<Event> resident_scope_step(std::vector<std::int64_t>& scratch) {
+    // A real two-owner cut inside advance/advance_slice. The primary block
+    // already owns its ordinary charge. The peer is read-only until a
+    // successful primary poll irrevocably identifies the next FIFO turn.
+    std::optional<std::optional<Event>> try_resident_scope_pair(std::uint64_t allowance) {
+        auto& resident = *resident_scope_;
+        auto& schedule = *scheduler_;
+        if (resident.current_worker != 0 || resident.prepared_peer || !schedule.current ||
+            schedule.runnable.empty() || !schedule.runnable.front()) return std::nullopt;
+        const auto primary_id = schedule.current;
+        const auto peer_id = schedule.runnable.front();
+        if (primary_id == peer_id || frames_.empty()) return std::nullopt;
+        auto& primary = current_task();
+        auto& peer = schedule.tasks.at(peer_id);
+        auto& suspended = peer.continuation.suspended();
+        if (!peer.started || peer.state != TaskState::Runnable || peer.deferred_fault ||
+            peer.close_on_wake || suspended.empty() || !frames_.hooks.empty() ||
+            !suspended.hooks.empty() || &frames_ == &suspended) return std::nullopt;
+        const auto& a = frames_.header(frames_.size() - 1);
+        const auto& b = suspended.header(suspended.size() - 1);
+        const auto first_plan = ResidentTurnPlan::inspect(image_, types_, a.function, a.block);
+        if (!first_plan || !first_plan->guarantees_yield_if_successful(schedule.polls, limits_.task_quantum))
+            return std::nullopt;
+        const auto second_plan = ResidentTurnPlan::inspect(image_, types_, b.function, b.block);
+        if (!second_plan) return std::nullopt;
+        if (cancelled(primary.context) || cancelled(peer.context)) {
+            ++resident.stats.pair_cancel_refusals;
+            return std::nullopt;
+        }
+        if (allowance < 2 || steps_ >= limits_.max_steps || suspended.remaining_steps() == 0) {
+            ++resident.stats.pair_budget_refusals;
+            return std::nullopt;
+        }
+        if (resident.root_generation > UINT64_MAX - 2 || schedule.ticks > UINT64_MAX - 2 || steps_ == UINT64_MAX)
+            return std::nullopt;
+
+        struct Packet {
+            ResidentTurnIdentity id;
+            const nvr::Block* block;
+            const nvr::Graph* graph;
+            std::array<ScalarOperand, 128> operands{};
+            std::span<std::int64_t> wires;
+            std::optional<EscrowRootKey> root;
+            std::optional<ParallelWorkers::Claim> owner;
+            std::optional<std::size_t> failed;
+            bool accessed = false, evaluated = false;
+        };
+        const auto make_packet = [&](std::uint64_t task, std::uint64_t context, FrameStack& stack,
+                                     const ResidentTurnPlan& chosen, unsigned worker) {
+            const auto& block = image_.functions[chosen.function()].blocks[chosen.cursor()];
+            const auto& graph = image_.graphs[chosen.graph()];
+            auto remaining = stack.remaining_steps();
+            if (worker == 0 && remaining != UINT64_MAX) ++remaining; // First charge already took place.
+            Packet packet{{task, context, resident.find(task).task->generation, 0, remaining,
+                           chosen.function(), chosen.cursor(), stack.size()}, &block, &graph, {},
+                          lanes(resident.wires[worker], std::size_t{graph.input_lanes} + graph.nodes.size()),
+                          {}, {}, {}, false, false};
+            for (std::size_t i = 0; i < block.inputs.size(); ++i) {
+                const auto& input = block.inputs[i];
+                packet.operands[i] = {input.kind, input.index, nvr::lane_count(type(input.type)),
+                                       input.kind == nvr::ValueKind::Constant ? const_values_[input.index] : 0};
+            }
+            return packet;
+        };
+        std::array packets{make_packet(primary_id, primary.context, frames_, *first_plan, 0),
+                           make_packet(peer_id, peer.context, suspended, *second_plan, 1)};
+        // Authority-only source addresses are never carried by a worker packet.
+        const std::array origins{&frames_, &suspended};
+        for (const auto& input : std::span(packets[1].operands).first(packets[1].block->inputs.size()))
+            if (input.kind == nvr::ValueKind::Slot && !suspended.initialized(suspended.size() - 1)[input.index])
+                return std::nullopt; // Preserve the peer's own checked fault boundary.
+
+        // Pre-size both eventual authority graph outputs and the peer's
+        // decoded exit scratch before acquiring the strict FIFO head.
+        // block_plan initialization does not spend a language step.
+        auto outputs = lanes(outputs_, std::max(packets[0].graph->outputs.size(), packets[1].graph->outputs.size()));
+        (void)block_plan(second_plan->function(), second_plan->cursor());
+        if (limits_.schedule && limits_.schedule->size() == limits_.schedule->capacity()) {
+            auto& trace = *limits_.schedule;
+            if (trace.size() == trace.max_size()) return std::nullopt;
+            trace.reserve(trace.size() + std::min(trace.max_size() - trace.size(),
+                                                 std::max(std::size_t{1}, trace.size() / 2)));
+        }
+        // A wrong exact expected head cannot disturb either queue.
+        for (auto& packet : packets)
+            packet.id.root_generation = ++resident.root_generation;
+        const auto before = steps_ - 1;
+        const auto tick = schedule.ticks;
+        auto retirement = ResidentPairRetirement::admit(
+            packets[0].id, packets[1].id, tick, before, allowance, limits_.max_steps - before);
+        if (!retirement) return std::nullopt;
+        struct Roots {
+            State& authority;
+            std::array<Packet, 2>& packets;
+            void release() noexcept {
+                for (auto& packet : packets)
+                    if (packet.root) authority.unregister_escrow_roots(*std::exchange(packet.root, std::nullopt));
+            }
+            ~Roots() { release(); }
+        } roots{*this, packets};
+        for (unsigned i = 0; i < packets.size(); ++i) {
+            auto& packet = packets[i];
+            packet.root = register_escrow_roots(packet.id.task, packet.id.root_generation, *origins[i]);
+            if (!packet.root) return std::nullopt;
+        }
+        std::array sources{
+            ResidentHeapAccess::Source{primary_id, packets[0].id.claim_generation, packets[0].id.root_generation,
+                                       packets[0].id.function, packets[0].id.cursor},
+            ResidentHeapAccess::Source{peer_id, packets[1].id.claim_generation, packets[1].id.root_generation,
+                                       packets[1].id.function, packets[1].id.cursor},
+        };
+        const auto offers = resident.heap_access.offer_frame_pair(sources);
+        if (!offers) return std::nullopt;
+        const bool wrong = limits_.reject_first_resident_peer_head && !resident.exercised_head_refusal;
+        if (wrong) resident.exercised_head_refusal = true;
+        if (!resident.preclaim_peer(peer_id, wrong)) {
+            for (const auto& exact : *offers)
+                if (!resident.heap_access.revoke_offered_frame(exact)) std::terminate();
+            roots.release();
+            if (!resident.heap_access.retire_frame_pair(*offers)) std::terminate();
+            ++resident.stats.pair_head_refusals;
+            return std::nullopt;
+        }
+        packets[0].owner = resident.live(primary_id);
+        packets[1].owner = resident.prepared_peer;
+        ++resident.stats.pairs_issued;
+        struct Checkpoint {
+            std::atomic<unsigned>& arrivals;
+            std::atomic<unsigned>& positive;
+            unsigned bit;
+            bool seen = false;
+            void arrive(bool first_node) noexcept {
+                if (seen) return;
+                seen = true;
+                if (first_node) positive.fetch_or(bit, std::memory_order_release);
+                arrivals.fetch_or(bit, std::memory_order_acq_rel);
+                arrivals.notify_all();
+                for (auto ready = arrivals.load(std::memory_order_acquire); ready != 3;
+                     ready = arrivals.load(std::memory_order_acquire))
+                    arrivals.wait(ready, std::memory_order_acquire);
+            }
+        };
+        std::atomic<unsigned> arrived{0}, positive{0};
+        const auto authority = std::this_thread::get_id();
+        {
+            std::array<std::optional<ScalarFrameEscrow>, 2> custody;
+            for (unsigned i = 0; i < custody.size(); ++i) custody[i].emplace(*origins[i]);
+            std::array<const FrameStack*, 2> held{&custody[0]->held, &custody[1]->held};
+            resident.on_workers([&resident, &packets, &offers, &held, &arrived, &positive, authority](std::size_t worker) {
+                auto& packet = packets[worker];
+                Checkpoint sync{arrived, positive, 1U << worker};
+                const auto access = resident.heap_workers[worker]->claim((*offers)[worker]);
+                packet.accessed = access.has_value();
+                if (access && std::this_thread::get_id() != authority &&
+                    resident.coordinator.owns_claim(worker, *packet.owner)) {
+                    const auto& stack = *held[worker];
+                    const auto depth = packet.id.frame_depth - 1;
+                    if (stack.size() != packet.id.frame_depth || stack.header(depth).function != packet.id.function ||
+                        stack.header(depth).block != packet.id.cursor) std::terminate();
+                    const auto* values = stack.slots(depth);
+                    const auto* initialized = stack.initialized(depth);
+                    std::size_t lane = 0;
+                    for (const auto& operand : std::span(packet.operands).first(packet.block->inputs.size())) {
+                        if (operand.kind == nvr::ValueKind::Slot && !initialized[operand.index]) std::terminate();
+                        const auto value = operand.kind == nvr::ValueKind::Slot ? values[operand.index] : operand.constant;
+                        for (unsigned bit = 0; bit < operand.width; ++bit)
+                            packet.wires[lane++] = static_cast<std::int64_t>((value >> bit) & 1U);
+                    }
+                    if (lane != packet.graph->input_lanes) std::terminate();
+                    packet.failed = detail::evaluate_resident_graph(
+                        *packet.graph, packet.wires,
+                        [](void* raw) noexcept { static_cast<Checkpoint*>(raw)->arrive(true); }, &sync);
+                    packet.evaluated = resident.coordinator.owns_claim(worker, *packet.owner);
+                }
+                sync.arrive(false); // Even an untouched lane must release its peer.
+            });
+        }
+        for (unsigned i = 0; i < packets.size(); ++i)
+            if (!packets[i].accessed && !resident.heap_access.revoke_offered_frame((*offers)[i])) std::terminate();
+        roots.release(); // Original frames are restored BEFORE lease retirement and any effects.
+        if (!resident.heap_access.retire_frame_pair(*offers)) std::terminate();
+        if (!packets[0].evaluated || !packets[1].evaluated) {
+            ++resident.stats.peer_steps_revoked;
+            fault(TrapKind::InvalidTaskOperation, "resident scope pair dispatch: lost exact worker or frame custody");
+        }
+        resident.stats.rooted_worker_blocks += 2;
+        resident.stats.returned_frame_packets += 2;
+        resident.stats.worker_child_graphs += 2;
+        if (positive.load(std::memory_order_acquire) == 3) ++resident.stats.paired_graph_overlaps;
+
+        const auto commit = [&](const Packet& packet) -> std::optional<Event> {
+            if (active_block_ != packet.block || &image_.graphs[active_block_->graph] != packet.graph)
+                std::terminate();
+            if (packet.failed) return fail_step(*packet.failed);
+            auto result = outputs.first(packet.graph->outputs.size());
+            for (std::size_t i = 0; i < result.size(); ++i) result[i] = packet.wires[packet.graph->outputs[i]];
+            return finish_active_step();
+        };
+        auto event = commit(packets[0]); // Includes choosing Trap instead of Poll and stopping both claims.
+        if (event) {
+            retirement->revoke();
+            ++resident.stats.peer_steps_revoked;
+            return std::optional<std::optional<Event>>{std::in_place, std::move(event)};
+        }
+        const bool injected = limits_.reject_first_resident_peer_result && !resident.exercised_result_refusal;
+        if (injected) resident.exercised_result_refusal = true;
+        auto actual_peer = packets[1].id;
+        const bool matching = !suspended.empty() && suspended.size() == actual_peer.frame_depth &&
+            suspended.header(suspended.size() - 1).function == actual_peer.function &&
+            suspended.header(suspended.size() - 1).block == actual_peer.cursor &&
+            suspended.remaining_steps() == actual_peer.call_steps_remaining &&
+            peer.context == actual_peer.scope && peer.state == TaskState::Runnable &&
+            resident.prepared_peer && *resident.prepared_peer == *packets[1].owner &&
+            resident.coordinator.owns_claim(1, *packets[1].owner);
+        if (injected) ++actual_peer.root_generation; // Exercise the actual stale-receipt check, not the queue.
+        const auto ready_head = schedule.runnable.empty() ? UINT64_MAX : schedule.runnable.front();
+        if (!retirement->settle_peer(packets[0].id, actual_peer, schedule.ticks, steps_, ready_head,
+                                     schedule.deciding && frames_.empty(),
+                                     !matching || cancelled(peer.context) || steps_ >= limits_.max_steps)) {
+            // Keep the exact peer claim for the ordinary next canonical
+            // dispatch; its rejected result and reserved step are unspent.
+            ++resident.stats.peer_steps_revoked;
+            return std::optional<std::optional<Event>>{std::in_place, std::nullopt};
+        }
+        if (auto next = begin_active_step<false, true>()) {
+            ++resident.stats.peer_steps_revoked;
+            return std::optional<std::optional<Event>>{std::in_place, std::move(next)};
+        }
+        if (steps_ != before + 2 || scheduler_->current != peer_id || resident.current_worker != 1 ||
+            resident.live(peer_id) != *packets[1].owner) std::terminate();
+        ++resident.stats.peer_steps_retired;
+        return std::optional<std::optional<Event>>{std::in_place, commit(packets[1])};
+    }
+
+    std::optional<Event> resident_scope_step(std::vector<std::int64_t>& scratch, std::uint64_t allowance) {
         if (auto event = begin_active_step<false, true>()) return event;
         auto& resident = *resident_scope_;
+        if (resident.width == 2) {
+            try {
+                if (auto paired = try_resident_scope_pair(allowance)) return std::move(*paired);
+            } catch (const Fault& failure) {
+                active_block_ = nullptr;
+                return trap(failure);
+            }
+        }
         const auto& block = *active_block_;
         // Opaque reference lanes are not scalar values. Their graphs run
         // on the canonical authority as an explicit part of this profile;
@@ -9852,15 +10151,17 @@ private:
                                input.kind == nvr::ValueKind::Constant ? const_values_[input.index] : 0};
             }
             const auto& graph = image_.graphs[block.graph];
-            auto wires = lanes(resident.wires, std::size_t{graph.input_lanes} + graph.nodes.size());
+            const auto index = resident.current_worker;
+            auto wires = lanes(resident.wires[index], std::size_t{graph.input_lanes} + graph.nodes.size());
             auto outputs = lanes(outputs_, graph.outputs.size());
             if (resident.root_generation == UINT64_MAX)
                 fault(TrapKind::TaskLimit, "resident scope dispatch: frame publication identity exhausted");
             const auto roots = register_escrow_roots(id, ++resident.root_generation, frames_, true);
             if (!roots)
                 fault(TrapKind::TaskLimit, "resident scope dispatch: complete rooted frame packet unavailable");
-            const auto loan = resident.heap_access.offer_frame(
-                {id, claim.task().generation, resident.root_generation, function, cursor});
+            const ResidentHeapAccess::Source source{id, claim.task().generation, resident.root_generation, function, cursor};
+            const auto loan = resident.width == 1 ? resident.heap_access.offer_frame(source) :
+                resident.heap_access.offer_solo_frame(index, source);
             if (!loan) {
                 unregister_escrow_roots(*roots);
                 fault(TrapKind::InvalidTaskOperation, "resident scope dispatch: frame custody unavailable");
@@ -9873,11 +10174,11 @@ private:
                 // owns this actual FrameStack, and collection cannot run.
                 ScalarFrameEscrow custody(frames_);
                 const auto& held = custody.held;
-                resident.on_worker([&resident, &held, &graph, &failed, &loan, claim, depth, function, cursor,
-                                    inputs, wires, authority_thread, id] {
-                    if (std::this_thread::get_id() == authority_thread || !resident.heap_worker ||
-                        !resident.coordinator.owns_claim(0, claim)) std::terminate();
-                    const auto access = resident.heap_worker->claim(*loan);
+                resident.on_worker_at(index, [&resident, &held, &graph, &failed, &loan, claim, depth, function, cursor,
+                                              inputs, wires, authority_thread, id, index] {
+                    if (std::this_thread::get_id() == authority_thread || !resident.heap_workers[index] ||
+                        !resident.coordinator.owns_claim(index, claim)) std::terminate();
+                    const auto access = resident.heap_workers[index]->claim(*loan);
                     if (!access || held.size() != depth + 1 ||
                         held.header(depth).function != function || held.header(depth).block != cursor)
                         std::terminate();
@@ -9899,7 +10200,8 @@ private:
             // The authority must again own the exact original frame
             // before commit, trap, collection or any task transition.
             unregister_escrow_roots(*roots);
-            if (!resident.heap_access.retire_frame(*loan)) std::terminate();
+            if (!(resident.width == 1 ? resident.heap_access.retire_frame(*loan) :
+                  resident.heap_access.retire_solo_frame(*loan))) std::terminate();
             ++resident.stats.returned_frame_packets;
             if (failed) return fail_step(*failed);
             for (std::size_t i = 0; i < graph.outputs.size(); ++i) outputs[i] = wires[graph.outputs[i]];
@@ -11977,8 +12279,8 @@ private:
                               [[maybe_unused]] std::uint64_t allowance = std::numeric_limits<std::uint64_t>::max()) {
         if (tier_) return tier_step(scratch);
 #ifndef NEURA_WASM_RUNTIME
-        if (limits_.scheduler_execution == SchedulerExecution::ResidentScope)
-            return resident_scope_step(scratch);
+        if (limits_.scheduler_execution != SchedulerExecution::Reference)
+            return resident_scope_step(scratch, allowance);
         if (limits_.reference_pair_reservation) [[unlikely]] {
             if (run_reference_pair_reservation(allowance)) return std::nullopt;
         }

@@ -190,7 +190,27 @@ public:
             !offerable(0, sources[0], 2) || !offerable(1, sources[1], 2)) return std::nullopt;
         publish(0, Kind::Frame, sources[0]);
         publish(1, Kind::Frame, sources[1]);
+        pair_live_ = true;
         return std::array{frame_ticket(0), frame_ticket(1)};
+    }
+
+    // Width-two mode can also execute one ordinary selected graph. A solo
+    // ticket may never be mixed with a partial or returned pair.
+    std::optional<FrameTicket> offer_solo_frame(std::size_t index, Source source) {
+        std::lock_guard lock(mutex_);
+        if (width_ != 2 || index >= width_ || heap_depth_ || pair_live_ || !idle() ||
+            !offerable(index, source, 1)) return std::nullopt;
+        publish(index, Kind::Frame, source);
+        return frame_ticket(index);
+    }
+
+    bool retire_solo_frame(const FrameTicket& exact) {
+        std::lock_guard lock(mutex_);
+        if (width_ != 2 || !authority_thread() || pair_live_ || !matches(exact) ||
+            workers_[exact.worker_].phase != Phase::Returned ||
+            workers_[1 - exact.worker_].phase != Phase::Idle) return false;
+        workers_[exact.worker_].phase = Phase::Idle;
+        return true;
     }
 
     // Caller must physically restore the original frame(s) and retire the
@@ -201,10 +221,11 @@ public:
 
     bool retire_frame_pair(const std::array<FrameTicket, 2>& exact) {
         std::lock_guard lock(mutex_);
-        if (width_ != 2 || !authority_thread() || exact[0].worker_ != 0 || exact[1].worker_ != 1 ||
+        if (width_ != 2 || !authority_thread() || !pair_live_ || exact[0].worker_ != 0 || exact[1].worker_ != 1 ||
             workers_[0].phase != Phase::Returned || workers_[1].phase != Phase::Returned ||
             !matches(exact[0]) || !matches(exact[1])) return false;
         workers_[0].phase = workers_[1].phase = Phase::Idle;
+        pair_live_ = false;
         return true;
     }
 
@@ -395,7 +416,7 @@ private:
     std::array<WorkerSlot, max_workers> workers_{};
     std::uint64_t serial_ = 0;
     std::size_t heap_depth_ = 0;
-    bool closed_ = false;
+    bool closed_ = false, pair_live_ = false;
     std::array<Scalar, max_operands> words_{};
     std::size_t word_count_ = 0;
 };

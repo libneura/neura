@@ -35,7 +35,9 @@ void paired_custody() {
     const std::array<Source, 2> first{{{11, 1, 7, 2, 9}, {12, 1, 8, 3, 4}}};
     const std::array<Source, 2> next{{{11, 2, 9, 2, 10}, {12, 2, 10, 3, 5}}};
     std::optional<std::array<Ticket, 2>> offered, renewed;
+    std::optional<Ticket> solo;
     std::latch left_bound(1), start_right(1), right_bound(1);
+    std::latch solo_ready(1), solo_owned(1), solo_release(1), solo_returned(1);
     std::latch pair_ready(1), two_owned(2), release_left(1), release_right(1);
     std::latch left_returned(1), right_returned(1);
     std::latch next_ready(1), left_cancel_seen(1), right_next_owned(1), right_next_release(1);
@@ -44,6 +46,14 @@ void paired_custody() {
         auto enrollment = gate.enroll_worker(0);
         CHECK(enrollment && !gate.enroll_worker(1)); // The second lane cannot alias this physical worker.
         left_bound.count_down();
+        solo_ready.wait();
+        {
+            auto hold = enrollment->claim(*solo);
+            CHECK(hold);
+            solo_owned.count_down();
+            solo_release.wait();
+        }
+        solo_returned.count_down();
         pair_ready.wait();
         CHECK(!enrollment->claim((*offered)[1]));
         {
@@ -97,6 +107,17 @@ void paired_custody() {
         auto heap_access = gate.try_heap();
         CHECK(heap_access && !gate.offer_frame_pair(first));
     }
+    solo = gate.offer_solo_frame(0, next[0]);
+    CHECK(solo && !gate.offer_frame_pair(first) && !gate.offer_solo_frame(1, next[1]) &&
+          !gate.try_heap() && !gate.retire_solo_frame(*solo));
+    solo_ready.count_down();
+    solo_owned.wait();
+    CHECK(!gate.offer_frame_pair(first) && !gate.try_heap() && !gate.revoke_offered_frame(*solo));
+    solo_release.count_down();
+    solo_returned.wait();
+    CHECK(!gate.offer_frame_pair(first) && !gate.try_heap() &&
+          gate.retire_solo_frame(*solo) && !gate.retire_solo_frame(*solo));
+
     offered = gate.offer_frame_pair(first);
     CHECK(offered && !gate.offer_frame_pair(next) && !allocate() &&
           !gate.retire_frame_pair(*offered) && effects == 2 && heap.last_handle() == 2);
@@ -110,10 +131,12 @@ void paired_custody() {
     // The left side having returned cannot authorize the shared heap while
     // the right side still owns its frame or force partial pair retirement.
     CHECK(!allocate() && !gate.retire_frame_pair(*offered) &&
-          !gate.retire_frame((*offered)[0]) && heap.last_handle() == 2);
+          !gate.retire_frame((*offered)[0]) && !gate.retire_solo_frame((*offered)[0]) &&
+          !gate.offer_solo_frame(0, next[0]) && heap.last_handle() == 2);
     release_right.count_down();
     right_returned.wait();
-    CHECK(!allocate() && !gate.retire_frame_pair({(*offered)[1], (*offered)[0]}));
+    CHECK(!allocate() && !gate.retire_solo_frame((*offered)[1]) &&
+          !gate.retire_frame_pair({(*offered)[1], (*offered)[0]}));
     // This is the exact post-restore boundary for both frame owners.
     CHECK(gate.retire_frame_pair(*offered) && !gate.retire_frame_pair(*offered));
     CHECK(allocate() && effects == 3);

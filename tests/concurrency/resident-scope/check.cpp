@@ -33,6 +33,7 @@ struct Snapshot {
     std::vector<std::uint64_t> schedule, functions;
     std::vector<Observer::Row> events;
     std::optional<nvm::ResidentScopeStats> native;
+    std::uint64_t first_pair_budget_refusal = 0;
 };
 
 nvm::RunLimits settings(bool native, std::uint64_t steps, std::uint64_t task_cap, unsigned quantum) {
@@ -50,12 +51,18 @@ nvm::RunLimits settings(bool native, std::uint64_t steps, std::uint64_t task_cap
 Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsigned quantum,
              std::span<const std::string> args, std::uint64_t steps = 100'000, std::uint64_t task_cap = 32,
              std::uint64_t max_heap = std::uint64_t{1} << 26,
-             std::uint64_t max_handles = std::uint64_t{1} << 32) {
+             std::uint64_t max_handles = std::uint64_t{1} << 32,
+             bool pair = false, bool stale_head = false, bool stale_result = false) {
     Snapshot result;
     Observer observer;
     auto limits = settings(native, steps, task_cap, quantum);
     limits.max_heap_cells = max_heap;
     limits.max_handles = max_handles;
+    if (pair) {
+        limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopePair;
+        limits.reject_first_resident_peer_head = stale_head;
+        limits.reject_first_resident_peer_result = stale_result;
+    }
     limits.schedule = &result.schedule;
     limits.observer = &observer;
     nvm::Execution execution(image, args, limits);
@@ -66,6 +73,10 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
             const auto before = execution.steps();
             const auto event = execution.advance_slice(allowance);
             check(execution.steps() - before <= allowance, "resident worker spent past its caller's exact slice");
+            if (pair && !result.first_pair_budget_refusal) {
+                const auto stats = execution.resident_scope_stats();
+                if (stats && stats->pair_budget_refusals) result.first_pair_budget_refusal = execution.steps();
+            }
             if (!event) continue;
             result.outcome = *event;
             break;
@@ -147,13 +158,107 @@ void reject(const nvr::Image& image, nvm::RunLimits limits, const char* text) {
     throw std::runtime_error("unsupported resident scope mode was admitted");
 }
 
+void verify_actual_pairs(const nvr::Image& image, const nvr::Image& controls) {
+    constexpr auto heap = std::uint64_t{1} << 26;
+    constexpr auto handles = std::uint64_t{1} << 32;
+    const auto pair_run = [&](const nvr::Image& media, unsigned slice, unsigned quantum,
+                              std::span<const std::string> args, bool stale_head = false,
+                              bool stale_result = false, std::uint64_t maximum_steps = 100'000) {
+        return run(media, true, slice, quantum, args, maximum_steps, 32, heap, handles, true, stale_head, stale_result);
+    };
+    const auto lifetime = [](const Snapshot& sample) {
+        check(sample.native && sample.native->workers_started == 2 && sample.native->workers_joined == 2 &&
+              sample.native->rooted_worker_blocks == sample.native->returned_frame_packets &&
+              sample.native->pairs_issued == sample.native->peer_steps_retired + sample.native->peer_steps_revoked &&
+              sample.native->paired_graph_overlaps <= sample.native->pairs_issued,
+              "W2 leaked a physical worker, exact root packet, or independently reserved peer credit");
+    };
+    for (unsigned quantum : {1U, 2U}) {
+        for (unsigned slice : {0U, 1U, 7U}) {
+            const auto canonical = run(controls, false, slice, quantum, {});
+            const auto pair = pair_run(controls, slice, quantum, {});
+            same(canonical, pair);
+            lifetime(pair);
+            check(pair.outcome.kind == nvm::Event::Kind::Completed && pair.outcome.status == 0,
+                  "ordinary two-resident source did not complete");
+            if (slice == 1) {
+                check(!pair.native->pairs_issued && pair.native->pair_budget_refusals && pair.first_pair_budget_refusal,
+                      "short caller slice issued a second frame or never reached real pair admission");
+                const auto limit = pair.first_pair_budget_refusal;
+                const auto a = run(controls, false, 7, quantum, {}, limit);
+                const auto b = pair_run(controls, 7, quantum, {}, false, false, limit);
+                same(a, b);
+                lifetime(b);
+                check(b.outcome.trap.kind == nvm::TrapKind::StepLimit && b.steps == limit &&
+                      b.native->pair_budget_refusals && !b.native->pairs_issued,
+                      "global shortage changed the reference StepLimit or began a partially funded pair");
+            } else {
+                check(pair.native->pairs_issued && pair.native->pairs_issued == pair.native->paired_graph_overlaps &&
+                      pair.native->pairs_issued == pair.native->peer_steps_retired,
+                      "two real rooted frames did not both cross native first nodes and retire canonically");
+            }
+            std::cout << "actual_w2 q=" << quantum << " slice=" << slice
+                      << " paired=" << pair.native->pairs_issued
+                      << " overlaps=" << pair.native->paired_graph_overlaps
+                      << " peer_retired=" << pair.native->peer_steps_retired
+                      << " capacity_refused=" << pair.native->pair_budget_refusals << '\n';
+        }
+        const std::array<std::string, 1> cancel{"cancel"};
+        const auto without = run(controls, false, 7, quantum, cancel);
+        const auto cancelled = pair_run(controls, 7, quantum, cancel);
+        same(without, cancelled);
+        lifetime(cancelled);
+        check(cancelled.outcome.kind == nvm::Event::Kind::Completed &&
+              cancelled.native->pair_cancel_refusals && !cancelled.native->pairs_issued,
+              "cancellation did not stop actual pair admission without losing ordinary child semantics");
+        const auto expected = run(controls, false, 0, quantum, {});
+        const auto stale_head = pair_run(controls, 0, quantum, {}, true, false);
+        const auto stale_result = pair_run(controls, 0, quantum, {}, false, true);
+        same(expected, stale_head);
+        same(expected, stale_result);
+        lifetime(stale_head);
+        lifetime(stale_result);
+        check(stale_head.native->pair_head_refusals == 1 && stale_head.native->pairs_issued &&
+              !stale_head.native->peer_steps_revoked && stale_result.native->peer_steps_revoked == 1 &&
+              !stale_result.native->pair_head_refusals && stale_result.native->peer_steps_retired,
+              "wrong FIFO head or stale evaluated result changed logical ownership/accounting");
+        std::cout << "actual_w2 q=" << quantum << " exact_head_refused=" << stale_head.native->pair_head_refusals
+                  << " stale_result_revoked=" << stale_result.native->peer_steps_revoked
+                  << " cancelled_pair_refusals=" << cancelled.native->pair_cancel_refusals << '\n';
+    }
+    const std::array<std::string, 2> bad{"overflow", "poll"};
+    const auto canonical_trap = run(controls, false, 7, 2, bad);
+    const auto native_trap = pair_run(controls, 7, 2, bad);
+    same(canonical_trap, native_trap);
+    lifetime(native_trap);
+    check(native_trap.outcome.kind == nvm::Event::Kind::Trapped && native_trap.native->peer_steps_revoked == 1 &&
+          native_trap.native->pairs_issued == native_trap.native->paired_graph_overlaps &&
+          native_trap.native->stopped_claims == 2,
+          "genuine poll-or-trap failure did not stop both exact claims with the peer unspent");
+    std::cout << "actual_w2 canonical_trap_revoked=" << native_trap.native->peer_steps_revoked
+              << " stopped_claims=" << native_trap.native->stopped_claims << '\n';
+
+    auto mode = settings(true, 100'000, 32, 1);
+    mode.scheduler_execution = nvm::SchedulerExecution::ResidentScopePair;
+    const auto native_trace = nvm::record(image, {}, {}, mode);
+    const auto oracle = settings(false, 100'000, 32, 1);
+    const auto ordinary_trace = nvm::record(image, {}, {}, oracle);
+    check(nvm::write_trace(native_trace) == nvm::write_trace(ordinary_trace) &&
+          nvm::replay(image, native_trace, {}, oracle).matches,
+          "W2 changed the ordinary legacy recording or reference replay");
+
+    mode.task_quantum = 3;
+    reject(image, mode, "pair profile");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        check(argc == 6, "expected ordinary resident-scope, host, channel, recursive, and heap-pressure fixtures");
+        check(argc == 7, "expected resident-scope, host, channel, recursive, heap-pressure, and pair controls");
         const auto image = load(argv[1]);
         const auto pressure = load(argv[5]);
+        const auto controls = load(argv[6]);
         const auto forbidden = load(argv[2]);
         const auto unsupported = load(argv[3]);
         const auto recursive = load(argv[4]);
@@ -303,6 +408,7 @@ int main(int argc, char** argv) {
                 (void)execution.begin_step(graph);
             });
         }
+        verify_actual_pairs(image, controls);
         return 0;
     } catch (const std::exception& failure) {
         std::cerr << failure.what() << '\n';

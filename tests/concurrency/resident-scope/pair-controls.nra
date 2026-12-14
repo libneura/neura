@@ -1,0 +1,45 @@
+import Std.Program as program;
+
+const busy = func -> int {
+    let total = 0;
+    for (let i = 0; i < 60; i++) {
+        total += i % 5;
+    }
+    return total;
+};
+
+const overflow_on_poll = func -> int {
+    let total = 0;
+    for (let i = 2147483633; i > 0; i++) {
+        total += i % 5;
+    }
+    return total;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        if (args.length == 2) {
+            scope {
+                let a = spawn overflow_on_poll();
+                let b = spawn busy();
+                let c = spawn busy();
+                let d = spawn busy();
+                if (a.join() + b.join() + c.join() + d.join() < 0) {
+                    return program.ExitCode.Failure;
+                }
+            }
+        } else {
+            scope (cancelled) {
+                let a = spawn busy();
+                let b = spawn busy();
+                let c = spawn busy();
+                let d = spawn busy();
+                if (args.length == 1) { cancelled.cancel(); }
+                if (a.join() + b.join() + c.join() + d.join() != 480) {
+                    return program.ExitCode.Failure;
+                }
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

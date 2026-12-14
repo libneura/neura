@@ -1692,6 +1692,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             "-DUNSUPPORTED=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/unsupported.nra"
             "-DRECURSIVE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/recursive.nra"
             "-DPRESSURE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/heap-pressure.nra"
+            "-DPAIR_CONTROLS=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/pair-controls.nra"
             "-DWITH_HOST=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/live-native-join-cohort.nra"
             "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/resident-scope"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/check.cmake")

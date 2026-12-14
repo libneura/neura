@@ -416,7 +416,7 @@ struct PreparedSpawnEvidence {
 };
 
 // Private interpreter execution policy. No CLI, SDK or default-mode promise.
-enum class SchedulerExecution : std::uint8_t { Reference, ResidentScope };
+enum class SchedulerExecution : std::uint8_t { Reference, ResidentScope, ResidentScopePair };
 
 struct ResidentScopeStats {
     std::uint64_t workers_started = 0, workers_joined = 0;
@@ -425,6 +425,9 @@ struct ResidentScopeStats {
     std::uint64_t stale_claims_refused = 0, stale_wakes_refused = 0, late_wakes_refused = 0, stopped_claims = 0;
     std::uint64_t rooted_worker_blocks = 0, returned_frame_packets = 0, worker_child_graphs = 0;
     std::uint64_t reference_operand_blocks = 0;
+    std::uint64_t pairs_issued = 0, paired_graph_overlaps = 0;
+    std::uint64_t peer_steps_retired = 0, peer_steps_revoked = 0;
+    std::uint64_t pair_budget_refusals = 0, pair_cancel_refusals = 0, pair_head_refusals = 0;
 };
 
 struct RunLimits {
@@ -564,6 +567,9 @@ struct RunLimits {
     // Null for ordinary execution. Never stages managed operands.
     PreparedSpawnEvidence* prepared_spawn_evidence = nullptr;
     SchedulerExecution scheduler_execution = SchedulerExecution::Reference;
+    // Internal only: exercise the real post-primary peer-result refusal.
+    bool reject_first_resident_peer_result = false;
+    bool reject_first_resident_peer_head = false;
 };
 
 // Chooses among the runnable tasks at a scheduling decision

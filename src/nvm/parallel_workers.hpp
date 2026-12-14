@@ -6,6 +6,7 @@
 #include <limits>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace neura::nvm {
@@ -95,6 +96,21 @@ public:
     // A Task identifies a logical admission, not a snapshot of its payload;
     // the caller retains responsibility for canonical continuation versioning.
     std::optional<Claim> try_take_exact_injection_claim(std::size_t worker, Task expected);
+    static constexpr std::size_t max_exact_injection_prefix = 8;
+    struct InjectionRequest {
+        std::size_t worker;
+        Task task;
+        // Omit only for a never-acquired admission. Otherwise the exact
+        // preceding strict tenure is required even if identities/slot match.
+        std::optional<Claim> previous;
+    };
+
+    // Acquire a nonempty exact FIFO prefix in order, in one transaction.
+    // Requests and empty output slots are caller-owned and remain unchanged
+    // on any refusal. Successful outputs are native ownership, not permission
+    // to publish VM effects, roots, or any user's logical scheduling event.
+    bool try_take_exact_injection_prefix(std::span<const InjectionRequest> requests,
+                                         std::span<std::optional<Claim>> claims);
     // Take only the specified peer's local head; does not wait for work
     // and never consumes injection or the caller's own local queue.
     std::optional<Claim> try_steal_claim(std::size_t worker, std::size_t peer);

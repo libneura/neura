@@ -10102,9 +10102,10 @@ private:
             // A wrong expected identity must leave both real queues intact.
             if (refuse_head) ++expected.generation;
             on_worker_at(1, [&] {
-                const auto claim = coordinator.try_take_exact_injection_claim(1, expected);
-                if (!claim) return;
-                if (refuse_head || claim->task() != *cell.task) std::terminate();
+                const ParallelWorkers::InjectionRequest exact{1, expected, cell.previous};
+                std::optional<ParallelWorkers::Claim> claim;
+                if (!coordinator.try_take_exact_injection_prefix(std::span(&exact, 1), std::span(&claim, 1))) return;
+                if (!claim || refuse_head || claim->task() != *cell.task) std::terminate();
                 verify_native_claim(1, cell, *claim);
                 prepared_peer = claim;
             });

@@ -127,6 +127,34 @@ ParallelWorkers::try_take_exact_injection_claim(std::size_t index, Task expected
     return claim_popped(index, pop(injection_));
 }
 
+bool ParallelWorkers::try_take_exact_injection_prefix(std::span<const InjectionRequest> requests,
+                                                         std::span<std::optional<Claim>> claims) {
+    if (ownership_ != Ownership::StrictClaims || requests.empty() || requests.size() != claims.size() ||
+        requests.size() > max_exact_injection_prefix) return false;
+    std::lock_guard lock(mutex_);
+    if (stopped_) return false;
+    auto slot = injection_.head;
+    // A read-only pass, including the last lane. No caller receipt, queue
+    // link, tenure, running slot or worker-local fairness state changes.
+    for (std::size_t i = 0; i < requests.size(); ++i) {
+        const auto& expected = requests[i];
+        if (slot == empty || expected.worker >= workers_.size() || claims[i]) return false;
+        const auto& worker = workers_[expected.worker];
+        if (worker.taking || worker.current != empty || ticket(slot) != expected.task) return false;
+        const auto& record = slots_[slot];
+        if (record.state != State::Runnable || record.worker != empty ||
+            record.tenure == std::numeric_limits<std::uint64_t>::max()) return false;
+        if (expected.previous ? Claim{expected.task, record.tenure} != *expected.previous : record.tenure != 0)
+            return false;
+        for (std::size_t j = 0; j < i; ++j)
+            if (requests[j].worker == expected.worker || requests[j].task == expected.task) return false;
+        slot = record.next;
+    }
+    for (std::size_t i = 0; i < requests.size(); ++i)
+        claims[i] = claim_popped(requests[i].worker, pop(injection_));
+    return true;
+}
+
 std::optional<ParallelWorkers::Claim> ParallelWorkers::try_steal_claim(std::size_t index, std::size_t peer) {
     if (ownership_ != Ownership::StrictClaims)
         throw std::logic_error("strict steal on legacy parallel coordinator");

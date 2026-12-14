@@ -18,28 +18,15 @@
 //   them cover the inlined blocks once the lengths are recomputed, and C
 //   counts every inlined block as the reference does.
 //
-// What is inlined (the limits of design 5.8, measured in program ops and
-// image blocks): the callee has a published function program whose entry 0
-// is at block 0 and reads only parameters, is not on the inline chain, sits at
-// most 4 levels deep, has at most 64 blocks and 400 ops after its own
-// inlining, and keeps the native program within 8 times the root's ops and
-// 20000. After its own inlining it has no Helper, no Call, no Leave and no
-// write-back: inlined code writes a frame only on the slow path of an
-// allocation or append (AllocObject, Append), which materializes every frame
-// of its state, runs the helper, and leaves at the helper's resume block. Its arguments and return
-// values fit the types of the slots they go to. A callee whose function has a storage region
-// operation (NVR 1.7), lifted or not, is never inlined: its regions belong to its own frame,
-// which only a call pushes, and its Return releases them through the return helper. Host, scheduler and message
-// exits are deoptimizations in function programs already.
+// The limits below apply after nested inlining. A callee must enter at
+// block 0, read only parameters there and fit the caller's argument and
+// result slots. A partial clone ends at a replayable block before the call
+// or helper commits. Region operations always execute with a real frame.
 //
-// Dispatch and closure sites: the exits the recorded tags select (at most 6,
-// not megamorphic) whose callees each pass those rules with at most 8 blocks
-// have their calls inlined, and a chain of class tests, one per recorded tag
-// in recording order, jumps to the exit's code before the generic Dispatch,
-// which every other tag reaches as before: a miss never deoptimizes. A table
-// with exactly one entry can use the direct-call limit. It still selects
-// the inlined call through the original dispatch. Wider calls and callees
-// with outlined helpers also pay separate caller and program growth limits.
+// Profiled dispatch sites test eligible recorded tags in order and fall
+// back to the original dispatch. Megamorphic sites have a smaller budget.
+// A single-entry table keeps the original dispatch check and can use the
+// direct-call limits without profiling.
 #include "tier3.hpp"
 
 #include "tier3_passes.hpp"

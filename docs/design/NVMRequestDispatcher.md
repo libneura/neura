@@ -1058,6 +1058,14 @@ A dead channel retains only that physical debt, not an undeliverable
 Return. This tests an authority and relay seam using a fixture transport
 sink; no live worker, socket listener, or guest role selects it.
 
+The optional SQLite/SDK fixture composes the compiled App and real SQLite
+provider across the NWM2 codec and packet ledger in one process. The child
+bridge drops a revoked Call that never queued, or retains an exact Return
+tombstone after a queued Call and VM cancellation. The fixture releases a
+held older provider and checks a successor route's actual signed output.
+Its admitted route and packet pump are fixture-owned; no prepared Ready
+handshake, Unix socket transport, listener, or installed role is enabled.
+
 #### Standalone provider prerequisite
 
 The optional Linux SQLite build includes a native test for a fixed,

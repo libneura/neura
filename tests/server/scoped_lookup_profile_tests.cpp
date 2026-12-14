@@ -1,3 +1,9 @@
+#ifdef NEURA_PRIVATE_LOOKUP_BRIDGE
+#include "server/private_lookup_relay.hpp"
+#include "server/scoped_lookup_child_bridge.hpp"
+#include "util/sha256.hpp"
+#include <sqlite3.h>
+#endif
 #include "server/scoped_lookup_profile.hpp"
 #include "server/scoped_lookup_wire.hpp"
 #include "server/scoped_lookup_vm.hpp"
@@ -9,6 +15,37 @@
 #include <iostream>
 #include <iterator>
 
+
+
+#ifdef NEURA_PRIVATE_LOOKUP_BRIDGE
+namespace neura::server::private_lookup {
+class OwnerProbe {
+    static inline std::atomic<bool> read_, release_;
+    static nvm::HostCompletion load(nvm::HostValue input) {
+        auto actual = read_catalog(std::move(input));
+        read_ = true;
+        if (!wait([] { return release_.load(); })) throw std::runtime_error("lookup fixture hold expired");
+        return actual;
+    }
+public:
+    template<class Check> static bool wait(Check predicate) {
+        const auto bound = Owner::Clock::now() + std::chrono::seconds(2);
+        do {
+            if (predicate()) return true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        } while (Owner::Clock::now() < bound);
+        return false;
+    }
+    static bool read() { return read_; }
+    static void release() { release_ = true; }
+    static Owner open(std::string bytes) {
+        read_ = release_ = false;
+        const auto pin = util::sha256_hex(bytes);
+        return Owner(1, std::move(bytes), pin, load);
+    }
+};
+} // namespace neura::server::private_lookup
+#endif
 
 namespace neura::server {
 
@@ -65,6 +102,26 @@ class ScopedLookupVmProbe {
         });
     }
 
+    static void observe_value(VM& vm, const VM::Offer& good) {
+        advance(vm, 2048, [&](const auto& event) {
+            if (vm.is(event, Op::Open)) {
+                const auto& arg = event.request.arguments;
+                require(arg.size() == 2 && arg[1].bits == 200 &&
+                        vm.vm_.scoped_host_request_scope(event.task,event.request.sequence) == good.receipt.owner.scope,
+                        "expected only in-memory diagnostic Open after lookup");
+                // Test-only acknowledgement to observe application bytes;
+                // no production output, writer lease, or HTTP success.
+                vm.vm_.deliver(event.request.sequence, nvm::HostCompletion::ok());
+            } else if (vm.is(event, Op::Chunk)) {
+                const auto& arg = event.request.arguments;
+                require(arg.size() == 2 && arg[1].bytes == "/?lookup:11:1:99:value:-42",
+                        "actual SDK App did not observe exact signed value or cancellation isolation");
+                return true;
+            }
+            return false;
+        });
+    }
+
 public:
     static void test(ScopedLookupProfileV4 profile) {
         using State = VM::Return;
@@ -90,23 +147,7 @@ public:
                 vm.complete(good, std::int64_t{-42}) == State::Delivered &&
                 vm.complete(good, scoped_lookup_wire::Error::Rejected) == State::Stale,
                 "live lookup did not deliver exactly one checked signed result");
-        advance(vm, 2048, [&](const auto& event) {
-            if (vm.is(event, Op::Open)) {
-                const auto& arg = event.request.arguments;
-                require(arg.size() == 2 && arg[1].bits == 200 &&
-                        vm.vm_.scoped_host_request_scope(event.task,event.request.sequence) == good.receipt.owner.scope,
-                        "expected only in-memory diagnostic Open after lookup");
-                // Test-only acknowledgement to observe application bytes;
-                // no production output, writer lease, or HTTP success.
-                vm.vm_.deliver(event.request.sequence, nvm::HostCompletion::ok());
-            } else if (vm.is(event, Op::Chunk)) {
-                const auto& arg = event.request.arguments;
-                require(arg.size() == 2 && arg[1].bytes == "/?lookup:11:1:99:value:-42",
-                        "actual SDK App did not observe exact signed value or cancellation isolation");
-                return true;
-            }
-            return false;
-        });
+        observe_value(vm,good);
         // A separate fixture proves cancel after delivery without assuming
         // that cooperative cancellation undoes already committed VM work.
         VM after(std::move(profile));
@@ -116,6 +157,126 @@ public:
                 after.complete(race, std::int64_t{12}) == State::Stale,
                 "cancel after logical result allowed a replacement Return");
     }
+
+#ifdef NEURA_PRIVATE_LOOKUP_BRIDGE
+    static void wire_bridge(ScopedLookupProfileV4 profile) {
+        using Bridge = ScopedLookupChildBridge;
+        namespace w = worker;
+        namespace wire = scoped_lookup_wire;
+        using Host = private_lookup::Relay;
+        using Gate = private_lookup::OwnerProbe;
+
+        sqlite3* db = nullptr;
+        const int opened = sqlite3_open(":memory:", &db);
+        std::unique_ptr<sqlite3, decltype(&sqlite3_close)> close(db, sqlite3_close);
+        require(opened == SQLITE_OK && sqlite3_exec(db, "CREATE TABLE catalog(key INTEGER PRIMARY KEY,value INTEGER);"
+                "INSERT INTO catalog VALUES(7,-42)", nullptr, nullptr, nullptr) == SQLITE_OK,
+                "wire fixture could not prepare SQLite catalog");
+        sqlite3_int64 size = 0;
+        std::unique_ptr<unsigned char, decltype(&sqlite3_free)> bytes(sqlite3_serialize(db,"main",&size,0), sqlite3_free);
+        require(bytes && size > 0 && size <= static_cast<sqlite3_int64>(private_lookup::catalog_limit),
+                "wire fixture catalog out of bounds");
+        close.reset();
+        auto provider = Gate::open({reinterpret_cast<const char*>(bytes.get()),static_cast<std::size_t>(size)});
+        struct Unhold { ~Unhold() { Gate::release(); } } unhold;
+        Host host(provider);
+        VM vm(std::move(profile));
+        Bridge vm_wire(vm);
+        w::WorkerMux mux({2,2048,4096,16,32,1,256});
+        const auto enqueue = [&](const w::MuxPacket& packet) {
+            const auto octets = w::encode_mux(packet);
+            const auto accepted = mux.accept(octets,packet.direction);
+            if (accepted == w::MuxResult::Accepted)
+                require(mux.pop(packet.key,packet.direction).has_value(),"mux accepted but did not register packet");
+            return accepted;
+        };
+        using enum w::Direction;
+        using enum w::FrameKind;
+        constexpr auto accepted = w::MuxResult::Accepted;
+        nvm::ServerRequest head;
+        head.method = "POST"; head.target = "/?lookup";
+        const auto assign = w::encode_assign(head);
+        const auto start = [&](w::MuxKey key) {
+            require(enqueue({key,HostToWorker,0,Assign,assign}) == accepted &&
+                    enqueue({key,HostToWorker,1,BodyEnd,{}}) == accepted,"mux fixture stage failed");
+        };
+
+        const auto unsent = lookup(vm);
+        constexpr w::MuxKey unused{1,1};
+        require(vm_wire.bind(unused,1,unsent) &&
+                vm_wire.pump(unused,0,[](const auto&) { return w::MuxResult::Backpressure; }) == Bridge::Send::Backpressure &&
+                vm_wire.cancel(unused) && !vm_wire.outstanding(unused) && !host.physical_debt(),
+                "unqueued call made a wire tombstone or provider obligation");
+        advance(vm,2048,[&](const auto& e) {
+            if (e.kind != nvm::Event::Kind::Cancel) return false;
+            require(e.sequence == unsent.receipt.sequence && vm.consume_cancel(),"unsent cancellation used another wait");
+            return true;
+        });
+        closed(vm,unsent.receipt.request);
+
+        constexpr w::MuxKey old{0,1};
+        constexpr w::MuxKey next{0,2};
+        const auto stage = [&](w::MuxKey key, const VM::Offer& offer) {
+            start(key);
+            require(vm_wire.bind(key,1,offer),"wrong child lookup binding");
+            const auto& r = offer.receipt;
+            const wire::Admission admitted{key,1,r.request.slot,r.request.domain,r.request.generation,r.owner.task,
+                                           r.owner.scope,r.sequence-1};
+            require(vm_wire.pump(key,0,[&](const w::MuxPacket& candidate) {
+                const auto raw = w::encode_mux(candidate);
+                const auto incoming = w::decode_mux(raw,WorkerToHost);
+                if (!incoming || enqueue(candidate) != accepted ||
+                    host.accept(*incoming,admitted,provider.generation(),offer.deadline) != Host::Intake::Staged)
+                    return w::MuxResult::Protocol;
+                return accepted;
+            }) == Bridge::Send::Queued,"real mux Call did not reach SQLite owner");
+            return wire::Identity{1,r.request.slot,r.request.domain,r.request.generation,r.owner.task,r.owner.scope,r.sequence};
+        };
+        const auto cancelled = lookup(vm);
+        const auto id = stage(old,cancelled);
+        require(Gate::wait(Gate::read) && host.revoke(old,id) &&
+                enqueue({old,HostToWorker,2,Cancel,{}}) == accepted && vm_wire.cancel(old),
+                "failed to cancel a real physically held lookup");
+        advance(vm,2048,[&](const auto& e) {
+            if (e.kind != nvm::Event::Kind::Cancel) return false;
+            require(e.sequence == cancelled.receipt.sequence && vm.consume_cancel(),"queued cancellation used another wait");
+            return true;
+        });
+        require(!vm.take(cancelled.receipt.request) && vm_wire.outstanding(old) && host.physical_debt(),
+                "cancel prematurely reclaimed wire or SQLite debt");
+        require(host.flush(old,[](auto,auto) { return Host::Send::Backpressure; }) == Host::Flush::Backpressure,
+                "cancelled host Return was not retained across queue pressure");
+        require(host.flush(old,[&](w::MuxKey key,std::span<const std::uint8_t> body) {
+            const w::MuxPacket reply{key,HostToWorker,3,Return,body};
+            require(enqueue(reply)==accepted && vm_wire.receive(reply)==VM::Return::Retired &&
+                    vm_wire.receive(reply)==VM::Return::Stale,"cancelled Return woke VM or retired twice");
+            return Host::Send::Queued;
+        }) == Host::Flush::Queued && !vm_wire.outstanding(old) && host.physical_debt(),"wire close repaid SQLite debt");
+        closed(vm,cancelled.receipt.request);
+        const auto rejected = w::encode_head({503,{},0});
+        require(enqueue({old,WorkerToHost,1,Head,rejected})==accepted &&
+                enqueue({old,WorkerToHost,2,BodyEnd,{}})==accepted &&
+                enqueue({old,WorkerToHost,3,Done,{}})==accepted && mux.retire(old),"old wire incarnation stayed live");
+        Gate::release();
+        require(Gate::wait([&] { return !host.physical_debt(); }),"actual SQLite debt did not quiesce");
+
+        const auto good = lookup(vm);
+        (void)stage(next,good);
+        require(Gate::wait([&] {
+            return host.flush(next,[&](w::MuxKey key,std::span<const std::uint8_t> body) {
+                const w::MuxPacket reply{key,HostToWorker,2,Return,body};
+                // Compare the wrong physical incarnation before committing the good bytes.
+                const w::MuxPacket stale{old,HostToWorker,3,Return,body};
+                require(vm_wire.receive(stale)==VM::Return::Stale && enqueue(reply)==accepted &&
+                        vm_wire.receive(reply)==VM::Return::Delivered &&
+                        vm_wire.receive(reply)==VM::Return::Stale,"successor received nonexact SQLite Return");
+                return Host::Send::Queued;
+            }) == Host::Flush::Queued;
+        }) && !host.physical_debt(),"live SQLite Return did not retire");
+        observe_value(vm,good);
+        std::cout << "stock SDK VM / NWM2 / pinned SQLite same-process fixture: real signed result and cancellation ownership\n";
+    }
+#endif
 };
 
 } // namespace neura::server
@@ -323,7 +484,13 @@ int main(int argc, char** argv) {
         else if (argc == 3 && std::string_view(argv[1]) == "--compiled-vm-receipts") {
             ScopedLookupVmProbe::test(ScopedLookupProfileV4::verify(load_compiled(argv[2])));
             std::cout << "actual SDK App: scoped lookup delivery, cancellation tombstone and stale Return\n";
-        } else throw std::invalid_argument("expected --compiled-v4 or --compiled-vm-receipts with SDK images");
+        }
+#ifdef NEURA_PRIVATE_LOOKUP_BRIDGE
+        else if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-bridge") {
+            ScopedLookupVmProbe::wire_bridge(ScopedLookupProfileV4::verify(load_compiled(argv[2])));
+        }
+#endif
+        else throw std::invalid_argument("expected --compiled-v4 or --compiled-vm-receipts with SDK images");
         return 0;
     }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

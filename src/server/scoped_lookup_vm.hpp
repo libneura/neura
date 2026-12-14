@@ -136,6 +136,26 @@ public:
     }
 
 private:
+    friend class ScopedLookupChildBridge;
+
+    void require_owner() const { routes_.require_owner(); }
+
+    bool valid_offer(const Offer& offer) {
+        routes_.require_owner();
+        routes_.expire();
+        const auto i = offer.receipt.request.slot;
+        const auto* route = routes_.find(offer.receipt.request);
+        return i < calls_.size() && calls_[i] == offer && route &&
+            routes_.can_settle(offer.receipt, *route, routes_.sample_now());
+    }
+    void abandon_offer(const Offer& offer) {
+        routes_.require_owner();
+        const auto i = offer.receipt.request.slot;
+        if (i >= calls_.size() || calls_[i] != offer)
+            throw std::logic_error("abandoned lookup was not owned");
+        (void)routes_.cancel(offer.receipt.request);
+        calls_[i].reset();
+    }
     friend class ScopedLookupVmProbe; // Diagnostic output consumer, never installed.
     bool is(const nvm::Event& e, Op op) const {
         return e.kind == nvm::Event::Kind::HostRequest && e.overlapping && !e.started &&
@@ -174,4 +194,4 @@ private:
     std::array<std::uint64_t, ScopedLookupProfileV4::lanes> consumed_{};
 };
 
-} // namespace neura::server
+} // namespace neura::serverdiff --git a/tests/server/scoped_lookup_profile_tests.cpp b/tests/server/scoped_lookup_profile_tests.cpp

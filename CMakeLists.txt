@@ -2133,6 +2133,11 @@ if(BUILD_TESTING AND NEURA_SDK)
 
         add_executable(neura_scoped_lookup_profile_tests tests/server/scoped_lookup_profile_tests.cpp)
         target_link_libraries(neura_scoped_lookup_profile_tests PRIVATE neura_server_worker neura_nvm Threads::Threads)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET neura_sqlite3)
+            target_sources(neura_scoped_lookup_profile_tests PRIVATE src/server/private_sqlite_lookup.cpp)
+            target_compile_definitions(neura_scoped_lookup_profile_tests PRIVATE NEURA_PRIVATE_LOOKUP_BRIDGE)
+            target_link_libraries(neura_scoped_lookup_profile_tests PRIVATE neura_hash neura_sqlite3)
+        endif()
         neura_target_defaults(neura_scoped_lookup_profile_tests)
         add_test(NAME server-private-scoped-lookup-profile COMMAND neura_scoped_lookup_profile_tests)
         set_tests_properties(server-private-scoped-lookup-profile PROPERTIES TIMEOUT 15 LABELS nvm-scheduler-diagnostics)
@@ -2825,6 +2830,16 @@ if(BUILD_TESTING AND NEURA_SDK)
                 --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
                 --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-sdk-test")
             set_tests_properties(server-private-scoped-lookup-sdk PROPERTIES TIMEOUT 150 LABELS nvm-scheduler-diagnostics)
+            if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET neura_sqlite3)
+                add_test(NAME server-private-scoped-lookup-bridge COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-wire-bridge
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-bridge-test")
+                set_tests_properties(server-private-scoped-lookup-bridge PROPERTIES TIMEOUT 150 LABELS nvm-scheduler-diagnostics)
+            endif()
         endif()
         if(TARGET neura-private-staged-service AND TARGET neurac)
             add_test(NAME server-private-staged-service-runner COMMAND "${Python3_EXECUTABLE}"

@@ -2060,6 +2060,17 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     neura_target_defaults(neura_blocking_pool_tests)
     add_test(NAME nvm-blocking-pool COMMAND neura_blocking_pool_tests)
     set_tests_properties(nvm-blocking-pool PROPERTIES TIMEOUT 15)
+
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET neura_sqlite3)
+        add_executable(neura_private_sqlite_lookup_tests
+            src/nvm/blocking_pool.cpp src/server/private_sqlite_lookup.cpp
+            tests/server/private_sqlite_lookup_tests.cpp)
+        target_include_directories(neura_private_sqlite_lookup_tests PRIVATE src)
+        target_link_libraries(neura_private_sqlite_lookup_tests PRIVATE neura_hash neura_sqlite3 Threads::Threads)
+        neura_target_defaults(neura_private_sqlite_lookup_tests)
+        add_test(NAME server-private-sqlite-lookup COMMAND neura_private_sqlite_lookup_tests)
+        set_tests_properties(server-private-sqlite-lookup PROPERTIES TIMEOUT 15)
+    endif()
 endif()
 
 if(BUILD_TESTING AND NEURA_SDK)

@@ -1023,3 +1023,16 @@ lines reuse the last sample rather than claiming a final VM counter.
 At the wall-time bound, reason `canary_lifetime` uses the existing planned
 drain and exact process reap. This is a short same-heap continuity check,
 not a production policy, throughput benchmark or 24-hour qualification.
+
+#### Standalone provider prerequisite
+
+The optional Linux SQLite build includes a native test for a fixed,
+parameterized scalar read on a private copy of a small approved SQLite
+snapshot. Only the host supplies the pinned bytes; no file path, SQL
+text, provider configuration or native handle crosses the job boundary.
+The owner issues one detached job at a time and refuses replacement
+until it stops. A cancellation or expired deadline revokes delivery
+without reclaiming that physical slot early. Route incarnations must
+not be reused. The native test holds the result of a real query before
+publication; it proves physical job accounting, not cancellation of an
+arbitrary database operation or any live guest/service integration.

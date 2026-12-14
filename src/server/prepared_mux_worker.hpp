@@ -47,6 +47,10 @@ public:
     static constexpr auto leased_scoped_duplex_role = "scoped-duplex-reviewed-leased-v3";
     static constexpr auto lookup_transport_fixture_role = "scoped-lookup-prepared-fixture-v4";
     static constexpr auto lookup_overlap_fixture_role = "scoped-lookup-overlap-fixture-v4";
+    static constexpr auto reviewed_lookup_worker_role = "scoped-lookup-reviewed-prepared-v4";
+    static constexpr auto reviewed_lookup_abort_role = "scoped-lookup-reviewed-prepared-v4-ingress-abort";
+    static constexpr auto reviewed_lookup_permit_role = "scoped-lookup-reviewed-prepared-v4-controlled-permit";
+    static constexpr auto reviewed_lookup_capacity_role = "scoped-lookup-reviewed-prepared-v4-escrow-capacity";
 
     static bool spawn_supported() noexcept;
     static PreparedMuxProcess start(const std::filesystem::path& host_executable, const std::filesystem::path& image,
@@ -77,6 +81,11 @@ public:
     static PreparedMuxProcess start_leased_scoped_duplex(const PreparedMuxImage&, Clock::time_point deadline);
     static PreparedMuxProcess start_lookup_transport_fixture(const PreparedMuxImage&, Clock::time_point deadline);
     static PreparedMuxProcess start_lookup_overlap_fixture(const PreparedMuxImage&, Clock::time_point deadline);
+    // Dedicated noninstalled dispatcher only; this role has independent Ready.
+    static PreparedMuxProcess start_reviewed_lookup_worker(const PreparedMuxImage&, Clock::time_point deadline);
+    static PreparedMuxProcess start_reviewed_lookup_abort(const PreparedMuxImage&, Clock::time_point deadline);
+    static PreparedMuxProcess start_reviewed_lookup_permit(const PreparedMuxImage&, Clock::time_point deadline);
+    static PreparedMuxProcess start_reviewed_lookup_capacity(const PreparedMuxImage&, Clock::time_point deadline);
 
     ~PreparedMuxProcess();
     PreparedMuxProcess(PreparedMuxProcess&& other) noexcept;
@@ -91,7 +100,7 @@ public:
     void terminate() noexcept;
 
 private:
-    enum class Profile { BodylessApp, ScopedFixture, ReviewedScopedApp, IsolatedDispatchFixture, OutboundStreamFixture, ReviewedOutboundStream, ReviewedScopedStream, LeasedScopedStream, BoundedIngressFixture, CreditedIngress, LeasedScopedDuplex, LookupTransportFixture, LookupOverlapFixture };
+    enum class Profile { BodylessApp, ScopedFixture, ReviewedScopedApp, IsolatedDispatchFixture, OutboundStreamFixture, ReviewedOutboundStream, ReviewedScopedStream, LeasedScopedStream, BoundedIngressFixture, CreditedIngress, LeasedScopedDuplex, LookupTransportFixture, LookupOverlapFixture, ReviewedLookupWorker, ReviewedLookupAbort, ReviewedLookupPermit, ReviewedLookupCapacity };
     static PreparedMuxProcess start_profile(const std::filesystem::path&, const PreparedMuxImage&,
                                              std::size_t, Clock::time_point, std::stop_token, Profile);
     PreparedMuxProcess(int channel, pid_t pid) : channel_(channel), pid_(pid) {}
@@ -120,6 +129,10 @@ int run_prepared_leased_scoped_stream(int argc, char** argv, PreparedScopedFacto
 int run_prepared_leased_scoped_duplex(int argc, char** argv, PreparedScopedFactory);
 int run_prepared_lookup_transport_fixture(int argc, char** argv, PreparedScopedFactory);
 int run_prepared_lookup_overlap_fixture(int argc, char** argv, PreparedScopedFactory);
+int run_prepared_reviewed_lookup_worker(int argc, char** argv, PreparedScopedFactory);
+int run_prepared_reviewed_lookup_abort(int argc, char** argv, PreparedScopedFactory);
+int run_prepared_reviewed_lookup_permit(int argc, char** argv, PreparedScopedFactory);
+int run_prepared_reviewed_lookup_capacity(int argc, char** argv, PreparedScopedFactory);
 
 using PreparedReviewedAppFactory = std::unique_ptr<PreparedScopedFixture>(*)(
     int channel, ScopedAppProfileV1, std::size_t request_limit);

@@ -64,7 +64,7 @@
     std::optional<Event> tier_step(std::vector<std::int64_t>& scratch) {
         // Charge the step and check the inputs, deferring their lanes.
         if (auto event = begin_active_step<false, true>()) return event;
-        auto& plan = *active_plan_;
+        auto& plan = *tier0_workspace_.plan;
         if (times_) {
             const bool lowered = plan.tier == BlockPlan::Tier::Lifted || plan.tier == BlockPlan::Tier::Wired ||
                                  plan.tier == BlockPlan::Tier::Empty;
@@ -75,8 +75,8 @@
             ++tier_steps_.empty;
             return finish_tier_step(TierLanes::None, 0);
         case BlockPlan::Tier::Wired:
-            gather_inputs(*active_block_);
-            if (tier_check_) check_tier(*active_block_, plan, nvr::absent, scratch);
+            gather_inputs(*tier0_workspace_.block);
+            if (tier_check_) check_tier(*tier0_workspace_.block, plan, nvr::absent, scratch);
             ++tier_steps_.wired;
             return finish_tier_step(TierLanes::Wired, 0);
         case BlockPlan::Tier::Counting: {
@@ -96,7 +96,7 @@
         }
         case BlockPlan::Tier::Lifted: {
             const auto& lowered = *plan.lifted;
-            gather_inputs(*active_block_);
+            gather_inputs(*tier0_workspace_.block);
             const auto exit = lift::execute(lowered, std::span(tier_inputs_).first(lowered.input_widths.size()),
                                             std::span(tier_outputs_).first(lowered.outputs.size()),
                                             tier_registers_);
@@ -106,7 +106,7 @@
                 ++tier_steps_.declined;
                 return finish_reference_step(scratch, true);
             }
-            if (tier_check_) check_tier(*active_block_, plan, *exit, scratch);
+            if (tier_check_) check_tier(*tier0_workspace_.block, plan, *exit, scratch);
             ++tier_steps_.lifted;
             return finish_tier_step(TierLanes::Lifted, *exit);
         }
@@ -167,19 +167,19 @@
     // Commits exit `exit` (for a wired block, the exit its selector lanes
     // name) as finish_active_step commits the reference outputs.
     std::optional<Event> finish_tier_step(TierLanes lanes, std::uint32_t exit) {
-        const auto& block = *std::exchange(active_block_, nullptr);
+        const auto& block = *std::exchange(tier0_workspace_.block, nullptr);
         struct Scope {
             State& state;
             ~Scope() { state.tier_lanes_ = TierLanes::None; }
         } scope{*this};
         tier_lanes_ = lanes;
-        tier_plan_ = active_plan_;
+        tier_plan_ = tier0_workspace_.plan;
         try {
             if (lanes == TierLanes::Wired && block.exits.size() > 1) {
                 // As select() decodes the selector lanes, which are bits.
                 exit = 0;
-                for (std::uint32_t i = 0; i < active_plan_->selector_lanes; ++i) {
-                    exit |= static_cast<std::uint32_t>(wired_lane(*active_plan_, block.selector_start + i)) << i;
+                for (std::uint32_t i = 0; i < tier0_workspace_.plan->selector_lanes; ++i) {
+                    exit |= static_cast<std::uint32_t>(wired_lane(*tier0_workspace_.plan, block.selector_start + i)) << i;
                 }
                 if (exit >= block.exits.size()) {
                     fault(TrapKind::InvalidSelector, "selector " + std::to_string(exit) + " for " +

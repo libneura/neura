@@ -157,11 +157,13 @@ inline std::vector<std::uint8_t> encode(const Message& value) {
     return output;
 }
 
-inline std::optional<Message> decode(std::span<const std::uint8_t> input, bool duplex = false) {
+// The authenticated adapter selects a profile-specific Call bound. The
+// established V2/V3 decoders below always keep their original limits.
+inline std::optional<Message> decode_bounded(std::span<const std::uint8_t> input, std::uint32_t call_limit) {
     if (input.size() != 56) return {};
     const auto call = static_cast<std::uint32_t>(mux::read_le(input.first(4)));
     const auto phase = mux::read_le(input.subspan(4, 4));
-    if (!call || call > (duplex ? duplex_call_limit : Lease::chunks_limit + 2) ||
+    if (!call || call > call_limit ||
         (phase != open_code && phase != chunk_code && phase != finish_code)) return {};
     const auto domain = mux::read_le(input.subspan(8, 8)), generation = mux::read_le(input.subspan(16, 8));
     const auto slot = static_cast<std::uint32_t>(mux::read_le(input.subspan(24, 4)));
@@ -171,6 +173,10 @@ inline std::optional<Message> decode(std::span<const std::uint8_t> input, bool d
     return Message{call, {{domain, generation, slot}, {task, scope}, sequence,
                           phase == open_code ? Lease::Kind::Open : phase == chunk_code ? Lease::Kind::Chunk : Lease::Kind::Finish},
                    ok == 1};
+}
+
+inline std::optional<Message> decode(std::span<const std::uint8_t> input, bool duplex = false) {
+    return decode_bounded(input,duplex ? duplex_call_limit : Lease::chunks_limit+2);
 }
 
 struct Admission {

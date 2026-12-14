@@ -64,8 +64,9 @@ void same(const Outcome& a, const Outcome& b) {
           a.run.trap.function == b.run.trap.function && a.run.trap.block == b.run.trap.block &&
           a.run.trap.callers == b.run.trap.callers, "overlap GC altered reference trap");
     check(b.evidence.escrow_packets_registered == b.evidence.escrow_packets_unpinned &&
-          b.evidence.leases_issued == b.evidence.leases_settled,
-          "escrow packet or worker lease remained live after run");
+          b.evidence.leases_issued == b.evidence.leases_settled &&
+          b.evidence.workers_started == b.evidence.workers_stopped,
+          "escrow packet, worker lease or physical worker remained live after run");
 }
 
 } // namespace

@@ -3,6 +3,7 @@
 #ifdef __linux__
 #include "server/bodyless_app_exchange.hpp"
 #include "server/scoped_stream_wire.hpp"
+#include "server/scoped_ingress_credit.hpp"
 #include "server/scoped_stream_profile.hpp"
 #include "nvm/reactor_wakeup.hpp"
 
@@ -252,7 +253,7 @@ private:
         nvm::ReactorWakeup notice{1};
         const nvm::ReactorWakeup::Publisher notify;
         std::optional<std::size_t> grant{};
-        std::vector<std::uint8_t> chunk{};
+        bounded_ingress::CreditedChunk chunk{};
         bool complete = false;
     };
 
@@ -278,10 +279,10 @@ private:
         std::optional<std::string> chunk{};
         std::vector<std::uint8_t> request{};
         std::optional<MuxDeadline> grant{};
-        std::optional<bounded_ingress::Credit> input_credit{};
+        bounded_ingress::CreditWindow input_credit{};
         std::optional<transport::Admission> admission{};
         std::size_t body_sent = 0;
-        bool credit_returned = false, marker_returned = false, input_committed = false;
+        bool marker_returned = false, input_committed = false;
         std::uint64_t generation = 0, sequence = 0;
         std::uint32_t calls = 0;
         bool sent_end = false, sent_cancel = false, headed = false, streaming = false;
@@ -343,8 +344,7 @@ private:
         {
             const std::lock_guard lock(owner_);
             if (job.cancelled || job.done || Clock::now() >= job.deadline) return std::nullopt;
-            if (!upload.chunk.empty()) throw std::logic_error("duplicate scoped input byte credit");
-            upload.chunk = std::move(data);
+            if (!upload.chunk.stage(std::move(data))) throw std::logic_error("invalid scoped input byte credit");
             upload.complete = cursor.done;
             account_staged();
             wake();
@@ -591,18 +591,15 @@ private:
         case FrameKind::Call: {
             if (duplex_) {
                 if (const auto authority = bounded_ingress::decode_credit(frame.body)) {
-                    if (lane.input_credit || lane.credit_returned || lane.admission || lane.headed || !job.upload ||
-                        (lane.sent_end && !job.cancelled) || authority->call != lane.calls + 1 ||
-                        lane.body_sent >= job.upload->expected || authority->offset != lane.body_sent ||
-                        authority->maximum != std::min(bounded_ingress::chunk_limit, job.upload->expected - lane.body_sent))
+                    if (lane.admission || lane.headed || !job.upload || (lane.sent_end && !job.cancelled) ||
+                        !lane.input_credit.accept_published(*authority,lane.calls,lane.body_sent,job.upload->expected))
                         return false;
-                    lane.input_credit = authority;
                     lane.calls = authority->call;
                     if (!job.cancelled) job.upload->grant = authority->maximum;
                     return true;
                 }
                 if (const auto marker = transport::decode_admission(frame.body)) {
-                    if (!lane.input_committed || lane.admission || lane.input_credit || lane.headed || marker->call != lane.calls + 1)
+                    if (!lane.input_committed || lane.admission || lane.input_credit.pending() || lane.headed || marker->call != lane.calls + 1)
                         return false;
                     lane.admission = marker;
                     lane.calls = marker->call;
@@ -695,7 +692,7 @@ private:
             if (lane.admission && !lane.marker_returned)
                 return lane.marker_returned = send(*lane.key, lane.sequence, FrameKind::Return,
                                                     transport::encode_admission(*lane.admission));
-            if (lane.input_credit || !lane.sent_end) return next_input(lane, job);
+            if (lane.input_credit.pending() || !lane.sent_end) return next_input(lane, job);
         } else if (!lane.sent_end) return lane.sent_end = send(*lane.key, lane.sequence, FrameKind::BodyEnd);
         if (!lane.pending) return false;
         auto& writer = *job.writer;
@@ -725,30 +722,27 @@ private:
 
     bool next_input(Lane& lane, Job& job) {
         auto& upload = *job.upload;
-        if (job.cancelled && lane.credit_returned) {
-            lane.input_credit.reset();
-            lane.credit_returned = false;
-        }
-        if (lane.input_credit && !lane.credit_returned && (job.cancelled || !upload.chunk.empty())) {
-            if (!send(*lane.key, lane.sequence, FrameKind::Return, bounded_ingress::encode_credit(*lane.input_credit)))
-                return false;
-            lane.credit_returned = true;
-            if (job.cancelled) { lane.input_credit.reset(); lane.credit_returned = false; }
+        auto& credit = lane.input_credit;
+        if (job.cancelled && credit.echoed()) credit.clear();
+        if (credit.pending() && !credit.echoed() && (job.cancelled || !upload.chunk.empty())) {
+            const auto permit = *credit.pending();
+            if (!send(*lane.key, lane.sequence, FrameKind::Return, bounded_ingress::encode_credit(permit))) return false;
+            if (!credit.echo(permit)) throw std::logic_error("scoped duplex lost its queued credit echo");
+            if (job.cancelled) credit.clear();
             return true;
         }
-        if (!job.cancelled && lane.input_credit && lane.credit_returned && !upload.chunk.empty()) {
-            if (upload.chunk.size() > lane.input_credit->maximum)
-                throw std::logic_error("scoped duplex body credit overrun");
-            if (!send(*lane.key, lane.sequence, FrameKind::BodyChunk, upload.chunk)) return false;
+        if (!job.cancelled && credit.echoed() && !upload.chunk.empty()) {
+            if (!credit.permits(upload.chunk.size())) throw std::logic_error("scoped duplex body credit overrun");
+            if (!send(*lane.key, lane.sequence, FrameKind::BodyChunk, upload.chunk.bytes())) return false;
             lane.body_sent += upload.chunk.size();
             chunk_peak_ = std::max(chunk_peak_, upload.chunk.size());
             upload.chunk.clear();
-            lane.input_credit.reset();
-            lane.credit_returned = false;
+            credit.clear();
             account_staged();
             return true;
         }
-        if (!lane.sent_end && (job.cancelled || (upload.complete && lane.body_sent == upload.expected && !lane.input_credit))) {
+        if (!lane.sent_end && (job.cancelled ||
+                (upload.complete && lane.body_sent == upload.expected && !credit.pending()))) {
             if (!send(*lane.key, lane.sequence, FrameKind::BodyEnd)) return false;
             lane.sent_end = true;
             lane.input_committed = !job.cancelled;

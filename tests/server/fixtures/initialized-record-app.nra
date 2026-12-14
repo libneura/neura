@@ -1,0 +1,42 @@
+import Std.App as app;
+import Std.Program as program;
+import Std.Core.Result as result;
+import Std.Service.Recordseed as seedrecord;
+import * from Std.Core.Unit;
+
+let ambient_starts: int64 = 0;
+let pure_cold_starts: int64 = 0;
+
+const cold = func(config: int64, code: uint32) -> seedrecord.Cell {
+    if (code != (1481454593 as uint32)) {
+        trap_with_message("record checkpoint authority mismatched");
+    }
+    pure_cold_starts += 1;
+    return seedrecord.create(config);
+};
+
+const service = func(context: app.Context) -> result.Result<Unit> {
+    ambient_starts += 1;
+    last config: int64 = 400;
+    last cached = match (seedrecord.read(config)) {
+        seedrecord.Read.Ok(fields) => new seedrecord.Cell(fields[0], fields[1]),
+        seedrecord.Read.Error(code) => cold(config,code),
+    };
+    return context.serve(app.handler_of(new func(request: app.Request) -> result.Result<app.Response> {
+        last before = cached.left_value();
+        last right = cached.right_value();
+        let delta: int64 = 10;
+        if (request.query == "peer") { delta = 20; }
+        if (request.query == "later") { delta = 30; }
+        cached.change(delta);
+        last text = request.query + ":" + ambient_starts.to_string() + ":" + pure_cold_starts.to_string() +
+            ":" + before.to_string() + ":" + right.to_string() + ":" +
+            cached.left_value().to_string() + ":" + cached.right_value().to_string();
+        return result.Result<app.Response>.Ok(app.text(200,text));
+    }));
+};
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode =>
+        app.run(new func(context: app.Context) -> result.Result<Unit> => service(context));
+);

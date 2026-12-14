@@ -176,8 +176,9 @@ public:
 private:
     friend class VersionedAppRoot;
     friend class InitializedAppSeed;
+    friend class InitializedAppRecord;
 
-    enum class Profile { Bodyless, VersionedPreview, PureSeed };
+    enum class Profile { Bodyless, VersionedPreview, PureSeed, PureRecordCheckpoint };
 
     // Separately verified fixture profiles may authorize these exact
     // private names only. None can override a stock App role, widen the
@@ -189,6 +190,7 @@ private:
                    signature.name == "neura.service.preview.stage_i64" ||
                    signature.name == "neura.service.preview.await_i64";
         if (profile == Profile::PureSeed) return signature.name == "neura.service.snapshot.seed_i64";
+        if (profile == Profile::PureRecordCheckpoint) return signature.name == "neura.service.snapshot.record_i64_pair";
         return false;
     }
 

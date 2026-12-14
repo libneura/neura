@@ -1,6 +1,9 @@
 #pragma once
 
 #include "host.hpp"
+#ifdef __linux__
+#include "reactor_wakeup.hpp"
+#endif
 
 #include <chrono>
 #include <cstddef>
@@ -17,6 +20,19 @@ namespace neura::nvm {
 class BlockingPool {
     struct Job;
     struct Queue;
+#ifdef __linux__
+    // This opt-in adapter can only contain a generation-tagged publisher.
+    // Keep the native notifier behind its typed trampoline so callers that
+    // only use ordinary jobs need not link the Linux reactor implementation.
+    struct PhysicalWake {
+        explicit PhysicalWake(ReactorWakeup::Publisher publisher)
+            : publisher(std::move(publisher)),
+              publish([](const ReactorWakeup::Publisher& p) noexcept { (void)p.notify(); }) {}
+        const ReactorWakeup::Publisher publisher;
+        void (*const publish)(const ReactorWakeup::Publisher&) noexcept;
+        void notify() const noexcept { publish(publisher); }
+    };
+#endif
 
 public:
     using Clock = std::chrono::steady_clock;
@@ -67,6 +83,16 @@ public:
     bool belongs_to_current_process() const noexcept;
 
     Submission submit(Work work, HostValue input, std::optional<Clock::time_point> deadline = std::nullopt);
+#ifdef __linux__
+    // The caller registers one bounded reactor slot before submission and
+    // owns retirement of that exact key. Unlike Ticket::wait_source(), this
+    // does not signal logical Cancel/Expired: it fires only after the
+    // physical slot/work has relinquished its detached input.
+    Submission submit_with_physical_wake(Work work, HostValue input,
+            std::optional<Clock::time_point> deadline, ReactorWakeup::Publisher publisher) {
+        return submit_impl(work,std::move(input),deadline,std::make_unique<PhysicalWake>(std::move(publisher)));
+    }
+#endif
 
     // Close admission, discard queued jobs, and wait for running calls to
     // return. No forceful interruption or detached threads. Safe to call
@@ -75,6 +101,9 @@ public:
     void shutdown();
 
 private:
+#ifdef __linux__
+    Submission submit_impl(Work,HostValue,std::optional<Clock::time_point>,std::unique_ptr<PhysicalWake>);
+#endif
     void run();
 
     std::unique_ptr<Queue> queue_;

@@ -46,8 +46,69 @@ def lookup_preflight(args, root, bin_dir, library):
     subprocess.run([args.fixture, "--compiled-vm-receipts", good], check=True, timeout=10)
     if args.private_lookup_wire_bridge:
         subprocess.run([args.fixture, "--compiled-lookup-bridge", good], check=True, timeout=10)
+    if args.private_lookup_reviewed_http_supervised_debt:
+        result = subprocess.run([args.fixture, "--compiled-lookup-reviewed-http-supervised-debt", good], timeout=20)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
+    if args.private_lookup_reviewed_http_capacity:
+        result = subprocess.run([args.fixture, "--compiled-lookup-reviewed-http-capacity", good], timeout=20)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
+    if args.private_lookup_reviewed_http_controlled_permit:
+        result = subprocess.run([args.fixture, "--compiled-lookup-reviewed-http-controlled-permit", good], timeout=20)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
+    if args.private_lookup_reviewed_http_ingress_abort:
+        result = subprocess.run([args.fixture, "--compiled-lookup-reviewed-http-ingress-abort", good], timeout=20)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
+    if args.private_lookup_reviewed_http_assigned_loss:
+        result = subprocess.run([args.fixture, "--compiled-lookup-reviewed-http-assigned-loss", good], timeout=20)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
+    if args.private_lookup_reviewed_http:
+        result = subprocess.run([args.fixture, "--compiled-lookup-reviewed-http", good], timeout=20)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
+    if args.private_lookup_reviewed_host_relay:
+        result = subprocess.run([args.fixture, "--compiled-lookup-reviewed-host-relay", good], timeout=20)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
+    if args.private_lookup_reviewed_prepared:
+        result = subprocess.run([args.fixture, "--compiled-lookup-reviewed-prepared", good, v3], timeout=20)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
+    if args.private_lookup_v4_escrow:
+        subprocess.run([args.fixture, "--compiled-lookup-v4-escrow", good], check=True, timeout=15)
+    if args.private_lookup_controlled_permit:
+        subprocess.run([args.fixture, "--compiled-lookup-controlled-permit", good], check=True, timeout=15)
+    if args.private_lookup_reviewed_worker:
+        subprocess.run([args.fixture, "--compiled-lookup-reviewed-worker", good], check=True, timeout=15)
     if args.private_lookup_owned_overlap:
         subprocess.run([args.fixture, "--compiled-lookup-owned-overlap", good], check=True, timeout=15)
+    if args.private_lookup_http_reset:
+        result = subprocess.run([args.fixture, "--compiled-lookup-http-reset", good], timeout=15)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
+    if args.private_lookup_http_owners:
+        result = subprocess.run([args.fixture, "--compiled-lookup-http-owners", good], timeout=15)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
+    if args.private_lookup_owner_exchange:
+        result = subprocess.run([args.fixture, "--compiled-lookup-owner-exchange", good], timeout=15)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
     if args.private_lookup_outer_cancel:
         result = subprocess.run([args.fixture, "--compiled-lookup-outer-cancel", good], timeout=15)
         if result.returncode == 77:
@@ -84,7 +145,21 @@ def main():
     profiles.add_argument("--private-lookup-wire-bridge", action="store_true")
     profiles.add_argument("--private-lookup-prepared", action="store_true")
     profiles.add_argument("--private-lookup-outer-overlap", action="store_true")
+    profiles.add_argument("--private-lookup-http-reset", action="store_true")
+    profiles.add_argument("--private-lookup-http-owners", action="store_true")
+    profiles.add_argument("--private-lookup-owner-exchange", action="store_true")
     profiles.add_argument("--private-lookup-outer-cancel", action="store_true")
+    profiles.add_argument("--private-lookup-reviewed-host-relay", action="store_true")
+    profiles.add_argument("--private-lookup-reviewed-http", action="store_true")
+    profiles.add_argument("--private-lookup-reviewed-http-assigned-loss", action="store_true")
+    profiles.add_argument("--private-lookup-reviewed-http-ingress-abort", action="store_true")
+    profiles.add_argument("--private-lookup-reviewed-http-controlled-permit", action="store_true")
+    profiles.add_argument("--private-lookup-reviewed-http-capacity", action="store_true")
+    profiles.add_argument("--private-lookup-reviewed-http-supervised-debt", action="store_true")
+    profiles.add_argument("--private-lookup-reviewed-prepared", action="store_true")
+    profiles.add_argument("--private-lookup-reviewed-worker", action="store_true")
+    profiles.add_argument("--private-lookup-controlled-permit", action="store_true")
+    profiles.add_argument("--private-lookup-v4-escrow", action="store_true")
     profiles.add_argument("--private-lookup-owned-overlap", action="store_true")
     args = parser.parse_args()
 
@@ -102,7 +177,15 @@ def main():
         library = root / "stdlib"
         shutil.copytree(args.stdlib, library)
         if (args.private_lookup_preflight or args.private_lookup_wire_bridge or args.private_lookup_prepared or
-                args.private_lookup_owned_overlap or args.private_lookup_outer_overlap or args.private_lookup_outer_cancel):
+                args.private_lookup_owned_overlap or args.private_lookup_outer_overlap or
+                args.private_lookup_outer_cancel or args.private_lookup_owner_exchange or
+                args.private_lookup_http_owners or args.private_lookup_http_reset or
+                args.private_lookup_reviewed_worker or args.private_lookup_reviewed_prepared or
+                args.private_lookup_controlled_permit or args.private_lookup_v4_escrow or
+                args.private_lookup_reviewed_host_relay or args.private_lookup_reviewed_http or
+                args.private_lookup_reviewed_http_assigned_loss or args.private_lookup_reviewed_http_ingress_abort or
+                args.private_lookup_reviewed_http_controlled_permit or args.private_lookup_reviewed_http_capacity or
+                args.private_lookup_reviewed_http_supervised_debt):
             lookup_preflight(args, root, bin_dir, library)
             return
         stream_v2 = args.scoped_stream_v2 or args.confined_stream_v2

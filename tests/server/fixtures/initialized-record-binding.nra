@@ -1,0 +1,25 @@
+// Private qualification overlay; not an installed capability.
+export let Recordseed = module (
+    export const Read = enum (Ok((int64, int64)), Error(uint32));
+    export let read = func(config: int64) -> Read host("neura.service.snapshot.record_i64_pair", 1);
+
+    export const Cell = class (
+        let left: int64;
+        let right: int64;
+        export const init = func(a: int64, b: int64) { left = a; right = b; };
+        export const left_value = func() -> int64 => left;
+        export const right_value = func() -> int64 => right;
+        export const change = func(by: int64) { left += by; right -= by; };
+    );
+    // The exact same initializer source is used by the verified donor and
+    // by the App's authorized ordinary cold branch.
+    export const create = func(config: int64) -> Cell {
+        let value: int64 = config - 8589934592;
+        let index: int64 = 0;
+        while (index < config) {
+            value += (index + config) % 97;
+            index += 1;
+        }
+        return new Cell(value, 8589934592 + config);
+    };
+);

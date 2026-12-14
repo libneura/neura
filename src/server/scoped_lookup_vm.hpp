@@ -20,12 +20,24 @@ public:
         Clock::time_point deadline;
         bool operator==(const Offer&) const = default;
     };
+    // Evidence of one canonical mint denial, not a delivered request
+    // owner or a sampled credit estimate. The Receive remains parked.
+    struct CapacityRefusal {
+        R::Receipt attempted_receive;
+        Clock::time_point original_deadline;
+        bool operator==(const CapacityRefusal&) const = default;
+    };
     enum class Return { Delivered, Retired, Stale };
     enum class Output { ReceiptOnly, ScopedWriter };
 
     explicit ScopedLookupVm(ScopedLookupProfileV4 profile, Output output = Output::ReceiptOnly)
-        : profile_(std::move(profile)), output_(output), vm_(profile_.image(), std::span<const std::string>{}, limits()),
+        : ScopedLookupVm(std::move(profile),output,false) {}
+private:
+    ScopedLookupVm(ScopedLookupProfileV4 profile,Output output,bool enable_escrow)
+        : profile_(std::move(profile)), output_(output),
+          vm_(profile_.image(), std::span<const std::string>{}, limits(enable_escrow)),
           routes_(vm_, ScopedLookupProfileV4::lanes), streams_(routes_,nullptr) {}
+public:
     ScopedLookupVm(const ScopedLookupVm&) = delete;
     ScopedLookupVm& operator=(const ScopedLookupVm&) = delete;
 
@@ -81,7 +93,16 @@ public:
             case R::AssignResult::Delivered:
                 assignments_.at(receipt->request.slot) = *receipt;
                 saved.reset(); return true;
-            case R::AssignResult::Capacity: return false;
+            case R::AssignResult::Capacity: {
+                const auto* route=routes_.find(receipt->request);
+                auto& refusal=capacity_refusals_.at(receipt->request.slot);
+                const auto still=vm_.scoped_host_request_scope(receipt->owner.task,receipt->sequence);
+                if (refusal || !route || route->stop!=R::Result::AdmissionCapacity ||
+                    route->owner || route->pending || still!=receipt->owner.scope)
+                    throw std::logic_error("V4 capacity refusal lost its canonical unfulfilled Receive");
+                refusal=CapacityRefusal{*receipt,route->deadline};
+                return false;
+            }
             case R::AssignResult::Invalid: throw std::logic_error("invalid lookup VM assignment");
             }
         }
@@ -176,6 +197,7 @@ public:
 
 private:
     friend class ScopedLookupChildBridge;
+    friend class ReviewedScopedLookupApp;
 
     bool retains_call(R::Key key) const {
         return key.slot < calls_.size() && calls_[key.slot] && calls_[key.slot]->receipt.request == key;
@@ -208,7 +230,7 @@ private:
         slot.stop = R::Result::BudgetExhausted;
         return true;
     }
-    nvm::RunLimits limits() const {
+    nvm::RunLimits limits(bool enable_escrow) const {
         nvm::RunLimits out;
         out.jit = jit::Mode::Off;
         out.tier = 0;
@@ -222,6 +244,7 @@ private:
         out.scoped_app_request_steps = ScopedStreamProfileV2::request_steps;
         out.scoped_app_cleanup_steps = 512;
         out.scoped_app_checkpoint_margin = 2'816;
+        if (enable_escrow) out.scoped_app_credit_lanes=ScopedLookupProfileV4::lanes;
         for (std::size_t i = 0; i < modes_.size(); ++i)
             if (profile_.operation(i) == Op::Receive) out.scoped_app_receive_import = i;
         return out;
@@ -236,6 +259,7 @@ private:
     std::array<std::optional<nvm::Event>, ScopedLookupProfileV4::lanes> receives_{};
     std::array<std::optional<Offer>, ScopedLookupProfileV4::lanes> calls_{};
     std::array<std::optional<R::Receipt>, ScopedLookupProfileV4::lanes> assignments_{};
+    std::array<std::optional<CapacityRefusal>, ScopedLookupProfileV4::lanes> capacity_refusals_{};
     std::array<std::uint64_t, ScopedLookupProfileV4::lanes> consumed_{};
 };
 

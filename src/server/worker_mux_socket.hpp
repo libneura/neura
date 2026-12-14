@@ -30,6 +30,15 @@ public:
 
     int descriptor() const { return fd_.value; }
     bool writing() const { return !writer_.empty(); }
+
+    // The owner has elected to discard this entire connection. Never
+    // mistake a partial queued frame for successful peer delivery.
+    void discard_connection() {
+        received_.reset();
+        received_deadline_.reset();
+        incoming_deadline_.reset();
+        (void)terminate(MuxIo::Closed);
+    }
     // Identity delivered by the last read_once; stale and failed calls clear it.
     std::optional<MuxKey> received() const { return received_; }
     std::optional<MuxDeadline> received_deadline() const { return received_deadline_; }

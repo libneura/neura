@@ -162,7 +162,7 @@
                     shadow_returned();
                 }
             }
-            if (auto event = step(wires_)) {
+            if (auto event = step(tier0_workspace_.wires)) {
                 const bool ended = event->kind == Event::Kind::Completed || event->kind == Event::Kind::Trapped;
                 time_as(ended ? TierTimes::Category::Other : TierTimes::Category::Host);
                 if (shadow_) shadow_event(*event);
@@ -269,8 +269,8 @@
         // point or a limit trap takes no step.
         std::optional<Event> theirs;
         try {
-            while (!theirs && other.steps_ < steps_ && !other.pending_) theirs = other.step(other.wires_);
-            if (event && !theirs && other.steps_ == steps_ && !other.pending_) theirs = other.step(other.wires_);
+            while (!theirs && other.steps_ < steps_ && !other.pending_) theirs = other.step(other.tier0_workspace_.wires);
+            if (event && !theirs && other.steps_ == steps_ && !other.pending_) theirs = other.step(other.tier0_workspace_.wires);
         } catch (const std::exception& error) {
             return shadow_report(where, std::string("the shadow failed: ") + error.what());
         }

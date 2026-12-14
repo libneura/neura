@@ -92,6 +92,7 @@ public:
 private:
     friend class ScopedAppStreams;
     friend class PreparedScopedStreamRelay;
+    friend class ScopedHttpOwnerExchange;
     explicit ScopedStreamLease(ScopedAppRegistry::Key key, Clock::time_point due) : request_(key), due_(due) {}
     struct OwnerIdentity {};
     static const std::shared_ptr<const OwnerIdentity>& identity() {

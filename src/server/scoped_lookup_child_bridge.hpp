@@ -81,6 +81,11 @@ public:
         return find(key) != nullptr;
     }
 
+    bool quiescent() const {
+        vm_.require_owner();
+        return !closed_ && std::ranges::none_of(lanes_,[](const auto& lane){ return lane.pending.has_value(); });
+    }
+
     // No Return is possible after actual channel loss. Revoke every VM
     // receipt; pending VM Cancel events still go through the VM owner.
     void disconnect() {

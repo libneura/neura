@@ -106,6 +106,35 @@ public:
         flush();
     }
     void flush() { while (socket.writing()) pump(); }
+
+    // These negative cases deliberately cause the peer to exit as soon as
+    // the final byte arrives. A duplex pump could read the expected EOF
+    // immediately after its final write and mistake it for a positive-path
+    // failure. The caller must independently check the rejection and EOF.
+    void send_expected_rejection(MuxKey key, std::uint64_t sequence, K kind,
+                                 std::span<const std::uint8_t> body = {},
+                                 std::optional<MuxDeadline> deadline = {}) {
+        check(!socket.writing() && !buffered(key) &&
+              socket.queue({key, host, sequence, kind, body, deadline}) == R::Accepted,
+              "deliberate reject packet was not admitted on an empty sender");
+        while (socket.writing()) {
+            check(Clock::now() < deadline_, "timed out writing the deliberate reject packet");
+            switch (socket.write_once()) {
+            case MuxIo::Progress:
+            case MuxIo::Retry:
+                break;
+            case MuxIo::WouldBlock: {
+                pollfd fd{socket.descriptor(), POLLOUT, 0};
+                const auto ready = ::poll(&fd, 1, 10);
+                check((ready >= 0 || errno == EINTR) && !(fd.revents & (POLLERR | POLLHUP | POLLNVAL)),
+                      "worker closed or errored before the reject packet was delivered");
+                break;
+            }
+            default:
+                throw std::runtime_error("failed to deliver the complete deliberate reject packet");
+            }
+        }
+    }
     bool buffered(MuxKey key) const {
         return std::ranges::any_of(frames_.at(key.slot), [&](const auto& item) { return item.first == key; });
     }

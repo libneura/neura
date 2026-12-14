@@ -3,6 +3,7 @@
 
 #include <sqlite3.h>
 
+#include <algorithm>
 #include <cstring>
 #include <limits>
 #include <memory>
@@ -79,13 +80,20 @@ void Owner::require_owner() const {
     if (thread_ != std::this_thread::get_id() || !pool_.belongs_to_current_process())
         throw std::logic_error("private lookup used off owner");
 }
+void Owner::bind_physical_budget(PhysicalBudget budget) {
+    require_owner();
+    if (!budget || physical_budget_ || closed_ || job_ ||
+        std::ranges::any_of(consumed_,[](auto generation){return generation!=0;}))
+        throw std::logic_error("physical SQLite capacity must be bound before any admission");
+    physical_budget_=std::move(budget);
+}
 void Owner::retire() {
     if (!job_) return;
     if (!job_->revoked && Clock::now() >= job_->deadline) {
         job_->revoked = true;
         job_->ticket.cancel();
     }
-    if (job_->revoked && job_->ticket.physically_finished()) job_.reset();
+    if (job_->revoked && job_->ticket.physically_finished()) release_finished();
 }
 Admission Owner::submit(Route route, std::uint64_t key, Clock::time_point deadline) {
     require_owner();
@@ -102,10 +110,30 @@ Admission Owner::submit(Route route, std::uint64_t key, Clock::time_point deadli
     consumed_[route.slot] = route.generation;
     if (deadline <= now) return Admission::Expired;
     if (job_) return Admission::Busy;
-    auto result = pool_.submit(work_, {key, bytes_, {}}, deadline);
-    if (!result.ticket) return result.status == Pool::Admission::Expired ? Admission::Expired : Admission::Closed;
-    job_.emplace(Owned{route, deadline, std::move(*result.ticket)});
-    return Admission::Accepted;
+    std::optional<nvm::ResourceBudget::Lease> capacity;
+    if (physical_budget_) {
+        nvm::ResourceAmounts charge{};
+        charge[static_cast<std::size_t>(nvm::RetainedResource::BlockingOperations)]=1;
+        charge[static_cast<std::size_t>(nvm::RetainedResource::ProviderHandles)]=1;
+        capacity=physical_budget_->try_reserve(charge);
+        if (!capacity) return Admission::Busy;
+        if (!capacity->commit()) throw std::logic_error("physical SQLite lost its reserved slot");
+    }
+    auto publisher=physical_.subscribe();
+    if (!publisher) throw std::logic_error("private lookup lost its sole physical notification slot");
+    const auto physical_key=publisher->key();
+    try {
+        auto result=pool_.submit_with_physical_wake(work_,{key,bytes_,{}},deadline,std::move(*publisher));
+        if (result.ticket) {
+            job_.emplace(Owned{route,deadline,std::move(*result.ticket),physical_key,std::move(capacity)});
+            return Admission::Accepted;
+        }
+        (void)physical_.retire(physical_key);
+        return result.status==Pool::Admission::Expired ? Admission::Expired : Admission::Closed;
+    } catch (...) {
+        (void)physical_.retire(physical_key);
+        throw;
+    }
 }
 bool Owner::cancel(Route route) {
     require_owner();
@@ -122,10 +150,38 @@ std::optional<nvm::HostCompletion> Owner::take(Route route) {
     if (!current(route) || !job_->ticket.physically_finished()) return {};
     auto result = job_->ticket.take();
     const bool timely = Clock::now() < job_->deadline;
-    job_.reset();
+    release_finished();
     if (!timely || !result || result->outcome == Pool::Outcome::Expired) return {};
     return result->outcome == Pool::Outcome::Completed && result->answer
         ? std::move(result->answer) : std::optional{miss(Miss::Rejected)};
+}
+void Owner::release_finished() {
+    if (!job_ || !job_->ticket.physically_finished() || !physical_.retire(job_->physical))
+        throw std::logic_error("private lookup released nonterminal or stale physical debt");
+    if (closed_ && job_->capacity) {
+        if (closed_capacity_receipt_) throw std::logic_error("multiple retired jobs for a closed SQLite owner");
+        closed_capacity_receipt_=job_->route;
+    }
+    job_.reset();
+}
+nvm::ReactorWakeup::Watch Owner::physical_watch() const {
+    require_owner();
+    return physical_.watch();
+}
+std::optional<Route> Owner::take_physical_ready() {
+    require_owner();
+    if (closed_capacity_receipt_) return std::exchange(closed_capacity_receipt_,{});
+    std::array<nvm::ReactorWakeup::Key,1> events{};
+    const auto batch=physical_.drain(events);
+    if (!batch.count) return {};
+    if (!job_ || job_->physical!=events[0] || !job_->ticket.physically_finished())
+        throw std::logic_error("private lookup got an inexact physical terminal notification");
+    const auto route=job_->route;
+    // A revoked job repays only the physical slot here. A successful job
+    // stays available for the canonical exact-route take(deadline) check.
+    retire();
+    if (closed_capacity_receipt_) return std::exchange(closed_capacity_receipt_,{});
+    return route;
 }
 void Owner::close() {
     require_owner();

@@ -98,6 +98,14 @@ public:
         }
         provider_.close();
     }
+    nvm::ReactorWakeup::Watch physical_watch() const {
+        check_owner();
+        return provider_.physical_watch();
+    }
+    std::optional<Route> take_physical_ready() {
+        check_owner();
+        return provider_.take_physical_ready();
+    }
     bool physical_debt() {
         check_owner();
         return provider_.physical_debt();

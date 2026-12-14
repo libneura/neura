@@ -13,8 +13,15 @@
 namespace neura::nvm {
 
 struct BlockingPool::Job {
-    Job(Work work, HostValue input, std::optional<Clock::time_point> deadline)
-        : work(work), input(std::move(input)), deadline(deadline) {}
+    Job(Work work, HostValue input, std::optional<Clock::time_point> deadline
+#ifdef __linux__
+        , std::unique_ptr<PhysicalWake> wake
+#endif
+        ) : work(work), input(std::move(input)), deadline(deadline)
+#ifdef __linux__
+          , physical_wake(std::move(wake))
+#endif
+    {}
 
     // Requires mutex. Store a terminal bit independently of Result, since
     // taking the answer must not reopen a cancelled/consumed job.
@@ -28,9 +35,21 @@ struct BlockingPool::Job {
         if (!settled && deadline && Clock::now() >= *deadline) publish(Outcome::Expired);
     }
 
+    // Under job mutex, and only after the outcome publication decision.
+    // A cancelled/expired job still needs this independent terminal wake.
+    void finish_physical() noexcept {
+        finished = true;
+#ifdef __linux__
+        if (physical_wake) physical_wake->notify();
+#endif
+    }
+
     const Work work;
     HostValue input;
     const std::optional<Clock::time_point> deadline;
+#ifdef __linux__
+    const std::unique_ptr<PhysicalWake> physical_wake;
+#endif
     const std::shared_ptr<ExternalSignal> signal = std::make_shared<ExternalSignal>();
     std::mutex mutex;
     std::optional<Result> result;
@@ -75,12 +94,23 @@ bool BlockingPool::belongs_to_current_process() const noexcept {
 }
 
 BlockingPool::Submission BlockingPool::submit(Work work, HostValue input, std::optional<Clock::time_point> deadline) {
+#ifdef __linux__
+    return submit_impl(work,std::move(input),deadline,{});
+}
+
+BlockingPool::Submission BlockingPool::submit_impl(Work work,HostValue input,std::optional<Clock::time_point> deadline,
+                                                    std::unique_ptr<PhysicalWake> wake) {
+#endif
     if (!work) return {Admission::Invalid, {}};
     std::lock_guard lock(queue_->mutex);
     if (queue_->stopped) return {Admission::Stopped, {}};
     if (deadline && Clock::now() >= *deadline) return {Admission::Expired, {}};
     if (queue_->pending.size() >= queue_->capacity) return {Admission::Full, {}};
-    auto job = std::make_shared<Job>(work, std::move(input), deadline);
+    auto job = std::make_shared<Job>(work, std::move(input), deadline
+#ifdef __linux__
+        , std::move(wake)
+#endif
+    );
     queue_->pending.push_back(job);
     queue_->ready.notify_one();
     return {Admission::Accepted, Ticket(std::move(job))};
@@ -96,9 +126,9 @@ void BlockingPool::shutdown() {
         for (const auto& job : queue_->pending) {
             std::lock_guard state(job->mutex);
             job->input = {};
-            job->finished = true;
             job->expire();
             job->publish(Outcome::Stopped);
+            job->finish_physical();
         }
         queue_->pending.clear();
     }
@@ -119,7 +149,7 @@ void BlockingPool::run() {
             job->expire();
             if (job->settled) {
                 job->input = {};
-                job->finished = true;
+                job->finish_physical();
                 continue;
             }
             // Passing this check commits the start, including when a
@@ -134,9 +164,9 @@ void BlockingPool::run() {
         }
         std::lock_guard state(job->mutex);
         job->input = {};
-        job->finished = true;
         job->expire();
         job->publish(answer ? Outcome::Completed : Outcome::WorkerFailure, std::move(answer));
+        job->finish_physical();
     }
 }
 

@@ -1,0 +1,58 @@
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+const receive = func(input: channels.Receiver<int>) -> int {
+    return match (input.receive()) {
+        channels.Received.Value(value) => value,
+        channels.Received.Closed => -100,
+        channels.Received.Cancelled => -101,
+    };
+};
+
+const churn = func(seed: int) -> int {
+    let value = seed;
+    for (let i = 0; i < 200; i++) {
+        if (value > 0) { value += 2; } else { value -= 3; }
+    }
+    return value;
+};
+
+const letPeersRun = func -> int {
+    let sum = 0;
+    for (let i = 0; i < 8; i++) { sum += i; }
+    return sum;
+};
+
+const calculatedSend = func(output: channels.Sender<int>, seed: int) -> int {
+    let adjusted = seed;
+    if (seed < 0) { adjusted = seed * 7 - 3; }
+    else { adjusted = seed * 11 + 5; }
+    return match (output.send(adjusted)) {
+        channels.SendOutcome.Sent => 1,
+        channels.SendOutcome.Closed => -200,
+        channels.SendOutcome.Cancelled => -201,
+    };
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let (tx, rx, close) = channels.open<int>(0);
+        let count = args.length;
+        scope {
+            let a = spawn receive(rx);
+            let seed = if (count == 2) -5 else 23;
+            let b = spawn churn(seed);
+            if (letPeersRun() != 28) { return program.ExitCode.Failure; }
+            let x = if (count == 1) 2147483647 else -9;
+            let sent = calculatedSend(tx, x);
+            // Keep this fixture specific to the Send adapter. The
+            // blocking Join adapter has its own ordinary-source fixture.
+            while (!a.is_finished() || !b.is_finished()) {}
+            if (sent != 1 || a.join() != -66 || b.join() != (if (count == 2) -605 else 423)) {
+                return program.ExitCode.Failure;
+            }
+            close.close();
+        }
+        return program.ExitCode.Ok;
+    };
+);

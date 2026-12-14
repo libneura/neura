@@ -1,11 +1,19 @@
 #ifdef NEURA_PRIVATE_LOOKUP_BRIDGE
 #include "server/private_lookup_relay.hpp"
 #include "server/scoped_lookup_child_bridge.hpp"
+#include "server/reviewed_scoped_lookup_app.hpp"
+#include "server/scoped_http_owner_exchange.hpp"
 #include "util/sha256.hpp"
 #include <sqlite3.h>
 #include <future>
 #include "lookup_prepared_fixture.hpp"
 #include "lookup_prepared_overlap.hpp"
+#include "lookup_http_owner.hpp"
+#include "reviewed_lookup_worker_fixture.hpp"
+#include "server/prepared_reviewed_lookup_child.hpp"
+#include "server/prepared_reviewed_lookup_relay.hpp"
+#include "reviewed_lookup_http_fixture.hpp"
+#include "server/reviewed_lookup_supervisor.hpp"
 #endif
 #include "server/scoped_lookup_profile.hpp"
 #include "server/scoped_lookup_wire.hpp"
@@ -44,6 +52,27 @@ public:
     static bool read() { return read_; }
     static unsigned reads() { return reads_; }
     static void release() { release_ = true; }
+    static ReviewedLookupHttp held_http(const worker::PreparedMuxImage& image,std::string catalog,std::string_view pin,
+                                        reviewed_lookup_wire::Mode mode=reviewed_lookup_wire::Mode::Historical) {
+        read_ = release_ = false;
+        reads_ = 0;
+        return ReviewedLookupHttp(image,std::move(catalog),pin,Owner::Clock::now()+std::chrono::seconds(1),
+            [](std::uint64_t id,std::string bytes,std::string_view digest) {
+                return Owner(id,std::move(bytes),digest,load);
+            },mode);
+    }
+    static void hold_permit(ReviewedLookupHttp& http,std::optional<std::uint32_t> slot,bool after_commit=false) {
+        if (after_commit) http.paused_grant_flush_slot_=slot;
+        else http.paused_permit_slot_=slot;
+    }
+    static ReviewedLookupSupervisor supervised(worker::PreparedMuxImage image,std::string bytes,std::string pin) {
+        read_ = release_ = false;
+        reads_ = 0;
+        return ReviewedLookupSupervisor(std::move(image),std::move(bytes),std::move(pin),
+            [](std::uint64_t id,std::string data,std::string_view digest) {
+                return Owner(id,std::move(data),digest,load);
+            });
+    }
     static Owner open(std::string bytes, std::uint64_t generation=1) {
         read_ = release_ = false;
         reads_ = 0;
@@ -190,15 +219,12 @@ public:
     public:
         OverlapChild(int fd,std::shared_ptr<const nvr::Image> image,std::size_t count)
             : channel_(fd,worker::PeerRole::Worker),
-              vm_(ScopedLookupProfileV4::verify(std::move(image)),VM::Output::ScopedWriter), bridge_(vm_) {
+              app_(std::move(image)) {
             require(count==worker::MuxClock::anchor_count,"overlap wrong anchor capacity");
         }
         int wake_descriptor() const override { return wake_.watch().descriptor(); }
         void check_ready(Clock::time_point deadline) override {
-            advance(vm_,2048,[&](const auto&) {
-                require(Clock::now()<deadline,"overlap compiled App startup expired");
-                return std::ranges::all_of(vm_.receives_,[](const auto& receive){return receive.has_value();});
-            });
+            require(app_.prepare_until(deadline),"overlap App did not park both exact Receive scopes before Ready");
         }
         bool run(Clock::time_point cutoff) override {
             using namespace lookup_overlap_fixture;
@@ -208,12 +234,23 @@ public:
                 if (auto next=channel_.read()) input(*next);
                 if (channel_.eof) {
                     if (!std::ranges::all_of(lanes_,[](const auto& lane){return lane.retired;})) return false;
-                    return !lanes_[0].cancel_sequence || drain_app(cutoff);
+                    if (!refused_live_drain_) return false;
+                    const auto drained=app_.drain_idle_until(cutoff);
+                    return drained==ReviewedScopedLookupApp::Drain::Completed &&
+                           !app_.enqueue_stream(lanes_[0].name,cutoff,"c") &&
+                           app_.drain_idle_until(cutoff)==ReviewedScopedLookupApp::Drain::Invalid;
                 }
-                (void)vm_.assign_next();
-                if (const auto e=vm_.advance()) step(*e);
+                (void)app_.assign_next();
+                if (const auto e=app_.advance()) step(*e);
                 for (auto& lane:lanes_) {
-                    if (lane.route && !lane.owner) lane.owner=vm_.last_assignment(lane.route->key);
+                    if (lane.route && !lane.owner) {
+                        lane.owner=app_.last_assignment(lane.route->key);
+                        if (lane.owner && !refused_live_drain_) {
+                            require(app_.drain_idle_until(cutoff)==ReviewedScopedLookupApp::Drain::Busy,
+                                    "reviewed idle drain accepted a live App request");
+                            refused_live_drain_=true;
+                        }
+                    }
                 }
                 if (!channel_.socket.writing()) {
                     for (std::size_t i=0;i<lanes_.size();++i) {
@@ -255,12 +292,12 @@ public:
             } else if (in.frame.kind==FrameKind::BodyEnd) {
                 require(!l.input && l.body.size()==1,"overlap incomplete input");
                 l.input=true;
-                l.route=vm_.enqueue_stream(l.name,l.due,std::move(l.body));
+                l.route=app_.enqueue_stream(l.name,l.due,std::move(l.body));
                 require(l.route && l.route->writer->claim_writer(),"overlap no independent writer route");
             } else if (in.frame.kind==FrameKind::Cancel) {
                 require(in.key.slot==0 && l.lookup_sent && l.lookup && !l.cancel_sequence &&
                         !l.write && !l.finish && l.route->writer->terminal()==Writer::Terminal::Pending &&
-                        Clock::now()<l.due && bridge_.cancel(in.key),"unsupported or stale outer lookup Cancel");
+                        Clock::now()<l.due && app_.bridge().cancel(in.key),"unsupported or stale outer lookup Cancel");
                 l.cancel_sequence=l.lookup->receipt.sequence;
             } else if (in.frame.kind==FrameKind::Return) {
                 if (!l.permitted) {
@@ -275,10 +312,10 @@ public:
                         const auto reply=wire::decode_reply(packet,in.key,id);
                         require(reply && std::get_if<wire::Error>(&reply->result) &&
                                 std::get<wire::Error>(reply->result)==wire::Error::Cancelled &&
-                                bridge_.receive(packet)==VM::Return::Retired && !bridge_.outstanding(in.key),
+                                app_.bridge().receive(packet)==VM::Return::Retired && !app_.bridge().outstanding(in.key),
                                 "outer lookup Cancel did not retire exactly its cancelled Return");
                         l.cancelled_return=true;
-                    } else require(bridge_.receive(packet)==VM::Return::Delivered,"overlap lookup Return not owned");
+                    } else require(app_.bridge().receive(packet)==VM::Return::Delivered,"overlap lookup Return not owned");
                     l.lookup.reset();
                 } else {
                     const auto ack=stream_wire::decode(in.frame.body,true);
@@ -294,43 +331,19 @@ public:
                     "overlap fixture stopped or used a timer before exact completion");
             if (e.kind==nvm::Event::Kind::Cancel) {
                 auto& a=lanes_[0];
-                require(a.cancel_sequence==e.sequence && !a.vm_cancelled && vm_.consume_cancel(),
+                require(a.cancel_sequence==e.sequence && !a.vm_cancelled && app_.consume_cancel(),
                         "canonical VM Cancel targeted wrong or retired lookup scope");
                 a.vm_cancelled=true;
-            } else if (vm_.is(e,Op::Permit)) require(vm_.permit(),"overlap guest Permit refused");
-            else if (vm_.is(e,Op::Lookup)) {
-                const auto offer=vm_.stage_lookup();
+            } else if (app_.is(e,Op::Permit)) require(app_.permit(),"overlap guest Permit refused");
+            else if (app_.is(e,Op::Lookup)) {
+                const auto offer=app_.stage_lookup();
                 auto& a=lanes_[0];
                 require(offer && a.route && offer->receipt.request==a.route->key && !a.lookup && !a.lookup_sent,
                         "lookup-free peer or duplicate lookup tried provider");
                 a.lookup=*offer;
-            } else if (e.kind==nvm::Event::Kind::HostRequest && !vm_.is(e,Op::Receive)) {
-                require(vm_.offer_stream(),"overlap guest writer offer refused");
+            } else if (e.kind==nvm::Event::Kind::HostRequest && !app_.is(e,Op::Receive)) {
+                require(app_.offer_stream(),"overlap guest writer offer refused");
             }
-        }
-        bool drain_app(Clock::time_point cutoff) {
-            // Only after both actual route/stream leases have retired and
-            // the wire has half-closed. Do not abort the root to simulate a drain.
-            require(vm_.streams_.quiescent(),"outer cancellation left a scoped route at drain");
-            vm_.streams_.begin_drain(cutoff);
-            for (unsigned turn=0;turn<2048 && Clock::now()<cutoff;++turn) {
-                for (auto& idle:vm_.receives_) {
-                    if (!idle) continue;
-                    require(vm_.is(*idle,Op::Receive) &&
-                            vm_.vm_.scoped_host_request_scope(idle->task,idle->request.sequence),
-                            "outer drain could not identify an idle Receive");
-                    vm_.vm_.deliver(idle->request.sequence,nvm::HostCompletion::failed({nvm::host_error::cancelled,{},{}}));
-                    idle.reset();
-                }
-                const auto event=vm_.advance();
-                if (!event) continue;
-                if (event->kind==nvm::Event::Kind::Completed) return event->status==0;
-                require(!event->timer && event->kind!=nvm::Event::Kind::Trapped &&
-                        event->kind!=nvm::Event::Kind::Cancel &&
-                        (event->kind!=nvm::Event::Kind::HostRequest || vm_.is(*event,Op::Receive)),
-                        "outer structured drain encountered a non-idle effect");
-            }
-            return false;
         }
         bool output(Key key,Lane& l) {
             using namespace lookup_overlap_fixture;
@@ -344,7 +357,7 @@ public:
             if (l.cancel_sequence) {
                 if (!l.vm_cancelled || !l.cancelled_return) return false;
                 if (!l.aborted) {
-                    const auto terminal=vm_.take_stream(l.route->key);
+                    const auto terminal=app_.take_stream(l.route->key);
                     if (!terminal) return false;
                     require(*terminal==Writer::Terminal::AbortedBeforePublication,"cancelled A had already published writer output");
                     l.aborted=true;
@@ -355,15 +368,15 @@ public:
                 return l.done=channel_.send(key,FrameKind::Done);
             }
             if (l.lookup && !l.lookup_sent) {
-                require(bridge_.bind(key,lookup_call,*l.lookup) &&
-                        bridge_.pump(key,channel_.sequence.at(key.slot),[&](const auto& p){return channel_.queue(p);})==Bridge::Send::Queued,
+                require(app_.bridge().bind(key,lookup_call,*l.lookup) &&
+                        app_.bridge().pump(key,channel_.sequence.at(key.slot),[&](const auto& p){return channel_.queue(p);})==Bridge::Send::Queued,
                         "overlap failed to queue canonical lookup");
                 l.call=lookup_call;
                 return l.lookup_sent=true;
             }
             if (l.lookup) return false;
             if (l.finish) {
-                const auto retired=vm_.take_stream(l.route->key);
+                const auto retired=app_.take_stream(l.route->key);
                 if (!retired) return false;
                 require(*retired==Writer::Terminal::Complete,"overlap writer failed exact scoped close");
                 require(channel_.send(key,FrameKind::Done),"overlap Done could not queue");
@@ -391,8 +404,8 @@ public:
             return write.sent=channel_.send(key,FrameKind::Call,stream_wire::encode(write.message));
         }
         lookup_overlap_fixture::Channel channel_;
-        VM vm_;
-        Bridge bridge_;
+        ReviewedScopedLookupApp app_;
+        bool refused_live_drain_=false;
         std::array<Lane,2> lanes_{};
         std::size_t cursor_=0;
         worker::MuxClock::Anchors bank_{};
@@ -565,11 +578,685 @@ public:
         });
     }
 
-    static void outer_overlap(const char* path,bool cancel_lookup=false) {
+
+#ifdef NEURA_PRIVATE_LOOKUP_BRIDGE
+    // Two private Unix sequenced-packet endpoints stand in for responder-owned physical
+    // transports in this narrow test. No TCP, HTTP parsing or HTTP credit.
+    class PhysicalWriter {
+    public:
+        using Exchange = ScopedHttpOwnerExchange;
+        using Lease = Exchange::Lease;
+        explicit PhysicalWriter(Clock::time_point due, bool hold=false) : responder_(identity_.get_future()) {
+            require(::socketpair(AF_UNIX, SOCK_SEQPACKET|SOCK_CLOEXEC|SOCK_NONBLOCK, 0, fds_.data())==0,
+                    "fixture no private physical writer socketpair");
+            try {
+                thread_ = std::jthread([this,due,hold](std::stop_token stop) {
+                    try {
+                        identity_.set_value(Exchange::current_responder());
+                        std::shared_ptr<const Binding> binding;
+                        while (!stop.stop_requested() && Clock::now()<due) {
+                            if ((binding=binding_.load())) break;
+                            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                        }
+                        if (!binding) return;
+                        auto writer=binding->exchange->bind_responder(binding->route);
+                        if (!writer) { failed_ = true; return; }
+                        while (!stop.stop_requested() && Clock::now()<due) {
+                            bool final=false;
+                            const auto settled=writer->write_next([&](const Lease::Offer& offer) {
+                                const auto kind=offer.receipt.kind;
+                                final=kind==Lease::Kind::Finish;
+                                authorized_=true;
+                                if (hold) {
+                                    while (!stop.stop_requested() && !released_ && Clock::now()<due)
+                                        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                                    return false;
+                                }
+                                std::array<char,1+Lease::chunk_limit> packet{};
+                                packet[0]=static_cast<char>(kind);
+                                offer.bytes.copy(packet.data()+1,offer.bytes.size());
+                                const auto size=offer.bytes.size()+1;
+                                const auto written=::send(fds_[1],packet.data(),size,MSG_DONTWAIT|MSG_NOSIGNAL);
+                                if (written!=static_cast<ssize_t>(size)) { failed_=true; return false; }
+                                return true;
+                            });
+                            if (!settled) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); continue; }
+                            if (hold || final) return;
+                        }
+                    } catch (...) { failed_=true; }
+                });
+            } catch (...) {
+                for (const int fd:fds_) ::close(fd);
+                throw;
+            }
+        }
+        ~PhysicalWriter() {
+            thread_.request_stop();
+            thread_.join();
+            for (const int fd:fds_) ::close(fd);
+        }
+        PhysicalWriter(const PhysicalWriter&)=delete;
+        PhysicalWriter& operator=(const PhysicalWriter&)=delete;
+        Exchange::Responder responder(Clock::time_point due) {
+            require(responder_.wait_until(due)==std::future_status::ready,"responder identity did not start");
+            return responder_.get();
+        }
+        void dispatch(std::shared_ptr<Exchange> exchange, Exchange::Route route) {
+            require(!binding_.exchange(std::make_shared<const Binding>(Binding{std::move(exchange),route})),
+                    "fixture tried to rebind the same physical request owner");
+        }
+        std::string confirm(Lease::Kind kind, std::string_view body) const {
+            std::array<char,2+Lease::chunk_limit> packet{};
+            const auto got=::recv(fds_[0],packet.data(),packet.size(),MSG_DONTWAIT);
+            require(!failed_ && got>0 && packet[0]==static_cast<char>(kind) &&
+                    std::string_view(packet.data()+1,static_cast<std::size_t>(got)-1)==body,
+                    "typed ACK did not follow an exact physical write on its distinct responder transport");
+            return std::string(packet.data()+1,static_cast<std::size_t>(got)-1);
+        }
+        std::string take_exact_output() const {
+            std::string result;
+            for (std::size_t i=0;i<=Lease::chunks_limit+1;++i) {
+                std::array<char,2+Lease::chunk_limit> packet{};
+                const auto count=::recv(fds_[0],packet.data(),packet.size(),MSG_DONTWAIT);
+                require(!failed_ && count>0 && count<=static_cast<ssize_t>(1+Lease::chunk_limit),
+                        "reviewed relay missing physical writer frame");
+                const auto kind=static_cast<Lease::Kind>(packet[0]);
+                if (i==0) require(kind==Lease::Kind::Open && count==1,"physical writer never opened");
+                else if (kind==Lease::Kind::Finish) {
+                    require(count==1,"physical writer Finish carried payload");
+                    return result;
+                } else {
+                    require(kind==Lease::Kind::Chunk && count>1 &&
+                            static_cast<std::size_t>(count-1)<=Lease::bytes_limit-result.size(),
+                            "physical writer exceeded exact App chunk bounds");
+                    result.append(packet.data()+1,static_cast<std::size_t>(count-1));
+                }
+            }
+            throw std::runtime_error("reviewed relay physical writer had no Finish");
+        }
+        bool authorized() const { return authorized_; }
+        void release() { released_=true; }
+        bool healthy() const { return !failed_; }
+    private:
+        struct Binding { std::shared_ptr<Exchange> exchange; Exchange::Route route; };
+        std::array<int,2> fds_{};
+        std::promise<Exchange::Responder> identity_;
+        std::future<Exchange::Responder> responder_;
+        std::atomic<std::shared_ptr<const Binding>> binding_;
+        std::atomic<bool> authorized_{false}, released_{false}, failed_{false};
+        std::jthread thread_;
+    };
+
+    static void owner_exchange_revocation() {
+        using Exchange=ScopedHttpOwnerExchange;
+        using L=Exchange::Lease;
+        const Exchange::Route route{42,{0,1},{3,5,0},{7,9}};
+        const auto until=Clock::now()+std::chrono::seconds(1);
+        PhysicalWriter owner(until,true);
+        const auto owner_id=owner.responder(until);
+        const auto exchange=Exchange::make(route,owner_id,until,1,0);
+        require(exchange && !exchange->bind_responder(route),"reactor was allowed to claim responder writer");
+        require(!Exchange::make(route,owner_id,Clock::now(),1,9),"expired exchange was admitted");
+        const L::Receipt receipt{route.request,route.origin,1,L::Kind::Open};
+        auto stale=route;
+        ++stale.outer.generation;
+        const Exchange::Message open{3,receipt,true};
+        auto wrong=open;
+        ++wrong.receipt.scope.scope;
+        auto reuses_receive=open;
+        reuses_receive.receipt.sequence=0;
+        require(!exchange->offer(route,reuses_receive,{}) &&
+                !exchange->offer(stale,open,{}) && !exchange->offer(route,wrong,{}) &&
+                !exchange->offer(route,open,"bytes") && exchange->offer(route,open,{}) &&
+                !exchange->offer(route,open,{}),"offer affinity, shape, or single-owner bound failed");
+        // A different live thread cannot take the route, even before the real
+        // responder binds, and using the exact authenticated identity.
+        std::atomic<bool> stolen{false};
+        std::jthread wrong_thread([&] { stolen=exchange->bind_responder(route).has_value(); });
+        wrong_thread.join();
+        require(!stolen,"first arrival stole the originating responder authority");
+        owner.dispatch(exchange,route);
+        while (!owner.authorized() && Clock::now()<until) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        unsigned called=0;
+        auto queue=[&](const Exchange::Message&) { ++called; return true; };
+        require(owner.authorized() && exchange->owns_physical(route,receipt) &&
+                !exchange->owns_physical(stale,receipt) && !exchange->cancel(stale) &&
+                exchange->flush(route,queue)==Exchange::Flush::Idle && exchange->cancel(route) &&
+                exchange->owns_physical(route,receipt),"logical cancel did not preserve exact authorized writer debt");
+        owner.release();
+        while (exchange->owns_physical(route,receipt) && Clock::now()<until) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        require(owner.healthy() && !exchange->owns_physical(route,receipt) && called==0 &&
+                exchange->flush(route,queue)==Exchange::Flush::Idle && called==0 &&
+                !exchange->offer(route,open,{}),"revoked physical completion emitted an ACK or reused dead owner");
+
+        const auto fresh_due=Clock::now()+std::chrono::seconds(1);
+        ++stale.request.generation;
+        PhysicalWriter successor(fresh_due);
+        const auto fresh=Exchange::make(stale,successor.responder(fresh_due),fresh_due,1,9);
+        require(fresh && !fresh->offer(stale,open,{}),"old VM generation reused a fresh route");
+        const Exchange::Message new_open{3,{stale.request,stale.origin,10,L::Kind::Open},true};
+        require(fresh->offer(stale,new_open,{}) && !fresh->offer(route,new_open,{}),"successor exact scope refused");
+        successor.dispatch(fresh,stale);
+        auto queue_exact=[&](const Exchange::Message& message) {
+            require(message==new_open,"successor wrong typed acknowledgment");
+            ++called;
+            return called>1; // Exact intentional relay-queue backpressure, not physical socket backpressure.
+        };
+        while (!called && Clock::now()<fresh_due) {
+            (void)fresh->flush(stale,queue_exact);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        require(called==1 && !fresh->offer(stale,new_open,{}) &&
+                fresh->flush(route,queue_exact)==Exchange::Flush::Idle && called==1 &&
+                fresh->flush(stale,queue_exact)==Exchange::Flush::Queued && called==2 &&
+                fresh->flush(stale,queue_exact)==Exchange::Flush::Idle && called==2 &&
+                successor.confirm(L::Kind::Open,{}).empty(),"fresh writer ACK was duplicated, lost, or confirmed before actual write");
+    }
+#endif
+
+
+
+    static std::tuple<std::optional<worker::MuxKey>,bool,bool> permit_http_probe(ReviewedLookupHttp& http) {
+        const auto& lane=http.relay_.lanes_[1];
+        const bool committed=lane.marker_echo && http.held_grant_flush_==lane.key &&
+            http.relay_.socket_.writing();
+        return {lane.key,lane.permit_marker.has_value() && !lane.marker_echo,committed};
+    }
+
+    static void reviewed_host_relay(const char* path,bool http_service=false,bool assigned_loss=false,
+                                    bool ingress_abort=false,bool controlled=false,bool capacity=false,
+                                    bool supervised_debt=false) {
+        using namespace lookup_prepared_fixture;
+        using Relay=PreparedReviewedLookupRelay;
+        using Exchange=Relay::Exchange;
+        using Key=worker::MuxKey;
+        const auto hash=util::sha256_file(path);
+        require(hash.has_value(),"reviewed relay cannot pin SDK App");
+        worker::ImageDigest digest{};
+        const auto digit=[](char c){return c>='a'?c-'a'+10:c-'0';};
+        for (std::size_t i=0;i<digest.size();++i)
+            digest[i]=static_cast<std::uint8_t>((digit(hash->hex[2*i])<<4)|digit(hash->hex[2*i+1]));
+        auto image=worker::PreparedMuxImage::pin(path,digest);
+        sqlite3* db=nullptr;
+        const auto opened=sqlite3_open(":memory:",&db);
+        std::unique_ptr<sqlite3,decltype(&sqlite3_close)> close(db,sqlite3_close);
+        require(opened==SQLITE_OK && sqlite3_exec(db,"CREATE TABLE catalog(key INTEGER PRIMARY KEY,value INTEGER);"
+                "INSERT INTO catalog VALUES(7,-42)",nullptr,nullptr,nullptr)==SQLITE_OK,"real reviewed relay catalog");
+        sqlite3_int64 size=0;
+        std::unique_ptr<unsigned char,decltype(&sqlite3_free)> bytes(sqlite3_serialize(db,"main",&size,0),sqlite3_free);
+        require(bytes && size>0 && size<=static_cast<sqlite3_int64>(private_lookup::catalog_limit),
+                "reviewed relay catalog outside pin bound");
+        std::string catalog(reinterpret_cast<const char*>(bytes.get()),static_cast<std::size_t>(size));
+        close.reset();
+        const auto pin=util::sha256_hex(catalog);
+        if (supervised_debt) {
+            using Probe=private_lookup::OwnerProbe;
+            auto supervisor=Probe::supervised(std::move(image),std::move(catalog),pin);
+            struct Unblock { ~Unblock() { Probe::release(); } } unblock;
+            reviewed_lookup_http_test::supervised_physical_debt(supervisor,Probe::read,Probe::release,Probe::reads);
+            std::cout << "supervised exact reap, retained native SQLite charge, real successor Busy then signed output\n";
+            return;
+        }
+        if (capacity) {
+            using Probe=private_lookup::OwnerProbe;
+            auto service=Probe::held_http(image,catalog,pin,reviewed_lookup_wire::Mode::EscrowCapacity);
+            struct Unblock { ~Unblock() { Probe::release(); } } unblock;
+            reviewed_lookup_http_test::capacity_owner_refusal(service,Probe::read,Probe::release,Probe::reads,
+                [](auto& http,bool paused){http.relay_.pause_capacity_ack_=paused;});
+            std::cout << "authenticated V4 escrow capacity Call/Ack: exact no HTTP bytes, live pinned SQLite B then C and reap\n";
+            return;
+        }
+        if (controlled) {
+            using Probe=private_lookup::OwnerProbe;
+            auto service=Probe::held_http(image,catalog,pin,reviewed_lookup_wire::Mode::ControlledPermit);
+            struct Unblock { ~Unblock() { Probe::release(); } } unblock;
+            reviewed_lookup_http_test::controlled_owner_abort(service,Probe::read,Probe::release,Probe::reads,
+                [](auto& http,auto slot,bool after){Probe::hold_permit(http,slot,after);},
+                [](auto& http){return ScopedLookupVmProbe::permit_http_probe(http);},assigned_loss);
+            std::cout << "actual authenticated controlled Permit HTTP: "
+                      << (assigned_loss?"queued Grant fallback":"one scoped Abort, independent B SQL and C reuse") << '\n';
+            return;
+        }
+        if (ingress_abort) {
+            using Probe=private_lookup::OwnerProbe;
+            auto service=Probe::held_http(image,catalog,pin,reviewed_lookup_wire::Mode::PreReceiveAbort);
+            struct Unblock { ~Unblock() { Probe::release(); } } unblock;
+            reviewed_lookup_http_test::ingress_owner_abort(service,Probe::read,Probe::release,Probe::reads);
+            std::cout << "negotiated pre-Receive abort: real reset, one final credit fence, same-child B and C, exact drain\n";
+            return;
+        }
+        if (http_service) {
+            std::uint64_t lost=0;
+            if (assigned_loss) {
+                using Probe=private_lookup::OwnerProbe;
+                auto service=Probe::held_http(image,catalog,pin);
+                struct Unblock { ~Unblock() { Probe::release(); } } unblock;
+                lost=service.incarnation();
+                reviewed_lookup_http_test::assigned_owner_loss(service,Probe::read,Probe::release,Probe::reads);
+                std::cout << "assigned TCP reset: no synthetic HTTP; exact prior child reap; old SQLite debt settled physically\n";
+            }
+            // A deliberate new launch after both old owners and actual
+            // provider retire; this is not automatic retry or state reuse.
+            reviewed_lookup_http_test::composed(image,std::move(catalog),pin,lost);
+            std::cout << "exact private V4 HTTP: two TCP owners, reset before Assign, same-connection successor, pinned SQLite and graceful reap\n";
+            return;
+        }
+        Relay relay(image,std::move(catalog),pin,Clock::now()+2s);
+        const auto original=Clock::now()+1500ms;
+        const auto pid=relay.pid();
+        struct Client {
+            std::unique_ptr<PhysicalWriter> writer;
+            std::optional<Relay::Reservation> reservation;
+            std::optional<Key> key;
+            std::string result;
+            bool connected=false,complete=false;
+        };
+        std::array<Client,3> clients{};
+        auto request_for=[](std::string target,std::size_t bytes) {
+            nvm::ServerRequest request;
+            request.kind=nvm::ServerRequest::request; request.method="POST"; request.scheme="http";
+            request.target=std::move(target); request.body_length=-1;
+            request.headers={{"content-length",std::to_string(bytes)}};
+            return request;
+        };
+        auto admit=[&](unsigned index,std::string target,std::string body,Clock::time_point due) {
+            auto& client=clients.at(index);
+            client.writer=std::make_unique<PhysicalWriter>(due);
+            auto request=request_for(std::move(target),body.size());
+            const auto responder=client.writer->responder(due);
+            if (index==0) {
+                const Exchange::Route key{relay.incarnation(),{0,1},{1,1,0},{7,9}};
+                require(!Exchange::make(key,responder,due,263,1) &&
+                        Exchange::make_reviewed_v4(key,responder,due,263,1) &&
+                        !Exchange::make_reviewed_v4(key,responder,due,264,1),
+                        "reviewed V4 writer bound changed the established V3 writer cap");
+            }
+            client.reservation=relay.reserve(std::move(request),std::move(body),responder,due);
+            require(client.reservation && !relay.assigned_key(*client.reservation),
+                    "reviewed relay published a wire key before the original reservation was assigned");
+        };
+        admit(0,"/?lookup",std::string("a\0z",3),original);
+        auto& sibling=clients[0];
+        std::optional<Relay::Handoff> sibling_handoff;
+        bool historical_queued_before_flush=false;
+        while (Clock::now()<original && !sibling_handoff) {
+            {
+                Relay::OwnerTurn turn(relay);
+                require(turn.read(),"reviewed relay could not read an actual live sibling");
+                auto* lane=sibling.key ? relay.find(*sibling.key) : nullptr;
+                if (lane && lane->marker && !lane->marker_echo) {
+                    require(!historical_queued_before_flush && !relay.socket_.writing() && !relay.physical_debt(),
+                            "historical marker was not observed before disposition");
+                    const auto sequence=lane->sequence;
+                    const auto key=*sibling.key;
+                    bool rejected_reentry=false;
+                    try { (void)relay.tick(); }
+                    catch (const std::logic_error&) { rejected_reentry=true; }
+                    require(rejected_reentry && lane->sequence==sequence && !lane->marker_echo &&
+                            turn.commit() && lane->marker_echo && lane->sequence==sequence+1 &&
+                            relay.socket_.writing() && !turn.commit() && !turn.read() &&
+                            lane->sequence==sequence+1,"historical echo was not queued exactly once");
+                    // There is only this one route. The exact historical
+                    // marker Call has been consumed by read(), and this
+                    // socket still owns its complete Return before send.
+                    // The peer cannot yet authorize Lookup or writer output.
+                    pollfd available{relay.socket_.descriptor(),POLLIN,0};
+                    int ready;
+                    do { ready=::poll(&available,1,0); } while (ready<0 && errno==EINTR && Clock::now()<original);
+                    const auto snapshot=relay.routes_.snapshot(key);
+                    require(ready==0 && !relay.physical_debt() && snapshot &&
+                            snapshot->original_deadline==original,
+                            "unflushed historical marker produced output, debt or a new deadline");
+                    historical_queued_before_flush=true;
+                } else require(turn.commit(),"reviewed relay could not commit a bounded sibling turn");
+                require(turn.flush() && !turn.flush(),"reviewed relay could not flush exactly one sibling turn");
+            }
+            sibling.key=relay.assigned_key(*sibling.reservation);
+            if (sibling.key) sibling_handoff=relay.take_handoff(*sibling.key);
+            if (!sibling_handoff) require(relay.wait_for_activity(),"reviewed relay sibling wait failed");
+        }
+        require(historical_queued_before_flush && sibling_handoff && sibling.key && sibling.key->generation==1 &&
+                sibling_handoff->route.outer==*sibling.key && !relay.abandon_reservation(*sibling.reservation),
+                "a local reservation cancel reached the actual assigned App sibling");
+        const auto original_snapshot=relay.admission_snapshot();
+        require(original_snapshot.anchors_committed==1 && original_snapshot.assigned==1 &&
+                !original_snapshot.reserved,"active sibling had inexact wire/anchor ownership");
+
+        {
+            PhysicalWriter unused(original);
+            const auto responder=unused.responder(original);
+            const auto abandoned=relay.reserve(request_for("/?peer",2),"ab",responder,original);
+            require(abandoned && abandoned->slot!=sibling.key->slot && !relay.assigned_key(*abandoned) &&
+                    relay.abandon_reservation(*abandoned),"exact pre-Assign local abandonment failed");
+            const auto gone=relay.take_before_assign(*abandoned);
+            require(gone && gone->reservation==*abandoned && gone->terminal==Relay::BeforeAssign::Abandoned &&
+                    !relay.take_before_assign(*abandoned),"pre-Assign abandonment was not terminal exactly once");
+            const auto expiry=Clock::now()+25ms;
+            const auto expires=relay.reserve(request_for("/?peer",2),"cd",responder,expiry);
+            require(expires && expires->slot==abandoned->slot && expires->nonce!=abandoned->nonce &&
+                    !relay.abandon_reservation(*abandoned),"stale reservation affected its replacement");
+            auto wrong=*expires; ++wrong.incarnation;
+            require(!relay.abandon_reservation(wrong) && !relay.assigned_key(wrong),
+                    "wrong relay incarnation stole a live reservation");
+            std::this_thread::sleep_until(expiry);
+            require(relay.tick(),"pre-Assign expiry killed the already assigned sibling");
+            const auto expired=relay.take_before_assign(*expires);
+            const auto after=relay.admission_snapshot();
+            require(expired && expired->reservation==*expires && expired->terminal==Relay::BeforeAssign::Expired &&
+                    !relay.assigned_key(*expires) && !relay.take_before_assign(*expires) &&
+                    after.assigned==1 && !after.reserved && after.anchors_committed==1 &&
+                    relay.assigned_key(*sibling.reservation)==sibling.key && relay.pid()==pid,
+                    "pre-Assign expiry spent an anchor or changed the active sibling identity");
+
+            // The actual successor must still receive the slot's first
+            // wire generation even though two local reservation IDs died.
+            admit(1,"/?peer","de",original);
+            require(clients[1].reservation->slot==expires->slot && !relay.abandon_reservation(*expires) &&
+                    !relay.abandon_reservation(*abandoned),"retired local identity escaped into live B");
+        }
+        sibling.writer->dispatch(std::move(sibling_handoff->exchange),sibling_handoff->route);
+        sibling.connected=true;
+        bool successor=false;
+        const auto end=Clock::now()+2400ms;
+        while (Clock::now()<end && !clients[2].complete) {
+            require(relay.tick(),"reviewed host relay rejected live authenticated turn");
+            for (auto& client:clients) {
+                if (!client.reservation || client.complete) continue;
+                if (!client.key) {
+                    client.key=relay.assigned_key(*client.reservation);
+                    if (!client.key) continue;
+                    require(client.key->generation==(&client==&clients[2]?2u:1u),
+                            "unpublished reservation incorrectly consumed a wire generation");
+                }
+                if (!client.connected) {
+                    if (auto handoff=relay.take_handoff(*client.key)) {
+                        require(handoff->route.incarnation==relay.incarnation() &&
+                                handoff->route.outer==*client.key && !relay.take_handoff(*client.key),
+                                "reviewed relay handed off one request twice or to the wrong process");
+                        client.writer->dispatch(std::move(handoff->exchange),handoff->route);
+                        client.connected=true;
+                    }
+                }
+                if (auto result=relay.take_receipt(*client.key)) {
+                    require(result->terminal==Relay::Terminal::Complete && client.connected && result->key==client.key,
+                            "reviewed host relay did not receive a complete actual responder");
+                    client.result=client.writer->take_exact_output();
+                    client.complete=true;
+                    client.writer.reset();
+                }
+            }
+            if (clients[0].complete && clients[1].complete && !successor) {
+                const auto& a=clients[0].result;
+                const auto& b=clients[1].result;
+                require((a=="/?lookup:11:3:219:value:-42|done" && b=="/?peer:12:2:201:no-lookup|done") ||
+                        (a=="/?lookup:12:3:219:value:-42|done" && b=="/?peer:11:2:201:no-lookup|done"),
+                        "real distinct writers did not receive exact signed and lookup-free App output");
+                require(!relay.physical_debt() && relay.pid()==pid,"reviewed relay leaked SQL debt or replaced child");
+                admit(2,"/?peer",std::string(65,'f'),Clock::now()+750ms);
+                successor=true;
+            }
+            require(relay.wait_for_activity(),"reviewed relay wait failed");
+        }
+        const auto settled=relay.admission_snapshot();
+        require(settled.anchors_committed==3 && !settled.assigned && !settled.reserved,
+                "local reservations consumed transport credits or survived completion");
+        relay.begin_drain();
+        require(successor && clients[2].complete && clients[2].result=="/?peer:13:65:204:no-lookup|done" &&
+                relay.drained() && relay.reap_drained(Clock::now()+750ms) && relay.pid()<0,
+                "reviewed relay successor or exact graceful reap failed");
+        std::cout << "true host relay: historical marker queued once before flush; unchanged SQLite, two writers, successor and drain\n";
+    }
+
+    static void reviewed_prepared(const char* path,const char* denied_path) {
+        using namespace lookup_prepared_fixture;
+        namespace v4=reviewed_lookup_wire;
+        using Process=worker::PreparedMuxProcess;
+        using Child=PreparedReviewedLookupChild;
+        using Exchange=ScopedHttpOwnerExchange;
+        using Lease=Exchange::Lease;
+        using Sql=private_lookup::Relay;
+        using Gate=private_lookup::OwnerProbe;
+        const auto pin=[](const char* file) {
+            const auto hash=util::sha256_file(file);
+            require(hash.has_value(),"reviewed prepared test could not hash compiled image");
+            worker::ImageDigest digest{};
+            const auto digit=[](char c){return c>='a'?c-'a'+10:c-'0';};
+            for (std::size_t i=0;i<digest.size();++i)
+                digest[i]=static_cast<std::uint8_t>((digit(hash->hex[2*i])<<4)|digit(hash->hex[2*i+1]));
+            return worker::PreparedMuxImage::pin(file,digest);
+        };
+        bool denied=false;
+        try { (void)Process::start_reviewed_lookup_worker(pin(denied_path),Clock::now()+2s); }
+        catch (const std::runtime_error& e) {
+            denied=std::string_view(e.what()).find("authenticate")!=std::string_view::npos;
+        }
+        require(denied,"reviewed V4 dedicated child advertised Ready for a different exact profile");
+
+        const auto ready=Clock::now()+2s;
+        auto process=Process::start_reviewed_lookup_worker(pin(path),ready);
+        const auto pid=process.pid();
+        const auto bank=process.receive_anchors(ready);
+        worker::WorkerMuxSocket socket(process.release_socket(),worker::PeerRole::Host,
+                                       Child::limits,Child::packet_bytes,Child::pump_bytes);
+        v4::Routes routes;
+
+        sqlite3* db=nullptr;
+        const auto opened=sqlite3_open(":memory:",&db);
+        std::unique_ptr<sqlite3,decltype(&sqlite3_close)> close(db,sqlite3_close);
+        require(opened==SQLITE_OK && sqlite3_exec(db,"CREATE TABLE catalog(key INTEGER PRIMARY KEY,value INTEGER);"
+                "INSERT INTO catalog VALUES(7,-42)",nullptr,nullptr,nullptr)==SQLITE_OK,"reviewed V4 parent catalog setup failed");
+        sqlite3_int64 size=0;
+        std::unique_ptr<unsigned char,decltype(&sqlite3_free)> bytes(sqlite3_serialize(db,"main",&size,0),sqlite3_free);
+        require(bytes && size>0 && size<=static_cast<sqlite3_int64>(private_lookup::catalog_limit),
+                "reviewed V4 parent catalog outside bounds");
+        close.reset();
+        auto provider=Gate::open({reinterpret_cast<const char*>(bytes.get()),static_cast<std::size_t>(size)},
+                                 static_cast<std::uint64_t>(pid));
+        struct Release { ~Release(){Gate::release();} } release;
+        Sql broker(provider);
+        struct Lane {
+            MuxKey key{};
+            std::string target,body,result,offered_chunk;
+            Clock::time_point deadline{};
+            std::uint64_t sequence=0;
+            std::size_t sent=0;
+            std::optional<v4::credit::Credit> credit;
+            std::optional<v4::lookup::Identity> admitted;
+            std::optional<Exchange::Route> owner;
+            std::shared_ptr<Exchange> exchange;
+            std::unique_ptr<PhysicalWriter> writer;
+            std::optional<Lease::Kind> frame;
+            bool assigned=false,echoed=false,body_end=false,marker_echo_pending=false,finished=false,done=false;
+        };
+        std::array<Lane,2> lanes;
+        constexpr MuxKey a{0,1},b{1,1},fresh{0,2};
+        auto intent=[&](MuxKey key,std::string target,std::string body) {
+            auto& lane=lanes.at(key.slot);
+            lane=Lane{};
+            lane.key=key;
+            lane.target=std::move(target);
+            lane.body=std::move(body);
+        };
+        intent(a,"/?lookup",std::string("a\0z",3));
+        intent(b,"/?peer","de");
+        std::optional<v4::lookup::Identity> pending;
+        std::optional<v4::lookup::Identity> first_a;
+        bool released=false,result_returned=false,a_done=false,b_done=false,fresh_done=false;
+        unsigned anchors=0;
+        std::size_t cursor=0;
+        const auto cutoff=Clock::now()+3s;
+
+        auto send=[&](Lane& lane,FrameKind kind,std::span<const std::uint8_t> body={}) {
+            const worker::MuxPacket packet{lane.key,Direction::HostToWorker,lane.sequence,kind,body};
+            auto result=worker::MuxResult::Protocol;
+            const auto accepted=routes.enqueue(packet,Clock::now(),[&](const auto& p) {
+                result=socket.queue(p);
+                return result==worker::MuxResult::Accepted;
+            });
+            require(accepted || result==worker::MuxResult::Backpressure,"reviewed V4 host typed send rejected");
+            if (accepted) ++lane.sequence;
+            return accepted;
+        };
+        auto output=[&](Lane& lane) {
+            if (lane.done) return false;
+            if (!lane.assigned) {
+                if (lane.key==b && (!pending || !Gate::read() || !broker.physical_debt())) return false;
+                const auto before=Clock::now();
+                const auto at=worker::MuxClock::now();
+                require(at && anchors<bank.size(),"reviewed V4 missed bounded anchor");
+                const auto grant=worker::MuxClock::remaining(bank[anchors],*at+1750'000'000ULL);
+                require(grant.has_value(),"reviewed V4 Assign has no original anchor");
+                nvm::ServerRequest request;
+                request.kind=nvm::ServerRequest::request; request.method="POST"; request.scheme="http";
+                request.target=lane.target; request.body_length=-1;
+                request.headers={{"content-length",std::to_string(lane.body.size())}};
+                const auto encoded=worker::encode_assign(request);
+                const auto queued=socket.queue({lane.key,Direction::HostToWorker,0,FrameKind::Assign,encoded,grant});
+                if (queued==worker::MuxResult::Backpressure) return false;
+                lane.deadline=before+1750ms;
+                require(queued==worker::MuxResult::Accepted &&
+                        routes.begin(lane.key,lane.deadline,lane.body.size(),Clock::now()),
+                        "reviewed V4 Assign did not commit both authenticated and typed ownership");
+                ++anchors; lane.sequence=1; lane.assigned=true;
+                return true;
+            }
+            if (lane.credit) {
+                if (!lane.echoed) return lane.echoed=send(lane,FrameKind::Return,v4::credit::encode_credit(*lane.credit));
+                const std::array<std::uint8_t,1> data{static_cast<std::uint8_t>(lane.body.at(lane.sent))};
+                if (!send(lane,FrameKind::BodyChunk,data)) return false;
+                ++lane.sent; lane.credit.reset(); lane.echoed=false;
+                return true;
+            }
+            if (!lane.body_end && lane.sent==lane.body.size())
+                return lane.body_end=send(lane,FrameKind::BodyEnd);
+            if (lane.marker_echo_pending) {
+                if (!send(lane,FrameKind::Return,v4::encode_admission(*lane.admitted))) return false;
+                lane.marker_echo_pending=false;
+                return true;
+            }
+            if (lane.key==a && pending && released && !result_returned) {
+                result_returned=broker.flush(a,[&](MuxKey key,std::span<const std::uint8_t> body) {
+                    const auto result=v4::lookup::decode_reply(
+                        {key,Direction::HostToWorker,0,FrameKind::Return,body},a,*pending);
+                    require(result && result->result==v4::lookup::Result{std::int64_t{-42}},
+                            "reviewed V4 signed Return did not come from actual host catalog");
+                    return send(lane,FrameKind::Return,body)?Sql::Send::Queued:Sql::Send::Backpressure;
+                })==Sql::Flush::Queued;
+                return result_returned;
+            }
+            if (!lane.exchange || !lane.frame) return false;
+            const auto flushed=lane.exchange->flush(*lane.owner,[&](const auto& ack) {
+                require(ack.success && ack.receipt.kind==lane.frame,"reviewed V4 exact physical writer failed");
+                return send(lane,FrameKind::Return,v4::stream::encode(ack));
+            });
+            if (flushed!=Exchange::Flush::Queued) return false;
+            lane.result+=lane.writer->confirm(*lane.frame,lane.offered_chunk);
+            if (*lane.frame==Lease::Kind::Finish) lane.finished=true;
+            lane.offered_chunk.clear(); lane.frame.reset();
+            return true;
+        };
+        auto input=[&](MuxKey key,const worker::Frame& frame) {
+            auto& lane=lanes.at(key.slot);
+            const worker::MuxPacket p{key,Direction::WorkerToHost,0,frame.kind,frame.body};
+            const auto before=routes.snapshot(key);
+            require(lane.key==key && before && routes.observe(p,Clock::now()),
+                    "reviewed V4 child emitted unowned or malformed typed frame");
+            const std::span<const std::uint8_t> payload(frame.body);
+            if (frame.kind==FrameKind::Call) {
+                if (const auto permit=v4::credit::decode_credit(payload)) {
+                    require(!lane.credit && permit->offset==lane.sent,"reviewed V4 credit escaped its byte range");
+                    lane.credit=permit;
+                } else if (!lane.admitted) {
+                    lane.admitted=v4::admission(payload);
+                    require(lane.admitted && lane.admitted->call==lane.body.size()+1,"non-dynamic reviewed V4 App marker");
+                    const auto& id=*lane.admitted;
+                    if (key==a) first_a=id;
+                    else require(first_a && first_a->domain==id.domain && first_a->task!=id.task && first_a->scope!=id.scope,
+                                 "reviewed V4 App did not retain heap authority and distinct scopes");
+                    lane.owner=Exchange::Route{static_cast<std::uint64_t>(pid),key,
+                        {id.domain,id.generation,id.slot},{id.task,id.scope}};
+                    lane.writer=std::make_unique<PhysicalWriter>(lane.deadline);
+                    lane.exchange=Exchange::make(*lane.owner,lane.writer->responder(lane.deadline),lane.deadline,id.call,id.sequence);
+                    require(static_cast<bool>(lane.exchange),"reviewed V4 could not attach exact responder");
+                    lane.writer->dispatch(lane.exchange,*lane.owner);
+                    lane.marker_echo_pending=true;
+                } else if (payload.size()==v4::lookup::call_bytes) {
+                    const auto& id=*lane.admitted;
+                    const v4::lookup::Admission authority{key,before->last_call+1,id.slot,id.domain,id.generation,
+                                                          id.task,id.scope,id.sequence};
+                    const auto call=v4::lookup::decode_call(p,authority);
+                    require(key==a && !pending && call && call->key==7 && call->id.call==id.call+1 &&
+                            broker.accept(p,authority,provider.generation(),lane.deadline)==Sql::Intake::Staged,
+                            "reviewed V4 physical lookup did not have exact admitted route");
+                    pending=call->id;
+                } else {
+                    const auto message=v4::stream::decode_bounded(payload,v4::call_limit);
+                    require(lane.frame && message && lane.exchange->offer(*lane.owner,*message,lane.offered_chunk),
+                            "reviewed V4 typed App writer lost originating responder");
+                }
+            } else if (frame.kind==FrameKind::Head) {
+                require(!lane.frame,"reviewed V4 response credit already held");
+                lane.frame=Lease::Kind::Open;
+            } else if (frame.kind==FrameKind::BodyChunk) {
+                require(!lane.frame,"reviewed V4 chunk arrived before previous ACK");
+                lane.frame=Lease::Kind::Chunk;
+                lane.offered_chunk.assign(payload.begin(),payload.end());
+            } else if (frame.kind==FrameKind::BodyEnd) {
+                require(!lane.frame,"reviewed V4 finish arrived before previous ACK");
+                lane.frame=Lease::Kind::Finish;
+            } else if (frame.kind==FrameKind::Done) {
+                require(lane.finished && routes.retire(key,[&](MuxKey exact){return socket.retire(exact);}),
+                        "reviewed V4 route was not physically written or retained wire debt");
+                lane.done=true;
+                if (key==b) {
+                    require(lane.result=="/?peer:11:2:201:no-lookup|done" && !a_done && pending &&
+                            broker.physical_debt() && Gate::reads()==1 && process.pid()==pid,
+                            "reviewed V4 unrelated physical peer did not finish during real SQLite debt");
+                    Gate::release(); released=true; b_done=true;
+                } else if (key==a) {
+                    require(released && result_returned && lane.result=="/?lookup:12:3:219:value:-42|done",
+                            "reviewed V4 lost signed actual lookup/NUL-body response");
+                    a_done=true;
+                    intent(fresh,"/?peer","f");
+                } else {
+                    require(key==fresh && lane.result=="/?peer:13:1:102:no-lookup|done",
+                            "reviewed V4 successor failed retained real App state");
+                    fresh_done=true;
+                }
+            } else throw std::runtime_error("reviewed V4 unexpected worker frame");
+        };
+        while (Clock::now()<cutoff && !fresh_done) {
+            require(!bad(socket.read_once()),"reviewed V4 authenticated Unix read failed");
+            if (const auto key=socket.received()) {
+                const auto frame=socket.pop(*key);
+                require(frame.has_value(),"reviewed V4 lost committed incoming frame");
+                input(*key,*frame);
+            }
+            if (!socket.writing())
+                for (std::size_t i=0;i<lanes.size();++i) {
+                    const auto index=(cursor+i)%lanes.size();
+                    if (output(lanes[index])) { cursor=(index+1)%lanes.size(); break; }
+                }
+            require(!bad(socket.write_once()),"reviewed V4 authenticated Unix write failed");
+            if (!socket.writing()) wait(socket.descriptor(),POLLIN);
+        }
+        require(a_done && b_done && fresh_done && anchors==3 && Gate::reads()==1 && !broker.physical_debt() &&
+                process.pid()==pid && ::shutdown(socket.descriptor(),SHUT_WR)==0 &&
+                process.reap_until(Clock::now()+1s) && process.pid()<0,
+                "reviewed V4 did not independently settle SQLite debt and reap actual drained child");
+        std::cout << "distinct authenticated confined V4 worker: real credited bodies, physical writers, host-only SQLite overlap, successor and structured drain\n";
+    }
+
+    static void outer_overlap(const char* path,bool cancel_lookup=false,bool physical_owners=false,
+                              bool http_owners=false,bool http_reset=false) {
         using namespace lookup_overlap_fixture;
         using worker::PreparedMuxProcess;
         using Host=private_lookup::Relay;
         using Gate=private_lookup::OwnerProbe;
+        using Exchange=ScopedHttpOwnerExchange;
+        require(!(physical_owners && (http_owners || cancel_lookup)) &&
+                (http_reset == (http_owners && cancel_lookup)),"overlap fixture mode conflict");
+        if (physical_owners) owner_exchange_revocation();
         const auto hash=util::sha256_file(path);
         require(hash.has_value(),"overlap fixture cannot hash compiled App");
         worker::ImageDigest digest{};
@@ -597,11 +1284,32 @@ public:
                                  static_cast<std::uint64_t>(pid));
         struct Unhold { ~Unhold(){Gate::release();} } unhold;
         Host broker(provider);
+        lookup_http_fixture::Gate http_gate;
+        std::optional<http::ListenerSet> listener;
+        if (http_owners) {
+            const http::ListenEndpoint endpoint{"127.0.0.1",0,{}};
+            http::ListenerLimits limits;
+            limits.connections=2;
+            limits.http.http2={false,false,1};
+            limits.http.head_timeout=2500ms;
+            limits.http.request_timeout=2300ms;
+            limits.http.body_idle_timeout=500ms;
+            limits.http.min_body_rate=0;
+            limits.http.request={1024,1};
+            limits.http.response_bytes=Exchange::Lease::bytes_limit;
+            // Bind only after exact confined App startup and pinned host catalog validation.
+            listener.emplace(std::span(&endpoint,1),limits);
+        }
         struct Lane {
             Clock::time_point deadline{};
             std::optional<wire::Admission> admitted;
             std::optional<std::vector<std::uint8_t>> ack;
             std::optional<Lease::Kind> frame;
+            std::optional<Exchange::Route> route;
+            std::shared_ptr<Exchange> exchange;
+            std::unique_ptr<PhysicalWriter> physical;
+            std::unique_ptr<lookup_http_fixture::Owner> http_owner;
+            std::optional<lookup_http_fixture::Owner::Staged> staged;
             std::string chunk, body;
             std::uint64_t writer_sequence=0;
             std::uint32_t calls=0;
@@ -609,9 +1317,19 @@ public:
             bool started=false, ended=false, finished=false, done=false, aborted_head=false;
         };
         std::array<Lane,2> lanes{};
+        if (listener)
+            for (std::uint32_t i=0;i<lanes.size();++i)
+                lanes[i].http_owner=std::make_unique<lookup_http_fixture::Owner>(
+                    *listener,http_gate,i,cutoff,http_reset && i==0);
         bool lookup=false, released=false;
         bool withheld_peer_chunk=false, revoked=false, cancel_sent=false, cancel_return_sent=false;
+        bool http_reset_sent=false, http_reset_seen=false;
         std::optional<wire::Identity> a_receipt;
+        auto b_ack_held=[&] {
+            const auto& b=lanes[1];
+            return withheld_peer_chunk && !b.done &&
+                (http_reset ? b.frame==Lease::Kind::Chunk : b.ack.has_value());
+        };
         std::size_t cursor=0;
 
         auto input=[&](const Pipe::Incoming& in) {
@@ -629,6 +1347,23 @@ public:
                     l.calls=marker_call;
                     l.writer_sequence=l.admitted->minimum_sequence;
                     l.ack=payload;
+                    if (physical_owners || http_owners) {
+                        const auto& owner=*l.admitted;
+                        l.route=Exchange::Route{static_cast<std::uint64_t>(pid),in.key,
+                            {owner.domain,owner.generation,owner.slot},{owner.task,owner.scope}};
+                        if (l.http_owner) {
+                            require(l.staged.has_value(),"App marker reached an unstaged HTTP owner");
+                            l.exchange=Exchange::make(*l.route,l.staged->responder,l.deadline,marker_call,l.writer_sequence);
+                            require(static_cast<bool>(l.exchange),"HTTP responder could not bind exact App admission");
+                            l.http_owner->dispatch(l.exchange,*l.route);
+                        } else {
+                            l.physical=std::make_unique<PhysicalWriter>(l.deadline);
+                            l.exchange=Exchange::make(*l.route,l.physical->responder(l.deadline),
+                                                     l.deadline,marker_call,l.writer_sequence);
+                            require(static_cast<bool>(l.exchange),"physical responder could not bind exact App admission");
+                            l.physical->dispatch(l.exchange,*l.route);
+                        }
+                    }
                 } else if (in.key.slot==0 && !lookup) {
                     const worker::MuxPacket p{in.key,Direction::WorkerToHost,0,FrameKind::Call,payload,in.deadline};
                     const auto parsed=wire::decode_call(p,*l.admitted);
@@ -648,6 +1383,11 @@ public:
                             receipt->receipt.sequence>l.writer_sequence,"outer overlap writer receipt attribution failed");
                     l.writer_sequence=receipt->receipt.sequence;
                     ++l.calls;
+                    if (l.exchange) {
+                        require(l.exchange->offer(*l.route,*receipt,l.chunk),
+                                "authenticated App writer could not stage exact owner offer");
+                        return; // No wire Return until this responder actually writes.
+                    }
                     if (*l.frame==Lease::Kind::Chunk) {
                         l.body+=std::exchange(l.chunk,{});
                         if (cancel_lookup && in.key.slot==1 && !revoked) withheld_peer_chunk=true;
@@ -659,8 +1399,8 @@ public:
             } else if (in.frame.kind==FrameKind::Done) {
                 const bool aborted=cancel_lookup && in.key.slot==0;
                 require((aborted ? (l.aborted_head && l.ended && !l.finished && !l.started && l.body.empty() &&
-                                    cancel_sent && cancel_return_sent && lanes[1].ack && !lanes[1].done &&
-                                    withheld_peer_chunk && broker.physical_debt())
+                                    cancel_sent && cancel_return_sent && b_ack_held() && broker.physical_debt() &&
+                                    (!http_reset || (http_reset_seen && l.http_owner->writer_attempts()==0)))
                                  : l.finished) && !l.ack && !l.frame && remote.socket.retire(in.key),
                         "outer route bypassed exact writer Finish/cancel or packet retirement");
                 l.done=true;
@@ -701,6 +1441,26 @@ public:
             auto& l=lanes[index];
             const MuxKey key{index,1};
             if (l.done) return false;
+            if (l.exchange && l.frame) {
+                const auto result=l.exchange->flush(*l.route,[&](const Exchange::Message& message) {
+                    require(message.success && message.receipt.kind==l.frame && message.call==l.calls,
+                            "physical host writer failed or credited wrong authenticated route");
+                    if (http_reset && index==1 && message.receipt.kind==Lease::Kind::Chunk && !lanes[0].done) {
+                        // This is already a real physical writer completion;
+                        // retain its exact ACK, never re-run the write.
+                        withheld_peer_chunk=true;
+                        return false;
+                    }
+                    return remote.send(key,FrameKind::Return,stream_wire::encode(message));
+                });
+                if (result!=Exchange::Flush::Queued) return false;
+                if (l.physical) l.body+=l.physical->confirm(*l.frame,l.chunk);
+                else l.body+=l.chunk; // Client separately verifies actual wire bytes.
+                if (*l.frame==Lease::Kind::Finish) l.finished=true;
+                l.frame.reset();
+                l.chunk.clear();
+                return true;
+            }
             if (l.ack) {
                 if (cancel_lookup && index==1 && withheld_peer_chunk && !lanes[0].done) return false;
                 if (!remote.send(key,FrameKind::Return,*l.ack)) return false;
@@ -709,22 +1469,59 @@ public:
             }
             if (l.input==0) {
                 if (index==1 && (!lookup || !Gate::read() || !broker.physical_debt())) return false;
+                if (l.http_owner && !l.staged) {
+                    l.staged=l.http_owner->take_ready();
+                    if (!l.staged) return false;
+                }
                 nvm::ServerRequest request;
                 request.method="POST"; request.target=index==0?"/?lookup":"/?peer"; request.body_length=1;
+                // Start elapsed-time conversion before sampling the shared
+                // worker clock; never extend the original HTTP deadline.
+                const auto before=Clock::now();
                 const auto now=worker::MuxClock::now();
                 require(now.has_value(),"outer overlap original clock missing");
                 l.deadline=Clock::now()+1700ms;
-                const auto grant=worker::MuxClock::remaining(bank[index],*now+1'700'000'000ULL);
+                std::uint64_t bound=1'700'000'000ULL;
+                if (l.staged) {
+                    l.deadline=std::min(before+1700ms,l.staged->deadline);
+                    const auto left=std::chrono::duration_cast<std::chrono::nanoseconds>(l.deadline-Clock::now()).count();
+                    require(left>0 && static_cast<std::uint64_t>(left)<=UINT64_MAX-*now,
+                            "V4 HTTP original deadline expired before Assign");
+                    bound=static_cast<std::uint64_t>(left);
+                }
+                const auto grant=worker::MuxClock::remaining(bank[index],*now+bound);
                 require(grant && remote.send(key,FrameKind::Assign,worker::encode_assign(request),grant),
                         "outer overlap failed anchored ingress");
             } else if (l.input==1) {
-                const std::array<std::uint8_t,1> bytes{static_cast<std::uint8_t>('c'+index)};
+                const auto one=l.staged?l.staged->body:static_cast<char>('c'+index);
+                const std::array<std::uint8_t,1> bytes{static_cast<std::uint8_t>(one)};
                 if (!remote.send(key,FrameKind::BodyChunk,bytes)) return false;
             } else if (l.input==2) {
                 if (!remote.send(key,FrameKind::BodyEnd)) return false;
             } else if (cancel_lookup && index==0 && withheld_peer_chunk && !cancel_return_sent) {
                 if (!revoked) {
-                    require(a_receipt && broker.physical_debt() && Gate::reads()==1 && !l.started && lanes[1].ack &&
+                    if (http_reset) {
+                        if (!http_reset_sent) {
+                            if (!lanes[1].http_owner->try_prefix("/?peer:11:1:100:no-lookup")) return false;
+                            const auto count=http_gate.snapshot();
+                            require(count.transports==2 && count.requests==2 && a_receipt && b_ack_held() &&
+                                    broker.physical_debt() && !l.started && l.http_owner->connected_and_quiet() &&
+                                    l.http_owner->writer_attempts()==0,
+                                    "V4 client reset was not before A output with a real B prefix and held lookup debt");
+                            l.http_owner->reset_client();
+                            http_reset_sent=true;
+                            return true;
+                        }
+                        const auto lost=l.http_owner->take_reset();
+                        if (!lost) return false;
+                        const auto count=http_gate.snapshot();
+                        require(l.route && *lost==*l.route && count.transports==1 && count.requests==1 &&
+                                count.retiring_transports==0 && lanes[1].http_owner->healthy() &&
+                                l.http_owner->writer_attempts()==0,
+                                "V4 reset did not retire exactly A's original HTTP responder");
+                        http_reset_seen=true;
+                    }
+                    require(a_receipt && broker.physical_debt() && Gate::reads()==1 && !l.started && b_ack_held() &&
                             broker.revoke(key,*a_receipt),"host did not revoke exact held A while B owned a Chunk");
                     revoked=true;
                 }
@@ -745,7 +1542,7 @@ public:
             return true;
         };
 
-        while (Clock::now()<cutoff && (!lanes[0].done || !lanes[1].done)) {
+        while (Clock::now()<cutoff && (!lanes[0].done || !lanes[1].done || (http_reset && !released))) {
             if (auto next=remote.read()) input(*next);
             require(!remote.eof,"overlap child closed before both real routes");
             if (lanes[1].done && !released) {
@@ -756,8 +1553,35 @@ public:
                     require(lanes[0].done && lanes[0].aborted_head && lanes[0].ended &&
                             !lanes[0].finished && lanes[0].body.empty(),
                             "cancelled A was not independently retired before real B Finish");
-                Gate::release();
-                released=true;
+                bool completed_peer=true;
+                if (http_owners) {
+                    const auto count=http_gate.snapshot();
+                    const auto finished=lanes[1].http_owner->try_response("/?peer:11:1:100:no-lookup|done");
+                    require(Clock::now()<lanes[1].deadline && count.retiring_transports==0 &&
+                            lanes[0].http_owner->healthy() && lanes[1].http_owner->healthy() &&
+                            broker.physical_debt() && !lanes[0].started,
+                            "V4 HTTP lost a responder or physical debt before B could finish");
+                    if (http_reset) {
+                        require(http_reset_seen && count.transports==1 && count.requests<=1 && lanes[0].done &&
+                                lanes[0].http_owner->writer_attempts()==0,
+                                "cancelled A retained HTTP ownership or B transport was lost");
+                    } else {
+                        require(count.transports==2 && count.requests>=1 && !lanes[0].done &&
+                                lanes[0].http_owner->connected_and_quiet(),
+                                "V4 HTTP lost an originating transport or A scope before B could finish");
+                    }
+                    // Request RAII can retire just after the actual Finish/ACK.
+                    // Leave both clients live while observing the count. Never
+                    // block the Unix reactor waiting for the TCP test client.
+                    completed_peer=finished && count.requests==(http_reset?0u:1u);
+                    if (completed_peer)
+                        require(lanes[1].http_owner->connected_and_quiet(),
+                                "B TCP owner did not remain open after freeing its request lease");
+                }
+                if (completed_peer) {
+                    Gate::release();
+                    released=true;
+                }
             }
             if (!remote.socket.writing()) {
                 for (std::uint32_t n=0;n<lanes.size();++n) {
@@ -778,9 +1602,30 @@ public:
                     lanes[0].body=="/?lookup:12:1:99:value:-42|done" && process.pid()==pid,
                     "outer overlap lost same-App signed result or independent peer receipt");
         }
+        if (http_owners) {
+            if (http_reset)
+                require(http_reset_sent && http_reset_seen && lanes[0].http_owner->writer_attempts()==0,
+                        "V4 reset produced an A HTTP writer effect or no exact loss receipt");
+            else lanes[0].http_owner->expect_response("/?lookup:12:1:99:value:-42|done",lanes[0].deadline);
+            http_gate.begin_drain();
+            listener.reset();
+            for (auto& lane:lanes) {
+                require(lane.http_owner->healthy(),"V4 HTTP responder failed before shutdown");
+                lane.http_owner.reset();
+            }
+            const auto closed=http_gate.snapshot();
+            require(closed.draining && closed.transports==0 && closed.requests==0 && closed.retiring_transports==0,
+                    "V4 HTTP did not retire both real responder lifetimes");
+        }
         require(::shutdown(remote.socket.descriptor(),SHUT_WR)==0 &&
                 process.reap_until(Clock::now()+1s) && process.pid()<0,"outer overlap failed exact child reap");
-        std::cout << (cancel_lookup
+        std::cout << (http_reset
+            ? "real loopback HTTP/1 A reset: zero A writer effects; B finished; SQLite physical retire and structured drain\n"
+            : http_owners
+            ? "two real loopback HTTP/1 connections: B finished while A held SQLite debt, then A signed output and clean reap\n"
+            : physical_owners
+            ? "two authenticated V4 routes: distinct responder-owned Unix writes before exact ACK; no HTTP transport tested\n"
+            : cancel_lookup
             ? "two live prepared V4 routes: cancelled A and exact B Finish with independent SQLite debt, then structured drain\n"
             : "two live prepared V4 outer routes: independent peer Finish preceded real held SQLite Return\n");
     }
@@ -949,6 +1794,320 @@ public:
         std::cout << "authenticated retained child: sequential SDK V4/NWM2 generations, host SQLite Busy and signed recovery\n";
     }
 
+
+    static void v4_escrow(std::shared_ptr<const nvr::Image> image) {
+        using namespace std::chrono_literals;
+        namespace w=worker;
+        namespace wire=scoped_lookup_wire;
+        using App=ReviewedScopedLookupApp;
+        using Gate=private_lookup::OwnerProbe;
+        using Host=private_lookup::Relay;
+        using Lease=ScopedStreamLease;
+        using Kind=nvm::Event::Kind;
+        constexpr auto quota=ScopedStreamProfileV2::request_steps, root=std::uint64_t{1024};
+        constexpr auto credit=quota+root+2048; // One full concurrent allowance, not two.
+        const auto due=Clock::now()+2s;
+        {
+            App refused(image,App::PermitMode::Immediate,App::InitialEscrow{quota+root-1,root});
+            require(!refused.prepare_until(due) && !refused.enqueue_stream("/?peer",due,"x"),
+                    "invalid first escrow opened App admission");
+        }
+        App app(std::move(image),App::PermitMode::Immediate,App::InitialEscrow{credit,root});
+        require(app.prepare_until(due),"V4 App did not prove canonical quiescent pre-first-Receive escrow");
+        const auto initial=app.escrow_cut();
+        require(initial && initial->hard==ScopedStreamProfileV2::lifetime_steps &&
+                initial->service==root && !initial->reserved && !initial->active &&
+                initial->window-initial->charged==credit,"V4 escrow changed startup or hard bounds");
+
+        sqlite3* db=nullptr;
+        const auto opened=sqlite3_open(":memory:",&db);
+        std::unique_ptr<sqlite3,decltype(&sqlite3_close)> close(db,sqlite3_close);
+        require(opened==SQLITE_OK && sqlite3_exec(db,"CREATE TABLE catalog(key INTEGER PRIMARY KEY,value INTEGER);"
+                "INSERT INTO catalog VALUES(7,-42)",nullptr,nullptr,nullptr)==SQLITE_OK,"V4 escrow catalog setup");
+        sqlite3_int64 size=0;
+        std::unique_ptr<unsigned char,decltype(&sqlite3_free)> data(sqlite3_serialize(db,"main",&size,0),sqlite3_free);
+        require(data && size>0 && size<=static_cast<sqlite3_int64>(private_lookup::catalog_limit),
+                "V4 escrow catalog pin size");
+        close.reset();
+        auto provider=Gate::open({reinterpret_cast<const char*>(data.get()),static_cast<std::size_t>(size)});
+        struct Unhold { ~Unhold() {Gate::release();} } unhold;
+        Host broker(provider);
+        const auto b=app.enqueue_stream("/?lookup",due,"b");
+        require(b && b->writer->claim_writer() && app.assign_next(),"B did not receive exact reserved VM scope");
+        const auto assigned=app.last_assignment(b->key);
+        const auto minted=app.escrow_cut();
+        require(assigned && minted && minted->active==1 && minted->reserved==quota && minted->window==initial->window,
+                "B was not fully escrowed before any guest work");
+        std::optional<VM::Offer> lookup;
+        bool cancelled=false;
+        auto step=[&] {
+            const auto e=app.advance();
+            if (!e || e->kind==Kind::Waiting || e->kind==Kind::Poll || app.is(*e,Op::Receive)) return;
+            require(!e->timer && e->kind!=Kind::Completed && e->kind!=Kind::Trapped,
+                    "V4 escrow VM unexpectedly ended or used a timer");
+            if (e->kind==Kind::Cancel) {
+                require(lookup && !cancelled && e->sequence==lookup->receipt.sequence && app.consume_cancel(),
+                        "V4 escrow saw wrong canonical cancel");
+                cancelled=true;
+            } else if (app.is(*e,Op::Permit)) require(app.permit(),"V4 scoped Permit rejected");
+            else if (app.is(*e,Op::Lookup)) {
+                require(!lookup,"refused or lookup-free route reached actual provider");
+                lookup=app.stage_lookup();
+                require(lookup && lookup->receipt.request==b->key && lookup->receipt.owner==assigned->owner,
+                        "V4 escrow effect lacks exact B scope");
+            } else require(app.offer_stream(),"V4 escrow real writer refused");
+        };
+        auto until=[&](auto ready,const char* error) {
+            for (std::size_t turns=0;turns<2048 && Clock::now()<due;++turns) {
+                if (ready()) return;
+                step();
+            }
+            require(false,error);
+        };
+        until([&]{return lookup.has_value();},"B did not park actual Lookup");
+        const w::MuxKey outer{0,1};
+        const auto& r=lookup->receipt;
+        const wire::Identity id{1,r.request.slot,r.request.domain,r.request.generation,r.owner.task,r.owner.scope,r.sequence};
+        const wire::Admission admission{outer,1,id.slot,id.domain,id.generation,id.task,id.scope,assigned->sequence};
+        require(app.bridge().bind(outer,1,*lookup) && app.bridge().pump(outer,0,[&](const auto& packet) {
+            return broker.accept(packet,admission,provider.generation(),lookup->deadline)==Host::Intake::Staged
+                ? w::MuxResult::Accepted : w::MuxResult::Protocol;
+        })==ScopedLookupChildBridge::Send::Queued && Gate::wait(Gate::read) && broker.physical_debt() && Gate::reads()==1,
+            "B did not acquire an independent real pinned SQLite physical ticket");
+
+        // Equality on the authoritative saved task/scope/sequence, not an
+        // inference from silence on a socket or a missing assignment count.
+        const auto receiver=[&]() -> std::optional<std::array<std::uint64_t,3>> {
+            const auto receipts=app.receives();
+            if (!receipts) return {};
+            for (const auto& parked:*receipts)
+                if (parked) return std::array{parked->task,parked->scope,parked->sequence};
+            return {};
+        };
+        const auto idle=receiver();
+        const auto a=app.enqueue_stream("/?lookup",due,"a");
+        const auto before=app.escrow_cut();
+        require(idle && a && a->key.slot!=b->key.slot && before && !app.admission_refusal(a->key) &&
+                !app.assign_next() && !app.last_assignment(a->key),
+                "A consumed B's full allowance or woke a second receiver");
+        const auto still=receiver();
+        const auto after=app.escrow_cut();
+        require(still && still==idle &&
+                after && after->charged==before->charged && after->active==before->active &&
+                after->reserved==before->reserved && after->service==before->service && broker.physical_debt() &&
+                !a->writer->take(),"credit refusal altered saved Receive, charged steps, or physical authority");
+        const auto refusal=app.admission_refusal(a->key);
+        require(refusal && refusal->attempted_receive.kind==VM::R::Receipt::Kind::Assign &&
+                refusal->attempted_receive.request==a->key && refusal->original_deadline==due &&
+                std::array{refusal->attempted_receive.owner.task,refusal->attempted_receive.owner.scope,
+                           refusal->attempted_receive.sequence}==*idle &&
+                !app.take_stream(a->key),"mint denial is not an exact retained pre-delivery witness");
+        auto wrong=*refusal;
+        ++wrong.attempted_receive.sequence;
+        require(!app.settle_admission_refusal(wrong) && app.admission_refusal(a->key)==refusal,
+                "stale attempted receiver retired the true capacity refusal");
+        until([&]{return app.settle_admission_refusal(*refusal);},"A did not retire the exact local refusal");
+        require(!app.take_admission_refusal(a->key) && a->writer->terminal()==Lease::Terminal::AbortedBeforePublication,
+                "credit refusal was replayable or published a writer");
+
+        // Only A's lane can recycle while B still owns real SQL. The same
+        // Receive can legitimately be selected again for a different request,
+        // but the old generation's witness can no longer change authority.
+        const auto next=app.enqueue_stream("/?lookup",due,"z");
+        require(next && next->key.slot==a->key.slot && next->key.generation>a->key.generation &&
+                !app.assign_next() && !app.last_assignment(next->key),"successor did not make an independent mint attempt");
+        const auto next_refusal=app.admission_refusal(next->key);
+        require(next_refusal && !app.settle_admission_refusal(*refusal) &&
+                next_refusal->attempted_receive.request==next->key &&
+                next_refusal->attempted_receive.owner==refusal->attempted_receive.owner &&
+                next_refusal->attempted_receive.sequence==refusal->attempted_receive.sequence &&
+                broker.physical_debt() && Gate::reads()==1,"stale A witness affected a fresh generation or B");
+        until([&]{return app.settle_admission_refusal(*next_refusal);},"fresh refusal could not retire");
+
+        const auto pre_cancel=app.escrow_cut();
+        require(pre_cancel && broker.revoke(outer,id) && app.bridge().cancel(outer),"exact B Lookup revocation failed");
+        const auto while_cancel=app.escrow_cut();
+        require(while_cancel && while_cancel->active==1 && while_cancel->reserved==pre_cancel->reserved &&
+                while_cancel->charged==pre_cancel->charged && broker.physical_debt(),
+                "logical Cancel released VM scope escrow or physical SQLite debt before closure");
+        require(broker.flush(outer,[&](w::MuxKey key,std::span<const std::uint8_t> bytes){
+            const auto packet=w::MuxPacket{key,w::Direction::HostToWorker,1,w::FrameKind::Return,bytes};
+            const auto reply=wire::decode_reply(packet,outer,id);
+            require(reply && reply->result==wire::Result{wire::Error::Cancelled} &&
+                    app.bridge().receive(packet)==VM::Return::Retired &&
+                    app.bridge().receive(packet)==VM::Return::Stale,
+                    "original logical B cancellation did not settle one typed Return");
+            return Host::Send::Queued;
+        })==Host::Flush::Queued,"original B cancellation Return was not queued");
+        std::optional<Lease::Terminal> b_end;
+        until([&]{
+            if (!b_end) b_end=app.take_stream(b->key);
+            const auto cut=app.escrow_cut();
+            return b_end && cut && !cut->active && !cut->reserved;
+        },"actual B structured scope never closed its escrow");
+        require(cancelled && *b_end==Lease::Terminal::AbortedBeforePublication && !b->writer->take() &&
+                broker.physical_debt() && provider.occupied() && !broker.take_physical_ready() && Gate::reads()==1,
+                "logical B retirement repaid physical debt or published response");
+
+        const auto closed=app.escrow_cut();
+        const auto c=app.enqueue_stream("/?peer",due,"c");
+        require(closed && closed->window==initial->window && closed->charged>initial->charged &&
+                c && c->writer->claim_writer() && app.assign_next(),"unused scope escrow did not permit real C");
+        const auto c_owner=app.last_assignment(c->key);
+        require(c_owner && !c->writer->take(),"C output appeared before guest authorization");
+        std::string body;
+        unsigned ops=0;
+        until([&] {
+            if (const auto o=c->writer->take()) {
+                const auto k=std::array{Lease::Kind::Open,Lease::Kind::Chunk,Lease::Kind::Chunk,Lease::Kind::Finish}.at(ops);
+                require(o->receipt.kind==k && o->receipt.scope==c_owner->owner && o->receipt.request==c->key &&
+                        c->writer->authorize(o->receipt) && c->writer->complete(o->receipt,true),
+                        "C exact physical writer receipt refused");
+                body+=o->bytes;
+                ++ops;
+            }
+            return ops==4;
+        },"real C writer did not complete");
+        require(body=="/?peer:11:1:99:no-lookup|done" && broker.physical_debt() && Gate::reads()==1,
+                "C reused canceled guest state or repaid B's original physical job");
+        Gate::release();
+        std::optional<private_lookup::Route> physical;
+        require(Gate::wait([&]{
+            if (!physical) physical=broker.take_physical_ready();
+            return physical && !broker.physical_debt();
+        }) && physical->process==provider.generation() && physical->slot==outer.slot &&
+                physical->generation==outer.generation && physical->scope==r.owner.scope &&
+                !broker.take_physical_ready(),"B original physical receipt was missing, duplicated or stale");
+        std::optional<Lease::Terminal> end;
+        until([&]{
+            if (!end) end=app.take_stream(c->key);
+            const auto cut=app.escrow_cut();
+            return end && cut && !cut->active && !cut->reserved;
+        },"C escrow not settled on structured closure");
+        require(*end==Lease::Terminal::Complete && app.drain_idle_until(due)==App::Drain::Completed,
+                "escrow App did not cleanly complete bounded idle drain");
+        std::cout << "real V4 pre-Receive escrow refusal; canonical B cancellation; C on unchanged window and real SQLite physical retirement\n";
+    }
+
+    static void controlled_permit(std::shared_ptr<const nvr::Image> image) {
+        using App=ReviewedScopedLookupApp;
+        using Writer=ScopedStreamLease;
+        using Kind=nvm::Event::Kind;
+        using namespace std::chrono_literals;
+        const auto cutoff=Clock::now()+2s;
+        App app(std::move(image),App::PermitMode::Controlled);
+        require(app.prepare_until(cutoff),"controlled Permit App not ready");
+        const auto a=app.enqueue_stream("/?lookup",cutoff,"a");
+        const auto b=app.enqueue_stream("/?peer",cutoff,"b");
+        require(a && b && a->key!=b->key && a->writer->claim_writer() && b->writer->claim_writer(),
+                "controlled Permit independent admissions missing");
+        std::optional<App::ParkedPermit> pa,pb,pc;
+        std::optional<ScopedAppStreams::Admission> c;
+        bool cancel_a=false;
+        auto step=[&] {
+            (void)app.assign_next();
+            const auto event=app.advance();
+            if (!event || event->kind==Kind::Poll || event->kind==Kind::Waiting || app.is(*event,Op::Receive)) return;
+            require(!event->timer && event->kind!=Kind::Trapped && event->kind!=Kind::Completed,
+                    "controlled Permit App ended early");
+            if (event->kind==Kind::Cancel) {
+                require(pa && !cancel_a && event->sequence==pa->permit.sequence &&
+                        !app.consume_cancel() && app.consume_parked_permit_cancel(*pa) &&
+                        !app.consume_parked_permit_cancel(*pa),"controlled Permit canonical Cancel attribution wrong");
+                cancel_a=true;
+            } else if (app.is(*event,Op::Permit)) {
+                require(!app.permit(),"legacy auto-Permit bypassed controlled mode");
+                require(!app.park_current_permit({a->key.domain,a->key.generation,UINT32_MAX}),
+                        "invalid slot stole canonical Permit");
+                if (!pa) pa=app.park_current_permit(a->key);
+                if (!pb) pb=app.park_current_permit(b->key);
+                if (!pc && c) pc=app.park_current_permit(c->key);
+                require((pa && pa->permit.sequence==event->request.sequence) ||
+                        (pb && pb->permit.sequence==event->request.sequence) ||
+                        (pc && pc->permit.sequence==event->request.sequence),
+                        "real VM Permit not bound to exact prepared owner");
+            } else {
+                require(!app.is(*event,Op::Lookup) && app.offer_stream(),
+                        "an undecided or revoked route escaped to provider/output");
+            }
+        };
+        auto until=[&](auto&& test,const char* problem) {
+            for (std::size_t turn=0;turn<2048 && Clock::now()<cutoff;++turn) {
+                if (test()) return;
+                step();
+            }
+            require(false,problem);
+        };
+        until([&]{return pa && pb;},"canonical independent Permits did not park");
+        require(pa->receive.request==a->key && pb->receive.request==b->key &&
+                pa->permit.owner==pa->receive.owner && pb->permit.owner==pb->receive.owner &&
+                pa->permit.owner.task!=pb->permit.owner.task && pa->permit.owner.scope!=pb->permit.owner.scope &&
+                pa->permit.sequence!=pa->receive.sequence && pb->permit.sequence!=pb->receive.sequence &&
+                pa->deadline==cutoff && pb->deadline==cutoff && app.bridge().quiescent() &&
+                !a->writer->take() && !b->writer->take(),"Permit did not prove genuine distinct parked custody");
+        auto spoof=*pa;
+        spoof.permit.sequence=pa->receive.sequence;
+        auto mixed=*pa;
+        mixed.permit.owner=pb->permit.owner;
+        require(!app.grant_parked_permit(spoof) && !app.abort_parked_permit(mixed) &&
+                !app.take_aborted_permit(*pa) && !app.take_stream(a->key) &&
+                app.drain_idle_until(cutoff)==App::Drain::Busy,"foreign/stale or unretired Permit authorized");
+        require(app.grant_parked_permit(*pb) && !app.grant_parked_permit(*pb) &&
+                !app.abort_parked_permit(*pb),"a committed Grant could be retracted or duplicated");
+
+        struct Body {
+            std::vector<Writer::Kind> ops;
+            std::string bytes;
+            std::optional<Writer::Receipt> held;
+        };
+        auto writer=[&](const auto& admission,const auto& permit,Body& out,bool hold_finish) {
+            if (out.held || out.ops.size()==4) return;
+            const auto offer=admission.writer->take();
+            if (!offer) return;
+            const auto& r=offer->receipt;
+            const auto expected=std::array{Writer::Kind::Open,Writer::Kind::Chunk,Writer::Kind::Chunk,
+                                           Writer::Kind::Finish}.at(out.ops.size());
+            require(r.request==admission.key && r.scope==permit.permit.owner && r.kind==expected &&
+                    admission.writer->authorize(r),"controlled Permit peer writer ownership wrong");
+            out.ops.push_back(r.kind);
+            out.bytes+=offer->bytes;
+            if (hold_finish && r.kind==Writer::Kind::Finish) out.held=r;
+            else require(admission.writer->complete(r,true),"real writer receipt failed");
+        };
+        Body first;
+        until([&]{writer(*b,*pb,first,true);return first.held.has_value();},
+              "B did not make progress while A still parked");
+        require(first.bytes=="/?peer:11:1:98:no-lookup|done" && !a->writer->take() &&
+                app.bridge().quiescent() && app.abort_parked_permit(*pa) && !app.grant_parked_permit(*pa) &&
+                !app.abort_parked_permit(*pa) && !app.take_aborted_permit(*pa),
+                "abort did not leave pending VM Cancel and exact independent writer");
+        until([&]{return app.take_aborted_permit(*pa);},"canonical A scope did not retire after Abort");
+        require(cancel_a && a->writer->terminal()==Writer::Terminal::AbortedBeforePublication &&
+                !a->writer->take() && b->writer->owns_physical(*first.held) &&
+                app.bridge().quiescent(),"A Abort corrupted peer or authorized an effect");
+        c=app.enqueue_stream("/?peer",cutoff,"c");
+        require(c && c->key.slot==a->key.slot && c->key.generation>a->key.generation &&
+                c->writer->claim_writer(),"only retired A slot did not recycle");
+        until([&]{return pc.has_value();},"C did not park fresh Permit");
+        require(!app.abort_parked_permit(*pa) && !app.grant_parked_permit(*pa) &&
+                !app.take_aborted_permit(*pa) && pc->permit.request==c->key &&
+                pc->permit.owner!=pa->permit.owner && app.grant_parked_permit(*pc),
+                "A decision could reach fresh C");
+        require(b->writer->complete(*first.held,true),"B could not complete after A Abort");
+        Body next;
+        until([&]{writer(*c,*pc,next,false);return next.ops.size()==4;},"C real writer did not finish");
+        require(next.bytes=="/?peer:12:1:99:no-lookup|done","A altered exact compiled fixture state or C bytes");
+        std::optional<Writer::Terminal> tb,tc;
+        until([&]{
+            if (!tb) tb=app.take_stream(b->key);
+            if (!tc) tc=app.take_stream(c->key);
+            return tb && tc;
+        },"B/C scope or writer did not retire");
+        require(*tb==Writer::Terminal::Complete && *tc==Writer::Terminal::Complete &&
+                app.drain_idle_until(cutoff)==App::Drain::Completed,
+                "controlled Permit did not reach checked App Completed(0)");
+        std::cout << "canonical V4 Receive/Permit distinct; exact Abort; B/C writer bytes and reuse; Completed(0); no wire/SQL/HTTP in this case\n";
+    }
 
     static void owned_stream_overlap(ScopedLookupProfileV4 profile) {
         using namespace std::chrono_literals;
@@ -1431,10 +2590,136 @@ int main(int argc, char** argv) {
                 return ScopedLookupVmProbe::prepared_child(argc,argv);
             if (std::string_view(argv[5]) == PreparedMuxProcess::lookup_overlap_fixture_role)
                 return ScopedLookupVmProbe::overlap_child(argc,argv);
+            if (std::string_view(argv[5]) == PreparedMuxProcess::reviewed_lookup_worker_role)
+                return neura::server::worker::run_prepared_reviewed_lookup_worker(argc,argv,[](
+                        int fd,std::shared_ptr<const neura::nvr::Image> image,std::size_t count)
+                        -> std::unique_ptr<neura::server::worker::PreparedScopedFixture> {
+                    return std::make_unique<neura::server::PreparedReviewedLookupChild>(fd,std::move(image),count);
+                });
+            if (std::string_view(argv[5]) == PreparedMuxProcess::reviewed_lookup_abort_role) {
+                const auto make=[](int fd,std::shared_ptr<const neura::nvr::Image> image,std::size_t count)
+                    -> std::unique_ptr<neura::server::worker::PreparedScopedFixture> {
+                    return std::make_unique<neura::server::PreparedReviewedLookupChild>(fd,std::move(image),count,
+                        neura::server::reviewed_lookup_wire::Mode::PreReceiveAbort);
+                };
+                bool old_refused=false, installed_refused=false;
+                try { (void)neura::server::worker::run_prepared_mux_worker(argc,argv); }
+                catch (const std::invalid_argument&) { installed_refused=true; }
+                try { (void)neura::server::worker::run_prepared_reviewed_lookup_worker(argc,argv,make); }
+                catch (const std::invalid_argument&) { old_refused=true; }
+                if (!old_refused || !installed_refused) throw std::logic_error("non-negotiated path accepted abort role");
+                return neura::server::worker::run_prepared_reviewed_lookup_abort(argc,argv,make);
+            }
+            if (std::string_view(argv[5]) == PreparedMuxProcess::reviewed_lookup_permit_role) {
+                const auto make=[](int fd,std::shared_ptr<const neura::nvr::Image> image,std::size_t count)
+                    -> std::unique_ptr<neura::server::worker::PreparedScopedFixture> {
+                    return std::make_unique<neura::server::PreparedReviewedLookupChild>(fd,std::move(image),count,
+                        neura::server::reviewed_lookup_wire::Mode::ControlledPermit);
+                };
+                const auto refuses=[&](auto run) {
+                    try { (void)run(); }
+                    catch (const std::invalid_argument&) { return true; }
+                    return false;
+                };
+                if (!refuses([&]{return neura::server::worker::run_prepared_mux_worker(argc,argv);}) ||
+                    !refuses([&]{return neura::server::worker::run_prepared_reviewed_lookup_worker(argc,argv,make);}) ||
+                    !refuses([&]{return neura::server::worker::run_prepared_reviewed_lookup_abort(argc,argv,make);}))
+                    throw std::logic_error("old role accepted the controlled-Permit selector");
+                return neura::server::worker::run_prepared_reviewed_lookup_permit(argc,argv,make);
+            }
+            if (std::string_view(argv[5]) == PreparedMuxProcess::reviewed_lookup_capacity_role) {
+                const auto make=[](int fd,std::shared_ptr<const neura::nvr::Image> image,std::size_t count)
+                    -> std::unique_ptr<neura::server::worker::PreparedScopedFixture> {
+                    return std::make_unique<neura::server::PreparedReviewedLookupChild>(fd,std::move(image),count,
+                        neura::server::reviewed_lookup_wire::Mode::EscrowCapacity);
+                };
+                const auto refuses=[&](auto run) {
+                    try { (void)run(); }
+                    catch (const std::invalid_argument&) { return true; }
+                    return false;
+                };
+                if (!refuses([&]{return neura::server::worker::run_prepared_mux_worker(argc,argv);}) ||
+                    !refuses([&]{return neura::server::worker::run_prepared_reviewed_lookup_worker(argc,argv,make);}) ||
+                    !refuses([&]{return neura::server::worker::run_prepared_reviewed_lookup_abort(argc,argv,make);}) ||
+                    !refuses([&]{return neura::server::worker::run_prepared_reviewed_lookup_permit(argc,argv,make);}))
+                    throw std::logic_error("old role accepted the escrow Capacity selector");
+                return neura::server::worker::run_prepared_reviewed_lookup_capacity(argc,argv,make);
+            }
             throw std::invalid_argument("wrong private lookup fixture role");
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-reviewed-http-supervised-debt") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::reviewed_host_relay(argv[2],true,false,false,false,false,true);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-reviewed-http-capacity") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::reviewed_host_relay(argv[2],true,false,false,false,true);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-reviewed-http-controlled-permit") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::reviewed_host_relay(argv[2],true,false,false,true);
+            ScopedLookupVmProbe::reviewed_host_relay(argv[2],true,true,false,true);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-reviewed-http-ingress-abort") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::reviewed_host_relay(argv[2],false,false,true);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-reviewed-http-assigned-loss") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::reviewed_host_relay(argv[2],true,true);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-reviewed-http") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::reviewed_host_relay(argv[2],true);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-reviewed-host-relay") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::reviewed_host_relay(argv[2]);
+            return 0;
+        }
+        if (argc == 4 && std::string_view(argv[1]) == "--compiled-lookup-reviewed-prepared") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::reviewed_prepared(argv[2],argv[3]);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-reviewed-worker") {
+            const auto image=load_compiled(argv[2]);
+            neura::server::lookup_prepared_fixture::reviewed_worker_transport(image,false);
+            neura::server::lookup_prepared_fixture::reviewed_worker_transport(image,true);
+            std::cout << "real compiled V4 App, bounded typed NWM2 queues, both outcomes and fresh route; no prepared process or SQL in this test\n";
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-v4-escrow") {
+            ScopedLookupVmProbe::v4_escrow(load_compiled(argv[2]));
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-controlled-permit") {
+            ScopedLookupVmProbe::controlled_permit(load_compiled(argv[2]));
+            return 0;
         }
         if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-owned-overlap") {
             ScopedLookupVmProbe::owned_stream_overlap(ScopedLookupProfileV4::verify(load_compiled(argv[2])));
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-http-reset") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::outer_overlap(argv[2],true,false,true,true);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-http-owners") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::outer_overlap(argv[2],false,false,true);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-owner-exchange") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::outer_overlap(argv[2],false,true);
             return 0;
         }
         if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-outer-cancel") {

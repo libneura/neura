@@ -45,6 +45,10 @@ constexpr auto bounded_ingress_magic = std::array<std::uint8_t, 4>{'N', 'I', 'B'
 constexpr auto leased_duplex_magic = std::array<std::uint8_t, 4>{'N', 'D', 'L', '3'};
 constexpr auto lookup_overlap_magic = std::array<std::uint8_t,4>{'N','L','O','4'};
 constexpr auto lookup_fixture_magic = std::array<std::uint8_t,4>{'N','L','F','4'};
+constexpr auto reviewed_lookup_magic = std::array<std::uint8_t,4>{'N','L','R','4'};
+constexpr auto reviewed_lookup_abort_magic = std::array<std::uint8_t,4>{'N','L','A','4'};
+constexpr auto reviewed_lookup_permit_magic = std::array<std::uint8_t,4>{'N','L','P','4'};
+constexpr auto reviewed_lookup_capacity_magic = std::array<std::uint8_t,4>{'N','L','E','4'};
 constexpr auto leased_stream_magic = std::array<std::uint8_t, 4>{'N', 'S', 'L', '2'};
 constexpr std::string_view scoped_fixture = "scoped-reference-fixture-v2";
 constexpr std::uint64_t max_requests = MuxClock::anchor_count;
@@ -323,6 +327,26 @@ PreparedMuxProcess PreparedMuxProcess::start_lookup_overlap_fixture(const Prepar
     return start_profile("/proc/self/exe", image, MuxClock::anchor_count, deadline, {}, Profile::LookupOverlapFixture);
 }
 
+PreparedMuxProcess PreparedMuxProcess::start_reviewed_lookup_worker(const PreparedMuxImage& image,
+                                                                       Clock::time_point deadline) {
+    return start_profile("/proc/self/exe", image, MuxClock::anchor_count, deadline, {}, Profile::ReviewedLookupWorker);
+}
+
+PreparedMuxProcess PreparedMuxProcess::start_reviewed_lookup_abort(const PreparedMuxImage& image,
+                                                                      Clock::time_point deadline) {
+    return start_profile("/proc/self/exe", image, MuxClock::anchor_count, deadline, {}, Profile::ReviewedLookupAbort);
+}
+
+PreparedMuxProcess PreparedMuxProcess::start_reviewed_lookup_permit(const PreparedMuxImage& image,
+                                                                       Clock::time_point deadline) {
+    return start_profile("/proc/self/exe", image, MuxClock::anchor_count, deadline, {}, Profile::ReviewedLookupPermit);
+}
+
+PreparedMuxProcess PreparedMuxProcess::start_reviewed_lookup_capacity(const PreparedMuxImage& image,
+                                                                         Clock::time_point deadline) {
+    return start_profile("/proc/self/exe", image, MuxClock::anchor_count, deadline, {}, Profile::ReviewedLookupCapacity);
+}
+
 PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path& executable, const PreparedMuxImage& image,
                                                       std::size_t requests, Clock::time_point deadline,
                                                       std::stop_token cancel, Profile profile) {
@@ -377,7 +401,11 @@ PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path
         : profile == Profile::LeasedScopedStream ? std::string_view(leased_scoped_stream_role)
         : profile == Profile::LeasedScopedDuplex ? std::string_view(leased_scoped_duplex_role)
         : profile == Profile::LookupTransportFixture ? std::string_view(lookup_transport_fixture_role)
-        : profile == Profile::LookupOverlapFixture ? std::string_view(lookup_overlap_fixture_role) : scoped_fixture);
+        : profile == Profile::LookupOverlapFixture ? std::string_view(lookup_overlap_fixture_role)
+        : profile == Profile::ReviewedLookupWorker ? std::string_view(reviewed_lookup_worker_role)
+        : profile == Profile::ReviewedLookupAbort ? std::string_view(reviewed_lookup_abort_role)
+        : profile == Profile::ReviewedLookupPermit ? std::string_view(reviewed_lookup_permit_role)
+        : profile == Profile::ReviewedLookupCapacity ? std::string_view(reviewed_lookup_capacity_role) : scoped_fixture);
     char* argv[] = {program.data(), option.data(), digest.data(), request_count.data(), owner.data(),
                     profile != Profile::BodylessApp ? role.data() : nullptr, nullptr};
     char* env[] = {nullptr};
@@ -406,7 +434,11 @@ PreparedMuxProcess PreparedMuxProcess::start_profile(const std::filesystem::path
                     : profile == Profile::LeasedScopedStream ? leased_stream_magic
                     : profile == Profile::LeasedScopedDuplex ? leased_duplex_magic
                     : profile == Profile::LookupTransportFixture ? lookup_fixture_magic
-                    : profile == Profile::LookupOverlapFixture ? lookup_overlap_magic : ready_magic);
+                    : profile == Profile::LookupOverlapFixture ? lookup_overlap_magic
+                    : profile == Profile::ReviewedLookupWorker ? reviewed_lookup_magic
+                    : profile == Profile::ReviewedLookupAbort ? reviewed_lookup_abort_magic
+                    : profile == Profile::ReviewedLookupPermit ? reviewed_lookup_permit_magic
+                    : profile == Profile::ReviewedLookupCapacity ? reviewed_lookup_capacity_magic : ready_magic);
     return worker;
 #endif
     (void)executable; (void)image; (void)requests; (void)deadline; (void)cancel; (void)profile;
@@ -460,7 +492,7 @@ void PreparedMuxProcess::terminate() noexcept {
 }
 
 namespace {
-enum class PreparedRole { Existing, IsolatedFixture, OutboundFixture, ReviewedStream, ReviewedScopedStream, LeasedScopedStream, BoundedIngressFixture, CreditedIngress, LeasedScopedDuplex, LookupTransportFixture, LookupOverlapFixture };
+enum class PreparedRole { Existing, IsolatedFixture, OutboundFixture, ReviewedStream, ReviewedScopedStream, LeasedScopedStream, BoundedIngressFixture, CreditedIngress, LeasedScopedDuplex, LookupTransportFixture, LookupOverlapFixture, ReviewedLookupWorker, ReviewedLookupAbort, ReviewedLookupPermit, ReviewedLookupCapacity };
 
 int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, PreparedReviewedAppFactory make_reviewed,
                  PreparedRole explicit_role = PreparedRole::Existing) {
@@ -474,6 +506,10 @@ int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, Prepa
     const bool leased_duplex = explicit_role == PreparedRole::LeasedScopedDuplex;
     const bool lookup_fixture = explicit_role == PreparedRole::LookupTransportFixture;
     const bool lookup_overlap = explicit_role == PreparedRole::LookupOverlapFixture;
+    const bool reviewed_lookup = explicit_role == PreparedRole::ReviewedLookupWorker;
+    const bool reviewed_lookup_abort = explicit_role == PreparedRole::ReviewedLookupAbort;
+    const bool reviewed_lookup_permit = explicit_role == PreparedRole::ReviewedLookupPermit;
+    const bool reviewed_lookup_capacity = explicit_role == PreparedRole::ReviewedLookupCapacity;
     const bool scoped = make_scoped || make_reviewed;
     const bool private_role = scoped || isolated_dispatch_fixture || bounded_ingress_fixture || credited_ingress;
     const auto role = make_reviewed ? std::string_view(PreparedMuxProcess::reviewed_scoped_role)
@@ -486,12 +522,16 @@ int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, Prepa
         : leased_stream ? std::string_view(PreparedMuxProcess::leased_scoped_stream_role)
         : leased_duplex ? std::string_view(PreparedMuxProcess::leased_scoped_duplex_role)
         : lookup_fixture ? std::string_view(PreparedMuxProcess::lookup_transport_fixture_role)
-        : lookup_overlap ? std::string_view(PreparedMuxProcess::lookup_overlap_fixture_role) : scoped_fixture;
+        : lookup_overlap ? std::string_view(PreparedMuxProcess::lookup_overlap_fixture_role)
+        : reviewed_lookup ? std::string_view(PreparedMuxProcess::reviewed_lookup_worker_role)
+        : reviewed_lookup_abort ? std::string_view(PreparedMuxProcess::reviewed_lookup_abort_role)
+        : reviewed_lookup_permit ? std::string_view(PreparedMuxProcess::reviewed_lookup_permit_role)
+        : reviewed_lookup_capacity ? std::string_view(PreparedMuxProcess::reviewed_lookup_capacity_role) : scoped_fixture;
     if (!PreparedMuxProcess::spawn_supported() || argc != (private_role ? 6 : 5) ||
         (private_role && std::string_view(argv[5]) != role))
         throw std::invalid_argument("prepared worker needs supported spawn and dedicated inherited descriptors");
     const auto requests = number(argv[3]), expected_parent = number(argv[4]);
-    if (requests > max_requests || ((make_reviewed || scoped_stream || leased_stream || leased_duplex || lookup_fixture || lookup_overlap) && requests != MuxClock::anchor_count) ||
+    if (requests > max_requests || ((make_reviewed || scoped_stream || leased_stream || (leased_duplex || lookup_fixture || lookup_overlap || reviewed_lookup || reviewed_lookup_abort || reviewed_lookup_permit || reviewed_lookup_capacity)) && requests != MuxClock::anchor_count) ||
         ((outbound_stream_fixture || reviewed_stream) && requests != 1) ||
         expected_parent != static_cast<std::uint64_t>(::getppid()) ||
         ::getuid() != ::geteuid() || ::getgid() != ::getegid() || !MuxClock::local_stream(PreparedMuxProcess::socket_fd))
@@ -531,7 +571,10 @@ int run_prepared(int argc, char** argv, PreparedScopedFactory make_scoped, Prepa
                    : outbound_stream_fixture ? outbound_stream_magic : reviewed_stream ? reviewed_stream_magic
                    : scoped_stream ? scoped_stream_magic : leased_stream ? leased_stream_magic
                    : leased_duplex ? leased_duplex_magic : lookup_fixture ? lookup_fixture_magic
-                   : lookup_overlap ? lookup_overlap_magic : scoped_magic);
+                   : lookup_overlap ? lookup_overlap_magic : reviewed_lookup ? reviewed_lookup_magic
+                   : reviewed_lookup_abort ? reviewed_lookup_abort_magic
+                   : reviewed_lookup_permit ? reviewed_lookup_permit_magic
+                   : reviewed_lookup_capacity ? reviewed_lookup_capacity_magic : scoped_magic);
         // The fixture supervisor owns its overall watchdog and drives
         // graceful shutdown. Do not roll the prepared App at a fixed age.
         return child->run(Clock::time_point::max()) ? 0 : 70;
@@ -587,6 +630,26 @@ int run_prepared_lookup_transport_fixture(int argc, char** argv, PreparedScopedF
 int run_prepared_lookup_overlap_fixture(int argc, char** argv, PreparedScopedFactory factory) {
     if (!factory) throw std::invalid_argument("missing prepared lookup overlap fixture");
     return run_prepared(argc, argv, factory, nullptr, PreparedRole::LookupOverlapFixture);
+}
+
+int run_prepared_reviewed_lookup_worker(int argc, char** argv, PreparedScopedFactory factory) {
+    if (!factory) throw std::invalid_argument("missing reviewed prepared V4 worker adapter");
+    return run_prepared(argc, argv, factory, nullptr, PreparedRole::ReviewedLookupWorker);
+}
+
+int run_prepared_reviewed_lookup_abort(int argc, char** argv, PreparedScopedFactory factory) {
+    if (!factory) throw std::invalid_argument("missing reviewed prepared V4 ingress-abort adapter");
+    return run_prepared(argc, argv, factory, nullptr, PreparedRole::ReviewedLookupAbort);
+}
+
+int run_prepared_reviewed_lookup_permit(int argc, char** argv, PreparedScopedFactory factory) {
+    if (!factory) throw std::invalid_argument("missing reviewed prepared V4 controlled-Permit adapter");
+    return run_prepared(argc, argv, factory, nullptr, PreparedRole::ReviewedLookupPermit);
+}
+
+int run_prepared_reviewed_lookup_capacity(int argc, char** argv, PreparedScopedFactory factory) {
+    if (!factory) throw std::invalid_argument("missing reviewed prepared V4 escrow-Capacity adapter");
+    return run_prepared(argc, argv, factory, nullptr, PreparedRole::ReviewedLookupCapacity);
 }
 
 int run_prepared_leased_scoped_stream(int argc, char** argv, PreparedScopedFactory factory) {

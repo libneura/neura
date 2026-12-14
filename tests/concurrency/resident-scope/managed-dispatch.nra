@@ -1,0 +1,43 @@
+import Std.Program as program;
+
+let Counter = class (
+    export let base: int = 0;
+    export let estimate = func(x: int) -> int => base + x;
+);
+
+let Twice = class:Counter (
+    export override let estimate = func(x: int) -> int => base + x * 2;
+);
+
+let Scratch = class (export let value: int = 0;);
+
+const compute = func(seed: int, alternate: bool, overflow: bool) -> int {
+    let worker: Counter = new Counter();
+    if (alternate) { worker = new Twice(); }
+    worker.base = seed;
+    let sum = 0;
+    for (let i = 0; i < 64; i++) {
+        let scratch: Scratch = new;
+        scratch.value = i;
+        sum += worker.estimate(scratch.value);
+    }
+    if (overflow) {
+        worker.base = 2147483647;
+        return worker.estimate(1);
+    }
+    return sum;
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            let a = spawn compute(7, false, args.length == 1);
+            let b = spawn compute(11, true, false);
+            let c = compute(19, false, false);
+            if (a.join() != 2464 || b.join() != 4736 || c != 3232) {
+                return program.ExitCode.Failure;
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

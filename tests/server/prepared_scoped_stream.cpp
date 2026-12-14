@@ -2,6 +2,7 @@
 #include "server/prepared_stream_supervisor.hpp"
 #include "server/scoped_app_profile.hpp"
 #include "server/scoped_stream_wire.hpp"
+#include "server/scoped_ingress_credit.hpp"
 #include "server/scoped_streaming_app.hpp"
 #include "http_writer_mailbox_fixture.hpp"
 #include "util/sha256.hpp"
@@ -639,6 +640,46 @@ void refuses_stale_lease(const char* image) {
     check_role(false); // valid-shaped leased control is refused by the finite role
 }
 
+void ingress_credit_contract() {
+    using namespace neura::server::worker::bounded_ingress;
+    CreditWindow parent, child;
+    CreditedChunk writer;
+    const Credit first{1,0,64};
+    const std::vector<std::uint8_t> golden{1,0,0,0,4,0x4d,0x57,0x4e,0,0,0,0,64,0,0,0};
+    check(encode_credit(first)==golden && decode_credit(golden)==first,"V3 ingress wire golden bytes changed");
+    check(child.prepare(0,0,65) && child.offered() && child.pending()==first &&
+          !child.echo(first) && !child.permits(1) && !child.prepare(0,0,65),
+          "unpublished worker credit accepted an early echo, body or replacement");
+    // No publication transition on backpressure; the exact next attempt
+    // must retain the byte geometry and Call identity.
+    check(child.offered() && child.mark_published() && !child.mark_published() &&
+          !parent.accept_published({1,1,64},0,0,65) && !parent.accept_published({2,0,64},0,0,65) &&
+          !parent.accept_published({1,0,63},0,0,65) && !parent.pending() &&
+          parent.accept_published(first,0,0,65) && !parent.accept_published(first,0,0,65) &&
+          !parent.permits(1),"host accepted wrong call, offset, credit size, duplicate or premature data");
+    check(writer.stage(std::vector<std::uint8_t>(64,0xa5)) && !writer.stage({1}) &&
+          writer.bytes().size()==64 && writer.bytes().front()==0xa5,
+          "one bounded responder-owned chunk was overwritten");
+    check(parent.echo(first) && child.echo(first) && !child.echo(first) &&
+          parent.permits(writer.size()) && child.permits(64) && !child.permits(65) && !child.permits(0),
+          "matching echo did not grant exactly the credited nonempty chunk");
+    parent.clear(); child.clear(); writer.clear();
+    check(writer.empty() && !writer.stage({}) && !writer.stage(std::vector<std::uint8_t>(65,0)) &&
+          child.prepare(1,64,65) && child.mark_published() && child.pending()==Credit{2,64,1},
+          "short tail did not get exact next geometry");
+    child.close_worker_input(); // Cancel or BodyEnd races a published Call.
+    check(child.pending()==Credit{2,64,1} && !child.echo(first) && child.echo({2,64,1}) &&
+          !child.echo({2,64,1}),"cancelled input failed exact late echo tombstone");
+    child.close_worker_input();
+    check(!child.pending() && !child.permits(1),"cancelled echoed input retained byte authority");
+    check(child.prepare(7,0,3) && child.pending()==Credit{8,0,3},"credit was not derived from adapter Call cursor");
+    child.close_worker_input();
+    check(!child.pending() && !child.echo({8,0,3}) && !CreditWindow::next(256,255,256) &&
+          !CreditWindow::next(0,0,257) && !CreditWindow::next(0,0,0) &&
+          CreditWindow::next(255,255,256)==Credit{256,255,1},
+          "terminal route/byte/call boundaries changed");
+}
+
 template<class Test>
 bool refuses(Test&& test) {
     try { test(); } catch (const std::invalid_argument&) { return true; }
@@ -648,6 +689,11 @@ bool refuses(Test&& test) {
 
 int main(int argc, char** argv) {
     try {
+        if (argc == 2 && std::string_view(argv[1]) == "--ingress-credit-contract") {
+            ingress_credit_contract();
+            std::cout << "V3 ingress credit wire golden and bounded late echo passed\n";
+            return 0;
+        }
         if (argc == 6 && std::string_view(argv[1]) == PreparedMuxProcess::command &&
             (std::string_view(argv[5]) == PreparedMuxProcess::reviewed_scoped_stream_role ||
              std::string_view(argv[5]) == PreparedMuxProcess::leased_scoped_stream_role ||

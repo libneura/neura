@@ -1,0 +1,44 @@
+import Std.Program as program;
+
+const churn = func(seed: int, explode: bool) -> int {
+    let value = seed;
+    for (let i = 0; i < 120; i++) {
+        if (explode && i == 50) {
+            value = 2147483647;
+            value += i;
+        }
+        if (value > 0) { value += 2; } else { value -= 3; }
+    }
+    return value;
+};
+
+const letPeersRun = func -> int {
+    let sum = 0;
+    for (let i = 0; i < 8; i++) { sum += i; }
+    return sum;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let count = args.length;
+        if (count == 3) {
+            scope {
+                let decoy = spawn churn(-5, false);
+                let wanted = spawn churn(23, false);
+                if (letPeersRun() != 28 || wanted.is_finished()) { return program.ExitCode.Failure; }
+                let actual = wanted.join();
+                while (!decoy.is_finished()) {}
+                if (actual != 263 || decoy.join() != -365) { return program.ExitCode.Failure; }
+            }
+        } else {
+            scope (group) {
+                let child = spawn churn(23, count == 1);
+                if (letPeersRun() != 28 || child.is_finished()) { return program.ExitCode.Failure; }
+                if (count == 2) { while (!child.is_finished()) {} }
+                if (count == 4) { group.cancel(); }
+                if (child.join() != 263) { return program.ExitCode.Failure; }
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

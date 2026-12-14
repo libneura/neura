@@ -7,7 +7,7 @@ namespace neura::nvm {
 
 // Experimental H1 composition seam. Legacy fixed-worker snapshots may
 // be parked and re-entered on the same registration. For migration, use
-// bounded task snapshots keyed independently of worker indices.//
+// bounded task snapshots keyed independently of worker indices.
 // Before integration, interpreted frame scans must enumerate initialized,
 // strongly rooted reference slots and temporary roots; generated tiers must
 // publish equivalent stack/register roots, including live inlined values,
@@ -37,7 +37,7 @@ public:
     };
     using Epoch = MutatorRendezvous::Epoch;
     enum class Poll { Continue, RootsTooLarge, Stopped };
-    enum class Collect { Completed, NoLease, IncompleteViews, InvalidRoot };
+    enum class Collect { Completed, NoLease, IncompleteViews, InvalidRoot, WrongParkedInventory };
 
     RendezvousRoots(std::size_t workers, std::size_t capacity_per_view,
                     std::size_t max_tasks = 0);
@@ -91,6 +91,28 @@ public:
     template<class OtherRoots, class TraceAndSweep>
     Collect collect(Epoch epoch, Heap& heap, OtherRoots&& other_roots,
                     TraceAndSweep&& trace_and_sweep) {
+        return collect_impl(epoch, heap, std::nullopt,
+                            std::forward<OtherRoots>(other_roots), std::forward<TraceAndSweep>(trace_and_sweep));
+    }
+
+    // The scheduler supplies a closed inventory of detached continuations
+    // (not just a count). Check each run, task incarnation, physical slot
+    // and park version against the registry while the stop lease is live.
+    // Keys must be in ascending physical-slot order (no copies or allocation).
+    // Active worker views still require a current-epoch acknowledgement;
+    // the legacy anonymous worker-park view is not a listed continuation.
+    // The borrowed inventory must remain stable until this call returns.
+    template<class OtherRoots, class TraceAndSweep>
+    Collect collect_exact(Epoch epoch, Heap& heap, std::span<const ContinuationKey> parked,
+                          OtherRoots&& other_roots, TraceAndSweep&& trace_and_sweep) {
+        return collect_impl(epoch, heap, parked,
+                            std::forward<OtherRoots>(other_roots), std::forward<TraceAndSweep>(trace_and_sweep));
+    }
+
+private:
+    template<class OtherRoots, class TraceAndSweep>
+    Collect collect_impl(Epoch epoch, Heap& heap, std::optional<std::span<const ContinuationKey>> parked,
+                         OtherRoots&& other_roots, TraceAndSweep&& trace_and_sweep) {
         auto lease = rendezvous_.acquire(epoch);
         if (!lease) return Collect::NoLease;
         std::size_t count = 0;
@@ -99,8 +121,10 @@ public:
             // Clear the wrapper's advisory pending epoch. The live lease
             // still excludes entry, resumption, and another request.
             if (pending_ == epoch) pending_ = 0;
+            if (parked && !matches_parked_inventory(*parked)) return Collect::WrongParkedInventory;
             for (const auto& view : views_) {
                 if (view.state == State::Idle) continue;
+                if (parked && view.state == State::Parked) return Collect::WrongParkedInventory;
                 if (!view.complete || (view.state == State::Active && view.epoch != epoch))
                     return Collect::IncompleteViews;
                 std::copy_n(view.roots.begin(), view.count, scratch_.begin() + count);
@@ -122,7 +146,6 @@ public:
         return Collect::Completed;
     }
 
-private:
     static constexpr auto no_task = std::numeric_limits<std::size_t>::max();
     enum class State { Idle, Active, Parked, Claiming };
     enum class TaskState { Free, Active, Parked, Claiming };
@@ -150,6 +173,7 @@ private:
     std::vector<TaskView> tasks_;
     std::vector<std::size_t> free_tasks_;
     std::vector<Root> scratch_;
+    bool matches_parked_inventory(std::span<const ContinuationKey> expected) const noexcept;
     Epoch pending_ = 0;
     bool stopped_ = false;
 

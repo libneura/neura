@@ -172,7 +172,7 @@
         const auto charged = [&] { return total; };
 #endif
         while (charged() < allowance) {
-            if (finished_ || pending_ || active_block_ || !started_ || frames_.empty()) break;
+            if (finished_ || pending_ || tier0_workspace_.block || !started_ || frames_.empty()) break;
             if (scheduler_ && scheduler_->deciding) break;
             auto frame = frames_.back();
             auto& plan = block_plan(frame.function, frame.block);
@@ -907,7 +907,7 @@
         heap_log_ = &tier1_writes;
         std::string report;
         for (std::uint64_t k = 0; k < outcome.blocks && report.empty(); ++k) {
-            if (auto event = step(wires_)) {
+            if (auto event = step(tier0_workspace_.wires)) {
                 report = "tier 1 produced an event after " + std::to_string(k) + " blocks";
             }
         }

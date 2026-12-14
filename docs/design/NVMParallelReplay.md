@@ -1357,3 +1357,36 @@ not general replay of all shared-state or I/O operations. Hosts, timers,
 arbitrary synchronization, observers, relaxed atomics, other scheduler
 policies and unsupported faults are outside this profile. No new CLI,
 default, general M6 qualification or speed claim follows from this proof.
+
+### Closed normal numeric adoption capture
+
+The private adopted FIFO v5 policy is distinct from the cohort policy.
+It validates bounded archive integrity and its image/input/policy manifest
+before loading replay bytecode and starting a VM. Its closed profile is
+host-free Tier 0/q1 with empty arguments and fixed resource limits, sound
+normal terminal only, real two-worker numerical adoption in capture, and
+a separately constructed normal one-worker ResidentScope execution in
+replay. The old cohort policy, public v1–4 format, and public-side refusal
+to record the experimental scheduler are unchanged.
+
+The tape contains only the existing canonical Selected, Block, and terminal
+row grammar. The authority reserves the exact A block record before
+offering its frame to workers; rejection or fallback releases this ticket
+without a row, and only the real canonical charge can consume it. Each
+accepted numeric row captures the actual bounded output lanes and exit
+from the original-input graph, using the same canonical wire fingerprint
+as ordinary FIFO blocks. No provisional slot writes, receipts, root
+addresses, or worker tickets enter the tape. B has its original frame
+restored before A commits and can publish tape rows only after the actual
+FIFO selection and each canonical B step. Replay evaluates and applies
+ordinary NVR with one worker, not adopted deltas. Concrete W2 adoption
+provenance is independently validated against the logical row triplet
+before a normal capture can seal.
+
+Trap/limit terminals, cancellation, channels, timers, host and native
+effects, unqualified state operations, mutable observers, and alternate
+budget/scheduler configurations are not supported by this profile. A
+selected latent cancellation or message-trap arm is refused before
+commitment. Exhaustion, an unqualified terminal, and abandoned
+reservations do not become a successful capture. The native scheduler's
+existing non-recorded adverse cases are not claims about this replay mode.

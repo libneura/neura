@@ -1504,6 +1504,10 @@ if(UNIX AND NOT EMSCRIPTEN)
         target_link_libraries(neura-private-staged-service PRIVATE neura_server_worker neura_server_listeners
             neura_server_http neura_nvm neura_project neura_hash Threads::Threads)
         neura_target_defaults(neura-private-staged-service)
+        add_executable(neura-private-credited-isolated src/server/private_credited_isolated.cpp)
+        target_link_libraries(neura-private-credited-isolated PRIVATE neura_server_worker neura_server_listeners
+            neura_server_http neura_nvm neura_project neura_hash Threads::Threads)
+        neura_target_defaults(neura-private-credited-isolated)
     endif()
 elseif(WIN32)
     neura_windows_hook(server_tools)
@@ -1702,8 +1706,12 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             "-DCHANNELS=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/channel-fifo.nra"
             "-DCHANNEL_PAIR=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/channel-pair.nra"
             "-DMIXED_CAPSULES=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/mixed-capsules.nra"
+            "-DMANAGED_DISPATCH=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/managed-dispatch.nra"
             "-DTURN_ENDPOINTS=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/turn-endpoints.nra"
             "-DHELPER_BRIDGE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/helper-bridge.nra"
+            "-DREADY_SEND=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/ready-send.nra"
+            "-DPENDING_TURN=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/pending-turn.nra"
+            "-DPENDING_JOIN=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/pending-join.nra"
             "-DWITH_HOST=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/live-native-join-cohort.nra"
             "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/resident-scope"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/check.cmake")
@@ -1719,6 +1727,25 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/resident-pair-mailbox"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-pair/check.cmake")
         set_tests_properties(nvm-internal-resident-pair-mailbox PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
+
+        add_executable(neura_scalar_write_lease_test tests/concurrency/scalar-write-lease.cpp)
+        target_link_libraries(neura_scalar_write_lease_test PRIVATE neura_nvm)
+        neura_target_defaults(neura_scalar_write_lease_test)
+        add_test(NAME nvm-internal-scalar-write-lease COMMAND ${CMAKE_COMMAND}
+            "-DCHECK=$<TARGET_FILE:neura_scalar_write_lease_test>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/scalar-write-lease.cmake")
+        set_tests_properties(nvm-internal-scalar-write-lease PROPERTIES TIMEOUT 20 LABELS nvm-scheduler-diagnostics)
+
+        add_executable(neura_owned_turn_test tests/concurrency/owned-turn/check.cpp)
+        target_link_libraries(neura_owned_turn_test PRIVATE neura_nvm)
+        neura_target_defaults(neura_owned_turn_test)
+        add_test(NAME nvm-internal-owned-turn COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_owned_turn_test>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/pending-join.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/owned-turn"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/owned-turn/check.cmake")
+        set_tests_properties(nvm-internal-owned-turn PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
 
         add_executable(neura_scalar_pair_test tests/concurrency/scalar-pair/check.cpp)
         target_link_libraries(neura_scalar_pair_test PRIVATE neura_nvm)
@@ -1742,6 +1769,18 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/resident-fifo-replay"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-channel-wake/check.cmake")
         set_tests_properties(nvm-resident-fifo-replay PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
+
+        add_executable(neura_adopted_fifo_replay_test src/nvm/parallel_trace.cpp
+            tests/concurrency/resident-scope/adopted-replay.cpp)
+        target_link_libraries(neura_adopted_fifo_replay_test PRIVATE neura_nvm neura_hash)
+        neura_target_defaults(neura_adopted_fifo_replay_test)
+        add_test(NAME nvm-adopted-numeric-fifo-replay COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_adopted_fifo_replay_test>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/pair-controls.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/adopted-numeric-fifo-replay"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-channel-wake/check.cmake")
+        set_tests_properties(nvm-adopted-numeric-fifo-replay PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib LABELS nvm-scheduler-diagnostics)
 
         add_executable(neura_resident_vm_spawn_replay_test
             src/nvm/parallel_trace.cpp tests/concurrency/resident-scope/vm-spawn-replay.cpp)
@@ -2066,6 +2105,9 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         src/nvm/blocking_pool.cpp
         src/nvm/pending_requests.cpp
         tests/backend/blocking_pool_tests.cpp)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(neura_blocking_pool_tests PRIVATE src/nvm/reactor_wakeup.cpp)
+    endif()
     target_include_directories(neura_blocking_pool_tests PRIVATE src)
     target_link_libraries(neura_blocking_pool_tests PRIVATE Threads::Threads)
     if(WIN32)
@@ -2077,10 +2119,11 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
 
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET neura_sqlite3)
         add_executable(neura_private_sqlite_lookup_tests
-            src/nvm/blocking_pool.cpp src/server/private_sqlite_lookup.cpp
-            tests/server/private_sqlite_lookup_tests.cpp)
+            src/nvm/blocking_pool.cpp src/nvm/reactor_wakeup.cpp src/server/private_sqlite_lookup.cpp
+            src/server/worker_messages.cpp tests/server/private_sqlite_lookup_tests.cpp)
         target_include_directories(neura_private_sqlite_lookup_tests PRIVATE src)
-        target_link_libraries(neura_private_sqlite_lookup_tests PRIVATE neura_hash neura_sqlite3 Threads::Threads)
+        target_link_libraries(neura_private_sqlite_lookup_tests PRIVATE neura_hash neura_sqlite3
+            neura_nvr neura_platform neura_server_worker_wire Threads::Threads)
         neura_target_defaults(neura_private_sqlite_lookup_tests)
         add_test(NAME server-private-sqlite-lookup COMMAND neura_private_sqlite_lookup_tests)
         set_tests_properties(server-private-sqlite-lookup PROPERTIES TIMEOUT 15)
@@ -2149,7 +2192,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET neura_sqlite3)
             target_sources(neura_scoped_lookup_profile_tests PRIVATE src/server/private_sqlite_lookup.cpp)
             target_compile_definitions(neura_scoped_lookup_profile_tests PRIVATE NEURA_PRIVATE_LOOKUP_BRIDGE)
-            target_link_libraries(neura_scoped_lookup_profile_tests PRIVATE neura_hash neura_sqlite3)
+            target_link_libraries(neura_scoped_lookup_profile_tests PRIVATE neura_server_listeners neura_server_http neura_hash neura_sqlite3)
         endif()
         neura_target_defaults(neura_scoped_lookup_profile_tests)
         add_test(NAME server-private-scoped-lookup-profile COMMAND neura_scoped_lookup_profile_tests)
@@ -2186,6 +2229,10 @@ if(BUILD_TESTING AND NEURA_SDK)
             target_include_directories(neura_initialized_app_seed_tests PRIVATE src)
             target_link_libraries(neura_initialized_app_seed_tests PRIVATE neura_nvm neura_hash Threads::Threads)
             neura_target_defaults(neura_initialized_app_seed_tests)
+            add_executable(neura_initialized_app_record_tests tests/server/initialized_app_record_tests.cpp)
+            target_include_directories(neura_initialized_app_record_tests PRIVATE src)
+            target_link_libraries(neura_initialized_app_record_tests PRIVATE neura_nvm neura_hash Threads::Threads)
+            neura_target_defaults(neura_initialized_app_record_tests)
 
             add_executable(neura_versioned_app_root_tests tests/server/versioned_app_root_tests.cpp src/nvm/reactor_wakeup.cpp)
             target_include_directories(neura_versioned_app_root_tests PRIVATE src)
@@ -2219,6 +2266,8 @@ if(BUILD_TESTING AND NEURA_SDK)
             neura_target_defaults(neura_prepared_scoped_app_host)
 
             add_executable(neura_prepared_scoped_stream tests/server/prepared_scoped_stream.cpp)
+            add_test(NAME server-scoped-ingress-credit-contract COMMAND neura_prepared_scoped_stream --ingress-credit-contract)
+            set_tests_properties(server-scoped-ingress-credit-contract PROPERTIES TIMEOUT 15 LABELS nvm-scheduler-diagnostics)
             target_link_libraries(neura_prepared_scoped_stream PRIVATE neura_server_worker neura_server_http
                 neura_nvm neura_hash Threads::Threads)
             neura_target_defaults(neura_prepared_scoped_stream)
@@ -2755,6 +2804,34 @@ if(BUILD_TESTING AND NEURA_SDK)
                 --work "${CMAKE_CURRENT_BINARY_DIR}/server-mux-bodyless-app-test")
             set_tests_properties(server-mux-bodyless-app PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
         endif()
+        if(TARGET neura-private-credited-isolated)
+            add_test(NAME server-private-credited-isolated COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/private_credited_isolated.py"
+                --neura "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+                --runner "$<TARGET_FILE:neura-private-credited-isolated>"
+                --source "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures/credited-isolated-app.nra"
+                --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-credited-isolated-test")
+            set_tests_properties(server-private-credited-isolated PROPERTIES TIMEOUT 65 SKIP_RETURN_CODE 77
+                FIXTURES_REQUIRED stdlib LABELS nvm-scheduler-diagnostics)
+            add_test(NAME server-private-credited-isolated-reset-drain COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/private_credited_isolated.py"
+                --neura "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+                --runner "$<TARGET_FILE:neura-private-credited-isolated>"
+                --case reset-drain
+                --source "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures/credited-isolated-app.nra"
+                --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-credited-isolated-reset-drain-test")
+            set_tests_properties(server-private-credited-isolated-reset-drain PROPERTIES TIMEOUT 65 SKIP_RETURN_CODE 77
+                FIXTURES_REQUIRED stdlib LABELS nvm-scheduler-diagnostics)
+            add_test(NAME server-private-credited-isolated-hard-cutoff COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/private_credited_isolated.py"
+                --neura "${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+                --runner "$<TARGET_FILE:neura-private-credited-isolated>"
+                --case hard-cutoff
+                --source "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures/credited-isolated-app.nra"
+                --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-credited-isolated-hard-cutoff-test")
+            set_tests_properties(server-private-credited-isolated-hard-cutoff PROPERTIES TIMEOUT 65 SKIP_RETURN_CODE 77
+                FIXTURES_REQUIRED stdlib LABELS nvm-scheduler-diagnostics)
+        endif()
         if(TARGET neura_initialized_app_seed_tests AND TARGET neurac)
             add_test(NAME server-initialized-app-seed COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/initialized_app_seed.py"
@@ -2764,6 +2841,16 @@ if(BUILD_TESTING AND NEURA_SDK)
                 --fixture "$<TARGET_FILE:neura_initialized_app_seed_tests>"
                 --work "${CMAKE_CURRENT_BINARY_DIR}/server-initialized-app-seed-test")
             set_tests_properties(server-initialized-app-seed PROPERTIES TIMEOUT 70)
+        endif()
+        if(TARGET neura_initialized_app_record_tests AND TARGET neurac)
+            add_test(NAME server-initialized-app-record COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/initialized_app_record.py"
+                --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                --fixture "$<TARGET_FILE:neura_initialized_app_record_tests>"
+                --work "${CMAKE_CURRENT_BINARY_DIR}/server-initialized-app-record-test")
+            set_tests_properties(server-initialized-app-record PROPERTIES TIMEOUT 140 LABELS nvm-scheduler-diagnostics)
         endif()
         if(TARGET neura_versioned_app_root_tests AND TARGET neurac)
             add_test(NAME server-versioned-app-root COMMAND "${Python3_EXECUTABLE}"
@@ -2852,6 +2939,94 @@ if(BUILD_TESTING AND NEURA_SDK)
                     --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
                     --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-bridge-test")
                 set_tests_properties(server-private-scoped-lookup-bridge PROPERTIES TIMEOUT 150 LABELS nvm-scheduler-diagnostics)
+                add_test(NAME server-private-scoped-lookup-reviewed-host-relay COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-reviewed-host-relay
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-reviewed-host-relay-test")
+                set_tests_properties(server-private-scoped-lookup-reviewed-host-relay PROPERTIES TIMEOUT 150 SKIP_RETURN_CODE 77 LABELS nvm-scheduler-diagnostics)
+                add_test(NAME server-private-scoped-lookup-reviewed-http COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-reviewed-http
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-reviewed-http-test")
+                set_tests_properties(server-private-scoped-lookup-reviewed-http PROPERTIES TIMEOUT 150 SKIP_RETURN_CODE 77 LABELS nvm-scheduler-diagnostics)
+                add_test(NAME server-private-scoped-lookup-reviewed-http-assigned-loss COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-reviewed-http-assigned-loss
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-reviewed-http-assigned-loss-test")
+                set_tests_properties(server-private-scoped-lookup-reviewed-http-assigned-loss PROPERTIES TIMEOUT 150 SKIP_RETURN_CODE 77 LABELS nvm-scheduler-diagnostics)
+                add_test(NAME server-private-scoped-lookup-reviewed-http-ingress-abort COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-reviewed-http-ingress-abort
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-reviewed-http-ingress-abort-test")
+                set_tests_properties(server-private-scoped-lookup-reviewed-http-ingress-abort PROPERTIES TIMEOUT 150 SKIP_RETURN_CODE 77 LABELS nvm-scheduler-diagnostics)
+                add_test(NAME server-private-scoped-lookup-reviewed-http-controlled-permit COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-reviewed-http-controlled-permit
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-reviewed-http-controlled-permit-test")
+                set_tests_properties(server-private-scoped-lookup-reviewed-http-controlled-permit PROPERTIES TIMEOUT 150 SKIP_RETURN_CODE 77 LABELS nvm-scheduler-diagnostics)
+                add_test(NAME server-private-scoped-lookup-reviewed-http-capacity COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-reviewed-http-capacity
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-reviewed-http-capacity-test")
+                set_tests_properties(server-private-scoped-lookup-reviewed-http-capacity PROPERTIES TIMEOUT 150 SKIP_RETURN_CODE 77 LABELS nvm-scheduler-diagnostics)
+                add_test(NAME server-private-scoped-lookup-reviewed-http-supervised-debt COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-reviewed-http-supervised-debt
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-reviewed-http-supervised-debt-test")
+                set_tests_properties(server-private-scoped-lookup-reviewed-http-supervised-debt PROPERTIES TIMEOUT 150 SKIP_RETURN_CODE 77 LABELS nvm-scheduler-diagnostics)
+                add_test(NAME server-private-scoped-lookup-reviewed-worker COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-reviewed-worker
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-reviewed-worker-test")
+                set_tests_properties(server-private-scoped-lookup-reviewed-worker PROPERTIES TIMEOUT 150 LABELS nvm-scheduler-diagnostics)
+                add_test(NAME server-private-scoped-lookup-v4-escrow COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-v4-escrow
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-v4-escrow-test")
+                set_tests_properties(server-private-scoped-lookup-v4-escrow PROPERTIES TIMEOUT 150 LABELS nvm-scheduler-diagnostics)
+                add_test(NAME server-private-scoped-lookup-controlled-permit COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-controlled-permit
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-controlled-permit-test")
+                set_tests_properties(server-private-scoped-lookup-controlled-permit PROPERTIES TIMEOUT 150 LABELS nvm-scheduler-diagnostics)
+                add_test(NAME server-private-scoped-lookup-reviewed-prepared COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-reviewed-prepared
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-reviewed-prepared-test")
+                set_tests_properties(server-private-scoped-lookup-reviewed-prepared PROPERTIES TIMEOUT 150 SKIP_RETURN_CODE 77 LABELS nvm-scheduler-diagnostics)
                 add_test(NAME server-private-scoped-lookup-owned-overlap COMMAND "${Python3_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-owned-overlap
                     --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
@@ -2860,6 +3035,33 @@ if(BUILD_TESTING AND NEURA_SDK)
                     --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
                     --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-owned-overlap-test")
                 set_tests_properties(server-private-scoped-lookup-owned-overlap PROPERTIES TIMEOUT 150 LABELS nvm-scheduler-diagnostics)
+                add_test(NAME server-private-scoped-lookup-http-reset COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-http-reset
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-http-reset-test")
+                set_tests_properties(server-private-scoped-lookup-http-reset PROPERTIES
+                    TIMEOUT 150 SKIP_RETURN_CODE 77 LABELS nvm-scheduler-diagnostics)
+                add_test(NAME server-private-scoped-lookup-http-owners COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-http-owners
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-http-owners-test")
+                set_tests_properties(server-private-scoped-lookup-http-owners PROPERTIES
+                    TIMEOUT 150 SKIP_RETURN_CODE 77 LABELS nvm-scheduler-diagnostics)
+                add_test(NAME server-private-scoped-lookup-owner-exchange COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-owner-exchange
+                    --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                    --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                    --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                    --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                    --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-owner-exchange-test")
+                set_tests_properties(server-private-scoped-lookup-owner-exchange PROPERTIES
+                    TIMEOUT 150 SKIP_RETURN_CODE 77 LABELS nvm-scheduler-diagnostics)
                 add_test(NAME server-private-scoped-lookup-outer-cancel COMMAND "${Python3_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-outer-cancel
                     --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
@@ -4624,7 +4826,7 @@ if(BUILD_TESTING)
     # boundary checks, not the production qualification or performance suite.
     set(neura_scheduler_diagnostics
         nvm-resource-budget nvm-scoped-request-escrow nvm-internal-parallel-trace nvm-parallel-workers nvm-internal-resident-scope
-        nvm-resident-issue-admission nvm-resident-receipt-table nvm-resident-vm-spawn-replay nvm-resident-vm-sibling-replay nvm-resident-vm-close-replay nvm-resident-fifo-replay nvm-resident-heap-access nvm-internal-resident-pair-mailbox
+        nvm-resident-issue-admission nvm-resident-receipt-table nvm-resident-vm-spawn-replay nvm-resident-vm-sibling-replay nvm-resident-vm-close-replay nvm-resident-fifo-replay nvm-internal-owned-turn nvm-resident-heap-access nvm-internal-resident-pair-mailbox
         backend-concurrent-edge-cards backend-concurrent-object-mark backend-gc-journal backend-gc-journal-run
         nvm-mutator-rendezvous nvm-rendezvous-roots nvm-h1-host-join-roots nvm-private-heap-read-gate nvm-internal-shared-heap-proof
         nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-channel-claim-replay nvm-observable-channel-stream nvm-observable-cancel-batch nvm-observable-scope-deadline nvm-observable-clock-checkpoint nvm-observable-ordinary-async-host nvm-observable-mixed-async-scope nvm-observable-cancellable-host-choice nvm-worker-join-completion nvm-internal-channel-replay

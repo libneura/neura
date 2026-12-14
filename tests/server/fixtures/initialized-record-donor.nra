@@ -1,0 +1,10 @@
+import Std.Program as program;
+import Std.Service.Recordseed as seedrecord;
+
+const startup_record = func(config: int64) -> seedrecord.Cell => seedrecord.create(config);
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last held = startup_record(3);
+        return if (held.left_value() != 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

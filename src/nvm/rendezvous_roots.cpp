@@ -32,6 +32,18 @@ RendezvousRoots::RendezvousRoots(std::size_t workers, std::size_t capacity, std:
     }
 }
 
+bool RendezvousRoots::matches_parked_inventory(std::span<const ContinuationKey> expected) const noexcept {
+    if (expected.size() > tasks_.size()) return false;
+    for (std::size_t slot = 0; slot < tasks_.size(); ++slot) {
+        const auto& actual = tasks_[slot];
+        if (actual.state != TaskState::Parked) continue;
+        const ContinuationKey key{{run_, actual.id, slot}, actual.continuation};
+        if (expected.empty() || expected.front() != key) return false;
+        expected = expected.subspan(1);
+    }
+    return expected.empty();
+}
+
 bool RendezvousRoots::enter(std::size_t worker) {
     if (!rendezvous_.enter(worker)) return false;
     // The mutator is now counted active, so collection cannot access views

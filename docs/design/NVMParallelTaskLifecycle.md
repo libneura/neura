@@ -1103,6 +1103,79 @@ and the corresponding unspent peer at both supported quanta. This does not
 qualify arbitrary concurrent channel operations, replay-observer
 integration, or a public runtime mode.
 
+
+The ordinary resident channel path stages a bounded wait result before native
+readiness. The authority checks the park identity, scope, direction, suspended
+frame cursor, and result slot. It then writes the canonical outcome and
+initialization bit; a delivered Receive alone may stage the checked signed
+32-bit word already published to the task's stash. A Send, Close, or Cancel
+does not stage a received value. The exact strict wait is moved to the spent
+state before notification. A new strict claim authenticates that wait and
+rejects the old owner, but only the actual canonical choice consumes the
+receipt. A native preclaim alone is insufficient. A stopped run retires any
+unused receipts without reporting a selected delivery.
+
+This does not loan a frame while parked, consume the application stash, move
+`Take` or the channel wrappers' managed operations to native workers, or
+introduce a replay event or execution policy. It establishes a result
+publication boundary, not a worker-owned continuation across channel effects.
+
+An internal q1 resident diagnostic also admits two independently owned copied
+numeric graph commands on the **same physical resident pool**. A borrowed
+frame wave and copied commands are mutually exclusive: a borrowed wave still
+waits for all participants to return and may not take a copied command's
+storage. Copied commands own bounded verifier-generated descriptors and
+initialized numeric inputs. They carry no mutable frame, stash, heap
+capability or scheduler authority. Management of strict task choices and
+queue operations stays on the authoritative thread during the copied cut.
+A returned physical command does not choose or spend a task. The primary can
+commit while the peer is inside its graph on another resident thread. The
+peer may be used only for the exact next canonical choice after checking
+scope, tenure, cursor, available credit and actual input/selector bits.
+Otherwise it is discarded, with no additional application step. Terminal
+shutdown releases and drains copied commands before the exclusive wave that
+retires physical heap enrollments.
+
+The diagnostic exercises ordinary compile-generated channel tasks but leaves
+all channel effects, selector commitment and guest credits on the VM
+authority. An internal graph checkpoint witnesses independence; neither an
+outstanding ticket nor a residency counter is treated as multicore speed.
+It grants neither general worker-owned task frames nor replay support.
+
+A separate internal copied-only window uses one persistent resident pool of
+1, 2, 4, or 8 threads and one logical FIFO authority. It does not start the
+borrowed-wave pool or enroll its copied workers for heap access. Each slot
+owns at most one bounded numeric descriptor/input and an exact generation
+ticket. A physical result, including an out-of-order result, cannot choose
+which task runs next. After actual task selection the authority validates the
+fresh claim, scope, exact initialized numeric preimage, cursor and remaining
+allowances. Missing/stale/unsupported results run canonically on the
+authority, without draining unrelated physical work. Running cancelled
+copies retain their slot until acknowledgment; scope/slice invalidation
+revokes logical work without waiting. Teardown alone closes admission and
+joins every started worker. Native preparation/copy work also has a separate
+cumulative budget that is not refunded for failed or revoked proposals; it
+does not spend a guest step.
+
+This path grants no worker heap rights, no new replay or public policy and no
+nested worker pool. Ordinary q1 runs can use slots without a diagnostic
+rendezvous. The internal hold only demonstrates a later physical completion
+before an earlier canonical fallback. Capacity eight is not a claim about
+eight simultaneous eligible application turns.
+
+The reference interpreter makes the current frame and Tier-0 workspace
+explicit when it prepares a block, materializes inputs, selects an exit and
+publishes a Continue. The workspace owns graph and preimage scratch; the
+frame borrow owns neither the scheduler nor the heap. Existing tier and
+prepared-step adapters reuse the same authoritative workspace. Plan decoding
+and kernel caches still belong to the run; a decoded plan does not reserve a
+different workspace's scratch. Before a Continue commits, it resolves all
+right-hand sides from the old frame, writes the resulting values and
+initialization bits, updates the cursor, then services any poll. Allocation,
+budget admission, observer order, traps, scheduler effects and typed managed
+validation remain on the authority. This refactor does not grant a worker
+any frame, heap or effect ownership.
+
 ### Shared resident task-frame capsule
 
 The existing one- and two-worker policies use the same checked native
@@ -1420,3 +1493,84 @@ decisions, arithmetic/call-budget failure and final results. The existing
 typed v5 transcript still admits only its exact q1 resident profile; it
 does not attach to either private q2 mode. No public/default change or
 generic cross-call parallel scheduling guarantee follows.
+
+### Resident pair local stops
+
+The existing rooted two-worker resident pair may now return a local
+`Continue` or `Trap` stop from inside its exact FrameStack custody interval.
+Each actual resident worker uses its lane's preallocated Tier-0 workspace:
+graph wires, exit selection and up to 128 simultaneous scalar assignments
+are computed from the original initialized frame cells and verified image.
+The worker cannot read through a managed handle, touch State's heap, mutate
+a frame cell or cursor, charge a block or publish a poll, effect, or trap.
+The complete typed root packets remain pinned throughout the loan. A graph
+failure carries its exact graph node; unsupported/nonbinary/unchecked
+scalar exit materialization instead hands raw graph outputs back to the
+canonical path, preserving checked error precedence.
+
+Only after both original frames are restored and their root leases retired
+can the authority consume a stop. An exact selected task, FIFO position,
+fresh strict claim and ordinary step accounting still authorize each row.
+The authority runs the same selected-exit observation and materialized tail
+as the reference interpreter, consuming the successful lane's already
+resolved preimage directly. No saved peer words are written if it is not
+selected, its receipt is stale, its scope is cancelled or the primary
+traps. Canonical channel effects still occur separately, never while a raw
+frame is loaned. This narrows the worker/authority protocol on the existing
+internal pair path; there is no new scheduler policy, replay format, or
+concurrent managed-heap execution.
+
+### Closed parked-root inventory at the collector safepoint
+
+The running frame walker, the runnable or parked task frame walker, and
+resident frame-escrow publication use the same typed continuation source:
+initialized reference slots and each live task-owned region's handles.
+The scheduler separately owns results, waits and their payloads/targets,
+select arms and delivered stashes. Reachable channels and guards trace
+their own payload edges. Provider answers are copied host data, not heap
+roots before conversion. During canonical conversion the allocation's
+temporaries and unpublished builder edges are part of the authority's
+root source; only the initialized destination owns the final managed word
+before the waiting task is made runnable.
+
+The parked HostWait, provider conversion/Join, reference root-audit and
+resident-worker checkpoint collector paths use an explicit closed
+inventory at the existing rendezvous. The native checkpoint now parks a
+named continuation instead of an anonymous worker-index view. After the
+collector lease ends the worker reacquires and confirms the exact key
+before leaving the checkpoint; its canonical frame remains separately
+rooted by the authority's escrow. The scheduler supplies the exact run/task/slot/version key of
+every detached packet, in slot order. After worker acknowledgement and
+while holding the collector's stop lease, the collector verifies exact
+identity and completeness; anonymous parked worker views, duplicate,
+foreign, missing, stale and extra keys cannot reach the other-root
+supplier or tracing. Rejection releases only the collection lease so
+the owner can retry a fresh epoch with the correct publications. Physical
+root types are checked separately, and complete root contents still depend
+on the source walker. The protocol neither acquires VM frame ownership
+nor admits extra heap readers or mutators. No public scheduler or
+collection policy has changed.
+
+### Opaque receiver moves through the resident graph boundary
+
+The ordinary internal resident dispatcher may loan a real, rooted frame
+for a graph that has both numeric work and a verified opaque move. For
+example, the stock virtual-call converter emits numeric tag dispatch and
+a direct 64-bit projection of the original receiver. The worker has the
+complete frame loan but its operand mask substitutes zero for the managed
+input without reading that slot or loading the handle into graph wires.
+No node may consume its lanes, no selector or scalar result may use them,
+and every managed graph result must be a full ordered copy at the same
+type. A direct Call receiver may use the selected implementation's
+subtype, which is still validated by the authority's normal typed read.
+
+The authority checks ordinary input initialization and live exact escrow
+roots before dispatch. After full claim and original-frame restoration
+it rechecks the opaque words and reconstructs the unchanged move from
+that restored storage. Canonical ReadTag, typed handle validation,
+Call, heap effects, publication, poll, budgets and traps are not moved.
+Unsupported shapes or pre-grant root refusal fall back to the already
+begun canonical graph; no second step is charged. This adds no managed
+read/write permission on workers and does not extend pair speculation,
+closed typed replay profiles, already retained numeric previews, or
+public/default execution modes. It is not general managed parallelism.

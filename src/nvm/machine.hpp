@@ -15,7 +15,15 @@
 #include <utility>
 #include <vector>
 
+#ifndef NEURA_WASM_RUNTIME
+namespace neura::server { class InitializedAppRecord; }
+#endif
+
 namespace neura::nvm {
+
+#ifndef NEURA_WASM_RUNTIME
+namespace detail { bool probe_opaque_scalar_frame_window(); }
+#endif
 
 class GraphDevice;
 class Fleet;
@@ -421,7 +429,21 @@ struct PreparedSpawnEvidence {
 
 // Private interpreter execution policy. No CLI, SDK or default-mode promise.
 enum class SchedulerExecution : std::uint8_t { Reference, ResidentScope, ResidentScopePair, ResidentScopeChannels, ResidentScopePairChannels, ResidentScopeReduction,
-    ResidentScopeCohort, ResidentScopeCohortQ2, ResidentScopeQ2HelperBridge };
+    ResidentScopeCohort, ResidentScopeCohortQ2, ResidentScopeQ2HelperBridge, ResidentScopeReadySend,
+    ResidentNumericPollAdoption };
+
+// Internal witness for exact ordinary scalar publication; no release toggle.
+struct ResidentNumericPollStats {
+    std::uint64_t waves = 0, overlaps = 0, value_overlaps = 0, adopted = 0, peer_rows = 0, roots = 0,
+        trap_rollbacks = 0, trap_peer_mutated = 0, failed_rollbacks = 0, stale_peers = 0, credit_refusals = 0;
+    std::uint64_t trap_a = 0, trap_b = 0, trap_tick = 0, trap_before = 0;
+    std::uint64_t first_task = 0, first_peer = 0, first_tick = 0, first_step = 0, first_offer_step = 0;
+    std::uint64_t previous_word = 0, updated_word = 0, copied_previous_word = 0;
+    std::uint64_t peer_tick = 0;
+    std::array<std::uint64_t, 2> peer_steps{};
+    std::array<std::uint32_t, 2> peer_blocks{};
+    std::uint32_t function = nvr::absent, block = nvr::absent, peer_function = nvr::absent;
+};
 
 // Internal focused VM instrumentation, never a runtime option. The caller
 // owns both this record and the optional C++ allocation tripwire.
@@ -429,6 +451,84 @@ struct ResidentRequeueProbe {
     std::atomic<bool>* allocation_fence = nullptr;
     bool reject_first_staged_successor = false;
     std::uint64_t entered_fence = 0, left_fence = 0, rejected_successors = 0;
+};
+
+// Internal tests of the prepared single ordinary handoff; not a runtime setting.
+struct ResidentReadySendProbe {
+    std::atomic<bool>* allocation_fence = nullptr;
+    bool reject_first_wait_stamp = false;
+    std::uint64_t entered_fence = 0, left_fence = 0, rejected_stamps = 0;
+};
+
+// Private sent-to-next-choice diagnostic, separate from logical accounting.
+struct ResidentPendingTurnProbe {
+    bool reject_first_result = false, reject_first_choice = false;
+    std::uint64_t previews = 0, sealed = 0, selected = 0, applied = 0, discarded = 0;
+    std::uint64_t rejected_results = 0, rejected_choices = 0;
+    struct Witness {
+        std::uint64_t sender = 0, receiver = 0, peer = 0, channel = 0, park_tick = 0;
+        std::uint64_t send_tick = 0, selected_tick = 0, send_step = 0, applied_step = 0, frame_epoch = 0;
+        std::uint32_t site = nvr::absent, block = nvr::absent;
+    } first;
+    struct Joined {
+        std::uint64_t parent = 0, child = 0, scope = 0, park_tick = 0, wake_tick = 0, wake_step = 0;
+        std::uint32_t destination = nvr::absent, bits = 0;
+    } joined;
+    std::uint64_t joins_sealed = 0, joins_applied = 0, joins_woken = 0;
+};
+
+// Internal detached mailbox diagnostics. The gate is for a deterministic
+// test controller only; authority never waits on it to publish a Send.
+struct ResidentDetachedTurnProbe {
+    struct Gate {
+        static constexpr unsigned WorkerHeld = 1, SendPublished = 2, Release = 4, Closed = 8;
+        std::atomic<unsigned> events{0};
+    };
+    Gate* gate = nullptr;
+    bool reject_first_tenure = false, reject_first_choice = false;
+    std::uint64_t offered = 0, sealed = 0, chosen = 0, applied = 0, expired = 0, rejected = 0, rejected_choices = 0;
+    std::uint64_t send_step = 0, applied_step = 0, sender = 0, receiver = 0, peer = 0;
+    std::uint64_t send_tick = 0, selected_tick = 0, attempts = 0, closed = 0;
+    std::uint32_t function = nvr::absent, block = nvr::absent;
+};
+
+// Internal copied-only execution, with no borrowed-wave workers in the run.
+// Evidence object must outlive its Execution. The gate flags are tests only.
+struct ResidentCopyWindow {
+    unsigned width = 1;
+    std::uint64_t work_credit = 5'000'000;
+    unsigned start_limit = 8;
+    bool witness_out_of_order = false;
+    bool reject_first_receipt = false;
+    std::uint64_t offers = 0, native_rows = 0, fallback_rows = 0, revoked = 0;
+    std::uint64_t started = 0, joined = 0, peak_physical_slots = 0, peak_semantic_slots = 0;
+    std::uint64_t issued_work = 0, credit_refusals = 0, stale = 0;
+    std::uint64_t window_misses = 0, out_of_order = 0, authority_steps_while_held = 0;
+    std::uint64_t first_late_task = 0, first_early_task = 0, later_accepted = 0;
+    unsigned producing_workers = 0;
+};
+
+// Internal copied-command resident qualification. Not a scheduler policy.
+// Caller owns this evidence and keeps it alive through Execution teardown.
+struct ResidentIndependentPairProbe {
+    bool reject_first_peer = false;
+    std::uint64_t offered = 0, graph_overlaps = 0, primary_while_peer_running = 0;
+    std::uint64_t retired_peers = 0, revoked_peers = 0, stale_peer = 0;
+    std::uint64_t native_starts = 0, native_joins = 0, no_credit = 0;
+    std::uint64_t first_primary_step = 0, first_primary_task = 0, first_peer_task = 0;
+    std::uint64_t applied_primary_traps = 0, duplicate_receipts_refused = 0;
+};
+
+// Internal qualification snapshot. The payload is a checked, copied i32
+// word only. Non-Receive and non-Done outcomes never carry it.
+struct ResidentChannelReceiptStats {
+    struct Delivered {
+        std::uint64_t task = 0, park_tick = 0, channel = 0;
+        std::uint32_t payload = 0, function = nvr::absent, cursor = nvr::absent, slot = nvr::absent;
+    };
+    std::uint64_t staged = 0, selected = 0, unselected_at_stop = 0, stale_receipts_refused = 0;
+    std::uint64_t received = 0, sent = 0, closed = 0, cancelled = 0;
+    Delivered first_received, last_received;
 };
 
 struct ResidentScopeStats {
@@ -492,6 +592,18 @@ struct ResidentScopeStats {
     HelperBridgeWitness first_helper_bridge;
     std::uint64_t helper_calls = 0, helper_returns = 0, helper_suffixes = 0;
     std::uint64_t helper_credit_cuts = 0, helper_second_poll_refusals = 0, helper_call_collections = 0;
+    struct ReadySendWitness {
+        std::uint64_t sender = 0, receiver = 0, channel = 0, park_tick = 0, tick = 0, step = 0;
+        std::uint64_t native_root = 0, native_step = 0, call_step = 0;
+        std::uint32_t payload = 0, prior_ready = 0;
+        std::uint32_t native_function = nvr::absent, native_block = nvr::absent;
+        std::uint32_t call_block = nvr::absent, send_function = nvr::absent, send_block = nvr::absent;
+    };
+    ReadySendWitness first_ready_send, first_numeric_ready_send;
+    std::uint64_t prepared_ready_sends = 0, numeric_ready_sends = 0, ready_send_refusals = 0;
+    std::uint64_t local_continue_stops = 0, local_trap_stops = 0, local_failed_graph_stops = 0;
+    std::uint64_t local_assignment_words = 0, local_checked_handbacks = 0;
+    std::uint64_t opaque_projection_blocks = 0, opaque_child_projections = 0;
 
 };
 
@@ -946,7 +1058,15 @@ public:
     // (NEURA_TIER_CHECK=2) behaves as advance().
     std::optional<Event> advance_slice(std::uint64_t budget);
     std::optional<ResidentScopeStats> resident_scope_stats() const noexcept;
+    std::optional<ResidentChannelReceiptStats> resident_channel_receipts() const noexcept;
+    std::optional<ResidentNumericPollStats> resident_numeric_poll_stats() const noexcept;
+    void attach_resident_copy_window(ResidentCopyWindow& options);
+    void attach_resident_independent_pair_probe(ResidentIndependentPairProbe& probe);
     void attach_resident_requeue_probe(ResidentRequeueProbe& probe);
+    void attach_resident_ready_send_probe(ResidentReadySendProbe& probe);
+    // Internal ReadySend experiment only. Neither default nor public SDK policy.
+    void enable_resident_pending_turn(ResidentPendingTurnProbe& probe);
+    void enable_resident_detached_turn(ResidentDetachedTurnProbe& probe);
 
     // Private reference embedding on the owner thread between VM steps.
     // Act only on the exact live task and the scope that spawned it.
@@ -1153,6 +1273,17 @@ public:
 
 private:
     friend class Fleet;
+#ifndef NEURA_WASM_RUNTIME
+    friend class neura::server::InitializedAppRecord;
+    // Read-only private M4 donor capture; never returns a handle, does
+    // not alter execution or resume an App continuation.
+    static bool checkpoint_plain_i64_pair_layout(const nvr::Image&,std::uint32_t layout);
+    std::optional<std::array<std::uint64_t,2>> completed_plain_i64_pair(
+        std::uint32_t function,std::uint32_t layout) const;
+#endif
+#ifndef NEURA_WASM_RUNTIME
+    friend bool detail::probe_opaque_scalar_frame_window();
+#endif
 #ifndef NEURA_WASM_RUNTIME
     friend RunResult run(const nvr::Image&, const Bindings&, std::span<const std::string>, RunLimits, TaskClock*);
 #endif

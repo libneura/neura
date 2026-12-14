@@ -1,14 +1,39 @@
 #pragma once
 
+#include "nvr/image.hpp"
+
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
 
-namespace neura::nvr { struct Image; }
-
 namespace neura::nvm {
+
+// Closed replay profile for ordinary numeric caller/child control and
+// the compiler's own managed closure allocation and bootstrap.
+inline bool admissible_numeric_exit(const nvr::Exit& exit) noexcept {
+    using Kind = nvr::ExitKind;
+    using Op = nvr::SchedulerOp;
+    using State = nvr::StateOp;
+    switch (exit.kind) {
+    case Kind::Continue: case Kind::Call: case Kind::Return: case Kind::Trap:
+        return true;
+    case Kind::Scheduler:
+        switch (exit.scheduler) {
+        case Op::ScopeEnter: return exit.arguments.empty();
+        case Op::ScopeExit: case Op::Spawn: case Op::Join: return true;
+        default: return false;
+        }
+    case Kind::State:
+        switch (exit.operation) {
+        case State::AllocateObject: case State::ReadTag: case State::ReadField:
+        case State::WriteField: case State::ReadLength: case State::WriteGlobal: return true;
+        default: return false;
+        }
+    default: return false;
+    }
+}
 
 struct ResidentFifoSite {
     std::uint64_t task, tick, step;
@@ -33,7 +58,7 @@ struct ResidentFifoAbortedWave {
 // by the real VM authority.
 class ResidentFifoAuthority {
 public:
-    enum class NativeProof : std::uint8_t { third_poll, middle_trap };
+    enum class NativeProof : std::uint8_t { third_poll, middle_trap, adopted_poll, adopted_peer };
 
     virtual ~ResidentFifoAuthority() = default;
     virtual bool recording() const noexcept = 0;
@@ -52,6 +77,13 @@ public:
     virtual void finished() = 0;
     virtual void restored_unspent(const ResidentFifoAbortedWave&) noexcept = 0;
     virtual void abandon() noexcept = 0;
+    virtual bool numeric_adoption() const noexcept { return false; }
+    // The only profile implementing this is the private adopted-row tape.
+    // Reserve exact A before physical escrow. A cancellation publishes no
+    // operation; a later begin on the exact accepted A consumes the ticket.
+    virtual void reserve_adoption(const ResidentFifoSite&) = 0;
+    virtual void cancel_adoption(const ResidentFifoSite&) noexcept = 0;
+    virtual void refuse_unavailable_adoption_effect() = 0;
 };
 
 } // namespace neura::nvm

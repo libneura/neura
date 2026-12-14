@@ -291,6 +291,7 @@ public:
 private:
     friend class ScopedAppStreams;
     friend class ScopedLookupVm;
+    friend class ReviewedScopedLookupApp;
     enum class State { Free, Queued, Assigned, Delivered, Waiting, Permitted, Responded, Acked };
     struct Slot {
         std::uint64_t generation = 0, order = 0;

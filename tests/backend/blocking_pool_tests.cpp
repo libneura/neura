@@ -7,6 +7,9 @@
 #include <semaphore>
 #include <thread>
 #include <vector>
+#ifdef __linux__
+#include <poll.h>
+#endif
 
 namespace {
 using namespace neura::nvm;
@@ -123,6 +126,60 @@ void shutdown_and_producers() {
           "published completion did not win cancellation");
 }
 
+#ifdef __linux__
+bool readable(const ReactorWakeup::Watch& watch,int timeout) {
+    pollfd poller{watch.descriptor(),POLLIN,0};
+    const auto result=::poll(&poller,1,timeout);
+    return result==1 && (poller.revents&POLLIN);
+}
+
+void physical_notification() {
+    ReactorWakeup mailbox(2);
+    const auto watch=mailbox.watch();
+    BlockingPool pool(1,1);
+    std::jthread stop;
+    struct ReleaseOnUnwind {
+        bool freed=false;
+        void unblock() { if (!freed) { freed=true; release.release(); } }
+        ~ReleaseOnUnwind() { unblock(); }
+    } unwind;
+
+    const auto running=mailbox.subscribe(), queued=mailbox.subscribe();
+    check(running && queued,"no bounded physical notification slots");
+    const auto one=pool.submit_with_physical_wake(paused,{51,{},{}},{},*running);
+    check(one.ticket && entered.try_acquire_for(2s),"physical notification worker did not enter");
+    const auto two=pool.submit_with_physical_wake(echo,{}, {},*queued);
+    check(two.ticket.has_value(),"physical notification queue did not accept");
+    one.ticket->cancel();
+    two.ticket->cancel();
+    check(outcome(*one.ticket)==Outcome::Cancelled && outcome(*two.ticket)==Outcome::Cancelled &&
+          !one.ticket->physically_finished() && !two.ticket->physically_finished() && !readable(watch,0),
+          "logical cancel signalled physical retirement");
+
+    stop=std::jthread([&]{ pool.shutdown(); });
+    std::array<ReactorWakeup::Key,2> batch;
+    check(readable(watch,1000) && mailbox.drain(batch).count==1 && batch[0]==queued->key() &&
+          two.ticket->physically_finished() && !one.ticket->physically_finished() &&
+          !two.ticket->take() && !readable(watch,0),"queue discard did not wake only its physical slot");
+    check(mailbox.retire(queued->key()),"failed to retire exact discarded key");
+    unwind.unblock();
+    check(readable(watch,1000) && mailbox.drain(batch).count==1 && batch[0]==running->key() &&
+          one.ticket->physically_finished() && !one.ticket->take() && !readable(watch,0) &&
+          mailbox.retire(running->key()),"late physical work did not wake once under its own key");
+    stop.join();
+
+    const auto fresh=mailbox.subscribe();
+    check(fresh && fresh->key()!=running->key() && fresh->key()!=queued->key() &&
+          running->notify()==ReactorWakeup::Publish::Retired && !readable(watch,0),
+          "fresh physical generation inherited a previous observation");
+    BlockingPool replacement(1,1);
+    const auto job=replacement.submit_with_physical_wake(echo,{99,{},{}},{},*fresh);
+    check(job.ticket && readable(watch,1000) && mailbox.drain(batch).count==1 && batch[0]==fresh->key() &&
+          job.ticket->physically_finished() && outcome(*job.ticket)==Outcome::Completed && !readable(watch,0) &&
+          mailbox.retire(fresh->key()),"fresh physical generation did not settle exactly once");
+}
+#endif
+
 void errors() {
     BlockingPool pool(1, 1);
     check(pool.submit(nullptr, {}).status == Admission::Invalid, "null work accepted");
@@ -142,6 +199,9 @@ int main() {
         bounded_and_cancelled();
         shutdown_and_producers();
         errors();
+#ifdef __linux__
+        physical_notification();
+#endif
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

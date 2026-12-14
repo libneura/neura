@@ -1,9 +1,11 @@
+#include "nvm/opaque_graph_projection.hpp"
 #include "nvm/machine.hpp"
 #include "nvm/parallel_trace.hpp"
 #include "nvm/trace_file.hpp"
 #include "nvr/format.hpp"
 
 #include <thread>
+#include <chrono>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -71,6 +73,10 @@ struct Snapshot {
     std::vector<std::uint64_t> schedule, functions;
     std::vector<Observer::Row> events;
     std::optional<nvm::ResidentScopeStats> native;
+    std::optional<nvm::ResidentNumericPollStats> adoption;
+    std::optional<nvm::ResidentChannelReceiptStats> channel_receipts;
+    using Stamp = std::tuple<std::uint32_t, std::uint32_t, std::uint64_t, std::uint64_t>;
+    std::vector<Stamp> blocks;
     std::uint64_t first_pair_budget_refusal = 0, first_channel_pair_budget_refusal = 0, first_reduction_budget_refusal = 0;
 };
 
@@ -92,7 +98,12 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
              std::uint64_t max_handles = std::uint64_t{1} << 32,
              bool pair = false, bool stale_head = false, bool stale_result = false, bool channels = false, bool reducer = false,
              nvm::ResidentRequeueProbe* requeue_probe = nullptr, bool cohort = false, bool helper = false,
-             std::uint32_t frame_cap = nvm::RunLimits{}.max_frames) {
+             std::uint32_t frame_cap = nvm::RunLimits{}.max_frames, bool ready_send = false,
+             nvm::ResidentReadySendProbe* ready_probe = nullptr,
+             nvm::ResidentPendingTurnProbe* pending_probe = nullptr,
+             nvm::ResidentDetachedTurnProbe* detached_probe = nullptr, bool adopt = false,
+             bool capture_blocks = false, nvm::ResidentIndependentPairProbe* independent_pair = nullptr,
+             nvm::ResidentCopyWindow* copies = nullptr) {
     Snapshot result;
     Observer observer;
     auto limits = settings(native, steps, task_cap, quantum);
@@ -120,10 +131,25 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
         limits.reject_first_resident_peer_result = stale_result;
     }
     if (helper && native) limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopeQ2HelperBridge;
+    if (ready_send && native) limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopeReadySend;
     limits.schedule = &result.schedule;
-    if (!cohort) limits.observer = &observer;
+    if (!cohort && !ready_send && !adopt && !capture_blocks) limits.observer = &observer;
+    if (adopt) {
+        limits.scheduler_execution = nvm::SchedulerExecution::ResidentNumericPollAdoption;
+        limits.reject_first_resident_peer_result = stale_result;
+    }
+    nvm::Execution* observing = nullptr;
+    if (capture_blocks) limits.block_observer = [&](auto function, auto block) {
+        result.blocks.emplace_back(function, block, observing->tick(), observing->steps());
+    };
     nvm::Execution execution(image, args, limits);
+    observing = &execution;
     if (requeue_probe) execution.attach_resident_requeue_probe(*requeue_probe);
+    if (independent_pair) execution.attach_resident_independent_pair_probe(*independent_pair);
+    if (copies) execution.attach_resident_copy_window(*copies);
+    if (ready_probe) execution.attach_resident_ready_send_probe(*ready_probe);
+    if (pending_probe) execution.enable_resident_pending_turn(*pending_probe);
+    if (detached_probe) execution.enable_resident_detached_turn(*detached_probe);
     if (!allowance) {
         result.outcome = execution.advance();
     } else {
@@ -156,6 +182,8 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
     result.functions = execution.function_steps();
     result.events = std::move(observer.rows);
     result.native = execution.resident_scope_stats();
+    result.adoption = execution.resident_numeric_poll_stats();
+    result.channel_receipts = execution.resident_channel_receipts();
     check(result.outcome.kind == nvm::Event::Kind::Completed ||
           result.outcome.kind == nvm::Event::Kind::Trapped, "host or scheduler request escaped the resident profile");
     return result;
@@ -171,6 +199,97 @@ void same(const Snapshot& a, const Snapshot& b) {
           a.steps == b.steps && a.tick == b.tick && a.heap == b.heap && a.stack == b.stack && a.collections == b.collections &&
           a.schedule == b.schedule && a.functions == b.functions && a.events == b.events,
           "resident scope mode changed canonical reference schedule, scope effects, counters, or trap");
+}
+
+
+void verify_interleaved_reference_turns(const nvr::Image& channels, const nvr::Image& calls) {
+    const auto check_pair = [&](const nvr::Image& image, unsigned quantum,
+                                std::array<std::vector<std::string>, 2> args,
+                                std::array<std::uint64_t, 2> limits_per_run,
+                                nvm::TrapKind expected_right, bool needs_distinct_preimages = true) {
+        struct TurnCase {
+            Observer observer;
+            Snapshot actual;
+            std::unique_ptr<nvm::Execution> execution;
+            std::vector<std::int64_t> scratch, outputs;
+            bool done = false;
+        };
+        std::array<TurnCase, 2> state;
+        for (std::size_t i = 0; i < state.size(); ++i) {
+            auto limits = settings(false, limits_per_run[i], 32, quantum);
+            limits.observer = &state[i].observer;
+            limits.schedule = &state[i].actual.schedule;
+            state[i].execution = std::make_unique<nvm::Execution>(image, args[i], limits);
+        }
+        std::uint64_t paired_begins = 0, distinct_preimages = 0;
+        while (!state[0].done || !state[1].done) {
+            std::array<nvm::Execution::GraphStep, 2> steps{};
+            std::array<bool, 2> begun{};
+            for (std::size_t i = 0; i < state.size(); ++i) {
+                auto& entry = state[i];
+                if (entry.done) continue;
+                if (auto event = entry.execution->begin_step(steps[i])) {
+                    entry.actual.outcome = std::move(*event);
+                    entry.done = true;
+                } else begun[i] = true;
+            }
+            if (begun[0] && begun[1]) {
+                ++paired_begins;
+                if (steps[0].graph != steps[1].graph || !std::ranges::equal(steps[0].inputs, steps[1].inputs))
+                    ++distinct_preimages;
+            }
+            // Leave both turns begun while reading their packed inputs,
+            // then retire them in the opposite order. No worker is involved.
+            for (std::size_t i = state.size(); i-- > 0;) {
+                if (!begun[i]) continue;
+                auto& entry = state[i];
+                entry.outputs.resize(steps[i].output_count);
+                const auto overflow = nvm::evaluate_outputs(image.graphs[steps[i].graph],
+                    steps[i].inputs, entry.scratch, entry.outputs);
+                if (overflow) {
+                    entry.actual.outcome = entry.execution->fail_step(*overflow);
+                    entry.done = true;
+                } else if (auto event = entry.execution->finish_step(entry.outputs)) {
+                    entry.actual.outcome = std::move(*event);
+                    entry.done = true;
+                }
+            }
+        }
+        for (std::size_t i = 0; i < state.size(); ++i) {
+            auto& entry = state[i];
+            const auto& execution = *entry.execution;
+            entry.actual.steps = execution.steps();
+            entry.actual.tick = execution.tick();
+            entry.actual.heap = execution.peak_heap_cells();
+            entry.actual.collections = execution.collections();
+            entry.actual.stack = execution.peak_stack_cells();
+            entry.actual.functions = execution.function_steps();
+            entry.actual.events = std::move(entry.observer.rows);
+            same(run(image, false, 0, quantum, args[i], limits_per_run[i]), entry.actual);
+        }
+        check(state[0].actual.outcome.kind == nvm::Event::Kind::Completed &&
+              state[0].actual.outcome.status == 0 && state[1].actual.outcome.kind == nvm::Event::Kind::Trapped &&
+              state[1].actual.outcome.trap.kind == expected_right && paired_begins &&
+              (!needs_distinct_preimages || distinct_preimages),
+              "interleaved real reference turns didn't exercise distinct inputs and exact canonical fault");
+        std::cout << "tier0 frame workspace q=" << quantum << " interleaved=" << paired_begins
+                  << " distinct=" << distinct_preimages << " steps=" << state[0].actual.steps << '/'
+                  << state[1].actual.steps << " reason=" << state[1].actual.outcome.trap.reason
+                  << " trap=" << static_cast<unsigned>(expected_right) << '\n';
+        return state[1].actual;
+    };
+    for (const auto quantum : {1u, 2u, 7u}) {
+        const auto overflow = check_pair(channels, quantum, {{ {}, {"overflow", "poll"} }}, {100'000, 100'000},
+                                         nvm::TrapKind::Program);
+        check(overflow.outcome.trap.reason == 1, "ordinary source arithmetic trap lost its NVR reason");
+        const auto limited = check_pair(channels, quantum, {{ {}, {"cancel"} }}, {100'000, 50},
+                                        nvm::TrapKind::StepLimit, false);
+        check(limited.steps == 50, "global step limit charged an extra interleaved block");
+        const auto per_call = check_pair(calls, quantum, {{ {}, {"call", "step", "limit"} }}, {100'000, 100'000},
+                                         nvm::TrapKind::StepLimit);
+        check(per_call.outcome.trap.detail.find("steps per call") != std::string::npos,
+              "ordinary compiled per-call budget lost its trap attribution");
+    }
 }
 
 nvr::Image load(const char* path) {
@@ -317,6 +436,124 @@ void verify_actual_pairs(const nvr::Image& image, const nvr::Image& controls) {
     reject(image, mode, "pair profile");
 }
 
+void verify_numeric_poll_adoption(const nvr::Image& image) {
+    constexpr auto heap = std::uint64_t{1} << 26, handles = std::uint64_t{1} << 32;
+    const auto sample = [&](bool native, unsigned slice, std::span<const std::string> args = {},
+                            bool stale = false, std::uint64_t limit = 100'000) {
+        return run(image, native, slice, 1, args, limit, 32, heap, handles, false, false, stale, false,
+                   false, nullptr, false, false, nvm::RunLimits{}.max_frames, false, nullptr, nullptr, nullptr,
+                   native, !native);
+    };
+    const auto expected = sample(false, 0);
+    const auto actual = sample(true, 0);
+    same(expected, actual);
+    const auto& proof = *actual.adoption;
+    check(proof.adopted && proof.overlaps && proof.value_overlaps && proof.roots >= proof.adopted &&
+          proof.peer_rows == proof.adopted * 2 && proof.first_task && proof.first_peer &&
+          proof.first_task != proof.first_peer && proof.updated_word != proof.previous_word &&
+          proof.previous_word == proof.copied_previous_word && proof.peer_tick == proof.first_tick + 1 &&
+          proof.peer_steps[0] == proof.first_step + 1 && proof.peer_steps[1] == proof.first_step + 2 &&
+          actual.native->workers_started == 2 && actual.native->workers_joined == 2,
+          "actual ordinary numeric frame writes were not simultaneously owned and canonically adopted");
+    const auto has = [&](Snapshot::Stamp entry) {
+        return std::ranges::find(expected.blocks, entry) != expected.blocks.end();
+    };
+    check(has({proof.function, proof.block, proof.first_tick, proof.first_step}) &&
+          has({proof.peer_function, proof.peer_blocks[0], proof.peer_tick, proof.peer_steps[0]}) &&
+          has({proof.peer_function, proof.peer_blocks[1], proof.peer_tick, proof.peer_steps[1]}),
+          "actual A/B native receipts changed the oracle's exact block/step/tick");
+    const auto& poll = image.functions[proof.function].blocks[proof.block];
+    const auto& graph = image.graphs[poll.graph];
+    check(poll.inputs.size() == 1 && graph.input_lanes == 32, "missing ordinary simultaneous assignment media");
+    std::array<std::int64_t, 32> bits{};
+    for (unsigned i = 0; i < bits.size(); ++i) bits[i] = (proof.previous_word >> i) & 1U;
+    std::vector<std::int64_t> workspace, values(graph.outputs.size());
+    check(!nvm::evaluate_outputs(graph, bits, workspace, values), "reference graph failed on adopted successful preimage");
+    const auto& chosen = poll.exits.front(); // Real PairControls successful exit precedes its Trap.
+    const auto target = poll.inputs.front().index;
+    bool evaluated_update = false, copied_old = false;
+    for (const auto assignment : chosen.assignments) {
+        if (assignment.slot == target && assignment.value.kind == nvr::ValueKind::Lanes) {
+            std::uint64_t word = 0;
+            for (unsigned i = 0; i < bits.size(); ++i)
+                word |= static_cast<std::uint64_t>(values.at(assignment.value.index + i)) << i;
+            evaluated_update = proof.updated_word == word;
+        }
+        if (assignment.value.kind == nvr::ValueKind::Slot && assignment.value.index == target)
+            copied_old = proof.copied_previous_word == proof.previous_word;
+    }
+    check(evaluated_update && copied_old, "native simultaneous words differ from old-input reference assignments");
+    const auto stale = sample(true, 0, {}, true);
+    same(expected, stale);
+    check(stale.adoption->stale_peers == 1 && stale.adoption->peer_rows + 2 == stale.adoption->adopted * 2,
+          "a stale peer published writes or spent reserved steps");
+    const auto small_expected = sample(false, 2);
+    const auto small = sample(true, 2);
+    same(small_expected, small);
+    check(small.adoption->credit_refusals && !small.adoption->waves && !small.adoption->overlaps &&
+          !small.adoption->adopted && !small.adoption->peer_rows,
+          "a two-credit API slice reached actual frame borrowing");
+    const auto cap = proof.first_offer_step + 2; // Reach the first real offer with only two credits.
+    const auto capped = sample(true, 0, {}, false, cap);
+    same(sample(false, 0, {}, false, cap), capped);
+    check(capped.outcome.trap.kind == nvm::TrapKind::StepLimit && capped.steps == cap &&
+          capped.adoption->credit_refusals && !capped.adoption->waves,
+          "a two-credit global cap reached actual frame borrowing");
+
+    const std::array<std::string, 2> overflow{"overflow", "poll"};
+    // This ordinary caller slice makes the actual overflow row incumbent
+    // A while the exact next FIFO child can execute its real private writes.
+    const auto trapped = sample(true, 4, overflow);
+    same(sample(false, 4, overflow), trapped);
+    const auto& failed = *trapped.adoption;
+    check(trapped.outcome.kind == nvm::Event::Kind::Trapped && failed.trap_rollbacks == 1 &&
+          failed.trap_peer_mutated == 1 && trapped.steps == failed.trap_before + 1 &&
+          trapped.tick == failed.trap_tick && trapped.schedule.back() == failed.trap_a &&
+          failed.trap_a && failed.trap_b && failed.trap_a != failed.trap_b,
+          "real A trap did not roll back the independently mutated B with its credits unspent");
+    auto limits = settings(true, 100'000, 32, 1);
+    limits.scheduler_execution = nvm::SchedulerExecution::ResidentNumericPollAdoption;
+    const auto legacy = nvm::record(image, {}, {}, settings(false, 100'000, 32, 1));
+    bool refused_record = false, refused_replay = false;
+    try { (void)nvm::record(image, {}, {}, limits); }
+    catch (const std::invalid_argument&) { refused_record = true; }
+    try { (void)nvm::replay(image, legacy, {}, limits); }
+    catch (const std::invalid_argument&) { refused_replay = true; }
+    check(refused_record && refused_replay, "unsupported experimental profile entered an existing trace API");
+    const auto require_refused_setup = [&](nvm::RunLimits unsupported) {
+        bool refused = false;
+        try { nvm::Execution rejected(image, {}, unsupported); }
+        catch (const std::invalid_argument&) { refused = true; }
+        check(refused, "incompatible numeric adoption configuration reached a resident worker");
+    };
+    {
+        auto unsupported = limits;
+        nvm::TaskDumpRequest dump;
+        unsupported.task_dump = &dump;
+        require_refused_setup(unsupported);
+    }
+    {
+        auto unsupported = limits;
+        unsupported.scoped_app_request_steps = 50;
+        require_refused_setup(unsupported);
+    }
+    {
+        auto unsupported = limits;
+        unsupported.scoped_app_cleanup_steps = 2;
+        require_refused_setup(unsupported);
+    }
+    std::cout << "numeric_poll_adoption waves=" << proof.waves << " rooted_pairs=" << proof.roots
+              << " native_overlap=" << proof.overlaps << " changed_both=" << proof.value_overlaps << " adopted_a=" << proof.adopted << " retired_b_rows="
+              << proof.peer_rows << " exact_a_b=" << proof.first_task << '/' << proof.first_peer << " ticks="
+              << proof.first_tick << '/' << proof.peer_tick << " steps=" << proof.first_step << '/'
+              << proof.peer_steps[0] << '/' << proof.peer_steps[1] << " old/new/copied=" << proof.previous_word
+              << '/' << proof.updated_word << '/' << proof.copied_previous_word << " stale_b="
+              << stale.adoption->stale_peers << " cap2_refusals=" << small.adoption->credit_refusals
+              << " genuine_a_trap_rollbacks=" << failed.trap_rollbacks << " mutated_b_rolled_back="
+              << failed.trap_peer_mutated << " trap_tasks=" << failed.trap_a << '/' << failed.trap_b
+              << " trap_tick=" << failed.trap_tick << " trap_steps=" << failed.trap_before << '/' << trapped.steps << '\n';
+}
+
 void verify_resident_channels(const nvr::Image& image, const nvr::Image& buffered) {
     constexpr auto heap = std::uint64_t{1} << 26;
     constexpr auto handles = std::uint64_t{1} << 32;
@@ -397,6 +634,137 @@ void verify_resident_channels(const nvr::Image& image, const nvr::Image& buffere
           "ordinary native channel waits changed the archive or legacy reference replay");
 }
 
+
+void verify_persistent_copy_window(const nvr::Image& image) {
+    const auto trial = [&](nvm::ResidentCopyWindow& proof, unsigned slice,
+                           std::span<const std::string> args = {}, std::uint64_t cap = 100'000) {
+        const auto reference = run(image, false, slice, 1, args, cap);
+        const auto native = run(image, true, slice, 1, args, cap, 32, nvm::RunLimits{}.max_heap_cells,
+            nvm::RunLimits{}.max_handles, true, false, false, true, false, nullptr, false, false,
+            nvm::RunLimits{}.max_frames, false, nullptr, nullptr, nullptr, false, false, nullptr, &proof);
+        same(reference, native);
+        check(native.native->workers_started == proof.width && native.native->workers_joined == proof.width &&
+              proof.started == proof.width && proof.joined == proof.width && !native.native->pairs_issued &&
+              !native.native->returned_frame_packets && proof.peak_physical_slots <= proof.width &&
+              proof.peak_semantic_slots <= proof.width && proof.issued_work <= proof.work_credit,
+              "copy-only execution borrowed raw frames, leaked slots, or started a second pool");
+        return native;
+    };
+    for (unsigned width : {1U, 2U, 4U, 8U}) {
+        nvm::ResidentCopyWindow plain{width};
+        check(trial(plain, 7).outcome.status == 0 && plain.offers && plain.fallback_rows &&
+              !plain.out_of_order && !plain.authority_steps_while_held,
+              "normal copied path depended on the diagnostic rendezvous or never populated slots");
+        std::cout << "copy-window capacity=" << width << " started/joined=" << plain.started << "/" << plain.joined
+                  << " peak_physical=" << plain.peak_physical_slots << " offered=" << plain.offers
+                  << " native_rows=" << plain.native_rows << " fallbacks=" << plain.fallback_rows
+                  << " misses=" << plain.window_misses << " issued_work=" << plain.issued_work << '\n';
+    }
+    for (unsigned width : {2U, 4U}) {
+        nvm::ResidentCopyWindow ordered{width};
+        ordered.witness_out_of_order = true;
+        check(trial(ordered, 0).outcome.status == 0 && ordered.out_of_order == 1 &&
+              ordered.authority_steps_while_held == 1 && ordered.window_misses && ordered.later_accepted == 1 &&
+              ordered.first_late_task && ordered.first_early_task && ordered.first_late_task != ordered.first_early_task,
+              "physical later receipt did not precede a real canonical earlier fallback while that slot stayed held");
+        nvm::ResidentCopyWindow stale{width};
+        stale.witness_out_of_order = stale.reject_first_receipt = true;
+        check(trial(stale, 0).outcome.status == 0 && stale.out_of_order == 1 && stale.stale == 1 &&
+              !stale.later_accepted && stale.authority_steps_while_held == 1,
+              "invalidated copied continuation committed instead of ordinary authority fallback");
+        std::cout << "copy-window witnessed_width=" << width << " early_return_task=" << ordered.first_early_task
+                  << " first_fifo_task_held=" << ordered.first_late_task
+                  << " authority_while_held=" << ordered.authority_steps_while_held
+                  << " later_selected=" << ordered.later_accepted << " stale=" << stale.stale << '\n';
+    }
+    const std::array<std::string, 1> cancel{"cancel"};
+    nvm::ResidentCopyWindow cancelled{4};
+    check(trial(cancelled, 7, cancel).native->channel_cancelled == 4,
+          "persistent copy window changed canonical victim cancellation");
+    const std::array<std::string, 2> overflow{"overflow", "poll"};
+    nvm::ResidentCopyWindow trapped{4};
+    check(trial(trapped, 7, overflow).outcome.kind == nvm::Event::Kind::Trapped,
+          "persistent copy window changed the true arithmetic trap");
+    nvm::ResidentCopyWindow bounded{4, 1};
+    check(trial(bounded, 1).outcome.status == 0 && bounded.credit_refusals && !bounded.offers &&
+          !bounded.issued_work, "physical resource credit admitted a prohibited copied graph");
+    nvm::ResidentCopyWindow cumulative{4, 40'000};
+    check(trial(cumulative, 7).outcome.status == 0 && cumulative.offers && cumulative.credit_refusals &&
+          cumulative.issued_work && cumulative.issued_work <= 40'000,
+          "cumulative configured physical credit was bypassed after earlier real copies ran");
+    nvm::ResidentCopyWindow tiny_slice{4};
+    check(trial(tiny_slice, 1).outcome.status == 0 && tiny_slice.peak_semantic_slots <= 1,
+          "one-step API slices speculatively admitted a second live semantic proposal");
+    nvm::ResidentCopyWindow global{4};
+    const auto limited = trial(global, 7, {}, 600);
+    check(limited.outcome.trap.kind == nvm::TrapKind::StepLimit && limited.steps == 600,
+          "worker receipts advanced the cumulative global limit");
+
+    auto limits = settings(true, 100'000, 32, 1);
+    limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopePairChannels;
+    nvm::ResidentCopyWindow partial{4};
+    partial.start_limit = 2;
+    nvm::Execution execution(image, {}, limits);
+    execution.attach_resident_copy_window(partial);
+    const auto stopped = execution.advance();
+    check(stopped.kind == nvm::Event::Kind::Trapped && stopped.trap.kind == nvm::TrapKind::TaskLimit &&
+          partial.started == 2 && partial.joined == 2 && !partial.offers,
+          "partial copied resident startup leaked workers or admitted guest work");
+    std::cout << "copy-window partial_started_joined=" << partial.started << "/" << partial.joined
+              << " low_credit_refused=" << bounded.credit_refusals << " cumulative_work=" << cumulative.issued_work
+              << " global_steps=" << limited.steps << '\n';
+}
+
+void verify_independent_resident_pairs(const nvr::Image& image) {
+    const auto trial = [&](nvm::ResidentIndependentPairProbe& proof, unsigned slice,
+                           std::span<const std::string> args = {}, std::uint64_t cap = 100'000) {
+        const auto reference = run(image, false, slice, 1, args, cap);
+        const auto native = run(image, true, slice, 1, args, cap, 32, nvm::RunLimits{}.max_heap_cells,
+            nvm::RunLimits{}.max_handles, true, false, false, true, false, nullptr, false, false,
+            nvm::RunLimits{}.max_frames, false, nullptr, nullptr, nullptr, false, false, &proof);
+        same(reference, native);
+        check(native.native->workers_started == 2 && native.native->workers_joined == 2 &&
+              proof.native_starts == 2 && proof.native_joins == 2 && !native.native->pairs_issued &&
+              proof.offered == proof.retired_peers + proof.revoked_peers,
+              "copied pair borrowed a synchronous wave, leaked workers, or lost a physical ticket");
+        return native;
+    };
+    nvm::ResidentIndependentPairProbe normal;
+    check(trial(normal, 0).outcome.status == 0 && normal.graph_overlaps && normal.primary_while_peer_running &&
+          normal.retired_peers && !normal.revoked_peers && normal.duplicate_receipts_refused == normal.offered &&
+          normal.first_primary_step && normal.first_primary_task && normal.first_peer_task &&
+          normal.first_primary_task != normal.first_peer_task,
+          "ordinary channel tasks did not independently retire A while B was executing on the same resident pool");
+    nvm::ResidentIndependentPairProbe stale{true};
+    check(trial(stale, 7).outcome.status == 0 && stale.stale_peer == 1 && stale.revoked_peers == 1 &&
+          stale.primary_while_peer_running && stale.retired_peers,
+          "stale result changed real FIFO selection or early peer effects");
+    nvm::ResidentIndependentPairProbe short_slice;
+    check(trial(short_slice, 1).outcome.status == 0 && short_slice.no_credit && !short_slice.offered,
+          "one-credit slice launched unauthorized detached work");
+    nvm::ResidentIndependentPairProbe limit;
+    const auto at_limit = trial(limit, 7, {}, normal.first_primary_step);
+    check(at_limit.outcome.trap.kind == nvm::TrapKind::StepLimit && at_limit.steps == normal.first_primary_step &&
+          limit.no_credit && !limit.offered,
+          "exact global credit cap launched a detached peer or changed the original limit");
+    const std::array<std::string, 1> cancel{"cancel"};
+    nvm::ResidentIndependentPairProbe cancelled;
+    check(trial(cancelled, 7, cancel).native->channel_cancelled == 4 && !cancelled.offered,
+          "cancelled peers were allowed to authorize independent work");
+    const std::array<std::string, 2> overflow{"overflow", "poll"};
+    nvm::ResidentIndependentPairProbe trapped;
+    check(trial(trapped, 2, overflow).outcome.kind == nvm::Event::Kind::Trapped &&
+          trapped.graph_overlaps && trapped.applied_primary_traps == 1 && trapped.revoked_peers == 1,
+          "real primary failure did not revoke an overlapping unspent detached peer");
+    std::cout << "independent resident offered=" << normal.offered << " graphs=" << normal.graph_overlaps
+              << " primary_over_live_peer=" << normal.primary_while_peer_running
+              << " peer_retired=" << normal.retired_peers << " stale_revoked=" << stale.revoked_peers
+              << " native_trap_revoked=" << trapped.applied_primary_traps
+              << " global_cut_refused=" << limit.no_credit << " capacity_refused=" << short_slice.no_credit
+              << " first_hosts=" << normal.first_primary_task << "/" << normal.first_peer_task
+              << " first_step=" << normal.first_primary_step << " started_joined=" << normal.native_starts << "/" << normal.native_joins << '\n';
+}
+
 void verify_resident_channel_pairs(const nvr::Image& image, const nvr::Image& buffered) {
     constexpr auto heap = std::uint64_t{1} << 26, handles = std::uint64_t{1} << 32;
     const auto native = [&](const nvr::Image& media, unsigned slice, unsigned quantum,
@@ -408,7 +776,10 @@ void verify_resident_channel_pairs(const nvr::Image& image, const nvr::Image& bu
         const auto& stats = *sample.native;
         check(stats.workers_started == 2 && stats.workers_joined == 2 &&
               stats.rooted_worker_blocks == stats.returned_frame_packets &&
-              stats.pairs_issued == stats.peer_steps_retired + stats.peer_steps_revoked,
+              stats.pairs_issued == stats.peer_steps_retired + stats.peer_steps_revoked &&
+              stats.pairs_issued + stats.peer_steps_retired ==
+                  stats.local_continue_stops + stats.local_trap_stops +
+                  stats.local_failed_graph_stops + stats.local_checked_handbacks,
               "channel pair leaked a native worker, physical frame, or peer reservation");
     };
     for (unsigned quantum : {1U, 2U}) {
@@ -423,6 +794,11 @@ void verify_resident_channel_pairs(const nvr::Image& image, const nvr::Image& bu
                   stats.late_channel_wakes_refused == stats.send_parks + stats.receive_parks &&
                   stats.completed == 5 && !stats.stopped_channel_waits,
                   "compiled channel cohort did not park, close, send correct words, and join");
+            const auto& receipts = *resident.channel_receipts;
+            check(receipts.staged == 8 && receipts.selected == 8 && receipts.closed == 4 &&
+                  receipts.received + receipts.sent == 4 && receipts.stale_receipts_refused == 8 &&
+                  !receipts.unselected_at_stop && !receipts.cancelled,
+                  "W2 retired without ordinary close/send/receive receipts for the exact choices");
             if (slice == 1) {
                 const auto cap = resident.first_channel_pair_budget_refusal;
                 check(cap && stats.channel_pair_budget_refusals && !stats.pairs_issued && !stats.channel_pair_overlaps,
@@ -459,6 +835,7 @@ void verify_resident_channel_pairs(const nvr::Image& image, const nvr::Image& bu
                     });
                 };
                 check(stats.channel_pair_overlaps && stats.channel_pair_peer_retired == stats.channel_pair_overlaps &&
+                      stats.local_continue_stops && stats.local_assignment_words && !stats.local_checked_handbacks &&
                       a.task && b.task && a.task != b.task && a.park_tick != b.park_tick && a.channel == b.channel &&
                       a.outcome == nvr::SchedulerOutcome::Closed && b.outcome == nvr::SchedulerOutcome::Closed &&
                       observed_cycle(a) && observed_cycle(b),
@@ -469,6 +846,7 @@ void verify_resident_channel_pairs(const nvr::Image& image, const nvr::Image& bu
                       << stats.first_channel_pair[0].task << '/' << stats.first_channel_pair[1].task
                       << " first_park_ticks=" << stats.first_channel_pair[0].park_tick << '/'
                       << stats.first_channel_pair[1].park_tick
+                      << " local_stops=" << stats.local_continue_stops << " local_words=" << stats.local_assignment_words
                       << " capacity_refused=" << stats.channel_pair_budget_refusals << '\n';
         }
         const auto reference = run(image, false, 7, quantum, {});
@@ -490,6 +868,9 @@ void verify_resident_channel_pairs(const nvr::Image& image, const nvr::Image& bu
         check(cancelled.outcome.status == 0 && cancelled.native->channel_cancelled == 4 &&
               cancelled.native->channel_pair_cancel_refusals && !cancelled.native->channel_pair_overlaps &&
               !cancelled.native->channel_delivered, "cancelled waits published an unsupported pair or sent a value");
+        check(cancelled.channel_receipts->selected == 4 && cancelled.channel_receipts->cancelled == 4 &&
+              !cancelled.channel_receipts->received && !cancelled.channel_receipts->sent,
+              "cancelled W2 peers retained delivered payloads");
     }
     const std::array<std::string, 2> overflow{"overflow", "poll"};
     for (const auto& [quantum, slice] : {std::pair{1U, 2U}, std::pair{2U, 7U}}) {
@@ -500,7 +881,7 @@ void verify_resident_channel_pairs(const nvr::Image& image, const nvr::Image& bu
         const auto& stats = *resident_trap.native;
         check(resident_trap.outcome.kind == nvm::Event::Kind::Trapped &&
               stats.channel_pair_peer_revoked == 1 && stats.channel_pair_overlapping_primary_traps == 1 &&
-              stats.stopped_claims == 2,
+              (stats.local_trap_stops + stats.local_failed_graph_stops == 1) && stats.stopped_claims == 2,
               "canonical arithmetic trap did not revoke an actually overlapping channel peer before charging it");
         std::cout << "resident channel pair q=" << quantum << " slice=" << slice
                   << " actual_overlapping_trap=" << stats.channel_pair_overlapping_primary_traps
@@ -521,6 +902,77 @@ void verify_resident_channel_pairs(const nvr::Image& image, const nvr::Image& bu
     check(nvm::write_trace(nvm::record(image, {}, {}, normal)) == nvm::write_trace(recorded) &&
           nvm::replay(image, recorded, {}, normal).matches,
           "two native channel owners changed the legacy reference archive");
+}
+
+void verify_managed_dispatch(const nvr::Image& image) {
+    const nvr::TypeSystem types(image);
+    unsigned admitted = 0;
+    for (const auto& function : image.functions) for (const auto& block : function.blocks) {
+        const auto& graph = image.graphs[block.graph];
+        nvm::OpaqueGraphProjection plan;
+        if (!plan.prepare(block, graph, types) || graph.nodes.empty() || block.exits.size() < 2) continue;
+        auto call = std::ranges::find_if(block.exits, [&](const auto& exit) {
+            return exit.kind == nvr::ExitKind::Call && !exit.arguments.empty() &&
+                   exit.arguments.front().kind == nvr::ValueKind::Lanes &&
+                   nvr::is_reference(types.type(exit.arguments.front().type).kind);
+        });
+        if (call == block.exits.end()) continue;
+        ++admitted;
+        const auto moved = call->arguments.front().index;
+        const auto original = graph.outputs[moved];
+        auto arithmetic = graph;
+        arithmetic.nodes.front().edges.push_back({original, 1});
+        check(!nvm::OpaqueGraphProjection{}.prepare(block, arithmetic, types),
+              "worker admission exposed a managed input to graph arithmetic");
+        auto selector = graph;
+        selector.outputs[block.selector_start] = original;
+        check(!nvm::OpaqueGraphProjection{}.prepare(block, selector, types),
+              "worker admission exposed a managed input to the selector");
+        auto reordered = graph;
+        std::swap(reordered.outputs[moved], reordered.outputs[moved + 1]);
+        check(!nvm::OpaqueGraphProjection{}.prepare(block, reordered, types),
+              "worker admission allowed a reordered managed word");
+        auto synthesized = graph;
+        synthesized.outputs[moved + 63] = graph.input_lanes;
+        check(!nvm::OpaqueGraphProjection{}.prepare(block, synthesized, types),
+              "worker admission accepted a synthesized or partial reference");
+    }
+    check(admitted, "ordinary compiler output did not contain an exact managed receiver move");
+    constexpr std::uint64_t heap = 400, handles = std::uint64_t{1} << 32;
+    for (const unsigned q : {1U, 2U}) for (const bool pair : {false, true}) {
+        for (const unsigned slice : {0U, 1U, 7U}) {
+            const auto a = run(image, false, slice, q, {}, 100'000, 32, heap, handles);
+            const auto b = run(image, true, slice, q, {}, 100'000, 32, heap, handles, pair);
+            same(a, b);
+            const auto& stats = *b.native;
+            check(b.outcome.kind == nvm::Event::Kind::Completed && b.outcome.status == 0 &&
+                  b.collections && stats.opaque_projection_blocks && stats.opaque_child_projections &&
+                  stats.opaque_child_projections <= stats.opaque_projection_blocks &&
+                  stats.stale_capsule_receipts_refused && stats.rooted_worker_blocks == stats.returned_frame_packets &&
+                  stats.workers_started == stats.workers_joined, "real managed child graph or its rooted receipt was not exercised");
+            std::cout << "managed dispatch q=" << q << " width=" << (pair ? 2 : 1) << " slice=" << slice
+                      << " projected=" << stats.opaque_projection_blocks << " child=" << stats.opaque_child_projections
+                      << " collections=" << b.collections << " steps=" << b.steps << '\n';
+        }
+        const std::array<std::string, 1> overflow{"overflow"};
+        const auto a = run(image, false, 7, q, overflow, 100'000, 32, heap, handles);
+        const auto b = run(image, true, 7, q, overflow, 100'000, 32, heap, handles, pair);
+        same(a, b);
+        check(b.outcome.kind == nvm::Event::Kind::Trapped && b.native->opaque_child_projections &&
+              b.native->returned_frame_packets == b.native->rooted_worker_blocks &&
+              b.native->workers_started == b.native->workers_joined, "callee trap leaked real managed frame custody");
+        const auto short_cap = run(image, true, 7, q, {}, 1, 32, heap, handles, pair);
+        same(run(image, false, 7, q, {}, 1, 32, heap, handles), short_cap);
+        check(!short_cap.native->opaque_projection_blocks && short_cap.steps == 1 &&
+              short_cap.outcome.trap.kind == nvm::TrapKind::StepLimit, "credit refusal allowed a managed loan");
+    }
+    auto mode = settings(true, 100'000, 32, 1);
+    mode.max_heap_cells = heap;
+    auto reference = mode;
+    reference.scheduler_execution = nvm::SchedulerExecution::Reference;
+    const auto captured = nvm::record(image, {}, {}, mode);
+    check(nvm::write_trace(captured) == nvm::write_trace(nvm::record(image, {}, {}, reference)) &&
+          nvm::replay(image, captured, {}, reference).matches, "managed graph projection changed legacy tape bytes");
 }
 
 void verify_mixed_capsules(const nvr::Image& image) {
@@ -1055,11 +1507,416 @@ void verify_helper_bridge(const nvr::Image& image, const nvr::Image& channel) {
     reject(image, mode, "observer-free q2");
 }
 
+void verify_ready_send(const nvr::Image& image, const nvr::Image* mixed = nullptr) {
+    const auto eval = [&](unsigned quantum, std::uint64_t slice, bool stale,
+                          std::span<const std::string> args = {}, std::uint64_t cap = 100'000) {
+        nvm::ResidentReadySendProbe probe{&poll_allocation_fence, stale};
+        const auto perform = [&](bool native) {
+            return run(image, native, slice, quantum, args, cap, 32, std::uint64_t{1} << 26, std::uint64_t{1} << 32,
+                false, false, false, false, false, nullptr, false, false, nvm::RunLimits{}.max_frames,
+                true, native ? &probe : nullptr);
+        };
+        auto trial = perform(true);
+        same(perform(false), trial);
+        const auto& stats = *trial.native;
+        const auto& first = stats.first_ready_send;
+        const auto& numeric = stats.first_numeric_ready_send;
+        check(stats.workers_started == 1 && stats.workers_joined == 1 &&
+              probe.entered_fence == probe.left_fence && probe.entered_fence == stats.prepared_ready_sends &&
+              probe.rejected_stamps == unsigned(stale) && !poll_allocation_fence.load(std::memory_order_acquire),
+              "exact ready send witness lost queue provenance or no-allocation fence");
+        std::cout << "ready send q=" << quantum << " slice=" << slice << " args=" << args.size() <<
+            " stale=" << stale << " prepared=" << stats.prepared_ready_sends <<
+            " numeric=" << stats.numeric_ready_sends << " refused=" << stats.ready_send_refusals <<
+            " delivered=" << stats.channel_delivered << " first=" << first.sender << "/" << first.receiver <<
+            "/" << first.park_tick << "/" << first.tick << "/" << first.step <<
+            " numeric_site=" << numeric.native_function << ":" << numeric.native_block <<
+            " first_numeric_word=" << numeric.payload << " calls=" << numeric.native_step << "/" << numeric.call_step <<
+            "/" << numeric.step << " steps=" << trial.steps << " trap=" << static_cast<unsigned>(trial.outcome.trap.kind)
+            << std::endl;
+        return trial;
+    };
+    for (unsigned q : {1U, 2U}) {
+        const auto normal = eval(q, 0, false);
+        const auto& st = *normal.native;
+        const auto& first = st.first_ready_send;
+        check(normal.outcome.kind == nvm::Event::Kind::Completed && normal.outcome.status == 0 &&
+              st.prepared_ready_sends == 2 && st.channel_delivered == 2 && first.receiver == 1 &&
+              first.park_tick < first.tick && normal.schedule.at(first.tick - 1) == first.sender &&
+              first.payload == static_cast<std::uint32_t>(-66),
+              "ordinary compiler-built sender/receiver did not commit the two exact FIFO handoffs");
+        check(normal.channel_receipts.has_value(), "missing resident channel receipt snapshot");
+        const auto& receipt = *normal.channel_receipts;
+        const auto& captured = receipt.first_received;
+        check(receipt.staged == 2 && receipt.selected == 2 && receipt.stale_receipts_refused == 2 &&
+              receipt.received == 2 && !receipt.unselected_at_stop && !receipt.sent && !receipt.closed &&
+              !receipt.cancelled && captured.payload == static_cast<std::uint32_t>(-66) &&
+              receipt.last_received.payload == 49 && receipt.last_received.task != captured.task &&
+              captured.task == first.receiver && captured.park_tick == first.park_tick &&
+              captured.channel == first.channel,
+              "canonical published words did not survive the exact native reacquire in receive order");
+        const auto& receiver = image.functions.at(captured.function);
+        check(std::ranges::any_of(receiver.blocks, [&](const auto& block) {
+            return std::ranges::any_of(block.exits, [&](const auto& exit) {
+                return exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == nvr::SchedulerOp::ChannelReceive &&
+                    exit.resume == captured.cursor && exit.result_slot == captured.slot;
+            });
+        }), "receipt is not bound to the compiled parked receive continuation");
+        const auto& numeric = st.first_numeric_ready_send;
+        check(st.numeric_ready_sends == 2 && numeric.sender == first.sender && numeric.receiver == first.receiver &&
+              numeric.payload == first.payload && numeric.native_root && numeric.native_step + 2 == numeric.call_step &&
+              numeric.call_step + 2 == numeric.step && numeric.step == first.step &&
+              numeric.tick == first.tick, "actual native caller arithmetic was not carried into the ordinary send");
+        const auto& caller = image.functions.at(numeric.native_function);
+        const auto& math = caller.blocks.at(numeric.native_block);
+        const auto& call = caller.blocks.at(numeric.call_block).exits.front();
+        const auto& send = image.functions.at(numeric.send_function).blocks.at(numeric.send_block).exits.front();
+        check(!image.graphs.at(math.graph).nodes.empty() && call.kind == nvr::ExitKind::Call &&
+              call.target == numeric.send_function && send.kind == nvr::ExitKind::Scheduler &&
+              send.scheduler == nvr::SchedulerOp::ChannelSend && call.arguments.at(1).kind == nvr::ValueKind::Slot &&
+              send.arguments.at(1).kind == nvr::ValueKind::Slot &&
+              std::ranges::any_of(math.exits, [&](const auto& exit) {
+                  return std::ranges::any_of(exit.assignments, [&](const auto& a) {
+                      return a.slot == call.arguments[1].index && a.value.kind == nvr::ValueKind::Lanes;
+                  });
+              }), "native witness is wrapper bookkeeping or lost its exact source slot");
+        const auto stale = eval(q, 1, true);
+        check(stale.native->prepared_ready_sends == 1 && stale.native->numeric_ready_sends == 1 &&
+              stale.native->ready_send_refusals && stale.native->first_ready_send.receiver == 2 && stale.native->first_ready_send.payload == 49 &&
+              stale.native->channel_delivered == 2,
+              "corrupt private wait stamp lost or prematurely notified the actual FIFO receiver");
+        check(stale.channel_receipts->received == 2 && stale.channel_receipts->stale_receipts_refused == 2 &&
+              stale.channel_receipts->first_received.payload == captured.payload &&
+              stale.channel_receipts->first_received.task == captured.task &&
+              stale.channel_receipts->last_received.payload == 49,
+              "bad prepared wait identity changed the authoritative ordinary receipt");
+        const std::array<std::string, 2> cancel{"cancel", "close"};
+        const auto closed = eval(q, 7, false, cancel);
+        check(closed.outcome.status == 0 && closed.native->channel_cancelled == 1 &&
+              !closed.native->prepared_ready_sends && closed.native->ready_send_refusals,
+              "cancelled or closed receiver was grandfathered into the ready-send cut");
+        check(closed.channel_receipts->staged == 1 && closed.channel_receipts->selected == 1 &&
+              closed.channel_receipts->cancelled == 1 && !closed.channel_receipts->received &&
+              !closed.channel_receipts->sent && closed.channel_receipts->stale_receipts_refused == 1,
+              "cancelled parked victim authorized a delivery receipt");
+        const auto after_send = eval(q, 1, false, {}, first.step);
+        check(after_send.outcome.trap.kind == nvm::TrapKind::StepLimit && after_send.steps == first.step &&
+              after_send.channel_receipts->staged == 1 && !after_send.channel_receipts->selected &&
+              after_send.channel_receipts->unselected_at_stop == 1 && !after_send.channel_receipts->received,
+              "wake published at the exact budget boundary was consumed without canonical selection");
+        std::cout << "channel receipt q=" << q << " signed_words=-66,49 stale="
+                  << receipt.stale_receipts_refused << " cancelled=" << closed.channel_receipts->cancelled
+                  << " unselected=" << after_send.channel_receipts->unselected_at_stop << '\n';
+        const std::array<std::string, 1> overflow{"overflow"};
+        const auto trapped = eval(q, 1, false, overflow);
+        check(trapped.outcome.kind == nvm::Event::Kind::Trapped &&
+              !trapped.native->prepared_ready_sends && !trapped.native->channel_delivered,
+              "overflow published or woke a receiver");
+        const auto limit = eval(q, 7, false, {}, first.step - 1);
+        check(limit.outcome.trap.kind == nvm::TrapKind::StepLimit &&
+              limit.steps == first.step - 1 && !limit.native->prepared_ready_sends && !limit.native->channel_delivered,
+              "global credit cap bypassed by prepared send");
+        auto mode = settings(true, 100'000, 32, q);
+        mode.scheduler_execution = nvm::SchedulerExecution::ResidentScopeReadySend;
+        const auto canonical = settings(false, 100'000, 32, q);
+        const auto trace = nvm::record(image, {}, {}, mode);
+        check(nvm::write_trace(trace) == nvm::write_trace(nvm::record(image, {}, {}, canonical)) &&
+              nvm::replay(image, trace, {}, canonical).matches,
+              "prepared FIFO send changed canonical legacy archive");
+        if (mixed) {
+            const auto mixed_run = [&](bool native) {
+                return run(*mixed, native, 7, q, {}, 100'000, 32, std::uint64_t{1} << 26, std::uint64_t{1} << 32,
+                    false, false, false, false, false, nullptr, false, false, nvm::RunLimits{}.max_frames, true);
+            };
+            const auto actual = mixed_run(true);
+            same(mixed_run(false), actual);
+            check(actual.outcome.status == 0 && actual.native->prepared_ready_sends == 2 &&
+                  !actual.native->numeric_ready_sends && actual.native->send_parks == 4 &&
+                  actual.native->receive_parks >= 4 && actual.native->channel_delivered == 4 &&
+                  actual.native->channel_closed == 2 && actual.native->channel_cancelled == 2,
+                  "blocked/reverse rendezvous, cancelled waits or close entered the prepared sender path");
+        }
+    }
+}
+
+void verify_pending_turn(const nvr::Image& image) {
+    const auto eval = [&](nvm::ResidentPendingTurnProbe& probe, std::uint64_t slice = 0,
+                          std::span<const std::string> args = {}, std::uint64_t cap = 100'000) {
+        const auto perform = [&](bool native) {
+            return run(image, native, slice, 1, args, cap, 32, std::uint64_t{1} << 26, std::uint64_t{1} << 32,
+                false, false, false, false, false, nullptr, false, false, nvm::RunLimits{}.max_frames,
+                true, nullptr, native ? &probe : nullptr);
+        };
+        auto trial = perform(true);
+        same(perform(false), trial);
+        check(trial.native && trial.native->workers_started == 2 && trial.native->workers_joined == 2,
+              "pending turn did not issue and drain the genuine two physical lanes");
+        const auto& w = probe.first;
+        std::cout << "pending turn slice=" << slice << " cap=" << cap << " args=" << args.size()
+            << " previews=" << probe.previews << " seals=" << probe.sealed << " choices=" << probe.selected
+            << " applied=" << probe.applied << " discarded=" << probe.discarded << " rejected=" << probe.rejected_results
+            << " wrong_choice=" << probe.rejected_choices << " handoffs=" << trial.native->prepared_ready_sends << " witness=" << w.sender << '/' << w.receiver
+            << '/' << w.peer << " ticks=" << w.send_tick << '/' << w.selected_tick << " steps=" << w.send_step
+            << '/' << w.applied_step << " graph=" << w.site << ':' << w.block << std::endl;
+        return trial;
+    };
+    nvm::ResidentPendingTurnProbe normal;
+    const auto actual = eval(normal);
+    const auto& w = normal.first;
+    check(actual.outcome.kind == nvm::Event::Kind::Completed && actual.outcome.status == 0 &&
+          actual.native->prepared_ready_sends == 1 && normal.previews == 1 && normal.sealed == 1 &&
+          normal.selected == 1 && normal.applied == 1 && !normal.discarded,
+          "no ordinary prepared numeric row survived an actual completed ready send");
+    check(w.sender != w.peer && w.receiver != w.peer && w.peer && w.frame_epoch &&
+          w.send_tick + 1 == w.selected_tick && w.send_step < w.applied_step &&
+          w.park_tick < w.send_tick && actual.schedule.at(w.send_tick - 1) == w.sender &&
+          actual.schedule.at(w.selected_tick - 1) == w.peer &&
+          actual.native->first_ready_send.receiver == w.receiver &&
+          actual.native->first_ready_send.channel == w.channel &&
+          !image.graphs.at(image.functions.at(w.site).blocks.at(w.block).graph).nodes.empty(),
+          "B result was not tied to the actual next choice, native graph, and real FIFO handoff");
+    nvm::ResidentPendingTurnProbe stale;
+    stale.reject_first_result = true;
+    const auto rejected = eval(stale);
+    check(rejected.native->prepared_ready_sends == 1 && stale.sealed == 1 && stale.selected == 1 &&
+          stale.rejected_results == 1 && stale.discarded == 1 && !stale.applied,
+          "stale result altered the real send or bypassed ordinary B execution");
+    nvm::ResidentPendingTurnProbe wrong_choice;
+    wrong_choice.reject_first_choice = true;
+    const auto misplaced = eval(wrong_choice);
+    check(misplaced.native->prepared_ready_sends == 1 && wrong_choice.sealed == 1 &&
+          wrong_choice.rejected_choices == 1 && !wrong_choice.selected && wrong_choice.discarded == 1 &&
+          !wrong_choice.applied && misplaced.schedule.at(w.selected_tick - 1) == w.peer,
+          "wrong predicted next ID altered the actual FIFO decision or used its row");
+    nvm::ResidentPendingTurnProbe alternate;
+    const std::array<std::string, 2> negative_peer{"negative", "peer"};
+    check(eval(alternate, 0, negative_peer).outcome.status == 0 && alternate.applied == 1,
+          "result was not safely consumed for different ordinary peer data");
+    nvm::ResidentPendingTurnProbe unsliced;
+    (void)eval(unsliced, 1);
+    check(!unsliced.previews && !unsliced.applied, "one-step API slice spent hidden speculative work");
+    nvm::ResidentPendingTurnProbe boundary;
+    (void)eval(boundary, w.send_step + 1);
+    check(boundary.sealed == 1 && boundary.discarded == 1 && !boundary.applied,
+          "result crossed the execution API boundary");
+    nvm::ResidentPendingTurnProbe limited;
+    const auto cap = eval(limited, 0, {}, w.applied_step - 1);
+    check(cap.outcome.trap.kind == nvm::TrapKind::StepLimit && cap.steps == w.applied_step - 1 &&
+          cap.native->prepared_ready_sends == 1 && !limited.applied && limited.discarded == 1,
+          "pending result overran normal canonical program credit");
+    const std::array<std::string, 1> overflow{"overflow"};
+    nvm::ResidentPendingTurnProbe trapped;
+    const auto before_send = eval(trapped, 0, overflow);
+    check(before_send.outcome.kind == nvm::Event::Kind::Trapped &&
+          !before_send.native->prepared_ready_sends && !trapped.previews && !trapped.applied,
+          "speculative B work crossed an actual earlier sender trap");
+}
+
+void verify_pending_join(const nvr::Image& image) {
+    const auto eval = [&](nvm::ResidentPendingTurnProbe& probe, std::uint64_t slice = 0,
+                          std::span<const std::string> args = {}, std::uint64_t cap = 100'000) {
+        const auto perform = [&](bool native) {
+            return run(image, native, slice, 1, args, cap, 32, std::uint64_t{1} << 26, std::uint64_t{1} << 32,
+                false, false, false, false, false, nullptr, false, false, nvm::RunLimits{}.max_frames,
+                true, nullptr, native ? &probe : nullptr);
+        };
+        auto trial = perform(true);
+        same(perform(false), trial);
+        check(trial.native && trial.native->workers_started == 2 && trial.native->workers_joined == 2 &&
+              !trial.native->prepared_ready_sends, "ordinary JOIN gate leaked channel or worker ownership");
+        const auto& w = probe.first;
+        const auto& j = probe.joined;
+        std::cout << "pending join slice=" << slice << " cap=" << cap << " args=" << args.size()
+            << " previews=" << probe.previews << " sealed=" << probe.joins_sealed << " choice=" << probe.selected
+            << " applied=" << probe.joins_applied << " discarded=" << probe.discarded << " woken=" << probe.joins_woken
+            << " terminal=" << j.bits << " join_parks=" << trial.native->join_parks
+            << " ids=" << w.sender << '/' << w.peer << " ticks=" << w.send_tick << '/' << w.selected_tick << '/' << j.wake_tick
+            << " steps=" << w.send_step << '/' << w.applied_step << '/' << j.wake_step
+            << " graph=" << w.site << ':' << w.block << std::endl;
+        return trial;
+    };
+    nvm::ResidentPendingTurnProbe normal;
+    const auto actual = eval(normal);
+    const auto& w = normal.first;
+    const auto& j = normal.joined;
+    check(actual.outcome.kind == nvm::Event::Kind::Completed && actual.outcome.status == 0 &&
+          actual.native->join_parks == 1 && normal.previews == 1 && normal.joins_sealed == 1 &&
+          normal.selected == 1 && normal.joins_applied == 1 && normal.joins_woken == 1 && !normal.discarded &&
+          j.parent == w.sender && j.child == w.peer && w.receiver == w.peer && j.scope == w.channel &&
+          j.park_tick == w.send_tick && w.park_tick == w.send_tick && j.wake_tick >= w.selected_tick &&
+          j.wake_step > w.applied_step && j.destination != nvr::absent && j.bits == 263 &&
+          w.send_tick + 1 == w.selected_tick && w.send_step + 1 == w.applied_step &&
+          actual.schedule.at(w.send_tick - 1) == w.sender && actual.schedule.at(w.selected_tick - 1) == w.peer &&
+          !image.graphs.at(image.functions.at(w.site).blocks.at(w.block).graph).nodes.empty(),
+          "no ordinary Joined park/next real child row/exact terminal wake and result");
+    nvm::ResidentPendingTurnProbe stale;
+    stale.reject_first_result = true;
+    const auto rejected = eval(stale);
+    check(rejected.native->join_parks == 1 && rejected.native->woken && stale.joins_sealed == 1 && stale.selected == 1 &&
+          stale.rejected_results == 1 && stale.discarded == 1 && !stale.joins_applied && !stale.joins_woken,
+          "stale retained Join row changed real child completion or parent wake");
+    nvm::ResidentPendingTurnProbe boundary;
+    // With immediate succession there is no spare step in which to issue
+    // a preview and then cross the API except an allowance change; a
+    // one-step final slice stops at the real park without extra work.
+    const auto sliced = eval(boundary, 1);
+    check(sliced.native->join_parks == 1 && !boundary.previews && !boundary.joins_applied,
+          "one-step join slices ran hidden scalar work");
+    nvm::ResidentPendingTurnProbe limited;
+    const auto cap = eval(limited, 0, {}, w.applied_step - 1);
+    check(cap.outcome.trap.kind == nvm::TrapKind::StepLimit && cap.steps == w.applied_step - 1 &&
+          cap.native->join_parks == 1 && !limited.joins_applied && !limited.joins_woken,
+          "prepared Join bypassed its canonical credit boundary");
+    nvm::ResidentPendingTurnProbe trapped;
+    const std::array<std::string, 1> overflow{"overflow"};
+    const auto failed = eval(trapped, 0, overflow);
+    check(failed.outcome.kind == nvm::Event::Kind::Trapped && failed.native->join_parks == 1 &&
+          trapped.joins_applied == 1 && !trapped.joins_woken,
+          "retained child row fabricated a completed Join after its real later trap");
+    for (unsigned count : {2U, 3U, 4U}) {
+        const std::vector<std::string> args(count, "ordinary");
+        nvm::ResidentPendingTurnProbe refused;
+        const auto normal_fallback = eval(refused, 0, args);
+        check(normal_fallback.outcome.kind == nvm::Event::Kind::Completed && normal_fallback.outcome.status == 0 &&
+              normal_fallback.native->join_parks == (count == 2 ? 0U : 1U) &&
+              !refused.joins_sealed && !refused.joins_applied && !refused.joins_woken,
+              "immediate, non-head or cancelled child was treated as an exact pending Join");
+        if (count == 3) {
+            const auto oracle = run(image, false, 0, 1, args);
+            const auto ordinary_wait = std::ranges::find_if(oracle.events, [](const auto& row) {
+                return std::get<0>(row) == nvm::TaskEvent::Kind::Park && std::get<2>(row) == 0 &&
+                       std::get<4>(row) == "join of task 2";
+            });
+            check(ordinary_wait != oracle.events.end() && oracle.schedule.at(std::get<1>(*ordinary_wait)) == 1 &&
+                  oracle.schedule == normal_fallback.schedule,
+                  "non-head control did not really park for child 2 while FIFO selected child 1");
+        }
+    }
+}
+
+void verify_detached_turn(const nvr::Image& image) {
+    using Gate = nvm::ResidentDetachedTurnProbe::Gate;
+    const auto eval = [&](nvm::ResidentDetachedTurnProbe& probe, std::uint64_t slice,
+                          bool hold_to_close, std::span<const std::string> args = {},
+                          std::uint64_t cap = 100'000) {
+        Gate gate;
+        probe.gate = &gate;
+        bool saw_crossing = false, saw_close = false, deadline = false;
+        std::jthread controller([&] {
+            const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            for (;;) {
+                const auto flags = gate.events.load(std::memory_order_acquire);
+                if ((flags & (Gate::SendPublished | Gate::WorkerHeld)) == (Gate::SendPublished | Gate::WorkerHeld) &&
+                    !(flags & Gate::Release)) {
+                    saw_crossing = true;
+                    if (!hold_to_close) break;
+                }
+                if (flags & Gate::Closed) { saw_close = true; break; }
+                if (std::chrono::steady_clock::now() >= end) { deadline = true; break; }
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            gate.events.fetch_or(Gate::Release, std::memory_order_release);
+            gate.events.notify_all();
+        });
+        const auto perform = [&](bool native) {
+            return run(image, native, slice, 1, args, cap, 32, std::uint64_t{1} << 26, std::uint64_t{1} << 32,
+                false, false, false, false, false, nullptr, false, false, nvm::RunLimits{}.max_frames,
+                true, nullptr, nullptr, native ? &probe : nullptr);
+        };
+        auto actual = perform(true);
+        controller.join();
+        probe.gate = nullptr;
+        same(perform(false), actual);
+        check(!deadline && probe.closed == 1 && actual.native->workers_started == 1 &&
+              actual.native->workers_joined == 1 && (!hold_to_close || saw_close),
+              "detached auxiliary lane blocked the authority or did not close");
+        std::cout << "detached send slice=" << slice << " cap=" << cap << " args=" << args.size()
+            << " offered=" << probe.offered << " sealed=" << probe.sealed << " chosen=" << probe.chosen
+            << " applied=" << probe.applied << " expired=" << probe.expired << " rejected=" << probe.rejected
+            << " wrong_choice=" << probe.rejected_choices << " graph=" << probe.function << ':' << probe.block << " ticks=" << probe.send_tick << '/' << probe.selected_tick
+            << " steps=" << probe.send_step << '/' << probe.applied_step
+            << " held_across_send=" << saw_crossing << " hold_to_close=" << hold_to_close << std::endl;
+        return std::pair{std::move(actual), saw_crossing};
+    };
+    nvm::ResidentDetachedTurnProbe normal;
+    const auto [actual, outstanding] = eval(normal, 0, false);
+    check(actual.outcome.status == 0 && actual.outcome.kind == nvm::Event::Kind::Completed && outstanding &&
+          normal.offered == 1 && normal.sealed == 1 && normal.chosen == 1 && normal.applied == 1 &&
+          normal.attempts == 1 && !normal.expired && actual.native->prepared_ready_sends == 1 &&
+          normal.peer && normal.peer != normal.sender && normal.peer != normal.receiver &&
+          normal.send_tick + 1 == normal.selected_tick && normal.send_step < normal.applied_step &&
+          actual.schedule.at(normal.send_tick - 1) == normal.sender &&
+          actual.schedule.at(normal.selected_tick - 1) == normal.peer &&
+          actual.native->first_ready_send.receiver == normal.receiver &&
+          !image.graphs.at(image.functions.at(normal.function).blocks.at(normal.block).graph).nodes.empty(),
+          "no real A/R Send while B's outstanding native command could not publish, or no actual t+1 row retirement");
+
+    nvm::ResidentDetachedTurnProbe stale;
+    stale.reject_first_tenure = true;
+    const auto [fallback, ignored_crossing] = eval(stale, 0, true);
+    (void)ignored_crossing;
+    check(fallback.outcome.status == 0 && fallback.native->prepared_ready_sends == 1 && stale.chosen == 1 &&
+          stale.rejected == 1 && stale.expired == 1 && !stale.applied,
+          "a stale tenure waited on or applied the saved row");
+    nvm::ResidentDetachedTurnProbe wrong_choice;
+    wrong_choice.reject_first_choice = true;
+    const auto [other, ignored_choice_crossing] = eval(wrong_choice, 0, true);
+    (void)ignored_choice_crossing;
+    check(other.outcome.status == 0 && other.native->prepared_ready_sends == 1 &&
+          other.schedule.at(normal.selected_tick - 1) == normal.peer &&
+          wrong_choice.rejected_choices == 1 && wrong_choice.expired == 1 &&
+          !wrong_choice.chosen && !wrong_choice.applied,
+          "spoiled prediction changed the real next FIFO choice or used a detached result");
+    nvm::ResidentDetachedTurnProbe sliced;
+    const auto [after_slice, ignored_slice_crossing] = eval(sliced, normal.send_step + 1, true);
+    (void)ignored_slice_crossing;
+    check(after_slice.outcome.status == 0 && sliced.offered == 1 && sliced.sealed == 1 &&
+          sliced.expired == 1 && !sliced.chosen && !sliced.applied && after_slice.native->prepared_ready_sends == 1,
+          "bounded API slice drained or published an unrelated outstanding worker result");
+    nvm::ResidentDetachedTurnProbe limited;
+    const auto [cap, ignored_limit_crossing] = eval(limited, 0, true, {}, normal.applied_step - 1);
+    (void)ignored_limit_crossing;
+    check(cap.outcome.trap.kind == nvm::TrapKind::StepLimit && cap.steps == normal.applied_step - 1 &&
+          cap.native->prepared_ready_sends == 1 && limited.sealed == 1 && limited.expired == 1 && !limited.applied,
+          "canonical credit failure accepted a detached result or erased the real Send");
+    const std::array<std::string, 1> overflow{"overflow"};
+    nvm::ResidentDetachedTurnProbe early;
+    const auto [fault, ignored_fault_crossing] = eval(early, 0, true, overflow);
+    (void)ignored_fault_crossing;
+    check(fault.outcome.kind == nvm::Event::Kind::Trapped && !early.offered && !early.sealed && !early.applied &&
+          !fault.native->prepared_ready_sends, "earlier genuine A fault offered a row or woke R");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        check(argc == 12, "expected resident-scope, host, buffered channel, recursive, heap-pressure, pair, FIFO, channel pair, mixed, q1 endpoint, and helper media");
+        if (argc == 2) { verify_ready_send(load(argv[1])); return 0; }
+        if (argc == 4 && std::string_view(argv[1]) == "--tier0-frame-workspaces") {
+            verify_interleaved_reference_turns(load(argv[2]), load(argv[3])); return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--persistent-copies") {
+            verify_persistent_copy_window(load(argv[2])); return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--independent-residents") {
+            verify_independent_resident_pairs(load(argv[2])); return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--numeric-poll-adoption") {
+            verify_numeric_poll_adoption(load(argv[2])); return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--pending-turn") {
+            verify_pending_turn(load(argv[2])); return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--pending-join") {
+            verify_pending_join(load(argv[2])); return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--detached-turn") {
+            verify_detached_turn(load(argv[2])); return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--managed-dispatch") {
+            verify_managed_dispatch(load(argv[2])); return 0;
+        }
+        check(argc == 16, "expected resident-scope, host, buffered channel, recursive, heap-pressure, pair, FIFO, channel pair, mixed, q1 endpoint, helper, ready send, pending turn, pending Join and managed dispatch media");
         const auto image = load(argv[1]);
         const auto pressure = load(argv[5]);
         const auto controls = load(argv[6]);
@@ -1085,7 +1942,8 @@ int main(int argc, char** argv) {
                           b.native->claimed == b.native->submitted + b.native->yielded + b.native->woken &&
                           b.native->rooted_worker_blocks && b.native->worker_child_graphs &&
                           b.native->rooted_worker_blocks == b.native->returned_frame_packets &&
-                          b.native->reference_operand_blocks && !b.native->stopped_claims,
+                          (b.native->reference_operand_blocks || b.native->opaque_projection_blocks) &&
+                          !b.native->stopped_claims,
                           "ordinary source did not traverse the real strict resident lifecycle");
                     std::cout << "resident_scope q=" << q << " slice=" << slice << " cancel=" << cancelled
                               << " child_graphs=" << b.native->worker_child_graphs << " rooted=" << b.native->rooted_worker_blocks
@@ -1213,8 +2071,13 @@ int main(int argc, char** argv) {
             });
         }
         verify_actual_pairs(image, controls);
-        verify_resident_channels(load(argv[7]), unsupported);
+        verify_numeric_poll_adoption(controls);
+        const auto channels = load(argv[7]);
+        verify_resident_channels(channels, unsupported);
         verify_resident_channel_pairs(load(argv[8]), unsupported);
+        verify_independent_resident_pairs(load(argv[8]));
+        verify_persistent_copy_window(load(argv[8]));
+        verify_interleaved_reference_turns(load(argv[8]), load(argv[9]));
         const auto mixed = load(argv[9]);
         verify_mixed_capsules(mixed);
         const auto channel_pair = load(argv[8]);
@@ -1224,6 +2087,11 @@ int main(int argc, char** argv) {
         verify_q1_cohort(mixed, load(argv[10]), channel_pair);
         verify_q2_cohort(mixed, load(argv[10]), channel_pair);
         verify_helper_bridge(load(argv[11]), channel_pair);
+        verify_ready_send(load(argv[12]), &channels);
+        verify_pending_turn(load(argv[13]));
+        verify_detached_turn(load(argv[13]));
+        verify_pending_join(load(argv[14]));
+        verify_managed_dispatch(load(argv[15]));
         return 0;
     } catch (const std::exception& failure) {
         std::cerr << failure.what() << '\n';

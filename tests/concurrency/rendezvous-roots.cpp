@@ -171,7 +171,7 @@ void migrates_only_live_task_owned_publications() {
     claiming.wait();
     const auto during_claim = roots.request().value();
     request_started.count_down();
-    CHECK(roots.collect(during_claim, heap, no_globals, mark_and_sweep) == Result::Completed);
+    CHECK(roots.collect_exact(during_claim, heap, std::span(&first, 1), no_globals, mark_and_sweep) == Result::Completed);
     aborting.join();
     CHECK(heap.find(parent) && heap.find(child));
 
@@ -235,11 +235,100 @@ void one_claim_for_a_publication() {
     CHECK(winner != other);
 }
 
+void exact_inventory_refuses_stale_or_untracked_roots() {
+    Heap heap;
+    const auto root_a = heap.create_object(1, 1);
+    const auto child = heap.create_object(2, 0);
+    const auto root_b = heap.create_object(2, 0);
+    const auto live = heap.create_object(2, 0);
+    const auto provider = heap.create_object(2, 0);
+    const auto garbage = heap.create_object(2, 0);
+    heap.set_field(heap.find(root_a), 0, child);
+    const std::array a{Root{root_a, 1, EntryKind::Object}};
+    const std::array b{Root{root_b, 2, EntryKind::Object}};
+    const std::array active{Root{live, 2, EntryKind::Object}};
+    const std::array authority{Root{provider, 2, EntryKind::Object}};
+    RendezvousRoots roots(2, 1, 2);
+    CHECK(roots.enter(0));
+    const auto task_a = roots.bind_task(0).value();
+    const auto prior = roots.park_task(0, task_a, a).value();
+    CHECK(roots.enter(0));
+    const auto task_b = roots.bind_task(0).value();
+    const auto parked_b = roots.park_task(0, task_b, b).value();
+
+    std::optional<RendezvousRoots::ContinuationKey> republished;
+    std::thread migrating([&] {
+        CHECK(roots.claim_task(1, prior));
+        roots.confirm_claim(1, prior);
+        republished = roots.park_task(1, task_a, a);
+    });
+    migrating.join();
+    CHECK(republished && republished->task == prior.task && republished->version == prior.version + 1);
+
+    unsigned supplied = 0, swept = 0;
+    const auto supply = [&] { ++supplied; return std::span<const Root>(authority); };
+    const auto trace = [&](Heap& h, auto worker, auto extra) {
+        ++swept;
+        mark_and_sweep(h, worker, extra);
+    };
+    const auto deny = [&](std::span<const RendezvousRoots::ContinuationKey> set) {
+        const auto epoch = roots.request().value();
+        CHECK(roots.collect_exact(epoch, heap, set, supply, trace) == Result::WrongParkedInventory);
+        CHECK(roots.collect_exact(epoch, heap, set, supply, trace) == Result::NoLease);
+        CHECK(!supplied && !swept);
+        CHECK(heap.find(root_a) && heap.find(child) && heap.find(root_b) && heap.find(live) &&
+              heap.find(provider) && heap.find(garbage));
+    };
+    CHECK(republished->task.slot < parked_b.task.slot);
+    const std::array exact{*republished, parked_b};
+    deny(std::span(exact).first(1));
+    deny(std::array{parked_b, parked_b});
+    deny(std::array{prior, parked_b});
+    deny(std::array{parked_b, *republished}); // Misordered exact keys are not a closed set.
+    deny(std::array{*republished, parked_b, *republished});
+    auto foreign = *republished;
+    foreign.task.run ^= 1;
+    deny(std::array{foreign, parked_b});
+    CHECK(roots.enter(0));
+    CHECK(roots.park(0, active));
+    deny(exact); // Unnamed worker-park is not an exact continuation.
+    CHECK(roots.enter(0));
+    roots.finish(0);
+
+    // The exact parked inventory is not a substitute for the running
+    // worker's acknowledgement or the canonical provider-conversion roots.
+    std::latch entered(1), requested(1);
+    std::thread running([&] {
+        CHECK(roots.enter(1));
+        entered.count_down();
+        requested.wait();
+        CHECK(roots.poll(1, active) == RendezvousRoots::Poll::Continue);
+        roots.finish(1);
+    });
+    entered.wait();
+    const auto epoch = roots.request().value();
+    requested.count_down();
+    CHECK(roots.collect_exact(epoch, heap, exact, supply, trace) == Result::Completed);
+    running.join();
+    CHECK(supplied == 1 && swept == 1);
+    CHECK(heap.find(root_a) && heap.find(child) && heap.find(root_b) && heap.find(live) &&
+          heap.find(provider) && !heap.find(garbage));
+
+    for (const auto& packet : exact) {
+        CHECK(roots.claim_task(0, packet));
+        roots.confirm_claim(0, packet);
+        roots.finish(0);
+    }
+    CHECK(roots.collect_exact(roots.request().value(), heap, {}, no_globals, mark_and_sweep) == Result::Completed);
+    CHECK(!heap.find(root_a) && !heap.find(child) && !heap.find(root_b) && !heap.find(live) && !heap.find(provider));
+}
+
 int main() {
     oversized_and_expired_fail_without_sweep();
     for (unsigned i = 0; i < 100; ++i) {
         preserves_active_parked_and_external_graph();
         migrates_only_live_task_owned_publications();
         one_claim_for_a_publication();
+        exact_inventory_refuses_stale_or_untracked_roots();
     }
 }

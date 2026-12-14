@@ -1,0 +1,37 @@
+// Ordinary SDK App, not a copied VM or a new provider. A mutable reference
+// allocated in each App initializer is live across both actual body reads.
+import Std.App as app;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let scalar: uint8 = 0;
+let heap_marker: List<uint8> = new;
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode =>
+        app.run(new func(context: app.Context) -> Result<Unit> =>
+            context.serve_streamed(app.streaming_handler_of(new func(request: app.Request, input: app.BodyReader) -> Result<app.Response> {
+                if (scalar != (0 as uint8) || heap_marker.length != 0) {
+                    return Result<app.Response>.Ok(app.text(409, "shared state at entry"));
+                }
+                let tag: uint8 = 17;
+                if (request.query == "b") { tag = 29 as uint8; }
+                if (request.query == "c") { tag = 41 as uint8; }
+                scalar = tag;
+                heap_marker.append(tag);
+                last first = input.read(2)?;
+                last rest = input.read_all()?;
+                if (heap_marker.length != 1 || scalar != tag || heap_marker[0] != tag) {
+                    return Result<app.Response>.Ok(app.text(409, "shared state after suspension"));
+                }
+                last echo: List<uint8> = new;
+                echo.append(scalar);
+                echo.append(heap_marker[0]);
+                for (let byte in first) { echo.append(byte); }
+                for (let byte in rest) { echo.append(byte); }
+                last headers: List<(string, string)> = new;
+                headers.append(("Content-Type", "application/octet-stream"));
+                return Result<app.Response>.Ok(new app.Response(200, headers, echo));
+            })));
+);

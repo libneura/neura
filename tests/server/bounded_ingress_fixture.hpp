@@ -122,6 +122,27 @@ private:
 };
 } // namespace ingress_fixture
 
+// Observe the actual worker's rejection before reaping it through its
+// normal owner. A signal death, timeout, or already-lost PID is not proof
+// that the worker refused the malformed request.
+void expect_ingress_refusal(PreparedMuxProcess& child, Host& endpoint, MuxKey key, const char* message) {
+    const auto deadline = Clock::now() + 2s;
+    const auto pid = child.pid();
+    siginfo_t status{};
+    check(pid > 0, "negative ingress case lost its worker owner");
+    while (!status.si_pid && Clock::now() < deadline) {
+        const auto observed = ::waitid(P_PID, static_cast<id_t>(pid), &status, WEXITED | WNOHANG | WNOWAIT);
+        check(observed == 0 || errno == EINTR, "could not observe bounded ingress rejection");
+        if (!status.si_pid) std::this_thread::sleep_for(1ms);
+    }
+    // The prepared worker uses exit 70 for a broken runtime loop.
+    check(status.si_pid == pid && status.si_code == CLD_EXITED && status.si_status == 70, message);
+    check(!child.reap_until(deadline) && child.pid() < 0 &&
+          ::waitpid(pid, nullptr, WNOHANG) == -1 && errno == ECHILD &&
+          !endpoint.buffered(key) && endpoint.socket.read_once() == MuxIo::Closed,
+          message);
+}
+
 void bounded_app_ingress(const char* image, const char* forbidden) {
     if (!PreparedMuxProcess::spawn_supported()) return;
     // Demonstrate refusal with a genuine SDK image using a provider that
@@ -266,16 +287,15 @@ void bounded_app_ingress(const char* image, const char* forbidden) {
     request.headers.emplace_back("Content-Length", "2");
     bad.send(a, 0, K::Assign, encode_assign(request), expiry(invalid_bank[0], stamp() + 4'000'000'000));
     (void)bad.take(a, K::Call);
-    bad.send(a, 1, K::BodyEnd);
-    check(!invalid.reap_until(Clock::now() + 2s) && invalid.pid() < 0 &&
-          bad.socket.read_once() == MuxIo::Closed, "short unrevoked body was delivered as a successful EOF");
+    bad.send_expected_rejection(a, 1, K::BodyEnd);
+    expect_ingress_refusal(invalid, bad, a, "short unrevoked body did not cause exact worker refusal without output");
 
     auto unbounded = PreparedMuxProcess::start_bounded_ingress_fixture(pin, 1, Clock::now() + 2s);
     const auto excessive_bank = unbounded.receive_anchors(Clock::now() + 2s);
     Host too_large(unbounded.release_socket(), app_limits);
     request.headers.back().second = std::to_string(BodylessAppExchange::max_bounded_ingress + 1);
-    too_large.send(a, 0, K::Assign, encode_assign(request), expiry(excessive_bank[0], stamp() + 4'000'000'000));
-    check(!unbounded.reap_until(Clock::now() + 2s) && unbounded.pid() < 0 &&
-          too_large.socket.read_once() == MuxIo::Closed, "child trusted the host cap without verifying its own body bound");
+    too_large.send_expected_rejection(a, 0, K::Assign, encode_assign(request),
+                                       expiry(excessive_bank[0], stamp() + 4'000'000'000));
+    expect_ingress_refusal(unbounded, too_large, a, "oversized body did not cause exact worker refusal without output");
     std::cout << "confined SDK body: 256 accepted, 257 refused; reset and stale input isolated; exact reap\n";
 }

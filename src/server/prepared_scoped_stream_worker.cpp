@@ -4,6 +4,7 @@
 #include "server/bodyless_app_exchange.hpp"
 #include "server/scoped_streaming_app.hpp"
 #include "server/scoped_stream_wire.hpp"
+#include "server/scoped_ingress_credit.hpp"
 #include "nvm/reactor_wakeup.hpp"
 
 #include <poll.h>
@@ -27,11 +28,11 @@ class ScopedStreamWorker final : public PreparedScopedFixture {
         std::optional<MuxKey> route{};
         std::optional<ScopedStreamingAppV2::Admission> admitted{};
         std::optional<Write> write{};
-        std::optional<bounded_ingress::Credit> input_credit{};
+        bounded_ingress::CreditWindow input_credit{};
         std::optional<transport::Admission> admission{};
         std::string target{}, body{};
         std::size_t expected = 0;
-        bool input_sent = false, input_accepted = false, admission_sent = false, admission_notified = false;
+        bool admission_sent = false, admission_notified = false;
         Clock::time_point deadline{};
         std::uint64_t sequence = 0;
         std::uint32_t call = 0;
@@ -182,10 +183,9 @@ private:
     }
 
     void offer_input(Slot& slot) {
-        if (!duplex_ || slot.cancelled || slot.input_credit || Clock::now() >= slot.deadline ||
-            slot.body.size() >= slot.expected) return;
-        slot.input_credit = bounded_ingress::Credit{++slot.call, static_cast<std::uint32_t>(slot.body.size()),
-            static_cast<std::uint32_t>(std::min(bounded_ingress::chunk_limit, slot.expected - slot.body.size()))};
+        if (!duplex_ || slot.cancelled || Clock::now() >= slot.deadline) return;
+        if (slot.input_credit.prepare(slot.call,slot.body.size(),slot.expected))
+            slot.call = slot.input_credit.pending()->call;
     }
 
     bool input(MuxKey key, Frame frame, std::optional<MuxDeadline> grant) {
@@ -260,12 +260,11 @@ private:
             return true;
         }
         case FrameKind::BodyChunk:
-            if (!duplex_ || slot.route != key || slot.body_received || !slot.input_credit || !slot.input_accepted ||
-                frame.body.empty() || frame.body.size() > slot.input_credit->maximum) return false;
+            if (!duplex_ || slot.route != key || slot.body_received ||
+                !slot.input_credit.permits(frame.body.size())) return false;
             if (!slot.cancelled && Clock::now() < slot.deadline)
                 slot.body.append(frame.body.begin(), frame.body.end());
-            slot.input_credit.reset();
-            slot.input_sent = slot.input_accepted = false;
+            slot.input_credit.clear();
             offer_input(slot);
             return true;
         case FrameKind::BodyEnd:
@@ -273,11 +272,11 @@ private:
             slot.body_received = true;
             if (duplex_) {
                 if (!slot.cancelled && Clock::now() < slot.deadline) {
-                    if (slot.input_credit || slot.body.size() != slot.expected) return false;
+                    if (slot.input_credit.pending() || slot.body.size() != slot.expected) return false;
                     slot.admitted = app_.enqueue(slot.target, slot.deadline, std::move(slot.body));
                 }
                 slot.body.clear();
-                if (slot.input_accepted || !slot.input_sent) slot.input_credit.reset();
+                slot.input_credit.close_worker_input();
             } else if (!slot.cancelled) slot.admitted = app_.enqueue(slot.target, slot.deadline);
             if (slot.admitted && !slot.admitted->writer->claim_writer()) return false;
             if (!slot.admitted) {
@@ -290,17 +289,16 @@ private:
             slot.cancelled = true;
             if (duplex_) {
                 slot.body.clear();
-                if (!slot.input_sent || slot.input_accepted) slot.input_credit.reset();
+                slot.input_credit.close_worker_input();
             }
             if (slot.admitted && !slot.resolved) (void)app_.cancel(slot.admitted->key);
             return true;
         case FrameKind::Return: {
             if (slot.route != key) return false;
-            if (duplex_ && slot.input_credit) {
+            if (duplex_ && slot.input_credit.pending()) {
                 const auto ack = bounded_ingress::decode_credit(frame.body);
-                if (!ack || !slot.input_sent || slot.input_accepted || *ack != *slot.input_credit) return false;
-                slot.input_accepted = true;
-                if (slot.cancelled || slot.body_received) slot.input_credit.reset();
+                if (!ack || !slot.input_credit.echo(*ack)) return false;
+                if (slot.cancelled || slot.body_received) slot.input_credit.clear();
                 return true;
             }
             if (duplex_ && slot.admission) {
@@ -331,10 +329,11 @@ private:
 
     bool next(Slot& slot) {
         if (!slot.route || slot.done) return false;
-        if (duplex_ && slot.input_credit) {
-            if (!slot.input_sent && !slot.cancelled && Clock::now() < slot.deadline)
-                return slot.input_sent = deliver(slot, FrameKind::Call, bounded_ingress::encode_credit(*slot.input_credit));
-            return false;
+        if (duplex_ && slot.input_credit.pending()) {
+            if (!slot.input_credit.offered() || slot.cancelled || Clock::now() >= slot.deadline) return false;
+            if (!deliver(slot, FrameKind::Call, bounded_ingress::encode_credit(*slot.input_credit.pending()))) return false;
+            if (!slot.input_credit.mark_published()) throw std::logic_error("scoped duplex lost its queued credit Call");
+            return true;
         }
         if (!slot.body_received) return false;
         if (duplex_ && slot.admission) {

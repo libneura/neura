@@ -76,14 +76,15 @@ public:
         return phase_ == Phase::Ready && committed_lease_ == stamp;
     }
 
-    std::optional<nvm::Execution::ScopedAppCredit> grant_execution_credit(std::uint64_t steps) {
+    std::optional<nvm::Execution::ScopedAppCredit> grant_execution_credit(std::uint64_t steps, bool enable_escrow = false) {
         std::unique_lock lock(owner_);
         if (!leased_ || !committed_lease_ || phase_ != Phase::Ready || Clock::now() >= lease_until_ || lease_request_ ||
             credit_caller_ || credit_request_ || headroom_query_ || next_credit_ == UINT64_MAX || !steps ||
+            (enable_escrow && (!duplex_ || escrow_enabled_)) ||
             steps > nvm::Execution::max_scoped_app_credit ||
             std::ranges::any_of(slots_, [](const Lane& lane) { return lane.job || lane.key; })) return {};
         const auto stamp = ++next_credit_;
-        credit_request_ = CreditRequest{stamp, steps};
+        credit_request_ = CreditRequest{stamp, steps, enable_escrow};
         credit_caller_ = true;
         wake();
         (void)lifecycle_updated_.wait_until(lock, lease_until_, [&] {
@@ -360,7 +361,7 @@ private:
         std::uint64_t stamp;
         std::optional<LeaseStamp> commit{};
     };
-    struct CreditRequest { std::uint64_t stamp, steps; };
+    struct CreditRequest { std::uint64_t stamp, steps; bool enable_escrow; };
     struct ControlSlot {
         std::optional<MuxKey> key{};
         Control operation = Control::Drain;
@@ -445,7 +446,7 @@ private:
         case FrameKind::Head: {
             const auto head = decode_head(frame.body);
             if (!head || control_.headed || !head->headers.empty()) return false;
-            if (control_.operation == Control::GrantCredit && head->status == 409 && head->body_length == 0)
+            if (transport::credits(control_.operation) && head->status == 409 && head->body_length == 0)
                 control_.denied = true;
             else if (head->status != (expected ? 200u : 204u) ||
                      head->body_length != static_cast<std::int64_t>(expected)) return false;
@@ -506,7 +507,7 @@ private:
                 MuxDeadline{static_cast<std::uint64_t>(remaining.count()), transport::lease_device, challenge}};
             return true;
         }
-        case Control::GrantCredit: {
+        case Control::GrantCredit: case Control::EnableEscrow: {
             if (!credit_request_ || !control_.key || Clock::now() >= lease_until_) return false;
             latest_credit_.reset();
             if (!control_.denied) {
@@ -519,21 +520,31 @@ private:
                     return false;
                 last_credit_charge_ = credit.charged;
                 latest_credit_ = credit;
+                if (control_.operation == Control::EnableEscrow) escrow_enabled_ = true;
             }
             completed_credit_ = credit_request_->stamp;
             credit_request_.reset();
             lifecycle_updated_.notify_all();
             return true;
         }
-        case Control::ObserveHeadroom: {
+        case Control::ObserveHeadroom: case Control::ObserveEscrow: {
             const auto now = Clock::now();
             if (!headroom_query_ || !control_.key || now >= lease_until_) return false;
-            const auto observed = transport::validate_headroom(control_.payload, control_.key->generation, lease_nonce_,
-                std::max(last_credit_charge_, last_headroom_charge_));
+            const auto minimum = std::max(last_credit_charge_, last_headroom_charge_);
+            using Headroom = PreparedScopedStreamSupervisor::ExecutionHeadroom;
+            std::optional<Headroom> observed;
+            if (control_.operation == Control::ObserveEscrow) {
+                if (auto receipt = transport::validate_escrow(control_.payload, control_.key->generation, lease_nonce_, minimum)) {
+                    if (receipt->refused < last_escrow_refusals_) return false;
+                    last_escrow_refusals_ = receipt->refused;
+                    observed = Headroom{receipt->cut.charged, receipt->cut.hard, receipt->cut, receipt->refused};
+                }
+            } else if (auto cut = transport::validate_headroom(control_.payload, control_.key->generation, lease_nonce_, minimum))
+                observed = Headroom{cut->charged, cut->limit};
             if (!observed) return false;
             last_headroom_charge_ = observed->charged;
             if (phase_ == Phase::Ready && now < *headroom_query_)
-                latest_headroom_ = PreparedScopedStreamSupervisor::ExecutionHeadroom{observed->charged, observed->limit};
+                latest_headroom_ = observed;
             headroom_query_.reset();
             lifecycle_updated_.notify_all();
             return true;
@@ -752,9 +763,11 @@ private:
             if (phase_ == Phase::Draining) start_control(Control::Drain);
             else if (lease_request_) {
                 start_control(lease_request_->commit ? Control::CommitLease : Control::ProbeLease);
-            } else if (credit_request_) start_control(Control::GrantCredit);
+            } else if (credit_request_) {
+                start_control(credit_request_->enable_escrow ? Control::EnableEscrow : Control::GrantCredit);
+            }
             else if (headroom_query_) {
-                if (Clock::now() < *headroom_query_) start_control(Control::ObserveHeadroom);
+                if (Clock::now() < *headroom_query_) start_control(escrow_enabled_ ? Control::ObserveEscrow : Control::ObserveHeadroom);
                 else {
                     // A queued timeout has sent no wire work.
                     headroom_query_.reset();
@@ -769,7 +782,7 @@ private:
             if (!control_.sequence) {
                 std::optional<MuxDeadline> grant;
                 if (control_.operation == Control::CommitLease) grant = lease_request_->commit->deadline;
-                if (control_.operation == Control::GrantCredit)
+                if (transport::credits(control_.operation))
                     grant = MuxDeadline{credit_request_->steps, transport::credit_device, control_.key->generation};
                 return send(*control_.key, control_.sequence, FrameKind::Assign, transport::encode_control(control_.operation), grant);
             }
@@ -872,8 +885,8 @@ private:
     bool credit_caller_ = false;
     std::optional<Clock::time_point> headroom_query_;
     std::optional<PreparedScopedStreamSupervisor::ExecutionHeadroom> latest_headroom_;
-    std::uint64_t last_headroom_charge_ = 0;
-    bool headroom_caller_ = false;
+    std::uint64_t last_headroom_charge_ = 0, last_escrow_refusals_ = 0;
+    bool headroom_caller_ = false, escrow_enabled_ = false;
     std::condition_variable lifecycle_updated_;
     WorkerMuxSocket wire_;
     nvm::ReactorWakeup wake_{1};
@@ -925,6 +938,10 @@ std::unique_ptr<PreparedScopedStreamSupervisor> PreparedScopedStreamSupervisor::
 bool PreparedScopedStreamSupervisor::renew_lifecycle(Clock::time_point until) { return state_->renew_lifecycle(until); }
 std::optional<nvm::Execution::ScopedAppCredit> PreparedScopedStreamSupervisor::grant_execution_credit(std::uint64_t steps) {
     return state_->grant_execution_credit(steps);
+}
+
+std::optional<nvm::Execution::ScopedAppCredit> PreparedScopedStreamSupervisor::enable_request_escrow(std::uint64_t credit) {
+    return state_->grant_execution_credit(credit, /*enable_escrow=*/true);
 }
 
 std::optional<PreparedScopedStreamSupervisor::ExecutionHeadroom> PreparedScopedStreamSupervisor::observe_execution_headroom(
@@ -1083,6 +1100,17 @@ std::optional<nvm::Execution::ScopedAppCredit> RecoverableScopedDuplex::grant_ex
         owned = ready(generation);
     }
     return owned ? owned->grant_execution_credit(steps) : std::nullopt;
+}
+
+std::optional<nvm::Execution::ScopedAppCredit> RecoverableScopedDuplex::enable_request_escrow(
+        std::uint64_t generation, std::uint64_t credit) {
+    const std::lock_guard serial(control_);
+    Worker* owned;
+    {
+        const std::lock_guard lock(state_lock_);
+        owned = ready(generation);
+    }
+    return owned ? owned->enable_request_escrow(credit) : std::nullopt;
 }
 
 std::optional<RecoverableScopedDuplex::Worker::ExecutionHeadroom> RecoverableScopedDuplex::observe_execution_headroom(

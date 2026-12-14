@@ -973,3 +973,33 @@ available. A sample is not a worst-case reservation, so a VM
 hard stop can still preempt a planned drain (for example under
 unsampled work). The 30-second fallback, all per-request and
 service caps, and installed modes are unchanged.
+
+#### Opt-in exact request escrow
+
+The private V3 embedding may explicitly activate request escrow for a
+finite execution-credit window before its first request. Activation and
+subsequent renewal use the existing authenticated quiescent boundary
+and retain all startup and lifetime steps. The original fixed
+2,000,000-step hard ceiling remains. This initial profile excludes guest
+numeric scope ceilings: they could otherwise shrink the global limit
+under already reserved work. It does not enable multicore, replay,
+foreign providers, or installed service modes.
+
+At exact Receive settlement, the VM reserves the complete 4,096-step
+scope allowance, including its 512-step cancellation cleanup reserve,
+before guest delivery. It independently holds a 1,024-step service
+reserve for request-independent work. Committed scope or root charges
+debit only their own reserve and advance the same cumulative counter.
+A rejected short reservation returns 503 for that exact route and does
+not wake or cancel the parked guest Receive. Unused scope credit is
+returned only by the VM closing that scope; buffered ingress,
+cancellation notification, and a physical response are not themselves
+authority to return it. The separate transport and writer leases still
+retire through their existing acknowledgments and reaping rules.
+
+No checked operation can commit more than the effective window or hard
+lifetime cap. Exhausting the independently bounded service reserve can
+still fail the process. Existing typed quiescent renewals can replace a
+finite operational window, not increase the hard cap or resurrect a
+stale request. This is an explicit private embedding API and proof, not
+an automatic or indefinite service budget policy.

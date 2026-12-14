@@ -25,7 +25,8 @@ static_assert(MuxClock::anchor_size <= limits.body_bytes);
 
 // Distinct process authority and request-deadline grants share only
 // authenticated transport framing. No absolute or wall clock crosses it.
-enum class Control { RenewBank, Drain, ProbeLease, CommitLease, GrantCredit, ObserveHeadroom };
+enum class Control { RenewBank, Drain, ProbeLease, CommitLease, GrantCredit, ObserveHeadroom, EnableEscrow, ObserveEscrow };
+constexpr std::uint64_t escrow_service_reserve = 1'024;
 constexpr auto lease_startup = std::chrono::seconds(2);
 constexpr auto lease_window = std::chrono::milliseconds(2500);
 constexpr auto lease_supervisor_margin = std::chrono::milliseconds(10);
@@ -33,7 +34,7 @@ constexpr auto headroom_wait = std::chrono::milliseconds(150);
 constexpr auto lease_window_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(lease_window).count();
 constexpr std::uint64_t lease_device = UINT64_MAX - 1, credit_device = UINT64_MAX - 2;
 constexpr std::size_t credit_bytes = 24;
-constexpr std::size_t lease_probe_size = 8, headroom_bytes = 32;
+constexpr std::size_t lease_probe_size = 8, headroom_bytes = 32, escrow_bytes = 72;
 
 inline std::vector<std::uint8_t> encode_control(Control op) {
     if (op == Control::RenewBank) return scoped_wire::encode(scoped_wire::Control::Renew);
@@ -42,7 +43,8 @@ inline std::vector<std::uint8_t> encode_control(Control op) {
     request.method = "NVMCTL";
     request.target = op == Control::ProbeLease ? "/probe-supervisor-lease" :
         op == Control::CommitLease ? "/commit-supervisor-lease" :
-        op == Control::GrantCredit ? "/grant-execution-credit" : "/observe-v3-headroom";
+        op == Control::GrantCredit ? "/grant-execution-credit" : op == Control::ObserveHeadroom ? "/observe-v3-headroom" :
+        op == Control::EnableEscrow ? "/enable-v3-request-escrow" : "/observe-v3-request-escrow";
     return encode_assign(request);
 }
 
@@ -53,18 +55,24 @@ inline std::optional<Control> decode_control(const Frame& frame, const std::opti
     if (!leased || frame.kind != FrameKind::Assign) return {};
     if (!grant && frame.body == encode_control(Control::ProbeLease)) return Control::ProbeLease;
     if (duplex && !grant && frame.body == encode_control(Control::ObserveHeadroom)) return Control::ObserveHeadroom;
+    if (duplex && !grant && frame.body == encode_control(Control::ObserveEscrow)) return Control::ObserveEscrow;
     if (grant && grant->time_device == lease_device && grant->time_inode && grant->bound_ns > 0 &&
         grant->bound_ns <= lease_window_ns && frame.body == encode_control(Control::CommitLease))
         return Control::CommitLease;
     if (grant && grant->time_device == credit_device && grant->time_inode && grant->bound_ns > 0 &&
-        grant->bound_ns <= nvm::Execution::max_scoped_app_credit && frame.body == encode_control(Control::GrantCredit))
-        return Control::GrantCredit;
+        grant->bound_ns <= nvm::Execution::max_scoped_app_credit) {
+        if (frame.body == encode_control(Control::GrantCredit)) return Control::GrantCredit;
+        if (duplex && frame.body == encode_control(Control::EnableEscrow)) return Control::EnableEscrow;
+    }
     return {};
 }
 
+inline constexpr bool credits(Control op) { return op == Control::GrantCredit || op == Control::EnableEscrow; }
+
 inline constexpr std::size_t control_bytes(Control op) {
     return op == Control::RenewBank ? MuxClock::anchor_size : op == Control::ProbeLease ? lease_probe_size :
-           op == Control::GrantCredit ? credit_bytes : op == Control::ObserveHeadroom ? headroom_bytes : 0;
+           credits(op) ? credit_bytes : op == Control::ObserveHeadroom ? headroom_bytes :
+           op == Control::ObserveEscrow ? escrow_bytes : 0;
 }
 
 // This control is an observation, not a grant or a promise of future
@@ -89,6 +97,29 @@ inline std::optional<HeadroomReceipt> validate_headroom(std::span<const std::uin
         observed.limit != ScopedStreamProfileV2::lifetime_steps ||
         observed.charged < minimum_charge || observed.charged > observed.limit) return {};
     return observed;
+}
+
+inline std::vector<std::uint8_t> encode_escrow(std::uint64_t control, std::uint64_t lease,
+        const nvm::Execution::ScopedAppEscrowCut& cut, std::uint64_t refused) {
+    auto bytes = encode_headroom({control, lease, cut.charged, cut.hard});
+    for (const auto value : {cut.window, cut.service, cut.reserved, cut.active, refused}) mux::append_le(bytes, value, 8);
+    return bytes;
+}
+
+struct EscrowReceipt { nvm::Execution::ScopedAppEscrowCut cut; std::uint64_t refused; };
+
+inline std::optional<EscrowReceipt> validate_escrow(std::span<const std::uint8_t> payload,
+        std::uint64_t control, std::uint64_t lease, std::uint64_t minimum_charge) {
+    if (payload.size() != escrow_bytes) return {};
+    const auto common = validate_headroom(payload.first(headroom_bytes), control, lease, minimum_charge);
+    if (!common) return {};
+    const nvm::Execution::ScopedAppEscrowCut cut{common->charged, common->limit,
+        mux::read_le(payload.subspan(32, 8)), mux::read_le(payload.subspan(40, 8)),
+        mux::read_le(payload.subspan(48, 8)), mux::read_le(payload.subspan(56, 8))};
+    if (cut.window > cut.hard || cut.charged > cut.window || cut.service > escrow_service_reserve ||
+        cut.service > cut.window - cut.charged || cut.reserved > cut.window - cut.charged - cut.service ||
+        cut.active > lanes || (!cut.active && cut.reserved)) return {};
+    return EscrowReceipt{cut, mux::read_le(payload.subspan(64, 8))};
 }
 
 // MuxClock rejects duplicate/expired/unknown tokens at consumption. The

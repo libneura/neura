@@ -11,6 +11,7 @@
 #include "mark_probe.hpp"
 #include "run_support.hpp"
 #include "scalar_text.hpp"
+#include "scoped_request_escrow.hpp"
 #include "tier1.hpp"
 #include "tier2.hpp"
 #include "tier3.hpp"
@@ -1790,19 +1791,54 @@ public:
                scheduler_->scopes.contains(owner.context) && !cancelled(owner.context) ? owner.context : 0;
     }
 
-    bool start_scoped_app_request_budget(std::uint64_t task, std::uint64_t sequence) {
-        if (!scoped_step_budgets_) return true;
+    Execution::ScopedAppRequestBudget reserve_scoped_app_request(std::uint64_t task, std::uint64_t sequence) {
+        using Budget = Execution::ScopedAppRequestBudget;
+        if (!scoped_step_budgets_) return Budget::Granted;
         const auto scope = scoped_host_request_scope(task, sequence);
-        if (!scope || inherited_scoped_budget(scope)) return false; // No nested or repeated mint.
+        if (!scope || inherited_scoped_budget(scope)) return Budget::Invalid; // No nested or repeated mint.
         const auto& child = scheduler_->tasks.at(task);
-        if (child.pending.import != limits_.scoped_app_receive_import) return false;
+        if (child.pending.import != limits_.scoped_app_receive_import) return Budget::Invalid;
         const auto& parent = scheduler_->tasks.at(child.parent);
         const auto& nursery = parent.scopes.at(child.parent_scope);
-        if (nursery.id != scope || nursery.live_children != 1) return false;
+        if (nursery.id != scope || nursery.live_children != 1) return Budget::Invalid;
         const auto free = std::ranges::find(*scoped_step_budgets_, std::uint64_t{0}, &ScopedStepBudget::scope);
-        if (free == scoped_step_budgets_->end()) return false;
+        if (free == scoped_step_budgets_->end()) return scoped_app_escrow_ ? Budget::Capacity : Budget::Invalid;
+        if (scoped_app_escrow_) {
+            const auto minted = scoped_app_escrow_->reserve(steps_, scope, limits_.scoped_app_request_steps);
+            if (minted != ScopedRequestEscrow::Mint::Granted)
+                return minted == ScopedRequestEscrow::Mint::Capacity ? Budget::Capacity : Budget::Invalid;
+        }
         *free = {scope, limits_.scoped_app_request_steps};
-        return true;
+        scoped_app_request_started_ = true;
+        return Budget::Granted;
+    }
+
+    std::optional<Execution::ScopedAppCredit> enable_scoped_app_escrow(std::uint64_t generation,
+            std::uint64_t credit, std::uint64_t service_reserve, std::span<const Execution::ScopedAppReceive> receivers) {
+        if (scoped_app_escrow_ || scoped_app_request_started_ || !limits_.scoped_app_credit_lanes ||
+            limits_.scheduler_execution != SchedulerExecution::Reference || resident_spawn_authority_ ||
+            limits_.observable_stream || limits_.verify_concurrent_object_mark || limits_.reference_pair_reservation ||
+            !service_reserve || credit < service_reserve || credit - service_reserve < limits_.scoped_app_request_steps)
+            return {};
+        // A guest ScopeEnter with an absolute scope budget can tighten the
+        // run limit beneath escrow. Keep it out of this exact profile.
+        for (const auto& function : image_.functions) for (const auto& block : function.blocks)
+            for (const auto& exit : block.exits)
+                if (exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == nvr::SchedulerOp::ScopeEnter &&
+                    !exit.arguments.empty()) return {};
+        auto escrow = std::make_unique<ScopedRequestEscrow>(ceiling_steps_);
+        if (!escrow->renew(steps_, credit, service_reserve)) return {};
+        const auto grant = renew_scoped_app_credit(generation, credit, receivers);
+        if (!grant) return {};
+        scoped_service_reserve_ = service_reserve;
+        scoped_app_escrow_ = std::move(escrow);
+        return grant;
+    }
+
+    std::optional<Execution::ScopedAppEscrowCut> scoped_app_escrow_cut() const {
+        if (!scoped_app_escrow_) return {};
+        const auto cut = scoped_app_escrow_->snapshot(steps_);
+        return Execution::ScopedAppEscrowCut{cut.charged, cut.hard, cut.window, cut.root, cut.reserved, cut.live};
     }
 
     std::optional<Execution::ScopedAppCredit> renew_scoped_app_credit(
@@ -1848,6 +1884,9 @@ public:
             if (child == scheduler_->tasks.end() || child->second.parent != id) return {};
         }
         if (steps_ >= ceiling_steps_ || credit > ceiling_steps_ - steps_) return {};
+        if (scoped_app_escrow_ && (credit < scoped_service_reserve_ ||
+            credit - scoped_service_reserve_ < limits_.scoped_app_request_steps ||
+            !scoped_app_escrow_->renew(steps_, credit, scoped_service_reserve_))) return {};
         scoped_credit_ceiling_ = steps_ + credit; // discard unused credit; retain all lifetime charges
         refresh_step_limit();
         return Execution::ScopedAppCredit{generation, steps_, *scoped_credit_ceiling_};
@@ -4808,17 +4847,20 @@ private:
 
     void charge_scoped_app_steps(std::uint64_t cost) {
         const auto budget = inherited_scoped_budget(current_task().context);
-        if (!budget) return;
-        if (cost > budget->remaining) {
-            if (budget->cleanup_open)
-                fault(TrapKind::StepLimit, "scoped App cleanup exhausted its " +
-                    std::to_string(limits_.scoped_app_cleanup_steps) + " logical-step reserve");
-            fault(TrapKind::StepLimit, std::to_string(limits_.scoped_app_request_steps) +
-                                       " logical steps of a scoped App request");
+        if (budget) {
+            if (cost > budget->remaining) {
+                if (budget->cleanup_open)
+                    fault(TrapKind::StepLimit, "scoped App cleanup exhausted its " +
+                        std::to_string(limits_.scoped_app_cleanup_steps) + " logical-step reserve");
+                fault(TrapKind::StepLimit, std::to_string(limits_.scoped_app_request_steps) +
+                                           " logical steps of a scoped App request");
+            }
+            if (!budget->cleanup_open && cost > budget->remaining - limits_.scoped_app_cleanup_steps)
+                fault(TrapKind::StepLimit, "scoped App ordinary work reached the reserved cleanup allowance");
         }
-        if (!budget->cleanup_open && cost > budget->remaining - limits_.scoped_app_cleanup_steps)
-            fault(TrapKind::StepLimit, "scoped App ordinary work reached the reserved cleanup allowance");
-        budget->remaining -= cost;
+        if (scoped_app_escrow_ && !scoped_app_escrow_->consume(steps_, budget ? budget->scope : 0, cost))
+            fault(TrapKind::StepLimit, budget ? "scoped App request escrow exhausted" : "scoped App service reserve exhausted");
+        if (budget) budget->remaining -= cost;
     }
 
     std::uint64_t frame_cells(std::uint32_t function) const {
@@ -4976,7 +5018,11 @@ private:
             unsupported_observable("closing an armed scope is not represented");
         if (scoped_step_budgets_) {
             const auto found = std::ranges::find(*scoped_step_budgets_, scope.id, &ScopedStepBudget::scope);
-            if (found != scoped_step_budgets_->end()) *found = {};
+            if (found != scoped_step_budgets_->end()) {
+                if (scoped_app_escrow_ && !scoped_app_escrow_->release(scope.id))
+                    throw std::logic_error("scoped App request closed without its reserved credit");
+                *found = {};
+            }
         }
         if (scheduler_->budgets.erase(scope.id)) refresh_step_limit();
         for (const auto child : scope.children) {
@@ -6814,6 +6860,8 @@ private:
         };
         switch (exit.scheduler) {
         case Op::ScopeEnter: {
+            if (scoped_app_escrow_ && !arguments.empty())
+                fault(TrapKind::InvalidTaskOperation, "scope ceiling is incompatible with scoped App request escrow");
             const auto id = scheduler_->next_scope++;
             scheduler_->scopes.emplace(id, ScopeRecord{self, task.context});
             if (!arguments.empty()) {
@@ -7879,8 +7927,11 @@ private:
         if (steps_ >= limits_.max_steps) {
             fault(TrapKind::StepLimit, step_limit_detail());
         }
+        if (scoped_app_escrow_ && !frames_.budgets.empty() && frames_.remaining_steps() < 1)
+            call_limit_exceeded();
+        if (scoped_app_escrow_) charge_scoped_app_steps(1);
         charge_call_steps(1);
-        if (scoped_step_budgets_) charge_scoped_app_steps(1);
+        if (scoped_step_budgets_ && !scoped_app_escrow_) charge_scoped_app_steps(1);
         ++steps_;
         const auto frame = frames_.back();
         if (limits_.block_observer) limits_.block_observer(frame.function, frame.block);
@@ -14009,6 +14060,8 @@ private:
             stop_overlapping_escrows();
         }
 #endif
+        if (scoped_app_escrow_ && !frames_.budgets.empty() && cost > frames_.remaining_steps())
+            call_limit_exceeded();
         if (scoped_step_budgets_) charge_scoped_app_steps(cost);
         charge_auxiliary_steps(cost);
         tier_steps_.kernel += cost;
@@ -14273,6 +14326,9 @@ private:
     // are separate and never change either.
     std::uint64_t ceiling_steps_ = 0;
     std::unique_ptr<ScopedStepBudgets> scoped_step_budgets_;
+    std::unique_ptr<ScopedRequestEscrow> scoped_app_escrow_;
+    std::uint64_t scoped_service_reserve_ = 0;
+    bool scoped_app_request_started_ = false;
     std::optional<std::uint64_t> scoped_credit_ceiling_{};
     std::uint64_t scoped_credit_generation_ = 0;
     ResidentSpawnAuthority* resident_spawn_authority_ = nullptr;
@@ -15074,7 +15130,21 @@ bool Execution::cancel_scoped_host_task(std::uint64_t task, std::uint64_t scope)
     return state_->cancel_scoped_host_task(task, scope);
 }
 bool Execution::start_scoped_app_request_budget(std::uint64_t task, std::uint64_t sequence) {
-    return state_->start_scoped_app_request_budget(task, sequence);
+    return reserve_scoped_app_request(task, sequence) == ScopedAppRequestBudget::Granted;
+}
+
+Execution::ScopedAppRequestBudget Execution::reserve_scoped_app_request(std::uint64_t task, std::uint64_t sequence) {
+    return state_->reserve_scoped_app_request(task, sequence);
+}
+
+std::optional<Execution::ScopedAppCredit> Execution::enable_scoped_app_escrow(
+        std::uint64_t generation, std::uint64_t credit, std::uint64_t service_reserve,
+        std::span<const ScopedAppReceive> receivers) {
+    return state_->enable_scoped_app_escrow(generation, credit, service_reserve, receivers);
+}
+
+std::optional<Execution::ScopedAppEscrowCut> Execution::scoped_app_escrow_cut() const {
+    return state_->scoped_app_escrow_cut();
 }
 std::optional<Execution::ScopedAppCredit> Execution::renew_scoped_app_credit(
         std::uint64_t generation, std::uint64_t credit, std::span<const ScopedAppReceive> receivers) {

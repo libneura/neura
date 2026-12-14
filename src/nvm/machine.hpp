@@ -910,6 +910,8 @@ public:
     // Disabled budgets are a no-op; enabled budgets require one exact
     // live receipt and never replenish an existing scope's allowance.
     bool start_scoped_app_request_budget(std::uint64_t task, std::uint64_t sequence);
+    enum class ScopedAppRequestBudget { Granted, Capacity, Invalid };
+    ScopedAppRequestBudget reserve_scoped_app_request(std::uint64_t task, std::uint64_t sequence);
     bool scoped_app_soft_budget_enabled() const;
     struct ScopedAppReceive { std::uint64_t task, sequence; };
     struct ScopedAppCredit { std::uint64_t generation, charged, ceiling; };
@@ -918,6 +920,13 @@ public:
     // request authority may never increase the independent lifetime limit.
     std::optional<ScopedAppCredit> renew_scoped_app_credit(
         std::uint64_t generation, std::uint64_t credit, std::span<const ScopedAppReceive>);
+    // Private, pre-first-request activation at the same quiescent boundary.
+    // Leaves all previously charged startup steps and the hard cap intact.
+    std::optional<ScopedAppCredit> enable_scoped_app_escrow(
+        std::uint64_t generation, std::uint64_t credit, std::uint64_t service_reserve,
+        std::span<const ScopedAppReceive>);
+    struct ScopedAppEscrowCut { std::uint64_t charged, hard, window, service, reserved, active; };
+    std::optional<ScopedAppEscrowCut> scoped_app_escrow_cut() const;
     // Withhold one exact cancellable non-Receive success before commit.
     bool cancel_scoped_app_at_budget_checkpoint(std::uint64_t task, std::uint64_t scope, std::uint64_t sequence);
     bool scoped_host_run_failed() const;

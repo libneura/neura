@@ -477,6 +477,159 @@ void duplex_graceful(const PreparedScopedStreamImage& approved) {
     reaped(service->process_identity());
 }
 
+void duplex_request_escrow(const char* image) {
+    using Service = RecoverableScopedDuplex;
+    namespace wire = scoped_stream_wire;
+    constexpr std::uint64_t quota = 4'096;
+    constexpr auto tight = quota + wire::escrow_service_reserve, generous = tight + 512;
+    Service service(PreparedScopedStreamImage::pin(image, digest(image)));
+    const auto initial = service.snapshot();
+    confinement(initial.pid);
+    sockaddr_in address{};
+    const auto listener = tcp::listen(address);
+    check(!service.enable_request_escrow(initial.generation + 1, generous), "stale process enabled escrow");
+    check(!service.enable_request_escrow(initial.generation, tight - 1), "too-small global window enabled escrow");
+    const auto activated = service.enable_request_escrow(initial.generation, generous);
+    check(activated && activated->ceiling == activated->charged + generous,
+          "same quiescent V3 App did not enable escrow");
+    std::uint64_t escrow_refusals = 0;
+    const auto cut = [&] {
+        const auto observed = service.observe_execution_headroom(initial.generation, Clock::now() + 100ms);
+        check(observed && observed->escrow.has_value(), "missing exact authenticated escrow cut");
+        const auto& account = *observed->escrow;
+        check(account.charged <= account.window && account.window <= account.hard && account.hard == 2'000'000 &&
+              account.service <= account.window - account.charged &&
+              account.reserved <= account.window - account.charged - account.service &&
+              service.snapshot().pid == initial.pid, "request escrow violated the independent global limits");
+        escrow_refusals = observed->escrow_refusals;
+        return account;
+    };
+    const auto idle = [&] {
+        await_duplex([&] { return !service.snapshot().worker.owned; }, "prior physical escrow route was not retired");
+        auto latest = cut();
+        await_duplex([&] {
+            latest = cut();
+            return !latest.reserved && !latest.active;
+        }, "finished scope did not return the remaining reservation");
+        return latest;
+    };
+    const auto complete = [&](std::string path, int counter) {
+        DuplexClient client(service, address, listener.value, path, 1);
+        client.send("a");
+        check(contains(client.read_to("0\r\n\r\n"), path + ':' + std::to_string(counter) + ":1:97") &&
+              client.join() == Supervisor::Result::Complete, "unchanged App lost same-heap state under escrow");
+    };
+    const auto deny = [&] {
+        const auto confirmed = service.snapshot().worker.confirmed_total;
+        DuplexClient rejected(service, address, listener.value, "/?capacity-before-guest", 1);
+        rejected.send("z");
+        check(contains(rejected.read_to("\r\n\r\n"), "503 Service Unavailable") &&
+              rejected.join() == Supervisor::Result::Unavailable &&
+              service.snapshot().worker.confirmed_total == confirmed,
+              "global escrow rejection woke or committed a guest request");
+    };
+    const auto renew = [&](std::uint64_t credit) {
+        std::optional<nvm::Execution::ScopedAppCredit> receipt;
+        await_duplex([&] {
+            receipt = service.grant_execution_credit(initial.generation, credit);
+            return receipt.has_value();
+        }, "idle V3 escrow did not renew a finite operational window");
+        check(receipt->ceiling == receipt->charged + credit && !cut().active,
+              "quiescent renewal altered cumulative charge or created a request escrow");
+        return *receipt;
+    };
+
+    const auto empty = cut();
+    check(!empty.active && !empty.reserved && empty.service == wire::escrow_service_reserve &&
+          empty.charged == activated->charged, "activation changed charge or forgot to hold service reserve");
+    {
+        DuplexClient partial(service, address, listener.value, "/?unassigned-no-escrow", 2);
+        partial.send("a");
+        await_duplex([&] { return service.snapshot().worker.uploading == 1; }, "partial body did not hold ingress");
+        check(!cut().reserved, "incomplete transport body reserved VM steps");
+        partial.reset();
+        (void)partial.join();
+        check(!idle().active, "pre-Receive reset leaked escrow");
+    }
+
+    Gate gate;
+    DuplexClient held(service, address, listener.value, "/?escrow-held", 1, &gate);
+    held.send("a");
+    (void)held.read_to("/?escrow-held:11:1:97");
+    await_duplex([&] { return gate.owned.load(); }, "no physically held streaming request");
+    const auto live = cut();
+    check(live.active == 1 && live.reserved > 0 && live.reserved < quota && live.charged > empty.charged &&
+          live.service <= empty.service && !service.grant_execution_credit(initial.generation, generous),
+          "live scope or service steps were not charged to their own escrow");
+    deny();
+    const auto denied = cut();
+    check(denied.window == live.window && denied.active == 1 && denied.reserved == live.reserved &&
+          denied.charged == live.charged && denied.service == live.service && escrow_refusals == 1,
+          "capacity refusal disturbed the held owner's exact allowance");
+    gate.release = true;
+    check(contains(held.read_to("0\r\n\r\n"), "|done") && held.join() == Supervisor::Result::Complete,
+          "capacity refusal affected an existing physical writer");
+    const auto returned = idle();
+    check(returned.charged > live.charged && returned.service < empty.service && returned.window == empty.window,
+          "scope close did not meter service work separately or refunded spent");
+    complete("/?escrow-refund", 12); // Reuse released budget without a renewal.
+    const auto before_tight = idle();
+
+    const auto narrow = renew(tight);
+    check(narrow.generation > activated->generation && narrow.charged >= before_tight.charged,
+          "first renewal reset charge/generation");
+    complete("/?escrow-exact-window", 13);
+    const auto tight_spent = idle();
+    check(tight_spent.charged > narrow.charged && tight_spent.window == narrow.ceiling, "window did not charge actual work");
+    deny(); // Leftover credit cannot pay a second full request in this window.
+    const auto shortfall = idle();
+    check(shortfall.charged == tight_spent.charged && escrow_refusals == 2,
+          "renewal lost exact capacity refusal history or a denied request advanced the App");
+
+    const auto reopened = renew(generous);
+    check(reopened.generation > narrow.generation && reopened.charged == shortfall.charged,
+          "second renewal did not retain lifetime accounting");
+    complete("/?escrow-reopened", 14);
+    const auto after_renewal = idle();
+    check(after_renewal.charged > reopened.charged && after_renewal.hard == empty.hard &&
+          service.snapshot().worker.confirmed_total == 4, "fresh renewal duplicated, lost or replayed an App request");
+
+    Gate cancellation_gate;
+    DuplexClient cancelled(service, address, listener.value, "/?escrow-cancel", 1, &cancellation_gate);
+    cancelled.send("a");
+    (void)cancelled.read_to("/?escrow-cancel:15:1:97");
+    await_duplex([&] { return cancellation_gate.owned.load(); }, "no physically held cancel response");
+    const auto before_cancel = cut();
+    check(before_cancel.active == 1 && before_cancel.reserved, "cancelled owner lacked live escrow");
+    cancelled.reset();
+    await_duplex([&] { return cancellation_gate.reset.load(); }, "actual TCP reset did not revoke the writer");
+    auto cleanup = before_cancel;
+    await_duplex([&] {
+        cleanup = cut();
+        return !cleanup.active;
+    }, "cancelled VM scope did not close with the physical writer still held");
+    const auto physical = service.snapshot();
+    check(!cleanup.reserved && cleanup.service <= before_cancel.service && cleanup.charged > before_cancel.charged &&
+          cleanup.charged - before_cancel.charged > before_cancel.service - cleanup.service &&
+          physical.worker.owned == 1 && physical.worker.writers == 1 && physical.connection_owners == 1 &&
+          !cancellation_gate.release.load(),
+          "cleanup did not debit the cancelled scope independently of physical output debt");
+    cancellation_gate.release = true;
+    check(cancelled.join() == Supervisor::Result::Truncated, "cancelled writer was marked successful");
+    (void)idle();
+    complete("/?escrow-after-cancel", 16); // Cancellation is not guest-state rollback.
+    const auto final = idle();
+    check(final.charged > cleanup.charged && final.hard == empty.hard && escrow_refusals == 2 &&
+          service.snapshot().worker.confirmed_total == 6, "cleanup refund was lost or reused the cancelled request");
+    service.begin_drain(Clock::now() + 1s);
+    check(service.join_drained() == Service::Phase::Graceful, "escrow owner did not gracefully drain");
+    reaped(initial.pid);
+    std::cout << "exact scoped escrow ready=" << empty.charged << " held=" << live.charged << "/" << live.reserved
+              << " refunded=" << returned.charged << " tight=" << tight_spent.charged
+              << " reopened=" << after_renewal.charged << " cleanup=" << cleanup.charged - before_cancel.charged
+              << " final=" << final.charged << " hard=" << final.hard << '\n';
+}
+
 void duplex_stale_frame(const char* image) {
     namespace wire = scoped_stream_wire;
     auto pin = PreparedMuxImage::pin(image, digest(image));

@@ -40,7 +40,12 @@ public:
     // Replaces only the bounded scoped execution sub-ceiling. This cannot
     // charge an idle token into an active HTTP request or reset lifetime usage.
     std::optional<nvm::Execution::ScopedAppCredit> grant_execution_credit(std::uint64_t steps);
-    struct ExecutionHeadroom { std::uint64_t charged, limit; };
+    std::optional<nvm::Execution::ScopedAppCredit> enable_request_escrow(std::uint64_t credit);
+    struct ExecutionHeadroom {
+        std::uint64_t charged, limit;
+        std::optional<nvm::Execution::ScopedAppEscrowCut> escrow{};
+        std::uint64_t escrow_refusals = 0;
+    };
     // Read-only observation; requires current authenticated leased V3 child.
     std::optional<ExecutionHeadroom> observe_execution_headroom(Clock::time_point deadline);
     ~PreparedScopedStreamSupervisor();
@@ -110,6 +115,7 @@ public:
     Snapshot snapshot() const;
     bool renew_lifecycle(std::uint64_t generation, Clock::time_point deadline);
     std::optional<nvm::Execution::ScopedAppCredit> grant_execution_credit(std::uint64_t generation, std::uint64_t steps);
+    std::optional<nvm::Execution::ScopedAppCredit> enable_request_escrow(std::uint64_t generation, std::uint64_t credit);
     std::optional<Worker::ExecutionHeadroom> observe_execution_headroom(std::uint64_t generation, Clock::time_point deadline);
     // Terminal owner stop is distinct from a worker loss. It cannot be reversed.
     void begin_drain(Clock::time_point cutoff);

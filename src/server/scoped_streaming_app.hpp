@@ -29,6 +29,8 @@ public:
     bool failed() const { return failed_; }
     // The single worker owner samples this only between VM slices.
     std::uint64_t charged_steps() const { return vm_.steps(); }
+    std::optional<nvm::Execution::ScopedAppEscrowCut> escrow_cut() const { return vm_.scoped_app_escrow_cut(); }
+    std::uint64_t escrow_refusals() const { return escrow_refusals_; }
 
     std::optional<Admission> enqueue(std::string_view target, Clock::time_point deadline, std::optional<std::string> body = {}) {
         if (!ready()) return {};
@@ -39,7 +41,8 @@ public:
     bool cancel(Key key) { return streams_.cancel(key); }
     std::optional<ScopedAppRegistry::Origin> delivered_owner(Key key) const { return routes_.delivered_owner(key); }
 
-    std::optional<nvm::Execution::ScopedAppCredit> grant_execution_credit(std::uint64_t generation, std::uint64_t credit) {
+    std::optional<nvm::Execution::ScopedAppCredit> grant_execution_credit(std::uint64_t generation, std::uint64_t credit,
+                                                                         std::uint64_t service_reserve = 0) {
         if (generation <= credit_generation_ || !credit || credit > nvm::Execution::max_scoped_app_credit) return {};
         credit_generation_ = generation;
         if (!ready() || !streams_.quiescent() || receiving_.size() != ScopedStreamProfileV2::lanes) return {};
@@ -47,6 +50,10 @@ public:
         std::ranges::transform(receiving_, pending.begin(), [](const auto& event) {
             return nvm::Execution::ScopedAppReceive{event.task, event.request.sequence};
         });
+        if (service_reserve) {
+            if (!profile_.duplex()) return {};
+            return vm_.enable_scoped_app_escrow(generation, credit, service_reserve, pending);
+        }
         return vm_.renew_scoped_app_credit(generation, credit, pending);
     }
 
@@ -60,8 +67,15 @@ public:
         if (failed_ || completed_) return;
         for (auto it = receiving_.begin(); it != receiving_.end();) {
             if (auto assignment = routes_.assign(*it)) {
-                if (!routes_.settle(*assignment)) { fail(); return; }
-                it = receiving_.erase(it);
+                switch (routes_.settle_assignment(*assignment)) {
+                case ScopedAppRegistry::AssignResult::Delivered: it = receiving_.erase(it); break;
+                case ScopedAppRegistry::AssignResult::Capacity:
+                    if (escrow_refusals_ == UINT64_MAX) { fail(); return; }
+                    ++escrow_refusals_;
+                    ++it; // Preserve the exact guest Receive.
+                    break;
+                case ScopedAppRegistry::AssignResult::Invalid: fail(); return;
+                }
             } else if (draining_) {
                 vm_.deliver(it->request.sequence, nvm::HostCompletion::failed({nvm::host_error::cancelled, {}, {}}));
                 it = receiving_.erase(it);
@@ -145,7 +159,7 @@ private:
     ScopedAppRegistry routes_;
     ScopedAppStreams streams_;
     std::vector<nvm::Event> receiving_;
-    std::uint64_t credit_generation_ = 0;
+    std::uint64_t credit_generation_ = 0, escrow_refusals_ = 0;
     bool ready_ = false, draining_ = false, completed_ = false, failed_ = false;
 };
 

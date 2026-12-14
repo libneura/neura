@@ -47,7 +47,8 @@ public:
         std::uint32_t status;
         std::string body;
     };
-    enum class Result { Response, Cancelled, Timeout, Unanswered, Fault, BudgetExhausted };
+    enum class Result { Response, Cancelled, Timeout, Unanswered, Fault, BudgetExhausted, AdmissionCapacity };
+    enum class AssignResult { Delivered, Capacity, Invalid };
     struct Outcome {
         Result result;
         std::optional<Reply> response{};
@@ -164,45 +165,53 @@ public:
         return true;
     }
 
+    // Capacity denial retires only this host route. In particular, no
+    // failed value or cancel is delivered to the still-parked SDK Receive.
+    AssignResult settle_assignment(const Receipt& receipt) {
+        require_owner();
+        auto* slot = find(receipt.request);
+        if (receipt.kind != Receipt::Kind::Assign || !slot || !can_settle(receipt, *slot, sample_now()))
+            return AssignResult::Invalid;
+        // Prepare any host vector allocation before minting. Move body bytes
+        // into the successful completion only after accounting linearizes.
+        nvm::HostValue payload{0, {}, {{slot->order, {}, {}}, {0, slot->target, {}}}};
+        if (slot->body) payload.elements.emplace_back();
+        using Budget = nvm::Execution::ScopedAppRequestBudget;
+        const auto budget = vm_.reserve_scoped_app_request(receipt.owner.task, receipt.sequence);
+        if (budget == Budget::Capacity) {
+            slot->stop = Result::AdmissionCapacity;
+            slot->pending.reset();
+            slot->owner.reset();
+            slot->body.reset();
+            return AssignResult::Capacity;
+        }
+        if (budget != Budget::Granted) return AssignResult::Invalid;
+        if (slot->body) payload.elements.back().bytes = std::move(*slot->body);
+        slot->body.reset();
+        slot->state = State::Delivered;
+        slot->target.clear();
+        slot->pending.reset();
+        vm_.deliver(receipt.sequence, nvm::HostCompletion::ok(std::move(payload)));
+        return AssignResult::Delivered;
+    }
+
     // Logical settlement occurs only on the VM owner with an exact
     // actionable receipt; physical readiness cannot deliver directly.
     bool settle(const Receipt& receipt) {
+        if (receipt.kind == Receipt::Kind::Assign)
+            return settle_assignment(receipt) == AssignResult::Delivered;
         require_owner();
         auto* slot = find(receipt.request);
         if (!slot || !can_settle(receipt, *slot, sample_now())) return false;
-        if (receipt.kind != Receipt::Kind::Assign &&
-            vm_.cancel_scoped_app_at_budget_checkpoint(receipt.owner.task, receipt.owner.scope, receipt.sequence)) {
+        if (vm_.cancel_scoped_app_at_budget_checkpoint(receipt.owner.task, receipt.owner.scope, receipt.sequence)) {
             // The VM cancellation event owns delivery on the parked receipt.
             slot->stop = Result::BudgetExhausted;
             slot->reply.reset();
             return false;
         }
-        nvm::HostCompletion completion;
-        switch (receipt.kind) {
-        case Receipt::Kind::Assign:
-            // Stage the bounded host payload first. Mint immediately
-            // before retiring this authoritative receipt and delivering
-            // it; the scope must already own its allowance if it wakes.
-            {
-                nvm::HostValue payload{0, {}, {{slot->order, {}, {}}, {0, slot->target, {}}}};
-                if (slot->body) payload.elements.push_back({0, std::move(*slot->body), {}});
-                slot->body.reset();
-                completion = nvm::HostCompletion::ok(std::move(payload));
-            }
-            if (!vm_.start_scoped_app_request_budget(receipt.owner.task, receipt.sequence))
-                throw std::runtime_error("scoped App request could not reserve its exact execution allowance");
-            slot->state = State::Delivered;
-            slot->target.clear();
-            break;
-        case Receipt::Kind::Permit:
-            slot->state = State::Permitted;
-            break;
-        case Receipt::Kind::Respond:
-            slot->state = State::Acked;
-            break;
-        }
+        slot->state = receipt.kind == Receipt::Kind::Permit ? State::Permitted : State::Acked;
         slot->pending.reset();
-        vm_.deliver(receipt.sequence, completion);
+        vm_.deliver(receipt.sequence, nvm::HostCompletion::ok());
         return true;
     }
 

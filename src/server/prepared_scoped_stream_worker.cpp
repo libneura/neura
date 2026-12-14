@@ -47,6 +47,8 @@ class ScopedStreamWorker final : public PreparedScopedFixture {
         std::uint64_t credit = 0, lease_nonce = 0;
         std::optional<nvm::Execution::ScopedAppCredit> grant{};
         std::optional<transport::HeadroomReceipt> headroom{};
+        std::optional<nvm::Execution::ScopedAppEscrowCut> escrow{};
+        std::uint64_t escrow_refusals = 0;
         bool sent_payload = false;
     };
 
@@ -200,7 +202,7 @@ private:
                     control_.lease_nonce = challenge_;
                     challenge_ = 0; // never restore a consumed grant on error
                     if (control_.lease_until <= expires_) return false;
-                } else if (*op == Control::GrantCredit) {
+                } else if (transport::credits(*op)) {
                     if (!authorized_ || grant->time_inode != key.generation) return false;
                     control_.credit = grant->bound_ns;
                 } else if (*op == Control::Drain) draining_ = true;
@@ -216,15 +218,21 @@ private:
             case Control::CommitLease: return commit_lease();
             case Control::ProbeLease: return mint_lease_challenge();
             case Control::RenewBank: return activate_fresh_bank();
-            case Control::GrantCredit:
+            case Control::GrantCredit: case Control::EnableEscrow:
                 if (!physical() && Clock::now() < expires_)
-                    control_.grant = app_.grant_execution_credit(key.generation, control_.credit);
+                    control_.grant = app_.grant_execution_credit(key.generation, control_.credit,
+                        control_.operation == Control::EnableEscrow ? transport::escrow_service_reserve : 0);
                 return true;
             case Control::ObserveHeadroom:
                 if (!duplex_ || !authorized_ || !committed_lease_nonce_ || Clock::now() >= expires_) return false;
                 control_.headroom = transport::HeadroomReceipt{key.generation, committed_lease_nonce_,
                     app_.charged_steps(), ScopedStreamProfileV2::lifetime_steps};
                 return true;
+            case Control::ObserveEscrow:
+                if (!duplex_ || !authorized_ || !committed_lease_nonce_ || Clock::now() >= expires_) return false;
+                control_.escrow = app_.escrow_cut();
+                control_.escrow_refusals = app_.escrow_refusals();
+                return control_.escrow.has_value();
             case Control::Drain: return true;
             }
             return false;
@@ -367,14 +375,14 @@ private:
     bool next_control() {
         auto& slot = control_.transport;
         if (!slot.route || !slot.body_received || slot.done) return false;
-        const auto denied = control_.operation == Control::GrantCredit && !control_.grant;
+        const auto denied = transport::credits(control_.operation) && !control_.grant;
         const auto bytes = denied ? 0 : transport::control_bytes(control_.operation);
         if (!slot.headed) return slot.headed = deliver(slot, FrameKind::Head,
             encode_head({denied ? 409u : bytes ? 200u : 204u, {}, static_cast<std::int64_t>(bytes)}));
         if (bytes && !control_.sent_payload) {
             std::vector<std::uint8_t> payload;
             if (control_.operation == Control::RenewBank) payload = MuxClock::encode_anchor(tokens_);
-            else if (control_.operation == Control::GrantCredit) {
+            else if (transport::credits(control_.operation)) {
                 const auto grant = *control_.grant;
                 mux::append_le(payload, grant.generation, 8);
                 mux::append_le(payload, grant.charged, 8);
@@ -382,6 +390,10 @@ private:
             } else if (control_.operation == Control::ObserveHeadroom) {
                 if (!control_.headroom) return false;
                 payload = transport::encode_headroom(*control_.headroom);
+            } else if (control_.operation == Control::ObserveEscrow) {
+                if (!control_.escrow) return false;
+                payload = transport::encode_escrow(slot.route->generation, committed_lease_nonce_, *control_.escrow,
+                    control_.escrow_refusals);
             } else mux::append_le(payload, challenge_, transport::lease_probe_size);
             return control_.sent_payload = deliver(slot, FrameKind::BodyChunk, std::move(payload));
         }

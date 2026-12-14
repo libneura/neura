@@ -1596,6 +1596,12 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_test(NAME nvm-resource-budget COMMAND neura_resource_budget_tests)
     set_tests_properties(nvm-resource-budget PROPERTIES TIMEOUT 10)
 
+    add_executable(neura_scoped_request_escrow_tests tests/backend/scoped_request_escrow_tests.cpp)
+    target_include_directories(neura_scoped_request_escrow_tests PRIVATE src)
+    neura_target_defaults(neura_scoped_request_escrow_tests)
+    add_test(NAME nvm-scoped-request-escrow COMMAND neura_scoped_request_escrow_tests)
+    set_tests_properties(nvm-scoped-request-escrow PROPERTIES TIMEOUT 10)
+
     add_executable(neura_parallel_trace_tests src/nvm/parallel_trace.cpp tests/backend/parallel_trace_tests.cpp)
     target_include_directories(neura_parallel_trace_tests PRIVATE src)
     target_link_libraries(neura_parallel_trace_tests PRIVATE Threads::Threads)
@@ -4518,7 +4524,7 @@ if(BUILD_TESTING)
     # This intentionally lists the focused scheduler changes and their legacy
     # boundary checks, not the production qualification or performance suite.
     set(neura_scheduler_diagnostics
-        nvm-resource-budget nvm-internal-parallel-trace nvm-parallel-workers nvm-internal-resident-scope
+        nvm-resource-budget nvm-scoped-request-escrow nvm-internal-parallel-trace nvm-parallel-workers nvm-internal-resident-scope
         nvm-resident-issue-admission nvm-resident-receipt-table nvm-resident-vm-spawn-replay nvm-resident-vm-sibling-replay nvm-resident-vm-close-replay nvm-resident-heap-access nvm-internal-resident-pair-mailbox
         backend-concurrent-edge-cards backend-concurrent-object-mark backend-gc-journal backend-gc-journal-run
         nvm-mutator-rendezvous nvm-rendezvous-roots nvm-h1-host-join-roots nvm-private-heap-read-gate nvm-internal-shared-heap-proof

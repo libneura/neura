@@ -82,6 +82,7 @@ int main() {
     });
 
     enrolled.wait();
+    CHECK(!guard.quiescent_after_worker_exit());
     std::jthread outsider([&] { CHECK(!guard.enroll_worker() && !guard.try_heap()); });
     outsider.join();
 
@@ -148,7 +149,9 @@ int main() {
     fresh_offer.count_down();
     resident.join();
 
+    CHECK(!guard.quiescent_after_worker_exit()); // The returned scalar ticket still needs retirement.
     CHECK(guard.accept_detached(*replacement, fresh) && !guard.accept_detached(*replacement, fresh));
+    CHECK(guard.quiescent_after_worker_exit());
     CHECK(guard.close() && !guard.try_heap() && !guard.offer_frame(first) && heap.last_handle() == 2);
 
     ResidentHeapAccess different_run;

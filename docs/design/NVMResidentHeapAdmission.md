@@ -74,3 +74,22 @@ copy. Offered, owned, returned-but-not-restored, and revoked frame
 loans all reject before a heap handle is minted. The test does not
 install the guard into ResidentScope or exercise a VM collection;
 it does not qualify general parallel mutation or concurrent GC.
+
+## Existing one-resident attachment
+
+The internal ResidentScope path enrolls its actual mailbox thread and
+binds the canonical authority to the thread starting the execution.
+It offers a loan for each already-published frame packet. Its native
+claim verifies the current strict task claim before taking that loan.
+After the existing synchronous graph mailbox returns, the authority
+restores the exact frame, retires its root packet, and finally retires
+the loan. Detached tickets are not used by this dispatcher.
+
+The object's canonical allocation path and nested serial collection
+each check heap permission before changing the heap. The SDK pressure
+fixture drives ordinary allocation and collection, compares exact
+collections and outcomes with the reference path, and exercises
+handle exhaustion. A foreign thread cannot advance a live execution
+before the established authority's next turn. This remains a
+one-worker internal reference-authority mode, with no native access to
+a shared heap and no new allocation or collection policy.

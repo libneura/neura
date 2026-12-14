@@ -22,6 +22,7 @@
 #include "private_array_transaction.hpp"
 #include "private_heap_read_gate.hpp"
 #include "rendezvous_roots.hpp"
+#include "resident_heap_access.hpp"
 #include "worker_array_arena.hpp"
 #include <exception>
 #include <future>
@@ -1685,6 +1686,9 @@ public:
     try
 #endif
     {
+#ifndef NEURA_WASM_RUNTIME
+        require_resident_authority_thread();
+#endif
         if (limits_.observable_stream && limits_.observable_stream->has_prepared_async_completion())
             unsupported_observable("deliver the exact prepared async completion before resuming");
         if (limits_.observable_stream && limits_.observable_stream->failed())
@@ -1850,6 +1854,9 @@ public:
     try
 #endif
     {
+#ifndef NEURA_WASM_RUNTIME
+        require_resident_authority_thread();
+#endif
         if (limits_.observable_stream && limits_.observable_stream->has_prepared_async_completion())
             unsupported_observable("deliver the exact prepared async completion before resuming");
         if (limits_.observable_stream && limits_.observable_stream->failed())
@@ -4313,6 +4320,9 @@ private:
 
     void collect(std::span<const std::uint64_t> temporary_roots, const Heap::Builder* allocation) {
 #ifndef NEURA_WASM_RUNTIME
+        // Check before tracing, starting a collection epoch or releasing
+        // anything. A canonical AllocateObject may already hold a lease.
+        const auto resident_heap = require_resident_heap("serial collection");
         if (persistent_host_frames_ && persistent_host_frames_->active) {
             collect_persistent_host_roots(temporary_roots, allocation);
             return;
@@ -4584,6 +4594,8 @@ private:
                 if (!resident_scope_->workers.start(1))
                     fault(TrapKind::TaskLimit, "starting the resident scope worker");
                 resident_scope_->stats.workers_started = 1;
+                if (!resident_scope_->enroll_heap_worker())
+                    fault(TrapKind::TaskLimit, "enrolling the resident heap worker");
                 resident_scope_->publish(0);
                 resident_scope_->take(0);
             }
@@ -9555,6 +9567,8 @@ private:
         NativeFifoWorkers workers{1};
         ParallelWorkers coordinator;
         std::optional<ParallelWorkers::Claim> current;
+        ResidentHeapAccess heap_access;
+        std::optional<ResidentHeapAccess::Enrollment> heap_worker;
         ResidentScopeStats stats;
         std::vector<std::int64_t> wires;
         std::uint64_t root_generation = 0;
@@ -9571,6 +9585,14 @@ private:
             };
             const auto wave = workers.submit(call);
             if (!wave || !workers.drain(*wave)) std::terminate();
+        }
+
+        bool enroll_heap_worker() noexcept {
+            on_worker([&] {
+                auto enrolled = heap_access.enroll_worker();
+                if (enrolled) heap_worker.emplace(std::move(*enrolled));
+            });
+            return heap_worker.has_value();
         }
 
         Ticket& find(std::uint64_t id) noexcept {
@@ -9671,8 +9693,11 @@ private:
                 current.reset();
                 ++stats.stopped_claims;
             }
+            if (heap_worker) on_worker([&] { heap_worker.reset(); });
             coordinator.stop();
             workers.stop();
+            if (!heap_access.quiescent_after_worker_exit() ||
+                (heap_access.owns_authority_thread() && !heap_access.close())) std::terminate();
             stats.workers_joined = workers.joins();
             stopped = true;
         }
@@ -9682,6 +9707,19 @@ private:
 
     void stop_resident_scope() noexcept {
         if (resident_scope_) resident_scope_->stop();
+    }
+
+    void require_resident_authority_thread() const {
+        if (resident_scope_ && !finished_ && !resident_scope_->heap_access.owns_authority_thread())
+            throw std::logic_error("resident scope dispatcher requires its original authority thread");
+    }
+
+    std::optional<ResidentHeapAccess::HeapAccess> require_resident_heap(std::string_view operation) {
+        if (!resident_scope_) return std::nullopt;
+        auto access = resident_scope_->heap_access.try_heap();
+        if (!access)
+            fault(TrapKind::InvalidTaskOperation, "resident scope authority denied " + std::string(operation));
+        return access;
     }
 
     void check_resident_scope_settings() const {
@@ -9821,6 +9859,12 @@ private:
             const auto roots = register_escrow_roots(id, ++resident.root_generation, frames_, true);
             if (!roots)
                 fault(TrapKind::TaskLimit, "resident scope dispatch: complete rooted frame packet unavailable");
+            const auto loan = resident.heap_access.offer_frame(
+                {id, claim.task().generation, resident.root_generation, function, cursor});
+            if (!loan) {
+                unregister_escrow_roots(*roots);
+                fault(TrapKind::InvalidTaskOperation, "resident scope dispatch: frame custody unavailable");
+            }
             std::optional<std::size_t> failed;
             const auto inputs = std::span(operands).first(block.inputs.size());
             const auto authority_thread = std::this_thread::get_id();
@@ -9829,10 +9873,12 @@ private:
                 // owns this actual FrameStack, and collection cannot run.
                 ScalarFrameEscrow custody(frames_);
                 const auto& held = custody.held;
-                resident.on_worker([&resident, &held, &graph, &failed, claim, depth, function, cursor,
+                resident.on_worker([&resident, &held, &graph, &failed, &loan, claim, depth, function, cursor,
                                     inputs, wires, authority_thread, id] {
-                    if (std::this_thread::get_id() == authority_thread ||
-                        !resident.coordinator.owns_claim(0, claim) || held.size() != depth + 1 ||
+                    if (std::this_thread::get_id() == authority_thread || !resident.heap_worker ||
+                        !resident.coordinator.owns_claim(0, claim)) std::terminate();
+                    const auto access = resident.heap_worker->claim(*loan);
+                    if (!access || held.size() != depth + 1 ||
                         held.header(depth).function != function || held.header(depth).block != cursor)
                         std::terminate();
                     const auto* slots = held.slots(depth);
@@ -9853,6 +9899,7 @@ private:
             // The authority must again own the exact original frame
             // before commit, trap, collection or any task transition.
             unregister_escrow_roots(*roots);
+            if (!resident.heap_access.retire_frame(*loan)) std::terminate();
             ++resident.stats.returned_frame_packets;
             if (failed) return fail_step(*failed);
             for (std::size_t i = 0; i < graph.outputs.size(); ++i) outputs[i] = wires[graph.outputs[i]];
@@ -12583,6 +12630,9 @@ private:
             return args[0];
         }
         case nvr::StateOp::AllocateObject: {
+#ifndef NEURA_WASM_RUNTIME
+            const auto resident_heap = require_resident_heap("object allocation");
+#endif
             // No field is initialized, so a collection here marks nothing
             // through the new object.
             const auto fields = image_.layouts[exit.immediate].fields.size();

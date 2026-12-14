@@ -1,13 +1,13 @@
 if(NOT DEFINED NEURA OR NOT DEFINED CHECK OR NOT DEFINED SOURCE OR NOT DEFINED UNSUPPORTED OR
-   NOT DEFINED WITH_HOST OR NOT DEFINED RECURSIVE OR NOT DEFINED IMAGE)
-    message(FATAL_ERROR "Provide NEURA, CHECK, SOURCE, UNSUPPORTED, WITH_HOST, RECURSIVE and IMAGE")
+   NOT DEFINED WITH_HOST OR NOT DEFINED RECURSIVE OR NOT DEFINED PRESSURE OR NOT DEFINED IMAGE)
+    message(FATAL_ERROR "Provide NEURA, CHECK, SOURCE, UNSUPPORTED, WITH_HOST, RECURSIVE, PRESSURE and IMAGE")
 endif()
 foreach(mode IN ITEMS optimized unoptimized)
     set(flags)
     if(mode STREQUAL "unoptimized")
         set(flags --no-optimize)
     endif()
-    foreach(key IN ITEMS SOURCE WITH_HOST UNSUPPORTED RECURSIVE)
+    foreach(key IN ITEMS SOURCE WITH_HOST UNSUPPORTED RECURSIVE PRESSURE)
         set(media "${IMAGE}.${mode}.${key}.nvr")
         execute_process(COMMAND "${NEURA}" build ${flags} "${${key}}" -o "${media}"
                         RESULT_VARIABLE code ERROR_VARIABLE failure OUTPUT_VARIABLE output)
@@ -16,7 +16,7 @@ foreach(mode IN ITEMS optimized unoptimized)
         endif()
         set(${key}_MEDIA "${media}")
     endforeach()
-    execute_process(COMMAND "${CHECK}" "${SOURCE_MEDIA}" "${WITH_HOST_MEDIA}" "${UNSUPPORTED_MEDIA}" "${RECURSIVE_MEDIA}"
+    execute_process(COMMAND "${CHECK}" "${SOURCE_MEDIA}" "${WITH_HOST_MEDIA}" "${UNSUPPORTED_MEDIA}" "${RECURSIVE_MEDIA}" "${PRESSURE_MEDIA}"
                     RESULT_VARIABLE code ERROR_VARIABLE failure OUTPUT_VARIABLE output)
     if(NOT code STREQUAL "0")
         message(FATAL_ERROR "${mode} resident scope failed: ${code}\n${output}\n${failure}")

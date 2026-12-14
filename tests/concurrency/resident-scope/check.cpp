@@ -3,6 +3,7 @@
 #include "nvm/trace_file.hpp"
 #include "nvr/format.hpp"
 
+#include <thread>
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -28,7 +29,7 @@ struct Observer final : nvm::TaskObserver {
 
 struct Snapshot {
     nvm::Event outcome;
-    std::uint64_t steps = 0, tick = 0, heap = 0, stack = 0;
+    std::uint64_t steps = 0, tick = 0, heap = 0, stack = 0, collections = 0;
     std::vector<std::uint64_t> schedule, functions;
     std::vector<Observer::Row> events;
     std::optional<nvm::ResidentScopeStats> native;
@@ -47,10 +48,14 @@ nvm::RunLimits settings(bool native, std::uint64_t steps, std::uint64_t task_cap
 }
 
 Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsigned quantum,
-             std::span<const std::string> args, std::uint64_t steps = 100'000, std::uint64_t task_cap = 32) {
+             std::span<const std::string> args, std::uint64_t steps = 100'000, std::uint64_t task_cap = 32,
+             std::uint64_t max_heap = std::uint64_t{1} << 26,
+             std::uint64_t max_handles = std::uint64_t{1} << 32) {
     Snapshot result;
     Observer observer;
     auto limits = settings(native, steps, task_cap, quantum);
+    limits.max_heap_cells = max_heap;
+    limits.max_handles = max_handles;
     limits.schedule = &result.schedule;
     limits.observer = &observer;
     nvm::Execution execution(image, args, limits);
@@ -69,6 +74,7 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
     result.steps = execution.steps();
     result.tick = execution.tick();
     result.heap = execution.peak_heap_cells();
+    result.collections = execution.collections();
     result.stack = execution.peak_stack_cells();
     result.functions = execution.function_steps();
     result.events = std::move(observer.rows);
@@ -85,7 +91,7 @@ void same(const Snapshot& a, const Snapshot& b) {
           x.trap.kind == y.trap.kind && x.trap.reason == y.trap.reason &&
           x.trap.function == y.trap.function && x.trap.block == y.trap.block &&
           x.trap.callers == y.trap.callers && x.trap.detail == y.trap.detail &&
-          a.steps == b.steps && a.tick == b.tick && a.heap == b.heap && a.stack == b.stack &&
+          a.steps == b.steps && a.tick == b.tick && a.heap == b.heap && a.stack == b.stack && a.collections == b.collections &&
           a.schedule == b.schedule && a.functions == b.functions && a.events == b.events,
           "resident scope mode changed canonical reference schedule, scope effects, counters, or trap");
 }
@@ -145,8 +151,9 @@ void reject(const nvr::Image& image, nvm::RunLimits limits, const char* text) {
 
 int main(int argc, char** argv) {
     try {
-        check(argc == 5, "expected ordinary resident-scope, host, channel, and recursive fixtures");
+        check(argc == 6, "expected ordinary resident-scope, host, channel, recursive, and heap-pressure fixtures");
         const auto image = load(argv[1]);
+        const auto pressure = load(argv[5]);
         const auto forbidden = load(argv[2]);
         const auto unsupported = load(argv[3]);
         const auto recursive = load(argv[4]);
@@ -211,6 +218,30 @@ int main(int argc, char** argv) {
               b.native->rooted_worker_blocks == b.native->returned_frame_packets,
               "ordinary arithmetic trap lost its worker/root cleanup");
 
+        for (const auto quantum : {1U, 2U, 7U}) {
+            const auto a = run(pressure, false, 7, quantum, {}, 100'000, 32, 500);
+            const auto b = run(pressure, true, 7, quantum, {}, 100'000, 32, 500);
+            same(a, b);
+            check(b.outcome.kind == nvm::Event::Kind::Completed && b.outcome.status == 0 &&
+                  b.collections > 0 && b.native && b.native->worker_child_graphs &&
+                  b.native->rooted_worker_blocks == b.native->returned_frame_packets &&
+                  b.native->workers_started == b.native->workers_joined,
+                  "real guarded allocations did not preserve roots through ordinary serial collections");
+            std::cout << "resident guarded allocation q=" << quantum << " collections=" << b.collections
+                      << " steps=" << b.steps << " peak_heap=" << b.heap
+                      << " matched_frame_receipts=" << b.native->returned_frame_packets << '\n';
+        }
+        {
+            const auto a = run(pressure, false, 7, 2, {}, 100'000, 32, 500, 24);
+            const auto b = run(pressure, true, 7, 2, {}, 100'000, 32, 500, 24);
+            same(a, b);
+            check(b.outcome.kind == nvm::Event::Kind::Trapped && b.outcome.trap.kind == nvm::TrapKind::HandleLimit &&
+                  b.native && b.native->worker_child_graphs &&
+                  b.native->rooted_worker_blocks == b.native->returned_frame_packets &&
+                  b.native->workers_started == b.native->workers_joined,
+                  "ordinary handle exhaustion failed to retire worker and frame custody exactly");
+        }
+
         const auto plain_limits = settings(false, 100'000, 32, 1);
         const auto reference = nvm::record(image, {}, {}, plain_limits);
         const auto native = nvm::record(image, {}, {}, settings(true, 100'000, 32, 1));
@@ -242,6 +273,21 @@ int main(int argc, char** argv) {
             check(!execution.advance_slice(30) && execution.resident_scope_stats()->workers_started == 1,
                   "early destruction fixture did not leave live scheduler work");
             const auto spent = execution.steps();
+            const auto before = execution.collections();
+            for (const bool sliced : {false, true}) {
+                bool refused = false;
+                std::jthread wrong_authority([&] {
+                    try {
+                        if (sliced) (void)execution.advance_slice(1);
+                        else (void)execution.advance();
+                    } catch (const std::logic_error& error) {
+                        refused = std::string_view(error.what()).find("original authority thread") != std::string_view::npos;
+                    }
+                });
+                wrong_authority.join();
+                check(refused && execution.steps() == spent && execution.collections() == before,
+                      "foreign authority changed scheduling or heap state before refusal");
+            }
             const auto reject_external_step = [&](const auto& step) {
                 try {
                     step();

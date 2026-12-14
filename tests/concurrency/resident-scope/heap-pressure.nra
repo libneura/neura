@@ -1,0 +1,31 @@
+import Std.Program as program;
+
+let Box = class (export let value: int = 0;);
+
+const tally = func(seed: int, size: int) -> int {
+    last retained: Box = new;
+    retained.value = seed;
+    let value = 0;
+    for (let i = 0; i < size; i++) {
+        last temporary: Box = new;
+        temporary.value = i;
+        value += temporary.value;
+    }
+    return retained.value + value;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last root: Box = new;
+        root.value = 19;
+        let total = 0;
+        scope {
+            last a = spawn tally(7, 64);
+            last b = spawn tally(11, 64);
+            // Genuine canonical AllocateObject traffic, not a forced test sweep.
+            last local = tally(13, 128);
+            total = a.join() + b.join() + local + root.value;
+        }
+        return if (total == 12210) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

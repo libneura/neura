@@ -221,6 +221,15 @@ public:
     bool discard_detached(const DetachedTicket& exact) { return settle(exact, Phase::Returned); }
     bool withdraw_detached(const DetachedTicket& exact) { return settle(exact, Phase::Offered); }
 
+    bool owns_authority_thread() const noexcept { return authority_thread(); }
+
+    // Lets exclusive teardown verify safe disconnection even if the
+    // owner moves an already-quiescent object to its destruction thread.
+    bool quiescent_after_worker_exit() {
+        std::lock_guard lock(mutex_);
+        return worker_ == std::thread::id{} && !heap_depth_ && phase_ == Phase::Idle;
+    }
+
     bool close() {
         std::lock_guard lock(mutex_);
         if (!authority_thread() || closed_ || heap_depth_ || phase_ != Phase::Idle) return false;

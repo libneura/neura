@@ -10,6 +10,7 @@ def main():
     parser = argparse.ArgumentParser()
     for argument in ("neura", "neurac", "stdlib", "fixtures", "fixture", "work"):
         parser.add_argument(f"--{argument}", type=Path, required=True)
+    parser.add_argument("--owned-tree", action="store_true")
     args = parser.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.work) as temporary:
@@ -23,10 +24,11 @@ def main():
             (bin_dir / "lib").symlink_to(shared_libs, target_is_directory=True)
         library = root / "stdlib"
         shutil.copytree(args.stdlib, library)
-        binding = library / "std" / "service" / "recordseed.nra"
+        profile, name = ("tree", "treeseed") if args.owned_tree else ("record", "recordseed")
+        binding = library / "std" / "service" / f"{name}.nra"
         binding.parent.mkdir(parents=True, exist_ok=True)
         assert not binding.exists(), "private record fixture must not shadow an installed module"
-        shutil.copy2(args.fixtures / "initialized-record-binding.nra", binding)
+        shutil.copy2(args.fixtures / f"initialized-{profile}-binding.nra", binding)
 
         def build(source, name):
             image = root / f"{name}.nvr"
@@ -34,10 +36,33 @@ def main():
                            check=True, timeout=20)
             return image
 
-        app = build(args.fixtures / "initialized-record-app.nra", "app")
-        donor = args.fixtures / "initialized-record-donor.nra"
+        app = build(args.fixtures / f"initialized-{profile}-app.nra", "app")
+        donor = args.fixtures / f"initialized-{profile}-donor.nra"
         pure = build(donor, "pure")
         source = donor.read_text()
+        if args.owned_tree:
+            original = "const startup_record = func(config: int64) -> seedtree.Root => seedtree.create(config);"
+            assert source.count(original) == 1
+            replacements = [
+                ("ambient", """const startup_record = func(config: int64) -> seedtree.Root {
+    return match (program.Environment.get("NEURA_FIXTURE_TREE")) {
+        program.Environment.Lookup.Found(_) => seedtree.create(config + 1),
+        _ => seedtree.create(config),
+    };
+};"""),
+                ("extra", """const startup_record = func(config: int64) -> seedtree.Root {
+    last other = seedtree.create(1);
+    if (config < 0) { return other; }
+    return seedtree.create(config);
+};"""),
+            ]
+            invalid = []
+            for name, replacement in replacements:
+                path = root / f"{name}.nra"
+                path.write_text(source.replace(original, replacement))
+                invalid.append(build(path, name))
+            subprocess.run([args.fixture, "--owned-tree", app, pure, *invalid], check=True, timeout=12)
+            return
         original = "const startup_record = func(config: int64) -> seedrecord.Cell => seedrecord.create(config);"
         assert source.count(original) == 1
         cases = [

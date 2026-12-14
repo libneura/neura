@@ -948,10 +948,12 @@ void verify_managed_dispatch(const nvr::Image& image) {
             check(b.outcome.kind == nvm::Event::Kind::Completed && b.outcome.status == 0 &&
                   b.collections && stats.opaque_projection_blocks && stats.opaque_child_projections &&
                   stats.opaque_child_projections <= stats.opaque_projection_blocks &&
+                  stats.resident_field_reads && stats.resident_field_stale_refused && !stats.resident_field_uninitialized &&
                   stats.stale_capsule_receipts_refused && stats.rooted_worker_blocks == stats.returned_frame_packets &&
                   stats.workers_started == stats.workers_joined, "real managed child graph or its rooted receipt was not exercised");
             std::cout << "managed dispatch q=" << q << " width=" << (pair ? 2 : 1) << " slice=" << slice
                       << " projected=" << stats.opaque_projection_blocks << " child=" << stats.opaque_child_projections
+                      << " field_reads=" << stats.resident_field_reads
                       << " collections=" << b.collections << " steps=" << b.steps << '\n';
         }
         const std::array<std::string, 1> overflow{"overflow"};
@@ -959,11 +961,22 @@ void verify_managed_dispatch(const nvr::Image& image) {
         const auto b = run(image, true, 7, q, overflow, 100'000, 32, heap, handles, pair);
         same(a, b);
         check(b.outcome.kind == nvm::Event::Kind::Trapped && b.native->opaque_child_projections &&
+              b.native->resident_field_reads &&
               b.native->returned_frame_packets == b.native->rooted_worker_blocks &&
               b.native->workers_started == b.native->workers_joined, "callee trap leaked real managed frame custody");
+        const std::array<std::string, 2> missing{"absent", "receiver"};
+        const auto nil = run(image, true, 7, q, missing, 100'000, 32, heap, handles, pair);
+        same(run(image, false, 7, q, missing, 100'000, 32, heap, handles), nil);
+        check(nil.outcome.kind == nvm::Event::Kind::Trapped && nil.outcome.trap.kind == nvm::TrapKind::NilReference &&
+              nil.native->resident_field_reads && nil.native->workers_started == nil.native->workers_joined &&
+              nil.native->rooted_worker_blocks == nil.native->returned_frame_packets,
+              "nil receiver changed canonical failure or left a managed frame loan live");
+        std::cout << "managed field terminal q=" << q << " width=" << (pair ? 2 : 1)
+                  << " overflow_steps=" << b.steps << " overflow_reads=" << b.native->resident_field_reads
+                  << " nil_steps=" << nil.steps << " nil_reads=" << nil.native->resident_field_reads << '\n';
         const auto short_cap = run(image, true, 7, q, {}, 1, 32, heap, handles, pair);
         same(run(image, false, 7, q, {}, 1, 32, heap, handles), short_cap);
-        check(!short_cap.native->opaque_projection_blocks && short_cap.steps == 1 &&
+        check(!short_cap.native->opaque_projection_blocks && !short_cap.native->resident_field_reads && short_cap.steps == 1 &&
               short_cap.outcome.trap.kind == nvm::TrapKind::StepLimit, "credit refusal allowed a managed loan");
     }
     auto mode = settings(true, 100'000, 32, 1);

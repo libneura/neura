@@ -24,13 +24,42 @@ def number(snapshot, key):
     return int(snapshot[key])
 
 
-def use_runner(runner, pin, image, case="normal"):
-    program = [runner, "--trusted-credited-isolated", pin, image]
+ROLE = "isolated-credited-app-ingress-v1"
+INITIALIZATION = "cold-request-vm"
+
+
+def approval(pin):
+    return f"v1/{ROLE}/{INITIALIZATION}/{pin}"
+
+
+def use_runner(runner, pin, image, case="normal", denied=None):
+    program = [runner, "--trusted-credited-isolated", approval(pin) if case == "receipt" else pin, image]
     refused = subprocess.run([program[0], program[1], "00" * 32, image],
                              capture_output=True, text=True, timeout=5)
     if refused.returncode == 77:
         raise SystemExit(77)
     assert refused.returncode and "event=ready" not in refused.stdout, refused
+    if case == "receipt":
+        assert denied is not None
+        declined = [
+            (program[2].replace("v1/", "v2/", 1), image, "unsupported trusted credited App manifest"),
+            (program[2].replace(ROLE, "scoped-lookup-reviewed-prepared-v4"), image,
+             "unsupported trusted credited App manifest"),
+            (program[2].replace(INITIALIZATION, "initialized-snapshot"), image,
+             "unsupported trusted credited App manifest"),
+            (approval("00" * 32), image, ""),
+            (approval(hashlib.sha256(denied.read_bytes()).hexdigest()), denied, ""),
+        ]
+        for record, artifact, diagnostic in declined:
+            negative = subprocess.run([runner, program[1], record, artifact],
+                                      capture_output=True, text=True, timeout=5)
+            assert negative.returncode == 1 and not negative.stdout and "event=ready" not in negative.stdout and (
+                not diagnostic or diagnostic in negative.stderr), negative
+        wrong_child = subprocess.run([runner, "--nwm2-prepared-worker", pin, "1", str(os.getpid()),
+                                      "scoped-lookup-reviewed-prepared-v4"],
+                                     capture_output=True, text=True, timeout=5)
+        assert wrong_child.returncode == 1 and not wrong_child.stdout and (
+            "wrong private credited runner child role" in wrong_child.stderr), wrong_child
     proc = subprocess.Popen(program, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     lines = queue.Queue()
     transcript = []
@@ -77,7 +106,8 @@ def use_runner(runner, pin, image, case="normal"):
     try:
         ready = event("ready", 3)
         port, pid = number(ready, "port"), number(ready, "child")
-        assert port > 0 and pid > 0 and number(ready, "accepted") == 0, ready
+        assert port > 0 and pid > 0 and number(ready, "accepted") == 0 and (
+            ready["profile"], ready["init"]) == (ROLE, INITIALIZATION), ready
         if hasattr(os, "pidfd_open"):
             pidfd = os.pidfd_open(pid)
         raw = Path(f"/proc/{pid}/status").read_text()
@@ -85,6 +115,60 @@ def use_runner(runner, pin, image, case="normal"):
         assert int(status["PPid"]) == proc.pid and int(status["Threads"]) == 1 and \
                int(status["Seccomp"]) == 2 and int(status["NoNewPrivs"]) == 1, status
 
+
+        if case == "receipt":
+            def exact_receipt(client, payload):
+                result = client.getresponse()
+                body = result.read()
+                assert result.status == 201 and result.getheader("Content-Type") == "application/octet-stream" and (
+                    body == bytes([1, len(payload), payload[0]])), (result.status, body)
+
+            client_a = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            a = b"\x00alpha\xff"
+            client_a.putrequest("POST", "/receipt")
+            client_a.putheader("Content-Length", str(len(a)))
+            client_a.endheaders(a[:1])
+            assert number(sample(lambda s: number(s, "waiting") == 1 and
+                                 number(s, "accepted") == 1 and not number(s, "retired")), "child") == pid
+            client_b = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+            b, c = b"\xfeb", b"\x7fcdef"
+            client_b.request("POST", "/receipt", b)
+            exact_receipt(client_b, b)
+            # Network receipt can precede the prior writer's detach and the
+            # reactor's refund of its lane. Keep A waiting, but verify that B's
+            # canonical retirement released the other slot before the next POST.
+            available = sample(lambda s: number(s, "accepted") == 2 and number(s, "retired") == 1 and
+                                          number(s, "waiting") == number(s, "occupied") == number(s, "requests") == 1)
+            assert number(available, "child") == pid and not any(
+                number(available, k) for k in ("lost", "canceled")), available
+            keep = client_b.sock
+            assert keep is not None
+            client_b.request("POST", "/receipt", c)
+            assert client_b.sock is keep
+            exact_receipt(client_b, c)
+            held = sample(lambda s: number(s, "accepted") == 3 and number(s, "retired") == 2 and
+                                    number(s, "waiting") == number(s, "occupied") == number(s, "requests") == 1)
+            assert number(held, "child") == pid and number(held, "transports") == 2 and (
+                not number(held, "lost") and not number(held, "canceled")), held
+            client_a.send(a[1:])
+            exact_receipt(client_a, a)
+            settled = sample(lambda s: number(s, "retired") == 3 and not number(s, "occupied") and
+                                       not number(s, "requests"))
+            assert number(settled, "child") == pid and 0 < number(settled, "max_chunk") <= 64, settled
+            client_a.close()
+            client_b.close()
+            proc.send_signal(signal.SIGTERM)
+            final = event("exit", 3)
+            assert proc.wait(timeout=2) == 0, proc.stderr.read()
+            assert final["result"] == "requests-drained-and-child-reaped" and number(final, "child") == -1 and (
+                number(final, "retired") == number(final, "accepted") == 3) and not any(
+                    number(final, k) for k in ("waiting", "lost", "canceled", "occupied", "transports", "requests")), final
+            if pidfd is not None:
+                polled = select.poll()
+                polled.register(pidfd, select.POLLIN)
+                assert polled.poll(0), "receipt App child not physically reaped"
+            print(f"three real receipts, cold independent App state, same authenticated PID {pid}, exact private profile")
+            return
 
         if case != "normal":
             def part(client, target, length, prefix):
@@ -294,13 +378,20 @@ def main():
     options = argparse.ArgumentParser()
     for name in ("neura", "runner", "source", "work"):
         options.add_argument(f"--{name}", required=True)
-    options.add_argument("--case", choices=("normal", "reset-drain", "hard-cutoff"), default="normal")
+    options.add_argument("--case", choices=("normal", "reset-drain", "hard-cutoff", "receipt"), default="normal")
+    options.add_argument("--deny-source")
     args = options.parse_args()
     work = Path(args.work)
     work.mkdir(parents=True, exist_ok=True)
     image = work / "credited-isolated.nvr"
     subprocess.run([args.neura, "build", args.source, "-o", image], check=True, timeout=35)
-    use_runner(args.runner, hashlib.sha256(image.read_bytes()).hexdigest(), image, args.case)
+    denied = None
+    if args.case == "receipt":
+        if not args.deny_source:
+            options.error("receipt qualification requires the ordinary rejected provider source")
+        denied = work / "unapproved-provider.nvr"
+        subprocess.run([args.neura, "build", args.deny_source, "-o", denied], check=True, timeout=35)
+    use_runner(args.runner, hashlib.sha256(image.read_bytes()).hexdigest(), image, args.case, denied)
 
 
 if __name__ == "__main__":

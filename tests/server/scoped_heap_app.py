@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 
 import dynamic_scoped_app
+import private_credited_isolated
 import private_staged_runner
 
 
@@ -46,6 +47,21 @@ def lookup_preflight(args, root, bin_dir, library):
     subprocess.run([args.fixture, "--compiled-vm-receipts", good], check=True, timeout=10)
     if args.private_lookup_wire_bridge:
         subprocess.run([args.fixture, "--compiled-lookup-bridge", good], check=True, timeout=10)
+    if args.private_lookup_reviewed_http_wall:
+        result = subprocess.run([args.fixture, "--compiled-lookup-reviewed-http-wall", good], timeout=20)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
+    if args.private_lookup_reviewed_http_renewal:
+        result = subprocess.run([args.fixture, "--compiled-lookup-reviewed-http-renewal", good], timeout=20)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
+    if args.private_lookup_reviewed_http_host_governance:
+        result = subprocess.run([args.fixture, "--compiled-lookup-reviewed-http-host-governance", good], timeout=20)
+        if result.returncode == 77:
+            raise SystemExit(77)
+        result.check_returncode()
     if args.private_lookup_reviewed_http_supervised_debt:
         result = subprocess.run([args.fixture, "--compiled-lookup-reviewed-http-supervised-debt", good], timeout=20)
         if result.returncode == 77:
@@ -141,6 +157,7 @@ def main():
     profiles.add_argument("--scoped-duplex-v3", action="store_true")
     profiles.add_argument("--private-staged-runner", action="store_true")
     profiles.add_argument("--private-staged-canary", action="store_true")
+    profiles.add_argument("--private-staged-retained-usage", action="store_true")
     profiles.add_argument("--private-lookup-preflight", action="store_true")
     profiles.add_argument("--private-lookup-wire-bridge", action="store_true")
     profiles.add_argument("--private-lookup-prepared", action="store_true")
@@ -156,14 +173,22 @@ def main():
     profiles.add_argument("--private-lookup-reviewed-http-controlled-permit", action="store_true")
     profiles.add_argument("--private-lookup-reviewed-http-capacity", action="store_true")
     profiles.add_argument("--private-lookup-reviewed-http-supervised-debt", action="store_true")
+    profiles.add_argument("--private-lookup-reviewed-http-host-governance", action="store_true")
+    profiles.add_argument("--private-lookup-reviewed-http-renewal", action="store_true")
+    profiles.add_argument("--private-lookup-reviewed-http-wall", action="store_true")
     profiles.add_argument("--private-lookup-reviewed-prepared", action="store_true")
     profiles.add_argument("--private-lookup-reviewed-worker", action="store_true")
     profiles.add_argument("--private-lookup-controlled-permit", action="store_true")
     profiles.add_argument("--private-lookup-v4-escrow", action="store_true")
     profiles.add_argument("--private-lookup-owned-overlap", action="store_true")
+    parser.add_argument("--credited-runner", type=Path,
+                        help="also qualify the distinct cold SDK App under the shared operator envelope")
     args = parser.parse_args()
+    if args.credited_runner and not args.private_staged_retained_usage:
+        parser.error("--credited-runner requires the private retained-usage qualification")
 
-    duplex = args.scoped_duplex_v3 or args.private_staged_runner or args.private_staged_canary
+    duplex = (args.scoped_duplex_v3 or args.private_staged_runner or args.private_staged_canary or
+              args.private_staged_retained_usage)
     args.work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.work) as temporary:
         root = Path(temporary).resolve()
@@ -185,7 +210,9 @@ def main():
                 args.private_lookup_reviewed_host_relay or args.private_lookup_reviewed_http or
                 args.private_lookup_reviewed_http_assigned_loss or args.private_lookup_reviewed_http_ingress_abort or
                 args.private_lookup_reviewed_http_controlled_permit or args.private_lookup_reviewed_http_capacity or
-                args.private_lookup_reviewed_http_supervised_debt):
+                args.private_lookup_reviewed_http_supervised_debt or args.private_lookup_reviewed_http_renewal or
+                args.private_lookup_reviewed_http_wall or
+                args.private_lookup_reviewed_http_host_governance):
             lookup_preflight(args, root, bin_dir, library)
             return
         stream_v2 = args.scoped_stream_v2 or args.confined_stream_v2
@@ -197,7 +224,9 @@ def main():
                           "scoped-stream-abi-v2.nra" if stream_v2 else "scoped-heap-app-binding.nra")
         shutil.copy2(args.fixtures / binding_source, preview)
         image = root / "app.nvr"
-        if duplex:
+        if args.private_staged_retained_usage:
+            source = "scoped-retained-usage-app.nra"
+        elif duplex:
             source = "scoped-duplex-app-v3.nra"
         elif stream_v2:
             source = "scoped-stream-app-v2.nra"
@@ -217,6 +246,34 @@ def main():
             foreign = root / "forbidden.nvr"
             preview.write_text(preview.read_text().replace("neura.service.scoped.duplex.permit", "neura.app.config", 1))
             subprocess.run([bin_dir / "neura", "build", args.fixtures / source, "-o", foreign], check=True, timeout=20)
+            if args.private_staged_retained_usage:
+                private_staged_runner.verify_retained_usage(args.fixture, image, prior, foreign)
+                if args.credited_runner:
+                    cold, denied = root / "cold-receipt.nvr", root / "cold-provider-denied.nvr"
+                    for compiled, name in [(cold, "credited-receipt-app.nra"), (denied, "prepared-config-boundary.nra")]:
+                        subprocess.run([bin_dir / "neura", "build", args.fixtures / name, "-o", compiled],
+                                       check=True, timeout=30)
+                    cold_pin = private_staged_runner.approval(cold)
+                    hot_pin = private_staged_runner.approval(image)
+                    cold_record = private_credited_isolated.approval(cold_pin)
+                    hot_record = private_staged_runner.retained_manifest(image)
+                    # Even with the matching digest of the other artifact,
+                    # the correct role's typed child verification still
+                    # happens before binding. A crossed envelope is denied
+                    # earlier, by the operator policy (not just its digest).
+                    private_staged_runner.refuses(args.fixture, cold,
+                        private_staged_runner.retained_manifest(cold), "authenticate")
+                    private_staged_runner.refuses(args.fixture, cold, cold_record,
+                                                  "unsupported trusted retained App manifest")
+                    for record, diagnostic in [(private_credited_isolated.approval(hot_pin), ""),
+                                               (hot_record, "unsupported trusted credited App manifest")]:
+                        refused = subprocess.run([args.credited_runner, "--trusted-credited-isolated", record, image],
+                                                 capture_output=True, text=True, timeout=5)
+                        assert refused.returncode == 1 and not refused.stdout and (
+                            not diagnostic or diagnostic in refused.stderr), refused
+                    private_credited_isolated.use_runner(args.credited_runner, cold_pin, cold, "receipt", denied)
+                    print("exact operator lifecycle matrix: cold and retained App media cannot exchange authority")
+                return
             if args.private_staged_canary:
                 private_staged_runner.verify_canary(args.fixture, image, prior, foreign)
                 return

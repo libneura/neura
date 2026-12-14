@@ -1,5 +1,6 @@
 #pragma once
 
+#include "machine.hpp"
 #include "parallel_trace.hpp"
 #include "resident_fifo_authority.hpp"
 
@@ -27,8 +28,9 @@ private:
 // only under this profile's manifest and the exact owned image and input.
 class ResidentFifoTranscript final : public ResidentFifoAuthority {
 public:
-    enum class Phase : std::uint8_t { Selected = 224, Block, Completed, Trapped };
-    enum class Policy : std::uint8_t { Cohort, NumericAdoption };
+    enum class Phase : std::uint8_t { Selected = 224, Block, Completed, Trapped, GlobalStepDenied, HostIssue, HostCancel, HostAnswer };
+    enum class Policy : std::uint8_t { Cohort, NumericAdoption, GlobalStepDenial, ScalarHost, ScalarHostPair };
+    static constexpr std::uint64_t denial_limit = 1024;
     static constexpr std::size_t max_records = 8192;
 
     ResidentFifoTranscript(std::span<const std::uint8_t> media, std::vector<std::string> arguments,
@@ -59,6 +61,95 @@ public:
     const std::optional<ResidentFifoSite>& first_adoption_offer() const noexcept { return first_adoption_offer_; }
     std::size_t cancelled_adoption_offers() const noexcept { return cancelled_adoption_offers_; }
     bool numeric_adoption() const noexcept override { return policy_ == Policy::NumericAdoption; }
+
+    bool scalar_host() const noexcept override { return host_policy(policy_); }
+    bool scalar_host_pair() const noexcept override { return policy_ == Policy::ScalarHostPair; }
+    const std::optional<ResidentFifoSite>& host_peer() const noexcept { return host_peer_; }
+
+    void host_issue(const ResidentHostCut& cut) override {
+        set_cut(cut.site, Phase::HostIssue);
+        if (!scalar_host() || host_ || pending_ || !cut.site.task || !cut.scope || next_host_ != cut.sequence ||
+            last_block_ != cut.site)
+            bad_host("invalid ordinary scalar host issue");
+        const auto issue = host_op(cut, Phase::HostIssue);
+        if (gate_) expect(issue);
+        else {
+            auto issue_slot = journal_->reserve();
+            auto cancel_slot = journal_->reserve();
+            auto answer_slot = journal_->reserve();
+            if (!issue_slot || !cancel_slot || !answer_slot ||
+                !issue_slot->commit([&]() noexcept { return issue; }))
+                bad_host("FIFO journal could not reserve host issue, cancel and settlement");
+            host_cancel_credit_.emplace(std::move(*cancel_slot));
+            host_answer_credit_.emplace(std::move(*answer_slot));
+        }
+        host_ = HeldHost{cut, false, {}};
+        ++next_host_;
+        ++committed_;
+    }
+
+    void host_cancel(const ResidentHostCut& cut) override {
+        set_cut(cut.site, Phase::HostCancel);
+        if (!same_host(cut) || host_->noticed || host_->waiting)
+            bad_host("resident host cancel has no exact live request");
+        const auto notice = host_op(cut, Phase::HostCancel);
+        if (gate_) expect(notice);
+        else if (!host_cancel_credit_ || !host_cancel_credit_->commit([&]() noexcept { return notice; }))
+            bad_host("FIFO journal lost its reserved host notice");
+        host_cancel_credit_.reset();
+        host_->noticed = true;
+        ++committed_;
+    }
+
+    void host_waiting(const ResidentHostCut& cut) override {
+        set_cut(cut.site, Phase::HostAnswer);
+        if (!same_host(cut) || host_->waiting)
+            bad_host("resident host requires settlement at its first canonical Waiting");
+        host_->waiting = cut.site;
+    }
+
+    std::uint64_t host_settle(const ResidentHostCut& cut, std::optional<std::uint64_t> captured) override {
+        set_cut(cut.site, Phase::HostAnswer);
+        if (!same_host(cut) || host_->waiting != cut.site || captured.has_value() != recording())
+            bad_host("resident host settlement outside its canonical Waiting");
+        auto answer = host_op(cut, Phase::HostAnswer);
+        if (gate_) {
+            const auto matched = gate_->observe(answer, [](std::uint64_t bits, const void* noticed) noexcept {
+                return ResidentHostProfile::valid_answer(bits, *static_cast<const bool*>(noticed));
+            }, &host_->noticed);
+            if (matched.status != parallel_trace::GateStatus::committed || !matched.observation)
+                bad_host("resident virtual answer diverged before VM delivery");
+            answer.result = *matched.observation;
+        } else {
+            if (!ResidentHostProfile::valid_answer(*captured, host_->noticed))
+                bad_host("resident copied answer is outside the closed scalar policy");
+            answer.result = *captured;
+            if (!host_answer_credit_ || !host_answer_credit_->commit([&]() noexcept { return answer; }))
+                bad_host("FIFO journal lost its reserved scalar answer");
+        }
+        host_cancel_credit_.reset();
+        host_answer_credit_.reset();
+        host_.reset();
+        ++settled_hosts_;
+        ++committed_;
+        return answer.result;
+    }
+
+    std::optional<std::uint64_t> global_step_denial_limit() const noexcept override {
+        return policy_ == Policy::GlobalStepDenial ? std::optional{denial_limit} : std::nullopt;
+    }
+
+    void deny_global_step(const ResidentFifoSite& site, std::uint64_t ceiling) override {
+        set_cut(site, Phase::GlobalStepDenied);
+        if (!global_step_denial_limit() || pending_ || denial_ || site.step != denial_limit ||
+            ceiling != denial_limit || (recording() && !third_poll_))
+            fail(recording() ? Reason::Incomplete : Reason::Mismatch,
+                 "FIFO budget denial lacks the exact hard ceiling or prior native cohort");
+        // One denied attempt at the next step, not a committed Block row.
+        // Matching it cannot spend a guest step or expose a trap.
+        single({site.task, pc(site), site.step, site.tick, ceiling, 1, Kind::shared, tag(Phase::GlobalStepDenied)});
+        denial_ = site;
+    }
 
     void reserve_adoption(const ResidentFifoSite& site) override {
         set_cut(site, Phase::Block);
@@ -162,6 +253,12 @@ public:
                 fail(Reason::Incomplete, "FIFO journal lost its reserved block");
             block_credit_.reset();
         }
+        if (native_ == NativeProof::host_peer) {
+            if (!scalar_host_pair() || !host_ || host_->waiting || !pending_ ||
+                host_->origin.site.task == pending_->task || fault ||
+                (selected >> 32) != static_cast<unsigned>(nvr::ExitKind::Continue)) std::terminate();
+            if (!host_peer_) host_peer_ = pending_;
+        }
         if (native_ == NativeProof::third_poll) third_poll_ = pending_;
         if (native_ == NativeProof::middle_trap) middle_trap_ = pending_;
         if (native_ == NativeProof::adopted_poll) {
@@ -189,6 +286,18 @@ public:
 
     void terminal(const ResidentFifoSite& site, bool trapped, std::uint64_t code,
                   std::uint64_t result, const std::string& detail) override {
+        if (global_step_denial_limit()) {
+            if (!trapped || code != (std::uint64_t(TrapKind::StepLimit) << 32) || !denial_ ||
+                *denial_ != site || pending_ || phase_ != Phase::GlobalStepDenied)
+                fail(recording() ? Reason::Incomplete : Reason::Mismatch,
+                     "FIFO resource denial did not lead to its exact canonical StepLimit");
+            // The resource event was checked before fault publication.
+            // Sealing still waits for the real trap and worker teardown.
+            if (gate_ && gate_->finish(0).status != parallel_trace::GateStatus::complete)
+                fail(Reason::Mismatch, "FIFO resource denial did not reach the closed archive footer");
+            terminal_ = true;
+            return;
+        }
         const auto phase = trapped ? Phase::Trapped : Phase::Completed;
         set_cut(site, phase);
         if (pending_) fail(recording() ? Reason::Incomplete : Reason::Mismatch,
@@ -197,6 +306,10 @@ public:
             if (trapped || (recording() && !confirmed_adoption_))
                 fail(recording() ? Reason::Incomplete : Reason::Mismatch,
                      "adopted FIFO requires a completed run and genuine A and two B rows for capture");
+        } else if (scalar_host()) {
+            if (trapped || host_ || !settled_hosts_ || settled_hosts_ != next_host_ ||
+                (recording() && scalar_host_pair() && !host_peer_))
+                bad_host("closed resident host tape requires a completed run and all real waits settled");
         } else if (recording() && ((trapped && middle_trap_ != site) || (!trapped && !third_poll_))) {
             fail(Reason::Incomplete, "FIFO capture lacks the required actual multiworker terminal witness");
         }
@@ -234,12 +347,19 @@ public:
         block_credit_.reset();
         adoption_credit_.reset();
         admission_.reset();
+        host_cancel_credit_.reset();
+        host_answer_credit_.reset();
+        host_.reset();
     }
 
 private:
     using Reason = ResidentFifoRejected::Reason;
     using Kind = parallel_trace::Kind;
     using Operation = parallel_trace::Operation;
+
+    static bool host_policy(Policy policy) noexcept {
+        return policy == Policy::ScalarHost || policy == Policy::ScalarHostPair;
+    }
 
     static std::size_t checked_capacity(std::size_t capacity) {
         if (capacity > max_records) throw parallel_trace::InvalidCapture("FIFO capture capacity exceeds profile limit");
@@ -249,14 +369,24 @@ private:
                                  const parallel_trace::Manifest& manifest, std::span<const std::uint8_t> bytes) {
         // A foreign, truncated or unsealed new-profile archive cannot
         // reach image parsing or any actual Execution/guest argv.
-        if (policy == Policy::NumericAdoption) (void)parallel_trace::decode(bytes, manifest, max_records);
+        if (policy != Policy::Cohort) (void)parallel_trace::decode(bytes, manifest, max_records);
         return load(media, policy);
     }
     static nvr::Image load(std::span<const std::uint8_t> media, Policy policy) {
         if (media.size() > (2U << 20)) throw parallel_trace::InvalidCapture("oversized FIFO image");
         auto image = nvr::load(media);
-        if (!image.transferable_layouts || !image.imports.empty() || !image.callbacks.empty() || image.native_library)
+        if (!image.transferable_layouts || !image.callbacks.empty() || image.native_library ||
+            (host_policy(policy) ? !ResidentHostProfile::matches(image) : !image.imports.empty()))
             throw parallel_trace::InvalidCapture("FIFO transcript cannot bind foreign effects");
+        if (policy == Policy::GlobalStepDenial) {
+            for (const auto& fn : image.functions) {
+                if (fn.max_steps) throw parallel_trace::InvalidCapture("FIFO global denial excludes per-call ceilings");
+                for (const auto& block : fn.blocks) for (const auto& exit : block.exits)
+                    if (exit.kind == nvr::ExitKind::Scheduler && exit.scheduler == nvr::SchedulerOp::ScopeEnter &&
+                        !exit.arguments.empty())
+                        throw parallel_trace::InvalidCapture("FIFO global denial excludes scope ceilings");
+            }
+        }
         if (policy == Policy::NumericAdoption) {
             for (const auto& fn : image.functions) {
                 if (fn.max_steps) throw parallel_trace::InvalidCapture("adopted FIFO cannot bind call budgets");
@@ -290,6 +420,13 @@ private:
         if (policy == Policy::NumericAdoption) {
             if (!args.empty()) throw parallel_trace::InvalidCapture("adopted FIFO accepts only the closed empty-argv profile");
             hash.update("Resident numeric adoption logical cuts 1: Tier0 q1 W2-record W1-replay host-free max32 tasks max100000 steps; fixed default resources; completed only");
+        } else if (policy == Policy::GlobalStepDenial) {
+            if (!args.empty()) throw parallel_trace::InvalidCapture("FIFO global denial accepts only the closed empty-argv profile");
+            hash.update("Resident FIFO global budget denial 1: Tier0 q1 W3-record W1-replay host-free max32 tasks max1024 steps; other defaults; denial-only terminal");
+        } else if (policy == Policy::ScalarHostPair) {
+            hash.update("Resident FIFO scalar HostWait peer 1: actual W2 capture fresh W1 replay q1 Tier0 max4 tasks max4096 steps max1600 heap one pending no clock; bounded pure peer across real Poll; first Waiting; completed only");
+        } else if (policy == Policy::ScalarHost) {
+            hash.update("Resident FIFO closed scalar HostWait 1: W1 q1 Tier0 max4 tasks max4096 steps max1600 heap and one pending no clock; typed noarg i32/u32 stub v1; first Waiting; completed only");
         } else {
             hash.update("Resident FIFO logical cuts 1: Tier0 q1 host-free max32 tasks max100000 steps; fixed default resource limits");
         }
@@ -314,15 +451,43 @@ private:
         return {row.task, row.site, row.occurrence, row.object, row.kind, row.phase};
     }
 
+    struct HeldHost {
+        ResidentHostCut origin;
+        bool noticed;
+        std::optional<ResidentFifoSite> waiting;
+    };
+    bool same_host(const ResidentHostCut& cut) const noexcept {
+        return scalar_host() && host_ && host_->origin.scope == cut.scope &&
+            host_->origin.sequence == cut.sequence && host_->origin.site.task == cut.site.task &&
+            pc(host_->origin.site) == pc(cut.site);
+    }
+    static Operation host_op(const ResidentHostCut& cut, Phase phase) noexcept {
+        const auto& site = cut.site;
+        if (phase == Phase::HostAnswer)
+            return {site.task, pc(site), cut.sequence, site.tick, site.step, 0, Kind::answer, tag(phase)};
+        return {site.task, pc(site), cut.sequence, cut.scope, site.tick, site.step,
+                phase == Phase::HostIssue ? Kind::intent : Kind::shared, tag(phase)};
+    }
+
+    [[noreturn]] void bad_host(const char* detail) {
+        fail(recording() ? Reason::Incomplete : Reason::Mismatch, detail);
+    }
+
     void admit_archive(const parallel_trace::Capture& capture) const {
         if (capture.events.empty() || capture.outcome != 0)
             throw parallel_trace::InvalidCapture("FIFO archive missing its terminal");
         std::uint64_t task = 0, tick = 0, step = 0;
-        bool terminal = false;
+        bool terminal = false, expects_host_issue = false, host_notice = false;
+        std::uint64_t host_sequence = 0, host_pc = 0;
+        std::optional<Operation> host_receipt;
         for (std::size_t i = 0; i < capture.events.size(); ++i) {
             const auto& op = capture.events[i].operation;
-            if (op.kind != Kind::shared || op.task == UINT64_MAX || terminal)
-                throw parallel_trace::InvalidCapture("foreign or post-terminal FIFO operation");
+            const auto phase = static_cast<Phase>(op.phase);
+            const auto kind = scalar_host() && phase == Phase::HostIssue ? Kind::intent :
+                              scalar_host() && phase == Phase::HostAnswer ? Kind::answer : Kind::shared;
+            if (op.kind != kind || op.task == UINT64_MAX || terminal ||
+                (expects_host_issue && phase != Phase::HostIssue))
+                throw parallel_trace::InvalidCapture("foreign, missing, or post-terminal FIFO operation");
             const auto function = static_cast<std::uint32_t>(op.site >> 32);
             const auto cursor = static_cast<std::uint32_t>(op.site);
             const bool has_block = function < image_.functions.size() && cursor < image_.functions[function].blocks.size();
@@ -335,19 +500,59 @@ private:
                 }
                 break;
             case Phase::Block:
-                if (has_block && op.task == task && op.object == tick && op.occurrence == step + 1) {
+                if (has_block && op.task == task && op.object == tick && op.occurrence == step + 1 &&
+                    (!global_step_denial_limit() || step < denial_limit)) {
                     const auto& block = image_.functions[function].blocks[cursor];
                     const auto index = static_cast<std::uint32_t>(op.input);
                     if (op.input == UINT64_MAX ? op.result < image_.graphs[block.graph].nodes.size() :
                         index < block.exits.size() && (op.input >> 32) == static_cast<unsigned>(block.exits[index].kind)) {
                         ++step;
+                        if (scalar_host() && op.input != UINT64_MAX && block.exits[index].kind == nvr::ExitKind::Host) {
+                            expects_host_issue = true;
+                            host_pc = op.site;
+                        }
                         continue;
                     }
                 }
                 break;
+            case Phase::HostIssue:
+                if (scalar_host() && expects_host_issue && !host_receipt && op.site == host_pc &&
+                    op.task && op.task == task && op.object && op.occurrence == host_sequence &&
+                    op.input == tick && op.result == step) {
+                    expects_host_issue = false;
+                    host_receipt = op;
+                    host_notice = false;
+                    continue;
+                }
+                break;
+            case Phase::HostCancel:
+                if (scalar_host() && host_receipt && !host_notice && op.task == host_receipt->task &&
+                    op.site == host_receipt->site && op.occurrence == host_receipt->occurrence &&
+                    op.object == host_receipt->object && op.input == tick && op.result == step) {
+                    host_notice = true;
+                    continue;
+                }
+                break;
+            case Phase::HostAnswer:
+                if (scalar_host() && host_receipt && op.task == host_receipt->task &&
+                    op.site == host_receipt->site && op.occurrence == host_receipt->occurrence &&
+                    op.object == tick && op.input == step && ResidentHostProfile::valid_answer(op.result, host_notice)) {
+                    host_receipt.reset();
+                    ++host_sequence;
+                    continue;
+                }
+                break;
+            case Phase::GlobalStepDenied:
+                if (global_step_denial_limit() && has_block && op.task == task && op.object == tick &&
+                    op.occurrence == step && step == denial_limit && op.input == denial_limit && op.result == 1) {
+                    terminal = true;
+                    continue;
+                }
+                break;
             case Phase::Completed:
             case Phase::Trapped:
-                if (numeric_adoption() && op.phase == tag(Phase::Trapped)) break;
+                if (global_step_denial_limit() || (numeric_adoption() && phase == Phase::Trapped) ||
+                    (scalar_host() && (phase == Phase::Trapped || host_receipt || !host_sequence))) break;
                 if (has_block && op.task == task && op.object == tick && op.occurrence == step &&
                     (op.phase != tag(Phase::Completed) || (!op.task && !op.input))) {
                     terminal = true;
@@ -391,10 +596,13 @@ private:
     std::optional<parallel_trace::Journal> journal_;
     std::optional<parallel_trace::Gate> gate_;
     std::optional<parallel_trace::Journal::Ticket> block_credit_, adoption_credit_;
+    std::optional<parallel_trace::Journal::Ticket> host_cancel_credit_, host_answer_credit_;
+    std::optional<HeldHost> host_;
+    std::uint64_t next_host_ = 0, settled_hosts_ = 0;
     std::optional<ResidentFifoSite> admission_, first_adoption_offer_, adopted_a_, adopted_b_;
     std::optional<AdoptedWave> confirmed_adoption_;
     std::size_t cancelled_adoption_offers_ = 0;
-    std::optional<ResidentFifoSite> pending_, cut_, third_poll_, middle_trap_, last_block_;
+    std::optional<ResidentFifoSite> pending_, cut_, third_poll_, middle_trap_, last_block_, denial_, host_peer_;
     std::optional<ResidentFifoAbortedWave> abandoned_wave_;
     std::optional<NativeProof> native_;
     std::optional<Phase> phase_;

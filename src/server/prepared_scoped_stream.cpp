@@ -15,6 +15,8 @@ namespace neura::server {
 using namespace worker;
 using namespace std::chrono_literals;
 namespace transport = scoped_stream_wire;
+static_assert(RetainedPrivateApp::requests==transport::lanes &&
+              RetainedPrivateApp::body_bytes==worker::bounded_ingress::body_limit);
 
 // The sole wire/controller owner. A connection writer may retain only a
 // copied offer and its local projection, never a descriptor or guest slot.
@@ -1023,6 +1025,15 @@ PreparedScopedStreamSupervisor::Phase PreparedScopedStreamSupervisor::join() {
 }
 pid_t PreparedScopedStreamSupervisor::process_identity() const noexcept { return state_->pid; }
 
+RecoverableScopedDuplex::RetainedApproval RecoverableScopedDuplex::RetainedApproval::pin(
+        const std::filesystem::path& path,std::string_view manifest) {
+    const auto pinned=Lifecycle::parse_pin(manifest);
+    return RetainedApproval(PreparedScopedStreamImage::pin(path,pinned.digest),pinned.explicit_record);
+}
+
+RecoverableScopedDuplex::RecoverableScopedDuplex(RetainedApproval approved)
+    : RecoverableScopedDuplex(std::move(approved.image_)) {}
+
 RecoverableScopedDuplex::RecoverableScopedDuplex(PreparedScopedStreamImage image)
     : image_(std::move(image)), worker_(Worker::prepare_duplex(image_)) {}
 
@@ -1053,12 +1064,27 @@ RecoverableScopedDuplex::ConnectionOwner::~ConnectionOwner() {
 RecoverableScopedDuplex::Result RecoverableScopedDuplex::serve_duplex_loopback(
         const http::RequestHead& head, http::RequestBody& body, http::ResponseWriter& writer, std::string_view peer,
         Clock::time_point deadline, const std::function<bool()>& disconnected) {
+    return serve_generation(std::nullopt,head,body,writer,peer,deadline,disconnected);
+}
+
+RecoverableScopedDuplex::Result RecoverableScopedDuplex::serve_bound_duplex_loopback(
+        std::uint64_t accepted_generation,const http::RequestHead& head,http::RequestBody& body,
+        http::ResponseWriter& writer,std::string_view peer,Clock::time_point deadline,
+        const std::function<bool()>& disconnected) {
+    return serve_generation(accepted_generation,head,body,writer,peer,deadline,disconnected);
+}
+
+RecoverableScopedDuplex::Result RecoverableScopedDuplex::serve_generation(
+        std::optional<std::uint64_t> exact_generation,const http::RequestHead& head,
+        http::RequestBody& body,http::ResponseWriter& writer,std::string_view peer,
+        Clock::time_point deadline,const std::function<bool()>& disconnected) {
     if (peer != "127.0.0.1" || deadline > Clock::now() + 4s)
         throw std::invalid_argument("recoverable scoped duplex needs a bounded IPv4 loopback request");
     Worker* owned = nullptr;
     {
         const std::lock_guard lock(state_lock_);
-        if (connection_owners_ < transport::lanes && (owned = ready(generation_))) ++connection_owners_;
+        const auto selected=exact_generation.value_or(generation_);
+        if (connection_owners_ < transport::lanes && (owned = ready(selected))) ++connection_owners_;
     }
     if (!owned) {
         if (writer.start(503, {}, 0) == http::StreamStatus::Ready) (void)writer.finish();

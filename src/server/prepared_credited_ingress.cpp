@@ -15,9 +15,10 @@ using namespace worker;
 using namespace std::chrono_literals;
 namespace credit_wire = worker::bounded_ingress;
 constexpr MuxLimits wire_limits{3, 2048, 6144, 8, 24, 2, 1024};
-constexpr std::size_t owner_slots = 2, response_limit = 512;
+constexpr std::size_t owner_slots=ColdPrivateApp::requests, response_limit=ColdPrivateApp::http_response_buffer;
 constexpr auto cleanup_grace = 250ms;
-static_assert(BodylessAppExchange::max_bounded_ingress == credit_wire::body_limit);
+static_assert(BodylessAppExchange::max_bounded_ingress == credit_wire::body_limit &&
+              ColdPrivateApp::body_bytes==credit_wire::body_limit);
 
 bool closed(MuxIo status) {
     return status == MuxIo::Closed || status == MuxIo::Error || status == MuxIo::Protocol;
@@ -77,7 +78,7 @@ struct PreparedCreditedIngress::State {
 
     State(PreparedMuxProcess process, Clock::time_point start, Clock::time_point ready_by)
         : process_(std::move(process)), child_(process_.pid()), tokens_(process_.receive_anchors(ready_by)),
-          clock_received_(MuxClock::now().value()), renew_by_(start + 4s),
+          clock_received_(MuxClock::now().value()), renew_by_(start + ColdPrivateApp::normal_lifetime),
           wire_(process_.release_socket(), PeerRole::Host, wire_limits, 1024, 111),
           wake_(signal_.subscribe().value()) {
         reactor_ = std::jthread([this] { run(); });
@@ -454,16 +455,24 @@ PreparedCreditedIngress::PreparedCreditedIngress(PreparedMuxProcess process, Clo
     : state_(std::make_unique<State>(std::move(process), start, ready_by)) {}
 PreparedCreditedIngress::~PreparedCreditedIngress() = default;
 
-std::unique_ptr<PreparedCreditedIngress> PreparedCreditedIngress::prepare(const PreparedMuxImage& pin) {
+PreparedCreditedIngress::Approval PreparedCreditedIngress::Approval::pin(
+        const std::filesystem::path& path,std::string_view manifest) {
+    const auto pinned=Lifecycle::parse_pin(manifest);
+    return Approval(worker::PreparedMuxImage::pin(path,pinned.digest));
+}
+
+std::unique_ptr<PreparedCreditedIngress> PreparedCreditedIngress::prepare(Approval approved) {
     const auto now = Clock::now(), ready_by = now + 2s;
+    // Keep the same sealed bytes through the exact role's credentialed
+    // Ready, typed provider binding, cold startup check and anchor bank.
     return std::unique_ptr<PreparedCreditedIngress>(new PreparedCreditedIngress(
-        PreparedMuxProcess::start_credited_ingress(pin, MuxClock::anchor_count, ready_by), now, ready_by));
+        PreparedMuxProcess::start_credited_ingress(approved.image_, MuxClock::anchor_count, ready_by), now, ready_by));
 }
 
 PreparedCreditedIngress::Result PreparedCreditedIngress::serve_loopback(
         const http::RequestHead& head, http::RequestBody& body, http::ResponseWriter& writer,
         std::string_view peer, Clock::time_point deadline, const std::function<bool()>& disconnected) {
-    if (peer != "127.0.0.1" || deadline > Clock::now() + 4s)
+    if (peer != Lifecycle::loopback || deadline > Clock::now()+Lifecycle::normal_lifetime)
         throw std::invalid_argument("credited ingress requires a bounded IPv4 loopback request");
     if (!bounded_head(head, peer)) {
         write_owned(writer, {431, {}, {}});

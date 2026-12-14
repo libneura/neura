@@ -1,0 +1,10 @@
+import Std.Program as program;
+import Std.Service.Treeseed as seedtree;
+
+const startup_record = func(config: int64) -> seedtree.Root => seedtree.create(config);
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last held = startup_record(3);
+        return if (held.base() != 0) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

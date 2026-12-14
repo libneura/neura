@@ -1,0 +1,62 @@
+// Private SDK service: returns each accepted upload's byte count and the
+// service's cumulative tally. One guarded root is initialized for the
+// retained service; independent child scopes own every request.
+import Std.Program as program;
+import Std.Concurrent.Guarded as guarded;
+import Std.Service.ScopedDuplex as wire;
+
+const Totals = class (
+    let bytes: int;
+    export const init = func() { bytes = 100; };
+    export const add = func(count: int) -> int { bytes += count; return bytes; };
+);
+const initialize = func -> Totals => new Totals();
+const respond = func(shared: guarded.Guarded<Totals>, input: (uint64, string, List<uint8>)) {
+    match (wire.permit(input[0])) {
+        wire.Done.Error(_) => { return; },
+        wire.Done.Ok => {},
+    }
+    last length = input[2].length;
+    last total = shared.with<int>(new func(state: Totals) -> int => state.add(length));
+    match (wire.open(input[0], 200 as uint32)) {
+        wire.Done.Error(_) => { return; },
+        wire.Done.Ok => {},
+    }
+    match (wire.chunk(input[0], "accepted=" + length.to_string() + ";total=" + total.to_string() + "|done")) {
+        wire.Done.Error(_) => { return; },
+        wire.Done.Ok => {},
+    }
+    let _ = wire.close(input[0]);
+};
+const accepted = func(shared: guarded.Guarded<Totals>, input: (uint64, string, List<uint8>)) -> bool {
+    respond(shared, input);
+    return true;
+};
+const one = func(shared: guarded.Guarded<Totals>) -> bool {
+    return match (wire.receive()) {
+        wire.Assigned.Error(_) => false,
+        wire.Assigned.Ok(input) => accepted(shared, input),
+    };
+};
+const lane = func(shared: guarded.Guarded<Totals>) -> bool {
+    let running = true;
+    while (running) {
+        scope {
+            last request_scope = spawn one(shared);
+            running = request_scope.join();
+        }
+    }
+    return true;
+};
+let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last shared = guarded.create<Totals>(initialize);
+        scope {
+            last first = spawn lane(shared);
+            last second = spawn lane(shared);
+            let _ = first.join();
+            let _ = second.join();
+        }
+        return program.ExitCode.Ok;
+    };
+);

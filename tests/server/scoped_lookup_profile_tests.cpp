@@ -65,13 +65,14 @@ public:
         if (after_commit) http.paused_grant_flush_slot_=slot;
         else http.paused_permit_slot_=slot;
     }
-    static ReviewedLookupSupervisor supervised(worker::PreparedMuxImage image,std::string bytes,std::string pin) {
+    static ReviewedLookupSupervisor supervised(worker::PreparedMuxImage image,std::string bytes,std::string pin,
+                                                ReviewedLookupSupervisor::Policy policy={}) {
         read_ = release_ = false;
         reads_ = 0;
         return ReviewedLookupSupervisor(std::move(image),std::move(bytes),std::move(pin),
             [](std::uint64_t id,std::string data,std::string_view digest) {
                 return Owner(id,std::move(data),digest,load);
-            });
+            },policy);
     }
     static Owner open(std::string bytes, std::uint64_t generation=1) {
         read_ = release_ = false;
@@ -765,7 +766,8 @@ public:
 
     static void reviewed_host_relay(const char* path,bool http_service=false,bool assigned_loss=false,
                                     bool ingress_abort=false,bool controlled=false,bool capacity=false,
-                                    bool supervised_debt=false) {
+                                    bool supervised_debt=false,bool renewable=false,bool stale_credit=false,
+                                    bool wall=false,bool host_governance=false) {
         using namespace lookup_prepared_fixture;
         using Relay=PreparedReviewedLookupRelay;
         using Exchange=Relay::Exchange;
@@ -789,11 +791,122 @@ public:
         std::string catalog(reinterpret_cast<const char*>(bytes.get()),static_cast<std::size_t>(size));
         close.reset();
         const auto pin=util::sha256_hex(catalog);
+        if (wall) {
+            using Probe=private_lookup::OwnerProbe;
+            using namespace std::chrono_literals;
+            auto service=Probe::held_http(image,catalog,pin,reviewed_lookup_wire::Mode::EscrowWallLease);
+            struct Unblock { ~Unblock() { Probe::release(); } } unblock;
+            const auto original=service.relay_.cap_;
+            const auto started=service.relay_.started_;
+            const auto hard=service.relay_.hard_cap_;
+            const auto pid=service.pid();
+            if (assigned_loss || stale_credit) {
+                std::this_thread::sleep_until(started+1800ms);
+                const auto cutoff=Clock::now()+250ms;
+                if (assigned_loss) {
+                    service.relay_.hold_wall_ack_for_test_=true;
+                    require(!service.renew_idle_wall(2500ms,cutoff) && service.relay_.held_valid_wall_ack_for_test_ &&
+                            service.relay_.control_generation_==2 && service.relay_.cap_==original,
+                            "late wall Ack reopened expired or uncommitted host authority");
+                } else {
+                    service.relay_.remember_wall_ack_for_test_=true;
+                    require(service.renew_idle_wall(2500ms,cutoff) && service.relay_.remembered_wall_ack_for_test_,
+                            "could not obtain first real wall/anchor Ack");
+                    const auto first_cap=service.relay_.cap_;
+                    const auto first_bank=service.relay_.bank_;
+                    service.relay_.stale_wall_ack_for_test_=service.relay_.remembered_wall_ack_for_test_;
+                    std::this_thread::sleep_until(started+2500ms);
+                    require(!service.renew_idle_wall(2500ms,Clock::now()+250ms) &&
+                            service.relay_.control_generation_==4 && service.relay_.cap_==first_cap &&
+                            service.relay_.bank_==first_bank,
+                            "prior authenticated wall Ack replaced the live deadline or bank");
+                }
+                require(service.snapshot().failed && service.pid()<0 &&
+                        ::waitpid(pid,nullptr,WNOHANG)==-1 && errno==ECHILD,
+                        "ambiguous wall lease failed to reap exact child");
+            } else {
+                reviewed_lookup_http_test::retained_wall_lease(service,Probe::read,Probe::release,Probe::reads,
+                    started,original,hard,[&] {
+                        return std::pair{service.relay_.cap_,service.relay_.bank_};
+                    },[&] {
+                        // An obtained but unassigned exact local reservation
+                        // prevents bank transfer; it must not later route.
+                        const auto due=Clock::now()+200ms;
+                        PhysicalWriter unused(due);
+                        const auto responder=unused.responder(due);
+                        nvm::ServerRequest request;
+                        request.kind=nvm::ServerRequest::request; request.method="POST"; request.scheme="http";
+                        request.target="/?peer"; request.body_length=-1;
+                        request.headers={{"content-length","1"}};
+                        const auto old=service.relay_.reserve(std::move(request),"z",responder,due);
+                        require(old && !service.renew_idle_wall(2500ms,Clock::now()+200ms) &&
+                                service.relay_.abandon_reservation(*old) && service.relay_.take_before_assign(*old),
+                                "pending old-bank local reservation did not block renewal");
+                        return [&,old] {
+                            require(!service.relay_.assigned_key(*old) && !service.relay_.abandon_reservation(*old) &&
+                                    !service.relay_.take_before_assign(*old),
+                                    "historical reservation became valid under new bank");
+                        };
+                    });
+            }
+            std::cout << "bounded V4 wall renewal: "
+                      << (stale_credit?"stale Ack reaped":assigned_loss?"late Ack reaped":"same heap beyond original deadline") << '\n';
+            return;
+        }
+        if (renewable) {
+            using Probe=private_lookup::OwnerProbe;
+            auto service=Probe::held_http(image,catalog,pin,reviewed_lookup_wire::Mode::EscrowRenewal);
+            struct Unblock { ~Unblock() { Probe::release(); } } unblock;
+            if (stale_credit) {
+                const auto pid=service.pid();
+                service.relay_.remember_credit_ack_for_test_=true;
+                require(service.renew_idle_credit(8192,Clock::now()+std::chrono::milliseconds(300)).has_value() &&
+                        service.relay_.remembered_credit_ack_for_test_,"could not obtain real prior Ack for stale control");
+                service.relay_.stale_credit_ack_for_test_=service.relay_.remembered_credit_ack_for_test_;
+                require(!service.renew_idle_credit(8192,Clock::now()+std::chrono::milliseconds(300)) &&
+                        service.relay_.control_generation_==4 && service.snapshot().failed &&
+                        service.pid()<0 && ::waitpid(pid,nullptr,WNOHANG)==-1 && errno==ECHILD,
+                        "prior authenticated Ack authorized a different renewal");
+            } else if (assigned_loss) {
+                const auto pid=service.pid();
+                service.relay_.hold_credit_ack_for_test_=true;
+                require(!service.renew_idle_credit(8192,Clock::now()+std::chrono::milliseconds(300)) &&
+                        service.relay_.control_generation_==2 && service.relay_.charged_floor_==0 &&
+                        service.relay_.held_valid_ack_for_test_ &&
+                        service.snapshot().failed && service.pid()<0 && ::waitpid(pid,nullptr,WNOHANG)==-1 && errno==ECHILD,
+                        "late authenticated renewal Ack was retried or reopened the old worker");
+            } else reviewed_lookup_http_test::retained_credit_renewal(service,Probe::read,Probe::release,Probe::reads);
+            std::cout << "authenticated finite V4 VM-credit renewal: "
+                      << (stale_credit?"prior Ack rejected and exact child reaped":
+                          assigned_loss?"late Ack discarded and exact child reaped":"same heap, monotone credit and real SQLite") << '\n';
+            return;
+        }
         if (supervised_debt) {
             using Probe=private_lookup::OwnerProbe;
-            auto supervisor=Probe::supervised(std::move(image),std::move(catalog),pin);
+            if (host_governance) {
+                // Fail after authenticated child launch but before Owner
+                // provisioning; the construction unwinder must close/reap
+                // and repay both reserved obligation types.
+                auto invalid=Probe::supervised(worker::PreparedMuxImage::pin(path,digest),catalog,
+                    std::string(64,'0'),{1,ReviewedLookupSupervisor::Role::BoundedWall});
+                const auto before=reviewed_lookup_http_test::parent_obligations();
+                require(reviewed_lookup_http_test::no_owned_children(),
+                        "host governance fixture must start without owned children");
+                bool refused=false;
+                try { (void)invalid.start(Clock::now()+std::chrono::seconds(1)); }
+                catch (const std::invalid_argument&) { refused=true; }
+                const auto after=reviewed_lookup_http_test::parent_obligations();
+                const auto empty=invalid.snapshot();
+                require(refused && before==after && reviewed_lookup_http_test::no_owned_children() &&
+                        !empty.active && !empty.child_permits && !empty.executor_slots && !empty.wake_fd_slots,
+                        "failed startup leaked a process, FD, executor or obligation");
+            }
+            auto supervisor=Probe::supervised(std::move(image),std::move(catalog),pin,
+                host_governance ? ReviewedLookupSupervisor::Policy{1,ReviewedLookupSupervisor::Role::BoundedWall} :
+                                  ReviewedLookupSupervisor::Policy{});
             struct Unblock { ~Unblock() { Probe::release(); } } unblock;
-            reviewed_lookup_http_test::supervised_physical_debt(supervisor,Probe::read,Probe::release,Probe::reads);
+            reviewed_lookup_http_test::supervised_physical_debt(supervisor,Probe::read,Probe::release,Probe::reads,
+                                                                host_governance);
             std::cout << "supervised exact reap, retained native SQLite charge, real successor Busy then signed output\n";
             return;
         }
@@ -2645,7 +2758,60 @@ int main(int argc, char** argv) {
                     throw std::logic_error("old role accepted the escrow Capacity selector");
                 return neura::server::worker::run_prepared_reviewed_lookup_capacity(argc,argv,make);
             }
+            if (std::string_view(argv[5]) == PreparedMuxProcess::reviewed_lookup_renewal_role) {
+                const auto make=[](int fd,std::shared_ptr<const neura::nvr::Image> image,std::size_t count)
+                    -> std::unique_ptr<neura::server::worker::PreparedScopedFixture> {
+                    return std::make_unique<neura::server::PreparedReviewedLookupChild>(fd,std::move(image),count,
+                        neura::server::reviewed_lookup_wire::Mode::EscrowRenewal);
+                };
+                const auto refuses=[&](auto run) {
+                    try { (void)run(); }
+                    catch (const std::invalid_argument&) { return true; }
+                    return false;
+                };
+                if (!refuses([&]{return neura::server::worker::run_prepared_mux_worker(argc,argv);}) ||
+                    !refuses([&]{return neura::server::worker::run_prepared_reviewed_lookup_permit(argc,argv,make);}) ||
+                    !refuses([&]{return neura::server::worker::run_prepared_reviewed_lookup_capacity(argc,argv,make);}))
+                    throw std::logic_error("old role accepted the escrow Renewal selector");
+                return neura::server::worker::run_prepared_reviewed_lookup_renewal(argc,argv,make);
+            }
+            if (std::string_view(argv[5]) == PreparedMuxProcess::reviewed_lookup_wall_role) {
+                const auto make=[](int fd,std::shared_ptr<const neura::nvr::Image> image,std::size_t count)
+                    -> std::unique_ptr<neura::server::worker::PreparedScopedFixture> {
+                    return std::make_unique<neura::server::PreparedReviewedLookupChild>(fd,std::move(image),count,
+                        neura::server::reviewed_lookup_wire::Mode::EscrowWallLease);
+                };
+                const auto refuses=[&](auto run) {
+                    try { (void)run(); }
+                    catch (const std::invalid_argument&) { return true; }
+                    return false;
+                };
+                if (!refuses([&]{return neura::server::worker::run_prepared_mux_worker(argc,argv);}) ||
+                    !refuses([&]{return neura::server::worker::run_prepared_reviewed_lookup_capacity(argc,argv,make);}) ||
+                    !refuses([&]{return neura::server::worker::run_prepared_reviewed_lookup_renewal(argc,argv,make);}))
+                    throw std::logic_error("old role accepted the bounded wall selector");
+                return neura::server::worker::run_prepared_reviewed_lookup_wall(argc,argv,make);
+            }
             throw std::invalid_argument("wrong private lookup fixture role");
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-reviewed-http-wall") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::reviewed_host_relay(argv[2],true,false,false,false,false,false,false,false,true);
+            ScopedLookupVmProbe::reviewed_host_relay(argv[2],true,true,false,false,false,false,false,false,true);
+            ScopedLookupVmProbe::reviewed_host_relay(argv[2],true,false,false,false,false,false,false,true,true);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-reviewed-http-renewal") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::reviewed_host_relay(argv[2],true,false,false,false,false,false,true);
+            ScopedLookupVmProbe::reviewed_host_relay(argv[2],true,true,false,false,false,false,true);
+            ScopedLookupVmProbe::reviewed_host_relay(argv[2],true,false,false,false,false,false,true,true);
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-reviewed-http-host-governance") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::reviewed_host_relay(argv[2],true,false,false,false,false,true,false,false,false,true);
+            return 0;
         }
         if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-reviewed-http-supervised-debt") {
             if (!PreparedMuxProcess::spawn_supported()) return 77;

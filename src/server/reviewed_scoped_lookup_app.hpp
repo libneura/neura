@@ -77,6 +77,28 @@ public:
         return vm_.vm_.scoped_app_escrow_cut();
     }
 
+    bool idle_escrow_boundary() {
+        require_ready();
+        if (!initial_escrow_ || !vm_.current_ || vm_.current_->kind!=nvm::Event::Kind::Waiting || !quiescent())
+            return false;
+        const auto idle=receives();
+        return idle && std::ranges::all_of(*idle,[](const auto& r){return r.has_value();});
+    }
+
+    std::optional<nvm::Execution::ScopedAppCredit> renew_idle_escrow(std::uint64_t generation,std::uint64_t credit) {
+        require_ready();
+        if (!initial_escrow_ || !quiescent()) return {};
+        const auto idle=receives();
+        if (!idle || std::ranges::any_of(*idle,[](const auto& r){return !r;})) return {};
+        std::array<nvm::Execution::ScopedAppReceive,ScopedLookupProfileV4::lanes> pending{};
+        std::ranges::transform(*idle,pending.begin(),[](const auto& r) {
+            return nvm::Execution::ScopedAppReceive{r->task,r->sequence};
+        });
+        // Canonical Machine checks the quiescent scheduler, monotone
+        // control generation, escrow, exact receivers and hard ceiling.
+        return vm_.vm_.renew_scoped_app_credit(generation,credit,pending);
+    }
+
     // VM-local durable witness for this admitted input, independent of
     // sibling credit changes after the mint decision. This is neither
     // an actual App owner nor a transport/HTTP terminal. The transport

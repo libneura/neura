@@ -42,6 +42,7 @@ struct Result {
 Result drive(Transcript& transcript, const std::vector<std::string>& args, unsigned slice) {
     Result out{};
     auto mode = limits(transcript.recording());
+    if (const auto denial = transcript.global_step_denial_limit()) mode.max_steps = *denial;
     mode.schedule = &out.schedule;
     nvm::Execution vm(transcript.image(), args, mode, transcript);
     for (unsigned i = 0; i < 20'000; ++i) {
@@ -284,6 +285,128 @@ void verify(std::span<const std::uint8_t> raw, bool overflow) {
               << " physical_workers=3 fresh_w1=3 unspent=" << w3.workers.cohort_unspent_on_trap
               << " mismatch_precommit=4 malformed_preattach=3 legacy_exact=1 general_m6=not-qualified\n";
 }
+void verify_global_step_denial(std::span<const std::uint8_t> raw) {
+    constexpr auto policy = Transcript::Policy::GlobalStepDenial;
+    constexpr auto cap = Transcript::denial_limit;
+    const std::vector<std::string> args;
+    Transcript capture(raw, args, Transcript::max_records, policy);
+    const auto w3 = drive(capture, args, 0);
+    const auto bytes = capture.encode();
+    const auto archive = pt::decode(bytes, capture.manifest(), Transcript::max_records);
+    const auto& denied = archive.events.back().operation;
+    const auto proof = capture.third_poll();
+    const auto ordinal = archive.events.size() - 1;
+    const auto attempted = (std::uint64_t{w3.event.trap.function} << 32) | w3.event.trap.block;
+    const auto charged = std::ranges::count_if(archive.events, [](const auto& event) {
+        return phase(event.operation, Phase::Block);
+    });
+    check(proof && proof->step <= cap && witness_row(archive, *proof) < ordinal &&
+          w3.workers.cohorts_overlapped && w3.workers.cohorts_retired && w3.workers.workers_joined == 3 &&
+          w3.event.kind == nvm::Event::Kind::Trapped && w3.event.trap.kind == nvm::TrapKind::StepLimit &&
+          w3.event.trap.detail.starts_with("1024 steps") && w3.steps == cap && charged == cap &&
+          phase(denied, Phase::GlobalStepDenied) && denied.site == attempted && denied.site == pc(*capture.last_cut()) &&
+          denied.occurrence == cap && denied.object == w3.tick && denied.input == cap && denied.result == 1 &&
+          std::ranges::count_if(archive.events, [](const auto& event) {
+              return phase(event.operation, Phase::GlobalStepDenied);
+          }) == 1,
+          "global denial was not the real uncharged terminal after a native cohort");
+
+    for (unsigned slice : {0U, 1U, 7U}) {
+        Transcript replay(raw, args, bytes, policy);
+        same(w3, drive(replay, args, slice));
+        check(!replay.third_poll() && replay.incarnation() != capture.incarnation(),
+              "denial replay did not use an independent real one-worker execution");
+    }
+    auto canonical = limits(false);
+    canonical.scheduler_execution = nvm::SchedulerExecution::Reference;
+    canonical.max_steps = cap;
+    const auto legacy = nvm::record(capture.image(), {}, args, canonical);
+    auto uncaptured = limits(true);
+    uncaptured.max_steps = cap;
+    check(legacy.steps == cap && legacy.trap.kind == w3.event.trap.kind &&
+          legacy.trap.function == w3.event.trap.function && legacy.trap.block == w3.event.trap.block &&
+          legacy.trap.detail == w3.event.trap.detail &&
+          nvm::write_trace(legacy) == nvm::write_trace(nvm::record(capture.image(), {}, args, uncaptured)),
+          "global-budget capture changed the established resource trap or legacy bytes");
+
+    // Closed policy/trust is checked independently of the guest or its root.
+    refuses([&] { Transcript wrong_profile(raw, args, bytes); });
+    refuses([&] { Transcript wrong_args(raw, {"resource"}, Transcript::max_records, policy); });
+    Transcript wrong_limits(raw, args, bytes, policy);
+    refuses([&] { nvm::Execution invalid(wrong_limits.image(), args, limits(false), wrong_limits); });
+    check(!wrong_limits.incarnation() && !wrong_limits.failed(), "wrong budget entered real replay");
+    auto corrupted = archive;
+    ++corrupted.events.back().operation.input;
+    refuses([&] { Transcript invalid(raw, args, reseal(corrupted), policy); });
+    corrupted = archive;
+    ++corrupted.events.back().operation.result;
+    refuses([&] { Transcript invalid(raw, args, reseal(corrupted), policy); });
+    corrupted = archive;
+    corrupted.events.back().operation.phase = static_cast<std::uint8_t>(Phase::Trapped);
+    refuses([&] { Transcript invalid(raw, args, reseal(corrupted), policy); });
+    corrupted = archive;
+    corrupted.events.pop_back();
+    refuses([&] { Transcript invalid(raw, args, reseal(corrupted), policy); });
+
+    // A syntactically valid event at a different live code location must not
+    // inject a trap or spend an extra step. The actual VM rejects it at the
+    // denial cut, before exposing terminal state or joining its worker.
+    corrupted = archive;
+    const auto other = (attempted == 0) ? (std::uint64_t{1} << 32) : 0;
+    corrupted.events.back().operation.site = other;
+    Transcript wrong_site(raw, args, reseal(corrupted), policy);
+    auto replay_limits = limits(false);
+    replay_limits.max_steps = cap;
+    {
+        nvm::Execution vm(wrong_site.image(), args, replay_limits, wrong_site);
+        bool refused = false;
+        try { static_cast<void>(vm.advance()); }
+        catch (const Failure& failure) {
+            refused = failure.reason() == Failure::Reason::Mismatch &&
+                wrong_site.last_phase() == Phase::GlobalStepDenied && wrong_site.committed() == ordinal &&
+                wrong_site.last_cut() && pc(*wrong_site.last_cut()) == attempted && vm.steps() == cap &&
+                vm.tick() == w3.tick && vm.resident_scope_stats()->workers_joined == 0 && !wrong_site.complete();
+        }
+        check(refused, "changed live resource site escaped the pre-trap replay gate");
+        refuses([&] { static_cast<void>(vm.advance()); });
+    }
+    Transcript no_credit(raw, args, ordinal, policy);
+    auto recording_limits = limits(true);
+    recording_limits.max_steps = cap;
+    {
+        nvm::Execution vm(no_credit.image(), args, recording_limits, no_credit);
+        bool refused = false;
+        try { static_cast<void>(vm.advance()); }
+        catch (const Failure& failure) {
+            refused = failure.reason() == Failure::Reason::Incomplete &&
+                no_credit.last_phase() == Phase::GlobalStepDenied && no_credit.committed() == ordinal &&
+                no_credit.third_poll() && vm.steps() == cap && vm.tick() == w3.tick &&
+                vm.resident_scope_stats()->workers_joined == 0 && !no_credit.complete();
+        }
+        check(refused, "short capture journal consumed the resource or exposed an unrecorded trap");
+        refuses([&] { (void)no_credit.encode(); });
+    }
+    Transcript unwitnessed(raw, args, Transcript::max_records, policy);
+    {
+        nvm::Execution vm(unwitnessed.image(), args, recording_limits, unwitnessed);
+        bool refused = false;
+        try {
+            for (unsigned slice = 0; slice <= cap; ++slice)
+                check(!vm.advance_slice(1), "unwitnessed budget capture exposed a terminal");
+        } catch (const Failure& failure) {
+            refused = failure.reason() == Failure::Reason::Incomplete &&
+                unwitnessed.last_phase() == Phase::GlobalStepDenied && !unwitnessed.third_poll() &&
+                vm.steps() == cap && !vm.resident_scope_stats()->cohorts_issued;
+        }
+        check(refused, "native-coverage-free run sealed a multicore budget denial");
+        refuses([&] { (void)unwitnessed.encode(); });
+    }
+    std::cout << "typed_global_denial cap=" << cap << " charged_blocks=" << charged
+              << " native_overlap=" << w3.workers.cohorts_overlapped << " native_witness_step=" << proof->step
+              << " denied_task=" << denied.task << " tick=" << denied.object << " site=" << (denied.site >> 32)
+              << ':' << static_cast<std::uint32_t>(denied.site) << " fresh_w1=3 live_mismatch=1 "
+              << "short_capacity=1 unwitnessed_refused=1 malformed_preattach=4 legacy_exact=1\n";
+}
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -293,6 +416,7 @@ int main(int argc, char** argv) try {
     const std::vector<std::uint8_t> raw((std::istreambuf_iterator<char>(file)), {});
     verify(raw, false);
     verify(raw, true);
+    verify_global_step_denial(raw);
     for (const auto capacity : {0U, 1U, 16U}) incomplete(raw, capacity, 0, false);
     incomplete(raw, Transcript::max_records, 1, true);
     Transcript incompatible(raw, {}, 64);

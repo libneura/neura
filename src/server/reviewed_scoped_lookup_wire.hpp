@@ -114,8 +114,12 @@ inline std::vector<std::uint8_t> encode_capacity(const CapacityMessage& message)
     return bytes;
 }
 
-enum class Mode { Historical, PreReceiveAbort, ControlledPermit, EscrowCapacity };
-inline bool uses_permit(Mode mode) { return mode==Mode::ControlledPermit || mode==Mode::EscrowCapacity; }
+enum class Mode { Historical, PreReceiveAbort, ControlledPermit, EscrowCapacity, EscrowRenewal, EscrowWallLease };
+inline constexpr bool uses_credit_control(Mode mode) {
+    return mode==Mode::EscrowRenewal || mode==Mode::EscrowWallLease;
+}
+inline bool uses_escrow(Mode mode) { return mode==Mode::EscrowCapacity || uses_credit_control(mode); }
+inline bool uses_permit(Mode mode) { return mode==Mode::ControlledPermit || uses_escrow(mode); }
 
 class Routes {
 public:
@@ -262,7 +266,7 @@ private:
             // Only the exact one pending credit can precede the fence.
             const auto permit=credit::decode_credit(p.body);
             if (!permit || !row.input_credit.accept_published(*permit,row.call,row.input,row.expected)) return false;
-        } else if (mode_==Mode::EscrowCapacity && row.permit_phase==PermitPhase::None &&
+        } else if (uses_escrow(mode_) && row.permit_phase==PermitPhase::None &&
                    decode_capacity(p.body).has_value()) {
             const auto message=*decode_capacity(p.body);
             if (expired || row.stopped || row.input_credit.pending() || message.kind!=CapacityKind::Refused ||
@@ -317,7 +321,7 @@ private:
             if (row.stopped) row.input_credit.clear();
             return true;
         }
-        if (mode_==Mode::EscrowCapacity && row.permit_phase==PermitPhase::CapacityWaiting) {
+        if (uses_escrow(mode_) && row.permit_phase==PermitPhase::CapacityWaiting) {
             if (!row.capacity_refusal || expired) return false;
             auto expected=*row.capacity_refusal;
             expected.kind=CapacityKind::Ack;

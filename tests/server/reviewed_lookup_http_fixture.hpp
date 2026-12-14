@@ -5,6 +5,8 @@
 
 #include <arpa/inet.h>
 #include <charconv>
+#include <iostream>
+#include <filesystem>
 #include <sys/wait.h>
 
 namespace neura::server::reviewed_lookup_http_test {
@@ -42,11 +44,15 @@ public:
         require(::setsockopt(fd_,SOL_SOCKET,SO_LINGER,&rst,sizeof(rst))==0,"could not configure client reset");
         close();
     }
-    void send(std::string_view target,std::string_view bytes,const std::string& authority) {
+    void send(std::string_view target,std::string_view bytes,const std::string& authority,
+              std::optional<std::size_t> declared={}) {
         require(buffer_.empty(),"test mixed real HTTP request lifetimes");
         auto wire="POST "+std::string(target)+" HTTP/1.1\r\nHost: "+authority+
-            "\r\nContent-Length: "+std::to_string(bytes.size())+"\r\n\r\n"+std::string(bytes);
-        auto remaining=std::string_view(wire);
+            "\r\nContent-Length: "+std::to_string(declared.value_or(bytes.size()))+"\r\n\r\n"+std::string(bytes);
+        send_bytes(wire);
+    }
+
+    void send_bytes(std::string_view remaining) {
         const auto end=Clock::now()+250ms;
         while (!remaining.empty() && Clock::now()<end) {
             const auto count=::send(fd_,remaining.data(),remaining.size(),MSG_DONTWAIT|MSG_NOSIGNAL);
@@ -73,17 +79,20 @@ public:
         return true;
     }
 
-    std::optional<std::string> read(int expected) {
+    std::optional<std::string> read(int expected,
+                                    const char* incomplete="real HTTP response was lost or exceeded bound") {
         std::array<char,256> buffer{};
         const auto n=::recv(fd_,buffer.data(),buffer.size(),MSG_DONTWAIT);
         if (n<0 && (errno==EINTR || errno==EAGAIN || errno==EWOULDBLOCK)) return {};
-        require(n>0 && static_cast<std::size_t>(n)<=1024-buffer_.size(),"real HTTP response was lost or exceeded bound");
+        require(n>0 && static_cast<std::size_t>(n)<=1024-buffer_.size(),incomplete);
         buffer_.append(buffer.data(),static_cast<std::size_t>(n));
         const auto split=buffer_.find("\r\n\r\n");
         if (split==std::string::npos) return {};
         const auto head=std::string_view(buffer_).substr(0,split);
         auto body=std::string_view(buffer_).substr(split+4);
-        require(head.starts_with("HTTP/1.1 "+std::to_string(expected)+" "),"wrong real HTTP status");
+        if (!head.starts_with("HTTP/1.1 "+std::to_string(expected)+" "))
+            throw std::runtime_error(std::string(incomplete)+": expected "+std::to_string(expected)+
+                ", received "+std::string(head.substr(0,head.find("\r\n"))));
         if (expected!=200) {
             require(head.find("\r\nContent-Length: 0")!=std::string::npos && body.empty(),
                     "linked HTTP refusal gained a body");
@@ -824,11 +833,67 @@ inline void capacity_owner_refusal(ReviewedLookupHttp& service,auto read_held,au
             "authenticated capacity closure leaked a worker, writer or route");
 }
 
-inline void supervised_physical_debt(ReviewedLookupSupervisor& supervisor,auto read_held,auto release,unsigned (*reads)()) {
+struct ParentObligations {
+    std::size_t tasks=0,eventfds=0;
+    bool operator==(const ParentObligations&) const = default;
+};
+inline ParentObligations parent_obligations() {
+    ParentObligations count;
+    for (const auto& entry:std::filesystem::directory_iterator("/proc/self/task")) {
+        (void)entry;
+        ++count.tasks;
+    }
+    for (const auto& entry:std::filesystem::directory_iterator("/proc/self/fd")) {
+        std::error_code error;
+        const auto target=std::filesystem::read_symlink(entry.path(),error);
+        // The iterator's own descriptor isn't an eventfd.
+        if (!error && target=="anon_inode:[eventfd]") ++count.eventfds;
+    }
+    return count;
+}
+inline bool no_owned_children() {
+    // This selector owns the fixture process. A running child yields success
+    // with no status; a waitable child yields success with status. Neither is
+    // empty, and WNOWAIT leaves any waitable child for its exact owner to reap.
+    siginfo_t info{};
+    int result;
+    do {
+        result=::waitid(P_ALL,0,&info,WEXITED|WNOHANG|WNOWAIT);
+    } while (result==-1 && errno==EINTR);
+    return result==-1 && errno==ECHILD;
+}
+
+inline void supervised_physical_debt(ReviewedLookupSupervisor& supervisor,auto read_held,auto release,unsigned (*reads)(),
+                                     bool single_owner=false) {
+    const auto baseline=single_owner ? parent_obligations() : ParentObligations{};
+    const auto warm=[&] {
+        const auto current=parent_obligations();
+        return current.tasks==baseline.tasks+1 && current.eventfds==baseline.eventfds+1;
+    };
+    using Readiness=ReviewedLookupSupervisor::Readiness;
+    require(!single_owner || supervisor.status().readiness==Readiness::Unavailable,
+            "unstarted service reported ready");
     auto old=supervisor.start(Clock::now()+1s);
     require(old && !supervisor.start(Clock::now()+1s),"supervisor did not enforce one running child");
     const auto pid=old->pid();
     const auto incarnation=old->incarnation();
+    const auto provisioned=supervisor.snapshot();
+    if (single_owner) {
+        const auto status=supervisor.status(incarnation);
+        require(status.readiness==Readiness::Ready && status.incarnation==incarnation &&
+                status.pid==pid && status.anchors_remaining==8 && !status.requests &&
+                !status.physical_debt && supervisor.status(incarnation+1).readiness==Readiness::Stale &&
+                !supervisor.begin_drain(incarnation+1),
+                "authenticated readiness or stale drain authority did not match its live child");
+    }
+    require(provisioned.child_permits==1 && provisioned.executor_slots==1 && provisioned.wake_fd_slots==1 &&
+            provisioned.host_owner_limit==(single_owner?1u:2u) && !provisioned.child_reserved &&
+            !provisioned.executor_reserved && !provisioned.wake_fd_reserved && (!single_owner || warm()),
+            "parent infrastructure obligations did not match one admitted child/executor/eventfd");
+    bool watch_refused=false;
+    try { (void)old->physical_tail_watch(); }
+    catch (const std::logic_error&) { watch_refused=true; }
+    require(watch_refused,"governed service exported unaccounted eventfd lifetime");
     const http::ListenEndpoint endpoint{"127.0.0.1",0,{}};
     http::ListenerLimits bounds;
     bounds.connections=2;
@@ -876,24 +941,132 @@ inline void supervised_physical_debt(ReviewedLookupSupervisor& supervisor,auto r
     a.send("/?peer","a",authority);
     until(old,[&]{return old->snapshot().relay.assigned==2;},"old A did not commit its outer Assign");
     require(old->snapshot().relay.bound==1 && a.quiet(),"old A crossed beyond exact unsupported loss cut");
+    if (single_owner) {
+        const auto status=supervisor.status(incarnation);
+        require(status.readiness==Readiness::Saturated && status.pid==pid && status.transports==2 &&
+                status.requests==2 && status.anchors_remaining==6 && status.physical_debt &&
+                !supervisor.begin_drain(incarnation+1),
+                "real full ingress/debt was not distinguished from loss or stale agency");
+    }
     a.reset();
     until(old,[&]{return old->snapshot().host.requests==1;},"old A owner did not retire",false);
     owner_a.join();
     require(!old->tick(),"old unsupported loss did not fail closed");
     until(old,[&]{return b.closed_without_bytes();},"old B had output or no close after reap",false);
     owner_b.join();
+    if (single_owner) {
+        const auto status=supervisor.status(incarnation);
+        require(status.readiness==Readiness::Unavailable && status.incarnation==incarnation &&
+                !status.pid && status.physical_debt && !supervisor.begin_drain(incarnation),
+                "reaped old process with real provider debt still reported readiness");
+    }
     require(old->pid()<0 && ::waitpid(pid,nullptr,WNOHANG)==-1 && errno==ECHILD &&
             old->snapshot().lost_assigned==2 && !old->snapshot().writer_ops &&
             !supervisor.retire_failed(incarnation+1) && supervisor.retire_failed(incarnation) &&
             !supervisor.retire_failed(incarnation),"incorrect supervised old process retirement");
-    old.reset(); // No caller is needed to keep the dead child's physical tail charged.
+    if (!single_owner) old.reset(); // Existing two-generation path can retain its old work independently.
     require(supervisor.snapshot().retired==incarnation && !supervisor.snapshot().active &&
+            !supervisor.snapshot().child_permits && supervisor.snapshot().executor_slots==1 &&
             supervisor.snapshot().blocking_retained==1 && !supervisor.collect_retired(incarnation),
-            "exact process reap or loss of caller refunded the SQLite slot");
+            "exact process reap or loss of caller refunded the SQLite slot or infrastructure");
+    if (single_owner) {
+        require(no_owned_children(),"governance still owned a child after exact old reap");
+        require(!supervisor.start(Clock::now()+1s) && no_owned_children() && warm(),
+                "exhausted host infrastructure attempted to spawn or released a live physical owner");
+        release();
+        std::optional<private_lookup::Route> receipt;
+        until(old,[&]{
+            receipt=supervisor.collect_retired(incarnation);
+            return receipt.has_value();
+        },"old SQLite debt did not legitimately settle",false);
+        require(receipt->process==incarnation && receipt->generation==1 &&
+                !supervisor.snapshot().blocking_retained && supervisor.snapshot().executor_slots==1 &&
+                !supervisor.start(Clock::now()+1s) && no_owned_children() && warm() &&
+                !supervisor.collect_retired(incarnation),
+                "old shared responder alias released the executor/FD permit after only job settlement");
+        old.reset();
+        require(!supervisor.collect_retired(incarnation) && !supervisor.snapshot().retired &&
+                !supervisor.snapshot().executor_slots && !supervisor.snapshot().wake_fd_slots &&
+                parent_obligations()==baseline && no_owned_children(),
+                "host obligation reuse occurred before actual thread join and eventfd close");
+        auto replacement=supervisor.start(Clock::now()+1s);
+        require(replacement && replacement->incarnation()>incarnation && warm() &&
+                supervisor.snapshot().child_permits==1 && supervisor.snapshot().executor_slots==1,
+                "host-capacity replacement failed after exact infrastructure retirement");
+        const auto replacement_id=replacement->incarnation();
+        const auto replacement_pid=replacement->pid();
+        require(supervisor.status(incarnation).readiness==Readiness::Stale &&
+                supervisor.status(replacement_id).readiness==Readiness::Ready && !supervisor.begin_drain(incarnation),
+                "reaped generation contaminated replacement readiness or drain authority");
+        Client d(port);
+        auto d_owner=accept(replacement);
+        d.send("/?lookup","",authority,1);
+        until(replacement,[&]{return supervisor.status(replacement_id).requests==1;},
+              "parsed fresh request did not hold ingress before body staging",false);
+        const auto staging=supervisor.status(replacement_id);
+        require(staging.readiness==Readiness::Ready && staging.pid==replacement_pid &&
+                staging.anchors_remaining==8 && !staging.physical_debt &&
+                !replacement->renew_idle_credit(8192,Clock::now()+250ms) &&
+                supervisor.status(replacement_id).requests==1 && d.quiet(),
+                "authority exchange crossed an already-owned incomplete body");
+        d.send_bytes("d");
+        std::optional<std::string> answer;
+        until(replacement,[&]{
+            if (!answer) answer=d.read(200);
+            return answer && replacement->snapshot().complete==1 && !replacement->snapshot().host.requests;
+        },"bounded new child did not perform real signed lookup");
+        require(*answer=="/?lookup:11:1:100:value:-42|done" && reads()==2 &&
+                !supervisor.snapshot().blocking_retained,"fresh child reused old heap/debt or produced wrong output");
+        const auto renewed=replacement->renew_idle_credit(8192,Clock::now()+250ms);
+        require(renewed && renewed->generation==2 && renewed->charged &&
+                renewed->ceiling==renewed->charged+8192 && replacement->pid()==replacement_pid,
+                "admission fence retired incorrectly, or blocked attempt spent authority generations");
+        // An ordinary client-policy rejection is not overload or service
+        // unavailability and spends no anchor/VM/provider authorization.
+        d.send("/?unqualified","x",authority);
+        std::optional<std::string> rejected;
+        until(replacement,[&]{
+            if (!rejected) rejected=d.read(421);
+            return rejected && !supervisor.status(replacement_id).requests;
+        },"client policy refusal did not settle on the original transport",false);
+        const auto prior=supervisor.status(replacement_id);
+        require(prior.readiness==Readiness::Ready && prior.anchors_remaining==7 &&
+                prior.transports==1 && !prior.physical_debt,
+                "client rejection changed readiness or consumed transport/anchor ownership");
+        require(supervisor.begin_drain(replacement_id) && !supervisor.begin_drain(replacement_id) &&
+                supervisor.status(replacement_id).readiness==Readiness::Draining,
+                "exact one-way drain did not stop successor admission");
+        d.send("/?peer","e",authority);
+        std::optional<std::string> drained;
+        until(replacement,[&]{
+            if (!drained) drained=d.read(503);
+            return drained.has_value();
+        },"keep-alive request did not receive the drain refusal",false);
+        require(supervisor.status(replacement_id).anchors_remaining==prior.anchors_remaining &&
+                !supervisor.status(replacement_id).requests && replacement->snapshot().host.drain_request_refusals==1 &&
+                replacement->snapshot().complete==1 && reads()==2,
+                "post-drain response acquired App/SQL ownership or lost the drain disposition");
+        d.close();
+        d_owner.request_stop();
+        d_owner.join();
+        require(!failed_owner && replacement->reap_drained(Clock::now()+500ms) &&
+                ::waitpid(replacement_pid,nullptr,WNOHANG)==-1 && errno==ECHILD && warm() &&
+                supervisor.status(replacement_id).readiness==Readiness::Unavailable &&
+                !supervisor.finish_drained(replacement_id) && !supervisor.snapshot().child_permits &&
+                supervisor.snapshot().executor_slots==1 && !supervisor.start(Clock::now()+1s),
+                "graceful reap released actual host ownership before shared handle");
+        replacement.reset();
+        require(supervisor.finish_drained(replacement_id) && !supervisor.snapshot().active &&
+                !supervisor.snapshot().wake_fd_slots && parent_obligations()==baseline && no_owned_children(),
+                "gracefully drained host generation did not repay its physical infrastructure");
+        return;
+    }
 
     auto fresh=supervisor.start(Clock::now()+1s);
     require(fresh && fresh->pid()>0 && fresh->incarnation()>incarnation && !supervisor.start(Clock::now()+1s) &&
-            supervisor.snapshot().retired==incarnation && supervisor.snapshot().blocking_retained==1,
+            supervisor.snapshot().retired==incarnation && supervisor.snapshot().blocking_retained==1 &&
+            supervisor.snapshot().child_permits==1 && supervisor.snapshot().executor_slots==2 &&
+            supervisor.snapshot().wake_fd_slots==2,
             "replacement did not preserve one live child plus one exact reaped tail");
     const auto fresh_pid=fresh->pid();
     Client c(port);
@@ -939,6 +1112,255 @@ inline void supervised_physical_debt(ReviewedLookupSupervisor& supervisor,auto r
             ::waitpid(fresh_pid,nullptr,WNOHANG)==-1 && errno==ECHILD &&
             !supervisor.snapshot().retired && !supervisor.snapshot().blocking_retained,
             "replacement did not structurally drain and reap");
+}
+
+inline void retained_credit_renewal(ReviewedLookupHttp& service,auto read_held,auto release,unsigned (*reads)()) {
+    namespace ctl=reviewed_lookup_credit;
+    constexpr auto hard=ScopedStreamProfileV2::lifetime_steps;
+    const auto sample=ctl::ack(nvm::Execution::ScopedAppCredit{2,128,128+8192},91);
+    require(ctl::parse_ack(sample,2,91,128,8192).has_value() &&
+            !ctl::parse_ack(sample,3,91,128,8192) && !ctl::parse_ack(sample,2,92,128,8192) &&
+            !ctl::parse_ack(sample,2,91,129,8192) && !ctl::parse_ack(sample,2,91,128,4096),
+            "old challenge, generation, charge floor or allowance passed new credit Ack parsing");
+    const auto pid=service.pid();
+    const auto incarnation=service.incarnation();
+    const http::ListenEndpoint endpoint{"127.0.0.1",0,{}};
+    http::ListenerLimits bounds;
+    bounds.connections=2;
+    bounds.http.http2={false,false,1};
+    bounds.http.head_timeout=1200ms;
+    bounds.http.request_timeout=1700ms;
+    bounds.http.body_idle_timeout=1200ms;
+    bounds.http.min_body_rate=0;
+    bounds.http.request={1024,256};
+    bounds.http.response_bytes=512;
+    http::ListenerSet listener(std::span(&endpoint,1),bounds);
+    const auto port=listener.endpoints().front().port;
+    const auto authority="127.0.0.1:"+std::to_string(port);
+    std::atomic<bool> failed_owner=false;
+    auto accept=[&]() {
+        auto socket=listener.accept_until(Clock::now()+250ms);
+        require(socket.status==http::AcceptStatus::Accepted && socket.connection.has_value(),
+                "renewal test did not accept a loopback connection");
+        return std::jthread([&,owned=std::move(*socket.connection)](std::stop_token stop) mutable {
+            try { service.serve(std::move(owned),authority,stop); }
+            catch (...) { failed_owner=true; }
+        });
+    };
+    auto until=[&](auto condition,const char* message,bool pump=true) {
+        const auto cutoff=Clock::now()+450ms;
+        while (Clock::now()<cutoff) {
+            if (condition()) return;
+            require(!failed_owner,"renewal fixture origin worker failed unexpectedly");
+            if (pump) require(service.tick() && service.wait_for_relay(),"host relay failed during actual credit workflow");
+            else std::this_thread::sleep_for(1ms);
+        }
+        throw std::runtime_error(message);
+    };
+    require(!service.renew_idle_credit(8192,Clock::now()) && service.pid()==pid,
+            "already expired caller renewed or poisoned untouched finite service");
+    Client c(port);
+    auto owner=accept();
+    c.send("/?lookup","a",authority);
+    until([&]{return read_held() && service.snapshot().physical_debt;},
+          "original real SQLite lookup did not take its physical slot");
+    require(!service.renew_idle_credit(8192,Clock::now()+300ms) &&
+            service.snapshot().physical_debt && service.pid()==pid && reads()==1,
+            "live provider/owner was incorrectly eligible for credit renewal");
+    release();
+    std::optional<std::string> before,after;
+    until([&]{
+        if (!before) before=c.read(200);
+        return before && service.snapshot().complete==1 && !service.snapshot().host.requests;
+    },"first real SQL/HTTP output failed before renewal");
+    require(*before=="/?lookup:11:1:97:value:-42|done" && !service.snapshot().physical_debt,
+            "prior App result was not the actual preserved signed query");
+    const auto first=service.renew_idle_credit(8192,Clock::now()+300ms);
+    require(first && first->generation==2 && first->charged && first->ceiling==first->charged+8192 &&
+            first->ceiling<hard && service.pid()==pid && service.incarnation()==incarnation &&
+            service.snapshot().relay.anchors_committed==1,"authenticated finite credit reset steps, moved lease or spent a request anchor");
+    c.send("/?lookup","b",authority);
+    until([&]{
+        if (!after) after=c.read(200);
+        return after && service.snapshot().complete==2 && !service.snapshot().host.requests;
+    },"second actual SQL/HTTP output failed after renewal");
+    const auto second=service.renew_idle_credit(8192,Clock::now()+300ms);
+    require(*after=="/?lookup:12:1:98:value:-42|done" && reads()==2 && second &&
+            second->generation==4 && second->charged>first->charged &&
+            second->ceiling==second->charged+8192 && second->ceiling<hard &&
+            service.pid()==pid && service.incarnation()==incarnation &&
+            service.snapshot().relay.anchors_committed==2 && service.snapshot().writer_ops==8,
+            "authenticated second credit reset lifetime, replayed SQL or replaced the heap");
+    c.close();
+    owner.request_stop();
+    owner.join();
+    service.begin_drain();
+    require(!failed_owner && !service.snapshot().physical_debt && service.reap_drained(Clock::now()+500ms) &&
+            ::waitpid(pid,nullptr,WNOHANG)==-1 && errno==ECHILD,
+            "retained service failed structural drain after VM credit");
+}
+
+inline void retained_wall_lease(ReviewedLookupHttp& service,auto read_held,auto release,unsigned (*reads)(),
+                                Clock::time_point started,Clock::time_point original,Clock::time_point outer_hard,
+                                auto wall,auto old_reservation) {
+    namespace ctl=reviewed_lookup_credit;
+    const auto past_child_initial=Clock::now()+4100ms;
+    const auto pid=service.pid();
+    const auto incarnation=service.incarnation();
+    const http::ListenEndpoint endpoint{"127.0.0.1",0,{}};
+    http::ListenerLimits bounds;
+    bounds.connections=2;
+    bounds.http.http2={false,false,1};
+    bounds.http.head_timeout=1200ms;
+    bounds.http.request_timeout=1700ms;
+    bounds.http.body_idle_timeout=1200ms;
+    bounds.http.min_body_rate=0;
+    bounds.http.request={1024,256};
+    bounds.http.response_bytes=512;
+    http::ListenerSet listener(std::span(&endpoint,1),bounds);
+    const auto port=listener.endpoints().front().port;
+    const auto authority="127.0.0.1:"+std::to_string(port);
+    std::atomic<bool> failed_owner=false;
+    auto accept=[&](http::ListenerSet& source,std::string expected_authority) {
+        auto socket=source.accept_until(Clock::now()+250ms);
+        require(socket.status==http::AcceptStatus::Accepted && socket.connection.has_value(),
+                "renewal test did not accept a loopback connection");
+        return std::jthread([&,expected_authority=std::move(expected_authority),
+                             owned=std::move(*socket.connection)](std::stop_token stop) mutable {
+            try { service.serve(std::move(owned),expected_authority,stop); }
+            catch (...) { failed_owner=true; }
+        });
+    };
+    auto until=[&](auto condition,const char* message,bool pump=true) {
+        const auto cutoff=Clock::now()+450ms;
+        while (Clock::now()<cutoff) {
+            if (condition()) return;
+            require(!failed_owner,"renewal fixture origin worker failed unexpectedly");
+            if (pump) require(service.tick() && service.wait_for_relay(),"host relay failed during actual credit workflow");
+            else std::this_thread::sleep_for(1ms);
+        }
+        throw std::runtime_error(message);
+    };
+    require(original-started==ctl::host_initial && outer_hard-started==ctl::hard_wall &&
+            !service.renew_idle_wall(2500ms,Clock::now()),"old/hard/expired wall guard changed");
+    Client c(port);
+    auto owner=accept(listener,authority);
+    c.send("/?lookup","a",authority);
+    until([&]{return read_held() && service.snapshot().physical_debt;},
+          "actual initial SQLite did not hold real physical work");
+    require(!service.renew_idle_wall(2500ms,Clock::now()+200ms) && service.snapshot().physical_debt,
+            "wall authority changed while data/SQLite ownership was live");
+    release();
+    std::optional<std::string> before,after;
+    until([&]{
+        if (!before) before=c.read(200,"wall lease: original TCP response did not complete");
+        return before && service.snapshot().complete==1 && !service.snapshot().host.requests;
+    },"old exact SQL/output did not finish");
+    const auto initial_credit=service.renew_idle_credit(8192,Clock::now()+250ms);
+    require(*before=="/?lookup:11:1:97:value:-42|done" && initial_credit &&
+            initial_credit->charged && reads()==1 && !service.snapshot().physical_debt,
+            "could not pin real pre-wall lifetime charge and heap behavior");
+    // The first TCP peer's 1200ms next-head deadline is intentionally
+    // shorter than this App-lifetime experiment. Do not use that transport
+    // after a >4s wait; process/heap continuity is independent of it.
+    c.close();
+    owner.request_stop();
+    owner.join();
+    const auto first=service.snapshot();
+    require(!failed_owner && !first.host.transports && !first.host.requests && first.complete==1 &&
+            first.writer_ops==4 && service.pid()==pid && service.incarnation()==incarnation,
+            "wall lease: original TCP owner did not retire independently of App");
+    std::cerr << "wall lease phase: original SQL and TCP owner retired; App remains live\n";
+    std::this_thread::sleep_until(original-400ms);
+    const auto [previous,old_bank]=wall();
+    const auto stale_reservation=old_reservation();
+    const auto renew_begin=Clock::now(); // Conservative lower bound for the new child bank sample.
+    require(previous==original && service.renew_idle_wall(2500ms,renew_begin+200ms),
+            "exact idle wall lease did not commit before original deadline");
+    stale_reservation();
+    const auto [next,bank]=wall();
+    auto copied=bank;
+    const auto t=worker::MuxClock::now();
+    require(t && next>original && next<outer_hard &&
+            scoped_stream_wire::next_bank(old_bank,bank) &&
+            !worker::MuxClock::anchored_due(*t,*t,copied,{1000,worker::MuxDeadline::anchor_device,old_bank.front()}) &&
+            service.snapshot().relay.anchors_committed==1 && service.pid()==pid && service.incarnation()==incarnation,
+            "fresh bank accepted the old nonce, moved hard deadline or reset attempts");
+    std::cerr << "wall lease phase: authenticated lease/anchor exchange committed; old reservation rejected\n";
+    std::this_thread::sleep_until(past_child_initial);
+    require(Clock::now()>original && Clock::now()<next && service.pid()==pid && service.incarnation()==incarnation,
+            "worker didn't cross both original host/worker soft cutoffs on same incarnation");
+    const auto crossing=service.snapshot();
+    require(!crossing.failed && !crossing.host.transports && !crossing.host.requests &&
+            crossing.complete==1 && crossing.writer_ops==4 && !crossing.physical_debt,
+            "wall lease: old transport or provider survived empty cutoff crossing");
+    std::cerr << "wall lease phase: both original soft cutoffs crossed; checking request horizon refusal\n";
+    // The unchanged 1700ms request profile would straddle the renewed
+    // lease (HTTP already deducts its own 50ms host margin). A refusal
+    // here is intentional: it must spend no anchor, VM scope or effect.
+    constexpr auto lease_guard=100ms; // Matches the relay's unchanged strict admission boundary.
+    require(Clock::now()+bounds.http.request_timeout-http::host_deadline_margin>next-lease_guard,
+            "wall lease: long probe no longer tests the over-lease deadline");
+    Client too_long(port);
+    auto long_owner=accept(listener,authority);
+    too_long.send("/?lookup","b",authority);
+    std::optional<std::string> refusal;
+    until([&]{
+        if (!refusal) refusal=too_long.read(503,"wall lease: over-lease TCP deadline was not refused as overload");
+        return refusal && !service.snapshot().host.requests;
+    },"wall lease: over-lease TCP request did not get bounded 503");
+    too_long.close();
+    long_owner.request_stop();
+    long_owner.join();
+    const auto rejected=service.snapshot();
+    require(refusal->empty() && rejected.relay.anchors_committed==1 && !rejected.relay.assigned &&
+            !rejected.relay.reserved && !rejected.posted && !rejected.host.transports && !rejected.host.requests &&
+            rejected.complete==1 && rejected.writer_ops==4 && !rejected.physical_debt &&
+            reads()==1 && !rejected.failed && service.pid()==pid && service.incarnation()==incarnation,
+            "wall lease: over-lease refusal spent an anchor or authorized App/provider output");
+
+    // An explicitly shorter *new* transport deadline, not a runtime
+    // clamp or extension of the unadmitted long request. Budget for
+    // listener/open staging plus the unchanged conservative child anchor.
+    const auto sizing=Clock::now();
+    auto short_bounds=bounds;
+    short_bounds.http.request_timeout=std::min(1500ms,
+        std::chrono::duration_cast<std::chrono::milliseconds>(next-sizing)-lease_guard+
+        http::host_deadline_margin-35ms);
+    require(short_bounds.http.request_timeout<bounds.http.request_timeout &&
+            short_bounds.http.request_timeout-http::host_deadline_margin >=
+                std::chrono::duration_cast<std::chrono::milliseconds>(sizing-renew_begin)+220ms,
+            "wall lease: insufficient conservative fresh-bank test headroom");
+    http::ListenerSet short_listener(std::span(&endpoint,1),short_bounds);
+    const auto short_port=short_listener.endpoints().front().port;
+    const auto short_authority="127.0.0.1:"+std::to_string(short_port);
+    std::cerr << "wall lease phase: over-lease 503 spent no anchor; fresh bounded TCP deadline "
+              << short_bounds.http.request_timeout.count() << "ms on same App\n";
+    Client successor(short_port);
+    auto successor_owner=accept(short_listener,short_authority);
+    successor.send("/?lookup","b",short_authority);
+    until([&]{
+        if (!after) after=successor.read(200,"wall lease: fresh post-cutoff TCP response did not complete");
+        return after && service.snapshot().complete==2 && !service.snapshot().host.requests;
+    },"actual SQLite after original soft cutoff did not complete");
+    const auto after_credit=service.renew_idle_credit(8192,Clock::now()+250ms);
+    require(*after=="/?lookup:12:1:98:value:-42|done" && reads()==2 && after_credit &&
+            after_credit->charged>initial_credit->charged && service.snapshot().relay.anchors_committed==2 &&
+            service.snapshot().writer_ops==8 && service.pid()==pid,
+            "wall renewal reset VM steps, state, or original admitted-attempt accounting");
+    successor.close();
+    successor_owner.request_stop();
+    successor_owner.join();
+    require(!service.snapshot().host.transports && !service.snapshot().host.requests,
+            "wall lease: successor TCP owner did not retire before hard-cap check");
+    std::cerr << "wall lease phase: fresh TCP received retained App state; testing unchanged hard bound\n";
+    std::this_thread::sleep_until(outer_hard-1900ms);
+    require(Clock::now()<next && !service.renew_idle_wall(2500ms,Clock::now()+200ms) &&
+            wall().first==next && service.pid()==pid,"requested wall cap could exceed the fixed hard outer bound");
+    service.begin_drain();
+    require(!failed_owner && !service.snapshot().physical_debt && service.reap_drained(Clock::now()+300ms) &&
+            ::waitpid(pid,nullptr,WNOHANG)==-1 && errno==ECHILD,
+            "wall-extended worker did not structurally drain and reap");
 }
 
 } // namespace neura::server::reviewed_lookup_http_test

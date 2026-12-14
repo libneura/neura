@@ -53,6 +53,36 @@ private:
         {nvr::TypeKind::Unsigned, 32}};
 };
 
+// Observe the actual VM publication, not the provider becoming ready.
+class HostWake final : public nvm::TaskObserver {
+public:
+    void arm(std::uint64_t task, std::uint64_t sequence) {
+        task_ = task;
+        sequence_ = sequence;
+        armed_ = true;
+    }
+
+    void event(const nvm::TaskEvent& event) override {
+        if (!armed_ || event.task != task_) return;
+        using Kind = nvm::TaskEvent::Kind;
+        if (event.kind == Kind::HostCompletion) {
+            need(event.other == sequence_ && completions == 0 && wakes == 0,
+                 "wrong or repeated VM HostCompletion");
+            ++completions;
+            tick = event.tick;
+        } else if (event.kind == Kind::Wake) {
+            need(completions == 1 && wakes == 0 && event.tick == tick, "VM published an early or duplicate host wake");
+            ++wakes;
+        }
+    }
+
+    std::uint64_t completions = 0, wakes = 0, tick = 0;
+
+private:
+    std::uint64_t task_ = 0, sequence_ = 0;
+    bool armed_ = false;
+};
+
 bool rejects_delivery(nvm::Execution& vm, std::uint64_t sequence, const nvm::HostCompletion& result) {
     try { vm.deliver(sequence, result); }
     catch (const std::logic_error&) { return true; }
@@ -68,7 +98,8 @@ int main(int argc, char** argv) {
         need(argc == 3, "expected SDK image and test case");
         const std::string_view kind = argv[2];
         const bool persistent = kind.starts_with("persistent-");
-        const bool broken = kind == "bad-response" || kind == "persistent-bad";
+        const bool observed = kind.starts_with("observed-");
+        const bool broken = kind == "bad-response" || kind == "persistent-bad" || kind == "observed-bad";
         const bool terminal = kind == "persistent-terminal";
         const bool destroying = kind == "persistent-destroying";
         std::ifstream input(argv[1], std::ios::binary);
@@ -98,6 +129,8 @@ int main(int argc, char** argv) {
         if (terminal) limits.max_steps = 700;
         limits.host_modes = &modes;
         limits.host_scope_tracking = true;
+        HostWake publication;
+        if (observed) limits.observer = &publication;
         if (kind == "persistent-fleet") {
             nvm::FleetOptions options;
             options.limits = limits;
@@ -118,6 +151,7 @@ int main(int argc, char** argv) {
         need(request.kind == nvm::Event::Kind::HostRequest && request.overlapping && !request.started &&
              request.task != 0 && request.request.import == 0, "expected actual non-root ordinary HostWait");
         const auto seq = request.request.sequence;
+        if (observed) publication.arm(request.task, seq);
         const auto scope = vm.scoped_host_request_scope(request.task, seq);
         need(scope != 0 && !vm.scoped_host_request_scope(0, seq) && !vm.scoped_host_request_scope(request.task, seq ^ 1),
              "stale host identity acquired managed conversion rights");
@@ -146,7 +180,14 @@ int main(int argc, char** argv) {
             std::cout << "destroying with outstanding ordinary response: " << while_parked << '\n';
             return 0;
         }
+        const auto settlement_tick = vm.tick(), settlement_steps = vm.steps(), parked_heap = vm.peak_heap_cells();
         need(rejects_delivery(vm, seq ^ 1, nvm::HostCompletion::ok()), "wrong sequence reached VM");
+        if (observed) {
+            need(publication.completions == 0 && publication.wakes == 0 &&
+                 vm.tick() == settlement_tick && vm.steps() == settlement_steps && vm.peak_heap_cells() == parked_heap &&
+                 vm.scoped_host_request_scope(request.task, seq) == scope,
+                 "stale sequence consumed the live wait or mutated its execution");
+        }
         provider.ready();
         auto done = pending.poll();
         need(done.size() == 1 && done.front().sequence == seq && done.front().completion.success &&
@@ -166,6 +207,13 @@ int main(int argc, char** argv) {
         need(!vm.scoped_host_request_scope(request.task, seq) &&
              rejects_delivery(vm, seq, done.front().completion), "retired origin reused a completion");
 
+        if (observed) {
+            need(publication.completions == 1 && publication.wakes == (broken ? 0u : 1u) &&
+                 publication.tick == settlement_tick && vm.tick() == settlement_tick && vm.steps() == settlement_steps,
+                 "ordinary settlement charged a task turn, or delivered an invalid wake");
+            std::cout << "host settlement: completions=" << publication.completions
+                      << " wakes=" << publication.wakes << " tick=" << settlement_tick << '\n';
+        }
         auto result = vm.advance();
         need(broken ? (result.kind == nvm::Event::Kind::Trapped &&
                        result.trap.kind == nvm::TrapKind::InvalidCompletion)

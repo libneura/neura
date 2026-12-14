@@ -78,6 +78,14 @@ def main(neura, neurac, stdlib, fixture):
                 need(tuple(map(int, releases[0])) == (child, seq, broken), releases[0])
                 print(name, case, cuts[0], releases[0], proof.stdout.strip())
 
+            for broken, case in ((0, "observed-good"), (1, "observed-bad")):
+                observation = run(image, case, audit)
+                need(observation.returncode == 0 and
+                     f"host settlement: completions=1 wakes={1 - broken} ".encode() in observation.stdout and
+                     len(CUT.findall(observation.stderr)) == len(RELEASE.findall(observation.stderr)) == 1,
+                     (name, case, observation.stdout, observation.stderr))
+                print(name, case, observation.stdout.strip())
+
             persistent_image = build(HERE / "persistent.nra", name + "-persistent", flags)
             detached = audit | {"NEURA_VERIFY_H1_PERSISTENT_HOSTWAIT": "1"}
             fleet = run(persistent_image, "persistent-fleet", clean)

@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <exception>
 #include <optional>
 #include <span>
 #include <string>
@@ -41,6 +42,32 @@ struct ResidentFifoSite {
     bool operator==(const ResidentFifoSite&) const = default;
 };
 
+struct ResidentHostProfile {
+    static constexpr std::uint64_t max_tasks = 4, max_steps = 4096, max_heap = 1600, max_requests = 1;
+    static constexpr std::uint64_t success = std::uint64_t{1} << 32;
+    static constexpr std::uint64_t cancelled = 15;
+
+    static bool matches(const nvr::Image& image) {
+        if (image.imports.size() != 1 || !image.callbacks.empty() || image.native_library) return false;
+        const auto& import = image.imports.front();
+        using Kind = nvr::TypeKind;
+        return import.name == "neura.test.resident_host_wait" && import.interface_version == 1 &&
+            import.parameter_types.empty() && import.success_type < image.types.size() &&
+            import.error_type < image.types.size() && image.types[import.success_type] == nvr::Type{Kind::Signed, 32} &&
+            image.types[import.error_type] == nvr::Type{Kind::Unsigned, 32};
+    }
+
+    static bool valid_answer(std::uint64_t bits, bool noticed) noexcept {
+        return (bits >= success && bits < (success << 1)) || (noticed && bits == cancelled);
+    }
+};
+
+struct ResidentHostCut {
+    ResidentFifoSite site;
+    std::uint64_t scope, sequence;
+    bool operator==(const ResidentHostCut&) const = default;
+};
+
 struct ResidentFifoAbortedWave {
     std::uint64_t selector_tick = 0;
     struct Pending {
@@ -58,7 +85,7 @@ struct ResidentFifoAbortedWave {
 // by the real VM authority.
 class ResidentFifoAuthority {
 public:
-    enum class NativeProof : std::uint8_t { third_poll, middle_trap, adopted_poll, adopted_peer };
+    enum class NativeProof : std::uint8_t { third_poll, middle_trap, adopted_poll, adopted_peer, host_peer };
 
     virtual ~ResidentFifoAuthority() = default;
     virtual bool recording() const noexcept = 0;
@@ -78,12 +105,22 @@ public:
     virtual void restored_unspent(const ResidentFifoAbortedWave&) noexcept = 0;
     virtual void abandon() noexcept = 0;
     virtual bool numeric_adoption() const noexcept { return false; }
+    virtual bool scalar_host() const noexcept { return false; }
+    virtual bool scalar_host_pair() const noexcept { return false; }
+    virtual void host_issue(const ResidentHostCut&) { std::terminate(); }
+    virtual void host_cancel(const ResidentHostCut&) { std::terminate(); }
+    virtual void host_waiting(const ResidentHostCut&) { std::terminate(); }
+    virtual std::uint64_t host_settle(const ResidentHostCut&, std::optional<std::uint64_t>) { std::terminate(); }
     // The only profile implementing this is the private adopted-row tape.
     // Reserve exact A before physical escrow. A cancellation publishes no
     // operation; a later begin on the exact accepted A consumes the ticket.
     virtual void reserve_adoption(const ResidentFifoSite&) = 0;
     virtual void cancel_adoption(const ResidentFifoSite&) noexcept = 0;
     virtual void refuse_unavailable_adoption_effect() = 0;
+    // Exact global-budget denial at an already selected continuation,
+    // before its next block is read, charged, or turned into a visible trap.
+    virtual std::optional<std::uint64_t> global_step_denial_limit() const noexcept { return {}; }
+    virtual void deny_global_step(const ResidentFifoSite&, std::uint64_t) { std::terminate(); }
 };
 
 } // namespace neura::nvm

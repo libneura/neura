@@ -1,0 +1,48 @@
+import Std.Program as program;
+
+let Meter = class (
+    export let number: int = 0;
+    export let sample = func(x: int) -> int => number + x;
+);
+let Twice = class:Meter (
+    export override let sample = func(x: int) -> int => number + x * 2;
+);
+let Scratch = class (export let number: int = 0;);
+
+const compute = func(seed: int, twice: bool, alter: bool) -> int {
+    let meter: Meter = new Meter();
+    if (twice) { meter = new Twice(); }
+    meter.number = seed;
+    let total = 0;
+    for (let i = 0; i < 48; i++) {
+        total += meter.sample(i);
+        if (alter) { meter.number = meter.number + 1; }
+    }
+    return total;
+};
+
+const pressure = func() -> int {
+    let i = 0;
+    while (i < 250) {
+        last scratch: Scratch = new;
+        scratch.number = i;
+        i = scratch.number + 1;
+    }
+    return i;
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let mutate = args.length == 1;
+        scope (group) {
+            if (args.length == 2) { group.cancel(); }
+            let left = spawn compute(7, false, mutate);
+            let right = spawn compute(11, true, mutate);
+            if (pressure() != 250 || left.join() != (if (mutate) 2592 else 1464) ||
+                right.join() != (if (mutate) 3912 else 2784)) {
+                return program.ExitCode.Failure;
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

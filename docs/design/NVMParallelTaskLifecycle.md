@@ -1574,3 +1574,251 @@ begun canonical graph; no second step is charged. This adds no managed
 read/write permission on workers and does not extend pair speculation,
 closed typed replay profiles, already retained numeric previews, or
 public/default execution modes. It is not general managed parallelism.
+
+### Exclusive resident scalar-field load
+
+The bounded ordinary resident authority may loan a real child frame for
+one checked ReadField with an initialized slot receiver and a fixed scalar
+destination. Only an exact live object root in that frame's escrow and a
+compatible physical layout/field can create the single-use permit. The
+resident worker reads the object's actual field initialization flag and
+scalar cell through the arbiter while the authority holds no heap lease
+and is stopped until the solo frame returns. A wrong ticket, stale
+generation, second load or unadmitted type cannot read. No Heap::Ref,
+native pointer, object/view, reference word or shared mutable access
+leaves the bounded worker load.
+
+The authority checks the same task, schedule tick, charged block count,
+collection epoch and frame slot on return. No collection or allocation
+may cross that sole reader's custody interval. The existing ReadField
+tail still publishes the scalar or raises the canonical uninitialized
+field trap after the frame and roots are restored. Nil, unsupported type,
+and pre-loan refusal use the canonical operation; nothing is charged
+twice. Tests use a real compiled mutable private class and changing
+scalar values, and a separate real Heap guard tests rejection and
+uninitialized storage (ordinary source requires constructor initialization).
+This grants neither concurrent writable heap access nor a new scheduler,
+replay policy, effect or performance claim.
+
+### Closed v5 global step denial
+
+A separate internal manifest binds the ordinary q1 W3-to-W1 resident
+cohort to a fixed 1,024-step global limit and its exact host-free input.
+The VM selects its normal next task and, at the actual Tier-0 budget
+check, records the selected task, logical cursor, tick, spent count,
+ceiling, and denied one-step demand. The row is checked before raising
+the canonical StepLimit and before terminal cleanup. It never charges
+that attempted block. Replay independently reaches the same hard limit
+on a fresh W1 VM, rather than taking a recorded trap as instruction.
+A mismatched live resource row or full journal refuses terminal
+publication. Capture seals only after the exact canonical trap and
+ordinary worker drain, and only after a genuinely retired overlapping
+three-worker cohort. The physical cohort evidence is a recorder
+qualification, not a virtual operation in the archive.
+
+This reuses the v5 envelope without redefining any old phase or manifest.
+Successful completion, other denials, function and scope budgets, and
+host/provider effects are outside this manifest. Existing successful
+and trapping FIFO archives and legacy recordings retain their previous
+meaning. A supported resource-denial tape is not general multicore
+replay, nor a provider virtualization or performance claim.
+
+### Ordinary HostWait ownership before resident replay
+
+A plain overlapping host request selects its success and error continuation at
+the verified Host exit, then parks with its own suspended stack. The copied
+provider response does not own that stack. On delivery, the authority resolves
+the exact pending sequence, task, scope, import and parked frame descriptor
+before consuming the pending entry. A stack held in the diagnostic persistent
+root registry stays held during this check. The authority restores that stack
+before conversion. It consumes the exact pending entry once, converts the
+copied response under the existing conversion-root protocol, and only then
+makes the task runnable. A conversion trap reports the actual parked task and
+does not publish a wake. The request-start mode and late delivery to a finished
+run remain separate paths. A cooperative cancellation notice does not spend the
+provider response: an already-ready success or the provider's cancellation
+result still settles the original wait exactly once.
+
+This is a production reference-path ownership boundary, not host support in
+the resident scheduler or a new trace profile. Three further cuts are required
+before combining a virtual provider with resident FIFO recording:
+
+1. **One resumable wait owner.** Admit exactly one reviewed, typed overlapping
+   import in an internal profile separately from all existing manifests. Its
+   ordinary HostWait must own an exact strict coordinator wait after canonical
+   stack publication. Pair the same sequence/descriptor with that wait and
+   prove exact one-shot wake and cancellation/terminal disposal. Do not keep
+   an active worker frame loan or pass managed handles to the provider.
+2. **One ordered archive.** Reserve issue and terminal journal capacity before
+   exposing the copied request to the capture provider. Use the resident
+   journal and replay cursor for both events; never attach a second
+   ObservableStream. Key settlement to the current canonical driver boundary
+   (including its Poll/Waiting observation ordinal), guest step and tick,
+   pending request and frame descriptor. A tick alone does not identify the
+   boundary. Replay validates the exact still-parked owner and obtains only the
+   copied bounded typed answer from the archive. It then performs ordinary
+   canonical delivery without a real provider or real clock. A bad record must
+   fail before erasing the request, restoring its diagnostic held roots,
+   publishing a result, or notifying the coordinator. An unresolved request or
+   a refused issue/delivery cannot seal the archive.
+3. **A nonallocating initial commit.** Start with a void or fixed-word host
+   success and preflight the canonical FIFO append before the authorized
+   publication. Do not hold the leaf journal lock during root reclamation,
+   heap conversion, provider calls or observers. Managed completion
+   conversion can allocate, collect and trap; supporting it in a replay
+   profile needs its own resource and fault contract. Timers, callbacks,
+   process exit, started/orphaned requests and unknown imports remain excluded.
+
+The first executable composition should use ordinary SDK-built scoped child
+functions: three actually overlapping pure child turns that retire canonically,
+then one genuine child host park, an independent ready action before the
+driver settles it with a local stub, and an ordinary join observing its result.
+Require the old successful archives unchanged and an independently executing
+one-worker replay with no provider invocation. Perturb a valid settlement
+sequence, descriptor and delivery boundary, and exhaust terminal reservation
+before provider access. Also check a duplicate after delivery and teardown with
+an unresolved wait. The current cohort refuses when an external request is
+outstanding; a prior cohort in this initial fixture would not prove computation
+overlap with the pending provider or general host virtualization.
+
+The internal strict coordinator HostWait fixture now exercises the first of
+these cuts on actual ordinary compiled tasks. Only the private test facade can
+admit the single fixed i32/u32, no-argument stub import; there is no bound
+provider, clock, observer, alternate recorder or production admission change.
+One resident worker and four task tickets are allowed, with one outstanding
+request and fixed step/heap limits. The authority retains the real suspended
+stack and its managed roots. Its exact host wait receipt binds the request and
+frame descriptor to the coordinator's old Claim and ClaimWait. A cancellation
+notice is not a wake. The authority validates the copied scalar reply and
+prepares the bounded canonical FIFO append before consuming the request. It
+then materializes the existing scalar result, builds the ready stamp, appends to
+canonical FIFO without allocation and notifies the exact strict wait. There is
+no provider work, heap allocation or application callback in this publication
+interval. Canonical selection checks the actual initialized result, target PC
+and frame identity, then consumes the stamp under the fresh strict Claim;
+premature, duplicate or stale inputs do not reissue it. This is a host park/
+resumption prerequisite, not a resident host recording or multicore replay
+claim. The remaining single-journal and driver-boundary requirements above
+still apply.
+
+The private scalar HostWait transcript now uses the same bounded resident FIFO
+journal and its sole cursor for canonical selected/block rows, host submission,
+cancellation notice, typed settlement and completion. Its manifest binds the
+exact NVR image (including the one no-argument import signature), exact
+input strings and fixed runner/resource policy. A real verified Host exit
+reserves all three lifecycle tickets before the driver can observe a request.
+The exact ordinary cancellation notification may spend its own ticket but
+does not wake the task. A reply must be delivered at the first real
+`Waiting` event for this request, with matching canonical tick, charged step,
+scope, sequence, issuer and parked operation. There can be no earlier reply,
+second Waiting, timer or second in-flight request in a replayable run. These
+constraints remove the need for a separate boundary clock or synthesized
+time sample in this profile.
+
+Capture uses one copied local scalar result, never a guest object or provider
+resource. Replay is not given a provider or supplied host result: the one
+cursor returns a checked typed word only after the authority validates the
+exact live strict wait and prepares the canonical FIFO append. Actual
+settlement materializes it through the ordinary frame path, publishes one
+wake, and the later canonical take verifies its initialized result and new
+Claim. The original archive grammar/manifests remain separate. A resource or
+arithmetic trap and a missing or unresolved environmental row cannot seal
+this normal-completion-only profile. This demonstrates real W1 recording with
+fresh physical W1 virtual replay of the closed stub; it does not cover
+arbitrary host behavior, a live service provider, resident multicore
+execution during a provider wait, or other production replay policies.
+
+A separate private W2-capture/W1-replay policy qualifies useful native sibling
+work while the one scalar stub request is still parked. It keeps the ordinary
+external Poll before the next scheduler choice. The certificate does not
+carry a live frame, managed heap reference, provider handle, or raw native
+workspace across that Poll: both frames and their root packets are returned
+first. It retains a fixed numeric input/output copy and the exact preclaimed
+strict FIFO head. The actual next canonical selection must still supply the
+same frame, scope, claim, logical credits, initialized input bits and
+collection epoch, and the same one pending host sequence/ClaimWait and
+cancellation state. A changed frontier, premature host delivery or terminal
+event cannot publish the copied result. A non-poll scalar Continue resumes the
+current task normally; only a real polled exit publishes the staged bounded
+FIFO append.
+
+The capture must witness two independently rooted physical worker graphs and
+a successfully retired distinct sibling row with the actual host wait still
+unsettled. The logical blocks and real Poll/Waiting/cancellation order replay
+through a separately constructed W1 using only the same journal's virtual
+answer. Physical overlap and receipt provenance qualify the recorder out of
+band; they are not invented by replay or encoded as guest effects. This
+policy is not support for arbitrary host providers, overlapping physical
+provider work, a live heap loan across a driver boundary, or general
+multicore replay.
+
+### Resident disjoint scalar field reads
+
+The internal q1 resident pair can lease two ordinary selected/runnable frame
+stacks for actual reads of disjoint managed objects. The sole authority first
+publishes both complete typed root packets, verifies each exact initialized
+receiver, real object layout and fixed scalar field, then atomically offers
+both worker-indexed capabilities. Retained-storage aliases, equal physical
+entries, non-scalar or ambiguous fields, incompatible modes and unavailable
+FIFO heads refuse before the native wave. Each physical owner can only load
+its one pinned field; no raw reference or writable view escapes. The two
+short claim checks use the arbiter mutex, but the const loads do not. Heap
+allocation, field writes, marking, sweeping and reclamation remain excluded
+until both owners have released their reads and the original frame stacks
+have been restored and their complete root packets retired.
+
+The authority reverses the speculative peer claim using the exact unchanged
+FIFO suffix before returning the primary read. The peer's copied scalar
+cannot independently publish a frame, spend a hidden step or select itself.
+Its receipt is eligible only through the original actor's bounded no-write
+corridor: ordinary frame-local Continue or a strictly local Return without
+scope/region/hook teardown. Any other authority operation, including a
+WriteField or collection, invalidates that frontier before proceeding.
+Canonical consumption requires the exact next FIFO turn, fresh strict
+successor tenure, expected typed initialized receiver, unchanged descriptor
+and write frontier, and the real already-begun ReadField. The original field
+op, scheduling and accounting handle all refusals. q2 retains the checked
+solo path rather than crediting work the bounded q1 corridor cannot retire.
+
+Canonical collection still happens outside this paired raw-read interval.
+Existing root inventory and GC rendezvous work is separate; this is not
+concurrent managed mutation or collection. The compiled test compares
+representative private class operands across both compilation modes
+(optimized and unoptimized), ordinary effect/cancellation/step-cap
+refusals, canonical post-wave collection, and fresh FIFO charges and results
+against Reference. No default mode, public API or replay policy was expanded.
+
+
+### Retained backing publication
+
+Retained storage creates a second handle to exactly the same physical
+backing. At the canonical Heap retain, reserve the next handle and finish any
+fallible alias-group bookkeeping first; then set a sticky backing bit before
+installing the new handle. The handle store cannot allocate. Failure before
+that cut does not revoke an eligible backing or expose a new alias. The bit
+uses existing header storage; neither the original handle nor a retained
+handle to that backing can subsequently mint a resident scalar field loan.
+Sweeping every storage alias does not clear the bit. Only a newly constructed
+backing starts with an unset bit. A refusal concerns that backing, not
+unrelated objects. The correctness check and native-code masks respect the
+existing layout.
+
+The narrow unrecorded resident path may perform the existing
+RetainObjectStorage operation under the sole heap authority, never on a
+worker, after the normal type, region, scheduler-object and handle-limit
+checks. Both original frames must already have been restored and their loan
+retired; the existing effect frontier revokes any copied scalar result before
+this exit. Offered, owned or returned-but-unrestored frame loans still deny
+all canonical mutation or collection. Record/replay and public/default
+admission are unchanged. Compiler-produced UniquePointer closures exercise
+retained fields under canonical fallback while unrelated closures still
+retire paired reads.
+
+This covers a physical backing publication, not general thread ownership.
+A transferable object may have multiple copies of its original handle:
+ordinary Spawn, send/Take, guarded or global storage and provider posting
+must still use the canonical authority. Transferability, scope attachment,
+a typed frame root, and differing numeric handles do not prove an
+exclusive writable reachable graph. Ownership under those publication and
+teardown paths still needs a compiler/verifier certificate or a bounded
+revalidated runtime capability before concurrent mutation is admissible.

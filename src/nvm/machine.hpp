@@ -22,7 +22,7 @@ namespace neura::server { class InitializedAppRecord; }
 namespace neura::nvm {
 
 #ifndef NEURA_WASM_RUNTIME
-namespace detail { bool probe_opaque_scalar_frame_window(); }
+namespace detail { bool probe_opaque_scalar_frame_window(); struct ResidentHostWaitProbe; }
 #endif
 
 class GraphDevice;
@@ -604,6 +604,9 @@ struct ResidentScopeStats {
     std::uint64_t local_continue_stops = 0, local_trap_stops = 0, local_failed_graph_stops = 0;
     std::uint64_t local_assignment_words = 0, local_checked_handbacks = 0;
     std::uint64_t opaque_projection_blocks = 0, opaque_child_projections = 0;
+    std::uint64_t resident_field_reads = 0, resident_field_uninitialized = 0, resident_field_stale_refused = 0;
+    std::uint64_t resident_field_pair_waves = 0, resident_field_peer_commits = 0, resident_field_peer_revoked = 0;
+    std::uint64_t resident_field_first_pair_step = 0, resident_field_collections_after_pair = 0;
 
 };
 
@@ -1280,9 +1283,15 @@ private:
     static bool checkpoint_plain_i64_pair_layout(const nvr::Image&,std::uint32_t layout);
     std::optional<std::array<std::uint64_t,2>> completed_plain_i64_pair(
         std::uint32_t function,std::uint32_t layout) const;
+    static bool checkpoint_plain_i64_tree_layout(const nvr::Image&,std::uint32_t root,std::uint32_t leaf);
+    std::optional<std::array<std::uint64_t,3>> completed_plain_i64_tree(
+        std::uint32_t function,std::uint32_t root,std::uint32_t leaf) const;
 #endif
 #ifndef NEURA_WASM_RUNTIME
     friend bool detail::probe_opaque_scalar_frame_window();
+    friend struct detail::ResidentHostWaitProbe;
+    Execution(const nvr::Image&, std::span<const std::string>, RunLimits, detail::ResidentHostWaitProbe&,
+              ResidentFifoAuthority*);
 #endif
 #ifndef NEURA_WASM_RUNTIME
     friend RunResult run(const nvr::Image&, const Bindings&, std::span<const std::string>, RunLimits, TaskClock*);

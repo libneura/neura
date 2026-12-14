@@ -1,0 +1,53 @@
+import Std.Program as program;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Service.ResidentHostFixture as stub;
+
+let Box = class (export let number: int = 0;);
+
+const parked = func(seed: int) -> int {
+    last held: Box = new;
+    held.number = seed;
+    last result = match (stub.receive()) {
+        stub.Reply.Ok(value) => value,
+        stub.Reply.Error(code) => if (code == 15) 15 else -1000,
+    };
+    return held.number + result + (if (cancellation.requested()) 100 else 0);
+};
+
+const left = func(seed: int) -> int {
+    let value = seed;
+    for (let i = 0; i < 40; i++) { value += 1; }
+    return value;
+};
+
+const right = func(seed: int) -> int {
+    let value = seed;
+    for (let i = 0; i < 45; i++) { value += 2; }
+    return value;
+};
+
+const pressure = func() -> int {
+    let i = 0;
+    while (i < 260) {
+        last working: Box = new;
+        working.number = i;
+        i = working.number + 1;
+    }
+    return i;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total = 0;
+        scope (group) {
+            if (args.length == 2) { group.cancel(); }
+            last host = spawn parked(23);
+            last a = spawn left(5);
+            last b = spawn right(7);
+            total = pressure();
+            if (args.length != 0) { group.cancel(); }
+            total = total + a.join() + b.join() + host.join();
+        }
+        return if (total == (if (args.length == 0) 432 else 540)) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

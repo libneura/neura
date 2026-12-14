@@ -28,7 +28,7 @@ public:
                                         reviewed_lookup_wire::Mode mode=reviewed_lookup_wire::Mode::Historical)
         : app_(std::move(image),reviewed_lookup_wire::uses_permit(mode) ?
                App::PermitMode::Controlled : App::PermitMode::Immediate,
-               mode==reviewed_lookup_wire::Mode::EscrowCapacity ?
+               reviewed_lookup_wire::uses_escrow(mode) ?
                    std::optional{App::InitialEscrow{ScopedStreamProfileV2::request_steps+3072,1024}} : std::nullopt),
           routes_(mode),mode_(mode) {}
 
@@ -172,6 +172,18 @@ public:
         return true;
     }
 
+    bool idle_credit_boundary() {
+        return ready_ && !failed_ && reviewed_lookup_wire::uses_credit_control(mode_) &&
+            std::ranges::none_of(lanes_,[](const auto& lane){return lane.key.has_value();}) &&
+            app_.idle_escrow_boundary();
+    }
+
+    std::optional<nvm::Execution::ScopedAppCredit> renew_idle_credit(std::uint64_t control,std::uint64_t credit) {
+        if (!ready_ || failed_ || !reviewed_lookup_wire::uses_credit_control(mode_) ||
+            std::ranges::any_of(lanes_,[](const auto& lane){return lane.key.has_value();})) return {};
+        return app_.renew_idle_escrow(control,credit);
+    }
+
     App::Drain drain_idle_until(Clock::time_point cutoff) {
         if (!ready_ || failed_) return App::Drain::Invalid;
         if (std::ranges::any_of(lanes_,[](const auto& lane){return lane.key.has_value();})) return App::Drain::Busy;
@@ -305,7 +317,7 @@ private:
             const auto credit=wire::credit::CreditWindow::next(snapshot->last_call,snapshot->body_bytes,lane.expected);
             return credit ? emit(Frame::Call,wire::credit::encode_credit(*credit)) : bad();
         }
-        if (mode_==wire::Mode::EscrowCapacity && !lane.owner) {
+        if (wire::uses_escrow(mode_) && !lane.owner) {
             if (lane.admitted && !lane.capacity) lane.capacity=app_.admission_refusal(lane.admitted->key);
             if (lane.capacity) {
                 if (Clock::now()>=lane.due) return bad();

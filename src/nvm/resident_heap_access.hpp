@@ -1,5 +1,6 @@
 #pragma once
 
+#include "heap_roots.hpp"
 #include "nvr/image.hpp"
 
 #include <array>
@@ -107,20 +108,101 @@ public:
         ResidentHeapAccess* owner_;
     };
 
+    // A single actual object-field load, only during the exact physical
+    // frame loan. The authority still owns the complete rooted frame
+    // publication, establishes its logical Claim, and must not access or
+    // collect the heap while the loan is live.
+    struct ScalarFieldResult {
+        enum class Kind : std::uint8_t { Refused, Uninitialized, Read } kind = Kind::Refused;
+        std::uint64_t bits = 0;
+        bool operator==(const ScalarFieldResult&) const = default;
+    };
+    struct ScalarFieldOffer {
+        FrameOffer frame;
+        ManagedRoot root;
+        std::uint32_t field;
+        nvr::Type type;
+    };
+
+    // The only worker API for paired managed reads. Its lifetime is nested
+    // within a physical FrameAccess on the same resident thread; returning
+    // the frame first is an invariant violation. No Heap, Ref, pointer or
+    // callable is exposed. Reading uses no arbiter lock after admission.
+    class ScalarFieldBorrow {
+    public:
+        ScalarFieldBorrow(const ScalarFieldBorrow&) = delete;
+        ScalarFieldBorrow& operator=(const ScalarFieldBorrow&) = delete;
+        ScalarFieldBorrow(ScalarFieldBorrow&& other) noexcept
+            : owner_(std::exchange(other.owner_, nullptr)), ticket_(other.ticket_), thread_(other.thread_),
+              heap_(other.heap_), root_(other.root_), field_(other.field_), attempted_(other.attempted_) {}
+        ScalarFieldBorrow& operator=(ScalarFieldBorrow&&) = delete;
+        ~ScalarFieldBorrow() { if (owner_) owner_->release_paired_field(ticket_); }
+
+        ScalarFieldResult read() noexcept {
+            if (!owner_ || thread_ != std::this_thread::get_id() || std::exchange(attempted_, true)) return {};
+            return load_scalar_field(*heap_, root_, field_);
+        }
+
+    private:
+        friend class ResidentHeapAccess;
+        ScalarFieldBorrow(ResidentHeapAccess& owner, const FrameTicket& ticket,
+                          const Heap& heap, ManagedRoot root, std::uint32_t field) noexcept
+            : owner_(&owner), ticket_(ticket), thread_(std::this_thread::get_id()),
+              heap_(&heap), root_(root), field_(field) {}
+        ResidentHeapAccess* owner_;
+        FrameTicket ticket_;
+        std::thread::id thread_;
+        const Heap* heap_;
+        ManagedRoot root_;
+        std::uint32_t field_;
+        bool attempted_ = false;
+    };
+
+    class PinnedScalarField {
+    public:
+        PinnedScalarField(const PinnedScalarField&) = delete;
+        PinnedScalarField& operator=(const PinnedScalarField&) = delete;
+        PinnedScalarField(PinnedScalarField&& other) noexcept
+            : heap_(std::exchange(other.heap_, nullptr)), ticket_(other.ticket_),
+              root_(other.root_), field_(other.field_) {}
+        PinnedScalarField& operator=(PinnedScalarField&&) = delete;
+
+    private:
+        friend class ResidentHeapAccess;
+        PinnedScalarField(const Heap& heap, const FrameTicket& ticket, ManagedRoot root, std::uint32_t field) noexcept
+            : heap_(&heap), ticket_(ticket), root_(root), field_(field) {}
+        const Heap* heap_; // Never exposed or carried beyond the scoped load.
+        FrameTicket ticket_;
+        ManagedRoot root_;
+        std::uint32_t field_;
+    };
+
     class FrameAccess {
     public:
         FrameAccess(const FrameAccess&) = delete;
         FrameAccess& operator=(const FrameAccess&) = delete;
         FrameAccess(FrameAccess&& other) noexcept
-            : owner_(std::exchange(other.owner_, nullptr)), worker_(other.worker_) {}
+            : owner_(std::exchange(other.owner_, nullptr)), worker_(other.worker_),
+              field_attempted_(other.field_attempted_) {}
         FrameAccess& operator=(FrameAccess&&) = delete;
         ~FrameAccess() { if (owner_) owner_->return_worker(worker_, Kind::Frame); }
+
+        std::optional<ScalarFieldBorrow> borrow_paired_scalar_field() {
+            if (!owner_ || std::exchange(field_attempted_, true)) return {};
+            return owner_->borrow_paired_field(worker_);
+        }
+
+        ScalarFieldResult read_scalar_field(PinnedScalarField& permit) {
+            if (!owner_ || std::exchange(field_attempted_, true)) return {};
+            return owner_->read_scalar_field(worker_, permit);
+        }
 
     private:
         friend class ResidentHeapAccess;
         FrameAccess(ResidentHeapAccess& owner, std::size_t worker) noexcept : owner_(&owner), worker_(worker) {}
         ResidentHeapAccess* owner_;
         std::size_t worker_;
+        bool field_attempted_ = false;
     };
 
     class DetachedWork {
@@ -206,6 +288,42 @@ public:
         if (width_ != 1 || heap_depth_ || !offerable(0, source, 1)) return std::nullopt;
         publish(0, Kind::Frame, source);
         return frame_ticket(0);
+    }
+
+    // Mint before moving the authority frame, using its actual packet root.
+    // Type equality here concerns only bool/fixed integer descriptors; no
+    // reference result or arbitrary lookup can become a worker read.
+    std::optional<PinnedScalarField> bind_scalar_field(const FrameTicket& exact, const Heap& heap,
+            const nvr::Image& image, ManagedRoot root, std::uint32_t field, const nvr::Type& expected) {
+        std::lock_guard lock(mutex_);
+        if (!authority_thread() || frame_batch_ || heap_depth_ || !matches(exact) ||
+            workers_[exact.worker_].phase != Phase::Offered ||
+            !valid_scalar_field(heap, image, root, field, expected))
+            return {};
+        return PinnedScalarField(heap, exact, root, field);
+    }
+
+    // All-or-none immutable read capability for two genuinely distinct
+    // live object entries. The caller's two complete typed root packets
+    // and strict logical claims already belong to these exact frame epochs.
+    // Retained backings are outside this cut; unrelated aliases do not
+    // matter because this arbiter excludes all heap writers and reclamation
+    // throughout the atomic offer, borrow, and restored retirement.
+    std::optional<FrameBatch> offer_scalar_field_pair(const std::array<ScalarFieldOffer, 2>& requested,
+            const Heap& heap, const nvr::Image& image) {
+        std::lock_guard lock(mutex_);
+        if (!authority_thread() || width_ != 2 || closed_ || heap_depth_ || frame_batch_ || !idle() ||
+            requested[0].root.handle == requested[1].root.handle)
+            return {};
+        for (const auto& candidate : requested)
+            if (!valid_scalar_field(heap, image, candidate.root, candidate.field, candidate.type)) return {};
+        if (heap.find(requested[0].root.handle) == heap.find(requested[1].root.handle)) return {};
+        const std::array offers{requested[0].frame, requested[1].frame};
+        auto batch = offer_frame_batch_locked(offers, false);
+        if (!batch) return {};
+        for (const auto& candidate : requested)
+            paired_fields_[candidate.frame.worker] = {&heap, candidate.root, candidate.field, false};
+        return batch;
     }
 
     // Atomically publish all exact offers, or none. No record, slot
@@ -383,6 +501,58 @@ private:
         return FrameAccess(*this, index);
     }
 
+    static bool valid_scalar_field(const Heap& heap, const nvr::Image& image, ManagedRoot root,
+                                   std::uint32_t field, const nvr::Type& expected) noexcept {
+        const bool scalar = (expected.kind == nvr::TypeKind::Bool && expected.width == 0) ||
+            ((expected.kind == nvr::TypeKind::Signed || expected.kind == nvr::TypeKind::Unsigned) &&
+             expected.width > 0 && expected.width <= 64);
+        if (!scalar || root.kind != EntryKind::Object || root.heap_type >= image.layouts.size() ||
+            !root.matches_live(heap)) return false;
+        const auto& fields = image.layouts[root.heap_type].fields;
+        const auto ref = heap.find(root.handle);
+        return !heap.has_published_storage(ref) && field < fields.size() && field < heap.field_count(ref) && fields[field] < image.types.size() &&
+               image.types[fields[field]] == expected;
+    }
+
+    static ScalarFieldResult load_scalar_field(const Heap& heap, ManagedRoot root, std::uint32_t field) noexcept {
+        // These const Heap paths only inspect the live handle page, object
+        // header, initialization word and scalar field. No alias lookup,
+        // mark bits, allocation, diagnostics, or writable view participates.
+        const auto ref = heap.find(root.handle);
+        if (!ref || heap.kind(ref) != EntryKind::Object || heap.type(ref) != root.heap_type ||
+            field >= heap.field_count(ref)) return {};
+        if (!heap.initialized(ref, field)) return {ScalarFieldResult::Kind::Uninitialized, 0};
+        return {ScalarFieldResult::Kind::Read, heap.field(ref, field)};
+    }
+
+    ScalarFieldResult read_scalar_field(std::size_t index, PinnedScalarField& permit) {
+        std::lock_guard lock(mutex_);
+        if (!worker_thread(index) || !permit.heap_ || permit.ticket_.worker_ != index || frame_batch_ ||
+            heap_depth_ || !matches(permit.ticket_) || workers_[index].phase != Phase::Owned)
+            return {};
+        const auto& heap = *std::exchange(permit.heap_, nullptr);
+        return load_scalar_field(heap, permit.root_, permit.field_);
+    }
+
+    std::optional<ScalarFieldBorrow> borrow_paired_field(std::size_t worker) {
+        std::lock_guard lock(mutex_);
+        if (width_ != 2 || worker >= paired_fields_.size() || !worker_thread(worker) ||
+            !frame_batch_ || heap_depth_ || workers_[worker].phase != Phase::Owned)
+            return {};
+        auto& permit = paired_fields_[worker];
+        if (!permit.heap || permit.borrowed) return {};
+        permit.borrowed = true;
+        return ScalarFieldBorrow(*this, frame_ticket(worker), *permit.heap, permit.root, permit.field);
+    }
+
+    void release_paired_field(const FrameTicket& exact) noexcept {
+        std::lock_guard lock(mutex_);
+        const auto worker = exact.worker_;
+        if (worker >= paired_fields_.size() || !worker_thread(worker) || !matches(exact) ||
+            workers_[worker].phase != Phase::Owned || !paired_fields_[worker].borrowed) std::terminate();
+        paired_fields_[worker].borrowed = false;
+    }
+
     std::optional<DetachedWork> claim_detached(std::size_t index, const DetachedTicket& exact) {
         std::lock_guard lock(mutex_);
         if (width_ != 1 || index != 0 || !worker_thread(index) || !matches(exact) ||
@@ -470,6 +640,7 @@ private:
             if (workers_[exact.at(i).worker_].phase != Phase::Returned) return false;
         for (std::size_t i = 0; i < exact.count_; ++i)
             workers_[exact.at(i).worker_].phase = Phase::Idle;
+        paired_fields_ = {};
         frame_batch_ = 0;
         compatibility_pair_ = false;
         return true;
@@ -507,7 +678,8 @@ private:
         std::lock_guard lock(mutex_);
         if (!worker_thread(index)) std::terminate();
         auto& slot = workers_[index];
-        if (slot.phase != Phase::Owned || slot.kind != kind) std::terminate();
+        if (slot.phase != Phase::Owned || slot.kind != kind ||
+            (index < paired_fields_.size() && paired_fields_[index].borrowed)) std::terminate();
         slot.phase = Phase::Returned;
     }
 
@@ -523,6 +695,13 @@ private:
     const std::thread::id authority_;
     std::mutex mutex_;
     std::array<WorkerSlot, max_workers> workers_{};
+    struct PairField {
+        const Heap* heap = nullptr;
+        ManagedRoot root{};
+        std::uint32_t field = 0;
+        bool borrowed = false;
+    };
+    std::array<PairField, 2> paired_fields_{};
     std::uint64_t serial_ = 0;
     std::size_t heap_depth_ = 0;
     bool closed_ = false, compatibility_pair_ = false;

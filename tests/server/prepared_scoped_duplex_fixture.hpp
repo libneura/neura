@@ -5,12 +5,18 @@ class DuplexClient {
 public:
     template <class Service>
     DuplexClient(Service& service, const sockaddr_in& location, int listener, std::string target,
-                 std::size_t length, Gate* gate = nullptr, std::chrono::milliseconds timeout = 3500ms)
+                 std::size_t length, Gate* gate = nullptr, std::chrono::milliseconds timeout = 3500ms,
+                 bool bind_generation = false)
         : socket_(::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) {
         check(::connect(socket_.value, reinterpret_cast<const sockaddr*>(&location), sizeof(location)) == 0,
               "scoped duplex HTTP connect failed");
         tcp::Fd accepted(::accept4(listener, nullptr, nullptr, SOCK_CLOEXEC));
-        owner_ = std::jthread([this, &service, gate, timeout, socket = std::move(accepted)]() mutable {
+        std::optional<std::uint64_t> accepted_generation;
+        if constexpr (requires { service.snapshot().generation; }) {
+            if (bind_generation) accepted_generation=service.snapshot().generation;
+        }
+        check(!bind_generation || accepted_generation.has_value(),"owner has no generation to bind");
+        owner_ = std::jthread([this, &service, gate, timeout, accepted_generation, socket = std::move(accepted)]() mutable {
             const auto fd = socket.take();
             http::ConnectionLimits limits;
             limits.request_timeout = timeout;
@@ -22,7 +28,15 @@ public:
                 };
                 try {
                     Writer owned(writer, gate, deadline, disconnected);
-                    result_ = service.serve_duplex_loopback(head, body, owned, "127.0.0.1", deadline, disconnected);
+                    const auto respond = [&] {
+                        if constexpr (requires { service.snapshot().generation; }) {
+                            if (accepted_generation)
+                                return service.serve_bound_duplex_loopback(*accepted_generation,
+                                    head,body,owned,"127.0.0.1",deadline,disconnected);
+                        }
+                        return service.serve_duplex_loopback(head,body,owned,"127.0.0.1",deadline,disconnected);
+                    };
+                    result_=respond();
                 } catch (...) { fault_ = std::current_exception(); }
                 ++completed_;
             }, limits);
@@ -180,7 +194,7 @@ void duplex_worker_recovery(const char* image, const char* denied) {
     sockaddr_in address{};
     const auto listener = tcp::listen(address);
     const auto complete = [&](std::string target, std::string_view bytes, unsigned counter, unsigned checksum) {
-        DuplexClient request(service, address, listener.value, target, bytes.size());
+        DuplexClient request(service, address, listener.value, target, bytes.size(),nullptr,3500ms,true);
         request.send(bytes);
         const auto response = request.read_to("0\r\n\r\n");
         check(contains(response, target + ':' + std::to_string(counter) + ':' + std::to_string(bytes.size()) +
@@ -188,7 +202,14 @@ void duplex_worker_recovery(const char* image, const char* denied) {
               contains(response, "|done") && request.join() == Supervisor::Result::Complete,
               "scoped worker did not complete exact generation-local HTTP work");
     };
-    complete("/?old-finished", "a", 11, 97);
+    DuplexClient bound_idle(service,address,listener.value,"/?old-finished",1,nullptr,3500ms,true);
+    bound_idle.send("a");
+    const auto old_success=bound_idle.read_to("0\r\n\r\n");
+    check(contains(old_success,"/?old-finished:11:1:97") && contains(old_success,"|done"),
+          "old exact-generation transport did not serve the original App");
+    await_duplex([&]{return bound_idle.completed_responses()==1 && !service.snapshot().connection_owners;},
+                 "old bound transport did not become idle before loss");
+    check(bound_idle.last_result()==Supervisor::Result::Complete,"old exact writer did not finish");
     const auto charged_old = credit(original.generation);
     check(charged_old.charged > fresh_old.charged && charged_old.generation > fresh_old.generation,
           "previous generation had no charged work/control history to discard");
@@ -244,7 +265,19 @@ void duplex_worker_recovery(const char* image, const char* denied) {
     check(fresh_new.generation == fresh_old.generation && fresh_new.charged == fresh_old.charged &&
           fresh_new.ceiling == fresh_old.ceiling && fresh_new.charged < charged_old.charged,
           "fresh VM reused an earlier worker's charged steps or control receipt");
-    // Send the delayed suffix on the original TCP connection *after*
+    bound_idle.send("POST /?stale HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1\r\n\r\nq");
+    const auto rejected=bound_idle.read_to("\r\n\r\n");
+    check(contains(rejected,"503 Service Unavailable") && contains(rejected,"Content-Length: 0") &&
+          !contains(rejected,"|done") && bound_idle.join()==Supervisor::Result::Unavailable &&
+          bound_idle.completed_responses()==2,
+          "old generation-bound keep-alive selected the replacement App");
+    const auto still_fresh=service.snapshot();
+    check(still_fresh.generation==replacement.generation && still_fresh.pid==replacement.pid &&
+          !still_fresh.connection_owners && !still_fresh.worker.staged_input_peak &&
+          !still_fresh.worker.confirmed_total && !still_fresh.worker.owned,
+          "stale origin consumed replacement body, request or canonical scope accounting");
+
+    // Historical embedding: send the delayed suffix on the original TCP connection *after*
     // replacement. HTTP must discard it as the old body, then dispatch a
     // genuinely new request. None of the old transport data reaches V3.
     auto wire = std::string("xyzPOST /?new-first HTTP/1.1\r\nHost: localhost\r\n"

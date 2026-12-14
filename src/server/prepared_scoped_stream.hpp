@@ -4,9 +4,12 @@
 #include "nvm/machine.hpp"
 #include "server/http_connection.hpp"
 #include "server/prepared_mux_worker.hpp"
+#include "server/private_app_lifecycle.hpp"
 
 #include <array>
 #include <mutex>
+#include <string_view>
+#include <utility>
 
 namespace neura::server {
 
@@ -94,6 +97,7 @@ private:
 class RecoverableScopedDuplex {
 public:
     using Worker = PreparedScopedStreamSupervisor;
+    using Lifecycle = RetainedPrivateApp;
     using Clock = Worker::Clock;
     using Result = Worker::Result;
     enum class Phase { Ready, Draining, Graceful, Forced, Lost, Replacing };
@@ -105,6 +109,25 @@ public:
         Worker::DuplexSnapshot worker{};
     };
 
+    // An operator pins bytes for this one no-external-provider retained
+    // root role. No cold-request/snapshot/lookup profile can use this
+    // approval, and a digest is neither a signature nor OS confinement.
+    class RetainedApproval {
+    public:
+        static constexpr auto role=Lifecycle::role;
+        static constexpr auto initialization=Lifecycle::initialization;
+        static RetainedApproval pin(const std::filesystem::path&,std::string_view manifest);
+        bool binds_transport_generation() const { return exact_generation_; }
+    private:
+        friend class RecoverableScopedDuplex;
+        RetainedApproval(PreparedScopedStreamImage image,bool exact_generation)
+            : image_(std::move(image)),exact_generation_(exact_generation) {}
+        PreparedScopedStreamImage image_;
+        const bool exact_generation_;
+    };
+
+    explicit RecoverableScopedDuplex(RetainedApproval);
+    // Historical low-level embedding, not an operator manifest entry.
     explicit RecoverableScopedDuplex(PreparedScopedStreamImage);
     RecoverableScopedDuplex(const RecoverableScopedDuplex&) = delete;
     RecoverableScopedDuplex& operator=(const RecoverableScopedDuplex&) = delete;
@@ -112,6 +135,12 @@ public:
     Result serve_duplex_loopback(const http::RequestHead&, http::RequestBody&, http::ResponseWriter&,
                                  std::string_view peer, Clock::time_point deadline,
                                  const std::function<bool()>& disconnected = {});
+    // A trusted host freezes the current generation when it accepts the
+    // transport. A request from that exact TCP owner may not silently pick
+    // up authority from an explicitly replaced App.
+    Result serve_bound_duplex_loopback(std::uint64_t accepted_generation,const http::RequestHead&,
+                                      http::RequestBody&,http::ResponseWriter&,std::string_view peer,
+                                      Clock::time_point deadline,const std::function<bool()>& disconnected = {});
     Snapshot snapshot() const;
     bool renew_lifecycle(std::uint64_t generation, Clock::time_point deadline);
     std::optional<nvm::Execution::ScopedAppCredit> grant_execution_credit(std::uint64_t generation, std::uint64_t steps);
@@ -131,6 +160,8 @@ private:
         RecoverableScopedDuplex& controller;
         ~ConnectionOwner();
     };
+    Result serve_generation(std::optional<std::uint64_t>,const http::RequestHead&,http::RequestBody&,
+                            http::ResponseWriter&,std::string_view,Clock::time_point,const std::function<bool()>&);
     static Phase status(Worker::Phase);
     Worker* ready(std::uint64_t generation) const;
 

@@ -4,7 +4,6 @@
 #include "server/prepared_scoped_stream.hpp"
 #include "server/process_confinement.hpp"
 #include "server/scoped_stream_wire.hpp"
-#include "project/lock.hpp"
 
 #include <cerrno>
 #include <charconv>
@@ -21,9 +20,11 @@ using Service = RecoverableScopedDuplex;
 using Clock = Service::Clock;
 
 constexpr std::string_view option = "--trusted-staged-v3";
-constexpr std::size_t max_connections = 8, max_status = 8;
-using HostAdmission = ConnectionLifecycle<max_connections, scoped_stream_wire::lanes>;
-constexpr auto process_lifetime = 30s;
+using Lifecycle=Service::Lifecycle;
+constexpr auto max_connections=Lifecycle::connections;
+constexpr std::size_t max_status=8;
+using HostAdmission=Lifecycle::Admission;
+static_assert(Lifecycle::requests==scoped_stream_wire::lanes);
 constexpr auto minimum_canary = 35s, maximum_canary = 60s;
 constexpr std::uint64_t canary_credit = 33'792;
 constexpr auto canary_max_attempts =
@@ -48,7 +49,7 @@ void setup_signals() {
 
 struct Options {
     std::filesystem::path image;
-    worker::ImageDigest pin;
+    std::string_view manifest;
     std::uint16_t port;
     std::optional<std::uint64_t> drain_at_steps{};
     std::optional<std::chrono::seconds> canary{};
@@ -75,18 +76,8 @@ struct Canary {
 
 Options parse(int argc, char** argv) {
     if ((argc != 5 && argc != 7) || argv[1] != option || std::string_view(argv[4]).empty())
-        throw std::invalid_argument("expected --trusted-staged-v3 <approved SHA-256> <127.0.0.1:port> <image.nvr> [--drain-at-steps N | --canary-seconds N]");
-    Options out{argv[4], {}, 0};
-    const auto approval = neura::project::Sha256Digest::parse(argv[2]);
-    if (!approval) throw std::invalid_argument("explicit reviewed SHA-256 image pin required");
-    const auto hex = approval->hex();
-    for (std::size_t i = 0; i < out.pin.size(); ++i) {
-        unsigned byte{};
-        const auto begin = hex.data() + 2 * i;
-        const auto [end, error] = std::from_chars(begin, begin + 2, byte, 16);
-        if (error != std::errc{} || end != begin + 2) throw std::invalid_argument("invalid image pin");
-        out.pin[i] = static_cast<std::uint8_t>(byte);
-    }
+        throw std::invalid_argument("expected --trusted-staged-v3 <approved record or exact SHA-256> <127.0.0.1:port> <image.nvr> [--drain-at-steps N | --canary-seconds N]");
+    Options out{argv[4], argv[2], 0};
     std::string_view port = argv[3];
     constexpr std::string_view loopback = "127.0.0.1:";
     if (!port.starts_with(loopback)) throw std::invalid_argument("private staged service binds numeric IPv4 loopback only");
@@ -176,6 +167,7 @@ void report(std::string_view event, std::uint16_t port, const Service::Snapshot&
     const auto& work = info.worker;
     const auto fds = descriptors();
     std::cout << "private-staged event=" << event << " phase=" << phase(info.phase)
+              << " profile=" << Service::RetainedApproval::role << " init=" << Service::RetainedApproval::initialization
               << " port=" << port << " generation=" << info.generation << " pid=" << info.pid
               << " sockets=" << connections << " accepted=" << admission.accepted << " refused=" << admission.refused
               << " peak_sockets=" << admission.peak << " exhausted=" << admission.exhausted << " fds=" << fds.total
@@ -210,9 +202,15 @@ int run(Options args) {
     setup_signals();
     confinement::disable_core_files();
     confinement::protect_host();
-    Service service(PreparedScopedStreamImage::pin(args.image, args.pin));
+    auto approved=Service::RetainedApproval::pin(args.image,args.manifest);
+    const auto bind_generation=approved.binds_transport_generation();
+    Service service(std::move(approved));
     auto ready = service.snapshot();
-    if (ready.phase != Service::Phase::Ready) return 1;
+    const auto may_bind=[](const Service::Snapshot& cut) {
+        return cut.phase==Service::Phase::Ready && Lifecycle::ready_to_bind({
+            cut.pid,cut.generation,cut.connection_owners,cut.worker.owned,cut.worker.confirmed_total});
+    };
+    if (!may_bind(ready)) return 1;
     if (stopping.load()) {
         service.begin_drain(Clock::now());
         (void)service.join_drained();
@@ -239,18 +237,10 @@ int run(Options args) {
         if (!headroom || headroom->charged >= *args.drain_at_steps)
             throw std::invalid_argument("step headroom policy has no authenticated startup headroom");
     }
-    if (stopping.load()) return 1;
+    if (stopping.load() || !may_bind(service.snapshot())) return 1;
 
-    const http::ListenEndpoint endpoint{"127.0.0.1", args.port, {}};
-    http::ListenerLimits limits;
-    limits.connections = max_connections;
-    limits.http.http2 = {false, false, 1};
-    limits.http.head_timeout = 1200ms;
-    limits.http.request_timeout = 1700ms;
-    limits.http.body_idle_timeout = 1200ms;
-    limits.http.min_body_rate = 0;
-    limits.http.request = {1024, 256};
-    limits.http.response_bytes = 512;
+    const http::ListenEndpoint endpoint{std::string(Lifecycle::loopback),args.port,{}};
+    const auto limits=Lifecycle::listener_limits();
     std::optional<http::ListenerSet> listener;
     listener.emplace(std::span(&endpoint, 1), limits); // after sealed App and lease startup
     const auto port = listener->endpoints().front().port;
@@ -271,7 +261,7 @@ int run(Options args) {
         ~Stop() { source.request_stop(); }
     } stop{close};
     auto renewal = Clock::now() + 700ms, sample_after = Clock::now() + 25ms;
-    const auto end = Clock::now() + args.canary.value_or(process_lifetime);
+    const auto end = Clock::now() + args.canary.value_or(Lifecycle::normal_lifetime);
     std::size_t reports = 0;
     Admission admission;
     bool failed = false;
@@ -342,7 +332,7 @@ int run(Options args) {
         // ListenerSet closes over-cap accepted descriptors immediately.
         // Also guard the tracked owner count: a just-closed transport can
         // release its listener slot before its connection thread retires.
-        if (connections.size() >= max_connections || socket.peer_address() != "127.0.0.1" || socket.secure()) {
+        if (connections.size() >= max_connections || !Lifecycle::eligible(socket)) {
             ++admission.refused;
             std::this_thread::sleep_for(2ms);
             continue;
@@ -355,7 +345,9 @@ int run(Options args) {
             continue;
         }
         auto exited = std::make_shared<std::atomic<bool>>(false);
-        connections.push_back({exited, std::jthread([&, exited, socket = std::move(socket),
+        // This admission snapshot predates handing the origin socket to
+        // any request callback. TLS or a client header cannot select it.
+        connections.push_back({exited, std::jthread([&, exited, generation=state.generation, bind_generation, socket = std::move(socket),
                                                      transport = std::move(*transport)]() mutable {
             try {
                 const http::ObservedTcpResponder respond = [&](const auto& head, auto& body, auto& writer,
@@ -374,7 +366,10 @@ int run(Options args) {
                         if (writer.start(503, {}, 0) == http::StreamStatus::Ready) (void)writer.finish();
                         return;
                     }
-                    (void)service.serve_duplex_loopback(head, body, writer, "127.0.0.1", deadline, disconnected);
+                    if (bind_generation)
+                        (void)service.serve_bound_duplex_loopback(generation,head,body,writer,Lifecycle::loopback,deadline,disconnected);
+                    else
+                        (void)service.serve_duplex_loopback(head,body,writer,Lifecycle::loopback,deadline,disconnected);
                 };
                 (void)std::move(socket).serve_observed(respond, close.get_token());
             } catch (...) { connection_failure.store(true); }
@@ -386,7 +381,7 @@ int run(Options args) {
     }
 
     if (stop_reason.empty()) stop_reason = stopping.load() ? "operator_stop" : canary ? "canary_lifetime" : "run_lifetime";
-    const auto drain_by = Clock::now() + 1300ms;
+    const auto drain_by = Clock::now()+Lifecycle::drain_window;
     host.begin_drain();
     service.begin_drain(drain_by);
     listener.reset();

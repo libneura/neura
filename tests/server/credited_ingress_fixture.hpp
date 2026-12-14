@@ -77,10 +77,10 @@ private:
 };
 } // namespace credited_fixture
 
-void credited_ingress_supervisor(const PreparedMuxImage& pin) {
+void credited_ingress_supervisor(server::PreparedCreditedIngress::Approval approval) {
     using credited_fixture::Client;
     using Supervisor = server::PreparedCreditedIngress;
-    auto parent = Supervisor::prepare(pin);
+    auto parent = Supervisor::prepare(std::move(approval));
     const auto pid = parent->snapshot().child;
     sockaddr_in at{};
     auto listener = HttpFixture::listen(at);
@@ -149,10 +149,10 @@ void credited_ingress_supervisor(const PreparedMuxImage& pin) {
           "credited HTTP drain failed exact process or assignment retirement");
 }
 
-void credited_ingress_forced(const PreparedMuxImage& pin) {
+void credited_ingress_forced(server::PreparedCreditedIngress::Approval approval) {
     using credited_fixture::Client;
     using Supervisor = server::PreparedCreditedIngress;
-    auto parent = Supervisor::prepare(pin);
+    auto parent = Supervisor::prepare(std::move(approval));
     const auto pid = parent->snapshot().child;
     sockaddr_in at{};
     auto listener = HttpFixture::listen(at);
@@ -245,9 +245,13 @@ void credited_wire_receipts(const PreparedMuxImage& pin) {
 
 void credited_ingress(const char* image) {
     if (!PreparedMuxProcess::spawn_supported()) return;
-    const auto pin = PreparedMuxImage::pin(image, image_pin(image));
-    credited_ingress_supervisor(pin);
-    credited_ingress_forced(pin);
-    credited_wire_receipts(pin);
+    using Approval = server::PreparedCreditedIngress::Approval;
+    const auto content = util::sha256_file(image);
+    check(bool(content), "could not hash approved credited SDK test image");
+    const auto manifest = std::string("v1/") + std::string(Approval::role) + "/" +
+                          std::string(Approval::initialization) + "/" + content->hex;
+    credited_ingress_supervisor(Approval::pin(image, manifest));
+    credited_ingress_forced(Approval::pin(image, manifest));
+    credited_wire_receipts(PreparedMuxImage::pin(image, image_pin(image)));
     std::cout << "credited SDK ingress: one <=64-byte grant, slow socket peer progress, stale credits isolated, exact reap\n";
 }

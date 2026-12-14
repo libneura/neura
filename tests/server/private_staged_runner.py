@@ -19,8 +19,16 @@ def proc_count(pid, field):
     return int(next(line for line in entries if line.startswith(field + ":")).split()[1])
 
 
+ROLE = "scoped-duplex-reviewed-leased-v3"
+INITIALIZATION = "retained-root"
+
+
 def approval(image):
     return hashlib.sha256(image.read_bytes()).hexdigest()
+
+
+def retained_manifest(image):
+    return f"v1/{ROLE}/{INITIALIZATION}/{approval(image)}"
 
 
 def args(binary, image, pin, port=0, host="127.0.0.1", drain_at=None, canary=None):
@@ -46,9 +54,10 @@ def refuses(binary, image, pin, reason, host="127.0.0.1", drain_at=None, canary=
 
 
 class Runner:
-    def __init__(self, binary, image, drain_at=None, canary=None):
-        self.process = subprocess.Popen(args(binary, image, approval(image), drain_at=drain_at, canary=canary), stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE)
+    def __init__(self, binary, image, drain_at=None, canary=None, manifest=None):
+        self.process = subprocess.Popen(
+            args(binary, image, manifest or approval(image), drain_at=drain_at, canary=canary),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.lines = bytearray()
         self.ready = None
 
@@ -406,6 +415,47 @@ def verify_canary(binary, image, prior, alien):
         assert final["canary_attempts"] == final["confirmed"] == str(attempts), final
         assert final["lost"] == final["pre_vm_retired"] == "0" and final["canary_refusals"] == "1", final
     print("36-second private SDK canary: same pinned heap/PID, real HTTP, fixed VM grant, bounded descriptors, exact drain/reap")
+
+
+def verify_retained_usage(binary, image, prior, alien):
+    manifest = retained_manifest(image)
+    for wrong in (manifest.replace("v1/", "v2/", 1),
+                  manifest.replace(ROLE, "isolated-credited-app-ingress-v1"),
+                  manifest.replace(ROLE, "scoped-lookup-reviewed-prepared-v4"),
+                  manifest.replace(INITIALIZATION, "cold-request-vm")):
+        refuses(binary, image, wrong, "unsupported trusted retained App manifest")
+    refuses(binary, image, manifest[:-64] + "00" * 32, "digest")
+    refuses(binary, prior, retained_manifest(prior), "authenticate")
+    refuses(binary, alien, retained_manifest(alien), "authenticate")
+
+    with Runner(binary, image, manifest=manifest) as owner:
+        original = owner.ready
+        assert original["profile"] == ROLE and original["init"] == INITIALIZATION
+        assert proc_count(owner.worker, "NoNewPrivs") == 1 and proc_count(owner.worker, "Seccomp") == 2
+        with request(owner.port, "/upload", 5, b"a") as held:
+            first = owner.staged(1)
+            assert first["confirmed"] == "0" and first["pid"] == original["pid"], first
+            with request(owner.port, "/upload", 3, b"bee") as peer:
+                assert answer(peer) == (200, b"accepted=3;total=103|done")
+                held_and_idle_peer = owner.staged(1)
+                assert held_and_idle_peer["confirmed"] == "1" and held_and_idle_peer["transports"] == "2", held_and_idle_peer
+                send_request(peer, owner.port, "/upload", 4, b"once")
+                assert answer(peer) == (200, b"accepted=4;total=107|done")
+                ready_to_drain = owner.staged(1)
+                assert ready_to_drain["accepted"] == ready_to_drain["transports"] == ready_to_drain["confirmed"] == "2", ready_to_drain
+                assert ready_to_drain["pid"] == original["pid"] and ready_to_drain["generation"] == "1", ready_to_drain
+                owner.process.terminate()
+                stop = owner.event("stopping")
+                assert stop["phase"] == "draining" and stop["uploading"] == stop["owners"] == "1", stop
+                owner.unavailable()
+                send_request(peer, owner.port, "/upload", 1, b"z")
+                assert answer(peer) == (503, b"")
+                held.sendall(b"bcde")
+                assert answer(held) == (200, b"accepted=5;total=112|done")
+        final = owner.stopped("graceful", 0)
+        assert final["generation"] == "1" and final["pid"] == original["pid"] and final["confirmed"] == "3" and (
+            final["pre_vm_retired"] == final["lost"] == "0"), final
+    print("approved retained-root SDK usage: one initialized total, three exact request scopes, bounded drain and reap")
 
 
 def verify(binary, image, prior, alien):

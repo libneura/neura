@@ -2,6 +2,7 @@
 #include "nvm/resident_heap_access.hpp"
 
 #include <array>
+#include <barrier>
 #include <cstdlib>
 #include <iostream>
 #include <latch>
@@ -266,6 +267,274 @@ void bounded_frame_batch_is_one_custody_transaction() {
     CHECK(arbiter.quiescent_after_worker_exit() && arbiter.close());
 }
 
+void rooted_scalar_field_custody() {
+    using Kind = ResidentHeapAccess::ScalarFieldResult::Kind;
+    using Root = neura::nvm::ManagedRoot;
+    using Entry = neura::nvm::EntryKind;
+    const neura::nvr::Type numeric{TypeKind::Signed, 32, 0}, reference{TypeKind::Object, 0, 0};
+    neura::nvr::Image image;
+    image.types = {numeric, reference};
+    image.layouts = {{neura::nvr::absent, {0, 1}, {}}};
+    Heap heap;
+    const auto handle = heap.create_object(0, 2);
+    const Root root{handle, 0, Entry::Object};
+    ResidentHeapAccess gate;
+    std::optional<ResidentHeapAccess::FrameTicket> frame;
+    std::optional<ResidentHeapAccess::PinnedScalarField> permit, stale;
+    std::barrier offered(2), returned(2);
+    std::latch enrolled(1);
+    std::jthread worker([&] {
+        auto home = gate.enroll_worker();
+        CHECK(home);
+        enrolled.count_down();
+        for (unsigned phase = 0; phase < 4; ++phase) {
+            offered.arrive_and_wait();
+            {
+                auto access = home->claim(*frame);
+                if (phase == 3) CHECK(!access);
+                else {
+                    CHECK(access && !gate.try_heap());
+                    if (phase == 1) {
+                        CHECK(access->read_scalar_field(*stale).kind == Kind::Refused);
+                        CHECK(access->read_scalar_field(*permit).kind == Kind::Refused); // No retry on the same tenure.
+                    } else {
+                        const auto receipt = access->read_scalar_field(*permit);
+                        CHECK(receipt.kind == (phase == 0 ? Kind::Uninitialized : Kind::Read));
+                        if (phase == 2) CHECK(receipt.bits == 0xfffffff9U);
+                        CHECK(access->read_scalar_field(*permit).kind == Kind::Refused);
+                    }
+                }
+            }
+            returned.arrive_and_wait();
+        }
+    });
+    enrolled.wait();
+    for (unsigned phase = 0; phase < 4; ++phase) {
+        {
+            auto authority = gate.try_heap();
+            CHECK(authority);
+            if (phase == 1 || phase == 2)
+                heap.set_field(heap.find(handle), 0, phase == 1 ? 41U : 0xfffffff9U);
+        }
+        frame = gate.offer_frame({1, 1, phase + 1, 0, phase});
+        CHECK(frame && !gate.try_heap());
+        CHECK(!gate.bind_scalar_field(*frame, heap, image, {0, 0, Entry::Object}, 0, numeric));
+        CHECK(!gate.bind_scalar_field(*frame, heap, image, root, 1, reference));
+        CHECK(!gate.bind_scalar_field(*frame, heap, image, root, 1, numeric));
+        CHECK(!gate.bind_scalar_field(*frame, heap, image, root, 2, numeric));
+        CHECK(!gate.bind_scalar_field(*frame, heap, image, {handle, 1, Entry::Object}, 0, numeric));
+        if (phase == 0) {
+            auto duplicate = gate.bind_scalar_field(*frame, heap, image, root, 0, numeric);
+            CHECK(duplicate);
+            stale.emplace(std::move(*duplicate)); // Survives retirement, but not authorization.
+        }
+        auto exact = gate.bind_scalar_field(*frame, heap, image, root, 0, numeric);
+        CHECK(exact);
+        permit.emplace(std::move(*exact));
+        if (phase == 3) CHECK(gate.revoke_offered_frame(*frame));
+        offered.arrive_and_wait();
+        returned.arrive_and_wait();
+        // Returned and revoked scopes still deny allocator/collector entry
+        // until the authority has disposed of the exact frame ownership.
+        CHECK(!gate.try_heap() && gate.retire_frame(*frame));
+        auto authority = gate.try_heap();
+        CHECK(authority && heap.find(handle));
+    }
+    worker.join();
+    CHECK(gate.quiescent_after_worker_exit() && gate.try_heap());
+    CHECK(gate.close());
+}
+
+void two_rooted_scalar_reads_exclude_every_heap_effect() {
+    using Gate = ResidentHeapAccess;
+    using Root = neura::nvm::ManagedRoot;
+    using Entry = neura::nvm::EntryKind;
+    using Result = Gate::ScalarFieldResult;
+    using Kind = Result::Kind;
+    const neura::nvr::Type numeric{TypeKind::Signed, 32, 0}, reference{TypeKind::Object, 0, 0};
+    neura::nvr::Image image;
+    image.types = {numeric, reference};
+    image.layouts = {{neura::nvr::absent, {0, 0, 1}, {}}};
+    Heap heap;
+    Gate gate(2);
+    std::array<Root, 2> roots{};
+    const auto mark_live = [&](const Root& root) {
+        CHECK(root.matches_live(heap));
+        CHECK(heap.mark(root.handle, heap.find(root.handle)));
+    };
+    {
+        const auto authority = gate.try_heap();
+        CHECK(authority);
+        for (auto& root : roots) {
+            root = {heap.create_object(0, 3), 0, Entry::Object};
+            heap.set_field(heap.find(root.handle), 1, 0x12345678U);
+        }
+    }
+    std::optional<Gate::FrameBatch> batch, previous;
+    std::array<Result, 2> loaded{};
+    std::array<std::jthread, 2> workers;
+    std::latch enrolled(2);
+    std::barrier offered(3), borrowed(3), completed_read(3), both_returned(3);
+    std::barrier left_returned(2), release_right(2);
+    constexpr unsigned repeats = 32;
+    for (std::size_t index = 0; index < workers.size(); ++index) workers[index] = std::jthread([&, index] {
+        auto enrollment = gate.enroll_worker(index);
+        CHECK(enrollment);
+        enrolled.count_down();
+        for (unsigned round = 0; round < repeats; ++round) {
+            offered.arrive_and_wait();
+            CHECK(!enrollment->claim(batch->at(1 - index)));
+            if (previous) CHECK(!enrollment->claim(previous->at(index)));
+            {
+                auto owner = enrollment->claim(batch->at(index));
+                CHECK(owner && !gate.try_heap());
+                auto access = owner->borrow_paired_scalar_field();
+                CHECK(access && !owner->borrow_paired_scalar_field());
+                auto exact = std::move(*access);
+                CHECK(access->read().kind == Kind::Refused);
+                // Both distinct native workers actually hold their object
+                // read capability before either can execute its load.
+                borrowed.arrive_and_wait();
+                loaded[index] = exact.read();
+                CHECK(exact.read().kind == Kind::Refused);
+                completed_read.arrive_and_wait();
+                if (index == 1) release_right.arrive_and_wait();
+            }
+            if (index == 0) left_returned.arrive_and_wait();
+            both_returned.arrive_and_wait();
+        }
+    });
+    enrolled.wait();
+    unsigned reclaimed = 0;
+    for (unsigned round = 0; round < repeats; ++round) {
+        const auto generation = std::uint64_t(round) * 2 + 1;
+        std::array<Gate::ScalarFieldOffer, 2> fields{{
+            {{0, {11, round + 1, generation, 2, 4}}, roots[0], 0, numeric},
+            {{1, {12, round + 1, generation + 1, 3, 8}}, roots[1], 0, numeric}
+        }};
+        std::uint64_t garbage = 0;
+        {
+            const auto authority = gate.try_heap();
+            CHECK(authority && !gate.offer_scalar_field_pair(fields, heap, image));
+            heap.set_field(heap.find(roots[0].handle), 0, 0xffff0000U + round);
+            if (round) heap.set_field(heap.find(roots[1].handle), 0, 0xabc00000U + round);
+            garbage = heap.create_object(0, 3);
+        }
+        if (!round) {
+            auto malformed = fields;
+            malformed[1].field = 2;
+            CHECK(!gate.offer_scalar_field_pair(malformed, heap, image));
+            malformed = fields;
+            malformed[1].root = roots[0];
+            CHECK(!gate.offer_scalar_field_pair(malformed, heap, image));
+            malformed = fields;
+            malformed[1].frame.source.frame_epoch = generation;
+            CHECK(!gate.offer_scalar_field_pair(malformed, heap, image));
+            malformed = fields;
+            malformed[1].root.handle = UINT64_MAX;
+            CHECK(!gate.offer_scalar_field_pair(malformed, heap, image) && gate.try_heap());
+        }
+        previous = batch;
+        batch = gate.offer_scalar_field_pair(fields, heap, image);
+        CHECK(batch && !gate.try_heap() && !gate.retire_frame_batch(*batch));
+        offered.arrive_and_wait();
+        borrowed.arrive_and_wait();
+        // Allocation, mutation and reclamation share the same exact heap
+        // authority. No entrant can mark or sweep even when we know the roots.
+        CHECK(!gate.try_heap() && !gate.revoke_unclaimed_frame_batch(*batch) && !gate.close());
+        completed_read.arrive_and_wait();
+        CHECK((loaded[0] == Result{Kind::Read, 0xffff0000U + round}));
+        CHECK((loaded[1] == (round ? Result{Kind::Read, 0xabc00000U + round}
+                                 : Result{Kind::Uninitialized, 0})));
+        left_returned.arrive_and_wait();
+        CHECK(!gate.try_heap() && !gate.retire_frame_batch(*batch));
+        release_right.arrive_and_wait();
+        both_returned.arrive_and_wait();
+        CHECK(!gate.try_heap() && gate.retire_frame_batch(*batch) && !gate.retire_frame_batch(*batch));
+        CHECK(!previous || !gate.revoke_unclaimed_frame_batch(*previous));
+        {
+            // Reopen authority only at the explicit restore/retire boundary.
+            const auto authority = gate.try_heap();
+            CHECK(authority);
+            for (const auto& root : roots) mark_live(root);
+            heap.sweep([&](auto handle, auto) { CHECK(handle == garbage); ++reclaimed; });
+            CHECK(!heap.find(garbage) && roots[0].matches_live(heap) && roots[1].matches_live(heap));
+            for (const auto& root : roots) CHECK(heap.field(heap.find(root.handle), 1) == 0x12345678U);
+        }
+    }
+    CHECK(reclaimed == repeats);
+    for (auto& worker : workers) worker.join();
+    CHECK(gate.quiescent_after_worker_exit() && gate.close());
+}
+
+// Retain the same physical backing after an actual admitted frame offer.
+// Neither spelling of that backing can be offered again, even after sweeping
+// the alias; unrelated backings can still grant the ordinary two-frame read.
+void retained_backing_revocation_before_publication() {
+    using Entry = neura::nvm::EntryKind;
+    using Offer = ResidentHeapAccess::ScalarFieldOffer;
+    const neura::nvr::Type numeric{TypeKind::Unsigned, 64, 0};
+    neura::nvr::Image image;
+    image.types = {numeric};
+    image.layouts = {{neura::nvr::absent, {0}, {}}};
+    Heap heap;
+    ResidentHeapAccess gate(2);
+    const auto base = heap.create_object(0, 1);
+    const auto other = heap.create_object(0, 1);
+    const auto unrelated = heap.create_object(0, 1);
+    std::array<Offer, 2> fields{{
+        {{0, {1, 1, 1, 0, 0}}, {base, 0, Entry::Object}, 0, numeric},
+        {{1, {2, 1, 2, 0, 1}}, {other, 0, Entry::Object}, 0, numeric}
+    }};
+    const auto retire_offer = [&](const ResidentHeapAccess::FrameBatch& batch) {
+        CHECK(!gate.try_heap());
+        CHECK(gate.revoke_unclaimed_frame_batch(batch) && gate.retire_frame_batch(batch));
+        CHECK(gate.try_heap());
+    };
+    std::latch ready(2), done(1);
+    std::array<std::jthread, 2> workers;
+    for (std::size_t i = 0; i < workers.size(); ++i) workers[i] = std::jthread([&, i] {
+        const auto enrollment = gate.enroll_worker(i);
+        CHECK(enrollment);
+        ready.count_down();
+        done.wait();
+    });
+    ready.wait();
+    const auto original = gate.offer_scalar_field_pair(fields, heap, image);
+    CHECK(original);
+    retire_offer(*original);
+    std::uint64_t alias;
+    {
+        const auto publish = gate.try_heap();
+        CHECK(publish && !heap.has_published_storage(heap.find(base)));
+        alias = heap.retain_storage(base, heap.find(base));
+        CHECK(alias != base && heap.find(base) == heap.find(alias) &&
+              heap.has_published_storage(heap.find(base)) && heap.has_published_storage(heap.find(alias)));
+    }
+    CHECK(!gate.retire_frame_batch(*original));
+    CHECK(!gate.offer_scalar_field_pair(fields, heap, image) && gate.try_heap());
+    fields[0].root.handle = alias;
+    CHECK(!gate.offer_scalar_field_pair(fields, heap, image) && gate.try_heap());
+    fields[0].root.handle = unrelated;
+    const auto independent = gate.offer_scalar_field_pair(fields, heap, image);
+    CHECK(independent && !gate.retire_frame_batch(*original));
+    retire_offer(*independent);
+    {
+        const auto sweep = gate.try_heap();
+        CHECK(sweep);
+        for (const auto handle : {base, other, unrelated}) CHECK(heap.mark(handle, heap.find(handle)));
+        unsigned freed = 0;
+        heap.sweep([&](auto handle, auto) { CHECK(handle == alias); ++freed; });
+        CHECK(freed == 1 && !heap.find(alias) && !heap.has_storage_aliases() &&
+              heap.has_published_storage(heap.find(base)));
+    }
+    fields[0].root.handle = base;
+    CHECK(!gate.offer_scalar_field_pair(fields, heap, image) && gate.try_heap());
+    done.count_down();
+    for (auto& worker : workers) worker.join();
+    CHECK(gate.quiescent_after_worker_exit() && gate.close());
+}
+
 int main() {
     bounded_frame_batch_is_one_custody_transaction();
     ResidentHeapAccess guard;
@@ -424,6 +693,11 @@ int main() {
     CHECK(different_run.retire_frame(*local) && different_run.close());
 
     paired_custody();
+    rooted_scalar_field_custody();
+    two_rooted_scalar_reads_exclude_every_heap_effect();
+    retained_backing_revocation_before_publication();
+    std::cout << "32 actual paired object reads under overlapping exclusive-lifetime leases, 32 post-restore sweeps, "
+                 "stale/foreign/alias/shape refusal and partial-return exclusion\n";
     std::cout << "resident heap guards denied effects during raw custody; two real W1 allocations permitted, "
                  "including one under sealed scalar overlap; W2 pair fences tested with real native owners and "
                  "no partial retirement or handle mint; stale/foreign/cancellation paths retired\n";

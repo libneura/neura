@@ -1,0 +1,55 @@
+import Std.Program as program;
+import Std.Concurrent.Cancellation as cancellation;
+import Std.Service.ResidentHostFixture as stub;
+
+let Box = class (export let number: int = 0;);
+
+const calculate = func(seed: int) -> int {
+    last live: Box = new;
+    live.number = seed;
+    last value = match (stub.receive()) {
+        stub.Reply.Ok(number) => number,
+        stub.Reply.Error(code) => if (code == 15) 15 else -1000,
+    };
+    return live.number + value + (if (cancellation.requested()) 100 else 0);
+};
+
+const pressure = func() -> int {
+    let i = 0;
+    while (i < 400) {
+        last working: Box = new;
+        working.number = i;
+        i = working.number + 1;
+    }
+    return i;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let total = 0;
+        scope (group) {
+            last child = spawn calculate(23);
+            if (args.length == 3) {
+                last blocked = spawn calculate(101);
+                total = child.join() + blocked.join();
+            } else {
+                total = pressure();
+                if (args.length == 4) {
+                    // A real checked arithmetic failure with the child already parked.
+                    total = total + 2147483647;
+                }
+                if (args.length != 0) {
+                    group.cancel();
+                    group.cancel();
+                }
+                total = total + child.join();
+            }
+        }
+        scope {
+            last second = spawn calculate(31);
+            total = total + second.join();
+        }
+        last expected = if (args.length == 1) 571 else if (args.length == 2) 563 else 463;
+        return if (total == expected) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

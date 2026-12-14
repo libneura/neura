@@ -25,7 +25,7 @@ std::vector<std::uint8_t> load(const char* path) {
     check(bool(file),"could not read exact SDK artifact");
     return {std::istreambuf_iterator<char>(file),{}};
 }
-Record::Identity prove(const auto& app,const auto& donor,std::int64_t config=400) {
+Record::Identity prove(const auto& app,const auto& donor,std::int64_t config=400,bool tree=false) {
     const auto image=nvr::load(donor);
     const auto names=nvr::decode_names(image);
     check(names && std::ranges::count(names->functions,"startup_record")==1,"no pinned fixture donor");
@@ -33,7 +33,14 @@ Record::Identity prove(const auto& app,const auto& donor,std::int64_t config=400
         std::ranges::find(names->functions,"startup_record")-names->functions.begin());
     const auto type=image.types[image.functions[ordinal].result_type];
     check(type.kind==nvr::TypeKind::Object,"fixture compiled without actual object result");
-    return {Record::digest(app),Record::digest(donor),ordinal,type.reference,config,1};
+    Record::Identity identity{Record::digest(app),Record::digest(donor),ordinal,type.reference,config,1};
+    if (tree) {
+        const auto leaf=image.types[image.layouts[type.reference].fields.at(0)];
+        check(leaf.kind==nvr::TypeKind::Object,"fixture did not compile a typed owned leaf");
+        identity.shape=Record::Shape::OwnedLeaf;
+        identity.leaf_layout=leaf.reference;
+    }
+    return identity;
 }
 std::shared_ptr<server::BodylessAppExchange> exchange(std::string_view target) {
     nvm::ServerRequest request;
@@ -79,8 +86,11 @@ void compile_semantics(const Record& record,const Record::Identity& pins,bool ca
               "ordinary App lifecycle failed");
         const auto response=j.exchange->take_response();
         const auto delta=static_cast<std::int64_t>(10*(i+1));
-        const auto text=std::string(queries[i])+":1:"+(cached?"0:":"1:")+
-            std::to_string(left)+":"+std::to_string(right)+":"+
+        const bool tree=pins.shape==Record::Shape::OwnedLeaf;
+        const auto before=tree ? std::to_string(3*pins.config)+":" : std::string{};
+        const auto after=tree ? std::to_string(3*pins.config+delta)+":" : std::string{};
+        const auto text=std::string(queries[i])+":1:"+(cached?"0:":"1:")+before+
+            std::to_string(left)+":"+std::to_string(right)+":"+after+
             std::to_string(left+delta)+":"+std::to_string(right-delta);
         check(response && response->status==200 && response->body==text,
               "cold/cached object differed, ambient startup skipped, or mutable fields leaked");
@@ -99,6 +109,33 @@ void compile_semantics(const Record& record,const Record::Identity& pins,bool ca
 
 int main(int argc,char** argv) {
     try {
+        if (argc==6 && std::string_view(argv[1])=="--owned-tree") {
+            const auto app=load(argv[2]),donor=load(argv[3]),ambient=load(argv[4]),extra=load(argv[5]);
+            const auto pins=prove(app,donor,400,true);
+            const auto cold=Record::prepare(Mode::ExplicitCold,pins,app,donor);
+            const auto cached=Record::prepare(Mode::ExplicitCapture,pins,app,donor);
+            check(!cold.captured() && cached.captured(),"tree did not exercise both cold and actual captured paths");
+            compile_semantics(cold,pins,false);
+            compile_semantics(cached,pins,true);
+            auto wrong=pins;
+            wrong.leaf_layout=pins.layout;
+            refuses([&]{(void)Record::prepare(Mode::ExplicitCapture,wrong,app,donor);},"exact plain owned-leaf");
+            refuses([&]{(void)cached.make_request(wrong,exchange("stale-leaf"),{8,200'000,65'536},[](auto){});},
+                    "stale record checkpoint");
+            auto pair=pins;
+            pair.shape=Record::Shape::Pair;
+            pair.leaf_layout=nvr::absent;
+            refuses([&]{(void)Record::prepare(Mode::ExplicitCold,pair,app,donor);},"one isolated typed binding");
+            const auto effect=prove(app,ambient,400,true);
+            refuses([&]{(void)Record::prepare(Mode::ExplicitCapture,effect,app,ambient);},"external or nonlocal state");
+            refuses([&]{(void)Record::prepare(Mode::ExplicitCold,effect,app,ambient);},"external or nonlocal state");
+            const auto repeated=prove(app,extra,400,true);
+            refuses([&]{(void)Record::prepare(Mode::ExplicitCapture,repeated,app,extra);},"exactly one owned leaf");
+            refuses([&]{(void)server::BodylessAppExchange::providers(nvr::load(app),exchange("ordinary"));},
+                    "unsupported bodyless App provider");
+            std::cout << "actual SDK owned-leaf checkpoint: fresh root+leaf per App, local alias preserved, foreign and extra graph denied\n";
+            return 0;
+        }
         check(argc==7,"expected real SDK App, pure donor, and ambient, reference, inherited, extra-object donors");
         const auto app=load(argv[1]),donor=load(argv[2]);
         const auto pins=prove(app,donor);

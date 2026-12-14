@@ -1,0 +1,31 @@
+// Ordinary SDK App: compact binary receipt for an accepted upload.
+// The marker belongs to each cold App context, not to the worker process.
+import Std.App as app;
+import Std.Program as program;
+import * from Std.Core.Result;
+import * from Std.Core.Unit;
+
+let initialized: List<uint8> = new;
+
+let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode =>
+        app.run(new func(context: app.Context) -> Result<Unit> {
+            initialized.append(1 as uint8);
+            return context.serve_streamed(app.streaming_handler_of(new func(request: app.Request, input: app.BodyReader) -> Result<app.Response> {
+                if (initialized.length != 1) {
+                    return Result<app.Response>.Ok(app.text(409, "upload context did not initialize independently"));
+                }
+                last bytes = input.read_all()?;
+                if (bytes.length == 0 || bytes.length > 255) {
+                    return Result<app.Response>.Ok(app.text(422, "expected 1 to 255 upload bytes"));
+                }
+                last receipt: List<uint8> = new;
+                receipt.append(initialized[0]);
+                receipt.append(bytes.length as uint8);
+                receipt.append(bytes[0]);
+                last headers: List<(string, string)> = new;
+                headers.append(("Content-Type", "application/octet-stream"));
+                return Result<app.Response>.Ok(new app.Response(201, headers, receipt));
+            }));
+        });
+);

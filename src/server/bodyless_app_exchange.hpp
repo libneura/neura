@@ -190,7 +190,9 @@ private:
                    signature.name == "neura.service.preview.stage_i64" ||
                    signature.name == "neura.service.preview.await_i64";
         if (profile == Profile::PureSeed) return signature.name == "neura.service.snapshot.seed_i64";
-        if (profile == Profile::PureRecordCheckpoint) return signature.name == "neura.service.snapshot.record_i64_pair";
+        if (profile == Profile::PureRecordCheckpoint)
+            return signature.name == "neura.service.snapshot.record_i64_pair" ||
+                   signature.name == "neura.service.snapshot.record_i64_owned_leaf";
         return false;
     }
 

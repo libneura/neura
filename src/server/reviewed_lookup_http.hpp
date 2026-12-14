@@ -38,6 +38,17 @@ public:
     pid_t pid() const { return relay_.pid(); }
     std::uint64_t incarnation() const { return relay_.incarnation(); }
 
+    // Internal explicit quiescent VM-credit operation. While an authority
+    // exchange is in flight, no HTTP owner may add a new post/body to the
+    // relay. The lock is not held across transport operations.
+    std::optional<nvm::Execution::ScopedAppCredit> renew_idle_credit(std::uint64_t credit,Clock::time_point cutoff) {
+        return with_idle_control([&]{return relay_.renew_idle_credit(credit,cutoff);});
+    }
+
+    bool renew_idle_wall(std::chrono::milliseconds duration,Clock::time_point cutoff) {
+        return with_idle_control([&]{return relay_.renew_idle_wall(duration,cutoff);});
+    }
+
     // Caller joins all connection owners before destroying this service.
     // Called by each originating connection thread. Neither an HTTP
     // interface nor a TCP descriptor enters the reactor's handoff queue.
@@ -48,7 +59,7 @@ public:
         try {
             (void)std::move(connection).serve_observed([&](const auto& head,auto& body,auto& writer,
                                                            auto deadline,const auto& disconnected) {
-                auto request=transport->admit_request();
+                auto request=admit_http_request(*transport);
                 if (!request) { respond_empty(writer,503); return; }
                 serve_request(head,body,writer,deadline,disconnected,authority);
             },close);
@@ -83,11 +94,7 @@ public:
     }
 
     void begin_drain() {
-        gate_.begin_drain();
-        {
-            const std::lock_guard lock(mutex_);
-            accepting_=false;
-        }
+        close_host_admission();
         relay_.begin_drain();
     }
 
@@ -101,7 +108,13 @@ public:
     }
 
     bool wait_for_relay() { return relay_.wait_for_activity(); }
-    nvm::ReactorWakeup::Watch physical_tail_watch() const { return relay_.physical_watch(); }
+    nvm::ReactorWakeup::Watch physical_tail_watch() const {
+        // An owning Watch may retain the eventfd after the provider and
+        // its thread have gone. Governed generations observe debt through
+        // the supervisor; they cannot export that FD retention authority.
+        if (governed_host_) throw std::logic_error("governed lookup watch belongs to its supervisor");
+        return relay_.physical_watch();
+    }
     std::optional<private_lookup::Route> take_physical_tail() {
         if (!failed_) return {};
         return relay_.take_physical_ready();
@@ -124,14 +137,54 @@ private:
     ReviewedLookupHttp(const worker::PreparedMuxImage& image,std::string catalog,std::string_view pin,
                        Clock::time_point startup,Relay::OwnerFactory open,Relay::Mode mode=Relay::Mode::Historical,
                        private_lookup::Owner::PhysicalBudget capacity={})
-        : relay_(image,std::move(catalog),pin,startup,open,mode,std::move(capacity)) {}
+        : relay_(image,std::move(catalog),pin,startup,open,mode,capacity),governed_host_(static_cast<bool>(capacity)) {}
 
-    bool dead_and_detached() {
+    bool ended_and_detached(bool failed) {
         const auto host=gate_.snapshot();
         std::lock_guard lock(mutex_);
-        return failed_ && !accepting_ && pid()<0 && !host.transports && !host.requests &&
+        return (failed ? failed_ : !failed_ && relay_.reaped_) &&
+            !accepting_ && pid()<0 && !host.transports && !host.requests &&
             std::ranges::none_of(posts_,[](const auto& post){return static_cast<bool>(post);}) &&
             std::ranges::none_of(flights_,[](const auto& flight){return flight.has_value();});
+    }
+
+    std::optional<Gate::Request> admit_http_request(Gate::Transport& transport) {
+        if (!governed_host_) return transport.admit_request();
+        std::lock_guard lock(mutex_);
+        // The actual move-only request lease is the staging fence. It
+        // spans body reads, the relay post and the response, and repays
+        // once on every return or exception. No socket I/O under this lock.
+        if (credit_exchange_) return {};
+        return transport.admit_request(); // Gate owns drain/refusal counters.
+    }
+
+    void close_host_admission() {
+        // When both locks are held: HTTP post mutex, then gate mutex.
+        // Transport callbacks and snapshot() never acquire them in reverse
+        // order; the move-only lease does not hold the gate mutex.
+        std::lock_guard lock(mutex_);
+        gate_.begin_drain();
+        accepting_=false;
+    }
+
+    template<class Action>
+    auto with_idle_control(Action&& action) -> decltype(action()) {
+        {
+            std::lock_guard lock(mutex_);
+            if (!accepting_ || credit_exchange_ || (governed_host_ && gate_.snapshot().requests) ||
+                std::ranges::any_of(posts_,[](const auto& p){return static_cast<bool>(p);})) return {};
+            credit_exchange_=true;
+        }
+        struct Clear {
+            ReviewedLookupHttp& self;
+            ~Clear() {
+                std::lock_guard lock(self.mutex_);
+                self.credit_exchange_=false;
+            }
+        } clear{*this};
+        auto receipt=action();
+        if (relay_.failed_) fail_closed();
+        return receipt;
     }
 
     struct DiscardTransport {};
@@ -262,8 +315,9 @@ private:
     bool fail_closed() {
         // No attribution, retry or false completions for an unsupported
         // crossed phase. Exact child termination precedes waking owners.
+        close_host_admission();
         relay_.stop_unsupported_crossing();
-        begin_drain();
+        relay_.begin_drain();
         failed_=true;
         if (cause_==Failure::None) cause_=Failure::WireOrRuntime;
         const std::lock_guard lock(mutex_);
@@ -323,7 +377,7 @@ private:
         bool posted=false;
         {
             const std::lock_guard lock(mutex_);
-            if (accepting_) for (auto& slot:posts_) if (!slot) {
+            if (accepting_ && !credit_exchange_) for (auto& slot:posts_) if (!slot) {
                 slot=post;
                 posted=true;
                 break;
@@ -388,7 +442,8 @@ private:
     std::array<std::optional<Flight>,2> flights_;
     std::size_t complete_=0,locally_retired_=0,lost_assigned_=0,lost_unbound_=0,aborted_before_receive_=0;
     std::atomic<std::size_t> writer_ops_{0};
-    bool accepting_=true,failed_=false;
+    const bool governed_host_=false;
+    bool accepting_=true,failed_=false,credit_exchange_=false;
     // Reachable only by the fixture's private friend, never a policy flag.
     std::optional<std::uint32_t> paused_permit_slot_,paused_grant_flush_slot_;
     std::optional<Relay::Key> held_grant_flush_;

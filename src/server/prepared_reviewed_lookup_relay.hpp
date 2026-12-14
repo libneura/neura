@@ -57,17 +57,118 @@ public:
     PreparedReviewedLookupRelay(const PreparedReviewedLookupRelay&)=delete;
     PreparedReviewedLookupRelay& operator=(const PreparedReviewedLookupRelay&)=delete;
 
+    // Finite VM credit renewal only. Neither this control session nor its
+    // challenge changes the separate process hard watchdog or anchor bank.
+    std::optional<nvm::Execution::ScopedAppCredit> renew_idle_credit(std::uint64_t credit,Clock::time_point cutoff) {
+        require_owner();
+        namespace ctl=reviewed_lookup_credit;
+        const auto now=Clock::now();
+        if (!reviewed_lookup_wire::uses_credit_control(mode_) || failed_ || draining_ || reaped_ || turn_active_ || cutoff<=now ||
+            cutoff>cap_ || cutoff-now>ctl::challenge_lifetime || !credit || credit>nvm::Execution::max_scoped_app_credit ||
+            socket_.writing() || std::ranges::any_of(lanes_,[](const auto& lane) {
+                return lane.reservation || lane.key || lane.receipt || lane.before_assign || lane.lost;
+            }) || lookup_.physical_debt()) return {};
+        if (physical_capacity_) {
+            const auto cut=physical_capacity_->snapshot();
+            constexpr auto slot=static_cast<std::size_t>(nvm::RetainedResource::BlockingOperations);
+            if (cut.retained[slot] || cut.reserved[slot]) return {};
+        }
+        // From the first accepted control, ambiguity is incarnation-fatal.
+        // No retry, data Assign, writer callback or evidence published early.
+        turn_active_=true;
+        struct ExactControl {
+            PreparedReviewedLookupRelay& relay;
+            bool accepted=false;
+            ~ExactControl() {
+                relay.turn_active_=false;
+                if (!accepted) { relay.fail(); relay.abandon(); }
+            }
+        } owner{*this};
+        const auto probe=credit_exchange(ctl::Control::ProbeLease,{},ctl::probe_bytes,cutoff);
+        if (!probe) return {};
+        const auto challenge=ctl::parse_probe(*probe,control_generation_);
+        if (!challenge || Clock::now()>=cutoff) return {};
+        const auto ack=credit_exchange(ctl::Control::GrantCredit,
+            worker::MuxDeadline{credit,scoped_stream_wire::credit_device,*challenge},ctl::ack_bytes,cutoff);
+        if (hold_credit_ack_for_test_ && ack) {
+            held_valid_ack_for_test_=ctl::parse_ack(*ack,control_generation_,*challenge,charged_floor_,credit).has_value();
+            std::this_thread::sleep_until(cutoff);
+        }
+        if (!ack || Clock::now()>=cutoff) return {};
+        // Private fixture can use an actual prior response at the validator
+        // boundary, to make stale-identification failure deterministic.
+        const auto& checked=stale_credit_ack_for_test_ ? *stale_credit_ack_for_test_ : *ack;
+        const auto authenticated=ctl::parse_ack(checked,control_generation_,*challenge,charged_floor_,credit);
+        if (remember_credit_ack_for_test_ && authenticated) remembered_credit_ack_for_test_=*ack;
+        if (!authenticated) return {};
+        charged_floor_=authenticated->charged;
+        owner.accepted=true;
+        return authenticated;
+    }
+
+    bool renew_idle_wall(std::chrono::milliseconds duration,Clock::time_point cutoff) {
+        require_owner();
+        namespace ctl=reviewed_lookup_credit;
+        const auto sent_floor=Clock::now();
+        if (mode_!=Mode::EscrowWallLease || failed_ || draining_ || reaped_ || turn_active_ ||
+            duration<=std::chrono::milliseconds::zero() || duration>scoped_stream_wire::lease_window ||
+            cutoff<=sent_floor || cutoff>=cap_ || cutoff-sent_floor>ctl::challenge_lifetime ||
+            socket_.writing() || std::ranges::any_of(lanes_,[](const auto& lane) {
+                return lane.reservation || lane.key || lane.receipt || lane.before_assign || lane.lost;
+            }) || lookup_.physical_debt() || total_assigned_>=worker::MuxClock::anchor_count) return false;
+        if (physical_capacity_) {
+            const auto cut=physical_capacity_->snapshot();
+            constexpr auto slot=static_cast<std::size_t>(nvm::RetainedResource::BlockingOperations);
+            if (cut.retained[slot] || cut.reserved[slot]) return false;
+        }
+        const auto next_wall=sent_floor+duration;
+        if (next_wall<=cap_ || next_wall>hard_cap_) return false;
+        turn_active_=true;
+        struct ExactControl {
+            PreparedReviewedLookupRelay& relay;
+            bool accepted=false;
+            ~ExactControl() {
+                relay.turn_active_=false;
+                if (!accepted) { relay.fail(); relay.abandon(); }
+            }
+        } owner{*this};
+        const auto probe=credit_exchange(ctl::Control::ProbeLease,{},ctl::probe_bytes,cutoff);
+        if (!probe) return false;
+        const auto challenge=ctl::parse_probe(*probe,control_generation_);
+        if (!challenge || Clock::now()>=cutoff) return false;
+        const auto ns=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(duration).count());
+        const auto ack=credit_exchange(ctl::Control::CommitLease,
+            worker::MuxDeadline{ns,scoped_stream_wire::lease_device,*challenge},ctl::wall_bytes,cutoff);
+        if (!ack) return false;
+        if (hold_wall_ack_for_test_) {
+            held_valid_wall_ack_for_test_=ctl::parse_wall_ack(*ack,control_generation_,*challenge,ns,bank_).has_value();
+            std::this_thread::sleep_until(cutoff);
+        }
+        if (Clock::now()>=cutoff) return false;
+        const auto& checked=stale_wall_ack_for_test_ ? *stale_wall_ack_for_test_ : *ack;
+        const auto replacement=ctl::parse_wall_ack(checked,control_generation_,*challenge,ns,bank_);
+        if (!replacement) return false;
+        if (remember_wall_ack_for_test_) remembered_wall_ack_for_test_=*ack;
+        // Our pre-send start is earlier than the child's challenge sample:
+        // this locally authorized end cannot outlive the child's lease.
+        bank_=*replacement;
+        anchor_=0; // Index only; cumulative assigned-attempt count does not reset.
+        cap_=next_wall;
+        owner.accepted=true;
+        return true;
+    }
+
     std::optional<Reservation> reserve(nvm::ServerRequest request,std::string staged_body,
                                         const Exchange::Responder& responder,Clock::time_point original_deadline) {
         require_owner();
         using namespace std::chrono_literals;
         const auto now=Clock::now();
-        if (failed_ || draining_ || next_reservation_==UINT64_MAX || original_deadline<=now || original_deadline-now>2s ||
+        if (failed_ || draining_ || turn_active_ || next_reservation_==UINT64_MAX || original_deadline<=now || original_deadline-now>2s ||
             original_deadline>cap_-100ms || request.target.size()>256 ||
             !std::ranges::all_of(request.target,[](unsigned char c){return c>=0x21 && c<=0x7e && c!='#';})) return {};
         const auto length=BodylessAppExchange::bounded_ingress_size(request);
         if (!length || *length!=staged_body.size()) return {};
-        if (anchor_+admission_snapshot().reserved>=bank_.size()) return {};
+        if (total_assigned_+admission_snapshot().reserved>=bank_.size()) return {};
         auto wire=worker::encode_assign(request);
         if (wire.empty() || wire.size()>PreparedReviewedLookupChild::packet_bytes-worker::mux_prefix-worker::frame_header_bytes)
             return {};
@@ -110,7 +211,7 @@ public:
 
     AdmissionSnapshot admission_snapshot() const {
         require_owner();
-        AdmissionSnapshot result{0,0,anchor_,0,settled_abort_credits_,0,capacity_acks_};
+        AdmissionSnapshot result{0,0,total_assigned_,0,settled_abort_credits_,0,capacity_acks_};
         for (const auto& lane:lanes_) {
             if (lane.key) {
                 ++result.assigned;
@@ -246,6 +347,7 @@ public:
 
 private:
     friend class ReviewedLookupHttp;
+    friend class ReviewedLookupSupervisor;
     friend class ScopedLookupVmProbe;
 
     // The reactor thread owns all three phases. read() observes ingress;
@@ -372,19 +474,26 @@ private:
     PreparedReviewedLookupRelay(const worker::PreparedMuxImage& image,std::string catalog,std::string_view pin,
                                 Clock::time_point startup,OwnerFactory open,Mode mode=Mode::Historical,
                                 private_lookup::Owner::PhysicalBudget capacity={})
-        : started_(Clock::now()),cap_(started_+std::chrono::milliseconds(3500)),
+        : started_(Clock::now()),
+          hard_cap_(started_+(mode==Mode::EscrowWallLease ?
+                              reviewed_lookup_credit::hard_wall : reviewed_lookup_credit::host_initial)),
+          cap_(started_+reviewed_lookup_credit::host_initial),
           process_(mode==Mode::PreReceiveAbort
             ?worker::PreparedMuxProcess::start_reviewed_lookup_abort(image,std::min(startup,cap_))
+            :mode==Mode::EscrowWallLease
+            ?worker::PreparedMuxProcess::start_reviewed_lookup_wall(image,std::min(startup,cap_))
+            :mode==Mode::EscrowRenewal
+            ?worker::PreparedMuxProcess::start_reviewed_lookup_renewal(image,std::min(startup,cap_))
             :mode==Mode::EscrowCapacity
             ?worker::PreparedMuxProcess::start_reviewed_lookup_capacity(image,std::min(startup,cap_))
             :mode==Mode::ControlledPermit
             ?worker::PreparedMuxProcess::start_reviewed_lookup_permit(image,std::min(startup,cap_))
             :worker::PreparedMuxProcess::start_reviewed_lookup_worker(image,std::min(startup,cap_))),
           bank_(process_.receive_anchors(std::min(startup,cap_))),
-          socket_(process_.release_socket(),worker::PeerRole::Host,PreparedReviewedLookupChild::limits,
+          socket_(process_.release_socket(),worker::PeerRole::Host,PreparedReviewedLookupChild::limits_for(mode),
                   PreparedReviewedLookupChild::packet_bytes,PreparedReviewedLookupChild::pump_bytes),
           incarnation_(next_incarnation()),mode_(mode),routes_(mode),
-          lookup_(routes_,incarnation_,std::move(catalog),pin,open,std::move(capacity)),
+          lookup_(routes_,incarnation_,std::move(catalog),pin,open,capacity),physical_capacity_(std::move(capacity)),
           provider_watch_(lookup_.physical_watch()) {}
 
     using Direction=worker::Direction;
@@ -413,6 +522,56 @@ private:
         bool echoed=false,body_end=false,marker_echo=false,exposed=false;
         bool stopped=false,finished=false,diagnostic=false,ingress_abort=false;
     };
+    std::optional<std::vector<std::uint8_t>> credit_exchange(scoped_stream_wire::Control op,
+            std::optional<worker::MuxDeadline> grant,std::size_t expected,Clock::time_point cutoff) {
+        namespace ctl=reviewed_lookup_credit;
+        if (control_generation_==UINT64_MAX) return {};
+        const Key key{ctl::slot,control_generation_+1};
+        unsigned outgoing=0,incoming=0;
+        std::vector<std::uint8_t> payload;
+        payload.reserve(expected);
+        const auto command=scoped_stream_wire::encode_control(op);
+        while (Clock::now()<cutoff) {
+            if (outgoing<2 && !socket_.writing()) {
+                const auto send=outgoing==0 ?
+                    socket_.queue({key,Direction::HostToWorker,0,Frame::Assign,command,grant}) :
+                    socket_.queue({key,Direction::HostToWorker,1,Frame::BodyEnd,{}});
+                if (send==Result::Accepted) {
+                    if (outgoing==0) control_generation_=key.generation;
+                    ++outgoing;
+                } else if (send!=Result::Backpressure) return {};
+            }
+            const auto wrote=socket_.write_once();
+            const auto read=socket_.read_once();
+            if (bad(wrote) || bad(read)) return {};
+            if (const auto received=socket_.received()) {
+                if (*received!=key || socket_.received_deadline() || outgoing!=2) return {};
+                const auto frame=socket_.pop(key);
+                if (!frame) return {};
+                if (incoming==0) {
+                    const auto head=worker::decode_head(frame->body);
+                    if (frame->kind!=Frame::Head || !head || !head->headers.empty() || head->status!=200 ||
+                        head->body_length!=static_cast<std::int64_t>(expected)) return {};
+                } else if (incoming==1) {
+                    if (frame->kind!=Frame::BodyChunk || frame->body.size()!=expected) return {};
+                    payload=frame->body;
+                } else if (incoming==2) {
+                    if (frame->kind!=Frame::BodyEnd || !frame->body.empty()) return {};
+                } else {
+                    if (frame->kind!=Frame::Done || !frame->body.empty() ||
+                        Clock::now()>=cutoff || !socket_.retire(key)) return {};
+                    return payload;
+                }
+                ++incoming;
+            }
+            if (wrote!=worker::MuxIo::Progress && read!=worker::MuxIo::Progress) {
+                pollfd ready{socket_.descriptor(),static_cast<short>(POLLIN|(socket_.writing()?POLLOUT:0)),0};
+                if (::poll(&ready,1,1)<0 && errno!=EINTR) return {};
+            }
+        }
+        return {};
+    }
+
     void retire_unassigned(Lane& lane,BeforeAssign terminal) {
         if (!lane.reservation || lane.key) throw std::logic_error("reviewed relay tried to retire assigned work locally");
         const auto receipt=ReservationReceipt{*lane.reservation,terminal};
@@ -504,6 +663,7 @@ private:
             // release/refund or a right to recycle this wire generation.
             routes_=std::move(proposed);
             ++anchor_;
+            ++total_assigned_;
             lane.sequence=1;
             lane.key=key;
             lane.generation=key.generation;
@@ -615,7 +775,7 @@ private:
             }
             if (reviewed_lookup_wire::uses_permit(mode_)) {
                 if (!lane->permit_marker) {
-                    if (mode_==Mode::EscrowCapacity) {
+                    if (reviewed_lookup_wire::uses_escrow(mode_)) {
                         if (const auto refused=wire::decode_capacity(p.body)) {
                             if (!lane->body_end || !lane->responder || lane->capacity_refusal || lane->marker_echo ||
                                 lane->handoff || lane->frame || routes_.lookup_custody(key)) return false;
@@ -689,19 +849,25 @@ private:
     }
 
     const std::thread::id owner_=std::this_thread::get_id();
-    const Clock::time_point started_,cap_;
+    const Clock::time_point started_,hard_cap_;
+    Clock::time_point cap_;
     worker::PreparedMuxProcess process_;
-    const worker::MuxClock::Anchors bank_;
+    worker::MuxClock::Anchors bank_;
     worker::WorkerMuxSocket socket_;
     const std::uint64_t incarnation_;
     const Mode mode_;
     reviewed_lookup_wire::Routes routes_;
     Lookup lookup_;
+    const private_lookup::Owner::PhysicalBudget physical_capacity_;
     const nvm::ReactorWakeup::Watch provider_watch_;
     std::array<Lane,scoped_stream_wire::lanes> lanes_{};
-    std::size_t anchor_=0,cursor_=0,settled_abort_credits_=0,capacity_acks_=0;
+    std::size_t anchor_=0,total_assigned_=0,cursor_=0,settled_abort_credits_=0,capacity_acks_=0;
     bool pause_capacity_ack_=false; // Fixture owner only; no profile, guest or CLI input.
-    std::uint64_t next_reservation_=1;
+    std::uint64_t next_reservation_=1,control_generation_=0,charged_floor_=0;
+    bool hold_credit_ack_for_test_=false,held_valid_ack_for_test_=false,remember_credit_ack_for_test_=false;
+    std::optional<std::vector<std::uint8_t>> remembered_credit_ack_for_test_,stale_credit_ack_for_test_;
+    bool hold_wall_ack_for_test_=false,held_valid_wall_ack_for_test_=false,remember_wall_ack_for_test_=false;
+    std::optional<std::vector<std::uint8_t>> remembered_wall_ack_for_test_,stale_wall_ack_for_test_;
     bool failed_=false,draining_=false,reaped_=false,abandoned_=false,turn_active_=false;
 };
 

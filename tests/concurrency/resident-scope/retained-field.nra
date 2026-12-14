@@ -1,0 +1,43 @@
+import Std.Program as program;
+import Std.Core.Pointer as pointer;
+
+let Meter = class (
+    export let number: int;
+    export let init = func(seed: int) { number = seed; };
+    export let sample = func(x: int) -> int => number + x;
+);
+
+const collect = func(meter: Meter, count: int) -> int {
+    let total = 0;
+    for (let i = 0; i < count; i++) { total += meter.sample(i); }
+    return total;
+};
+
+const retained = func(seed: int) -> int {
+    let owner: pointer.UniquePointer<Meter> = new(new Meter(seed));
+    return owner.with_read<int>(func(held: Meter) -> int => collect(held, 16));
+};
+
+const ordinary = func(seed: int) -> int {
+    let meter: Meter = new(seed);
+    return collect(meter, 16);
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            let left = spawn retained(7);
+            let right = spawn retained(11);
+            if (left.join() != 232 || right.join() != 296) { return program.ExitCode.Failure; }
+            if (args.length == 0) { return program.ExitCode.Ok; }
+            last hold: pointer.UniquePointer<Meter> = new(new Meter(0));
+            let front = spawn ordinary(11);
+            let back = spawn ordinary(7);
+            if (front.join() != 296 || back.join() != 232 ||
+                hold.with_read<int>(func(meter: Meter) -> int => meter.number) != 0) {
+                return program.ExitCode.Failure;
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

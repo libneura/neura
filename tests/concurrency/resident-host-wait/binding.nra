@@ -1,0 +1,5 @@
+// A private compiler fixture binding. There is no installed provider.
+export let ResidentHostFixture = module (
+    export const Reply = enum (Ok(int), Error(uint32));
+    export let receive = func() -> Reply host("neura.test.resident_host_wait", 1);
+);

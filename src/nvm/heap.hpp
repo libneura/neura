@@ -724,6 +724,10 @@ public:
             rollback();
             throw;
         }
+        // All fallible reservation/bookkeeping is finished; store_new
+        // cannot fail. Revoke this physical backing before the new name
+        // enters the handle table, not after the alias escapes to a frame.
+        ref.entry_->flags |= published_storage_flag;
         return store_new(ref.entry_);
     }
 
@@ -773,6 +777,14 @@ public:
     }
 
     bool has_storage_aliases() const { return !storage_aliases_.empty(); }
+
+    // This entry has ever been published through retained storage. It is
+    // marked on the backing, not the numerical handle, and never regains
+    // eligibility by collecting an alias. This negative check is not proof
+    // of language-level exclusivity.
+    bool has_published_storage(Ref ref) const noexcept {
+        return (ref.entry_->flags & published_storage_flag) != 0;
+    }
 
     // Handles sharing an entry have distinct roots. The ordinary mark bit
     // is sufficient for all storage that has only one live handle.
@@ -1010,7 +1022,7 @@ public:
                                      item->declared == ElementWidth::W4 || item->declared == ElementWidth::W8) &&
                                     (item->storage == item->declared || item->storage == ElementWidth::W8);
                 if (static_cast<unsigned>(item->kind) > static_cast<unsigned>(EntryKind::Bytes) || !widths ||
-                    (item->flags & ~(marked_flag | inline_flag | region_flag | adopted_wide_flag)) != 0 ||
+                    (item->flags & ~(marked_flag | inline_flag | region_flag | adopted_wide_flag | published_storage_flag)) != 0 ||
                     (item->flags & marked_flag) != 0) {
                     return "the header of handle " + std::to_string(handle);
                 }
@@ -1038,7 +1050,7 @@ public:
                 const auto alias = storage_aliases_.find(member);
                 const auto* item = find(member).entry_;
                 if (alias == storage_aliases_.end() || alias->second.group != group || alias->second.marked ||
-                    item == nullptr || (shared && item != shared) || (i > 0 && member <= members[i - 1]))
+                    item == nullptr || (item->flags & published_storage_flag) == 0 || (shared && item != shared) || (i > 0 && member <= members[i - 1]))
                     return text;
                 shared = item;
             }
@@ -1188,7 +1200,8 @@ public:
     //
     //   0   kind            uint8   EntryKind
     //   1   flags           uint8   bit 0 marked, bit 1 data is inline,
-    //                               bit 2 region, bit 3 adopted W8 payload
+    //                               bit 2 region, bit 3 adopted W8 payload,
+    //                               bit 4 published through retained storage
     //   2   declared width  uint8   ElementWidth the creator passed (W1 for
     //                               text and bytes, W8 for objects)
     //   3   storage width   uint8   ElementWidth the elements are stored at
@@ -1319,6 +1332,7 @@ private:
     // NVR 1.7: the entry belongs to a storage region, not to the collector.
     static constexpr std::uint8_t region_flag = 4;
     static constexpr std::uint8_t adopted_wide_flag = 8;
+    static constexpr std::uint8_t published_storage_flag = 16;
 
     // The header every entry starts with (Published layout).
     struct Entry {

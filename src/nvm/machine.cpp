@@ -1,4 +1,5 @@
 #include "machine.hpp"
+#include "resident_host_wait_probe.hpp"
 #include "observable_stream.hpp"
 #include "resident_spawn_authority.hpp"
 #include "resident_fifo_authority.hpp"
@@ -1115,12 +1116,20 @@ public:
 
     State(const nvr::Image& image, std::span<const std::string> arguments, RunLimits limits,
           std::optional<std::uint32_t> entry = {}, ResidentSpawnAuthority* replay = nullptr,
-          ResidentFifoAuthority* fifo_trace = nullptr)
+          ResidentFifoAuthority* fifo_trace = nullptr
+#ifndef NEURA_WASM_RUNTIME
+          , detail::ResidentHostWaitProbe* host_probe = nullptr
+#endif
+          )
         : image_(image), types_(image), limits_(limits), ceiling_steps_(limits.max_steps), resident_spawn_authority_(replay),
           resident_fifo_authority_(fifo_trace), entry_(entry) {
+#ifndef NEURA_WASM_RUNTIME
+        resident_host_probe_ = host_probe;
+#endif
         check_device();
         check_task_settings();
-        const bool early_fifo_attach = resident_fifo_authority_ && resident_fifo_authority_->numeric_adoption();
+        const bool early_fifo_attach = resident_fifo_authority_ && (resident_fifo_authority_->numeric_adoption() ||
+                                        resident_fifo_authority_->global_step_denial_limit() || resident_host_trace());
         if (early_fifo_attach) resident_fifo_authority_->attach(image_, arguments);
         setup_tier();
         if (entry_) validate_entry_arguments(image, *entry_, arguments);
@@ -1602,15 +1611,37 @@ public:
         return limits_.scheduler_execution == SchedulerExecution::ResidentScopePairChannels;
     }
 
+    bool resident_host_trace() const noexcept {
+        return resident_fifo_authority_ && resident_fifo_authority_->scalar_host();
+    }
+
+    bool resident_host_pair_record() const noexcept {
+        return resident_host_trace() && resident_fifo_authority_->scalar_host_pair() && resident_fifo_authority_->recording();
+    }
+
     // A concurrent image needs a positive quantum; reject it before any run state exists.
     void check_task_settings() const {
         const bool adoption_trace = resident_fifo_authority_ && resident_fifo_authority_->numeric_adoption();
-        if (resident_fifo_authority_ && (resident_spawn_authority_ || limits_.scheduler_execution !=
+        const auto denial_trace = resident_fifo_authority_ ? resident_fifo_authority_->global_step_denial_limit() : std::nullopt;
+        if (resident_host_trace()) {
+#ifndef NEURA_WASM_RUNTIME
+            if (!resident_host_probe_ || !ResidentHostProfile::matches(image_) ||
+                limits_.scheduler_execution != (resident_host_pair_record() ? SchedulerExecution::ResidentScopePair :
+                                                                                 SchedulerExecution::ResidentScope) ||
+                limits_.task_quantum != 1 || limits_.tier != 0 || limits_.jit != jit::Mode::Off ||
+                limits_.max_tasks != ResidentHostProfile::max_tasks || limits_.max_steps != ResidentHostProfile::max_steps ||
+                limits_.max_heap_cells != ResidentHostProfile::max_heap ||
+                limits_.max_pending_requests != ResidentHostProfile::max_requests)
+#endif
+                throw std::invalid_argument("resident host tape requires the closed scalar stub authority");
+        }
+        if (resident_fifo_authority_ && !resident_host_trace() && (resident_spawn_authority_ || limits_.scheduler_execution !=
             (resident_fifo_authority_->recording() ?
                 (adoption_trace ? SchedulerExecution::ResidentNumericPollAdoption : SchedulerExecution::ResidentScopeCohort) :
                 (adoption_trace ? SchedulerExecution::ResidentScope : SchedulerExecution::ResidentScopeChannels)) ||
-            (adoption_trace && limits_.jit != jit::Mode::Off) ||
-            limits_.task_quantum != 1 || limits_.max_tasks != 32 || limits_.max_steps != 100'000 ||
+            ((adoption_trace || denial_trace) && limits_.jit != jit::Mode::Off) ||
+            limits_.task_quantum != 1 || limits_.max_tasks != 32 ||
+            limits_.max_steps != denial_trace.value_or(100'000) ||
             limits_.max_frames != RunLimits{}.max_frames || limits_.max_heap_cells != RunLimits{}.max_heap_cells ||
             limits_.max_stack_cells != RunLimits{}.max_stack_cells || limits_.max_handles != RunLimits{}.max_handles ||
             limits_.max_pending_requests != RunLimits{}.max_pending_requests ||
@@ -1621,6 +1652,7 @@ public:
             limits_.reject_first_resident_peer_result))
             throw std::invalid_argument(adoption_trace ?
                 "adopted FIFO transcript requires the closed q1 W2-capture/W1-replay policy" :
+                denial_trace ? "resident FIFO denial transcript requires its exact global step ceiling" :
                 "resident FIFO transcript requires the closed q1 W3-capture/W1-replay policy");
         if (resident_spawn_authority_ && (limits_.scheduler_execution !=
             (resident_spawn_authority_->close_cohort() ?
@@ -2294,6 +2326,9 @@ public:
 
 private:
     friend class Execution;
+#ifndef NEURA_WASM_RUNTIME
+    friend struct detail::ResidentHostWaitProbe;
+#endif
 
     struct FrameHeader {
         std::uint32_t function = 0;
@@ -2542,6 +2577,17 @@ private:
         std::uint32_t success_block = 0;
         std::uint32_t error_slot = nvr::absent;
         std::uint32_t error_block = 0;
+        bool operator==(const Pending&) const = default;
+    };
+
+    // Authority-local proof of a plain, live parked request. This value never
+    // crosses a scheduler turn or the provider boundary.
+    struct OrdinaryHostWait {
+        std::uint64_t task, scope, sequence;
+        Pending pending;
+        std::size_t depth;
+        std::uint32_t function, block;
+        bool operator==(const OrdinaryHostWait&) const = default;
     };
 
     // The heap cells charged for scheduler records. A task record with its
@@ -2936,6 +2982,45 @@ private:
         frames.back().block = completion.success ? pending.success_block : pending.error_block;
     }
 
+    OrdinaryHostWait prepare_ordinary_host_wait(std::uint64_t id, std::uint64_t sequence) const {
+        const auto found = scheduler_->tasks.find(id);
+        if (found == scheduler_->tasks.end())
+            throw std::logic_error("ordinary host delivery has no matching task");
+        const auto& task = found->second;
+        if (task.state != TaskState::HostWait || task.started_wait || task.waiting_for != sequence ||
+            task.pending.import >= image_.imports.size() ||
+            (task.context && !scheduler_->scopes.contains(task.context)))
+            throw std::logic_error("ordinary host delivery has no matching parked task");
+        const FrameStack* frame = &task.continuation.suspended();
+#ifndef NEURA_WASM_RUNTIME
+        if (persistent_host_frames_ && frame->empty()) {
+            // Read its descriptor while the entire frame is still rooted in
+            // the parked packet. Do not consume the packet in preparation.
+            const auto& held = persistent_host_frames_->held;
+            const auto packet = std::ranges::find_if(held, [&](const auto& item) {
+                return item && item->origin == ConversionRootOrigin{id, task.context, sequence, task.pending.import};
+            });
+            if (packet != held.end()) frame = &(*packet)->frames;
+        }
+#endif
+        if (frame->empty()) throw std::logic_error("ordinary host delivery has no parked frame");
+        const auto& at = frame->header(frame->size() - 1);
+        if (at.function >= image_.functions.size())
+            throw std::logic_error("ordinary host delivery has an invalid parked function");
+        const auto& fn = image_.functions[at.function];
+        // Pending was installed by the selected, verified Host exit, and is
+        // immutable while waiting. Check that its continuations still fit the
+        // held frame; no application read, allocation or root transfer here.
+        const auto& pending = task.pending;
+        const auto fits = [&](std::uint32_t slot, std::uint32_t block) {
+            return block < fn.blocks.size() && (slot == nvr::absent || slot < fn.frame_types.size());
+        };
+        if (at.block >= fn.blocks.size() || !fits(pending.success_slot, pending.success_block) ||
+            !fits(pending.error_slot, pending.error_block))
+            throw std::logic_error("ordinary host delivery has a mismatched frame descriptor");
+        return {id, task.context, sequence, pending, frame->size(), at.function, at.block};
+    }
+
     ObservableStream* authorize_observable_async_delivery(std::uint64_t sequence, const HostCompletion& completion) {
         auto* stream = limits_.observable_stream;
         if (!stream || !stream->allows_async_checkpoint()) return nullptr;
@@ -2970,36 +3055,110 @@ private:
         return stream;
     }
 
-    void deliver(std::uint64_t sequence, const HostCompletion& completion) {
+    ResidentHostCut resident_host_cut(const OrdinaryHostWait& wait) const noexcept {
+        return {{wait.task, scheduler_->ticks, steps_, wait.function, wait.block}, wait.scope, wait.sequence};
+    }
+
+    ResidentHostCut resident_pending_host_cut(std::uint64_t sequence) const {
+        const auto owner = scheduler_->requests.find(sequence);
+        if (owner == scheduler_->requests.end() || finished_)
+            throw std::logic_error("resident host boundary has no exact parked request");
+        return resident_host_cut(prepare_ordinary_host_wait(owner->second, sequence));
+    }
+
+    void deliver(std::uint64_t sequence, const HostCompletion& completion, bool virtual_host = false) {
+        if (virtual_host != (resident_host_trace() && !resident_fifo_authority_->recording()))
+            throw std::logic_error("resident host replay accepts only a checked virtual answer");
+#ifndef NEURA_WASM_RUNTIME
+        if (resident_host_probe_) require_resident_authority_thread();
+#endif
         const auto found = scheduler_ ? scheduler_->requests.find(sequence) : decltype(scheduler_->requests.end()){};
         if (!scheduler_ || found == scheduler_->requests.end()) {
             throw std::logic_error("deliver() called for a host request that is not pending");
         }
-        const auto id = found->second;
-        scheduler_->requests.erase(found);
-        if (finished_) return;
+        if (finished_) {
+            scheduler_->requests.erase(found);
+            return;
+        }
         if (const auto record = scheduler_->started.find(sequence); record != scheduler_->started.end()) {
+            scheduler_->requests.erase(found);
             deliver_started(record, completion);
             return;
         }
-        auto& task = scheduler_->tasks.at(id);
+
+        // Resolve the exact live owner and both result destinations before
+        // consuming the request or restoring/detaching roots. The provider
+        // still only owns a copied HostCompletion, never a managed lease.
+        const auto wait = prepare_ordinary_host_wait(found->second, sequence);
+        auto& task = scheduler_->tasks.at(wait.task);
+        std::optional<std::deque<std::uint64_t>> ready;
+        const HostCompletion* response = &completion;
 #ifndef NEURA_WASM_RUNTIME
-        if (persistent_host_frames_) [[unlikely]] restore_persistent_host(id, sequence, task, false);
+        HostCompletion virtual_completion;
+        if (resident_host_probe_) {
+            if ((!virtual_host && (completion.exit_status || !completion.value.bytes.empty() ||
+                !completion.value.elements.empty() || completion.value.bits > UINT32_MAX ||
+                (!completion.success && !completion.value.bits))) ||
+                wait.pending.success_slot == nvr::absent || wait.pending.error_slot == nvr::absent)
+                throw std::logic_error("resident HostWait: unsupported copied completion");
+            resident_scope_->preflight_host_delivery(wait, task.cancel_sent);
+            ready.emplace(scheduler_->runnable);
+            ready->push_back(wait.task);
+            if (resident_host_trace() && persistent_host_frames_)
+                throw std::logic_error("resident host tape cannot restore diagnostic root custody");
+        }
+        if (persistent_host_frames_) [[unlikely]] restore_persistent_host(wait.task, wait.sequence, task, false);
 #endif
-        // A fault while the response is copied in belongs to the waiting
-        // task. The task that is running, if one is, stays the current one.
+        auto& frames = task.continuation.suspended();
+        if (task.context != wait.scope || task.pending != wait.pending || frames.size() != wait.depth ||
+            frames.header(wait.depth - 1).function != wait.function ||
+            frames.header(wait.depth - 1).block != wait.block)
+            throw std::logic_error("ordinary host delivery restored another frame");
+#ifndef NEURA_WASM_RUNTIME
+        // The complete real frame/queue/strict wait preflight precedes the
+        // single gate. The next scalar publication cannot allocate or invoke
+        // an observer or provider in this closed profile.
+        if (resident_host_trace()) {
+            std::optional<std::uint64_t> captured;
+            if (!virtual_host)
+                captured = completion.value.bits | (completion.success ? ResidentHostProfile::success : 0);
+            std::uint64_t bits;
+            try { bits = resident_fifo_authority_->host_settle(resident_host_cut(wait), captured); }
+            catch (...) {
+                resident_scope_->discard_host_poll_peer();
+                throw;
+            }
+            if (virtual_host) {
+                virtual_completion.success = (bits & ResidentHostProfile::success) != 0;
+                virtual_completion.value.bits = static_cast<std::uint32_t>(bits);
+                response = &virtual_completion;
+            }
+        }
+#endif
+        scheduler_->requests.erase(found);
+        settle_ordinary_host_wait(wait, task, frames, *response, ready ? &*ready : nullptr);
+    }
+
+    void settle_ordinary_host_wait(const OrdinaryHostWait& wait, Task& task, FrameStack& frames,
+                                   const HostCompletion& completion, std::deque<std::uint64_t>* ready) {
+        // A fault while the response is copied in belongs to the waiting task.
         const auto running = scheduler_->current;
-        scheduler_->current = id;
-        emit(TaskEvent::Kind::HostCompletion, id, sequence,
-             [&] { return image_.imports[task.pending.import].name; });
+        scheduler_->current = wait.task;
+        emit(TaskEvent::Kind::HostCompletion, wait.task, wait.sequence,
+             [&] { return image_.imports[wait.pending.import].name; });
         try {
             {
 #ifndef NEURA_WASM_RUNTIME
-                ScopedConversionRootOrigin conversion(*this, id, sequence, task);
+                ScopedConversionRootOrigin conversion(*this, wait.task, wait.sequence, task);
 #endif
-                apply_completion(task.continuation.suspended(), task.pending, completion);
+                apply_completion(frames, wait.pending, completion);
             } // The destination frame now owns the value, or conversion unwound.
-            if (!finished_) make_runnable(id, task);
+            if (!finished_) {
+#ifndef NEURA_WASM_RUNTIME
+                if (resident_host_probe_) resident_scope_->host_ready(wait, completion.success, completion.value.bits);
+#endif
+                make_runnable(wait.task, task, ready);
+            }
             scheduler_->current = running;
         } catch (const Fault& fault) {
             trap(fault);
@@ -4298,6 +4457,10 @@ private:
 #endif
         ++collections_;
 #ifndef NEURA_WASM_RUNTIME
+        if (resident_scope_ && resident_scope_->stats.resident_field_pair_waves)
+            ++resident_scope_->stats.resident_field_collections_after_pair;
+#endif
+#ifndef NEURA_WASM_RUNTIME
         auto snapshot = prepare_mark_probe(temporary_roots, allocation);
         if (concurrent_object_probe_) concurrent_object_probe_->finish();
 #endif
@@ -4562,6 +4725,7 @@ private:
 #ifndef NEURA_WASM_RUNTIME
         // Check before tracing, starting a collection epoch or releasing
         // anything. A canonical AllocateObject may already hold a lease.
+        invalidate_resident_field_peer();
         const auto resident_heap = require_resident_heap("serial collection");
         if (persistent_host_frames_ && persistent_host_frames_->active) {
             collect_persistent_host_roots(temporary_roots, allocation);
@@ -4838,6 +5002,7 @@ private:
                 const unsigned width = persistent_copies_ ? 1 : resident_cohort_mode() ? 3 :
                     (resident_pair_mode() || (ready_sends_ && ready_sends_->carry)) ? 2 : 1;
                 resident_scope_ = std::make_unique<ResidentScopeDispatcher>(static_cast<std::size_t>(limits_.max_tasks), width);
+                if (resident_host_probe_) resident_scope_->attach_host(*resident_host_probe_);
                 if (persistent_copies_) {
                     auto& copied = *persistent_copies_;
                     resident_scope_->copied_only = resident_scope_->use_authority_control = true;
@@ -5280,6 +5445,8 @@ private:
 #ifndef NEURA_WASM_RUNTIME
         if (resident_scope_) {
             if (state == TaskState::Runnable) resident_scope_->yield(turn.id);
+            else if (state == TaskState::HostWait && resident_host_probe_)
+                resident_scope_->park_host(prepare_ordinary_host_wait(turn.id, turn.task.waiting_for));
             else if (state == TaskState::Joining || state == TaskState::LeavingScope ||
                      (resident_channel_mode() && (state == TaskState::Sending || state == TaskState::Receiving))) {
                 std::optional<ResidentScopeDispatcher::ChannelPark> stamp;
@@ -5368,6 +5535,14 @@ private:
             event.tick = scheduler.ticks;
             if (limits_.observable_stream && limits_.observable_stream->allows_cancellable_async_checkpoint())
                 limits_.observable_stream->route_observable_host_cancel(event.sequence, event.tick);
+#ifndef NEURA_WASM_RUNTIME
+            if (resident_host_probe_) {
+                resident_scope_->host_notice(event.sequence, [&] {
+                    if (resident_host_trace())
+                        resident_fifo_authority_->host_cancel(resident_pending_host_cut(event.sequence));
+                });
+            }
+#endif
             scheduler.cancellations.pop_front();
             return event;
         }
@@ -5384,7 +5559,14 @@ private:
         if (scheduler.runnable.empty()) {
             // A pending request or an armed timer can still wake a task: the
             // run is waiting, not deadlocked.
-            if (external) return external_event(Event::Kind::Waiting);
+            if (external) {
+                if (resident_host_trace()) {
+                    if (timers || scheduler.requests.size() != 1)
+                        throw std::logic_error("resident host tape has no single canonical wait");
+                    resident_fifo_authority_->host_waiting(resident_pending_host_cut(scheduler.requests.begin()->first));
+                }
+                return external_event(Event::Kind::Waiting);
+            }
             fault(TrapKind::Deadlock, "all tasks are parked\n" + wait_chain() + dump_tasks(TaskDumpFormat::Text));
         }
         if (external && !scheduler.polled) {
@@ -5399,6 +5581,10 @@ private:
             position = limits_.chooser->choose(scheduler.ticks, scheduler.runnable.size());
             if (position >= scheduler.runnable.size()) position = 0;
         }
+#ifndef NEURA_WASM_RUNTIME
+        authorize_host_poll_peer(scheduler.runnable[position]);
+        select_resident_field_peer(scheduler.runnable[position]);
+#endif
         if (resident_fifo_authority_) {
             const auto next = scheduler.runnable[position];
             const auto& task = scheduler.tasks.at(next);
@@ -5411,6 +5597,12 @@ private:
             resident_fifo_authority_->select({next, scheduler.ticks + 1, steps_, frame.function, frame.block},
                                              task.context, scheduler.runnable.size());
         }
+#ifndef NEURA_WASM_RUNTIME
+        if (resident_host_probe_) {
+            const auto id = scheduler.runnable[position];
+            resident_scope_->preflight_host_selection(id, scheduler.tasks.at(id));
+        }
+#endif
         scheduler.current = scheduler.runnable[position];
 #ifndef NEURA_WASM_RUNTIME
         if (resident_scope_) resident_scope_->take(scheduler.current);
@@ -7981,6 +8173,10 @@ private:
 
     // Expires every timer and scope deadline at or before `now`.
     std::size_t advance_clock(std::int64_t now) {
+#ifndef NEURA_WASM_RUNTIME
+        if (resident_host_probe_)
+            throw std::invalid_argument("resident HostWait profile does not admit a clock");
+#endif
         if (limits_.observable_stream && limits_.observable_stream->has_prepared_async_completion())
             unsupported_observable("deliver the exact prepared async completion before advancing");
         if (limits_.observable_stream && limits_.observable_stream->failed())
@@ -8317,6 +8513,14 @@ private:
     void prepare_step(FrameTurn turn, bool defer_inputs) {
         if (&turn.frames != &frames_) std::terminate();
         if (steps_ >= limits_.max_steps) {
+            if (resident_fifo_authority_) {
+                if (const auto bound = resident_fifo_authority_->global_step_denial_limit();
+                    bound && limits_.max_steps == ceiling_steps_ && ceiling_steps_ == *bound) {
+                    const auto frame = turn.frames.back();
+                    resident_fifo_authority_->deny_global_step(
+                        {scheduler_->current, scheduler_->ticks, steps_, frame.function, frame.block}, *bound);
+                }
+            }
             fault(TrapKind::StepLimit, step_limit_detail());
         }
         if (scoped_app_escrow_ && !turn.frames.budgets.empty() && turn.frames.remaining_steps() < 1)
@@ -10559,6 +10763,50 @@ private:
             }
         };
 
+        struct HostReady {
+            std::uint32_t slot, block;
+            std::uint64_t bits;
+        };
+        struct HostWait {
+            OrdinaryHostWait origin;
+            ParallelWorkers::Claim predecessor;
+            ParallelWorkers::ClaimWait parked;
+            bool notice = false;
+            std::optional<HostReady> ready;
+        };
+        struct PollPeer {
+            static constexpr std::size_t capacity = 256;
+            ResidentTurnIdentity id;
+            ParallelWorkers::Claim owner;
+            ParallelWorkers::ClaimWait host_wait;
+            ResidentHostCut host;
+            std::uint64_t since, collection;
+            std::uint32_t exit;
+            std::uint16_t inputs, outputs;
+            bool host_cancelled, poll;
+            std::array<std::int64_t, capacity> input_bits{}, output_bits{};
+        };
+        struct HostWaits {
+            detail::ResidentHostWaitProbe& proof;
+            std::array<std::optional<HostWait>, 4> slots{};
+            std::optional<PollPeer> peer = {};
+            std::optional<PreparedResidentRequeue> peer_requeue = {};
+        };
+        std::unique_ptr<HostWaits> host_waits;
+
+        void discard_host_poll_peer() noexcept {
+            if (!host_waits || !host_waits->peer) return;
+            host_waits->peer.reset();
+            host_waits->peer_requeue->successor.clear();
+            ++host_waits->proof.revoked_peers;
+        }
+
+        void attach_host(detail::ResidentHostWaitProbe& proof) {
+            if (host_waits || (width != 1 && width != 2)) std::terminate();
+            host_waits.reset(new HostWaits{proof});
+            if (width == 2) host_waits->peer_requeue.emplace();
+        }
+
         struct Ticket {
             std::optional<ParallelWorkers::Task> task;
             std::optional<ParallelWorkers::Claim> previous;
@@ -10574,6 +10822,13 @@ private:
             };
             std::optional<Provenance> provenance;
         };
+        std::optional<HostWait>& host_slot(const Ticket& cell) noexcept {
+            return host_waits->slots[cell.task->slot];
+        }
+        const std::optional<HostWait>& host_slot(const Ticket& cell) const noexcept {
+            return host_waits->slots[cell.task->slot];
+        }
+
         std::array<Ticket, capacity> tasks{};
         const unsigned width;
         NativeFifoWorkers workers;
@@ -10684,6 +10939,14 @@ private:
                     ++channel_receipts.stale_receipts_refused;
                     entry->native_successor = claim;
                     entry->reclaimed = true;
+                }
+                if (host_waits) {
+                    const auto& host = host_slot(cell);
+                    if (host) {
+                        if (!host->ready || *cell.spent_wait != host->parked ||
+                            !claim.immediately_after(host->predecessor)) std::terminate();
+                        ++host_waits->proof.stale_waits_refused;
+                    }
                 }
                 cell.spent_wait.reset();
                 ++stats.late_wakes_refused;
@@ -10805,6 +11068,14 @@ private:
                 });
             }
             consume_channel_result(cell, *current);
+            if (host_waits) {
+                auto& host = host_slot(cell);
+                if (host) {
+                    if (!host->ready || !current->immediately_after(host->predecessor)) std::terminate();
+                    host.reset();
+                    ++host_waits->proof.selected;
+                }
+            }
             ++stats.claimed;
         }
 
@@ -10848,8 +11119,65 @@ private:
             case TaskState::LeavingScope: ++stats.scope_parks; break;
             case TaskState::Sending: ++stats.send_parks; break;
             case TaskState::Receiving: ++stats.receive_parks; break;
+            case TaskState::HostWait: if (host_waits) break; [[fallthrough]];
             default: std::terminate();
             }
+        }
+
+        void park_host(const OrdinaryHostWait& origin) noexcept {
+            auto& cell = find(origin.task);
+            auto& host = host_slot(cell);
+            if (host) std::terminate();
+            const auto predecessor = live(origin.task);
+            park(origin.task, TaskState::HostWait, std::nullopt);
+            host.emplace(HostWait{origin, predecessor, *cell.wait, false, {}});
+            ++host_waits->proof.parked;
+        }
+
+        template<class BeforeNotice>
+        void host_notice(std::uint64_t sequence, const BeforeNotice& before_notice) {
+            const auto found = std::ranges::find_if(host_waits->slots, [&](const auto& slot) {
+                return slot && slot->origin.sequence == sequence;
+            });
+            if (found == host_waits->slots.end() || (*found)->notice || (*found)->ready)
+                throw std::logic_error("resident HostWait: no exact pending cancellation notice");
+            preflight_host_delivery((*found)->origin, false);
+            before_notice();
+            (*found)->notice = true;
+            ++host_waits->proof.notices;
+        }
+
+        void preflight_host_delivery(const OrdinaryHostWait& wait, bool cancel_sent) {
+            auto& cell = find(wait.task);
+            const auto& host = host_slot(cell);
+            if (!host || host->origin != wait || host->ready || host->notice != cancel_sent ||
+                !cell.wait || host->parked != *cell.wait || cell.spent_wait || !cell.previous ||
+                host->predecessor != *cell.previous)
+                throw std::logic_error("resident HostWait: no exact live settlement receipt");
+        }
+
+        void host_ready(const OrdinaryHostWait& wait, bool success, std::uint64_t bits) noexcept {
+            auto& host = *host_slot(find(wait.task));
+            if (host.origin != wait || host.ready) std::terminate();
+            host.ready = HostReady{success ? wait.pending.success_slot : wait.pending.error_slot,
+                                  success ? wait.pending.success_block : wait.pending.error_block, bits};
+            ++host_waits->proof.ready;
+            if (host.notice && success) ++host_waits->proof.ready_after_cancel;
+            if (host.notice && !success && bits == host_error::cancelled) ++host_waits->proof.cancelled_results;
+        }
+
+        void preflight_host_selection(std::uint64_t id, const Task& task) {
+            const auto& host = host_slot(find(id));
+            if (!host) return;
+            const auto& frame = task.continuation.suspended();
+            const auto& origin = host->origin;
+            const auto& ready = host->ready;
+            const auto index = origin.depth - 1;
+            if (!ready || origin.task != id || origin.scope != task.context || task.state != TaskState::Runnable ||
+                origin.pending != task.pending || frame.size() != origin.depth ||
+                frame.header(index).function != origin.function || frame.header(index).block != ready->block ||
+                !frame.initialized(index)[ready->slot] || frame.slots(index)[ready->slot] != ready->bits)
+                throw std::logic_error("resident HostWait: canonical successor disagrees with its ready receipt");
         }
 
         void note_rooted_capsule(std::uint64_t id, bool rooted) noexcept {
@@ -10887,6 +11215,7 @@ private:
             auto& cell = find(id);
             // The authority already committed the real wake result into
             // the suspended VM frame. Only then publish native readiness.
+            if (host_waits && host_slot(cell) && !host_slot(cell)->ready) std::terminate();
             if (!cell.wait || cell.spent_wait ||
                 (cell.channel_wait && (!cell.provenance || !cell.provenance->result ||
                                          cell.provenance->result->wait != *cell.wait))) std::terminate();
@@ -10914,6 +11243,7 @@ private:
 
         void stop() noexcept {
             if (stopped) return;
+            discard_host_poll_peer();
             // Free copied lanes before the exclusive wave needed to
             // unregister existing physical heap enrollments.
             workers.discard_owned();
@@ -10952,6 +11282,11 @@ private:
                 if (ticket.provenance && ticket.provenance->result) ++channel_receipts.unselected_at_stop;
                 ticket.provenance.reset();
             }
+            if (host_waits) for (auto& host : host_waits->slots)
+                if (host) {
+                    ++host_waits->proof.abandoned;
+                    host.reset();
+                }
             coordinator.stop();
             workers.stop();
             if (!heap_access.quiescent_after_worker_exit() ||
@@ -10964,6 +11299,7 @@ private:
     };
 
     void stop_resident_scope() noexcept {
+        invalidate_resident_field_peer();
         if (persistent_copies_ && !persistent_copies_->closed) {
             expire_copy_window();
             persistent_copies_->closed = true;
@@ -11012,8 +11348,10 @@ private:
         using Exit = nvr::ExitKind;
         using StateOp = nvr::StateOp;
         using Schedule = nvr::SchedulerOp;
-        if (entry_ || start_function_ || !image_.transferable_layouts || !image_.imports.empty() ||
-            !image_.callbacks.empty() || image_.native_library || limits_.tier != 0 ||
+        if (resident_host_probe_ && !ResidentHostProfile::matches(image_))
+            throw std::invalid_argument("resident host wait requires the exact internal copied scalar stub");
+        if (entry_ || start_function_ || !image_.transferable_layouts ||
+            (!image_.imports.empty() && !resident_host_probe_) || !image_.callbacks.empty() || image_.native_library || limits_.tier != 0 ||
             limits_.graph_device || limits_.jit == jit::Mode::On || limits_.parallel_workers != 1 ||
             limits_.tier_shadow || tier_shadow_enabled() || limits_.chooser || limits_.task_dump ||
             limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence ||
@@ -11072,6 +11410,9 @@ private:
             }
             for (const auto& exit : block.exits) {
                 switch (exit.kind) {
+                case Exit::Host:
+                    if (resident_host_probe_ && exit.target == 0 && exit.arguments.empty()) continue;
+                    throw std::invalid_argument("resident scope admission: unsupported host operation");
                 case Exit::Continue: case Exit::Call: case Exit::Return: case Exit::Trap: case Exit::MessageTrap:
                     continue;
                 case Exit::State:
@@ -11079,6 +11420,9 @@ private:
                     case StateOp::AllocateObject: case StateOp::ReadTag: case StateOp::ReadField:
                     case StateOp::WriteField: case StateOp::ReadGlobal: case StateOp::ReadLength:
                         continue; // Canonical authority; never exposed to the worker.
+                    case StateOp::RetainObjectStorage:
+                        if (resident_plain_frame_port() && !resident_host_probe_) continue;
+                        throw std::invalid_argument("resident scope admission: retained storage requires unrecorded authority");
                     case StateOp::WriteGlobal:
                         if (&fn == &image_.functions[image_.entry]) continue;
                         throw std::invalid_argument("resident scope admission: global write outside the root initializer");
@@ -11087,7 +11431,11 @@ private:
                     }
                 case Exit::Scheduler:
                     switch (exit.scheduler) {
-                    case Schedule::ScopeEnter: case Schedule::ScopeExit: case Schedule::Spawn: case Schedule::Join:
+                    case Schedule::ScopeEnter:
+                        if (resident_host_probe_ && !exit.arguments.empty())
+                            throw std::invalid_argument("resident HostWait excludes per-scope budgets");
+                        [[fallthrough]];
+                    case Schedule::ScopeExit: case Schedule::Spawn: case Schedule::Join:
                     case Schedule::IsFinished: case Schedule::ScopeCancel: case Schedule::ScopeIsCancelled:
                     case Schedule::TaskCancelled:
                         continue; // Scope identity and scheduler effects are authoritative.
@@ -11351,26 +11699,35 @@ private:
         ResidentFrameBatchEscrow& operator=(const ResidentFrameBatchEscrow&) = delete;
         ~ResidentFrameBatchEscrow() { restore(); }
 
+        struct FieldDeclaration {
+            std::uint64_t handle;
+            std::uint32_t receiver_type, field, result_type;
+        };
+
         bool prepare(std::span<const Request> requests) {
-            if (count_ || requests.size() < 2 || requests.size() > slots_.size()) return false;
-            count_ = requests.size();
+            if (!prepare_roots(requests)) return false;
             std::array<ResidentHeapAccess::FrameOffer, ResidentHeapAccess::max_workers> offers{};
-            for (std::size_t i = 0; i < count_; ++i) {
-                auto& own = slots_[i];
-                const auto& request = requests[i];
-                if (!request.source) return false;
-                for (std::size_t j = 0; j < i; ++j)
-                    if (slots_[j].source == request.source) return false;
-                own.source = request.source;
-                offers[i] = request.offer;
-                const auto& source = request.offer.source;
-                const auto& frame = *request.source;
-                if (frame.empty() || frame.header(frame.size() - 1).function != source.function ||
-                    frame.header(frame.size() - 1).block != source.block) return false;
-                own.root = authority_.register_escrow_roots(source.task, source.frame_epoch, frame);
-                if (!own.root) return false;
-            }
+            for (std::size_t i = 0; i < count_; ++i) offers[i] = requests[i].offer;
             batch_ = heap_.offer_frame_batch(std::span(offers).first(count_));
+            return batch_.has_value();
+        }
+
+        bool prepare_fields(const std::array<Request, 2>& requests,
+                            const std::array<FieldDeclaration, 2>& fields) {
+            if (!prepare_roots(requests)) return false;
+            std::array<ResidentHeapAccess::ScalarFieldOffer, 2> offers{};
+            for (std::size_t i = 0; i < 2; ++i) {
+                const auto& field = fields[i];
+                const auto* packet = authority_.find_escrow_roots(*slots_[i].root);
+                if (!packet) std::terminate();
+                const auto roots = std::span(packet->roots).first(packet->count);
+                const auto root = std::ranges::find(roots, field.handle, &ManagedRoot::handle);
+                if (root == roots.end() || root->kind != EntryKind::Object ||
+                    !authority_.types_.derives(root->heap_type, authority_.type(field.receiver_type).reference))
+                    return false;
+                offers[i] = {requests[i].offer, *root, field.field, authority_.type(field.result_type)};
+            }
+            batch_ = heap_.offer_scalar_field_pair(offers, authority_.heap_, authority_.image_);
             return batch_.has_value();
         }
 
@@ -11452,6 +11809,26 @@ private:
         }
 
     private:
+        bool prepare_roots(std::span<const Request> requests) {
+            if (count_ || requests.size() < 2 || requests.size() > slots_.size()) return false;
+            count_ = requests.size();
+            for (std::size_t i = 0; i < count_; ++i) {
+                auto& own = slots_[i];
+                const auto& request = requests[i];
+                if (!request.source) return false;
+                for (std::size_t j = 0; j < i; ++j)
+                    if (slots_[j].source == request.source) return false;
+                own.source = request.source;
+                const auto& source = request.offer.source;
+                const auto& frame = *request.source;
+                if (frame.empty() || frame.header(frame.size() - 1).function != source.function ||
+                    frame.header(frame.size() - 1).block != source.block) return false;
+                own.root = authority_.register_escrow_roots(source.task, source.frame_epoch, frame);
+                if (!own.root) return false;
+            }
+            return true;
+        }
+
         struct Lane {
             FrameStack* source = nullptr; // Authority only.
             std::optional<EscrowRootKey> root;
@@ -11562,12 +11939,16 @@ private:
         if (std::this_thread::get_id() == authority || source.task != owner.task().payload ||
             source.queue_generation != owner.task().generation || !coordinator.owns_claim(index, owner))
             return {};
-        const auto access = enrollment.claim(ticket);
+        auto access = enrollment.claim(ticket);
         accessed = access.has_value();
         if (!access || !depth || frame.size() != depth || frame.header(depth - 1).function != source.function ||
             frame.header(depth - 1).block != source.block)
             return {};
-        const auto failure = evaluate(frame);
+        const auto failure = [&] {
+            if constexpr (std::is_invocable_v<Evaluate, const FrameStack&, ResidentHeapAccess::FrameAccess&>)
+                return evaluate(frame, *access);
+            else return evaluate(frame);
+        }();
         if (!coordinator.owns_claim(index, owner)) return {};
         return TurnReceipt{ticket, owner, failure};
     }
@@ -12302,10 +12683,120 @@ private:
     // A real two-owner cut inside advance/advance_slice. The primary block
     // already owns its ordinary charge. The peer is read-only until a
     // successful primary poll irrevocably identifies the next FIFO turn.
+    // A mandatory external Poll exposed the canonical frontier before the
+    // already computed peer could be selected. No live frame/heap loan,
+    // output span, task pointer or worker mailbox crosses that boundary.
+    bool retain_host_poll_peer(const ResidentTurnIdentity& id, const TurnReceipt& receipt, bool overlapped,
+                               const nvr::Block& block, const Tier0Workspace& work,
+                               const Task& peer, PreparedResidentRequeue& requeue) {
+        if (!resident_host_pair_record() || !overlapped || receipt.failed_node ||
+            receipt.local.kind != LocalStop::Kind::Continue || receipt.local.exit >= block.exits.size() ||
+            block.exits[receipt.local.exit].kind != nvr::ExitKind::Continue)
+            return false;
+        const auto& graph = image_.graphs[block.graph];
+        auto& schedule = *scheduler_;
+        auto& resident = *resident_scope_;
+        using Port = ResidentScopeDispatcher::PollPeer;
+        if (graph.input_lanes > Port::capacity || graph.outputs.size() > Port::capacity ||
+            !schedule.polled || schedule.requests.size() != 1 || !schedule.deadlines.empty() ||
+            !schedule.cancellations.empty() || resident.host_waits->peer || schedule.runnable.empty() ||
+            schedule.runnable.front() != id.task || requeue.owner != receipt.claim)
+            return false;
+        const auto frontier = resident_pending_host_cut(schedule.requests.begin()->first);
+        const auto owner = frontier.site.task;
+        if (owner == id.task || owner == schedule.current) return false;
+        const auto& held = resident.host_slot(resident.find(owner));
+        if (!held || held->ready) return false;
+        auto& host = *resident.host_waits;
+        auto& staged = *host.peer_requeue;
+        if (!staged.successor.empty()) std::terminate();
+        staged.task = requeue.task;
+        staged.tick = requeue.tick;
+        staged.step = requeue.step;
+        staged.owner = requeue.owner;
+        staged.successor.swap(requeue.successor);
+        auto& candidate = host.peer.emplace(Port{id, receipt.claim, held->parked, frontier,
+            peer.since_tick, collections_, receipt.local.exit, static_cast<std::uint16_t>(graph.input_lanes),
+            static_cast<std::uint16_t>(graph.outputs.size()), schedule.tasks.at(owner).cancel_sent,
+            block.exits[receipt.local.exit].poll});
+        std::ranges::copy(std::span(work.wires).first(candidate.inputs), candidate.input_bits.begin());
+        std::ranges::copy(std::span(work.outputs).first(candidate.outputs), candidate.output_bits.begin());
+        ++host.proof.poll_peers;
+        return true;
+    }
+
+    std::optional<std::optional<Event>> retire_host_poll_peer() {
+        auto& resident = *resident_scope_;
+        if (!resident.host_waits || !resident.host_waits->peer) return {};
+        auto& host = *resident.host_waits;
+        auto& candidate = *host.peer;
+        auto& schedule = *scheduler_;
+        const auto miss = [&]() -> std::optional<std::optional<Event>> {
+            resident.discard_host_poll_peer();
+            return {};
+        };
+        const auto& id = candidate.id;
+        const auto& task = current_task();
+        if (!resident_host_pair_record() || schedule.current != id.task || task.context != id.scope ||
+            task.state != TaskState::Running || cancelled(task.context) ||
+            schedule.ticks != candidate.host.site.tick + 1 || steps_ != candidate.host.site.step + 1 ||
+            schedule.polls || resident.current_worker != 1 || resident.live(id.task) != candidate.owner ||
+            collections_ != candidate.collection || frames_.size() != id.frame_depth ||
+            frames_.back().function != id.function || frames_.back().block != id.cursor ||
+            (id.call_steps_remaining != UINT64_MAX && frames_.remaining_steps() != id.call_steps_remaining - 1) ||
+            schedule.requests.size() != 1 || !schedule.deadlines.empty() || !schedule.cancellations.empty() ||
+            schedule.requests.begin()->first != candidate.host.sequence)
+            return miss();
+        auto frontier = resident_pending_host_cut(candidate.host.sequence);
+        const auto& held = resident.host_slot(resident.find(frontier.site.task));
+        frontier.site.tick = candidate.host.site.tick;
+        frontier.site.step = candidate.host.site.step;
+        if (frontier != candidate.host || !held || held->parked != candidate.host_wait ||
+            held->ready || schedule.tasks.at(frontier.site.task).cancel_sent != candidate.host_cancelled)
+            return miss();
+        auto& requeue = *host.peer_requeue;
+        const auto& block = *tier0_workspace_.block;
+        const auto& graph = image_.graphs[block.graph];
+        if (!requeue.matches_queue(schedule.runnable) || candidate.exit >= block.exits.size() ||
+            block.exits[candidate.exit].kind != nvr::ExitKind::Continue ||
+            block.exits[candidate.exit].poll != candidate.poll ||
+            graph.input_lanes != candidate.inputs || graph.outputs.size() != candidate.outputs)
+            return miss();
+        try {
+            if (!std::ranges::equal(materialize_inputs(), std::span(candidate.input_bits).first(candidate.inputs)))
+                return miss();
+            std::ranges::copy(std::span(candidate.output_bits).first(candidate.outputs),
+                              lanes(tier0_workspace_.outputs, candidate.outputs).begin());
+            if (select(block, *tier0_workspace_.plan) != candidate.exit) return miss();
+        } catch (const std::bad_alloc&) {
+            return miss();
+        }
+        resident_fifo_authority_->native_proof({id.task, schedule.ticks, steps_, id.function, id.cursor},
+                                                ResidentFifoAuthority::NativeProof::host_peer);
+        if (prepared_resident_requeue_) std::terminate();
+        struct ClearRecipe {
+            PreparedResidentRequeue*& current;
+            ~ClearRecipe() { current = nullptr; }
+        } clear{prepared_resident_requeue_};
+        // A non-poll Continue remains in this now-canonical peer turn. Only
+        // the already verified poll exit may spend the staged queue append.
+        if (candidate.poll) prepared_resident_requeue_ = &requeue;
+        const auto event = finish_active_step();
+        if (!event) ++resident.stats.peer_steps_retired;
+        if (!event && ++host.proof.retired_peers == 1) {
+            host.proof.first_peer_task = id.task;
+            host.proof.first_host_task = frontier.site.task;
+            host.proof.first_peer_step = steps_;
+        }
+        host.peer.reset();
+        requeue.successor.clear();
+        return std::optional<std::optional<Event>>{std::in_place, event};
+    }
+
     std::optional<std::optional<Event>> try_resident_scope_pair(std::uint64_t allowance) {
         auto& resident = *resident_scope_;
         auto& schedule = *scheduler_;
-        if (future_heap_read_ || resident.current_worker != 0 || resident.prepared_peer || !schedule.current ||
+        if (resident_field_peer_ || future_heap_read_ || resident.current_worker != 0 || resident.prepared_peer || !schedule.current ||
             schedule.runnable.empty() || !schedule.runnable.front()) return std::nullopt;
         const auto primary_id = schedule.current;
         const auto peer_id = schedule.runnable.front();
@@ -12605,6 +13096,10 @@ private:
             return std::optional<std::optional<Event>>{std::in_place, std::nullopt};
         }
         if (auto next = begin_active_step<false, true>()) {
+            if (next->kind == Event::Kind::Poll && retain_host_poll_peer(packets[1].id, *packets[1].receipt,
+                    overlapped && packets[0].id.function != packets[1].id.function, *packets[1].block,
+                    packets[1].port.work, peer, *requeues[1]))
+                return std::optional<std::optional<Event>>{std::in_place, std::move(next)};
             ++resident.stats.peer_steps_revoked;
             if (channel_pair) ++resident.stats.channel_pair_peer_revoked;
             return std::optional<std::optional<Event>>{std::in_place, std::move(next)};
@@ -13280,6 +13775,23 @@ private:
 
     // A choosing B is always done through the normal dequeue and claim.
     // These checks run before record_selected_turn changes since_tick.
+    void authorize_host_poll_peer(std::uint64_t id) {
+        auto* resident = resident_scope_.get();
+        if (!resident || !resident->host_waits || !resident->host_waits->peer) return;
+        const auto& candidate = *resident->host_waits->peer;
+        const auto& task = scheduler_->tasks.at(id);
+        if (candidate.id.task != id) {
+            resident->discard_host_poll_peer();
+            // This closed FIFO has no alternate chooser. A preheld strict
+            // head cannot be consumed as another task after a bad grant.
+            throw std::logic_error("resident host Poll peer lost its canonical FIFO head");
+        }
+        if (task.state != TaskState::Runnable || task.since_tick != candidate.since ||
+            scheduler_->ticks != candidate.host.site.tick || steps_ != candidate.host.site.step ||
+            !resident->prepared_peer || *resident->prepared_peer != candidate.owner)
+            resident->discard_host_poll_peer();
+    }
+
     void authorize_pending_choice(std::uint64_t id, std::uint64_t prior_tick) {
         if (!ready_sends_ || !ready_sends_->pending) return;
         auto& pending = *ready_sends_->pending;
@@ -14519,12 +15031,293 @@ private:
         return done();
     }
 
+    // The admitted resident modes already fence their sole heap
+    // authority around a real frame loan. No sealed replay, attached
+    // independent dispatcher, or effect preview shares this capability.
+    bool resident_plain_frame_port() const noexcept {
+        const auto mode = limits_.scheduler_execution;
+        return !resident_fifo_authority_ && !resident_spawn_authority_ && !independent_pair_ &&
+            !ready_sends_ && !detached_turn_ && !persistent_copies_ &&
+            (mode == SchedulerExecution::ResidentScope || mode == SchedulerExecution::ResidentScopePair ||
+             mode == SchedulerExecution::ResidentScopeChannels || mode == SchedulerExecution::ResidentScopePairChannels);
+    }
+
+    struct ResidentFieldPreview {
+        std::uint64_t actor, task, scope, tick, step, since, epoch, handle;
+        std::size_t depth;
+        std::uint32_t function, block, field, slot, result;
+        ParallelWorkers::Claim preview;
+        std::uint64_t bits;
+    };
+    std::optional<ResidentFieldPreview> resident_field_peer_;
+    std::uint64_t resident_field_frontier_ = 0;
+
+    void invalidate_resident_field_peer() noexcept {
+        if (!resident_field_peer_) return;
+        resident_field_peer_.reset();
+        if (resident_field_frontier_ != UINT64_MAX) ++resident_field_frontier_;
+        ++resident_scope_->stats.resident_field_peer_revoked;
+    }
+
+    // This bounded authority corridor is the no-write proof. A receipt is
+    // usable through only the original caller's Continue or a strictly local
+    // Return (no region, hook, scope or boundary teardown), then the exact
+    // peer ReadField. Garbage collection and all other effects revoke before
+    // the mutation, even if that mutation later traps or changes no bits.
+    void fence_resident_field_exit(const nvr::Exit& exit, const Frame& frame) noexcept {
+        if (!resident_field_peer_) return;
+        const auto& candidate = *resident_field_peer_;
+        if (scheduler_->current == candidate.task && scheduler_->ticks == candidate.tick + 1 &&
+            frame.function == candidate.function && frame.block == candidate.block &&
+            exit.kind == nvr::ExitKind::State && exit.operation == nvr::StateOp::ReadField) return;
+        if (scheduler_->current == candidate.actor && scheduler_->ticks == candidate.tick &&
+            steps_ >= candidate.step && steps_ - candidate.step <= 8) {
+            if (exit.kind == nvr::ExitKind::Continue) return;
+            if (exit.kind == nvr::ExitKind::Return && frames_.size() > 1 && !frame.boundary &&
+                frames_.regions.empty() && frames_.hooks.empty() &&
+                (current_task().scopes.empty() || current_task().scopes.back().frame_depth != frames_.size())) return;
+        }
+        invalidate_resident_field_peer();
+    }
+
+    void select_resident_field_peer(std::uint64_t id) noexcept {
+        if (!resident_field_peer_) return;
+        const auto& candidate = *resident_field_peer_;
+        if (id != candidate.task || scheduler_->ticks != candidate.tick ||
+            candidate.since != scheduler_->tasks.at(id).since_tick)
+            invalidate_resident_field_peer();
+    }
+
+    std::optional<ResidentHeapAccess::ScalarFieldResult> consume_resident_field_peer(
+        const nvr::Exit& exit, std::span<const std::uint64_t> args) {
+        if (!resident_field_peer_) return {};
+        const auto& candidate = *resident_field_peer_;
+        const auto& frame = frames_.back();
+        if (scheduler_->current != candidate.task || scheduler_->ticks != candidate.tick + 1 ||
+            current_task().context != candidate.scope || cancelled(candidate.scope) ||
+            frames_.size() != candidate.depth || frame.function != candidate.function || frame.block != candidate.block ||
+            exit.immediate != candidate.field || exit.result_slot != candidate.result ||
+            exit.arguments[0].index != candidate.slot || args[0] != candidate.handle ||
+            resident_field_frontier_ != candidate.epoch ||
+            !resident_scope_->live(candidate.task).immediately_after(candidate.preview)) {
+            invalidate_resident_field_peer();
+            return {};
+        }
+        const auto bits = candidate.bits;
+        resident_field_peer_.reset();
+        ++resident_scope_->stats.resident_field_peer_commits;
+        return ResidentHeapAccess::ScalarFieldResult{ResidentHeapAccess::ScalarFieldResult::Kind::Read, bits};
+    }
+
+    std::optional<ResidentHeapAccess::ScalarFieldResult> try_resident_field_pair(
+            const nvr::Exit& a_exit, std::uint64_t a_handle) {
+        using Access = ResidentHeapAccess;
+        using Kind = Access::ScalarFieldResult::Kind;
+        auto& resident = *resident_scope_;
+        auto& schedule = *scheduler_;
+        if (limits_.scheduler_execution != SchedulerExecution::ResidentScopePair || resident.width != 2 ||
+            limits_.task_quantum != 1 || resident.current_worker != 0 || resident.prepared_peer || resident_field_peer_ ||
+            resident_field_frontier_ == UINT64_MAX || resident.root_generation > UINT64_MAX - 2 ||
+            schedule.ticks == UINT64_MAX || schedule.runnable.empty() || steps_ >= limits_.max_steps ||
+            !schedule.requests.empty() || !schedule.deadlines.empty() || !schedule.cancellations.empty())
+            return {};
+        const auto a = schedule.current, b = schedule.runnable.front();
+        if (!b || b == a) return {};
+        auto& task = schedule.tasks.at(b);
+        auto& peer = task.continuation.suspended();
+        auto& cell = resident.find(b);
+        if (!task.started || task.state != TaskState::Runnable || task.close_on_wake || task.deferred_fault ||
+            cancelled(task.context) || !cell.task || !cell.previous || cell.wait || peer.empty() ||
+            !peer.regions.empty() || !peer.hooks.empty() || !peer.remaining_steps()) return {};
+        const auto af = frames_.back(), bf = peer.back();
+        const auto& fn = image_.functions[bf.function];
+        const auto& block = fn.blocks[bf.block];
+        if (block.exits.size() != 1 || !image_.graphs[block.graph].nodes.empty()) return {};
+        const auto& b_exit = block.exits.front();
+        if (b_exit.kind != nvr::ExitKind::State || b_exit.operation != nvr::StateOp::ReadField ||
+            !b_exit.assignments.empty() || b_exit.arguments.size() != 1 ||
+            b_exit.arguments[0].kind != nvr::ValueKind::Slot || b_exit.result_slot >= fn.frame_types.size())
+            return {};
+        const auto slot = b_exit.arguments[0].index, expected = b_exit.arguments[0].type;
+        if (slot >= fn.frame_types.size() || !bf.initialized[slot] ||
+            type(expected).kind != nvr::TypeKind::Object || !types_.same(expected, fn.frame_types[slot]) ||
+            !detached_scalar(fn.frame_types[b_exit.result_slot])) return {};
+        const auto b_handle = bf.slots[slot];
+        if (!b_handle || b_handle == a_handle) return {};
+        const auto incumbent = resident.live(a);
+        const auto a_depth = frames_.size(), b_depth = peer.size();
+        const std::array requests{
+            ResidentFrameBatchEscrow::Request{&frames_, {0, {a, incumbent.task().generation,
+                ++resident.root_generation, af.function, af.block}}},
+            ResidentFrameBatchEscrow::Request{&peer, {1, {b, cell.task->generation,
+                ++resident.root_generation, bf.function, bf.block}}},
+        };
+        const std::array fields{
+            ResidentFrameBatchEscrow::FieldDeclaration{a_handle, a_exit.arguments[0].type, a_exit.immediate,
+                image_.functions[af.function].frame_types[a_exit.result_slot]},
+            ResidentFrameBatchEscrow::FieldDeclaration{b_handle, expected, b_exit.immediate, fn.frame_types[b_exit.result_slot]},
+        };
+        ResidentFrameBatchEscrow escrow(*this, resident.heap_access);
+        if (!escrow.prepare_fields(requests, fields)) return {};
+        using Grant = ParallelWorkers::InjectionGrant;
+        const ParallelWorkers::InjectionRequest request{1, *cell.task, cell.previous};
+        std::optional<Grant> grant;
+        const auto batch = resident.coordinator.reserve_exact_injection_prefix(std::span(&request, 1),
+            std::span(&grant, 1), Grant{0, incumbent});
+        if (!batch) return {};
+        if (!grant || !grant->claim.immediately_after(*cell.previous)) std::terminate();
+        const auto authority = std::this_thread::get_id();
+        const std::array tickets{escrow.ticket(0), escrow.ticket(1)};
+        const std::array claims{incumbent, grant->claim};
+        const std::array depths{a_depth, b_depth};
+        const std::array receiver_slots{a_exit.arguments[0].index, slot};
+        std::array<Access::ScalarFieldResult, 2> results{};
+        std::array<std::optional<TurnReceipt>, 2> receipts{};
+        std::array<bool, 2> accessed{};
+        std::atomic<unsigned> ready{0}, live{0};
+        escrow.detach();
+        resident.on_workers([&](std::size_t worker) noexcept {
+            const auto join = [&](bool reading) noexcept {
+                if (reading) live.fetch_or(1U << worker, std::memory_order_release);
+                ready.fetch_or(1U << worker, std::memory_order_acq_rel);
+                ready.notify_all();
+                for (auto now = ready.load(std::memory_order_acquire); now != 3;
+                     now = ready.load(std::memory_order_acquire)) ready.wait(now, std::memory_order_acquire);
+            };
+            bool joined = false;
+            receipts[worker] = evaluate_frame_loan(escrow.held(worker), tickets[worker], claims[worker],
+                depths[worker], resident.coordinator, *resident.heap_workers[worker], worker, accessed[worker],
+                authority, [&](const FrameStack& held, Access::FrameAccess& access) noexcept -> std::optional<std::size_t> {
+                    const auto at = depths[worker] - 1;
+                    const auto receiver = receiver_slots[worker];
+                    const bool exact_word = held.initialized(at)[receiver] &&
+                                            held.slots(at)[receiver] == fields[worker].handle;
+                    auto field = exact_word ? access.borrow_paired_scalar_field() : std::nullopt;
+                    joined = true;
+                    join(field.has_value());
+                    if (field) results[worker] = field->read();
+                    return {};
+                });
+            if (!joined) join(false);
+        });
+        if (resident.heap_access.try_heap()) std::terminate(); // Returned does not mean restored.
+        escrow.restore(); // Restore BOTH raw frames before dropping BOTH roots/heap exclusion.
+        cell.previous = grant->claim;
+        if (!resident.coordinator.restore_exact_injection_suffix(*batch, std::span(&*grant, 1))) std::terminate();
+        // Neither canonical queue nor step credit has been touched by B.
+        if (!receipts[0] || !receipts[0]->matches(tickets[0], claims[0], 0) ||
+            !receipts[1] || !receipts[1]->matches(tickets[1], claims[1], 0) || live.load() != 3 ||
+            results[0].kind == Kind::Refused || results[1].kind == Kind::Refused)
+            return {};
+        if (++resident.stats.resident_field_pair_waves == 1)
+            resident.stats.resident_field_first_pair_step = steps_;
+        resident.stats.resident_field_reads += 2;
+        if (results[0].kind == Kind::Read && results[1].kind == Kind::Read)
+            resident_field_peer_.emplace(ResidentFieldPreview{a, b, task.context, schedule.ticks, steps_, task.since_tick,
+                resident_field_frontier_, b_handle, b_depth, requests[1].offer.source.function,
+                requests[1].offer.source.block, b_exit.immediate, slot, b_exit.result_slot, grant->claim, results[1].bits});
+        return results[0];
+    }
+
+    std::optional<ResidentHeapAccess::ScalarFieldResult> try_resident_scalar_field(
+            const nvr::Exit& exit, std::span<const std::uint64_t> args) {
+        if (!resident_scope_ || !resident_plain_frame_port() || frames_.empty() ||
+            args.size() != 1 || exit.arguments.size() != 1 || !exit.assignments.empty() ||
+            exit.arguments[0].kind != nvr::ValueKind::Slot || !args[0] ||
+            gc_journal_active() || future_heap_read_)
+            return {};
+        const auto id = scheduler_->current;
+        if (!id || scheduler_->deciding || cancelled(current_task().context)) return {};
+        auto& resident = *resident_scope_;
+        const auto depth = frames_.size() - 1;
+        const auto frame = frames_.back();
+        const auto function = frame.function, cursor = frame.block;
+        const auto& fn = image_.functions[function];
+        const auto slot = exit.arguments[0].index;
+        const auto expected = exit.arguments[0].type;
+        if (slot >= fn.frame_types.size() || exit.result_slot >= fn.frame_types.size() ||
+            !detached_scalar(fn.frame_types[exit.result_slot]) || type(expected).kind != nvr::TypeKind::Object ||
+            !types_.same(expected, fn.frame_types[slot]) || !frame.initialized[slot] ||
+            frame.slots[slot] != args[0] || resident.root_generation == UINT64_MAX) return {};
+        if (auto retained = consume_resident_field_peer(exit, args)) return retained;
+        if (auto paired = try_resident_field_pair(exit, args[0])) return paired;
+        const auto claim = resident.live(id);
+        const auto worker = resident.current_worker;
+        const auto root = register_escrow_roots(id, ++resident.root_generation, frames_);
+        if (!root) return {};
+        const auto* const packet = find_escrow_roots(*root);
+        const auto roots = std::span(packet->roots).first(packet->count);
+        const auto receiver = std::ranges::find(roots, args[0], &ManagedRoot::handle);
+        if (receiver == roots.end() || receiver->kind != EntryKind::Object ||
+            !types_.derives(receiver->heap_type, type(expected).reference)) {
+            unregister_escrow_roots(*root);
+            return {};
+        }
+        const ResidentHeapAccess::Source source{id, claim.task().generation, root->generation, function, cursor};
+        const auto loan = resident.width == 1 ? resident.heap_access.offer_frame(source) :
+            resident.heap_access.offer_solo_frame(worker, source);
+        if (!loan) {
+            unregister_escrow_roots(*root);
+            return {};
+        }
+        const auto retire = [&] {
+            unregister_escrow_roots(*root);
+            if (!(resident.width == 1 ? resident.heap_access.retire_frame(*loan) :
+                 resident.heap_access.retire_solo_frame(*loan))) std::terminate();
+        };
+        auto field = resident.heap_access.bind_scalar_field(
+            *loan, heap_, image_, *receiver, exit.immediate, type(fn.frame_types[exit.result_slot]));
+        if (!field) {
+            if (!resident.heap_access.revoke_offered_frame(*loan)) std::terminate();
+            retire();
+            return {};
+        }
+
+        const auto collection = collections_, charge = steps_, tick = scheduler_->ticks;
+        const auto authority = std::this_thread::get_id();
+        bool accessed = false;
+        ResidentHeapAccess::ScalarFieldResult result;
+        std::optional<TurnReceipt> receipt;
+        {
+            TaskFrameLoan custody(frames_);
+            const auto& held = custody.held();
+            auto& coordinator = resident.coordinator;
+            auto& enrollment = *resident.heap_workers[worker];
+            resident.on_worker_at(worker, [&receipt, &held, &loan, &claim, depth, &coordinator, &enrollment,
+                                           worker, &accessed, authority, &result, &field]() noexcept {
+                receipt = evaluate_frame_loan(held, *loan, claim, depth + 1, coordinator,
+                    enrollment, worker, accessed, authority,
+                    [&result, &field](const FrameStack&, ResidentHeapAccess::FrameAccess& access) noexcept
+                        -> std::optional<std::size_t> {
+                        result = access.read_scalar_field(*field);
+                        return {};
+                    });
+            });
+        }
+        if (!accessed && !resident.heap_access.revoke_offered_frame(*loan)) std::terminate();
+        retire(); // Fallible diagnostics and canonical effects only after restore.
+        if (!receipt || !receipt->matches(*loan, claim, 0) || resident.live(id) != claim ||
+            scheduler_->current != id || scheduler_->ticks != tick || collections_ != collection ||
+            steps_ != charge || !resident.coordinator.owns_claim(worker, claim) ||
+            frames_.size() != depth + 1 || frames_.header(depth).function != function ||
+            frames_.header(depth).block != cursor || !frames_.initialized(depth)[slot] ||
+            frames_.slots(depth)[slot] != args[0] || result.kind == ResidentHeapAccess::ScalarFieldResult::Kind::Refused)
+            std::terminate();
+        if (const auto& prior = resident.find(id).previous) {
+            if (receipt->matches(*loan, *prior, 0)) std::terminate();
+            ++resident.stats.resident_field_stale_refused;
+        }
+        ++resident.stats.resident_field_reads;
+        return result;
+    }
+
     std::optional<Event> resident_scope_step(std::vector<std::int64_t>& scratch, std::uint64_t allowance) {
         if (auto event = select_active_step<false>()) return event;
         if (persistent_copies_) return persistent_copy_step(scratch, allowance);
         if (resident_numeric_poll_mode())
             if (auto adopted = try_adopt_numeric_polls(allowance)) return std::move(*adopted);
         if (auto event = begin_selected_step<true>()) return event;
+        if (auto pending_host = retire_host_poll_peer()) return std::move(*pending_host);
         if (ready_sends_) ready_sends_->allowance = allowance;
         if (auto retained = retire_pending_turn()) return std::move(*retained);
         if (auto detached = retire_detached_turn()) return std::move(*detached);
@@ -14558,13 +15351,7 @@ private:
         const bool managed = std::ranges::any_of(block.inputs, [&](const auto& input) {
             return !detached_scalar(input.type);
         });
-        // Only the basic existing resident modes may exercise the projection.
-        // Closed diagnostic/typed record policies retain their original path.
-        const auto mode = limits_.scheduler_execution;
-        const bool projectable = !resident_fifo_authority_ && !resident_spawn_authority_ &&
-            !independent_pair_ && !ready_sends_ && !detached_turn_ &&
-            (mode == SchedulerExecution::ResidentScope || mode == SchedulerExecution::ResidentScopePair ||
-             mode == SchedulerExecution::ResidentScopeChannels || mode == SchedulerExecution::ResidentScopePairChannels);
+        const bool projectable = !managed || resident_plain_frame_port();
         if (managed && !projectable) {
             ++resident.stats.reference_operand_blocks;
             return finish_reference_step(scratch, true);
@@ -16974,6 +17761,9 @@ private:
 
     std::optional<Event> commit_materialized_exit(FrameTurn turn, const nvr::Exit& exit, const Frame& frame,
             [[maybe_unused]] const nvr::Graph* origin_graph) {
+#ifndef NEURA_WASM_RUNTIME
+        fence_resident_field_exit(exit, frame);
+#endif
         if (&turn.frames != &frames_) std::terminate();
         auto& assignments = turn.work.assignments;
         auto& arguments = turn.work.arguments;
@@ -17068,7 +17858,8 @@ private:
             event.kind = Event::Kind::HostRequest;
             auto* const observable = limits_.observable_stream && !limits_.observable_stream->allows_async_checkpoint()
                 ? limits_.observable_stream : nullptr;
-            event.request.sequence = observable ? sequence_ : sequence_++;
+            const bool host_trace = resident_host_trace();
+            event.request.sequence = (observable || host_trace) ? sequence_ : sequence_++;
             event.request.import = exit.target;
             auto remaining = limits_.max_heap_cells;
             for (std::size_t i = 0; i < arguments.size(); ++i) {
@@ -17093,6 +17884,14 @@ private:
                 observable->published();
                 return std::nullopt;
             }
+            if (host_trace) {
+                // The verified closed stub has no arguments. Reserve exact
+                // intent, notice and answer before publishing the wait/event.
+                resident_fifo_authority_->host_issue({
+                    {event.task, event.tick, steps_, frame.function, frame.block},
+                    current_task().context, event.request.sequence});
+                ++sequence_;
+            }
             emit(TaskEvent::Kind::HostRequest, event.task, event.request.sequence, [&] { return import.name; });
             if (scheduler_ && mode != 0) {
                 // The service overlaps: this task parks and others run. The
@@ -17103,7 +17902,6 @@ private:
                 task.waiting_for = event.request.sequence;
                 task.cancellable = mode == 2;
                 task.cancel_sent = task.cancellable && cancelled(task.context);
-                task.waiting_for = event.request.sequence;
                 scheduler_->requests.emplace(event.request.sequence, scheduler_->current);
                 scheduler_->peak_requests = std::max(scheduler_->peak_requests, pending_request_count());
                 if (task.cancel_sent) scheduler_->cancellations.push_back(event.request.sequence);
@@ -17620,17 +18418,29 @@ private:
                 fault(TrapKind::InvalidTaskOperation, "cannot retain a scheduler object's storage");
             if (const auto handle = heap_.retained_storage(args[0])) return handle;
             if (heap_.last_handle() >= limits_.max_handles) fault(TrapKind::HandleLimit);
+#ifndef NEURA_WASM_RUNTIME
+            const auto resident_heap = require_resident_heap("retaining object backing");
+#endif
             return heap_.retain_storage(args[0], item);
         }
         case nvr::StateOp::ReadTag:
             return heap_.type(state_receiver(exit, args[0]));
         case nvr::StateOp::ReadField: {
-            const auto item = state_receiver(exit, args[0]);
-            if (!heap_.initialized(item, exit.immediate)) {
-                if (args.size() == 2) return args[1];
-                fault(TrapKind::UninitializedField, "field " + std::to_string(exit.immediate));
+#ifndef NEURA_WASM_RUNTIME
+            const auto resident_field = resident_scope_ ? try_resident_scalar_field(exit, args) : std::nullopt;
+            if (resident_field_peer_ && scheduler_->current == resident_field_peer_->task)
+                invalidate_resident_field_peer();
+            if (resident_field) {
+                if (resident_field->kind == ResidentHeapAccess::ScalarFieldResult::Kind::Read) return resident_field->bits;
+                ++resident_scope_->stats.resident_field_uninitialized;
+            } else
+#endif
+            {
+                const auto item = state_receiver(exit, args[0]);
+                if (heap_.initialized(item, exit.immediate)) return heap_.field(item, exit.immediate);
             }
-            return heap_.field(item, exit.immediate);
+            if (args.size() == 2) return args[1];
+            fault(TrapKind::UninitializedField, "field " + std::to_string(exit.immediate));
         }
         case nvr::StateOp::WriteField: {
             const auto item = state_receiver(exit, args[0]);
@@ -18339,6 +19149,9 @@ private:
     std::uint64_t scoped_credit_generation_ = 0;
     ResidentSpawnAuthority* resident_spawn_authority_ = nullptr;
     ResidentFifoAuthority* resident_fifo_authority_ = nullptr;
+#ifndef NEURA_WASM_RUNTIME
+    detail::ResidentHostWaitProbe* resident_host_probe_ = nullptr;
+#endif
     std::uint32_t resident_spawn_joined_ = 0;
     std::unique_ptr<std::deque<std::uint64_t>> resident_spawn_wake_queue_;
     std::optional<std::deque<Waiter>> resident_close_park_;
@@ -19187,6 +20000,36 @@ Execution::Execution(const nvr::Image& image, std::uint32_t function, std::span<
                      RunLimits limits)
     : state_(std::make_unique<State>(image, function, arguments, limits)) {}
 
+#ifndef NEURA_WASM_RUNTIME
+Execution::Execution(const nvr::Image& image, std::span<const std::string> args, RunLimits limits,
+                     detail::ResidentHostWaitProbe& probe, ResidentFifoAuthority* tape)
+    : state_(std::make_unique<State>(image, args, limits, std::nullopt, nullptr, tape, &probe)) {}
+
+std::unique_ptr<Execution> detail::ResidentHostWaitProbe::start(const nvr::Image& image,
+    std::span<const std::string> args, ResidentHostWaitProbe& probe, ResidentFifoAuthority* tape) {
+    if (tape && !tape->scalar_host()) throw std::invalid_argument("not a resident scalar host tape");
+    static const std::vector<std::uint8_t> modes{2};
+    RunLimits limits;
+    limits.scheduler_execution = tape && tape->scalar_host_pair() && tape->recording() ?
+        SchedulerExecution::ResidentScopePair : SchedulerExecution::ResidentScope;
+    limits.jit = jit::Mode::Off;
+    limits.tier = 0;
+    limits.task_quantum = 1;
+    limits.max_tasks = ResidentHostProfile::max_tasks;
+    limits.max_steps = ResidentHostProfile::max_steps;
+    limits.max_heap_cells = ResidentHostProfile::max_heap;
+    limits.max_pending_requests = ResidentHostProfile::max_requests;
+    limits.host_modes = &modes;
+    limits.profile = true;
+    auto vm = std::unique_ptr<Execution>(new Execution(image, args, limits, probe, tape));
+    probe = {};
+    return vm;
+}
+void detail::ResidentHostWaitProbe::settle_virtual(Execution& vm, std::uint64_t sequence) {
+    vm.state_->deliver(sequence, HostCompletion{}, true);
+}
+#endif
+
 Execution::~Execution() = default;
 
 void Execution::validate_entry_arguments(const nvr::Image& image, std::uint32_t entry,
@@ -19364,18 +20207,42 @@ bool Execution::cancel_scoped_app_at_budget_checkpoint(std::uint64_t task, std::
 }
 bool Execution::scoped_host_run_failed() const { return state_->scoped_host_run_failed(); }
 #ifndef NEURA_WASM_RUNTIME
-bool Execution::checkpoint_plain_i64_pair_layout(const nvr::Image& image,std::uint32_t layout) {
+namespace {
+bool checkpoint_plain_class(const nvr::Image& image,std::uint32_t layout) {
     if (layout>=image.layouts.size()) return false;
     const auto& candidate=image.layouts[layout];
     if (candidate.fields.size()!=2 || !candidate.interfaces.empty() ||
-        candidate.parent>=image.layouts.size() || candidate.parent==layout) return false;
+        candidate.parent>=image.layouts.size() || candidate.parent==layout ||
+        !std::ranges::all_of(candidate.fields,[&](auto field){return field<image.types.size();})) return false;
     // The compiler gives a plain class one implicit, empty $class root.
     // A named ancestor has another parent; never restore inherited state
     // or interfaces, and do not trust optional debug names as authority.
     const auto& root=image.layouts[candidate.parent];
-    if (root.parent!=nvr::absent || !root.fields.empty() || !root.interfaces.empty()) return false;
+    return root.parent==nvr::absent && root.fields.empty() && root.interfaces.empty();
+}
+
+std::optional<std::uint64_t> checkpoint_constant_handles(const nvr::Image& image) {
+    std::uint64_t handles=0;
+    for (const auto& c:image.constants) {
+        if (image.types[c.type].kind==nvr::TypeKind::Text) ++handles;
+        else if (nvr::is_reference(image.types[c.type].kind)) return {};
+    }
+    return handles;
+}
+} // namespace
+
+bool Execution::checkpoint_plain_i64_pair_layout(const nvr::Image& image,std::uint32_t layout) {
+    if (!checkpoint_plain_class(image,layout)) return false;
     constexpr nvr::Type i64{nvr::TypeKind::Signed,64};
-    return std::ranges::all_of(candidate.fields,[&](auto f){return image.types[f]==i64;});
+    return std::ranges::all_of(image.layouts[layout].fields,[&](auto f){return image.types[f]==i64;});
+}
+
+bool Execution::checkpoint_plain_i64_tree_layout(const nvr::Image& image,std::uint32_t root,std::uint32_t leaf) {
+    if (root==leaf || !checkpoint_plain_class(image,root) || !checkpoint_plain_i64_pair_layout(image,leaf))
+        return false;
+    const auto& fields=image.layouts[root].fields;
+    return image.types[fields[0]]==nvr::Type{nvr::TypeKind::Object,0,leaf} &&
+           image.types[fields[1]]==nvr::Type{nvr::TypeKind::Signed,64};
 }
 
 std::optional<std::array<std::uint64_t,2>> Execution::completed_plain_i64_pair(
@@ -19391,19 +20258,48 @@ std::optional<std::array<std::uint64_t,2>> Execution::completed_plain_i64_pair(
     // The reviewed direct entry initializes only its constant text before
     // execution. No program arguments, aliases from globals or second
     // allocated object may become a candidate, even if later unreachable.
-    std::uint64_t expected=1;
-    for (const auto& c:image.constants) {
-        if (image.types[c.type].kind==nvr::TypeKind::Text) ++expected;
-        else if (nvr::is_reference(image.types[c.type].kind)) return {};
-    }
+    const auto constants=checkpoint_constant_handles(image);
     const auto handle=donor.finished_->result;
-    if (handle!=expected || donor.heap_.last_handle()!=expected) return {};
+    if (!constants || handle!=*constants+1 || donor.heap_.last_handle()!=handle) return {};
     const auto entry=donor.heap_.find(handle);
     if (!entry || donor.heap_.kind(entry)!=EntryKind::Object || donor.heap_.type(entry)!=layout ||
         donor.heap_.in_region(entry) || donor.heap_.is_storage_handle(handle) ||
         donor.heap_.field_count(entry)!=2 || !donor.heap_.initialized(entry,0) ||
         !donor.heap_.initialized(entry,1)) return {};
     return std::array{donor.heap_.field(entry,0),donor.heap_.field(entry,1)};
+}
+
+std::optional<std::array<std::uint64_t,3>> Execution::completed_plain_i64_tree(
+        std::uint32_t function,std::uint32_t root,std::uint32_t leaf) const {
+    const auto& donor=*state_;
+    const auto& image=donor.image_;
+    if (donor.start_function_!=function || donor.scheduler_ || !donor.frames_.empty() ||
+        !donor.finished_ || donor.finished_->kind!=Event::Kind::Completed ||
+        function>=image.functions.size() ||
+        !checkpoint_plain_i64_tree_layout(image,root,leaf) ||
+        image.types[image.functions[function].result_type]!=nvr::Type{nvr::TypeKind::Object,0,root}) return {};
+    const auto constants=checkpoint_constant_handles(image);
+    if (!constants || donor.heap_.last_handle()!=*constants+2) return {};
+    const auto object=[&](std::uint64_t handle,std::uint32_t layout) {
+        if (handle<=*constants || handle>*constants+2)
+            return decltype(donor.heap_.find(handle)){};
+        const auto entry=donor.heap_.find(handle);
+        if (!entry || donor.heap_.kind(entry)!=EntryKind::Object || donor.heap_.type(entry)!=layout ||
+            donor.heap_.in_region(entry) || donor.heap_.is_storage_handle(handle) ||
+            donor.heap_.field_count(entry)!=2 || !donor.heap_.initialized(entry,0) ||
+            !donor.heap_.initialized(entry,1))
+            return decltype(donor.heap_.find(handle)){};
+        return entry;
+    };
+    const auto parent=object(donor.finished_->result,root);
+    if (!parent) return {};
+    const auto edge=donor.heap_.field(parent,0);
+    if (edge==donor.finished_->result) return {};
+    const auto child=object(edge,leaf);
+    if (!child) return {};
+    // The only admissible edge is parent -> leaf. No pointer/identity
+    // crosses the donor lifetime or is written to the cache/host port.
+    return std::array{donor.heap_.field(parent,1),donor.heap_.field(child,0),donor.heap_.field(child,1)};
 }
 #endif
 

@@ -11,7 +11,7 @@ let Twice = class:Counter (
 
 let Scratch = class (export let value: int = 0;);
 
-const compute = func(seed: int, alternate: bool, overflow: bool) -> int {
+const compute = func(seed: int, alternate: bool, overflow: bool, missing: bool) -> int {
     let worker: Counter = new Counter();
     if (alternate) { worker = new Twice(); }
     worker.base = seed;
@@ -20,6 +20,10 @@ const compute = func(seed: int, alternate: bool, overflow: bool) -> int {
         let scratch: Scratch = new;
         scratch.value = i;
         sum += worker.estimate(scratch.value);
+    }
+    if (missing) {
+        let absent: Counter? = nil;
+        return (absent as Counter).base;
     }
     if (overflow) {
         worker.base = 2147483647;
@@ -31,9 +35,9 @@ const compute = func(seed: int, alternate: bool, overflow: bool) -> int {
 export let Main = module:program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
         scope {
-            let a = spawn compute(7, false, args.length == 1);
-            let b = spawn compute(11, true, false);
-            let c = compute(19, false, false);
+            let a = spawn compute(7, false, args.length == 1, args.length == 2);
+            let b = spawn compute(11, true, false, false);
+            let c = compute(19, false, false, false);
             if (a.join() != 2464 || b.join() != 4736 || c != 3232) {
                 return program.ExitCode.Failure;
             }

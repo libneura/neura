@@ -1,0 +1,31 @@
+// Private M4 qualification overlay, not a shipped App capability.
+export let Treeseed = module (
+    export const Read = enum (Ok((int64, int64, int64)), Error(uint32));
+    export let read = func(config: int64) -> Read host("neura.service.snapshot.record_i64_owned_leaf", 1);
+
+    export const Leaf = class (
+        let present: int64;
+        let spare: int64;
+        export const init = func(a: int64,b: int64) { present = a; spare = b; };
+        export const left = func() -> int64 => present;
+        export const right = func() -> int64 => spare;
+        export const change = func(by: int64) { present += by; spare -= by; };
+    );
+    export const Root = class (
+        let a_child: Leaf;
+        let b_bucket: int64;
+        export const init = func(leaf: Leaf, quota: int64) { a_child = leaf; b_bucket = quota; };
+        export const observe = func() -> Leaf => a_child;
+        export const base = func() -> int64 => b_bucket;
+        export const change = func(by: int64) { b_bucket += by; a_child.change(by); };
+    );
+    export const create = func(config: int64) -> Root {
+        let left: int64 = config - 8589934592;
+        let i: int64 = 0;
+        while (i < config) {
+            left += (i + config) % 97;
+            i += 1;
+        }
+        return new Root(new Leaf(left,8589934592 + config),3 * config);
+    };
+);

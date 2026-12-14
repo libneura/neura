@@ -54,8 +54,10 @@ class ScopedLookupVmProbe {
             return;
         }
         advance(vm, 2048, [&](const auto& event) {
-            if (event.kind == nvm::Event::Kind::Cancel)
-                require(vm.consume_cancel(), "unexpected VM cancel after lookup receipt");
+            if (event.kind == nvm::Event::Kind::Cancel ||
+                (event.kind == nvm::Event::Kind::HostRequest && !vm.is(event, Op::Receive)))
+                throw std::runtime_error("unexpected host event after exact lookup cancellation (task " +
+                                         std::to_string(event.task) + ")");
             const auto done = vm.take(route);
             if (!done) return false;
             require(done->result == VM::R::Result::Cancelled, "logical cancellation did not retire route");
@@ -74,6 +76,7 @@ public:
                 vm.cancel(old.receipt.request), "wrong scope consumed live receipt or cancel failed");
         advance(vm, 2048, [&](const auto& event) {
             if (event.kind != nvm::Event::Kind::Cancel) return false;
+            require(event.sequence == old.receipt.sequence, "VM Cancel did not match exact lookup sequence");
             require(vm.consume_cancel(), "actual VM Cancel did not retire lookup event");
             return true;
         });

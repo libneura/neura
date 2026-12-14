@@ -2,6 +2,7 @@
 export let ScopedLookup = module (
     export const Assigned = enum (Ok((uint64, string, List<uint8>)), Error(uint32));
     export const Lookup = enum (Ok(int64), Error(uint32));
+    export const Cancelled = 15 as uint32; // nvm::host_error::cancelled
     export const Done = enum (Ok, Error(uint32));
     export let receive = func() -> Assigned host("neura.service.scoped.lookup.receive", 4);
     export let permit = func(ticket: uint64) -> Done host("neura.service.scoped.lookup.permit", 4);

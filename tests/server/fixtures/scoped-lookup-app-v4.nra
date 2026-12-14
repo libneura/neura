@@ -23,10 +23,15 @@ const request = func(state: guarded.Guarded<State>, descriptor: (uint64, string,
     if (length == 3) { checksum += descriptor[2][1] as int; }
     let lookup = "no-lookup";
     if (descriptor[1] == "/?lookup") {
-        lookup = match (wire.read_i64(descriptor[0], 7 as uint64)) {
-            wire.Lookup.Ok(value) => "value:" + value.to_string(),
-            wire.Lookup.Error(code) => "error:" + code.to_string(),
-        };
+        match (wire.read_i64(descriptor[0], 7 as uint64)) {
+            wire.Lookup.Ok(value) => { lookup = "value:" + value.to_string(); },
+            wire.Lookup.Error(code) => {
+                // Scoped cancellation is cooperative. Return before touching
+                // App state or issuing another host call on the cancelled route.
+                if (code == wire.Cancelled) { return; }
+                lookup = "error:" + code.to_string();
+            },
+        }
     }
     last count = state.with<int>(increment);
     match (wire.open(descriptor[0], 200 as uint32)) {

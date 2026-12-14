@@ -676,7 +676,7 @@ void exact_injection_prefix_competes_atomically(bool stop) {
     for (unsigned i = 0; i < 4; ++i) CHECK(!pool.try_take_claim(i));
 }
 
-void reversible_prefix_exact_fifo(bool commit_first) {
+void reversible_prefix_exact_fifo(bool append_incumbent, bool commit_first) {
     using Request = ParallelWorkers::InjectionRequest;
     using Grant = ParallelWorkers::InjectionGrant;
     ParallelWorkers pool(4, 5, ParallelWorkers::Ownership::StrictClaims);
@@ -696,7 +696,12 @@ void reversible_prefix_exact_fifo(bool commit_first) {
     wrong = requests;
     wrong.back().worker = 0; // Occupied last lane.
     CHECK(!pool.reserve_exact_injection_prefix(wrong, granted) && !granted[0] && !granted[1]);
-    const auto batch = [&] { NoAllocation guard; return pool.reserve_exact_injection_prefix(requests, granted).value(); }();
+    const Grant incumbent{0, a_claim};
+    CHECK(!pool.reserve_exact_injection_prefix(requests, granted, Grant{3, a_claim}));
+    const auto batch = [&] {
+        NoAllocation guard;
+        return pool.reserve_exact_injection_prefix(requests, granted, incumbent).value();
+    }();
     const std::array all{*granted[0], *granted[1]};
     CHECK(all[0].claim.immediately_after(old_b) && all[1].claim.initial_tenure());
     CHECK(!pool.notify_claim(wait) && !pool.cancel_claim_wait(wait));
@@ -704,6 +709,7 @@ void reversible_prefix_exact_fifo(bool commit_first) {
     CHECK(pool.owns_claim(1, all[0].claim) && !pool.yield_global(1, all[0].claim) &&
           !pool.complete_claim(1, all[0].claim) && !pool.arm_claim_wait(1, all[0].claim));
     CHECK(!pool.authorize_exact_injection_front(batch, all[1]));
+    CHECK(!pool.authorize_exact_injection_front(batch, all[0])); // Incumbent still owns A.
     auto corrupt = all;
     ++corrupt.back().worker;
     CHECK(!pool.restore_exact_injection_suffix(batch, corrupt)); // Wrong last lane, neither lost.
@@ -711,10 +717,11 @@ void reversible_prefix_exact_fifo(bool commit_first) {
     CHECK(pool.owns_claim(1, all[0].claim) && pool.owns_claim(2, all[1].claim));
     const auto tail = pool.submit(104).value(); // Fill remaining capacity during batch.
     CHECK(!pool.submit(105));
-    CHECK(pool.yield_global(0, a_claim)); // Incumbent A commits and appends.
+    if (append_incumbent) CHECK(pool.yield_global(0, a_claim)); // A commits and appends.
     if (commit_first) {
         CHECK(pool.authorize_exact_injection_front(batch, all[0]));
         CHECK(!pool.authorize_exact_injection_front(batch, all[0]));
+        CHECK(!pool.authorize_exact_injection_front(batch, all[1])); // B still owns its turn.
         CHECK(pool.yield_global(1, all[0].claim)); // B commits and appends.
         CHECK(!pool.restore_exact_injection_suffix(batch, all));
     }
@@ -741,7 +748,8 @@ void reversible_prefix_exact_fifo(bool commit_first) {
     CHECK(!pool.yield_global(2, all[1].claim) && pool.complete_claim(2, resumed_c));
     CHECK(pool.complete_claim(3, take(3, r)));
     CHECK(pool.complete_claim(3, take(3, tail)));
-    CHECK(pool.complete_claim(0, take(0, a, a_claim)));
+    if (append_incumbent) CHECK(pool.complete_claim(0, take(0, a, a_claim)));
+    else CHECK(pool.complete_claim(0, a_claim));
     if (commit_first) CHECK(pool.complete_claim(1, take(1, b, all[0].claim)));
     CHECK(!pool.try_take_claim(0));
 }
@@ -777,6 +785,47 @@ void reversible_prefix_blocks_competition(bool stop) {
     contender.join();
     other.join();
     CHECK(winners == 1);
+}
+
+void reversible_prefix_native_custody() {
+    using Request = ParallelWorkers::InjectionRequest;
+    using Grant = ParallelWorkers::InjectionGrant;
+    ParallelWorkers pool(3, 3, ParallelWorkers::Ownership::StrictClaims);
+    const auto a = pool.submit(401).value(), b = pool.submit(402).value(), c = pool.submit(403).value();
+    const std::array requests{Request{0, a, {}}, Request{1, b, {}}, Request{2, c, {}}};
+    std::array<std::optional<Grant>, 3> granted{};
+    const auto batch = pool.reserve_exact_injection_prefix(requests, granted).value();
+    const std::array exact{*granted[0], *granted[1], *granted[2]};
+    const std::array frame_words{15U, 22U, 33U}; // Tenure owners read only.
+    std::array<unsigned, 3> results{};
+    std::array<std::thread::id, 3> owners{};
+    std::barrier live(4), drained(4);
+    std::array<std::jthread, 3> workers;
+    for (std::size_t i = 0; i < workers.size(); ++i)
+        workers[i] = std::jthread([&, i] {
+            CHECK(pool.owns_claim(i, exact[i].claim));
+            owners[i] = std::this_thread::get_id();
+            const auto v = frame_words[i];
+            live.arrive_and_wait();
+            results[i] = v * v;
+            drained.arrive_and_wait();
+        });
+    live.arrive_and_wait();
+    for (std::size_t i = 0; i < owners.size(); ++i) {
+        CHECK(owners[i] != std::this_thread::get_id());
+        CHECK(pool.owns_claim(i, exact[i].claim));
+        for (std::size_t j = 0; j < i; ++j) CHECK(owners[i] != owners[j]);
+    }
+    drained.arrive_and_wait();
+    for (auto& worker : workers) worker.join();
+    CHECK((results == std::array{225U, 484U, 1089U}));
+    CHECK(pool.authorize_exact_injection_front(batch, exact[0]));
+    CHECK(pool.yield_global(0, exact[0].claim));
+    CHECK(pool.restore_exact_injection_suffix(batch, std::span(exact).last(2)));
+    CHECK(pool.take_claim(1)->immediately_after(exact[1].claim));
+    CHECK(pool.take_claim(2)->immediately_after(exact[2].claim));
+    CHECK(pool.take_claim(0)->immediately_after(exact[0].claim));
+    pool.stop();
 }
 
 void reversible_prefix_stop_race() {
@@ -847,8 +896,10 @@ int main() {
     exact_injection_refusal_preserves_local_and_global_order();
     exact_injection_rejects_aba_and_disabled_mode();
     exact_injection_prefix_conserves_queue_and_tenures();
-    reversible_prefix_exact_fifo(false);
-    reversible_prefix_exact_fifo(true);
+    reversible_prefix_exact_fifo(false, false);
+    reversible_prefix_exact_fifo(true, false);
+    reversible_prefix_exact_fifo(true, true);
+    reversible_prefix_native_custody();
     reversible_prefix_receipt_aba();
     for (unsigned i = 0; i != 100; ++i) {
         concurrent_wake_and_shutdown();

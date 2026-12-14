@@ -134,11 +134,14 @@ public:
     // coordinator; the authority must settle it, or stop and drain. Unspent
     // claims may read caller-owned immutable continuation state but cannot
     // yield, complete, or arm a wait. Other owners and producers may append.
+    // An optional incumbent must be the exact running ordinary owner.
     std::optional<InjectionBatch> reserve_exact_injection_prefix(
-        std::span<const InjectionRequest> requests, std::span<std::optional<InjectionGrant>> grants);
+        std::span<const InjectionRequest> requests, std::span<std::optional<InjectionGrant>> grants,
+        std::optional<InjectionGrant> incumbent = std::nullopt);
 
-    // Release the restriction on precisely the next exact grant. This API
-    // does NOT authorize a language effect or certify that the turn is legal.
+    // Release the restriction on precisely the next exact grant after the
+    // incumbent or previous authorized grant relinquished native ownership.
+    // This does NOT certify the relinquishment kind or authorize VM effects.
     bool authorize_exact_injection_front(const InjectionBatch& batch, const InjectionGrant& grant);
 
     // Return the ENTIRE remaining ordered suffix to the shared FIFO head,
@@ -240,6 +243,7 @@ private:
 
     std::uint64_t batch_serial_ = 0;
     std::array<std::optional<InjectionGrant>, max_exact_injection_prefix> batch_grants_;
+    std::optional<InjectionGrant> batch_predecessor_;
     std::size_t batch_front_ = 0, batch_size_ = 0;
     bool batch_pending() const { return batch_front_ != batch_size_; }
     bool batch_matches(const InjectionBatch& batch) const;

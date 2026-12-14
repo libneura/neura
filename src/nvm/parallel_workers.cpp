@@ -164,13 +164,17 @@ bool ParallelWorkers::try_take_exact_injection_prefix(std::span<const InjectionR
 }
 
 std::optional<ParallelWorkers::InjectionBatch> ParallelWorkers::reserve_exact_injection_prefix(
-    std::span<const InjectionRequest> requests, std::span<std::optional<InjectionGrant>> grants) {
+    std::span<const InjectionRequest> requests, std::span<std::optional<InjectionGrant>> grants,
+    std::optional<InjectionGrant> incumbent) {
     if (ownership_ != Ownership::StrictClaims || requests.size() != grants.size()) return std::nullopt;
     std::lock_guard lock(mutex_);
     if (batch_serial_ == std::numeric_limits<std::uint64_t>::max() || !validate_injection_prefix(requests, true))
         return std::nullopt;
     for (const auto& grant : grants)
         if (grant) return std::nullopt;
+    if (incumbent && (!owned(incumbent->worker, incumbent->claim) ||
+        slots_[incumbent->claim.task().slot].state != State::Running)) return std::nullopt;
+    batch_predecessor_ = incumbent;
     batch_size_ = requests.size();
     for (std::size_t i = 0; i < batch_size_; ++i) {
         const auto worker = requests[i].worker;
@@ -196,18 +200,20 @@ void ParallelWorkers::clear_batch() noexcept {
     for (auto i = batch_front_; i < batch_size_; ++i)
         batch_grants_[i].reset();
     batch_front_ = batch_size_ = 0;
+    batch_predecessor_.reset();
 }
 
 bool ParallelWorkers::authorize_exact_injection_front(const InjectionBatch& batch, const InjectionGrant& grant) {
     if (ownership_ != Ownership::StrictClaims) return false;
     std::lock_guard lock(mutex_);
-    if (!batch_matches(batch) || batch_grants_[batch_front_] != grant || !batch_owns(grant)) return false;
+    if (!batch_matches(batch) || batch_grants_[batch_front_] != grant || !batch_owns(grant) ||
+        (batch_predecessor_ && owned(batch_predecessor_->worker, batch_predecessor_->claim))) return false;
     slots_[grant.claim.task().slot].unspent_prefix = false;
     batch_grants_[batch_front_++].reset();
     if (!batch_pending()) {
         clear_batch();
         ready_.notify_all();
-    }
+    } else batch_predecessor_ = grant;
     return true;
 }
 
@@ -216,7 +222,7 @@ bool ParallelWorkers::restore_exact_injection_suffix(const InjectionBatch& batch
     if (ownership_ != Ownership::StrictClaims) return false;
     std::lock_guard lock(mutex_);
     if (!batch_matches(batch) || suffix.size() != batch_size_ - batch_front_ ||
-        suffix.size() > slots_.size() - runnable_) return false;
+        runnable_ > slots_.size() || suffix.size() > slots_.size() - runnable_) return false;
     for (std::size_t i = 0; i < suffix.size(); ++i)
         if (batch_grants_[batch_front_ + i] != suffix[i] || !batch_owns(suffix[i])) return false;
 

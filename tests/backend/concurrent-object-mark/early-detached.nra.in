@@ -1,0 +1,30 @@
+// check.py inserts one immutable seed literal and bounded pressure variants.
+import Std.Program as program;
+
+let Node = class (export id: int);
+let Holder = class (export let child: Node = new Node(7););
+
+const discarded_length = func(seed: string) -> int {
+    last discarded = @DEAD_CHAIN@;
+    return discarded.byte_length;
+};
+
+const work = func(seed: string, reject: bool) -> bool {
+    last holder: Holder = new;
+    last existing = holder.child;
+    if (discarded_length(seed) != 1179648) { return false; }
+@PADDING@
+    let sum: int64 = 0;
+    for (let i = 0; i < 180000; i += 1) {
+        sum += (i & 7) as int64;
+    }
+    if (reject) { holder.child = existing; }
+    last final = seed + seed + seed + seed + seed + seed + seed + seed;
+    return sum == 630000 && final.byte_length == 786432 && holder.child.id == 7@USE_PADDING@;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        return if (work("@SEED@", args.length == 1)) program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

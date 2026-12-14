@@ -47,7 +47,7 @@ nvm::RunLimits settings() {
 
 Run run(const nvr::Image& image, unsigned mode, bool native, unsigned slice,
         bool withdraw = false, std::uint64_t cap = 100'000, unsigned width = 2, unsigned start_limit = 8,
-        unsigned heap_cells = 400) {
+        unsigned heap_cells = 400, bool projected = false, bool revoke_projection = false) {
     auto limits = settings();
     limits.max_steps = cap;
     limits.max_heap_cells = heap_cells;
@@ -57,6 +57,9 @@ Run run(const nvr::Image& image, unsigned mode, bool native, unsigned slice,
     out.evidence.native_scalar_object_width = width;
     out.evidence.native_worker_start_limit = start_limit;
     out.evidence.withdraw_first_native_owner = withdraw;
+    out.evidence.use_worker_writer_projection = projected;
+    out.evidence.witness_worker_writer_projection = projected;
+    out.evidence.refuse_first_worker_writer_projection = revoke_projection;
     out.evidence.allocation_fence = &allocation_fence;
     if (native) limits.reference_pair_reservation = &out.evidence;
     limits.schedule = &out.schedule;
@@ -97,6 +100,64 @@ int main(int argc, char** argv) try {
     std::ifstream in(argv[1], std::ios::binary);
     const auto image = nvr::load(std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), {}));
     if (argc == 3) {
+        if (std::string_view(argv[2]) == "--worker-prefix") {
+            for (const auto width : {3U, 4U}) {
+                const auto execute = [&](unsigned mode, bool native, unsigned slice, bool withdraw = false,
+                                         std::uint64_t cap = 100'000, bool revoke = false) {
+                    return run(image, mode, native, slice, withdraw, cap, width, 8, 400, native, revoke);
+                };
+                const auto reference = execute(0, false, 0);
+                const auto chosen = execute(0, true, 0);
+                parity(reference, chosen);
+                const auto& proof = chosen.evidence;
+                require(chosen.end.kind == Kind::Completed && !chosen.end.status && chosen.collections &&
+                        proof.native_grants && proof.native_writes == width * proof.native_grants &&
+                        proof.native_writer_computed_rhs == proof.native_writes &&
+                        proof.native_writer_projection_rows > proof.native_writes &&
+                        proof.native_writer_projection_overlaps >= proof.native_grants &&
+                        proof.native_writer_projection_waves >= proof.native_grants &&
+                        proof.native_worker_starts == width && proof.native_worker_joins == width,
+                        "actual checked WriteField RHS was not exclusively computed by independent native prefix workers");
+                const auto revoked = execute(0, true, 0, false, 100'000, true);
+                parity(reference, revoked);
+                require(revoked.evidence.native_writer_projection_revoked == 1 &&
+                        revoked.evidence.native_writer_computed_rhs, "unspent dropped worker projection changed the run");
+                const auto withdrawn = execute(0, true, 0, true);
+                parity(reference, withdrawn);
+                require(withdrawn.evidence.lost_owner_aborts == 1 && withdrawn.evidence.returned_steps > 3 * width &&
+                        withdrawn.evidence.native_writer_computed_rhs,
+                        "losing a ready writer allowed a partial computed store or wrong credits");
+                for (const auto mode : {1U, 2U, 3U, 4U}) {
+                    const auto refused = execute(mode, true, 0);
+                    parity(execute(mode, false, 0), refused);
+                    require(!refused.evidence.native_writes, "unsupported prefix committed any native write");
+                    if (mode == 2) require(refused.evidence.native_scalar_object_alias_refusals,
+                                           "missing actual heap publication refusal");
+                    if (mode == 3) require(refused.end.kind == Kind::Trapped && refused.end.trap.reason == 1 &&
+                                           refused.evidence.native_writer_projection_waves &&
+                                           refused.evidence.native_scalar_object_trap_refusals &&
+                                           refused.evidence.native_scalar_object_prefix_refusals,
+                                           "actual checked worker RHS trap was not left to canonical execution");
+                }
+                const auto tiny = execute(0, true, 3 * width);
+                parity(execute(0, false, 3 * width), tiny);
+                require(!tiny.evidence.native_writes && tiny.evidence.budget_refusals,
+                        "insufficient slice accepted a partial computed turn");
+                for (const auto cap : {150U, 245U, 411U}) {
+                    const auto limited = execute(0, true, 0, false, cap);
+                    parity(execute(0, false, 0, false, cap), limited);
+                    require(limited.end.kind == Kind::Trapped && limited.end.trap.kind == nvm::TrapKind::StepLimit,
+                            "worker preparation changed actual global budget termination");
+                }
+                std::cout << "worker checked RHS width=" << width << " writes=" << proof.native_writes
+                          << " native_rhs=" << proof.native_writer_computed_rhs
+                          << " native_rows=" << proof.native_writer_projection_rows
+                          << " overlapping_prefixes=" << proof.native_writer_projection_overlaps
+                          << " retired=" << proof.retired_steps << " refunded=" << withdrawn.evidence.returned_steps
+                          << " steps=" << chosen.steps << " ticks=" << chosen.tick << " gc=" << chosen.collections << '\n';
+            }
+            return 0;
+        }
         const bool two_backings = std::string_view(argv[2]) == "--two-backing";
         if (std::string_view(argv[2]) == "--field-list" || two_backings) {
             // The pointer callback and two object allocations increase the

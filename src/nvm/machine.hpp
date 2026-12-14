@@ -412,6 +412,14 @@ struct ReferencePairReservationEvidence {
     unsigned native_scalar_object_second_words = 0;
     unsigned native_scalar_object_second_backings = 0;
     unsigned native_scalar_object_published_refusals = 0;
+    bool use_worker_writer_projection = false;
+    bool witness_worker_writer_projection = false;
+    bool refuse_first_worker_writer_projection = false;
+    unsigned native_writer_projection_waves = 0;
+    unsigned native_writer_projection_overlaps = 0;
+    unsigned native_writer_projection_rows = 0;
+    unsigned native_writer_computed_rhs = 0;
+    unsigned native_writer_projection_revoked = 0;
 };
 
 // Private Tier-0 proof: prepare bounded scalar Spawn storage separately from

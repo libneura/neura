@@ -26,6 +26,7 @@ ROOTED = re.compile(rb"rooted_cut_installed=(\d+) rooted_cut_declined=(\d+) root
 
 EARLY = re.compile(rb"early_launched=(\d+) early_adopted=(\d+) early_revoked=(\d+) early_pending=(\d+)"
                    rb" early_scalar_exits=(\d+)")
+DETACHED = re.compile(rb"detached_submitted=(\d+) detached_completed=(\d+)")
 
 
 def check(condition, detail):
@@ -54,12 +55,14 @@ def main(compiler, runner):
 
         image = build("overwrite")
 
-        def run(mode,image_path=image,cells="600",before=(),args=(),closure=False,early=False):
+        def run(mode,image_path=image,cells="600",before=(),args=(),closure=False,early=False,detach=False):
             child_env = dict(env)
             if closure:
                 child_env["NEURA_EXPERIMENT_GC_CLOSURE_CUT"] = "1"
             if early:
                 child_env["NEURA_EXPERIMENT_GC_EARLY_CUT"] = "1"
+            if detach:
+                child_env["NEURA_EXPERIMENT_GC_EARLY_DETACH"] = "1"
             return subprocess.run([runner, "--stats", "--tier=0", "--jit=off",
                 "--max-heap-cells", str(cells), "--gc=" + mode, *before, image_path, "--", *args],
                 env=child_env, capture_output=True, timeout=15)
@@ -173,6 +176,60 @@ def main(compiler, runner):
             check(evidence.groups()[:4] == expected and ROOTED.search(overlapped.stderr)[1] == b"0",
                   overlapped.stderr)
             print(evidence.group().decode())
+
+        # Exact immutable text is generated in temporary SDK fixture source,
+        # not sent in argv or stored as a large file in the repository.
+        def build_detached(name, retained=0, copies=12):
+            src = base / (name + ".nra")
+            target = base / (name + ".nvr")
+            text = (here / "early-detached.nra.in").read_text()
+            text = text.replace("@SEED@", "a" * (96 * 1024))
+            text = text.replace("@DEAD_CHAIN@", " + ".join(["seed"] * copies))
+            text = text.replace("@PADDING@", "\n".join(
+                f"    last retained{i}: Node = new Node({i});" for i in range(retained)))
+            text = text.replace("@USE_PADDING@", "".join(
+                f" && retained{i}.id == {i}" for i in range(retained)))
+            src.write_text(text)
+            subprocess.run([compiler, "build", "--no-optimize", src, "-o", target],
+                           env=env, check=True, timeout=30)
+            return target
+
+        text = build_detached("early-detached")
+        pending_text = build_detached("early-detached-pending", retained=66)
+        for fixture, cap, args, expected in (
+            (text, "4194304", (), (1,1,0,0)),
+            (text, "4194304", ("mutate",), (1,0,1,0)),
+            (text, "1835008", (), (1,0,1,0)),
+            (pending_text, "4194304", (), (1,0,1,1)),
+        ):
+            normal = run("serial", image_path=fixture, cells=cap, args=args)
+            trial = run(mode, image_path=fixture, cells=cap, args=args,
+                        closure=True, early=True, detach=True)
+            witness, disposal = EARLY.search(trial.stderr), DETACHED.search(trial.stderr)
+            check(normal.returncode == 0 and machine_outcome(normal) == machine_outcome(trial) and witness and
+                  tuple(map(int, witness.groups()[:4])) == expected and int(witness[5]) >= 16 and disposal,
+                  trial.stderr)
+            submitted, completed = map(int, disposal.groups())
+            check(completed == submitted and
+                  ((12 * 96 * 1024 <= completed <= 2 * 1024 * 1024) if expected[1] else completed == 0),
+                  trial.stderr)
+            print(witness.group().decode(), disposal.group().decode())
+
+        # Never combine the older verifier or the serial CLI with a new
+        # release policy by setting only the environment variable.
+        old = run(mode, image_path=text, cells="4194304", closure=True, early=True)
+        check(old.returncode != 0 and b"unsupported state operation" in old.stderr and
+              not DETACHED.search(old.stderr), old.stderr)
+        no_closure = run(mode, image_path=text, cells="4194304", early=True, detach=True)
+        check(no_closure.returncode != 0 and b"unsupported state operation" in no_closure.stderr and
+              not DETACHED.search(no_closure.stderr), no_closure.stderr)
+        still_serial = run("serial", image_path=text, cells="4194304", closure=True, early=True, detach=True)
+        check(machine_outcome(still_serial) == machine_outcome(run("serial", image_path=text, cells="4194304")) and
+              not DETACHED.search(still_serial.stderr), still_serial.stderr)
+        wider = build_detached("early-detached-wide", copies=17)
+        unsupported_text = run(mode,image_path=wider,cells="4194304",closure=True,early=True,detach=True)
+        check(unsupported_text.returncode != 0 and b"unsupported state operation" in unsupported_text.stderr and
+              not DETACHED.search(unsupported_text.stderr), unsupported_text.stderr)
 
         for name, diagnostic in (
             ("unsupported", b"unsupported state operation"), ("channels", b"unsupported scheduler operation"),

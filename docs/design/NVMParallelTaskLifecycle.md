@@ -1919,6 +1919,23 @@ then publishes the canonical Poll without rereading already-written
 objects. The old two-array writer and its pre-arm migration stay
 separate. No ordinary object writer gate ever permits a collector.
 
+The optional writer-prefix diagnostic freezes a bounded scalar frontier and
+the initialized numeric frame preimage. The same persistent native pool
+computes the chosen scalar prefix and the compiler's checked WriteField RHS,
+including graphs whose selected terminal exit is the store. Workers do not
+receive managed handles, frame pointers, or a Heap or scheduler reference.
+They return before the effect. Authority verifies the original FIFO task,
+scope, frame, preimage, immutable graph identities, and ordered exact exits,
+then uses the returned scalar assignments and RHS without evaluating those
+graphs again. It still certifies the remaining suffix, validates typed
+backing ownership, reserves exact credits, and uses the existing irrevocable
+writer grant. A worker trap or unsupported input is not published; ordinary
+reference execution establishes the actual error or effect. Dropping an
+unspent projection cannot consume a task transition or a result. This does
+not enable managed reads in the worker graph, asynchronous retirement,
+recording, or production scheduling. The optional overlap witness is a test
+checkpoint, not required by the normal internal command path.
+
 One bounded physical pool executes all admitted native writes. The
 coordinator binds exact logical task claims independent of physical
 worker index; the shared grant cannot commit until all original field

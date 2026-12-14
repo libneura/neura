@@ -65,23 +65,31 @@ public:
     SweepReclaimer() = default;
     SweepReclaimer(const SweepReclaimer&) = delete;
     SweepReclaimer& operator=(const SweepReclaimer&) = delete;
-    ~SweepReclaimer() {
-        if (!worker_.joinable()) return;
+    ~SweepReclaimer() { (void)close_and_drain(); }
+
+    // Owner teardown only. A completed byte is returned to the matching
+    // C++ allocator, not evidence that the allocator reduced process RSS.
+    std::size_t close_and_drain() {
+        if (!worker_.joinable()) return completed_bytes_;
         {
             std::lock_guard lock(mutex_);
             closing_ = true;
         }
         ready_.notify_one();
         worker_.join();
+        return completed_bytes_;
     }
 
     // Keep small batches across collections. A program that allocates and
     // drops just one large object at a time must not wake a thread for each
     // collection; the staging batch always stays inside its own byte cap.
     RetiredBlocks& staging() noexcept { return staging_; }
-    std::size_t flush_ready() {
+    std::size_t flush_ready(bool retain_partial=true) {
         const auto bytes = staging_.bytes();
-        if (bytes < RetiredBlocks::maximum_bytes / 2) return 0;
+        if (bytes < RetiredBlocks::maximum_bytes / 2) {
+            if (!retain_partial) staging_.release();
+            return 0;
+        }
         if (submit(staging_)) return bytes;
         staging_.release();
         return 0;
@@ -93,7 +101,7 @@ public:
     bool submit(RetiredBlocks& batch) {
         if (batch.empty() || unavailable_) return false;
         std::unique_lock lock(mutex_, std::try_to_lock);
-        if (!lock || occupied_) return false;
+        if (!lock || occupied_ || closing_) return false;
         // Commit the first batch before the new worker can contend for
         // its queue. Thread creation failure still leaves it with the owner.
         if (!worker_.joinable()) {
@@ -123,7 +131,9 @@ private:
             if (!occupied_) return; // Closing with no outstanding work.
             pending_.swap(work);
             lock.unlock();
+            const auto bytes=work.bytes();
             work.release();
+            completed_bytes_+=bytes; // Read by the owner only after join.
             lock.lock();
             occupied_ = false;
         }
@@ -136,6 +146,7 @@ private:
     bool occupied_ = false;
     bool closing_ = false;
     bool unavailable_ = false; // Only read and written by the producer.
+    std::size_t completed_bytes_=0;
     std::thread worker_;
 };
 #endif

@@ -382,6 +382,7 @@ struct ScalarOperand {
 struct ScalarGraphExit {
     std::uint32_t resume = nvr::absent;  // A poll or trap never advances the private cursor.
     std::vector<std::pair<std::uint32_t, ScalarOperand>> assignments;
+    std::optional<ScalarOperand> writer_value;
 };
 
 constexpr std::size_t scalar_slice_max_slots = 128;
@@ -1176,6 +1177,8 @@ public:
         stop_scalar_pool();
         stop_parallel_workers();
         if (mark_probe_) finish_mark_probe(true);
+        if (concurrent_object_probe_ && concurrent_object_probe_->detached_enabled())
+            concurrent_object_probe_->note_detached_completion(heap_.drain_detached_release());
         concurrent_object_probe_.reset();
         restore_all_persistent_hosts();
         if (gc_journal_) {
@@ -1256,6 +1259,12 @@ public:
 #else
         using Kind = nvr::ExitKind;
         using Op = nvr::StateOp;
+        const auto* trial=std::getenv("NEURA_EXPERIMENT_GC_CLOSURE_CUT");
+        const auto* preview=std::getenv("NEURA_EXPERIMENT_GC_EARLY_CUT");
+        const auto* release=std::getenv("NEURA_EXPERIMENT_GC_EARLY_DETACH");
+        const bool closure=trial && std::string_view(trial)=="1";
+        const bool early=closure && preview && std::string_view(preview)=="1";
+        const bool detach=early && release && std::string_view(release)=="1";
         // Positive allowlist: anything with another route to managed
         // writes, object identities/aliases or retention is ineligible.
         if (item_ || image_.native_library || !image_.callbacks.empty() || !image_.imports.empty() ||
@@ -1323,8 +1332,15 @@ public:
                         if (!exit.arguments.empty() && object_array(exit.arguments.front().type)) continue;
                         break;
                     case Op::ReadLength:
-                        if (!exit.arguments.empty() && type(exit.arguments.front().type).kind==nvr::TypeKind::Array)
+                        if (!exit.arguments.empty() &&
+                            (type(exit.arguments.front().type).kind==nvr::TypeKind::Array ||
+                             (detach && type(exit.arguments.front().type).kind==nvr::TypeKind::Text)))
                             continue;
+                        break;
+                    case Op::ConcatText:
+                        // Loader checks each operand and the result as Text.
+                        if (detach && exit.arguments.size()>=2 &&
+                            exit.arguments.size()<=detail::ConcurrentObjectMarkProbe::max_concat_operands) continue;
                         break;
                     default: break;
                     }
@@ -1335,11 +1351,8 @@ public:
                 }
             }
         try {
-            const auto* trial=std::getenv("NEURA_EXPERIMENT_GC_CLOSURE_CUT");
-            const auto* preview=std::getenv("NEURA_EXPERIMENT_GC_EARLY_CUT");
-            const bool closure=trial && std::string_view(trial)=="1";
             concurrent_object_probe_=std::make_unique<detail::ConcurrentObjectMarkProbe>(
-                detail::ConcurrentEdgeCards::max_cards,closure,closure && preview && std::string_view(preview)=="1");
+                detail::ConcurrentEdgeCards::max_cards,closure,early,detach);
         } catch (const std::bad_alloc&) {
             std::fputs("gc-object-shadow: disabled (initial bounded allocation failed)\n", stderr);
         }
@@ -1743,6 +1756,10 @@ public:
 #else
             const auto& pair = *limits_.reference_pair_reservation;
             const auto width = pair.native_scalar_width;
+            if ((pair.use_worker_writer_projection && !pair.verify_native_scalar_object_stores) ||
+                (!pair.use_worker_writer_projection &&
+                 (pair.witness_worker_writer_projection || pair.refuse_first_worker_writer_projection)))
+                throw std::invalid_argument("worker writer projection requires the isolated ordinary scalar object writer");
             if (pair.verify_native_scalar_object_stores &&
                 (!pair.verify_native_stores || pair.verify_native_writer_handoff || pair.verify_native_join_park ||
                  pair.native_scalar_object_width < 2 ||
@@ -4501,6 +4518,14 @@ private:
                     cells>next_collection_-std::min(live_cells_,next_collection_) &&
                     cells<=limits_.max_heap_cells-live_cells_;
             }
+            // ConcatText independently checks typed operands, handle/byte
+            // limits, and the physical soft-vs-hard boundary before the
+            // owner can adopt. Its materialized Text operands also enter
+            // the *fresh* root visit; any root-set change rejects the cut.
+            if (scalar_slots && proof.detached_enabled() && exit.kind==nvr::ExitKind::State &&
+                exit.operation==nvr::StateOp::ConcatText &&
+                exit.arguments.size()>=2 && exit.arguments.size()<=ObjectMark::max_concat_operands)
+                to_soft_cut=true;
             if (!to_soft_cut) proof.revoke_early();
         }
         if (proof.preview_after_scalar(scalar)) {
@@ -4601,6 +4626,7 @@ private:
         if (times_) phase_start = TierTimes::Clock::now();
         bool installed_rooted_cut=false;
 #ifndef NEURA_WASM_RUNTIME
+        bool detach_immutable=false;
         if (concurrent_object_probe_) {
             auto& proof=*concurrent_object_probe_;
             const auto install=[&](auto frontier,auto roots,auto discovery) {
@@ -4614,6 +4640,7 @@ private:
                         installed_rooted_cut=proof.try_early(fresh->ids(),install);
                 }
                 if (!installed_rooted_cut) proof.revoke_early();
+                else detach_immutable=proof.detached_enabled();
             } else if (current_object_cut && proof.closure_requested()) {
                 if (!eligible) proof.decline_rooted_cut(!soft_allocation);
                 else if (const auto fresh=visit_object_probe_roots(temporary_roots,allocation))
@@ -4652,13 +4679,21 @@ private:
         background_release = limits_.background_heap_release && !limits_.verify_background_mark && !item_ && !fleet_heap_ && !shadow_role_;
 #endif
         if (times_) phase_start = TierTimes::Clock::now();
-        const auto retired = heap_.sweep([&](std::uint64_t handle, std::uint64_t cells) {
+        const auto dropped=[&](std::uint64_t handle, std::uint64_t cells) {
 #ifndef NEURA_WASM_RUNTIME
             if (concurrent_object_probe_) [[unlikely]] concurrent_object_probe_->retire(handle, false);
 #endif
             if (resources) release_scheduler_object(handle);
             remove_live_cells(cells);
-        }, background_release);
+        };
+        std::size_t retired;
+#ifndef NEURA_WASM_RUNTIME
+        if (detach_immutable) {
+            retired=heap_.sweep_detached_immutable(dropped);
+            concurrent_object_probe_->note_detached_submission(retired);
+        } else
+#endif
+            retired=heap_.sweep(dropped,background_release);
         if (times_) times_->collection_sweep(TierTimes::Clock::now() - phase_start);
 #ifndef NEURA_WASM_RUNTIME
         if (escrow_probe) after_ordinary_escrow_collection(*escrow_probe);
@@ -8789,7 +8824,7 @@ private:
     // block; a poll or trap can only end the copied slice.
     bool prepare_scalar_block(const nvr::Function& fn, std::uint32_t cursor, ScalarGraphBlock& plan,
                               bool terminal_wake = false, bool terminal_join = false, bool traverse_poll = false,
-                              bool allow_empty_graph = false) const {
+                              bool allow_empty_graph = false, bool allow_writer_store = false) const {
         if (cursor >= fn.blocks.size()) return false;
         plan = {};
         const auto& block = fn.blocks[cursor];
@@ -8827,10 +8862,19 @@ private:
                 if (exit.poll || !exit.assignments.empty() || exit.arguments.size() != 1) return false;
                 continue;
             }
-            if ((exit.kind != nvr::ExitKind::Continue && exit.kind != nvr::ExitKind::Trap) ||
-                !exit.arguments.empty() || exit.assignments.size() > ScalarSliceJob::max_slots) return false;
+            const bool store = allow_writer_store && exit.kind == nvr::ExitKind::State &&
+                exit.operation == nvr::StateOp::WriteField;
+            if ((!store && exit.kind != nvr::ExitKind::Continue && exit.kind != nvr::ExitKind::Trap) ||
+                (!store && !exit.arguments.empty()) || exit.assignments.size() > ScalarSliceJob::max_slots)
+                return false;
             auto& target = plan.exits[index];
-            if (exit.kind == nvr::ExitKind::Continue) {
+            if (store) {
+                if (exit.poll || exit.result_slot != nvr::absent || exit.arguments.size() != 2 ||
+                    exit.arguments[0].kind != nvr::ValueKind::Slot || exit.resume == cursor) return false;
+                target.writer_value = scalar_operand(fn, exit.arguments[1], graph.outputs.size());
+                if (!target.writer_value) return false;
+            }
+            if (store || exit.kind == nvr::ExitKind::Continue) {
                 if (exit.resume >= fn.blocks.size()) return false;
                 if (!exit.poll || traverse_poll) target.resume = exit.resume;
             }
@@ -10583,6 +10627,9 @@ private:
                 ManagedRoot receiver;
             };
             std::optional<SecondStore> second_store{};
+            bool sealed_projection = false;
+            bool worker_rhs = false;
+            unsigned worker_rows = 0;
         };
 
         unsigned credits(unsigned quantum) const noexcept {
@@ -10688,11 +10735,222 @@ private:
         return belongs;
     }
 
+    // Detached, no heap or FrameStack access. Freeze only the scalar rows
+    // before the first WriteField. The immutable image's graph may be
+    // referenced by the graph plans; all other inputs and work are local.
+    struct FrozenWriterPrefix {
+        using Object = ReservedReferenceTurn::Object;
+        using Row = Object::Row;
+        static constexpr unsigned max_descriptors = 16;
+        struct Descriptor {
+            std::uint32_t pc = nvr::absent;
+            std::optional<ScalarGraphBlock> graph;
+            std::array<nvr::ExitKind, 8> kinds{};
+            std::array<bool, 8> polls{};
+        };
+        std::vector<Descriptor> descriptors;
+        std::array<std::uint64_t, ScalarSliceJob::max_slots> original{};
+        std::array<bool, ScalarSliceJob::max_slots> original_init{};
+        std::uint32_t start = nvr::absent, endpoint = nvr::absent;
+        std::array<Row, Object::max_rows> rows{};
+        std::array<const nvr::Graph*, Object::max_rows> source_graphs{};
+        std::array<std::uint32_t, Object::max_rows> selected_exits{};
+        unsigned count = 0;
+        std::array<std::uint64_t, ScalarSliceJob::max_slots> slots{};
+        std::array<bool, ScalarSliceJob::max_slots> initialized{}, rewritten{}, computed{};
+        bool trapped = false, store_computed = false;
+        Row store_row{};
+        std::optional<std::uint64_t> store_word;
+        std::uint32_t store_exit = nvr::absent;
+        const nvr::Graph* store_graph = nullptr;
+
+        template<class AtGraph>
+        void run(AtGraph&& at_graph) noexcept {
+            ScalarSliceJob job;
+            job.prepared = 1;
+            job.slots = original;
+            job.initialized = original_init;
+            auto pc = start;
+            while (count < rows.size()) {
+                const auto d = std::ranges::find(descriptors, pc, &Descriptor::pc);
+                if (d == descriptors.end() ||
+                    std::ranges::any_of(std::span(rows).first(count), [pc](const auto& row) { return row.pc == pc; }))
+                    return;
+                if (!d->graph) return;
+                job.blocks[0] = std::move(*d->graph); // All vectors were allocated before dispatch.
+                auto& block = job.blocks[0];
+                job.cursor = pc;
+                job.evaluated = 0;
+                if (!block.graph->nodes.empty()) at_graph();
+                job.evaluate();
+                if (job.evaluated != 1) return;
+                if (block.proposed_exit >= block.exit_count) {
+                    trapped = block.failed.has_value();
+                    if (!trapped) {
+                        std::uint32_t selected = 0;
+                        for (unsigned i = 0; i < block.selector_width; ++i) {
+                            const auto wire = block.wires[block.graph->outputs[block.selector + i]];
+                            if (wire != 0 && wire != 1) return;
+                            selected |= static_cast<std::uint32_t>(wire) << i;
+                        }
+                        trapped = selected < block.exit_count && d->kinds[selected] == nvr::ExitKind::Trap;
+                    }
+                    return;
+                }
+                const auto selected = block.proposed_exit;
+                const auto& exit = block.exits[selected];
+                const bool store = exit.writer_value.has_value();
+                if ((!store && d->kinds[selected] != nvr::ExitKind::Continue) || d->polls[selected] ||
+                    exit.assignments.size() > Row{}.assignments.size() || exit.resume == pc) return;
+                if (store) {
+                    const auto& rhs = *exit.writer_value;
+                    store_word = job.read(rhs, block);
+                    if (!store_word) return;
+                    store_computed = rhs.kind == nvr::ValueKind::Lanes ||
+                        (rhs.kind == nvr::ValueKind::Slot && computed[rhs.index]);
+                    store_graph = block.graph;
+                    store_exit = selected;
+                } else {
+                    source_graphs[count] = block.graph;
+                    selected_exits[count] = selected;
+                }
+                auto& row = store ? store_row : rows[count++];
+                row.pc = pc;
+                row.resume = exit.resume;
+                for (unsigned i = 0; i < exit.assignments.size(); ++i) {
+                    const auto& [slot, rhs] = exit.assignments[i];
+                    row.assignments[row.count++] = {slot, block.writes[i].value};
+                }
+                // Simultaneous RHS values and provenance were resolved before
+                // any destination changes. A selected row cannot be itself.
+                const auto previous = computed;
+                for (unsigned i = 0; i < exit.assignments.size(); ++i) {
+                    const auto& [slot, rhs] = exit.assignments[i];
+                    job.slots[slot] = block.writes[i].value;
+                    job.initialized[slot] = rewritten[slot] = true;
+                    computed[slot] = rhs.kind == nvr::ValueKind::Lanes ||
+                        (rhs.kind == nvr::ValueKind::Slot && previous[rhs.index]);
+                }
+                if (store) {
+                    endpoint = pc;
+                    slots = job.slots;
+                    initialized = job.initialized;
+                    return;
+                }
+                pc = exit.resume;
+            }
+        }
+    };
+
+    struct WriterPrefixStamp {
+        std::uint64_t task, scope, steps, collection, tick, frame_charged;
+        std::size_t depth;
+        std::uint32_t function;
+    };
+
+    std::optional<WriterPrefixStamp> freeze_writer_prefix(std::uint64_t id, FrozenWriterPrefix& prefix) {
+        auto& task = scheduler_->tasks.at(id);
+        const auto& stack = task.continuation.suspended();
+        if (!id || !task.started || task.state != TaskState::Runnable || task.deferred_fault ||
+            task.close_on_wake || cancelled(task.context) || stack.empty() || !stack.hooks.empty()) return {};
+        const auto depth = stack.size();
+        const auto frame = stack.header(depth - 1);
+        const auto& fn = image_.functions[frame.function];
+        if (fn.frame_types.size() > ScalarSliceJob::max_slots) return {};
+        prefix.start = frame.block;
+        for (std::size_t i = 0; i < fn.frame_types.size(); ++i) {
+            if (!detached_scalar(fn.frame_types[i]) || !stack.initialized(depth - 1)[i]) continue;
+            prefix.original_init[i] = true;
+            prefix.original[i] = stack.slots(depth - 1)[i];
+        }
+        // The bounded static frontier may refuse; it never predicts a
+        // branch. Queue all potential non-Poll continuations, stopping at a
+        // typed store (including its pure RHS graph, not its State effect).
+        std::array<std::uint32_t, FrozenWriterPrefix::max_descriptors> pending{};
+        pending[0] = frame.block;
+        std::size_t size = 1;
+        prefix.descriptors.reserve(pending.size());
+        bool has_store = false;
+        for (std::size_t i = 0; i < size; ++i) {
+            const auto pc = pending[i];
+            const auto& block = fn.blocks[pc];
+            auto& d = prefix.descriptors.emplace_back();
+            d.pc = pc;
+            if (!prepare_scalar_block(fn, pc, d.graph.emplace(), false, false, true, true, true)) {
+                d.graph.reset();
+                continue;
+            }
+            for (std::size_t j = 0; j < block.exits.size(); ++j) {
+                const auto& exit = block.exits[j];
+                d.kinds[j] = exit.kind;
+                d.polls[j] = exit.poll;
+                has_store |= d.graph->exits[j].writer_value.has_value();
+                if (exit.kind != nvr::ExitKind::Continue || exit.poll ||
+                    std::ranges::find(pending.begin(), pending.begin() + size, exit.resume) != pending.begin() + size)
+                    continue;
+                if (size == pending.size()) return {};
+                pending[size++] = exit.resume;
+            }
+        }
+        if (!has_store) return {};
+        return WriterPrefixStamp{id, task.context, steps_, collections_, scheduler_->ticks, stack.charged,
+                                 depth, frame.function};
+    }
+
+    bool revalidate_writer_prefix(const WriterPrefixStamp& stamp, const FrozenWriterPrefix& prefix,
+                                  std::uint64_t id, const Task& task, const FrameStack& stack) {
+        if (id != stamp.task || task.context != stamp.scope || steps_ != stamp.steps || collections_ != stamp.collection ||
+            scheduler_->ticks != stamp.tick || stack.size() != stamp.depth || stack.charged != stamp.frame_charged ||
+            task.state != TaskState::Runnable || cancelled(task.context) || task.deferred_fault || task.close_on_wake ||
+            !scheduler_->deciding || !frames_.empty() || !stack.hooks.empty()) return false;
+        const auto depth = stamp.depth - 1;
+        const auto frame = stack.header(depth);
+        if (frame.function != stamp.function || frame.block != prefix.start) return false;
+        const auto& fn = image_.functions[stamp.function];
+        const auto& types = fn.frame_types;
+        for (std::size_t i = 0; i < types.size(); ++i) {
+            if (!detached_scalar(types[i])) continue;
+            const bool initialized = stack.initialized(depth)[i];
+            if (initialized != prefix.original_init[i] ||
+                (initialized && stack.slots(depth)[i] != prefix.original[i])) return false;
+        }
+        // Repair neither the graph identity nor its decisions. An immutable
+        // graph index/object plus ordered exact exit sequence fences the
+        // result without computing that graph again on the authority.
+        auto pc = frame.block;
+        for (unsigned i = 0; i < prefix.count; ++i) {
+            const auto& row = prefix.rows[i];
+            if (row.pc != pc || pc >= fn.blocks.size()) return false;
+            const auto& block = fn.blocks[pc];
+            const auto index = prefix.selected_exits[i];
+            if (prefix.source_graphs[i] != &image_.graphs[block.graph] || index >= block.exits.size()) return false;
+            const auto& exit = block.exits[index];
+            if (exit.kind != nvr::ExitKind::Continue || exit.poll || exit.resume != row.resume ||
+                exit.assignments.size() != row.count) return false;
+            for (unsigned j = 0; j < row.count; ++j)
+                if (exit.assignments[j].slot != row.assignments[j].first) return false;
+            pc = row.resume;
+        }
+        if (prefix.endpoint == nvr::absent) return true;
+        if (!prefix.store_word || prefix.endpoint != pc || pc >= fn.blocks.size() || prefix.store_row.pc != pc)
+            return false;
+        const auto& block = fn.blocks[pc];
+        if (prefix.store_graph != &image_.graphs[block.graph] || prefix.store_exit >= block.exits.size()) return false;
+        const auto& exit = block.exits[prefix.store_exit];
+        if (exit.kind != nvr::ExitKind::State || exit.operation != nvr::StateOp::WriteField ||
+            exit.poll || exit.resume != prefix.store_row.resume ||
+            exit.assignments.size() != prefix.store_row.count) return false;
+        for (unsigned i = 0; i < prefix.store_row.count; ++i)
+            if (exit.assignments[i].slot != prefix.store_row.assignments[i].first) return false;
+        return true;
+    }
+
     // Certify the actual bounded path to this task's first poll. Only the
     // scalar projection changes during preflight, including simultaneous
     // assignment inputs and initialization. No graph can read the heap.
     std::optional<ReservedReferenceTurn> admit_reference_object_turn(std::uint64_t id,
-            ReferencePairReservationEvidence& evidence) {
+            ReferencePairReservationEvidence& evidence, const FrozenWriterPrefix* prefix = nullptr,
+            const WriterPrefixStamp* stamp = nullptr) {
         auto& task = scheduler_->tasks.at(id);
         const auto& stack = task.continuation.suspended();
         if (!id || !task.started || task.state != TaskState::Runnable || task.deferred_fault ||
@@ -10714,6 +10972,20 @@ private:
         Object proof{frame.block, 0};
         std::optional<ReservedReferenceTurn> turn;
         auto pc = frame.block;
+        if (prefix) {
+            if (!stamp || !revalidate_writer_prefix(*stamp, *prefix, id, task, stack)) return {};
+            if (prefix->trapped) ++evidence.native_scalar_object_trap_refusals;
+            if (prefix->endpoint == nvr::absent || prefix->count >= proof.rows.size()) return {};
+            proof.count = prefix->count;
+            proof.rows = prefix->rows;
+            proof.worker_rows = prefix->count + 1;
+            proof.sealed_projection = true;
+            proof.worker_rhs = prefix->store_computed;
+            projection.slots = prefix->slots;
+            projection.initialized = prefix->initialized;
+            rewritten = prefix->rewritten;
+            pc = prefix->endpoint;
+        }
         while (proof.count < proof.rows.size()) {
             if (pc >= fn.blocks.size() ||
                 std::ranges::any_of(std::span(proof.rows).first(proof.count),
@@ -10722,12 +10994,13 @@ private:
             const auto& graph = image_.graphs[block.graph];
             auto& receipt = proof.rows[proof.count++];
             receipt.pc = pc;
-            if (block.exits.size() == 1 && block.exits.front().kind == nvr::ExitKind::State &&
-                block.exits.front().operation == nvr::StateOp::WriteField) {
-                const auto& store = block.exits.front();
-                if (proof.second_store || !block.inputs.empty() || graph.input_lanes || !graph.nodes.empty() ||
-                    !graph.outputs.empty() || store.poll || store.result_slot != nvr::absent ||
-                    store.arguments.size() != 2 || !store.assignments.empty()) return {};
+            const bool worker_store = prefix && !turn && pc == prefix->endpoint;
+            if (worker_store || (block.exits.size() == 1 && block.exits.front().kind == nvr::ExitKind::State &&
+                                 block.exits.front().operation == nvr::StateOp::WriteField)) {
+                const auto& store = block.exits[worker_store ? prefix->store_exit : 0];
+                if (proof.second_store || (!worker_store && (!block.inputs.empty() || graph.input_lanes ||
+                    !graph.nodes.empty() || !graph.outputs.empty() || !store.assignments.empty())) ||
+                    store.poll || store.result_slot != nvr::absent || store.arguments.size() != 2) return {};
                 const auto& receiver = store.arguments[0];
                 if (receiver.kind != nvr::ValueKind::Slot || receiver.index >= fn.frame_types.size() ||
                     !stack.initialized(depth)[receiver.index] || type(receiver.type).kind != nvr::TypeKind::Object ||
@@ -10750,11 +11023,11 @@ private:
                 if (fields.size() != heap_.field_count(backing) || fields.size() > 32 || store.immediate >= fields.size() ||
                     !types_.same(fields[store.immediate], store.arguments[1].type) ||
                     !std::ranges::all_of(fields, [&](auto field) { return detached_scalar(field); })) return {};
-                const auto value = scalar_operand(fn, store.arguments[1], 0);
-                // The native owner resolves the value from its ORIGINAL
-                // frame. A rewritten operand needs a different loan protocol.
-                if (!value || (value->kind == nvr::ValueKind::Slot && rewritten[value->index])) return {};
-                const auto replacement = resolve_scalar_slot(stack, *value);
+                const auto value = scalar_operand(fn, store.arguments[1], worker_store ? graph.outputs.size() : 0);
+                if (!value || (!proof.sealed_projection && value->kind == nvr::ValueKind::Slot &&
+                               rewritten[value->index])) return {};
+                const auto replacement = worker_store ? prefix->store_word : (proof.sealed_projection ?
+                    projection.read(*value, projection.blocks[0]) : resolve_scalar_slot(stack, *value));
                 if (!replacement) return {};
                 const ScalarOperand field{nvr::ValueKind::Constant, 0, 32, store.immediate};
                 const ReadOperandPlan input{receiver.index, receiver.type, field};
@@ -10762,6 +11035,7 @@ private:
                     {handle, layout, EntryKind::Object}};
                 else turn.emplace(ReservedReferenceTurn{id, frame.function, pc, {}, 0, &task,
                     input, *value, stack.remaining_steps(), handle, store.immediate, *replacement, 0, 0});
+                if (worker_store) receipt = prefix->store_row;
                 receipt.kind = Kind::Store;
                 receipt.resume = pc = store.resume;
                 continue;
@@ -15963,6 +16237,47 @@ private:
         return reference_native_workers_.get();
     }
 
+    bool project_writer_prefixes(std::span<FrozenWriterPrefix> commands,
+                                 ReferencePairReservationEvidence& evidence) {
+        const auto width = static_cast<unsigned>(commands.size());
+        auto* pool = reference_native_workers(evidence, width);
+        if (!pool) return false;
+        const auto mask = (1U << width) - 1;
+        const bool witness = evidence.witness_worker_writer_projection;
+        std::atomic<unsigned> entered{0}, ready{0}, completed{0};
+        std::array<std::thread::id, PrivateHeapReadGate::maximum_store_width> threads{};
+        const auto work = [commands, witness, mask, &entered, &ready, &completed, &threads](
+                std::size_t worker, NativeFifoWorkers::OldClaim&) noexcept {
+            const auto bit = 1U << worker;
+            bool announced = false;
+            const auto announce = [&](bool actual_graph) {
+                if (std::exchange(announced, true)) return;
+                if (actual_graph) entered.fetch_or(bit, std::memory_order_release);
+                if (!witness) return;
+                ready.fetch_or(bit, std::memory_order_acq_rel);
+                ready.notify_all();
+                for (auto seen = ready.load(std::memory_order_acquire); seen != mask;
+                     seen = ready.load(std::memory_order_acquire)) ready.wait(seen);
+            };
+            threads[worker] = std::this_thread::get_id();
+            commands[worker].run([&] { announce(true); });
+            announce(false); // An unsupported lane cannot strand the test barrier.
+            completed.fetch_or(bit, std::memory_order_release);
+        };
+        const auto wave = pool->submit(work);
+        if (!wave) return false;
+        if (!pool->drain(*wave) || completed.load(std::memory_order_acquire) != mask) std::terminate();
+        ++evidence.native_writer_projection_waves;
+        if (witness && entered.load(std::memory_order_acquire) == mask) {
+            for (unsigned i = 0; i < width; ++i) {
+                if (threads[i] == std::this_thread::get_id()) std::terminate();
+                for (unsigned j = 0; j < i; ++j) if (threads[i] == threads[j]) std::terminate();
+            }
+            ++evidence.native_writer_projection_overlaps;
+        }
+        return true;
+    }
+
     void stop_reference_native_workers() noexcept {
         if (!reference_native_workers_) return;
         reference_native_workers_->stop();
@@ -16216,27 +16531,32 @@ private:
                     if (gate->begin(worker, *claim, lane.roots)) {
                         const auto& held = *detached[i];
                         const auto operands = exact(i) ? resolve_frame_read(held, turn.input) : std::nullopt;
-                        const auto replacement = operands ? resolve_scalar_slot(held, turn.value) : std::nullopt;
+                        const auto target = operands.value_or(std::array<std::uint64_t, 2>{});
+                        const bool sealed = turn.object && turn.object->sealed_projection;
+                        std::optional<std::uint64_t> replacement;
+                        if (operands) replacement = sealed ? std::optional{turn.replacement} :
+                            resolve_scalar_slot(held, turn.value);
                         std::optional<PrivateHeapReadGate::FieldWord> second;
                         std::optional<ManagedRoot> second_receiver;
                         const auto* addition = turn.object && turn.object->second_store
                             ? &*turn.object->second_store : nullptr;
                         if (operands && replacement && addition) {
                             const auto source = resolve_frame_read(held, addition->input);
-                            const auto bits = resolve_scalar_slot(held, addition->value);
+                            const auto bits = sealed ? std::optional{addition->word.bits} :
+                                resolve_scalar_slot(held, addition->value);
                             if (source && bits && (*source)[0] == addition->receiver.handle &&
                                 (*source)[1] == addition->word.index) {
                                 second = PrivateHeapReadGate::FieldWord{addition->word.index, *bits};
-                                if ((*source)[0] != (*operands)[0]) second_receiver = addition->receiver;
+                                if ((*source)[0] != target[0]) second_receiver = addition->receiver;
                             }
                         }
                         if (operands && replacement && (!addition || second)) {
                             if (auto loan = gate->borrow(worker, *claim)) {
                                 const auto armed_store = turn.object
-                                    ? loan->prepare_scalar_fields((*operands)[0], turn.object->layout,
-                                        {static_cast<std::uint32_t>((*operands)[1]), *replacement}, second,
+                                    ? loan->prepare_scalar_fields(target[0], turn.object->layout,
+                                        {static_cast<std::uint32_t>(target[1]), *replacement}, second,
                                         second_receiver)
-                                    : loan->prepare_wide_store((*operands)[0], turn.input.type, (*operands)[1], *replacement);
+                                    : loan->prepare_wide_store(target[0], turn.input.type, target[1], *replacement);
                                 if (armed_store == PrivateHeapReadGate::Store::Prepared) {
                                     armed.fetch_or(bit, std::memory_order_release);
                                     signal(arrivals, bit);
@@ -16268,7 +16588,8 @@ private:
             };
             const auto wave = pool->submit(work);
             if (!wave) return false;
-            if (wave->generation > 1) {
+            const bool reused_store = reference_native_store_waves_++ != 0;
+            if (reused_store) {
                 if (!pool->refuse_stale_completion({wave->generation - 1})) std::terminate();
                 ++evidence.stale_wave_refusals;
             }
@@ -16334,7 +16655,7 @@ private:
             // before this scope destroys the detached frame payload.
             if (!pool->drain(*wave)) std::terminate();
             evidence.native_worker_park_cycles += width;
-            if (wave->generation > 1) {
+            if (reused_store) {
                 if (stale_claims.load(std::memory_order_acquire) != mask) std::terminate();
                 ++evidence.native_reused_waves;
                 evidence.stale_native_claim_refusals += width;
@@ -16399,6 +16720,8 @@ private:
                 evidence.native_scalar_object_peak_width = std::max(evidence.native_scalar_object_peak_width, width);
                 for (const auto* turn : turns) {
                     const auto rows = turn->object->count;
+                    evidence.native_writer_projection_rows += turn->object->worker_rows;
+                    if (turn->object->worker_rhs) ++evidence.native_writer_computed_rhs;
                     if (!evidence.native_scalar_object_min_rows || rows < evidence.native_scalar_object_min_rows)
                         evidence.native_scalar_object_min_rows = rows;
                     evidence.native_scalar_object_max_rows = std::max(evidence.native_scalar_object_max_rows, rows);
@@ -17255,15 +17578,39 @@ private:
             scheduler_->ticks > UINT64_MAX - width) return false;
         const auto quantum = static_cast<unsigned>(limits_.task_quantum);
         unsigned credits = 0;
+        const bool projected = fields && evidence.use_worker_writer_projection;
+        std::array<FrozenWriterPrefix, maximum> projections{};
+        std::array<std::optional<WriterPrefixStamp>, maximum> stamps{};
         std::array<std::optional<ReservedReferenceTurn>, maximum> objects{};
         std::array<const ReservedReferenceTurn*, maximum> candidates{};
         const auto prefix = std::span(candidates).first(width);
         try {
+            if (projected) {
+                if (allowance < width || steps_ > limits_.max_steps || limits_.max_steps - steps_ < width) {
+                    ++evidence.budget_refusals;
+                    return false;
+                }
+                for (unsigned i = 0; i < width; ++i) {
+                    stamps[i] = freeze_writer_prefix(ready[i], projections[i]);
+                    if (!stamps[i]) return false;
+                }
+                if (!project_writer_prefixes(std::span(projections).first(width), evidence)) return false;
+                for (unsigned i = 0; i < width; ++i)
+                    if (ready[i] != stamps[i]->task) return false;
+                if (evidence.refuse_first_worker_writer_projection && !evidence.native_writer_projection_revoked &&
+                    std::ranges::all_of(std::span(projections).first(width), [](const auto& output) {
+                        return output.endpoint != nvr::absent;
+                    })) {
+                    ++evidence.native_writer_projection_revoked;
+                    return false;
+                }
+            }
             for (unsigned i = 0; i < width; ++i) {
                 const auto aliases = evidence.native_scalar_object_alias_refusals;
                 const auto publishes = evidence.native_scalar_object_published_refusals;
                 const auto traps = evidence.native_scalar_object_trap_refusals;
-                objects[i] = fields ? admit_reference_object_turn(ready[i], evidence) : admit_reference_store_turn(ready[i]);
+                objects[i] = fields ? admit_reference_object_turn(ready[i], evidence, projected ? &projections[i] : nullptr,
+                    projected ? &*stamps[i] : nullptr) : admit_reference_store_turn(ready[i]);
                 if (!objects[i]) {
                     if (fields && i && (evidence.native_scalar_object_alias_refusals != aliases ||
                                         evidence.native_scalar_object_published_refusals != publishes ||
@@ -19821,6 +20168,7 @@ private:
 #ifndef NEURA_WASM_RUNTIME
     unsigned worker_heap_read_attempts_ = 0;
     unsigned reference_pair_attempts_ = 0;
+    unsigned reference_native_store_waves_ = 0;
     bool reference_native_start_refused_ = false;
     std::unique_ptr<NativeFifoWorkers> reference_native_workers_;
     std::unique_ptr<ResidentScopeDispatcher> resident_scope_;

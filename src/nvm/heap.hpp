@@ -978,6 +978,26 @@ public:
     // handed to the optional helper after the handles were invalidated.
     template <typename Dropped>
     std::size_t sweep(Dropped&& dropped, bool background_release = false) {
+        return sweep_with_release(dropped,background_release,false);
+    }
+
+#ifndef NEURA_WASM_RUNTIME
+    // Still the owner sweep; only independently allocated immutable leaf
+    // blocks can cross threads. Do not keep a partial one-shot batch.
+    template<typename Dropped>
+    std::size_t sweep_detached_immutable(Dropped&& dropped) {
+        return sweep_with_release(dropped,true,true);
+    }
+
+    // Only at execution teardown, not an owner safepoint or slow path.
+    std::size_t drain_detached_release() {
+        return sweep_reclaimer_ ? sweep_reclaimer_->close_and_drain() : 0;
+    }
+#endif
+
+private:
+    template<typename Dropped>
+    std::size_t sweep_with_release(Dropped& dropped, bool background_release, bool immutable_only) {
 #ifndef NEURA_WASM_RUNTIME
         if (background_release && !reclaimer_unavailable_) {
             if (!sweep_reclaimer_) {
@@ -990,20 +1010,20 @@ public:
                 }
             }
             if (sweep_reclaimer_) {
-                sweep_entries(dropped, &sweep_reclaimer_->staging());
-                return sweep_reclaimer_->flush_ready();
+                sweep_entries(dropped,&sweep_reclaimer_->staging(),immutable_only);
+                return sweep_reclaimer_->flush_ready(!immutable_only);
             }
         }
 #else
         static_cast<void>(background_release);
+        static_cast<void>(immutable_only);
 #endif
-        sweep_entries(dropped, nullptr);
+        sweep_entries(dropped,nullptr,false);
         return 0;
     }
 
-private:
     template <typename Dropped>
-    void sweep_entries(Dropped& dropped, detail::RetiredBlocks* retired) {
+    void sweep_entries(Dropped& dropped, detail::RetiredBlocks* retired, bool immutable_only) {
         // Visits only the pages that exist, in ascending order, and drops
         // the released ones from live_pages_ as it goes.
         std::size_t kept = 0;
@@ -1023,7 +1043,9 @@ private:
                 const auto handle = (static_cast<std::uint64_t>(page) << page_bits) | index;
                 if (clear_mark(handle, item)) continue;
                 dropped(handle, cells_released_by(handle, Ref{item}));
-                drop_handle(handle, std::exchange(item, nullptr), retired);
+                const bool detachable=!immutable_only ||
+                    (item->kind==EntryKind::Text || item->kind==EntryKind::Bytes);
+                drop_handle(handle,std::exchange(item,nullptr),detachable ? retired : nullptr);
                 --stored->live;
             }
             if (stored->live == 0 && page < ((blocks_.native.last + 1) >> page_bits)) {

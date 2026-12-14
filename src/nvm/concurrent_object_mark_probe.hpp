@@ -21,20 +21,23 @@ public:
     static constexpr auto max_roots = Index::max_roots;
     static constexpr auto max_cards = Index::max_cards;
     static constexpr auto max_batch = Index::max_batch;
-    explicit ConcurrentObjectMarkProbe(Id capacity,bool closure,bool early)
-        : cards_(std::make_unique<Index>(capacity)),closure_requested_(closure),early_enabled_(early) {}
+    static constexpr std::size_t max_concat_operands=16;
+    explicit ConcurrentObjectMarkProbe(Id capacity,bool closure,bool early,bool detach)
+        : cards_(std::make_unique<Index>(capacity)),closure_requested_(closure),early_enabled_(early),
+          detached_enabled_(early && detach) {}
     ConcurrentObjectMarkProbe(const ConcurrentObjectMarkProbe&) = delete;
     ~ConcurrentObjectMarkProbe() {
         finish();
         revoke_early(); // Shutdown owns the only early helper join.
         if (early_worker_.joinable()) early_worker_.join();
         std::fprintf(stderr,
-            "gc-object-shadow: epochs=%zu verified=%zu overlaps=%zu before_images=%zu fallback=%zu task_overlaps=%zu suspended_roots=%zu array_writes=%zu array_cut_rows=%zu array_verified_overlap=%zu array_cap_fallback=%zu array_active_fallback=%zu region_array_releases=%zu region_array_verified_retire=%zu current_cut_verified=%zu current_cut_rejected=%zu current_cut_installed=%zu rooted_cut_installed=%zu rooted_cut_declined=%zu rooted_cut_pressure=%zu early_launched=%zu early_adopted=%zu early_revoked=%zu early_pending=%zu early_scalar_exits=%zu\n",
+            "gc-object-shadow: epochs=%zu verified=%zu overlaps=%zu before_images=%zu fallback=%zu task_overlaps=%zu suspended_roots=%zu array_writes=%zu array_cut_rows=%zu array_verified_overlap=%zu array_cap_fallback=%zu array_active_fallback=%zu region_array_releases=%zu region_array_verified_retire=%zu current_cut_verified=%zu current_cut_rejected=%zu current_cut_installed=%zu rooted_cut_installed=%zu rooted_cut_declined=%zu rooted_cut_pressure=%zu early_launched=%zu early_adopted=%zu early_revoked=%zu early_pending=%zu early_scalar_exits=%zu detached_submitted=%zu detached_completed=%zu\n",
             epochs_, verified_, overlaps_, copied_, fallbacks_, task_overlaps_, suspended_roots_,
             array_writes_,array_cut_rows_,array_verified_overlap_,array_cap_fallback_,array_active_fallback_,
             region_array_releases_,region_array_verified_retire_,current_cut_verified_,current_cut_rejected_,current_cut_installed_,
             rooted_cut_installed_,rooted_cut_declined_,rooted_cut_pressure_,
-            early_launched_,early_adopted_,early_revoked_,early_pending_,early_scalar_exits_);
+            early_launched_,early_adopted_,early_revoked_,early_pending_,early_scalar_exits_,
+            detached_submitted_,detached_completed_);
     }
 
     bool active() const { return cards_ != nullptr; }
@@ -83,6 +86,9 @@ public:
     bool wants_current_cut() const { return cards_ && !current_attempted_ && !early_enabled_; }
     bool early_enabled() const { return early_enabled_; }
     bool early_live() const { return early_live_; }
+    bool detached_enabled() const { return detached_enabled_; }
+    void note_detached_submission(std::size_t bytes) { detached_submitted_=bytes; }
+    void note_detached_completion(std::size_t bytes) { detached_completed_=bytes; }
 
     // Called for selected canonical exits, before applying any assignment.
     // A streak avoids attempting a speculative cut during ordinary object
@@ -323,7 +329,8 @@ private:
     std::size_t region_array_releases_=0,region_array_verified_retire_=0,current_cut_verified_=0,current_cut_rejected_=0;
     std::size_t current_cut_installed_=0;
     bool current_attempted_=false;
-    const bool closure_requested_,early_enabled_;
+    const bool closure_requested_,early_enabled_,detached_enabled_;
+    std::size_t detached_submitted_=0,detached_completed_=0;
     std::size_t rooted_cut_installed_=0,rooted_cut_declined_=0,rooted_cut_pressure_=0;
     struct Early {
         explicit Early(Index::Ticket job) : ticket(std::move(job)) {}

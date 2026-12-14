@@ -1,0 +1,116 @@
+import Std.Program as program;
+
+let Leaf = class (
+    export let alpha: int = 71;
+    export let beta: int = 83;
+    export let gamma: int = 97;
+);
+let Holder = class (
+    export let target: Leaf;
+    export let init = func(value: Leaf) {
+        target = value;
+    };
+);
+let Scratch = class (
+    export let number: int = 0;
+);
+
+const zero = func(word: int, expose: bool, overflow: bool) -> bool {
+    let leaf: Leaf = new;
+    let retained: Holder? = if (expose) new Holder(leaf) else nil;
+    let turns = 48;
+    let base = if (overflow) 2147483647 else word;
+    while (turns > 0) {
+        let offset = 48 - turns;
+        let computed = base + offset;
+        leaf.alpha = computed;
+        turns -= 1;
+    }
+    if (retained != nil && retained.target.alpha != word + 47) {
+        return false;
+    }
+    return leaf.alpha == word + 47 && leaf.beta == 83 && leaf.gamma == 97;
+};
+
+const high = func(word: int, expose: bool, overflow: bool, read: bool) -> bool {
+    let leaf: Leaf = new;
+    let retained: Holder? = if (expose) new Holder(leaf) else nil;
+    let turns = 48;
+    let base = if (overflow) 2147483647 else word;
+    while (turns > 0) {
+        let offset = 48 - turns;
+        let computed = base + offset;
+        if (read) {
+            leaf.beta = computed + leaf.alpha;
+        } else {
+            leaf.beta = computed;
+        }
+        turns -= 1;
+    }
+    if (retained != nil && retained.target.beta != word + 47) {
+        return false;
+    }
+    return leaf.beta == word + 47 + (if (read) 71 else 0) && leaf.alpha == 71 && leaf.gamma == 97;
+};
+
+const odd = func(word: int, expose: bool, overflow: bool) -> bool {
+    let leaf: Leaf = new;
+    let retained: Holder? = if (expose) new Holder(leaf) else nil;
+    let turns = 48;
+    let base = if (overflow) 2147483647 else word;
+    while (turns > 0) {
+        let offset = 48 - turns;
+        let computed = base + offset;
+        leaf.gamma = computed;
+        turns -= 1;
+    }
+    if (retained != nil && retained.target.gamma != word + 47) {
+        return false;
+    }
+    return leaf.gamma == word + 47 && leaf.alpha == 71 && leaf.beta == 83;
+};
+
+const branch = func(word: int, expose: bool, overflow: bool) -> bool {
+    let leaf: Leaf = new;
+    let retained: Holder? = if (expose) new Holder(leaf) else nil;
+    let turns = 48;
+    let base = if (overflow) 2147483647 else word;
+    while (turns > 0) {
+        let offset = 48 - turns;
+        let computed = base + offset;
+        leaf.alpha = computed;
+        turns -= 1;
+    }
+    if (retained != nil && retained.target.alpha != word + 47) {
+        return false;
+    }
+    return leaf.alpha == word + 47 && leaf.beta == 83 && leaf.gamma == 97;
+};
+
+const pressure = func() -> int {
+    let i = 0;
+    while (i < 280) {
+        last scratch: Scratch = new;
+        scratch.number = i;
+        i = scratch.number + 1;
+    }
+    return i;
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope (group) {
+            if (args.length == 1) {
+                group.cancel();
+            }
+            let a = spawn zero(0, false, false);
+            let b = spawn high(620091, args.length == 2, args.length == 3, args.length == 4);
+            let c = spawn odd(37, false, false);
+            let d = spawn branch(303878, false, false);
+            if (pressure() != 280 || !a.join() || !b.join() || !c.join() || !d.join()) {
+                return program.ExitCode.Failure;
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

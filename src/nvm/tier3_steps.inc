@@ -311,9 +311,15 @@
             });
         }
         frame_replay_omitted_ += omitted;
+        // A forced replay must exercise the same checkpoint as production.
+        // A preflight can share a state with guards, but only Budgets sample.
+        const bool reserved = std::ranges::any_of(fn.insts, [state_id](const tier3::Inst& in) {
+            return in.state == state_id && in.op == tier3::Op::Budget && (in.flags & tier3::LoopReserve) != 0;
+        });
         std::ostringstream output;
         output << "frame-recovery {\"function\":" << leaf.function << ",\"block\":" << leaf.block
                << ",\"step\":" << steps_ << ",\"variant\":" << static_cast<unsigned>(fn.variant)
+               << ",\"loop_reserve\":" << (reserved ? "true" : "false")
                << ",\"omitted\":" << omitted << ",\"frames\":[";
         std::map<std::uint32_t, tier3::detail::FrameLiveness> liveness;
         for (std::size_t i = 0; i < frames_.size(); ++i) {

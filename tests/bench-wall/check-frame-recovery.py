@@ -4,7 +4,8 @@
 The corpus mode consumes a prepared manifest of unchanged NVR images and
 frozen held-out sources with their existing gate receipts. Fixture mode uses
 checked-in programs to exercise both optimized and diagnostic modes and audit
-sparse frame omissions.
+sparse frame omissions. It always includes the rotated-loop coverage seed
+in addition to any requested seeds.
 The runner uses the same candidate SDK for both arms and keeps raw output.
 With --audit-live-slots, the test build independently checks the omissions
 of every sparse function-entry graph formed during one corpus run.
@@ -29,6 +30,7 @@ SUMMARY = b"frame-recovery-summary "
 LIVENESS_AUDIT = b"frame-liveness-audit "
 NATIVE = ("--gpu=off", "--tier=2", "--jit=on", "--stats")
 SEEDS = (277, 70123, 8675309)
+ROTATED_LOOP_SEED = 6
 STANDARD, PROFILE, CHECKABLE, SPARSE_FRAMES = range(4)
 
 
@@ -397,8 +399,32 @@ def fixture_cases(args):
     yield case, (reference.returncode, reference.stdout, reference.stderr), layouts
 
 
+def check_rotated_loop(args):
+    # This seed samples the promoted accumulate loop at its reservation.
+    # The ordinary fixture seeds can all miss that preheader. Require an
+    # actual capture there in both frame policies, not just a compile count.
+    image, layouts = build_fixture(args, BENCH.parent / "backend" / "tier3" / "loop-promote.nra")
+    invocation = ("--runtime=off", image, "--", "disjoint", "8")
+    case = Case("fixture-promote", ("run", *NATIVE, *invocation), args.out_dir)
+    reference = invoke(args, ("run", "--gpu=off", "--tier=0", "--jit=off", "--stats", *invocation),
+                       args.out_dir, args.out_dir / "fixture-promote-reference", env={"NEURA_TIER3": "off"})
+    require(reference.returncode == 0, "fixture-promote: tier 0 failed")
+    expected = observable(case, (reference.returncode, reference.stdout, reference.stderr))
+    outcome, trace, _ = pair(args, case, ROTATED_LOOP_SEED)
+    require(observable(case, outcome) == expected, "fixture-promote: replay differs from tier 0")
+    recovered_values(trace, layouts)
+    reserved = [event for event in trace if event["loop_reserve"]]
+    omissions = sum(event["omitted"] for event in reserved)
+    require(omissions > 0, "fixture-promote: no compact frame recovered at a loop reservation")
+    print(f"fixture-promote, seed {ROTATED_LOOP_SEED}: {len(reserved)} matched loop reservations, {omissions} omissions")
+    return omissions
+
+
 def diagnostics(args, seeds):
-    omissions = 0
+    # A rotated loop no longer checks a budget on each iteration. Sample
+    # the reserved entry while the NaN and negative zero are live as well.
+    seeds = tuple(dict.fromkeys((*seeds, ROTATED_LOOP_SEED)))
+    omissions = check_rotated_loop(args)
     captured_bits = {"fixture-nan": set(), "fixture-zero": set()}
     gc_roots = 0
     for case, expected, layouts in fixture_cases(args):

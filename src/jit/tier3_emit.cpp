@@ -835,23 +835,22 @@ private:
                 a_.jcc(Cond::b, fail);
                 a_.alu(Alu::cmp, S64, scratch, Mem::at(context, off::room));
                 a_.jcc(Cond::a, fail);
-                return;
-            }
-            const bool kernel = has_kernel;
-            if (step.imm + pending_ <= 0x7FFFFFFFULL) {
-                if (kernel) {
-                    a_.lea(S64, scratch, Mem::at(counter, gpr(ia.uses[0]), 1, static_cast<std::int32_t>(step.imm + pending_)));
-                } else {
-                    a_.lea(S64, scratch, Mem::at(counter, static_cast<std::int32_t>(step.imm + pending_)));
-                }
             } else {
-                a_.mov_constant(scratch, step.imm + pending_);
-                a_.alu(Alu::add, S64, scratch, counter);
-                if (kernel) a_.alu(Alu::add, S64, scratch, gpr(ia.uses[0]));
+                if (step.imm + pending_ <= 0x7FFFFFFFULL) {
+                    if (has_kernel) {
+                        a_.lea(S64, scratch, Mem::at(counter, gpr(ia.uses[0]), 1, static_cast<std::int32_t>(step.imm + pending_)));
+                    } else {
+                        a_.lea(S64, scratch, Mem::at(counter, static_cast<std::int32_t>(step.imm + pending_)));
+                    }
+                } else {
+                    a_.mov_constant(scratch, step.imm + pending_);
+                    a_.alu(Alu::add, S64, scratch, counter);
+                    if (has_kernel) a_.alu(Alu::add, S64, scratch, gpr(ia.uses[0]));
+                }
+                if (has_kernel) a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
+                a_.alu(Alu::cmp, S64, scratch, Mem::at(context, off::room));
+                a_.jcc(Cond::a, stub(inst, ia));
             }
-            if (kernel) a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
-            a_.alu(Alu::cmp, S64, scratch, Mem::at(context, off::room));
-            a_.jcc(Cond::a, stub(inst, ia));
 #ifdef NEURA_TEST_FRAME_HOOKS
             if (frame_replay_seed_) {
                 // Sample by original continuation and executed block count. The

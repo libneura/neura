@@ -104,14 +104,6 @@ std::optional<std::uint64_t> frame_replay_seed() {
 }
 #endif
 
-bool sampled_frame_replay_active() {
-#ifdef NEURA_TEST_FRAME_HOOKS
-    return frame_replay_seed().has_value();
-#else
-    return false;
-#endif
-}
-
 namespace {
 
 using tier2::Code;

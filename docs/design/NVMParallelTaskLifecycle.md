@@ -1231,3 +1231,30 @@ or observers.
 Reference scheduling and ordinary unprepared parks are unchanged.
 The pair remains the existing bounded two-worker profile; no incomplete
 whole-turn declaration authorizes a larger native suffix.
+
+### Selected q1 turn receipt
+
+The private one-worker reducer can verify that one already selected
+ordinary task reached a real turn boundary. The authority records the
+full strict claim, scope, tick, step, frame depth and exact cursor at the
+canonical decision, before the first block begins. A reducer entered
+after any earlier block of that turn may compute a safe prefix but may
+not certify a whole turn.
+
+The worker reports the checked bounded scalar path and an endpoint:
+poll, trap, invalid output, uninitialized input, exhausted credit,
+unprepared next block, or repeated cursor. The VM restores the frame,
+then rechecks the original ticket and actual step inputs and selectors
+while charging each ordinary block. It seals a yield witness only after
+a q1 poll actually suspends the task, restores strict injection-tail
+readiness and preserves the entire old FIFO before its appended task.
+An uncontended poll is not a yield. A call, return or other deferred
+effect remains unexecuted by the worker; the authority still processes it
+according to the normal rules. A checked trap retains its original
+position and outcome, and never produces a yield witness.
+
+The installed fixture checks actual multi-block branches, call and return
+boundaries, canonical channel closure, an arithmetic trap and short
+credits, plus cancellation and byte-identical legacy replay. The witness
+is diagnostic evidence of the completed selected turn, not permission
+to reserve a peer or admit a larger native wave.

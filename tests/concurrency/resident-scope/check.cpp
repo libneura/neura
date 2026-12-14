@@ -696,6 +696,10 @@ void verify_selected_q1_turn(const nvr::Image& image, const nvr::Image& channel)
                           std::get<4>(event) == "quantum spent";
                   }), "worker receipt was not an actual fresh same-frame terminal poll and canonical FIFO yield");
         }
+        if (slice == 0)
+            check(stats.whole_turn_call_boundaries && stats.whole_turn_return_boundaries &&
+                  stats.whole_turn_other_boundaries && stats.whole_turn_midturn_poll_refusals,
+                  "real call/return/authority boundaries or mid-turn polls disappeared from q1 certification");
         std::cout << "selected q1 slice=" << slice << " true_yields=" << stats.whole_turn_yields
                   << " multi=" << stats.whole_turn_multi_block << " call=" << stats.whole_turn_call_boundaries
                   << " ret=" << stats.whole_turn_return_boundaries << " sched=" << stats.whole_turn_scheduler_boundaries
@@ -717,10 +721,18 @@ void verify_selected_q1_turn(const nvr::Image& image, const nvr::Image& channel)
         same(run(image, false, slice, 1, overflow), trapped);
         check(trapped.outcome.kind == nvm::Event::Kind::Trapped && trapped.native->workers_joined == 1 &&
               trapped.native->rooted_worker_blocks == trapped.native->returned_frame_packets &&
-              !trapped.native->pairs_issued, "selected q1 overflow changed the terminal outcome");
+              !trapped.native->pairs_issued && trapped.native->whole_turn_traps == (slice == 2 ? 0U : 1U),
+              "selected q1 overflow changed the actual trap certificate or canonical terminal outcome");
         std::cout << "selected q1 overflow slice=" << slice << " complete_traps=" << trapped.native->whole_turn_traps
                   << " canonical_step=" << trapped.steps << '\n';
     }
+    auto mode = settings(true, 100'000, 32, 1);
+    mode.scheduler_execution = nvm::SchedulerExecution::ResidentScopeReduction;
+    const auto canonical = settings(false, 100'000, 32, 1);
+    const auto recorded = nvm::record(image, {}, {}, mode);
+    check(nvm::write_trace(recorded) == nvm::write_trace(nvm::record(image, {}, {}, canonical)) &&
+          nvm::replay(image, recorded, {}, canonical).matches,
+          "selected q1 whole-turn observation changed the legacy archive or reference replay");
 }
 
 } // namespace

@@ -1179,3 +1179,29 @@ VM scheduling decision, and no runtime width or effect eligibility is
 expanded. Direct coordinator tests separately verify an actual four-entry
 grant and final-entry failure, overlapping stop/grant requests, stale
 same-task tenure, wait cancellation and generation-safe re-acquisition.
+
+### Shared frame-batch escrow
+
+The resident dispatcher uses one shared arbiter. It may offer a bounded
+set of distinct physical lanes and exact root generations in one locked
+transaction only after validating the entire set. A failing last offer
+cannot block heap access. The authority carries one complete batch
+receipt; individual frame tickets allow workers to borrow only their own
+frames and do not authorize partial batch revocation or retirement.
+
+The scoped VM escrow publishes every root packet before detaching any
+frame. If strict FIFO reservation fails, all unclaimed offers are revoked
+without moving the frames. Otherwise it drains the exact workers, revokes
+any unclaimed offers as one operation, restores the original arenas,
+unregisters their roots, and only then retires the complete batch and
+allows canonical effects. Offered, Owned and Returned members all keep
+the shared heap closed until that final step. The original pair adapter
+remains for existing compatibility tests.
+
+A direct authority test holds four bounded loans on distinct real native
+threads and verifies last-offer refusal, partial return, owned/unclaimed
+revocation races and stale receipts. The actual VM still admits only its
+existing two-worker pair. A wider pure FIFO wave additionally requires
+verified full-turn yield or terminal branches for every preceding peer,
+and a no-growth canonical queue publication path. The current canonical
+deque push after a poll does not supply that guarantee.

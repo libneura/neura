@@ -1,0 +1,78 @@
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+const openGate = func(start: channels.Receiver<int>) -> bool {
+    return match (start.receive()) {
+        channels.Received.Closed => true,
+        _ => false,
+    };
+};
+
+const branch = func(start: channels.Receiver<int>, out: channels.Sender<int>, seed: int) -> int {
+    if (!openGate(start)) { return -1; }
+    let sum = seed;
+    for (let i = 0; i < 60; i++) {
+        if (i % 2 == 0) { sum += 3; }
+        else { sum += 1; }
+    }
+    if (out.send(sum) != channels.SendOutcome.Sent) { return -1; }
+    return sum;
+};
+
+const linear = func(start: channels.Receiver<int>, out: channels.Sender<int>, seed: int) -> int {
+    if (!openGate(start)) { return -2; }
+    let sum = seed;
+    for (let i = 0; i < 70; i++) { sum += i % 3; }
+    if (out.send(sum) != channels.SendOutcome.Sent) { return -2; }
+    return sum;
+};
+
+const exitEarly = func(start: channels.Receiver<int>, out: channels.Sender<int>, seed: int, stop: int) -> int {
+    if (!openGate(start)) { return -3; }
+    let sum = seed;
+    for (let i = 0; i < 100; i++) {
+        if (i == stop) {
+            if (out.send(sum) != channels.SendOutcome.Sent) { return -3; }
+            return sum;
+        }
+        sum += 1;
+    }
+    return -3;
+};
+
+const getWord = func(input: channels.Receiver<int>) -> int {
+    return match (input.receive()) {
+        channels.Received.Value(value) => value,
+        _ => -4,
+    };
+};
+
+const letChildrenPark = func() -> int {
+    let count = 0;
+    for (let i = 0; i < 150; i++) { count += i % 3; }
+    return count;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let (_, gate, close) = channels.open<int>(0);
+        let (aOut, aIn, _) = channels.open<int>(0);
+        let (bOut, bIn, _) = channels.open<int>(0);
+        let (cOut, cIn, _) = channels.open<int>(0);
+        let (dOut, dIn, _) = channels.open<int>(0);
+        scope {
+            let a = spawn branch(gate, aOut, 11);
+            let b = spawn linear(gate, bOut, 22);
+            let c = spawn exitEarly(gate, cOut, 33, 41);
+            let d = spawn linear(gate, dOut, 44);
+            if (letChildrenPark() != 150) { return program.ExitCode.Failure; }
+            close.close();
+            if (getWord(aIn) != 131 || getWord(bIn) != 91 ||
+                getWord(cIn) != 74 || getWord(dIn) != 113 ||
+                a.join() + b.join() + c.join() + d.join() != 409) {
+                return program.ExitCode.Failure;
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

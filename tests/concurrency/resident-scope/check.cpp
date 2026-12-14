@@ -465,11 +465,41 @@ void verify_resident_channel_pairs(const nvr::Image& image, const nvr::Image& bu
           "two native channel owners changed the legacy reference archive");
 }
 
+void verify_mixed_capsules(const nvr::Image& image) {
+    constexpr auto heap = std::uint64_t{1} << 26, handles = std::uint64_t{1} << 32;
+    for (unsigned quantum : {1U, 2U}) for (unsigned slice : {0U, 1U, 7U}) {
+        const auto reference = run(image, false, slice, quantum, {});
+        for (bool pair : {false, true}) {
+            const auto native = run(image, true, slice, quantum, {}, 100'000, 32, heap, handles,
+                                    pair, false, false, true);
+            same(reference, native);
+            const auto& stats = *native.native;
+            check(native.outcome.kind == nvm::Event::Kind::Completed && native.outcome.status == 0 &&
+                  stats.capsule_rooted_children == 4 && stats.channel_closed == 4 &&
+                  stats.channel_delivered == 4 && stats.completed == 5 &&
+                  stats.rooted_worker_blocks == stats.returned_frame_packets &&
+                  stats.stale_capsule_receipts_refused && stats.workers_started == (pair ? 2U : 1U) &&
+                  stats.workers_joined == stats.workers_started,
+                  "mixed capture/branch source did not use the shared, restored native frame kernel");
+            if (pair && slice != 1)
+                check(stats.capsule_cross_function_overlaps > 0,
+                      "heterogeneous rooted closure frames never overlapped using the shared capsule");
+            else
+                check(stats.capsule_cross_function_overlaps == 0,
+                      "sequential bound unexpectedly issued a second capsule");
+            std::cout << "mixed capsule q=" << quantum << " slice=" << slice << " width=" << (pair ? 2 : 1)
+                      << " rooted_children=" << stats.capsule_rooted_children
+                      << " cross_function_overlaps=" << stats.capsule_cross_function_overlaps
+                      << " stale_receipts_refused=" << stats.stale_capsule_receipts_refused << '\n';
+        }
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        check(argc == 9, "expected resident-scope, host, buffered channel, recursive, heap-pressure, pair, FIFO and channel pair controls");
+        check(argc == 10, "expected resident-scope, host, buffered channel, recursive, heap-pressure, pair, FIFO, channel pair and mixed capsules");
         const auto image = load(argv[1]);
         const auto pressure = load(argv[5]);
         const auto controls = load(argv[6]);
@@ -625,6 +655,7 @@ int main(int argc, char** argv) {
         verify_actual_pairs(image, controls);
         verify_resident_channels(load(argv[7]), unsupported);
         verify_resident_channel_pairs(load(argv[8]), unsupported);
+        verify_mixed_capsules(load(argv[9]));
         return 0;
     } catch (const std::exception& failure) {
         std::cerr << failure.what() << '\n';

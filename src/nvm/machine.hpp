@@ -443,6 +443,8 @@ struct ResidentScopeStats {
     std::uint64_t channel_pair_overlapping_primary_traps = 0;
     std::uint64_t channel_pair_head_refusals = 0, channel_pair_budget_refusals = 0, channel_pair_cancel_refusals = 0;
     std::array<ChannelWake, 2> first_channel_pair{};
+    std::uint64_t capsule_rooted_children = 0, capsule_cross_function_overlaps = 0;
+    std::uint64_t stale_capsule_receipts_refused = 0;
 };
 
 struct RunLimits {

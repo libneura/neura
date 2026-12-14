@@ -9938,6 +9938,7 @@ private:
             std::optional<ParallelWorkers::ClaimWait> wait;
             std::optional<ParallelWorkers::ClaimWait> spent_wait;
             bool channel_wait = false;
+            bool capsule_seen_rooted = false;
             struct Provenance {
                 ResidentScopeStats::ChannelWake wake;
                 bool resolved = false;
@@ -10120,6 +10121,11 @@ private:
             case TaskState::Receiving: ++stats.receive_parks; break;
             default: std::terminate();
             }
+        }
+
+        void note_rooted_capsule(std::uint64_t id, bool rooted) noexcept {
+            if (id && rooted && !std::exchange(find(id).capsule_seen_rooted, true))
+                ++stats.capsule_rooted_children;
         }
 
         void channel_result(std::uint64_t id, nvr::SchedulerOutcome result) noexcept {
@@ -10461,6 +10467,7 @@ private:
             std::optional<ParallelWorkers::Claim> owner;
             std::optional<TurnReceipt> receipt;
             bool accessed = false;
+            bool rooted = false;
         };
         const auto make_packet = [&](std::uint64_t task, std::uint64_t context, FrameStack& stack,
                                      const ResidentTurnPlan& chosen, unsigned worker) {
@@ -10471,7 +10478,7 @@ private:
             Packet packet{{task, context, resident.find(task).task->generation, 0, remaining,
                            chosen.function(), chosen.cursor(), stack.size()}, &block, &graph, {},
                           {lanes(resident.wires[worker], std::size_t{graph.input_lanes} + graph.nodes.size())},
-                          {}, {}, {}, false};
+                          {}, {}, {}, false, false};
             for (std::size_t i = 0; i < block.inputs.size(); ++i) {
                 const auto& input = block.inputs[i];
                 packet.operands[i] = {input.kind, input.index, nvr::lane_count(type(input.type)),
@@ -10519,6 +10526,7 @@ private:
             auto& packet = packets[i];
             packet.root = register_escrow_roots(packet.id.task, packet.id.root_generation, *origins[i]);
             if (!packet.root) return std::nullopt;
+            packet.rooted = find_escrow_roots(*packet.root)->count != 0;
         }
         std::array sources{
             ResidentHeapAccess::Source{primary_id, packets[0].id.claim_generation, packets[0].id.root_generation,
@@ -10587,9 +10595,13 @@ private:
                 return false;
             if (packet.receipt->matches((*offers)[1U - index], *packet.owner, packet.graph->nodes.size()))
                 std::terminate();
+            ++resident.stats.stale_capsule_receipts_refused;
             const auto& previous = resident.find(packet.id.task).previous;
-            if (previous && packet.receipt->matches((*offers)[index], *previous, packet.graph->nodes.size()))
-                std::terminate();
+            if (previous) {
+                if (packet.receipt->matches((*offers)[index], *previous, packet.graph->nodes.size())) std::terminate();
+                ++resident.stats.stale_capsule_receipts_refused;
+            }
+            resident.note_rooted_capsule(packet.id.task, packet.rooted);
             return true;
         };
         if (!receipt_ok(0) || !receipt_ok(1)) {
@@ -10603,6 +10615,8 @@ private:
         const bool overlapped = positive.load(std::memory_order_acquire) == 3;
         if (overlapped) {
             ++resident.stats.paired_graph_overlaps;
+            if (packets[0].rooted && packets[1].rooted && packets[0].id.function != packets[1].id.function)
+                ++resident.stats.capsule_cross_function_overlaps;
             if (channel_pair && ++resident.stats.channel_pair_overlaps == 1)
                 resident.stats.first_channel_pair = {*primary_wake, *peer_wake};
         }
@@ -10701,6 +10715,7 @@ private:
             const auto roots = register_escrow_roots(id, ++resident.root_generation, frames_, true);
             if (!roots)
                 fault(TrapKind::TaskLimit, "resident scope dispatch: complete rooted frame packet unavailable");
+            const bool rooted = find_escrow_roots(*roots)->count != 0;
             const ResidentHeapAccess::Source source{id, claim.task().generation, resident.root_generation, function, cursor};
             const auto loan = resident.width == 1 ? resident.heap_access.offer_frame(source) :
                 resident.heap_access.offer_solo_frame(index, source);
@@ -10729,6 +10744,12 @@ private:
                   resident.heap_access.retire_solo_frame(*loan))) std::terminate();
             if (!receipt || !receipt->matches(*loan, claim, graph.nodes.size()))
                 fault(TrapKind::InvalidTaskOperation, "resident scope dispatch: lost exact frame receipt");
+            const auto& previous = resident.find(id).previous;
+            if (previous) {
+                if (receipt->matches(*loan, *previous, graph.nodes.size())) std::terminate();
+                ++resident.stats.stale_capsule_receipts_refused;
+            }
+            resident.note_rooted_capsule(id, rooted);
             ++resident.stats.returned_frame_packets;
             ++resident.stats.rooted_worker_blocks;
             if (id != 0 && !graph.nodes.empty()) ++resident.stats.worker_child_graphs;

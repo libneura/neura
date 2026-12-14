@@ -10580,6 +10580,7 @@ private:
                 ReadOperandPlan input;
                 ScalarOperand value;
                 PrivateHeapReadGate::FieldWord word;
+                ManagedRoot receiver;
             };
             std::optional<SecondStore> second_store{};
         };
@@ -10734,11 +10735,17 @@ private:
                 const auto handle = stack.slots(depth)[receiver.index];
                 const auto backing = heap_.find(handle);
                 if (!backing || !compatible(backing, receiver.type) || heap_.kind(backing) != EntryKind::Object ||
-                    heap_.in_region(backing) || heap_.has_published_storage(backing) || scheduler_object(handle)) return {};
-                const auto layout = heap_.type(backing);
-                if (turn && (turn->handle != handle || proof.layout != layout || turn->index == store.immediate))
+                    heap_.in_region(backing) || scheduler_object(handle)) return {};
+                if (heap_.has_published_storage(backing)) {
+                    ++evidence.native_scalar_object_published_refusals;
                     return {};
-                proof.layout = layout;
+                }
+                const auto layout = heap_.type(backing);
+                if (turn) {
+                    const auto original = heap_.find(turn->handle);
+                    if (!original || (backing == original && (handle != turn->handle || turn->index == store.immediate)))
+                        return {};
+                } else proof.layout = layout;
                 const auto& fields = image_.layouts[layout].fields;
                 if (fields.size() != heap_.field_count(backing) || fields.size() > 32 || store.immediate >= fields.size() ||
                     !types_.same(fields[store.immediate], store.arguments[1].type) ||
@@ -10751,7 +10758,8 @@ private:
                 if (!replacement) return {};
                 const ScalarOperand field{nvr::ValueKind::Constant, 0, 32, store.immediate};
                 const ReadOperandPlan input{receiver.index, receiver.type, field};
-                if (turn) proof.second_store = Object::SecondStore{input, *value, {store.immediate, *replacement}};
+                if (turn) proof.second_store = Object::SecondStore{input, *value, {store.immediate, *replacement},
+                    {handle, layout, EntryKind::Object}};
                 else turn.emplace(ReservedReferenceTurn{id, frame.function, pc, {}, 0, &task,
                     input, *value, stack.remaining_steps(), handle, store.immediate, *replacement, 0, 0});
                 receipt.kind = Kind::Store;
@@ -10794,7 +10802,9 @@ private:
             }
             if (exit.poll) {
                 if (!turn) return {};
-                if (!exclusive_scalar_object(id, turn->handle)) {
+                if (!exclusive_scalar_object(id, turn->handle) ||
+                    (proof.second_store && proof.second_store->receiver.handle != turn->handle &&
+                     !exclusive_scalar_object(id, proof.second_store->receiver.handle))) {
                     ++evidence.native_scalar_object_alias_refusals;
                     return {};
                 }
@@ -15996,8 +16006,11 @@ private:
                 std::uint64_t bits = 0;
                 bool initialized = false;
             };
-            std::array<FieldState, 32> original_fields{};
-            std::size_t field_count = 0;
+            struct BackingPreimage {
+                std::array<FieldState, 32> fields{};
+                std::size_t count = 0;
+            };
+            std::array<BackingPreimage, 2> preimages{};
             std::thread::id thread;
         };
         std::array<Lane, maximum> lanes;
@@ -16035,15 +16048,22 @@ private:
             lane.old_word = cell(turn, ref, turn.index);
             lane.old_initialized = initialized(turn, ref, turn.index);
             const auto* addition = turn.object && turn.object->second_store ? &*turn.object->second_store : nullptr;
+            const bool different = addition && addition->receiver.handle != turn.handle;
             if (addition) {
-                lane.field_count = heap_.field_count(ref);
-                if (lane.field_count > lane.original_fields.size()) std::terminate();
-                for (unsigned field = 0; field < lane.field_count; ++field)
-                    lane.original_fields[field] = {cell(turn, ref, field), initialized(turn, ref, field)};
+                const auto snapshot = [&](auto& before, Heap::Ref target) {
+                    if (!target) std::terminate();
+                    before.count = heap_.field_count(target);
+                    if (before.count > before.fields.size()) std::terminate();
+                    for (unsigned field = 0; field < before.count; ++field)
+                        before.fields[field] = {cell(turn, target, field), initialized(turn, target, field)};
+                };
+                snapshot(lane.preimages[0], ref);
+                if (different) snapshot(lane.preimages[1], heap_.find(addition->receiver.handle));
             }
-            lane.has_left = turn.index != 0 && (!addition || addition->word.index != turn.index - 1);
+            const bool same = addition && !different;
+            lane.has_left = turn.index != 0 && (!same || addition->word.index != turn.index - 1);
             lane.has_right = turn.index + 1 < (turn.object ? heap_.field_count(ref) : heap_.length(ref)) &&
-                (!addition || addition->word.index != turn.index + 1);
+                (!same || addition->word.index != turn.index + 1);
             if (lane.has_left) {
                 lane.left_initialized = initialized(turn, ref, turn.index - 1);
                 lane.left = cell(turn, ref, turn.index - 1);
@@ -16064,9 +16084,11 @@ private:
             if (!tickets[i]) return false;
             const ManagedRoot root{turn.handle, turn.object ? turn.object->layout : turn.input.type,
                                    turn.object ? EntryKind::Object : EntryKind::Array};
-            const auto second = turn.object && turn.object->second_store
-                ? std::optional{turn.object->second_store->word} : std::nullopt;
-            permits.push_back({*tickets[i], root, turn.index, turn.replacement, {}, second});
+            const auto* extra = turn.object && turn.object->second_store ? &*turn.object->second_store : nullptr;
+            const auto second = extra ? std::optional{extra->word} : std::nullopt;
+            const auto second_receiver = extra && extra->receiver.handle != turn.handle
+                ? std::optional{extra->receiver} : std::nullopt;
+            permits.push_back({*tickets[i], root, turn.index, turn.replacement, {}, second, second_receiver});
         }
         std::optional<PrivateHeapReadGate> gate;
         if (!migrate) gate.emplace(heap_, native, image_, std::span<const PrivateHeapReadGate::WideStorePermit>(permits));
@@ -16196,19 +16218,24 @@ private:
                         const auto operands = exact(i) ? resolve_frame_read(held, turn.input) : std::nullopt;
                         const auto replacement = operands ? resolve_scalar_slot(held, turn.value) : std::nullopt;
                         std::optional<PrivateHeapReadGate::FieldWord> second;
+                        std::optional<ManagedRoot> second_receiver;
                         const auto* addition = turn.object && turn.object->second_store
                             ? &*turn.object->second_store : nullptr;
                         if (operands && replacement && addition) {
                             const auto source = resolve_frame_read(held, addition->input);
                             const auto bits = resolve_scalar_slot(held, addition->value);
-                            if (source && bits && (*source)[0] == (*operands)[0] && (*source)[1] == addition->word.index)
+                            if (source && bits && (*source)[0] == addition->receiver.handle &&
+                                (*source)[1] == addition->word.index) {
                                 second = PrivateHeapReadGate::FieldWord{addition->word.index, *bits};
+                                if ((*source)[0] != (*operands)[0]) second_receiver = addition->receiver;
+                            }
                         }
                         if (operands && replacement && (!addition || second)) {
                             if (auto loan = gate->borrow(worker, *claim)) {
                                 const auto armed_store = turn.object
                                     ? loan->prepare_scalar_fields((*operands)[0], turn.object->layout,
-                                        {static_cast<std::uint32_t>((*operands)[1]), *replacement}, second)
+                                        {static_cast<std::uint32_t>((*operands)[1]), *replacement}, second,
+                                        second_receiver)
                                     : loan->prepare_wide_store((*operands)[0], turn.input.type, (*operands)[1], *replacement);
                                 if (armed_store == PrivateHeapReadGate::Store::Prepared) {
                                     armed.fetch_or(bit, std::memory_order_release);
@@ -16329,16 +16356,26 @@ private:
                 (lane.has_right && (cell(turn, ref, turn.index + 1) != lane.right ||
                     initialized(turn, ref, turn.index + 1) != lane.right_initialized)))
                 std::terminate();
-            if (lane.field_count) {
-                const auto second = turn.object->second_store->word;
-                for (unsigned field = 0; field < lane.field_count; ++field) {
-                    auto expected = lane.original_fields[field];
-                    if (granted && field == turn.index) expected = {turn.replacement, true};
-                    if (granted && field == second.index) expected = {second.bits, true};
-                    if (cell(turn, ref, field) != expected.bits ||
-                        initialized(turn, ref, field) != expected.initialized) std::terminate();
+            if (lane.preimages[0].count) {
+                const auto& second = *turn.object->second_store;
+                const bool different = second.receiver.handle != turn.handle;
+                for (unsigned object = 0; object < (different ? 2U : 1U); ++object) {
+                    const auto target = object == 0 ? ref : heap_.find(second.receiver.handle);
+                    const auto& before = lane.preimages[object];
+                    if (!target || heap_.field_count(target) != before.count) std::terminate();
+                    for (unsigned field = 0; field < before.count; ++field) {
+                        auto expected = before.fields[field];
+                        if (granted && object == 0 && field == turn.index) expected = {turn.replacement, true};
+                        if (granted && object == static_cast<unsigned>(different) && field == second.word.index)
+                            expected = {second.word.bits, true};
+                        if (cell(turn, target, field) != expected.bits ||
+                            initialized(turn, target, field) != expected.initialized) std::terminate();
+                    }
                 }
-                if (granted) ++evidence.native_scalar_object_second_words;
+                if (granted) {
+                    ++evidence.native_scalar_object_second_words;
+                    if (different) ++evidence.native_scalar_object_second_backings;
+                }
             }
             if (granted) {
                 evidence.verified_untouched_neighbors += static_cast<unsigned>(lane.has_left) +
@@ -17224,10 +17261,12 @@ private:
         try {
             for (unsigned i = 0; i < width; ++i) {
                 const auto aliases = evidence.native_scalar_object_alias_refusals;
+                const auto publishes = evidence.native_scalar_object_published_refusals;
                 const auto traps = evidence.native_scalar_object_trap_refusals;
                 objects[i] = fields ? admit_reference_object_turn(ready[i], evidence) : admit_reference_store_turn(ready[i]);
                 if (!objects[i]) {
                     if (fields && i && (evidence.native_scalar_object_alias_refusals != aliases ||
+                                        evidence.native_scalar_object_published_refusals != publishes ||
                                         evidence.native_scalar_object_trap_refusals != traps))
                         ++evidence.native_scalar_object_prefix_refusals;
                     return false; // Do not replace a middle refusal with a later task or publish a prefix subset.
@@ -17237,9 +17276,18 @@ private:
                 credits += current.credits(quantum);
                 for (unsigned j = 0; j < i; ++j) {
                     const auto& prior = *candidates[j];
-                    if (current.task == prior.task || current.handle == prior.handle ||
-                        (fields ? heap_.find(current.handle) == heap_.find(prior.handle) :
-                            (current.backing_end > prior.backing_begin && prior.backing_end > current.backing_begin)))
+                    if (current.task == prior.task) return false;
+                    if (fields) {
+                        const auto targets = [](const ReservedReferenceTurn& turn) {
+                            return std::array{turn.handle, turn.object->second_store ?
+                                turn.object->second_store->receiver.handle : 0};
+                        };
+                        for (const auto ours : targets(current))
+                            for (const auto theirs : targets(prior))
+                                if (ours && theirs && (ours == theirs || heap_.find(ours) == heap_.find(theirs)))
+                                    return false;
+                    } else if (current.handle == prior.handle ||
+                               (current.backing_end > prior.backing_begin && prior.backing_end > current.backing_begin))
                         return false;
                 }
             }

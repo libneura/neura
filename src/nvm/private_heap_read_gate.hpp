@@ -48,9 +48,9 @@ public:
         bool operator==(const FieldWord&) const = default;
     };
 
-    // One pre-authorized backing. Array stores permit a single word;
-    // a scalar-only object may permit two distinct words in source order.
-    // The same exact worker owns both words and the shared bitmap word.
+    // One ordered pre-authorized write set. Array stores permit one word.
+    // Object stores permit a second word on the same or another private
+    // backing; both words and their init bitmaps belong to one exact worker.
     struct WideStorePermit {
         ParallelWorkers::Task ticket;
         ManagedRoot receiver;
@@ -58,6 +58,7 @@ public:
         std::uint64_t bits;
         std::optional<PreArmHandoff> handoff{};
         std::optional<FieldWord> second_field{};
+        std::optional<ManagedRoot> second_receiver{}; // Omitted when both fields use receiver.
     };
 
     struct Word {
@@ -78,7 +79,8 @@ private:
         std::uint64_t index;
         std::uint64_t bits;
         EntryKind kind = EntryKind::Array;
-        std::optional<FieldWord> second_field{};
+        struct Field { Heap::Ref ref; FieldWord word; };
+        std::optional<Field> second_field{};
     };
     enum class PairDecision { Open, Committed, Aborted };
 
@@ -122,9 +124,11 @@ public:
         }
 
         Store prepare_scalar_fields(std::uint64_t handle, std::uint32_t layout, FieldWord first,
-                                    std::optional<FieldWord> second = {}) {
+                                    std::optional<FieldWord> second = {},
+                                    std::optional<ManagedRoot> second_receiver = {}) {
             if (!owned_here() || !gate_->disjoint_ || std::exchange(attempted_, true)) return Store::Refused;
-            return gate_->prepare_field_store(gate_->workers_[worker_], handle, layout, first, second, armed_);
+            return gate_->prepare_field_store(gate_->workers_[worker_], handle, layout, first, second,
+                                              second_receiver, armed_);
         }
 
         Store commit_wide_store() noexcept {
@@ -138,7 +142,7 @@ public:
             if (store.kind == EntryKind::Object) {
                 gate_->heap_.set_field(store.ref, static_cast<std::uint32_t>(store.index), store.bits);
                 if (const auto second = store.second_field)
-                    gate_->heap_.set_field(store.ref, second->index, second->bits);
+                    gate_->heap_.set_field(second->ref, second->word.index, second->word.bits);
             } else if (!gate_->heap_.store_existing_wide_region_word(store.ref, store.index, store.bits))
                 std::terminate();
             return Store::Written;
@@ -231,15 +235,15 @@ public:
             if (disjoint_) {
                 const auto& permit = (*disjoint_)[*lane];
                 if (permit.handoff && permit.handoff->to != worker) return false;
-                const auto& own = (*disjoint_)[*lane].receiver;
-                if (!std::ranges::any_of(complete, [&](const auto& root) {
-                        return root.handle == own.handle && root.heap_type == own.heap_type && root.kind == own.kind;
-                    })) return false;
+                if (!contains_root(complete, permit.receiver) ||
+                    (permit.second_receiver && !contains_root(complete, *permit.second_receiver))) return false;
                 for (std::size_t i = 0; i < disjoint_->size(); ++i) {
                     if (i == *lane) continue;
-                    const auto peer = (*disjoint_)[i].receiver.handle;
-                    if (std::ranges::any_of(complete, [peer](const auto& root) { return root.handle == peer; }))
-                        return false;
+                    const auto& peer = (*disjoint_)[i];
+                    if (std::ranges::any_of(complete, [&](const auto& root) {
+                        return root.handle == peer.receiver.handle ||
+                            (peer.second_receiver && root.handle == peer.second_receiver->handle);
+                    })) return false;
                 }
                 std::lock_guard lock(phase_mutex_);
                 if (disjoint_closed_) return false;
@@ -501,7 +505,7 @@ private:
         const Heap& heap = heap_;
         const auto& root = proof.receiver;
         if (root.kind != EntryKind::Array || !scalar_wide_array(root.heap_type) ||
-            proof.second_field || !root.matches_live(heap)) return std::nullopt;
+            proof.second_field || proof.second_receiver || !root.matches_live(heap)) return std::nullopt;
         const auto ref = heap.find(root.handle);
         if (!heap.in_region(ref) || heap.declared_width(ref) != ElementWidth::W8) return std::nullopt;
         const auto view = heap.elements(ref);
@@ -512,18 +516,23 @@ private:
         return Range{first, first + view.length * 8};
     }
 
-    std::optional<Heap::Ref> physical_scalar_object(const WideStorePermit& proof) const {
+    static bool same_root(const ManagedRoot& a, const ManagedRoot& b) noexcept {
+        return a.handle == b.handle && a.heap_type == b.heap_type && a.kind == b.kind;
+    }
+
+    static bool contains_root(std::span<const ManagedRoot> roots, const ManagedRoot& expected) noexcept {
+        return std::ranges::any_of(roots, [&](const auto& root) { return same_root(root, expected); });
+    }
+
+    std::optional<Heap::Ref> physical_scalar_object(const ManagedRoot& root, std::uint64_t index) const {
         const Heap& heap = heap_;
-        const auto& root = proof.receiver;
         if (root.kind != EntryKind::Object || root.heap_type >= layouts_.size() ||
-            !root.matches_live(heap) || proof.handoff) return {};
+            !root.matches_live(heap)) return {};
         const auto ref = heap.find(root.handle);
         const auto& layout = layouts_[root.heap_type];
         if (heap.in_region(ref) || heap.has_published_storage(ref) ||
-            proof.index >= layout.fields.size() || layout.fields.size() != heap.field_count(ref) ||
-            layout.fields.size() > 32 ||
-            (proof.second_field && (proof.second_field->index >= layout.fields.size() ||
-                                    proof.second_field->index == proof.index))) return {};
+            index >= layout.fields.size() || layout.fields.size() != heap.field_count(ref) ||
+            layout.fields.size() > 32) return {};
         for (const auto field : layout.fields) {
             if (field >= types_.size()) return {};
             const auto& value = types_[field];
@@ -545,14 +554,29 @@ private:
         if (!disjoint_ || heap_.has_storage_aliases()) return false;
         const auto& stores = *disjoint_;
         if (stores.front().receiver.kind == EntryKind::Object) {
-            std::array<std::optional<Heap::Ref>, maximum_store_width> physical{};
+            std::array<std::array<std::optional<Heap::Ref>, 2>, maximum_store_width> physical{};
             for (std::size_t i = 0; i < stores.size(); ++i) {
                 const auto& permit = stores[i];
-                physical[i] = physical_scalar_object(permit);
-                if (!physical[i] || permit.ticket.incarnation != stores.front().ticket.incarnation) return false;
-                for (std::size_t j = 0; j < i; ++j)
-                    if (permit.ticket == stores[j].ticket || permit.ticket.payload == stores[j].ticket.payload ||
-                        permit.receiver.handle == stores[j].receiver.handle || physical[i] == physical[j]) return false;
+                if (permit.handoff || permit.ticket.incarnation != stores.front().ticket.incarnation ||
+                    (permit.second_receiver && (!permit.second_field ||
+                                                permit.second_receiver->handle == permit.receiver.handle)))
+                    return false;
+                physical[i][0] = physical_scalar_object(permit.receiver, permit.index);
+                if (!physical[i][0]) return false;
+                if (permit.second_field) {
+                    physical[i][1] = physical_scalar_object(permit.second_receiver.value_or(permit.receiver),
+                                                           permit.second_field->index);
+                    if (!physical[i][1] ||
+                        (permit.second_receiver && physical[i][0] == physical[i][1]) ||
+                        (!permit.second_receiver && permit.index == permit.second_field->index)) return false;
+                }
+                for (std::size_t j = 0; j < i; ++j) {
+                    if (permit.ticket == stores[j].ticket || permit.ticket.payload == stores[j].ticket.payload)
+                        return false;
+                    for (const auto& own : physical[i])
+                        for (const auto& peer : physical[j])
+                            if (own && peer && *own == *peer) return false;
+                }
             }
             return true;
         }
@@ -568,21 +592,27 @@ private:
 
     Store prepare_field_store(const Worker& worker, std::uint64_t handle, std::uint32_t layout,
                               FieldWord first, std::optional<FieldWord> second,
-                              std::optional<ArmedStore>& arm) {
+                              std::optional<ManagedRoot> second_receiver, std::optional<ArmedStore>& arm) {
         if (!worker.claim || !disjoint_) return Store::Refused;
         const auto i = writer_lane(*worker.claim);
         if (!i || std::exchange(spent_[*i], true)) return Store::Refused;
         const auto& proof = (*disjoint_)[*i];
         if (proof.receiver.kind != EntryKind::Object || proof.receiver.handle != handle ||
             proof.receiver.heap_type != layout || proof.index != first.index || proof.bits != first.bits ||
-            proof.second_field != second ||
+            proof.second_field != second || proof.second_receiver.has_value() != second_receiver.has_value() ||
+            (second_receiver && !same_root(*proof.second_receiver, *second_receiver)) ||
             !validate_disjoint() || pair_decision_.load(std::memory_order_acquire) != PairDecision::Open ||
-            !std::ranges::any_of(packet(worker), [&](const auto& root) {
-                return root.handle == handle && root.heap_type == layout && root.kind == EntryKind::Object;
-            })) return Store::Refused;
-        const auto ref = physical_scalar_object(proof);
+            !contains_root(packet(worker), proof.receiver) ||
+            (second_receiver && !contains_root(packet(worker), *second_receiver))) return Store::Refused;
+        const auto ref = physical_scalar_object(proof.receiver, first.index);
         if (!ref) return Store::Refused;
-        arm = ArmedStore{*ref, first.index, first.bits, EntryKind::Object, second};
+        std::optional<ArmedStore::Field> extra;
+        if (second) {
+            const auto target = physical_scalar_object(second_receiver.value_or(proof.receiver), second->index);
+            if (!target) return Store::Refused;
+            extra = ArmedStore::Field{*target, *second};
+        }
+        arm = ArmedStore{*ref, first.index, first.bits, EntryKind::Object, extra};
         pair_ready_.fetch_or(1U << *i, std::memory_order_acq_rel);
         return Store::Prepared;
     }
@@ -598,7 +628,8 @@ private:
         const auto& proof = write_ ? *write_ : (*disjoint_)[*i];
         const auto& expected = proof.receiver;
         if (handle != expected.handle || type != expected.heap_type || expected.kind != EntryKind::Array ||
-            index != proof.index || bits != proof.bits || proof.second_field || !scalar_wide_array(type) ||
+            index != proof.index || bits != proof.bits || proof.second_field || proof.second_receiver ||
+            !scalar_wide_array(type) ||
             heap_.has_storage_aliases() || (disjoint_ && (!validate_disjoint() ||
                 pair_decision_.load(std::memory_order_acquire) != PairDecision::Open))) return Store::Refused;
         if (!std::ranges::any_of(packet(worker), [&](const auto& root) {

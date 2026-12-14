@@ -49,6 +49,7 @@ const high = func(word: uint64, expose: bool, overflow: bool, control: int) -> b
             leaf.beta = 67;
         } else if (control == 2) {
             other.gamma = word;
+            leaf.gamma = 0;
         } else {
             leaf.gamma = 0;
         }
@@ -58,7 +59,7 @@ const high = func(word: uint64, expose: bool, overflow: bool, control: int) -> b
         return false;
     }
     return leaf.beta == (if (control == 1) 67 else word) && leaf.alpha == 71 &&
-        leaf.gamma == (if (control == 0) 0 else 97) &&
+        leaf.gamma == (if (control != 1) 0 else 97) &&
         other.gamma == (if (control == 2) word else 97);
 };
 

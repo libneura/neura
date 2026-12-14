@@ -6,6 +6,7 @@
 #include <iostream>
 #include <latch>
 #include <random>
+#include <string>
 #include <thread>
 
 namespace {
@@ -304,6 +305,65 @@ void actual_heap_handoff() {
     expect(*result, std::move(initial));
 }
 
+// Exercise the existing physical handoff with the checked rooted mask,
+// before any canonical serial mark. This is a Heap composition test,
+// not permission to combine the two application execution modes.
+void rooted_mask_to_detached_sweep() {
+    using neura::nvm::EntryKind;
+    using neura::nvm::Heap;
+    constexpr std::size_t large=768*1024;
+    using Drop=std::pair<std::uint64_t,std::uint64_t>;
+    const std::string payload(large,'x');
+    const auto owner=std::this_thread::get_id();
+    const auto run=[&](bool detached) {
+        Heap heap;
+        const auto root=heap.create_object(0,2);
+        const auto kept=heap.create_text(EntryKind::Text,1,"kept");
+        const auto dead_text=heap.create_text(EntryKind::Text,1,payload);
+        const auto dead_bytes=heap.create_text(EntryKind::Bytes,2,payload);
+        const auto overflow=heap.create_text(EntryKind::Text,1,payload);
+        const auto small=heap.create_object(0,0);
+        heap.set_field(heap.find(root),0,kept);
+        heap.set_field(heap.find(root),1,dead_text); // A scalar happens to equal a dead handle.
+        const std::array<Id,1> roots{static_cast<Id>(root)};
+        const std::array<Id,2> discovery{static_cast<Id>(root),static_cast<Id>(kept)};
+        const auto visit=[&](Heap::Ref item,auto&& edge) {
+            if (heap.kind(item)==EntryKind::Object)
+                heap.visit_fields_reverse(item,std::array<std::size_t,1>{0},edge);
+        };
+        if (detached) {
+            check(!heap.install_rooted_closure_cut(small,roots,roots,visit) &&
+                  !heap.marked(heap.find(root)) && !heap.marked(heap.find(kept)),
+                  "incomplete rooted plan installed any ordinary marks");
+            check(heap.install_rooted_closure_cut(small,discovery,roots,visit),
+                  "exact rooted plan could not authorize ordinary owner sweep");
+        } else {
+            check(heap.mark(heap.find(root)) && heap.mark(heap.find(kept)), "serial test mark failed");
+        }
+
+        std::vector<Drop> drops;
+        drops.reserve(4);
+        const auto submitted=heap.sweep([&](auto id,auto cells) {
+            check(std::this_thread::get_id()==owner,"detached helper ran an owner drop callback");
+            drops.emplace_back(id,cells);
+        },detached);
+        check(drops==std::vector<Drop>{{dead_text,large+1},{dead_bytes,large+1},{overflow,large+1},{small,1}},
+              "ordinary drop order or logical accounting changed");
+        check(detached ? submitted>=2*large && submitted<3*large : submitted==0,
+              "detached submission did not keep only the first two blocks within the byte cap");
+        check(!heap.find(dead_text) && !heap.find(dead_bytes) && !heap.find(overflow) && !heap.find(small) &&
+              heap.find(root) && heap.find(kept) && heap.text(heap.find(kept))=="kept" &&
+              !heap.marked(heap.find(root)) && !heap.marked(heap.find(kept)) && heap.check().empty(),
+              "owner did not retire handles and clear the mark plane before detached release");
+        check(heap.create_object(0,0)==small+1, "detached work changed the handle frontier");
+        check(heap.field(heap.find(root),0)==kept && heap.field(heap.find(root),1)==dead_text,
+              "detached release affected live typed or scalar payload");
+        return drops; // Destroy the Heap while the helper may still own the detached batch.
+    };
+    const auto serial=run(false);
+    check(run(true)==serial,"rooted+detached stack disagreed with serial oracle");
+}
+
 // Independently compute reachability, then race real first/repeated writes
 // against many bounded background reads, including overwritten unvisited rows.
 void repeated_concurrent_differential() {
@@ -397,6 +457,7 @@ int main() {
         exact_physical_rooted_closure();
         detach_pending_copied_cut();
         actual_heap_handoff();
+        rooted_mask_to_detached_sweep();
         repeated_concurrent_differential();
         refusal_and_lifetime();
         std::cout << "concurrent edge cards: timed witness, 16 differential epochs, bounded cancellation\n";

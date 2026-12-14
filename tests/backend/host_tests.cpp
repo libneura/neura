@@ -20,9 +20,9 @@
 #include "nvm/providers.hpp"
 #include "nvm/trace.hpp"
 #include "nvm/trace_file.hpp"
-#ifdef NEURA_HAS_SQL
 #include "nvm/credential_headers.hpp"
 #include "server/page_render.hpp"
+#ifdef NEURA_HAS_SQL
 #include "server/sessions.hpp"
 #include "sql/sql_engine.hpp"
 #include "sql/sql_providers.hpp"

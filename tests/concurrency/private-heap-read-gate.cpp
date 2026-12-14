@@ -258,6 +258,90 @@ void verify_ordered_object_field_lists() {
     std::cout << "ordered_same_owner_fields=4 mismatched_second_committed_words=0 shared_init_word_preserved=1\n";
 }
 
+void verify_disjoint_object_backing_sets() {
+    using Gate = PrivateHeapReadGate;
+    using Store = Gate::Store;
+    nvr::Image image;
+    image.types = {{nvr::TypeKind::Unsigned, 64, 0}};
+    image.layouts = {{nvr::absent, {0, 0}, {}}};
+    Heap heap;
+    std::array<ManagedRoot, 4> actual;
+    for (auto& root : actual) {
+        root = {heap.create_object(0, 2), 0, EntryKind::Object};
+        heap.set_field(heap.find(root.handle), 1, 42);
+    }
+    ParallelWorkers native(2, 2, ParallelWorkers::Ownership::StrictClaims);
+    const std::array<Gate::WideStorePermit, 2> proof{{
+        {native.submit(7).value(), actual[0], 0, 17, {}, Gate::FieldWord{0, 18}, actual[1]},
+        {native.submit(8).value(), actual[2], 0, 90, {}, Gate::FieldWord{0, 91}, actual[3]},
+    }};
+    const auto rejects = [&](const auto& offered) {
+        try { Gate reject(heap, native, image, offered); }
+        catch (const std::invalid_argument&) { return true; }
+        return false;
+    };
+    for (const bool first : {false, true}) for (const auto& peer : std::span(actual).first(2)) {
+        auto shared = proof;
+        if (first) shared[1].receiver = peer;
+        else shared[1].second_receiver = peer;
+        check(rejects(shared), "physical backing cross-product admitted an overlapping object");
+    }
+    {
+        Gate gate(heap, native, image, proof);
+        std::latch acquired(1), armed(2), decided(1), finished(2);
+        const auto worker = [&](std::size_t i) {
+            const auto& permit = proof[i];
+            const auto my = native.try_take_exact_injection_claim(i, permit.ticket);
+            check(my.has_value(), "missing exact backing grant claim");
+            if (i == 0) acquired.count_down();
+            const std::array packet{actual[i * 2], actual[i * 2 + 1]};
+            const std::array leaked{packet[0], packet[1], actual[(1 - i) * 2 + 1]};
+            check(!gate.begin(i, *my, std::span(packet).first(1)) && !gate.begin(i, *my, leaked) &&
+                  gate.begin(i, *my, packet), "missing own second root or foreign second root was admitted");
+            auto borrow = gate.borrow(i, *my);
+            check(borrow && borrow->prepare_scalar_fields(packet[0].handle, 0,
+                      {0, permit.bits}, permit.second_field, packet[1]) == Store::Prepared &&
+                  borrow->commit_wide_store() == Store::Refused, "two backings failed to arm without writing");
+            armed.count_down();
+            decided.wait();
+            check(borrow->commit_wide_store() == Store::Written &&
+                  borrow->commit_wide_store() == Store::Refused, "two backings failed exact one-shot commit");
+            finished.count_down();
+            finished.wait();
+            borrow.reset();
+            check(gate.finish(i, *my) && native.complete_claim(i, *my), "two-target worker custody not returned");
+        };
+        std::jthread left(worker, 0);
+        acquired.wait();
+        std::jthread right(worker, 1);
+        armed.wait();
+        for (const auto root : actual)
+            check(!heap.initialized(heap.find(root.handle), 0), "two-target grant wrote before entire wave was ready");
+        check(!gate.request() && gate.grant_prepared_pair(), "two-target grants conflicted with collection or refused");
+        decided.count_down();
+        left.join();
+        right.join();
+        for (std::size_t i = 0; i < actual.size(); ++i) {
+            const auto ref = heap.find(actual[i].handle);
+            const auto expected = (i % 2 == 0) ? proof[i / 2].bits : proof[i / 2].second_field->bits;
+            check(heap.initialized(ref, 0) && heap.field(ref, 0) == expected && heap.field(ref, 1) == 42,
+                  "one exact backing or its neighbor was corrupted");
+        }
+    }
+    // The language's task-transfer API cannot legally inject this unsafe
+    // packet. Exercise the real heap's retained-target naming here.
+    const auto original = actual[1].handle;
+    const auto alias = heap.retain_storage(original, heap.find(original));
+    check(alias != original && heap.find(alias) == heap.find(original),
+          "actual retained logical handle did not share physical backing");
+    auto renamed = proof;
+    renamed[1].second_receiver = ManagedRoot{alias, 0, EntryKind::Object};
+    check(rejects(renamed) && !heap.has_published_storage(heap.find(actual[3].handle)),
+          "a retained alias admitted a forged peer ownership set");
+    native.stop();
+    std::cout << "disjoint_two_object_writers=2 cross_product_refusals=4 retained_physical_alias_refusals=1\n";
+}
+
 void verify_disjoint_live_writes() {
     using Gate = PrivateHeapReadGate;
     nvr::Image image;
@@ -618,6 +702,7 @@ int main() {
     verify_store_cohort_peer_root_exclusion();
     verify_ordinary_object_field_bits();
     verify_ordered_object_field_lists();
+    verify_disjoint_object_backing_sets();
     verify_sealed_prearm_writer_claims();
     nvr::Image image;
     image.types = {{nvr::TypeKind::Unsigned, 64, 0}, {nvr::TypeKind::Array, 0, 0}};

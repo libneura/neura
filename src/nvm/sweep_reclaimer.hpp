@@ -92,6 +92,10 @@ public:
     // the batch itself without waiting for the worker to catch up.
     bool submit(RetiredBlocks& batch) {
         if (batch.empty() || unavailable_) return false;
+        std::unique_lock lock(mutex_, std::try_to_lock);
+        if (!lock || occupied_) return false;
+        // Commit the first batch before the new worker can contend for
+        // its queue. Thread creation failure still leaves it with the owner.
         if (!worker_.joinable()) {
             try {
                 worker_ = std::thread([this] { drain(); });
@@ -103,8 +107,6 @@ public:
                 return false;
             }
         }
-        std::unique_lock lock(mutex_, std::try_to_lock);
-        if (!lock || occupied_) return false;
         batch.swap(pending_);
         occupied_ = true;
         lock.unlock();

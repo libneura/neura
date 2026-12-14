@@ -1035,6 +1035,15 @@ authenticate the process, prove the actual live VM request receipt,
 revalidate cancellation and deadlines, and retire physical provider
 debt independently of the wire and VM receipts.
 
+A native host-relay fixture composes these receipts with the pinned
+SQLite lookup. Each admitted route has at most one fixed result mailbox;
+it retains the exact Return over nonblocking transport backpressure.
+Cancellation before a successful queue overwrites any cached result
+with a cancelled Return, but does not release an unfinished SQLite job.
+A dead channel retains only that physical debt, not an undeliverable
+Return. This tests an authority and relay seam using a fixture transport
+sink; no live worker, socket listener, or guest role selects it.
+
 #### Standalone provider prerequisite
 
 The optional Linux SQLite build includes a native test for a fixed,

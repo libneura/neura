@@ -37,6 +37,12 @@ public:
     bool cancel(Route);
     std::optional<nvm::HostCompletion> take(Route);
     void close();
+    std::uint64_t generation() const noexcept { return process_; }
+    bool physical_debt() {
+        require_owner();
+        retire();
+        return job_ && !job_->ticket.physically_finished();
+    }
     bool occupied(); // Logical completion and detached physical debt are distinct.
 
 private:

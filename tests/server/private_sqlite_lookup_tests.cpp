@@ -1,4 +1,4 @@
-#include "server/private_sqlite_lookup.hpp"
+#include "server/private_lookup_relay.hpp"
 #include "util/sha256.hpp"
 
 #include <sqlite3.h>
@@ -52,9 +52,97 @@ private:
     }
 };
 
+
+void relay_checks(const std::string& bytes) {
+    using mux = Relay;
+    using Clock = mux::Clock;
+    namespace wire = scoped_lookup_wire;
+    using worker::Direction;
+    using worker::FrameKind;
+    using worker::MuxKey;
+
+    read_done = release = false;
+    auto owner = OwnerProbe::staged(bytes);
+    Release unwind;
+    Relay relay(owner);
+    const MuxKey old{0, 1}, peer{1, 1}, successor{0, 2};
+    const wire::Identity first{3, 1, 20, 40, 60, 80, 100};
+    const wire::Identity other{3, 0, 20, 41, 61, 81, 101};
+    const wire::Identity fresh{3, 1, 20, 42, 62, 82, 102};
+    const auto original = Clock::now() + 1800ms;
+
+    auto accept = [&](MuxKey route, wire::Identity id, std::uint64_t process = 1, bool wrong_scope = false) {
+        const auto encoded = wire::encode(wire::Call{id, 7});
+        const wire::Admission admitted{route,id.call,id.slot,id.domain,id.generation,id.task,
+                                        id.scope + (wrong_scope ? 1u : 0u),id.sequence-1};
+        return relay.accept({route,Direction::WorkerToHost,4,FrameKind::Call,encoded}, admitted, process, original);
+    };
+    require(accept(old, first, 2) == mux::Intake::Invalid &&
+            accept(old, first, 1, true) == mux::Intake::Invalid, "unmatched authenticated authority admitted");
+    require(accept(old, first) == mux::Intake::Staged && await([] { return read_done.load(); }) &&
+            accept(old, first) == mux::Intake::Invalid, "did not stage exactly one real lookup");
+    std::vector<std::uint8_t> pending;
+    const auto backpressure = [&](MuxKey, std::span<const std::uint8_t> value) {
+        pending.assign(value.begin(), value.end());
+        return mux::Send::Backpressure;
+    };
+    const auto queued = [&](MuxKey, std::span<const std::uint8_t> value) {
+        pending.assign(value.begin(), value.end());
+        return mux::Send::Queued;
+    };
+    auto answer = [&](MuxKey route, wire::Identity id) {
+        return wire::decode_reply({route,Direction::HostToWorker,5,FrameKind::Return,pending},route,id);
+    };
+    require(relay.flush(old, backpressure) == mux::Flush::Pending && pending.empty(), "live query emitted early result");
+    auto stale = first; ++stale.sequence;
+    require(!relay.revoke(old, stale) && relay.revoke(old, first) &&
+            relay.flush(old, backpressure) == mux::Flush::Backpressure && relay.physical_debt(),
+            "revocation lost wire tombstone or repaid physical debt");
+    const auto revoked = pending;
+    require(!answer(old, stale) && relay.flush(old, queued) == mux::Flush::Queued && pending == revoked &&
+            answer(old,first) && std::get<wire::Error>(answer(old,first)->result)==wire::Error::Cancelled &&
+            relay.flush(old, queued) == mux::Flush::Empty && accept(old, first) == mux::Intake::Invalid,
+            "cancelled Return did not survive backpressure exactly once");
+
+    require(accept(peer,other) == mux::Intake::Refused && relay.flush(peer,queued) == mux::Flush::Queued &&
+            answer(peer,other) && std::get<wire::Error>(answer(peer,other)->result)==wire::Error::Busy &&
+            relay.physical_debt(), "wire retirement lent retained SQLite job to peer");
+    release = true;
+    require(await([&] { return !relay.physical_debt(); }), "cancelled SQLite ticket not reclaimed");
+    require(accept(successor,fresh) == mux::Intake::Staged && !relay.revoke(old,first),
+            "fresh route refused or stale cancellation reached replacement");
+    require(await([&] { return relay.flush(successor,backpressure) == mux::Flush::Backpressure; }),
+            "fresh SQLite scalar never queued to mailbox");
+    const auto captured = pending;
+    require(!answer(successor,first) && answer(successor,fresh) &&
+            std::get<std::int64_t>(answer(successor,fresh)->result)==-42 &&
+            relay.flush(successor,queued)==mux::Flush::Queued && captured==pending,
+            "late/stale response overrode new result or backpressure lost result");
+
+    const MuxKey cached{0,3};
+    auto ready = fresh; ++ready.generation; ++ready.sequence;
+    require(accept(cached,ready)==mux::Intake::Staged &&
+            await([&] { return relay.flush(cached,backpressure)==mux::Flush::Backpressure; }) &&
+            relay.revoke(cached,ready) && relay.flush(cached,queued)==mux::Flush::Queued &&
+            answer(cached,ready) && std::get<wire::Error>(answer(cached,ready)->result)==wire::Error::Cancelled,
+            "cancel did not suppress an already-ready but uncommitted value");
+
+    read_done = release = false;
+    const MuxKey last{0,4};
+    auto final = ready; ++final.generation; ++final.sequence;
+    require(accept(last,final)==mux::Intake::Staged && await([] { return read_done.load(); }),
+            "did not stage final SQLite lookup");
+    relay.disconnect();
+    require(relay.physical_debt() && relay.flush(last,queued)==mux::Flush::Empty &&
+            accept({0,5},final)==mux::Intake::Invalid, "dead caller kept a reply or freed active physical debt");
+    release = true;
+    require(await([&] { return !relay.physical_debt(); }), "dead caller leaked lookup ticket");
+}
+
 void verify() {
     const auto bytes = catalog("CREATE TABLE catalog(key INTEGER PRIMARY KEY,value INTEGER NOT NULL);"
                                "INSERT INTO catalog VALUES(7,-42)");
+    relay_checks(bytes);
     const auto pin = util::sha256_hex(bytes);
     bool refused = false;
     try { Owner other(1, bytes, std::string(64, '0')); }

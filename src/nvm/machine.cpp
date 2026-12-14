@@ -23,6 +23,7 @@
 
 #ifndef NEURA_WASM_RUNTIME
 #include "concurrent_object_mark_probe.hpp"
+#include "rolling_final_mark.hpp"
 #include "driver.hpp"
 #include "parallel_workers.hpp"
 #include "private_array_transaction.hpp"
@@ -1188,6 +1189,7 @@ public:
         if (concurrent_object_probe_ && concurrent_object_probe_->detached_enabled())
             concurrent_object_probe_->note_detached_completion(heap_.drain_detached_release());
         concurrent_object_probe_.reset();
+        rolling_final_.reset();
         restore_all_persistent_hosts();
         if (gc_journal_) {
             gc_journal_->finish_epoch();
@@ -1281,6 +1283,10 @@ public:
         const bool ref_pair=early && pair && std::string_view(pair)=="1";
         const auto* same=std::getenv("NEURA_EXPERIMENT_GC_EARLY_REF_SAME_FIELD");
         const bool ref_same=early && same && std::string_view(same)=="1";
+        const auto* rolling_policy=std::getenv("NEURA_EXPERIMENT_GC_ROLLING_FINAL");
+        const bool rolling=rolling_policy && std::string_view(rolling_policy)=="1";
+        if (rolling && (closure || image_.transferable_layouts))
+            throw std::invalid_argument("rolling final mark shadow requires a non-task image and excludes closure trials");
         if (ref_same && (ref_write || ref_pair || detach || scalar_write))
             throw std::invalid_argument("early same-field reference verification requires its exclusive private trial");
         if (ref_pair && (ref_write || detach || scalar_write))
@@ -1344,16 +1350,18 @@ public:
                     case Op::AllocateObject: case Op::WriteField: case Op::ReadField:
                     case Op::ReadTag: case Op::FreeObject: case Op::ReadGlobal: case Op::WriteGlobal:
                     case Op::ClassIs: case Op::ClassCast:
-                        continue;
+                        if (!rolling || exit.operation!=Op::FreeObject) continue;
+                        break;
                     case Op::EnterRegion: case Op::ReleaseRegion:
+                        if (rolling) break;
                         // Lexical custody only. No region object, repeat,
                         // transfer, resumption protocol or alias is admitted.
                         continue;
                     case Op::AllocateCollection: case Op::RegionCollection:
-                        if (object_array(exit.immediate)) continue; // Fixed arrays only, no repeat/aggregate/list.
+                        if (!rolling && object_array(exit.immediate)) continue; // Fixed arrays only, no repeat/aggregate/list.
                         break;
                     case Op::ReadElement: case Op::WriteElement:
-                        if (!exit.arguments.empty() && object_array(exit.arguments.front().type)) continue;
+                        if (!rolling && !exit.arguments.empty() && object_array(exit.arguments.front().type)) continue;
                         break;
                     case Op::ReadLength:
                         if (!exit.arguments.empty() &&
@@ -1375,11 +1383,18 @@ public:
                 }
             }
         try {
+            if (rolling) {
+                rolling_final_=std::make_unique<detail::RollingFinalMark>(true);
+                return;
+            }
             concurrent_object_probe_=std::make_unique<detail::ConcurrentObjectMarkProbe>(
                 detail::ConcurrentEdgeCards::max_cards,closure,early,detach,scalar_write,
                 (ref_pair || ref_same) ? 2U : ref_write ? 1U : 0U,ref_same);
         } catch (const std::bad_alloc&) {
             std::fputs("gc-object-shadow: disabled (initial bounded allocation failed)\n", stderr);
+        } catch (const std::system_error&) {
+            if (!rolling) throw;
+            std::fputs("gc-rolling-final: disabled (worker unavailable)\n",stderr);
         }
 #endif
     }
@@ -1583,6 +1598,12 @@ public:
             limits_.prepared_spawn_evidence || limits_.scoped_app_request_steps ||
             limits_.background_heap_release || limits_.verify_background_mark || limits_.verify_concurrent_object_mark)
             throw std::invalid_argument("unsupported observable stream execution profile");
+        const bool sender_first = limits_.observable_stream->allows_sender_first();
+        if (sender_first && (limits_.scheduler_execution != SchedulerExecution::Reference ||
+                             limits_.reference_pair_reservation || limits_.scoped_app_credit_lanes ||
+                             limits_.task_quantum != 1 || reference_field_ || resident_fifo_authority_ ||
+                             resident_spawn_authority_ || writer_timeline()))
+            throw std::invalid_argument("sender-first stream requires one ordinary q1 Reference owner");
         const bool async = limits_.observable_stream->allows_async_checkpoint();
         if (limits_.host_scope_tracking != async)
             throw std::invalid_argument("observable stream requires exact host scope tracking only for ordinary async");
@@ -1622,8 +1643,10 @@ public:
                 [[fallthrough]];
             default:
                 throw std::invalid_argument("scheduler operation outside observable stream profile");
-            case Op::ScopeExit:
             case Op::ScopeCancel:
+                if (sender_first) throw std::invalid_argument("sender-first stream does not represent cancellation");
+                break;
+            case Op::ScopeExit:
             case Op::ScopeIsCancelled:
             case Op::TaskCancelled:
             case Op::Spawn:
@@ -4471,6 +4494,36 @@ private:
                   ObjectMark::max_edges==Heap::max_rooted_cut_edges &&
                   ObjectMark::max_roots==Heap::max_rooted_cut_roots);
 
+    std::optional<detail::RollingFinalMark::Row> rolling_final_row(Heap::Ref ref) {
+        using Shadow=detail::RollingFinalMark;
+        if (!ref || heap_.in_region(ref) || heap_.has_published_storage(ref)) return {};
+        const auto kind=heap_.kind(ref);
+        if (kind!=EntryKind::Object && kind!=EntryKind::Array && kind!=EntryKind::Text && kind!=EntryKind::Bytes)
+            return {};
+        Shadow::Row row{true,static_cast<std::uint8_t>(kind),0,heap_.type(ref),heap_.length(ref),{}};
+        if ((kind==EntryKind::Object || kind==EntryKind::Array) && row.length>Shadow::max_edges) return {};
+        bool exact=true;
+        visit_heap_edges(ref,[&](auto h) {
+            if (!h) return;
+            if (h>Shadow::max_handle || row.used==Shadow::max_edges) exact=false;
+            else row.edges[row.used++]=static_cast<Shadow::Id>(h);
+        });
+        if (!exact) return {};
+        return row;
+    }
+
+    void track_rolling_final_row(std::uint64_t handle,bool created) {
+        auto& observer=*rolling_final_;
+        if (!observer.active()) return;
+        if (heap_.has_storage_aliases()) { observer.poison(); return; }
+        try {
+            const auto row=rolling_final_row(heap_.find(handle));
+            if (!row) observer.poison();
+            else if (created) observer.publish(handle,*row);
+            else observer.rewrite(handle,*row);
+        } catch (const std::bad_alloc&) { observer.poison(); }
+    }
+
     void update_concurrent_object_card(std::uint64_t handle, bool new_entry, bool typed_mutation = false,
                                        bool recheck=false) {
         auto& proof = *concurrent_object_probe_;
@@ -4778,6 +4831,28 @@ private:
         if (!installed_rooted_cut) mark_reachable(temporary_roots, allocation, published);
         if (times_) times_->collection_mark(TierTimes::Clock::now() - phase_start);
 #ifndef NEURA_WASM_RUNTIME
+        if (rolling_final_) [[unlikely]] {
+            auto& observer=*rolling_final_;
+            // The oracle has already been populated by the ordinary
+            // marker. No rolling result can be consulted by this cut.
+            const bool supported=!published && exact_object_closure_context() && !heap_.has_storage_aliases();
+            if (!supported) observer.poison();
+            const bool eligible=soft_allocation && supported;
+            try {
+                const auto roots=eligible && observer.active() ?
+                    visit_object_probe_roots(temporary_roots,allocation) : std::nullopt;
+                if (eligible && observer.active() && !roots) observer.poison();
+                observer.seal(eligible,heap_.last_handle(),roots ? roots->ids() :
+                    std::span<const detail::RollingFinalMark::Id>{},[&](const auto& receive) {
+                        for (auto h=heap_.next_live(0);h;h=heap_.next_live(h)) {
+                            const auto ref=heap_.find(h);
+                            const auto row=rolling_final_row(ref);
+                            if (!row || !receive(h,*row,heap_.marked(h,ref))) return false;
+                        }
+                        return true;
+                    });
+            } catch (const std::bad_alloc&) { observer.poison(); }
+        }
         if (concurrent_object_probe_ && !installed_rooted_cut && !concurrent_object_probe_->early_enabled())
             verify_object_probe_cut(temporary_roots,allocation,current_object_cut);
         if (snapshot) {
@@ -4805,6 +4880,7 @@ private:
         const auto dropped=[&](std::uint64_t handle, std::uint64_t cells) {
 #ifndef NEURA_WASM_RUNTIME
             if (concurrent_object_probe_) [[unlikely]] concurrent_object_probe_->retire(handle, false);
+            if (rolling_final_) [[unlikely]] rolling_final_->retire(handle);
 #endif
             if (resources) release_scheduler_object(handle);
             remove_live_cells(cells);
@@ -5253,6 +5329,7 @@ private:
     std::uint64_t insert_allocation(std::uint64_t handle, std::uint64_t cells) {
 #ifndef NEURA_WASM_RUNTIME
         if (concurrent_object_probe_) [[unlikely]] update_concurrent_object_card(handle, true);
+        if (rolling_final_) [[unlikely]] track_rolling_final_row(handle,true);
 #endif
         add_live_cells(cells);
         return handle;
@@ -5364,6 +5441,7 @@ private:
                 const_values_[i] = heap_.create_object(type(constant.type).reference, 0);
 #ifndef NEURA_WASM_RUNTIME
                 if (concurrent_object_probe_) [[unlikely]] update_concurrent_object_card(const_values_[i], true);
+                if (rolling_final_) [[unlikely]] track_rolling_final_row(const_values_[i],true);
 #endif
                 adopt(static_handles_, const_values_[i]);
             } else {
@@ -6443,6 +6521,19 @@ private:
         return Attempt::Blocked;
     }
 
+    void channel_reverse_handoff(const ReferenceTurn& turn, Channel& source, const Waiter& waiter,
+                                 std::deque<std::uint64_t>* successor = nullptr) {
+        source.senders.pop_front();
+        const auto value = offered_value(waiter);
+        emit(TaskEvent::Kind::Send, waiter.task, source.number);
+        if (successor)
+            complete_parked(waiter.task, scheduler_->tasks.at(waiter.task), nvr::SchedulerOutcome::Done, successor);
+        else complete_waiter(waiter, nvr::SchedulerOutcome::Done);
+        stash(turn.task, value, source.type);
+        emit(TaskEvent::Kind::Receive, turn.id, source.number);
+        channel_commit(ChannelCommitKind::HandOffReceive, source, turn.id, value, waiter.task);
+    }
+
     // Receives without parking; on Done the value is stashed for the active receiver.
     // Buffered values come first, in order, and the longest-parked sender's
     // value takes the place a receive frees.
@@ -6476,13 +6567,7 @@ private:
             // A rendezvous: the sender has been waiting for this receive.
             const auto waiter = source.senders.front();
             check_resident_channel_wait(waiter, handle, TaskState::Sending);
-            source.senders.pop_front();
-            const auto value = offered_value(waiter);
-            emit(TaskEvent::Kind::Send, waiter.task, source.number);
-            complete_waiter(waiter, nvr::SchedulerOutcome::Done);
-            stash(turn.task, value, source.type);
-            emit(TaskEvent::Kind::Receive, turn.id, source.number);
-            channel_commit(ChannelCommitKind::HandOffReceive, source, turn.id, value, waiter.task);
+            channel_reverse_handoff(turn, source, waiter);
             return Attempt::Done;
         }
         return source.closed ? Attempt::Closed : Attempt::Blocked;
@@ -7635,6 +7720,97 @@ private:
     }
 #endif
 
+    // One authority owns the complete preparation and publication. Only the
+    // closed sender-first stream enters here; keep legacy channel paths intact.
+    void sender_first_channel_exit(const ReferenceTurn& turn, const nvr::Exit& exit,
+                                   const std::vector<std::uint64_t>& arguments) {
+        using Op = nvr::SchedulerOp;
+        using Step = ObservableEvent::Kind;
+        using Outcome = nvr::SchedulerOutcome;
+        auto* const stream = limits_.observable_stream;
+        auto active = turn.frames.back();
+        const auto result_slot_valid = [&](const Frame& frame, std::uint32_t slot) {
+            const auto& frame_types = image_.functions[frame.function].frame_types;
+            return slot < frame_types.size() && type(frame_types[slot]).kind == nvr::TypeKind::Unsigned &&
+                   type(frame_types[slot]).width == 32;
+        };
+        try {
+            const auto handle = arguments.front();
+            auto& pipe = channel(handle);
+            const auto& element = type(pipe.type);
+            if (pipe.closed || pipe.capacity || !pipe.buffer.empty() || !pipe.receivers.empty() ||
+                element.kind != nvr::TypeKind::Signed || element.width != 32 ||
+                turn.task.state != TaskState::Running || scheduler_->current != turn.id || scheduler_->deciding ||
+                scheduler_->runnable.size() >= 8192 || cancelled(turn.task.context) || !result_slot_valid(active, exit.result_slot))
+                unsupported_observable("unrepresented sender-first rendezvous");
+            if (exit.scheduler == Op::ChannelSend) {
+                if (!types_.assignable(exit.arguments[1].type, pipe.type))
+                    fault(TrapKind::InvalidTaskOperation, "the value does not have the channel's element type");
+                const auto value = arguments[1];
+                if (!turn.id || !turn.task.context || value > UINT32_MAX || observable_waits_->size() >= 8192 ||
+                    observable_wait_generation_ == UINT64_MAX || observable_waits_->contains(turn.id) ||
+                    std::ranges::any_of(pipe.senders, [&](const Waiter& w) { return w.task == turn.id; }))
+                    unsupported_observable("invalid sender-first wait registration");
+                const auto generation = observable_wait_generation_ + 1;
+                // All potentially growing work is detached, including the
+                // registration node; no VM field changes before authorization.
+                auto senders = pipe.senders;
+                senders.push_back({turn.id, nvr::absent, generation});
+                std::map<std::uint64_t, std::uint64_t> staged;
+                auto node = staged.extract(staged.emplace(turn.id, generation).first);
+                ObservableTransaction evidence(stream, {Step::SendWait, turn.id, scheduler_->ticks,
+                                                        pipe.number, turn.id, generation, value});
+                // Same allocator and uint64_t order; node insertion does not grow.
+                if (!observable_waits_->insert(std::move(node)).inserted) std::terminate();
+                static_assert(noexcept(pipe.senders.swap(senders)));
+                pipe.senders.swap(senders);
+                turn.task.waiting_for = handle;
+                turn.task.join_slot = exit.result_slot;
+                turn.task.wait_value = value;
+                turn.task.wait_value_type = exit.arguments[1].type;
+                active.block = exit.resume;
+                park(turn, TaskState::Sending);
+                observable_wait_generation_ = generation;
+                evidence.publish();
+                return;
+            }
+            if (pipe.senders.empty()) unsupported_observable("sender-first receive requires a parked sender");
+            const auto waiter = pipe.senders.front();
+            const auto found = scheduler_->tasks.find(waiter.task);
+            const auto registration = observable_waits_->find(waiter.task);
+            if (waiter.select_arm() || !waiter.generation || waiter.task == turn.id ||
+                found == scheduler_->tasks.end() || registration == observable_waits_->end() ||
+                registration->second != waiter.generation)
+                unsupported_observable("stale sender-first FIFO identity");
+            auto& sender = found->second;
+            if (sender.state != TaskState::Sending || !sender.context || sender.waiting_for != handle ||
+                cancelled(sender.context) || sender.continuation.suspended().empty() ||
+                sender.wait_value_type == nvr::absent || !types_.assignable(sender.wait_value_type, pipe.type))
+                unsupported_observable("invalid sender-first suspended continuation");
+            if (!result_slot_valid(sender.continuation.suspended().back(), sender.join_slot) ||
+                sender.wait_value > UINT32_MAX ||
+                std::ranges::count(pipe.senders, waiter.task, &Waiter::task) != 1 ||
+                std::ranges::find(scheduler_->runnable, waiter.task) != scheduler_->runnable.end())
+                unsupported_observable("invalid sender-first wake destination");
+            const auto value = offered_value(waiter);
+            auto successor = scheduler_->runnable;
+            successor.push_back(waiter.task);
+            ObservableTransaction evidence(stream, {Step::HandoffReceive, turn.id, scheduler_->ticks,
+                                                    pipe.number, waiter.task, waiter.generation, value});
+            active.block = exit.resume;
+            observable_waits_->erase(registration);
+            channel_reverse_handoff(turn, pipe, waiter, &successor);
+            write_result(active, exit.result_slot, static_cast<std::uint64_t>(Outcome::Done));
+            evidence.publish();
+        } catch (...) {
+            // Allocation failure during detached preparation and rejected
+            // authorization both leave the operation unpublished. Do not retry
+            // or continue a partly consumed stream.
+            stream->abandon();
+            throw;
+        }
+    }
+
     void scheduler_exit(const nvr::Exit& exit, const std::vector<std::uint64_t>& arguments) {
         if (!nvr::is_request_operation(exit.scheduler)) {
             scheduler_exit(reference_turn(), exit, arguments);
@@ -7655,6 +7831,11 @@ private:
         using Outcome = nvr::SchedulerOutcome;
         const auto self = turn.id;
         auto& task = turn.task;
+        if (limits_.observable_stream && limits_.observable_stream->allows_sender_first() &&
+            (exit.scheduler == Op::ChannelSend || exit.scheduler == Op::ChannelReceive)) {
+            sender_first_channel_exit(turn, exit, arguments);
+            return;
+        }
         auto frame = turn.frames.back();
         const auto block = frame.block;
         frame.block = exit.resume;
@@ -8487,6 +8668,36 @@ private:
             head == queue.end() ? 0 : head->generation, registered == observable_waits_->end() ? 0 : registered->second,
             static_cast<std::size_t>(std::distance(queue.begin(), head)), queue.size(),
             static_cast<std::size_t>(std::ranges::count_if(queue, has_id)), cancelled(task->second.context)};
+    }
+
+    std::optional<Execution::ObservableSenderFirstDebug> observable_sender_first_debug(
+            std::uint64_t id, std::uint64_t channel_number) const {
+        if (!limits_.observable_stream || !limits_.observable_stream->allows_sender_first() ||
+            !observable_waits_ || !scheduler_) return {};
+        const auto task = scheduler_->tasks.find(id);
+        const auto pipe = std::ranges::find_if(scheduler_->channels, [&](const auto& entry) {
+            return entry.second.number == channel_number;
+        });
+        if (task == scheduler_->tasks.end() || pipe == scheduler_->channels.end()) return {};
+        const auto& queue = pipe->second.senders;
+        const auto entry = std::ranges::find(queue, id, &Waiter::task);
+        const auto registration = observable_waits_->find(id);
+        const auto& state = task->second;
+        Execution::ObservableSenderFirstDebug result{
+            entry == queue.end() ? 0 : entry->generation,
+            registration == observable_waits_->end() ? 0 : registration->second,
+            queue.size(), static_cast<std::size_t>(std::distance(queue.begin(), entry)),
+            state.state == TaskState::Sending, state.stashed,
+            std::ranges::find(scheduler_->runnable, id) != scheduler_->runnable.end(), {}, {}};
+        if (result.sending && state.waiting_for == pipe->first && !state.continuation.suspended().empty()) {
+            result.offer = static_cast<std::uint32_t>(state.wait_value);
+            const auto& frames = state.continuation.suspended();
+            const auto index = frames.size() - 1;
+            if (state.join_slot < image_.functions[frames.header(index).function].frame_types.size() &&
+                frames.initialized(index)[state.join_slot])
+                result.completion = static_cast<std::uint32_t>(frames.slots(index)[state.join_slot]);
+        }
+        return result;
     }
 
     std::optional<Execution::ObservableHostWaitDebug> observable_host_wait_debug(std::uint64_t id,
@@ -19997,6 +20208,7 @@ private:
                 if (std::ranges::any_of(changed, [&](auto slot) { return nvr::is_reference(type(slot).kind); }))
                     update_concurrent_object_card(args[0],false,true,early_ref_write);
             }
+            if (rolling_final_) [[unlikely]] track_rolling_final_row(args[0],false);
 #endif
             return 0;
         }
@@ -20733,6 +20945,7 @@ private:
     std::optional<FutureHeapRead> future_heap_read_;
     std::unique_ptr<detail::MarkProbe> mark_probe_;
     std::unique_ptr<detail::ConcurrentObjectMarkProbe> concurrent_object_probe_;
+    std::unique_ptr<detail::RollingFinalMark> rolling_final_;
     bool verify_vm_roots_ = false;
     bool verify_parked_relay_ = false;
     bool verify_h1_host_roots_ = false, verified_h1_host_roots_ = false, h1_conversion_witnessed_ = false;
@@ -21939,6 +22152,11 @@ std::size_t Execution::advance_clock(std::int64_t now) {
 std::optional<Execution::ObservableDeadlineDebug> Execution::observable_deadline_debug() const {
     return state_->observable_deadline_debug();
 }
+std::optional<Execution::ObservableSenderFirstDebug> Execution::observable_sender_first_debug(
+        std::uint64_t task, std::uint64_t channel) const {
+    return state_->observable_sender_first_debug(task, channel);
+}
+
 std::optional<Execution::ObservableReceiverDebug> Execution::observable_receiver_debug(std::uint64_t task) const {
     return state_->observable_receiver_debug(task);
 }

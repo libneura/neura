@@ -1,0 +1,30 @@
+// Ordinary unoptimized Tier-0 call frames and object churn.
+import Std.Program as program;
+
+let Node = class (export id: int);
+let Holder = class (export let edge: Node) ();
+
+const batch = func(holder: Holder, phase: int) -> int64 {
+    // This strong local is live across actual cuts, then its frame exits.
+    last separate = new Node(phase);
+    let sum: int64 = 0;
+    for (let i = 0; i < 140; i += 1) {
+        holder.edge = new Node(i);
+        for (let j = 0; j < 256; j += 1) {
+            sum += (j & 3) as int64;
+        }
+    }
+    return sum + (separate.id + holder.edge.id) as int64;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last holder: Holder = new Holder(new Node(0));
+        let total: int64 = 0;
+        for (let phase = 0; phase < 8; phase += 1) {
+            total += batch(holder, phase);
+        }
+        return if (total == 431220 && holder.edge.id == 139)
+            program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

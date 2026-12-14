@@ -55,6 +55,11 @@ void validate_shape(const Operation& op) {
         case Step::ReceiveWait:
             if (!op.task || op.task == none || op.task != op.input || !op.object || !op.occurrence || !op.result) break;
             return;
+        case Step::SendWait:
+            if (!op.task || op.task == none || op.task != op.input || !op.object || !op.occurrence ||
+                op.result > UINT32_MAX) break;
+            return;
+        case Step::HandoffReceive:
         case Step::HandoffSend:
             if (!op.input || op.input == none || op.input == op.task || !op.object || !op.occurrence ||
                 op.result > UINT32_MAX) break;
@@ -489,6 +494,9 @@ void ObservableChannelStream::prepare_batch(std::span<const ObservableEvent> eve
     if (!attached_ || state_ != State::open || pending_count_ || has_prepared_async_completion() || events.empty() || events.size() > pending_.size())
         fail("observable transaction already active, closed, or over its batch bound");
     const auto& first = events.front();
+    const bool sender_first = first.kind == Step::SendWait || first.kind == Step::HandoffReceive;
+    if (sender_first != allows_sender_first() || (sender_first && events.size() != 1))
+        fail("observable phase outside sender-first compatibility policy");
     const bool host_cancel = first.kind == Step::ScopeDeadlineExpire && allows_cancellable_async_checkpoint();
     if (first.kind == Step::ScopeCancelBatch) {
         if (!allows_scope_cancel_batch() || events.size() < 3 || first.channel != events.size() - 1)
@@ -633,11 +641,13 @@ void ObservableChannelStream::published() {
                                     choice.input, choice.occurrence, choice.result}, mixed_scope_sample_);
         }
     }
+    sender_first_exchanged_ |= pending_[0].phase == static_cast<std::uint8_t>(ObservableEvent::Kind::HandoffReceive);
     pending_count_ = 0;
 }
 
 void ObservableChannelStream::complete(std::uint32_t status) {
-    if (!attached_ || state_ != State::open || pending_count_ || (async_ && !async_->settled()))
+    if (!attached_ || state_ != State::open || pending_count_ || (async_ && !async_->settled()) ||
+        (allows_sender_first() && !sender_first_exchanged_))
         fail("observable channel completion has unfinished effects");
     if (gate_ ? gate_->finish(status).status != GateStatus::complete : !journal_->finish(status))
         fail("observable channel terminal outcome diverged");

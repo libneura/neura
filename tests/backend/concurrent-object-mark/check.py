@@ -29,6 +29,9 @@ EARLY = re.compile(rb"early_launched=(\d+) early_adopted=(\d+) early_revoked=(\d
 DETACHED = re.compile(rb"detached_submitted=(\d+) detached_completed=(\d+)")
 HEAP_WRITE = re.compile(rb"early_scalar_heap_writes=(\d+)")
 REF_WRITE = re.compile(rb"early_ref_rewrites=(\d+) early_ref_checked=(\d+) early_ref_revalidated=(\d+)")
+ROLLING = re.compile(rb"gc-rolling-final: cuts=(\d+) posted=(\d+) checked=(\d+) mismatch=(\d+)"
+                     rb" busy=(\d+) pressure=(\d+) poisoned=(\d+) root_changes=(\d+) mask_changes=(\d+)"
+                     rb" first=(\d+) last=(\d+)")
 
 
 def check(condition, detail):
@@ -38,7 +41,7 @@ def check(condition, detail):
 
 def machine_outcome(result):
     return (result.returncode, result.stdout,
-            [line for line in result.stderr.splitlines() if not line.startswith(b"gc-object-shadow:")])
+            [line for line in result.stderr.splitlines() if not line.startswith((b"gc-object-shadow:",b"gc-rolling-final:"))])
 
 
 def main(compiler, runner):
@@ -51,7 +54,7 @@ def main(compiler, runner):
         def build(fixture):
             image = base / (fixture + ".nvr")
             options = ["--no-optimize"] if fixture in ("array-overwrite", "early-cut", "early-scalar-write", "early-ref-write", "early-ref-pair",
-                                                         "early-ref-same-field") else []
+                                                         "early-ref-same-field", "rolling-final") else []
             subprocess.run([compiler, "build", *options, here / (fixture + ".nra"), "-o", image],
                            env=env, check=True, timeout=30)
             return image
@@ -59,7 +62,7 @@ def main(compiler, runner):
         image = build("overwrite")
 
         def run(mode,image_path=image,cells="600",before=(),args=(),closure=False,early=False,detach=False,
-                scalar_write=False,ref_write=False,ref_pair=False,ref_same=False):
+                scalar_write=False,ref_write=False,ref_pair=False,ref_same=False,rolling=False):
             child_env = dict(env)
             if closure:
                 child_env["NEURA_EXPERIMENT_GC_CLOSURE_CUT"] = "1"
@@ -75,6 +78,8 @@ def main(compiler, runner):
                 child_env["NEURA_EXPERIMENT_GC_EARLY_REF_PAIR"] = "1"
             if ref_same:
                 child_env["NEURA_EXPERIMENT_GC_EARLY_REF_SAME_FIELD"] = "1"
+            if rolling:
+                child_env["NEURA_EXPERIMENT_GC_ROLLING_FINAL"] = "1"
             return subprocess.run([runner, "--stats", "--tier=0", "--jit=off",
                 "--max-heap-cells", str(cells), "--gc=" + mode, *before, image_path, "--", *args],
                 env=child_env, capture_output=True, timeout=15)
@@ -270,6 +275,26 @@ def main(compiler, runner):
             refused = run(mode,image_path=same_subject,closure=True,early=True,ref_same=True,**combined)
             check(refused.returncode and b"early same-field reference verification requires" in refused.stderr and
                   not SUMMARY.search(refused.stderr),refused.stderr)
+
+        rolling_subject = build("rolling-final")
+        baseline = run("serial",image_path=rolling_subject)
+        still_serial = run("serial",image_path=rolling_subject,rolling=True)
+        trial = run(mode,image_path=rolling_subject,rolling=True)
+        witness = ROLLING.search(trial.stderr)
+        check(baseline.returncode == 0 and machine_outcome(baseline) == machine_outcome(trial) ==
+              machine_outcome(still_serial) and witness and not ROLLING.search(still_serial.stderr) and
+              not SUMMARY.search(trial.stderr),trial.stderr)
+        cuts,posted,checked,mismatch,_,_,poisoned,root_changes,mask_changes,first,last = map(int,witness.groups())
+        check(cuts >= posted == checked >= 3 and mismatch == poisoned == 0 and root_changes > 0 and
+              mask_changes > 0 and 0 < first < last <= cuts,witness.group())
+        print(witness.group().decode())
+        for subject, options, error in (
+            (rolling_subject,{"closure":True},b"excludes closure trials"),
+            (tasks,{},b"requires a non-task image"),
+            (arrays,{},b"unsupported state operation"),
+        ):
+            refused=run(mode,image_path=subject,rolling=True,**options)
+            check(refused.returncode and error in refused.stderr and not ROLLING.search(refused.stderr),refused.stderr)
 
         # Exact immutable text is generated in temporary SDK fixture source,
         # not sent in argv or stored as a large file in the repository.

@@ -1236,6 +1236,16 @@ public:
         bool operator==(const ObservableReceiverDebug&) const = default;
     };
     std::optional<ObservableReceiverDebug> observable_receiver_debug(std::uint64_t task) const;
+    // Internal sender-first refusal witness; only logical state and scalar bits.
+    struct ObservableSenderFirstDebug {
+        std::uint64_t queue_generation, registered_generation;
+        std::size_t queue_size, queue_position;
+        bool sending, stashed, runnable;
+        std::optional<std::uint32_t> offer, completion;
+        bool operator==(const ObservableSenderFirstDebug&) const = default;
+    };
+    std::optional<ObservableSenderFirstDebug> observable_sender_first_debug(
+        std::uint64_t task, std::uint64_t channel) const;
     struct ObservableHostWaitDebug {
         std::uint64_t scope;
         bool scope_cancelled, cancel_sent, cancellation_queued;

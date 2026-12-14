@@ -1,0 +1,37 @@
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+const spin = func(seed: int) -> int {
+    let result = seed;
+    for (let i = 0; i < 120; i++) { result += i; }
+    return result;
+};
+
+const producer = func(output: channels.Sender<int>, seed: int) -> int {
+    let first = seed + 17;
+    if (output.send(first) != channels.SendOutcome.Sent) { return -1; }
+    let second = first * 3 - seed;
+    if (output.send(second) != channels.SendOutcome.Sent) { return -2; }
+    return second;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let pipe = channels.open<int>(0);
+        scope (cohort) {
+            let child = spawn producer(pipe[0], 6);
+            if (spin(0) != 7140) { return program.ExitCode.Failure; }
+            let first = match (pipe[1].receive()) {
+                channels.Received.Value(n) => n,
+                _ => -1,
+            };
+            if (spin(1) != 7141) { return program.ExitCode.Failure; }
+            let second = match (pipe[1].receive()) {
+                channels.Received.Value(n) => n,
+                _ => -1,
+            };
+            return if (first == 23 && second == 63 && child.join() == second)
+                program.ExitCode.Ok else program.ExitCode.Failure;
+        }
+    };
+);

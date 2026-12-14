@@ -1879,6 +1879,18 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-channel-wake/check.cmake")
         set_tests_properties(nvm-observable-channel-stream PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
 
+        add_executable(neura_observable_sender_first_test
+            src/nvm/parallel_trace.cpp tests/concurrency/observable-stream/sender-first.cpp)
+        target_link_libraries(neura_observable_sender_first_test PRIVATE neura_nvm neura_hash)
+        neura_target_defaults(neura_observable_sender_first_test)
+        add_test(NAME nvm-observable-sender-first COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_observable_sender_first_test>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/observable-stream/sender-first.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/observable-sender-first"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/observable-stream/sender-first-cold.cmake")
+        set_tests_properties(nvm-observable-sender-first PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
+
         add_executable(neura_observable_cancel_batch_test
             src/nvm/parallel_trace.cpp tests/concurrency/observable-stream/cancel-batch.cpp)
         target_link_libraries(neura_observable_cancel_batch_test PRIVATE neura_nvm neura_hash)

@@ -2234,3 +2234,38 @@ writes and their committed prefix while leaving every second-wave target
 unchanged. No input, choice or result from the archive drives guest
 execution. This is a private host-free normal-completion compatibility
 profile, not a generalized native recording mode or capacity claim.
+
+### Sender-first observable rendezvous (internal Reference only)
+
+The closed sender-first V1 policy adds two V5 phases, SendWait and
+HandoffReceive, under a separately identified host-free manifest. It
+admits only ordinary signed-i32 unbuffered blocking channel operations
+where the sender parks before the receiver executes. It does not change
+previous observable policies or private writer manifests. Scope
+cancellation, select, buffered/try/close operations, host activity and
+resident worker execution are outside this profile.
+
+In the real scheduler exit, the Reference owner stages the sender FIFO
+successor and wait-map node, or the exact runnable successor for a
+receiver completing the oldest sender. It does so before consuming
+record/replay authorization or changing the resume PC and wait/wake
+state. SendWait binds stable channel, the exact task and wait generation,
+scheduler tick and computed scalar. HandoffReceive rechecks the live
+sender, registration, context, queue position and saved result slot;
+its payload comes from the real parked sender, never the tape. The
+checked canonical reverse-handoff tail writes the sender's outcome and
+receiver's stash, preserving the original FIFO and event order. This
+authority interval has no attached observers, managed allocations,
+resident wakes or externally callable guest code. An unavailable
+journal slot or mismatch abandons the run before the associated
+registration or handoff; preceding ordinary evaluation and earlier
+valid exchanges are not undone. Only a computed matching terminal with
+drained wait registrations and a real completed handoff can seal.
+
+The intended installed test compiles the same ordinary scope/spawn
+source in optimized and unoptimized modes, records a two-round exchange
+to disk, and runs independent cold one-worker Reference replay. Short or
+logically corrupted later records must leave an absent new registration
+or the unchanged exact parked sender and receiver stash respectively.
+This is an implementation/test contract, not qualification of general
+V5, native channel publication, cancellation or external replay.

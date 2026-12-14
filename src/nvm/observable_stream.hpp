@@ -14,7 +14,7 @@ inline constexpr std::size_t observable_scope_wait_limit = 8;
 struct ObservableEvent {
     enum class Kind : std::uint8_t {
         ReceiveWait = 1, HandoffSend, ScopeCancel, ScopeDeadlineArm, ScopeDeadlineExpire, ScopeCancelBatch,
-        ClockIntent, ClockAnswer, ScopeHostCancelChoice
+        ClockIntent, ClockAnswer, ScopeHostCancelChoice, SendWait, HandoffReceive
     };
     Kind kind;
     std::uint64_t actor, tick, channel, waiter, generation, result;
@@ -52,6 +52,7 @@ public:
     virtual void complete(std::uint32_t status) = 0;
     virtual void abandon() noexcept = 0;
     [[nodiscard]] virtual bool failed() const noexcept = 0;
+    [[nodiscard]] virtual bool allows_sender_first() const noexcept { return false; }
 };
 
 } // namespace neura::nvm

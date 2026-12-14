@@ -1,7 +1,9 @@
 #include "nvm/concurrent_edge_cards.hpp"
 #include "nvm/heap.hpp"
+#include "nvm/rolling_final_mark.hpp"
 
 #include <array>
+#include <chrono>
 #include <exception>
 #include <iostream>
 #include <latch>
@@ -569,6 +571,79 @@ void repeated_row_keeps_original_before_image() {
           heap.field(heap.find(owner),0)==last,"serial fallback lost the final owner edge");
 }
 
+void rolling_final_preserves_the_pending_serial_cut() {
+    using neura::nvm::Heap;
+    using Audit=neura::nvm::detail::RollingFinalMark;
+    Heap heap;
+    auto audit=std::make_unique<Audit>();
+    const auto row=[&](Heap::Ref ref) {
+        Audit::Row out{true,static_cast<std::uint8_t>(heap.kind(ref)),0,heap.type(ref),heap.length(ref),{}};
+        if (heap.field_count(ref)) {
+            const auto target=heap.field(ref,0);
+            if (target) out.edges[out.used++]=static_cast<Id>(target);
+        }
+        return out;
+    };
+    const auto make=[&](std::size_t fields) {
+        auto h=heap.create_object(static_cast<Id>(fields),fields);
+        audit->publish(h,row(heap.find(h)));
+        return static_cast<Id>(h);
+    };
+    const auto rewrite=[&](Id h,Id target) {
+        heap.set_field(heap.find(h),0,target);
+        audit->rewrite(h,row(heap.find(h)));
+    };
+    const auto census=[&](const auto& receive) {
+        for (auto h=heap.next_live(0);h;h=heap.next_live(h)) {
+            const auto ref=heap.find(h);
+            if (!receive(h,row(ref),heap.marked(h,ref))) return false;
+        }
+        return true;
+    };
+    const auto posted=[&](const auto& roots) {
+        // Only an empty, sleeping executor may accept. Never advance its
+        // work on the owner. Bounded retries belong exclusively to this test.
+        const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(2);
+        do {
+            if (audit->seal(true,heap.last_handle(),roots,census)) return true;
+            std::this_thread::yield();
+        } while (audit->active() && std::chrono::steady_clock::now()<until);
+        return false;
+    };
+    const auto a=make(1),old=make(0),middle=make(0);
+    rewrite(a,old);
+    check(heap.mark(heap.find(a)) && heap.mark(heap.find(old)) && posted(std::array{a}),
+          "opening serial mask not sealed");
+    const auto drop=[&](auto id,auto){audit->retire(id);};
+    heap.sweep(drop); // Retires the physical middle while the old packet remains immutable.
+    const auto fresh=make(0),second_root=make(0),intermediate=make(0);
+    rewrite(a,intermediate); rewrite(a,fresh);
+    check(heap.mark(heap.find(a)) && heap.mark(heap.find(fresh)) && heap.mark(heap.find(second_root)) &&
+          posted(std::array{a,second_root}),"another real cut could not roll after immutable pending work");
+    heap.sweep(drop);
+    check(!heap.find(middle) && !heap.find(old) && !heap.find(intermediate) && heap.find(fresh),"serial sweep ignored final survivor graph");
+    audit->close();
+    const auto done=audit->counts();
+    check(done.posted==2 && done.checked==2 && !done.mismatch && !done.poisoned &&
+          done.root_changes==1 && done.mask_changes==1 && done.first<done.last,"sealed-cut comparison is not exact");
+
+    auto rejected=std::make_unique<Audit>();
+    Audit::Row leaf{};
+    leaf.live=true;
+    rejected->publish(1,leaf);
+    const auto impossible=[&](const auto&){return true;}; // Omits a known live physical row.
+    check(!rejected->seal(false,1,std::array<Id,1>{1},impossible) && rejected->active(),
+          "a pressure bypass consumed a census or poisoned the valid mirror");
+    const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(2);
+    do {
+        check(!rejected->seal(true,1,std::array<Id,1>{1},impossible),"omitted row was treated as empty leaf");
+        std::this_thread::yield();
+    } while (rejected->active() && std::chrono::steady_clock::now()<until);
+    check(!rejected->active() && rejected->counts().poisoned==1 && !rejected->counts().posted,
+          "missing physical row left the epoch usable");
+    rejected->close();
+}
+
 // Exercise the existing physical handoff with the checked rooted mask,
 // before any canonical serial mark. This is a Heap composition test,
 // not permission to combine the two application execution modes.
@@ -725,6 +800,7 @@ int main() {
         one_changed_row_requires_fresh_physical_proof();
         distinct_rewrite_pair_requires_exact_receipts();
         repeated_row_keeps_original_before_image();
+        rolling_final_preserves_the_pending_serial_cut();
         rooted_mask_to_detached_sweep();
         repeated_concurrent_differential();
         refusal_and_lifetime();

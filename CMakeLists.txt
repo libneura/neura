@@ -1504,7 +1504,8 @@ if(UNIX AND NOT EMSCRIPTEN)
         target_link_libraries(neura-private-staged-service PRIVATE neura_server_worker neura_server_listeners
             neura_server_http neura_nvm neura_project neura_hash Threads::Threads)
         neura_target_defaults(neura-private-staged-service)
-        add_executable(neura-private-credited-isolated src/server/private_credited_isolated.cpp)
+        add_executable(neura-private-credited-isolated src/server/private_credited_isolated.cpp
+            src/server/prepared_credited_http_host.cpp)
         target_link_libraries(neura-private-credited-isolated PRIVATE neura_server_worker neura_server_listeners
             neura_server_http neura_nvm neura_project neura_hash Threads::Threads)
         neura_target_defaults(neura-private-credited-isolated)

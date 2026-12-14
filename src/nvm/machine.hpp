@@ -1232,7 +1232,8 @@ public:
     struct ObservableReceiverDebug {
         std::uint64_t scope, channel, queue_generation, registered_generation;
         std::size_t queue_position, queue_size, matching_entries;
-        bool cancelled;
+        bool cancelled, stashed, runnable;
+        std::optional<std::uint32_t> completion;
         bool operator==(const ObservableReceiverDebug&) const = default;
     };
     std::optional<ObservableReceiverDebug> observable_receiver_debug(std::uint64_t task) const;

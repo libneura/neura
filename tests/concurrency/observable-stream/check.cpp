@@ -63,18 +63,34 @@ void run(const nvr::Image& image, unsigned scenario, Stream& stream, std::option
             check(blocked, "abandoned execution resumed");
         }
     };
+    // Advance by a single logical step in rejected single-waiter cases
+    // to record the actual parked receiver before the disputed operation.
+    const bool exact_wait = refused_waits == 1 && !unsupported;
+    using Receiver = std::pair<std::uint64_t, nvm::Execution::ObservableReceiverDebug>;
+    std::optional<Receiver> before;
     try {
         for (unsigned turn = 0; turn < 100'000; ++turn) {
-            if (const auto event = execution.advance_slice(32)) {
+            if (const auto event = execution.advance_slice(exact_wait ? 1 : 32)) {
                 check(event->kind == nvm::Event::Kind::Completed && event->status == 0,
                       "strict channel fixture failed or exposed an unvirtualized effect");
                 check(!refused_waits && stream.state() == pt::State::complete, "expected real VM commitment refusal");
                 return;
             }
+            if (exact_wait) {
+                for (const auto& task : execution.debug_snapshot().threads) {
+                    if (auto wait = execution.observable_receiver_debug(task.id)) before = Receiver{task.id, *wait};
+                }
+            }
         }
     } catch (const pt::InvalidCapture&) {
         check(refused_waits && !unsupported && stream.state() == pt::State::incomplete &&
               still_waiting(execution, *refused_waits), "wrong record changed a live wait or cancellation bit");
+        if (exact_wait) {
+            check(before && before->second.queue_position == 0 && before->second.matching_entries == 1 &&
+                  !before->second.stashed && !before->second.runnable &&
+                  execution.observable_receiver_debug(before->first) == before->second,
+                  "failed authorization changed the exact receiver FIFO, wait registration, result or stash");
+        }
         cannot_resume();
         return;
     } catch (const std::invalid_argument&) {

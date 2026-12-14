@@ -461,7 +461,12 @@ SDK tests exercise a stalled actual upload while its peer finishes,
 real credit subdivision, reset and deadline while another request
 progresses, non-extending hard drain, mismatched/old/over-width credits,
 exact response/reap order and metadata refusal before assignment. The
-role and reusable embedding are still internal. No installed option or
+role and reusable embedding are still internal. The private cold HTTP
+host entry takes only the approved cold role and the bounded admission window.
+It owns loopback TCP bind, connection-owner admission, original writer and
+body ownership, and drain/reap; its only caller is the existing noninstalled
+credited runner. That caller owns signal/protection setup, manifest pinning
+and the authenticated child selector. No installed option or
 sandbox rule changes. Variable-size uploads, separate native provider
 effects and long-lived service state have not been qualified here.
 

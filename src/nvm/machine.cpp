@@ -6430,9 +6430,84 @@ private:
         channel_commit(ChannelCommitKind::HandOffSend, target, turn.id, value, waiter.task);
     }
 
+    struct ObservableExit {
+        Frame frame;
+        std::uint32_t resume, result;
+    };
+
+    // Lexical Reference authority only. The constructor copies the runnable
+    // deque before journal authorization; publication consumes it by swap.
+    struct PreparedRendezvous {
+        ObservableEvent event;
+        Waiter head;
+        std::deque<std::uint64_t> successor;
+
+        PreparedRendezvous(ObservableEvent row, Waiter waiter, const std::deque<std::uint64_t>& runnable)
+            : event(row), head(waiter), successor(runnable) {
+            successor.push_back(head.task);
+        }
+        PreparedRendezvous(const PreparedRendezvous&) = delete;
+        PreparedRendezvous& operator=(const PreparedRendezvous&) = delete;
+    };
+
+    void commit_observable_rendezvous(const ReferenceTurn& turn, std::uint64_t handle, Channel& pipe,
+                                      const Waiter& head, std::uint64_t bits, const ObservableExit& active,
+                                      bool parked_sender) {
+        using Step = ObservableEvent::Kind;
+        auto* const stream = limits_.observable_stream;
+        try {
+#ifndef NEURA_WASM_RUNTIME
+            // Logical trace registration is not a native wake token. No
+            // notifier or coordinator ownership is granted by this interface.
+            if (resident_scope_) unsupported_observable("prepared rendezvous requires serial Reference authority");
+#endif
+            const auto peer = scheduler_->tasks.find(head.task);
+            const auto registration = observable_waits_->find(head.task);
+            const auto& fifo = parked_sender ? pipe.senders : pipe.receivers;
+            const auto expected = parked_sender ? TaskState::Sending : TaskState::Receiving;
+            if (fifo.empty() || fifo.front().task != head.task || fifo.front().arm != head.arm ||
+                fifo.front().generation != head.generation || head.select_arm() || !head.generation ||
+                head.task == turn.id || peer == scheduler_->tasks.end() || registration == observable_waits_->end() ||
+                registration->second != head.generation || peer->second.state != expected ||
+                peer->second.waiting_for != handle || cancelled(peer->second.context) ||
+                peer->second.continuation.suspended().empty() || bits > UINT32_MAX ||
+                std::ranges::count(fifo, head.task, &Waiter::task) != 1 ||
+                std::ranges::find(scheduler_->runnable, head.task) != scheduler_->runnable.end())
+                unsupported_observable("stale observable rendezvous identity");
+            const auto& parked = peer->second.continuation.suspended();
+            const auto& slots = image_.functions[parked.header(parked.size() - 1).function].frame_types;
+            const auto destination = peer->second.join_slot;
+            if (destination != nvr::absent &&
+                (destination >= slots.size() || type(slots[destination]).kind != nvr::TypeKind::Unsigned ||
+                 type(slots[destination]).width != 32))
+                unsupported_observable("invalid observable rendezvous result slot");
+            PreparedRendezvous prepared({parked_sender ? Step::HandoffReceive : Step::HandoffSend,
+                turn.id, scheduler_->ticks, pipe.number, head.task, head.generation, bits},
+                head, scheduler_->runnable);
+            static_assert(noexcept(scheduler_->runnable.swap(prepared.successor)));
+            ObservableTransaction evidence(stream, prepared.event);
+            // No scheduler decision, allocating queue push or callback before
+            // the canonical data/result/ready publication and tape commit.
+            active.frame.block = active.resume;
+            if (parked_sender) {
+                observable_waits_->erase(registration);
+                channel_reverse_handoff(turn, pipe, prepared.head, &prepared.successor);
+            } else {
+                // complete_parked retires the exact receiver registration.
+                channel_handoff(turn, pipe, bits, prepared.head, &prepared.successor);
+            }
+            write_result(active.frame, active.result, static_cast<std::uint64_t>(nvr::SchedulerOutcome::Done));
+            evidence.publish();
+        } catch (...) {
+            stream->abandon();
+            throw;
+        }
+    }
+
     // Sends without parking. A parked receiver takes the value directly;
     // otherwise it is buffered if there is room.
-    Attempt try_send(const ReferenceTurn& turn, std::uint64_t handle, Channel& target, std::uint64_t value) {
+    Attempt try_send(const ReferenceTurn& turn, std::uint64_t handle, Channel& target, std::uint64_t value,
+                     const ObservableExit* observable_exit = nullptr) {
         auto* const stream = limits_.observable_stream;
         if (stream && (!observable_rendezvous(target) || target.receivers.empty() || value > UINT32_MAX))
             unsupported_observable("the observable profile requires a ready unbuffered receiver");
@@ -6490,18 +6565,9 @@ private:
                                                receiver.since_tick, static_cast<std::uint32_t>(value)});
             }
             if (stream) {
-                const auto found = scheduler_->tasks.find(waiter.task);
-                const auto registered = observable_waits_->find(waiter.task);
-                if (waiter.select_arm() || !waiter.generation || waiter.task == turn.id ||
-                    found == scheduler_->tasks.end() || registered == observable_waits_->end() ||
-                    registered->second != waiter.generation || found->second.state != TaskState::Receiving ||
-                    found->second.waiting_for != handle || cancelled(found->second.context))
-                    unsupported_observable("stale observable receiver generation");
-            }
-            ObservableTransaction evidence(stream, {ObservableEvent::Kind::HandoffSend, turn.id, scheduler_->ticks,
-                                                     target.number, waiter.task, waiter.generation, value});
-            channel_handoff(turn, target, value, waiter);
-            evidence.publish();
+                if (!observable_exit) unsupported_observable("no canonical observable send exit");
+                commit_observable_rendezvous(turn, handle, target, waiter, value, *observable_exit, false);
+            } else channel_handoff(turn, target, value, waiter);
             return Attempt::Done;
         }
         if (target.buffer.size() < target.capacity) {
@@ -7726,7 +7792,6 @@ private:
                                    const std::vector<std::uint64_t>& arguments) {
         using Op = nvr::SchedulerOp;
         using Step = ObservableEvent::Kind;
-        using Outcome = nvr::SchedulerOutcome;
         auto* const stream = limits_.observable_stream;
         auto active = turn.frames.back();
         const auto result_slot_valid = [&](const Frame& frame, std::uint32_t slot) {
@@ -7777,31 +7842,14 @@ private:
             if (pipe.senders.empty()) unsupported_observable("sender-first receive requires a parked sender");
             const auto waiter = pipe.senders.front();
             const auto found = scheduler_->tasks.find(waiter.task);
-            const auto registration = observable_waits_->find(waiter.task);
-            if (waiter.select_arm() || !waiter.generation || waiter.task == turn.id ||
-                found == scheduler_->tasks.end() || registration == observable_waits_->end() ||
-                registration->second != waiter.generation)
-                unsupported_observable("stale sender-first FIFO identity");
+            if (found == scheduler_->tasks.end()) unsupported_observable("missing sender-first continuation");
             auto& sender = found->second;
-            if (sender.state != TaskState::Sending || !sender.context || sender.waiting_for != handle ||
-                cancelled(sender.context) || sender.continuation.suspended().empty() ||
-                sender.wait_value_type == nvr::absent || !types_.assignable(sender.wait_value_type, pipe.type))
+            if (!sender.context || sender.continuation.suspended().empty() ||
+                sender.wait_value_type == nvr::absent || !types_.assignable(sender.wait_value_type, pipe.type) ||
+                !result_slot_valid(sender.continuation.suspended().back(), sender.join_slot))
                 unsupported_observable("invalid sender-first suspended continuation");
-            if (!result_slot_valid(sender.continuation.suspended().back(), sender.join_slot) ||
-                sender.wait_value > UINT32_MAX ||
-                std::ranges::count(pipe.senders, waiter.task, &Waiter::task) != 1 ||
-                std::ranges::find(scheduler_->runnable, waiter.task) != scheduler_->runnable.end())
-                unsupported_observable("invalid sender-first wake destination");
-            const auto value = offered_value(waiter);
-            auto successor = scheduler_->runnable;
-            successor.push_back(waiter.task);
-            ObservableTransaction evidence(stream, {Step::HandoffReceive, turn.id, scheduler_->ticks,
-                                                    pipe.number, waiter.task, waiter.generation, value});
-            active.block = exit.resume;
-            observable_waits_->erase(registration);
-            channel_reverse_handoff(turn, pipe, waiter, &successor);
-            write_result(active, exit.result_slot, static_cast<std::uint64_t>(Outcome::Done));
-            evidence.publish();
+            commit_observable_rendezvous(turn, handle, pipe, waiter, sender.wait_value,
+                                         {active, exit.resume, exit.result_slot}, true);
         } catch (...) {
             // Allocation failure during detached preparation and rejected
             // authorization both leave the operation unpublished. Do not retry
@@ -7838,7 +7886,8 @@ private:
         }
         auto frame = turn.frames.back();
         const auto block = frame.block;
-        frame.block = exit.resume;
+        const bool observed_send = limits_.observable_stream && exit.scheduler == Op::ChannelSend;
+        if (!observed_send) frame.block = exit.resume;
         const auto outcome = [&](Outcome value) {
             write_result(frame, exit.result_slot, static_cast<std::uint64_t>(value));
         };
@@ -8036,8 +8085,9 @@ private:
                 fault(TrapKind::InvalidTaskOperation, "the value does not have the channel's element type");
             }
             check_sent(arguments[1], exit.arguments[1].type);
-            switch (try_send(turn, arguments[0], target, arguments[1])) {
-            case Attempt::Done: outcome(Outcome::Done); break;
+            const ObservableExit stamp{frame, exit.resume, exit.result_slot};
+            switch (try_send(turn, arguments[0], target, arguments[1], observed_send ? &stamp : nullptr)) {
+            case Attempt::Done: if (!observed_send) outcome(Outcome::Done); break;
             case Attempt::Closed: outcome(Outcome::Closed); break;
             case Attempt::Blocked:
                 if (exit.scheduler == Op::ChannelTrySend) {
@@ -8664,10 +8714,20 @@ private:
         const auto has_id = [id](const Waiter& waiter) { return waiter.task == id; };
         const auto head = std::ranges::find_if(queue, has_id);
         const auto registered = observable_waits_->find(id);
+        std::optional<std::uint32_t> completion;
+        const auto& suspended = task->second.continuation.suspended();
+        if (!suspended.empty()) {
+            const auto index = suspended.size() - 1;
+            const auto slot = task->second.join_slot;
+            if (slot < image_.functions[suspended.header(index).function].frame_types.size() &&
+                suspended.initialized(index)[slot])
+                completion = static_cast<std::uint32_t>(suspended.slots(index)[slot]);
+        }
         return Execution::ObservableReceiverDebug{task->second.context, chan->second.number,
             head == queue.end() ? 0 : head->generation, registered == observable_waits_->end() ? 0 : registered->second,
             static_cast<std::size_t>(std::distance(queue.begin(), head)), queue.size(),
-            static_cast<std::size_t>(std::ranges::count_if(queue, has_id)), cancelled(task->second.context)};
+            static_cast<std::size_t>(std::ranges::count_if(queue, has_id)), cancelled(task->second.context),
+            task->second.stashed, std::ranges::find(scheduler_->runnable, id) != scheduler_->runnable.end(), completion};
     }
 
     std::optional<Execution::ObservableSenderFirstDebug> observable_sender_first_debug(

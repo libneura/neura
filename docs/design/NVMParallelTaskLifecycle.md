@@ -2269,3 +2269,22 @@ logically corrupted later records must leave an absent new registration
 or the unchanged exact parked sender and receiver stash respectively.
 This is an implementation/test contract, not qualification of general
 V5, native channel publication, cancellation or external replay.
+
+### Shared Reference rendezvous publication
+
+Forward HandoffSend and reverse HandoffReceive now use one lexical
+PreparedRendezvous authority transaction. Both verify the live plain FIFO
+head, wait registration, suspended destination and absence from the ready
+queue, then build the exact runnable successor before reserving a record or
+validating a replay row. The active resume cursor and result, parked wake
+result, stash, registration and runnable queue are published only in the
+authorized interval. That interval uses the original directional tails
+and swaps the prepared queue rather than growing it; it does not grant
+a native wake token. Ordinary unrecorded channels and the wait-arm, close
+and cancellation policies retain their distinct canonical paths.
+
+Forward bad-record and short-capacity checks inspect the real parked
+receiver's FIFO entry, registration, result and stash across refusal.
+The existing reverse cold replay checks the analogous live sender and
+unpublished receiver stash. Neither the event format nor policy manifests
+change; this is not native recording or general replay.

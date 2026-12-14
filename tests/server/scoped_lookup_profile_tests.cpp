@@ -2,7 +2,11 @@
 #include "server/scoped_lookup_wire.hpp"
 #include "server/scoped_stream_profile.hpp"
 
+#include "nvr/format.hpp"
+
+#include <fstream>
 #include <iostream>
+#include <iterator>
 
 namespace {
 using namespace neura;
@@ -146,9 +150,66 @@ void envelopes() {
           observe(HostToWorker,3,Return,reply)==ok && observe(WorkerToHost,3,Done,{})==ok,
           "outer lifecycle did not require exact Return");
 }
+
+std::shared_ptr<const nvr::Image> load_compiled(const char* file) {
+    std::ifstream input(file, std::ios::binary);
+    check(bool(input), "missing stock SDK image");
+    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(input), {}};
+    return std::make_shared<const nvr::Image>(nvr::load(bytes));
 }
 
-int main() {
-    try { profiles(); envelopes(); return 0; }
+void compiled(char** paths) {
+    using Old = ScopedStreamProfileV2;
+    using New = ScopedLookupProfileV4;
+    const auto v4 = load_compiled(paths[0]), v3 = load_compiled(paths[1]);
+    const auto good = New::verify(v4);
+    check(v4->imports.size() == 6 && Old::verify_duplex(v3).imports() == 5,
+          "wrong stock SDK profile cardinality");
+    rejects([&] { (void)New::verify(v3); }, "V4 admitted stock SDK V3");
+    rejects([&] { (void)Old::verify_duplex(v4); }, "V3 admitted stock SDK V4");
+
+    const auto raw = [](const nvr::Image& im, std::string_view name) -> const nvr::Import& {
+        const auto where = std::ranges::find(im.imports, name, &nvr::Import::name);
+        check(where != im.imports.end(), "missing exact compiled lookup import");
+        return *where;
+    };
+    const auto type = [](const nvr::Image& im, std::uint32_t index, nvr::TypeKind kind, unsigned width) {
+        return im.types.at(index).kind == kind && im.types.at(index).width == width;
+    };
+    const std::string_view name = "neura.service.scoped.lookup.read_i64";
+    const auto& read = raw(*v4, name);
+    const auto index = static_cast<std::size_t>(&read - v4->imports.data());
+    using enum nvr::TypeKind;
+    check(good.operation(index) == New::Operation::Lookup && read.interface_version == 4 &&
+          read.parameter_types.size() == 2 && type(*v4, read.parameter_types[0], Unsigned, 64) &&
+          type(*v4, read.parameter_types[1], Unsigned, 64) && type(*v4, read.success_type, Signed, 64) &&
+          type(*v4, read.error_type, Unsigned, 32), "wrong compiled scalar Result binding");
+    bool used = false;
+    for (const auto& f : v4->functions) for (const auto& b : f.blocks) for (const auto& e : b.exits)
+        if (e.kind == nvr::ExitKind::Host && e.target == index && e.arguments.size() == 2 &&
+            e.result_slot != nvr::absent && e.error_slot != nvr::absent)
+            used = true;
+    check(used, "lookup SDK import was never called with value and error destinations");
+
+    // These are independently compiled, structurally loadable images, not
+    // byte mutations or rejection by a source parser.
+    const auto key32 = load_compiled(paths[2]), unsigned_value = load_compiled(paths[3]);
+    const auto wrong_name = load_compiled(paths[4]);
+    check(type(*key32, raw(*key32,name).parameter_types.at(1), Unsigned, 32), "wrong key negative did not compile");
+    check(type(*unsigned_value, raw(*unsigned_value,name).success_type, Unsigned, 64), "wrong result negative did not compile");
+    check(raw(*wrong_name,"neura.service.scoped.lookup.read_i64_alt").interface_version == 4, "wrong name negative did not compile");
+    for (const auto& denied : {key32,unsigned_value,wrong_name})
+        rejects([&] { (void)New::verify(denied); }, "V4 admitted alternate stock SDK signature");
+    std::cout << "stock SDK preflight: V4 six imports; V3 and three real alternate signatures rejected\n";
+}
+}
+
+int main(int argc, char** argv) {
+    try {
+        if (argc == 1) { profiles(); envelopes(); }
+        else if (argc == 7 && std::string_view(argv[1]) == "--compiled-v4") compiled(argv+2);
+        else throw std::invalid_argument("expected --compiled-v4 <v4> <v3> <key32> <unsigned-value> <wrong-name>");
+        return 0;
+    }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }

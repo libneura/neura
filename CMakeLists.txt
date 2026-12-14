@@ -2815,6 +2815,16 @@ if(BUILD_TESTING AND NEURA_SDK)
                 --work "${CMAKE_CURRENT_BINARY_DIR}/server-prepared-scoped-duplex-test")
             set_tests_properties(server-prepared-scoped-duplex PROPERTIES TIMEOUT 65 SKIP_RETURN_CODE 77)
         endif()
+        if(TARGET neura_scoped_lookup_profile_tests AND TARGET neurac)
+            add_test(NAME server-private-scoped-lookup-sdk COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-lookup-preflight
+                --neura "$<TARGET_FILE:neura>" --neurac "$<TARGET_FILE:neurac>"
+                --stdlib "${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
+                --fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/fixtures"
+                --fixture "$<TARGET_FILE:neura_scoped_lookup_profile_tests>"
+                --work "${CMAKE_CURRENT_BINARY_DIR}/server-private-scoped-lookup-sdk-test")
+            set_tests_properties(server-private-scoped-lookup-sdk PROPERTIES TIMEOUT 150 LABELS nvm-scheduler-diagnostics)
+        endif()
         if(TARGET neura-private-staged-service AND TARGET neurac)
             add_test(NAME server-private-staged-service-runner COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/server/scoped_heap_app.py" --private-staged-runner

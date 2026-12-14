@@ -10,6 +10,41 @@ import dynamic_scoped_app
 import private_staged_runner
 
 
+def lookup_preflight(args, root, bin_dir, library):
+    fixtures = args.fixtures.resolve()
+    modules = library / "std" / "service"
+    modules.mkdir(parents=True, exist_ok=True)
+    legacy = modules / "scoped-duplex.nra"
+    preview = modules / "scoped-lookup.nra"
+    assert not legacy.exists() and not preview.exists(), "preflight must not shadow a shipped module"
+    shutil.copy2(fixtures / "scoped-duplex-abi-v3.nra", legacy)
+    v4_binding = (fixtures / "scoped-lookup-abi-v4.nra").read_text()
+    v4_app = (fixtures / "scoped-lookup-app-v4.nra").read_text()
+
+    def build(source, name):
+        image = root / f"{name}.nvr"
+        subprocess.run([bin_dir / "neura", "build", source, "-o", image], check=True, timeout=25)
+        return image
+
+    def changed(source, old, new):
+        assert source.count(old) == 1, old
+        return source.replace(old, new, 1)
+
+    v3 = build(fixtures / "scoped-duplex-app-v3.nra", "lookup-v3")
+    preview.write_text(v4_binding)
+    good = build(fixtures / "scoped-lookup-app-v4.nra", "lookup-v4")
+    key_app = root / "lookup-key32.nra"
+    key_app.write_text(changed(v4_app, "7 as uint64", "7 as uint32"))
+    preview.write_text(changed(v4_binding, "key: uint64", "key: uint32"))
+    key32 = build(key_app, "lookup-key32")
+    preview.write_text(changed(v4_binding, "Ok(int64)", "Ok(uint64)"))
+    unsigned_value = build(fixtures / "scoped-lookup-app-v4.nra", "lookup-unsigned-value")
+    preview.write_text(changed(v4_binding, "scoped.lookup.read_i64\"", "scoped.lookup.read_i64_alt\""))
+    wrong_name = build(fixtures / "scoped-lookup-app-v4.nra", "lookup-wrong-name")
+    subprocess.run([args.fixture, "--compiled-v4", good, v3, key32, unsigned_value, wrong_name],
+                   check=True, timeout=10)
+
+
 def main():
     parser = argparse.ArgumentParser()
     for argument in ("neura", "neurac", "stdlib", "fixtures", "fixture", "work"):
@@ -25,6 +60,7 @@ def main():
     profiles.add_argument("--scoped-duplex-v3", action="store_true")
     profiles.add_argument("--private-staged-runner", action="store_true")
     profiles.add_argument("--private-staged-canary", action="store_true")
+    profiles.add_argument("--private-lookup-preflight", action="store_true")
     args = parser.parse_args()
 
     duplex = args.scoped_duplex_v3 or args.private_staged_runner or args.private_staged_canary
@@ -40,6 +76,9 @@ def main():
             (bin_dir / "lib").symlink_to(shared_libs, target_is_directory=True)
         library = root / "stdlib"
         shutil.copytree(args.stdlib, library)
+        if args.private_lookup_preflight:
+            lookup_preflight(args, root, bin_dir, library)
+            return
         stream_v2 = args.scoped_stream_v2 or args.confined_stream_v2
         overlay = "scoped-duplex" if duplex else "scoped-stream" if stream_v2 else "scoped-app"
         preview = library / "std" / "service" / f"{overlay}.nra"

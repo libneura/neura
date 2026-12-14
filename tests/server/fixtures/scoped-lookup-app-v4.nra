@@ -1,0 +1,77 @@
+import Std.Program as program;
+import Std.Concurrent.Guarded as guarded;
+import Std.Service.ScopedLookup as wire;
+
+const State = class (
+    let count: int;
+    export const init = func() { count = 10; };
+    export const increment = func() -> int { count += 1; return count; };
+);
+const create = func -> State => new State();
+const increment = func(state: State) -> int => state.increment();
+const request = func(state: guarded.Guarded<State>, descriptor: (uint64, string, List<uint8>)) {
+    match (wire.permit(descriptor[0])) {
+        wire.Done.Error(_) => { return; },
+        wire.Done.Ok => {},
+    }
+    // Keep this diagnostic inside the existing request-step allowance.
+    // Three-byte probes check every byte, including NUL. The cap probe
+    // checks the byte count plus both buffer ends without a hot loop.
+    last length = descriptor[2].length;
+    let checksum = descriptor[2][0] as int;
+    if (length > 1) { checksum += descriptor[2][length - 1] as int; }
+    if (length == 3) { checksum += descriptor[2][1] as int; }
+    let lookup = "no-lookup";
+    if (descriptor[1] == "/?lookup") {
+        lookup = match (wire.read_i64(descriptor[0], 7 as uint64)) {
+            wire.Lookup.Ok(value) => "value:" + value.to_string(),
+            wire.Lookup.Error(code) => "error:" + code.to_string(),
+        };
+    }
+    last count = state.with<int>(increment);
+    match (wire.open(descriptor[0], 200 as uint32)) {
+        wire.Done.Error(_) => { return; },
+        wire.Done.Ok => {},
+    }
+    last prefix = descriptor[1] + ":" + count.to_string() + ":" +
+        descriptor[2].length.to_string() + ":" + checksum.to_string() + ":" + lookup;
+    match (wire.chunk(descriptor[0], prefix)) {
+        wire.Done.Error(_) => { return; },
+        wire.Done.Ok => {},
+    }
+    match (wire.chunk(descriptor[0], "|done")) {
+        wire.Done.Error(_) => { return; },
+        wire.Done.Ok => {},
+    }
+    let _ = wire.close(descriptor[0]);
+};
+const accepted = func(state: guarded.Guarded<State>, descriptor: (uint64, string, List<uint8>)) -> bool {
+    request(state, descriptor);
+    return true;
+};
+const one = func(state: guarded.Guarded<State>) -> bool => match (wire.receive()) {
+    wire.Assigned.Ok(descriptor) => accepted(state, descriptor),
+    wire.Assigned.Error(_) => false,
+};
+const lane = func(state: guarded.Guarded<State>) -> bool {
+    let running = true;
+    while (running) {
+        scope {
+            last request_scope = spawn one(state);
+            running = request_scope.join();
+        }
+    }
+    return true;
+};
+let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last state = guarded.create<State>(create);
+        scope {
+            last first = spawn lane(state);
+            last second = spawn lane(state);
+            let _ = first.join();
+            let _ = second.join();
+        }
+        return program.ExitCode.Ok;
+    };
+);

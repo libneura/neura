@@ -1035,6 +1035,14 @@ authenticate the process, prove the actual live VM request receipt,
 revalidate cancellation and deadlines, and retire physical provider
 debt independently of the wire and VM receipts.
 
+The stock SDK preflight builds a private six-import App with a signed
+lookup result and a distinct typed error arm. It loads the resulting
+NVR and checks that an actual host-call exit uses both result destinations.
+It separately builds and loads V3 and three alternate V4 signatures (key
+width, result signedness and import name); these must not acquire V4
+authority. The test overlays only a private copy of the standard library
+and does not evaluate the App, launch a service or query a database.
+
 A native host-relay fixture composes these receipts with the pinned
 SQLite lookup. Each admitted route has at most one fixed result mailbox;
 it retains the exact Return over nonblocking transport backpressure.

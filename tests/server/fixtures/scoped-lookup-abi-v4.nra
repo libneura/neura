@@ -1,0 +1,12 @@
+// Private SDK test overlay only; never copied into the installed SDK.
+export let ScopedLookup = module (
+    export const Assigned = enum (Ok((uint64, string, List<uint8>)), Error(uint32));
+    export const Lookup = enum (Ok(int64), Error(uint32));
+    export const Done = enum (Ok, Error(uint32));
+    export let receive = func() -> Assigned host("neura.service.scoped.lookup.receive", 4);
+    export let permit = func(ticket: uint64) -> Done host("neura.service.scoped.lookup.permit", 4);
+    export let open = func(ticket: uint64, status: uint32) -> Done host("neura.service.scoped.lookup.open", 4);
+    export let chunk = func(ticket: uint64, body: string) -> Done host("neura.service.scoped.lookup.chunk", 4);
+    export let read_i64 = func(ticket: uint64, key: uint64) -> Lookup host("neura.service.scoped.lookup.read_i64", 4);
+    export let close = func(ticket: uint64) -> Done host("neura.service.scoped.lookup.close", 4);
+);diff --git a/tests/server/fixtures/scoped-lookup-app-v4.nra b/tests/server/fixtures/scoped-lookup-app-v4.nra

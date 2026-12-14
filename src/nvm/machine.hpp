@@ -420,6 +420,11 @@ struct ReferencePairReservationEvidence {
     unsigned native_writer_projection_rows = 0;
     unsigned native_writer_computed_rhs = 0;
     unsigned native_writer_projection_revoked = 0;
+    bool use_worker_writer_snapshot = false;
+    bool refuse_first_writer_snapshot = false;
+    unsigned native_writer_snapshot_refusals = 0;
+    unsigned native_writer_snapshot_stale_refusals = 0;
+    unsigned native_writer_snapshot_stores = 0;
 };
 
 // Private Tier-0 proof: prepare bounded scalar Spawn storage separately from

@@ -305,6 +305,52 @@ void actual_heap_handoff() {
     expect(*result, std::move(initial));
 }
 
+// A real owner scalar field overwrite while the copied helper still has
+// an unread typed node. The scalar bits name a real unreachable handle;
+// neither this overwrite nor its shared initialization word creates an edge.
+void pending_worker_scalar_heap_word() {
+    using neura::nvm::Heap;
+    Heap heap;
+    Index cards(4);
+    const auto root=heap.create_object(0,2);
+    const auto live=heap.create_object(1,0);
+    const auto dead=heap.create_object(1,0);
+    check(cards.publish({})==root && cards.publish({})==live && cards.publish({})==dead,
+          "exact heap/card owners separated");
+    heap.set_field(heap.find(root),0,live);
+    heap.set_field(heap.find(root),1,INT64_C(-7));
+    check(cards.replace(static_cast<Id>(root),std::array<Id,1>{static_cast<Id>(live)}),
+          "root card not seeded");
+    const std::array<Id,1> roots{static_cast<Id>(root)};
+    auto ticket=cards.begin(roots);
+    check(static_cast<bool>(ticket),"pending scalar-cut ticket creation failed");
+    std::latch pending(1), resume(1);
+    Mark first=Mark::Cancelled;
+    std::jthread worker([&] {
+        first=ticket->step(1);
+        pending.count_down();
+        resume.wait();
+        finish_on_worker(ticket,1);
+    });
+    pending.wait();
+    const auto item=heap.find(root);
+    // The owner changes only an already initialized signed i64 field.
+    heap.set_field(item,1,dead);
+    resume.count_down();
+    worker.join();
+    auto closed=cards.finish_current(ticket,roots);
+    check(first==Mark::Pending && closed && heap.initialized(item,1) && heap.field(item,1)==dead,
+          "scalar owner mutation lost unchanged pending copied custody");
+    check(heap.install_rooted_closure_cut(closed->frontier(),closed->exact().reachable,roots,
+        [&](Heap::Ref ref,const auto& visit) {
+            if (heap.type(ref)==0) heap.visit_fields_reverse(ref,std::array<std::size_t,1>{0},visit);
+        }),"actual live typed frontier changed after a scalar store");
+    std::vector<std::uint64_t> removed;
+    heap.sweep([&](auto h,auto){removed.push_back(h);});
+    check(removed==std::vector<std::uint64_t>{dead} && heap.find(root) && heap.find(live) && !heap.find(dead) &&
+          heap.field(heap.find(root),1)==dead,"scalar look-alike kept a handle alive or lost the stored bits");
+}
+
 // Exercise the existing physical handoff with the checked rooted mask,
 // before any canonical serial mark. This is a Heap composition test,
 // not permission to combine the two application execution modes.
@@ -457,6 +503,7 @@ int main() {
         exact_physical_rooted_closure();
         detach_pending_copied_cut();
         actual_heap_handoff();
+        pending_worker_scalar_heap_word();
         rooted_mask_to_detached_sweep();
         repeated_concurrent_differential();
         refusal_and_lifetime();

@@ -386,6 +386,8 @@ struct ScalarGraphExit {
 };
 
 constexpr std::size_t scalar_slice_max_slots = 128;
+constexpr std::size_t scalar_graph_max_inputs = 1024;
+constexpr std::size_t scalar_graph_max_nodes = 4096;
 
 struct ScalarGraphBlock {
     struct Write {
@@ -1265,6 +1267,10 @@ public:
         const bool closure=trial && std::string_view(trial)=="1";
         const bool early=closure && preview && std::string_view(preview)=="1";
         const bool detach=early && release && std::string_view(release)=="1";
+        const auto* scalar=std::getenv("NEURA_EXPERIMENT_GC_EARLY_SCALAR_WRITE");
+        const bool scalar_write=early && scalar && std::string_view(scalar)=="1";
+        if (detach && scalar_write)
+            throw std::invalid_argument("early scalar heap write verification excludes detached release");
         // Positive allowlist: anything with another route to managed
         // writes, object identities/aliases or retention is ineligible.
         if (item_ || image_.native_library || !image_.callbacks.empty() || !image_.imports.empty() ||
@@ -1352,7 +1358,7 @@ public:
             }
         try {
             concurrent_object_probe_=std::make_unique<detail::ConcurrentObjectMarkProbe>(
-                detail::ConcurrentEdgeCards::max_cards,closure,early,detach);
+                detail::ConcurrentEdgeCards::max_cards,closure,early,detach,scalar_write);
         } catch (const std::bad_alloc&) {
             std::fputs("gc-object-shadow: disabled (initial bounded allocation failed)\n", stderr);
         }
@@ -1757,8 +1763,9 @@ public:
             const auto& pair = *limits_.reference_pair_reservation;
             const auto width = pair.native_scalar_width;
             if ((pair.use_worker_writer_projection && !pair.verify_native_scalar_object_stores) ||
-                (!pair.use_worker_writer_projection &&
-                 (pair.witness_worker_writer_projection || pair.refuse_first_worker_writer_projection)))
+                (!pair.use_worker_writer_projection && (pair.witness_worker_writer_projection ||
+                 pair.refuse_first_worker_writer_projection || pair.use_worker_writer_snapshot)) ||
+                (pair.refuse_first_writer_snapshot && !pair.use_worker_writer_snapshot))
                 throw std::invalid_argument("worker writer projection requires the isolated ordinary scalar object writer");
             if (pair.verify_native_scalar_object_stores &&
                 (!pair.verify_native_stores || pair.verify_native_writer_handoff || pair.verify_native_join_park ||
@@ -4494,6 +4501,35 @@ private:
                !escrow_root_table_ && !image_.transferable_layouts && image_.imports.empty();
     }
 
+    static bool early_scalar_heap_word(const nvr::Type& t) {
+        return t.kind==nvr::TypeKind::Signed && t.width==64;
+    }
+
+    bool early_scalar_heap_write_shape(const nvr::Exit& exit) const {
+        return exit.kind==nvr::ExitKind::State && exit.operation==nvr::StateOp::WriteField &&
+               exit.arguments.size()==2 &&
+               type(exit.arguments[0].type).kind==nvr::TypeKind::Object &&
+               early_scalar_heap_word(type(exit.arguments[1].type));
+    }
+
+    // Called only after the normal checked receiver is resolved. Never
+    // perform another lookup, call a guest hook, inspect the previous word,
+    // or interpret the materialized scalar bits as an object identity.
+    bool qualify_early_scalar_heap_write(const nvr::Exit& exit,Heap::Ref item) {
+        auto& proof=*concurrent_object_probe_;
+        if (!proof.early_live()) return false;
+        const bool allowed=proof.allows_scalar_write() && early_scalar_heap_write_shape(exit) &&
+            exact_object_closure_context() && !heap_.has_storage_aliases() &&
+            !heap_.has_published_storage(item) && !heap_.in_region(item) &&
+            heap_.kind(item)==EntryKind::Object && heap_.type(item)==type(exit.arguments[0].type).reference &&
+            exit.immediate<heap_.field_count(item) && heap_.field_count(item)<=ObjectMark::max_edges &&
+            exit.immediate<image_.layouts[heap_.type(item)].fields.size() &&
+            early_scalar_heap_word(type(image_.layouts[heap_.type(item)].fields[exit.immediate])) &&
+            heap_.initialized(item,exit.immediate);
+        if (!allowed) proof.revoke_early();
+        return allowed;
+    }
+
     void note_early_object_exit(const Frame& frame,const nvr::Exit& exit) {
         auto& proof=*concurrent_object_probe_;
         if (!proof.early_enabled() || !proof.active()) return;
@@ -4526,7 +4562,12 @@ private:
                 exit.operation==nvr::StateOp::ConcatText &&
                 exit.arguments.size()>=2 && exit.arguments.size()<=ObjectMark::max_concat_operands)
                 to_soft_cut=true;
-            if (!to_soft_cut) proof.revoke_early();
+            // A single exact scalar overwrite can preserve this ticket.
+            // Shape is only a precondition; the actual State handler must
+            // still validate live typed physical storage before committing.
+            const bool defer_to_write=scalar_slots && proof.allows_scalar_write() &&
+                early_scalar_heap_write_shape(exit);
+            if (!to_soft_cut && !defer_to_write) proof.revoke_early();
         }
         if (proof.preview_after_scalar(scalar)) {
             const auto roots=visit_object_probe_roots({},nullptr);
@@ -8830,7 +8871,9 @@ private:
         const auto& block = fn.blocks[cursor];
         if (block.graph >= image_.graphs.size() || block.exits.empty() || block.exits.size() > 8) return false;
         const auto& graph = image_.graphs[block.graph];
-        if (graph.input_lanes > 1024 || (!terminal_wake && !terminal_join && !allow_empty_graph && graph.nodes.empty()) || graph.nodes.size() > 4096 ||
+        if (graph.input_lanes > scalar_graph_max_inputs ||
+            (!terminal_wake && !terminal_join && !allow_empty_graph && graph.nodes.empty()) ||
+            graph.nodes.size() > scalar_graph_max_nodes ||
             graph.outputs.size() > 1024 || block.inputs.size() > ScalarSliceJob::max_slots) return false;
         std::size_t edges = 0, high_water = graph.input_lanes;
         for (const auto& node : graph.nodes) {
@@ -10611,7 +10654,7 @@ private:
         struct Object {
             static constexpr unsigned max_rows = 8, max_assignments = 8;
             struct Row {
-                enum class Kind { Scalar, Store, Poll };
+                enum class Kind { Scalar, SnapshotRead, Store, Poll };
                 std::uint32_t pc = 0, resume = 0;
                 Kind kind = Kind::Scalar;
                 unsigned count = 0;
@@ -10630,6 +10673,12 @@ private:
             bool sealed_projection = false;
             bool worker_rhs = false;
             unsigned worker_rows = 0;
+            struct ReadSnapshot {
+                std::uint64_t handle, bits, collection, version, handle_frontier;
+                Heap::Ref backing;
+                std::uint32_t receiver_slot, receiver_type, layout, field, pc, resume, result_slot, result_type;
+            };
+            std::optional<ReadSnapshot> snapshot{};
         };
 
         unsigned credits(unsigned quantum) const noexcept {
@@ -10744,6 +10793,13 @@ private:
         static constexpr unsigned max_descriptors = 16;
         struct Descriptor {
             std::uint32_t pc = nvr::absent;
+            struct Read {
+                std::uint64_t bits;
+                std::uint32_t result, resume;
+                const nvr::Graph* identity;
+            };
+            std::optional<Read> read;
+            bool refused_read = false;
             std::optional<ScalarGraphBlock> graph;
             std::array<nvr::ExitKind, 8> kinds{};
             std::array<bool, 8> polls{};
@@ -10758,7 +10814,8 @@ private:
         unsigned count = 0;
         std::array<std::uint64_t, ScalarSliceJob::max_slots> slots{};
         std::array<bool, ScalarSliceJob::max_slots> initialized{}, rewritten{}, computed{};
-        bool trapped = false, store_computed = false;
+        bool trapped = false, store_computed = false, store_from_snapshot = false, refused_read = false;
+        unsigned selected_read = max_descriptors;
         Row store_row{};
         std::optional<std::uint64_t> store_word;
         std::uint32_t store_exit = nvr::absent;
@@ -10771,12 +10828,35 @@ private:
             job.slots = original;
             job.initialized = original_init;
             auto pc = start;
+            std::array<bool, ScalarSliceJob::max_slots> from_snapshot{};
+            std::array<bool, scalar_graph_max_inputs + scalar_graph_max_nodes> wire_from_snapshot{};
             while (count < rows.size()) {
                 const auto d = std::ranges::find(descriptors, pc, &Descriptor::pc);
                 if (d == descriptors.end() ||
                     std::ranges::any_of(std::span(rows).first(count), [pc](const auto& row) { return row.pc == pc; }))
                     return;
-                if (!d->graph) return;
+                if (d->read) {
+                    if (selected_read != max_descriptors) return; // At most one selected ReadField.
+                    selected_read = static_cast<unsigned>(d - descriptors.begin());
+                    const auto& read = *d->read;
+                    source_graphs[count] = read.identity;
+                    selected_exits[count] = 0;
+                    auto& row = rows[count++];
+                    row.pc = pc;
+                    row.resume = read.resume;
+                    row.kind = Row::Kind::SnapshotRead;
+                    row.assignments[row.count++] = {read.result, read.bits};
+                    job.slots[read.result] = read.bits;
+                    job.initialized[read.result] = rewritten[read.result] = true;
+                    from_snapshot[read.result] = true;
+                    computed[read.result] = false;
+                    pc = read.resume;
+                    continue;
+                }
+                if (!d->graph) {
+                    refused_read = d->refused_read;
+                    return;
+                }
                 job.blocks[0] = std::move(*d->graph); // All vectors were allocated before dispatch.
                 auto& block = job.blocks[0];
                 job.cursor = pc;
@@ -10802,12 +10882,34 @@ private:
                 const bool store = exit.writer_value.has_value();
                 if ((!store && d->kinds[selected] != nvr::ExitKind::Continue) || d->polls[selected] ||
                     exit.assignments.size() > Row{}.assignments.size() || exit.resume == pc) return;
+                if (selected_read != max_descriptors) {
+                    // Track a selected numeric def-use path, not a second
+                    // evaluation. Graph source indexes are already verified.
+                    std::size_t input = 0;
+                    for (const auto& operand : block.inputs) {
+                        const bool depends = operand.kind == nvr::ValueKind::Slot && from_snapshot[operand.index];
+                        for (unsigned j = 0; j < operand.width; ++j) wire_from_snapshot[input++] = depends;
+                    }
+                    for (const auto& node : block.graph->nodes) {
+                        wire_from_snapshot[input++] = std::ranges::any_of(node.edges, [&](const auto& edge) {
+                            return edge.weight && wire_from_snapshot[edge.source];
+                        });
+                    }
+                }
+                const auto crosses_snapshot = [&](const auto& state, const ScalarOperand& value) {
+                    if (selected_read == max_descriptors) return false;
+                    if (value.kind == nvr::ValueKind::Slot) return state[value.index];
+                    if (value.kind != nvr::ValueKind::Lanes) return false;
+                    return std::ranges::any_of(std::span(block.graph->outputs).subspan(value.index, value.width),
+                        [&](auto wire) { return wire_from_snapshot[wire]; });
+                };
                 if (store) {
                     const auto& rhs = *exit.writer_value;
                     store_word = job.read(rhs, block);
                     if (!store_word) return;
                     store_computed = rhs.kind == nvr::ValueKind::Lanes ||
                         (rhs.kind == nvr::ValueKind::Slot && computed[rhs.index]);
+                    store_from_snapshot = crosses_snapshot(from_snapshot, rhs);
                     store_graph = block.graph;
                     store_exit = selected;
                 } else {
@@ -10824,12 +10926,14 @@ private:
                 // Simultaneous RHS values and provenance were resolved before
                 // any destination changes. A selected row cannot be itself.
                 const auto previous = computed;
+                const auto previous_read = from_snapshot;
                 for (unsigned i = 0; i < exit.assignments.size(); ++i) {
                     const auto& [slot, rhs] = exit.assignments[i];
                     job.slots[slot] = block.writes[i].value;
                     job.initialized[slot] = rewritten[slot] = true;
                     computed[slot] = rhs.kind == nvr::ValueKind::Lanes ||
                         (rhs.kind == nvr::ValueKind::Slot && previous[rhs.index]);
+                    from_snapshot[slot] = crosses_snapshot(previous_read, rhs);
                 }
                 if (store) {
                     endpoint = pc;
@@ -10846,9 +10950,55 @@ private:
         std::uint64_t task, scope, steps, collection, tick, frame_charged;
         std::size_t depth;
         std::uint32_t function;
+        std::array<std::optional<ReservedReferenceTurn::Object::ReadSnapshot>, FrozenWriterPrefix::max_descriptors>
+            snapshots{};
     };
 
-    std::optional<WriterPrefixStamp> freeze_writer_prefix(std::uint64_t id, FrozenWriterPrefix& prefix) {
+    using WriterReadSnapshot = ReservedReferenceTurn::Object::ReadSnapshot;
+
+    std::optional<WriterReadSnapshot> capture_writer_read(const nvr::Function& fn, const FrameStack& stack,
+                                                     std::uint32_t pc, const nvr::Exit& read) {
+        const auto receiver = read.arguments.front();
+        const auto depth = stack.size() - 1;
+        if (receiver.kind != nvr::ValueKind::Slot || receiver.index >= fn.frame_types.size() ||
+            !stack.initialized(depth)[receiver.index] || type(receiver.type).kind != nvr::TypeKind::Object ||
+            !types_.same(receiver.type, fn.frame_types[receiver.index])) return {};
+        const auto handle = stack.slots(depth)[receiver.index];
+        const Heap& heap = heap_;
+        const auto ref = heap.find(handle);
+        if (!ref || !compatible(ref, receiver.type) || heap.kind(ref) != EntryKind::Object ||
+            heap.in_region(ref) || heap.has_published_storage(ref) || scheduler_object(handle)) return {};
+        const auto layout = heap.type(ref);
+        const auto& fields = image_.layouts[layout].fields;
+        if (fields.size() != heap.field_count(ref) || read.immediate >= fields.size()) return {};
+        const auto field_type = fields[read.immediate];
+        if (!detached_scalar(field_type) || !types_.same(field_type, fn.frame_types[read.result_slot]) ||
+            !heap.initialized(ref, read.immediate)) return {};
+        return WriterReadSnapshot{handle, heap.field(ref, read.immediate), collections_, reference_pair_attempts_,
+            heap.last_handle(), ref, receiver.index, receiver.type, layout, read.immediate, pc, read.resume,
+            read.result_slot, field_type};
+    }
+
+    // The lookup precedes comparison with the authority-only Ref; a new
+    // handle/collection/publication/version cannot reuse a read capability.
+    // Called both at authorization and after all owners have armed, while
+    // none can yet write. The rooted original frame may then be in escrow.
+    bool writer_read_matches(const WriterReadSnapshot& snapshot, const FrameStack& stack) const {
+        const Heap& heap = heap_;
+        if (stack.empty() || snapshot.version != reference_pair_attempts_ ||
+            snapshot.collection != collections_ || snapshot.handle_frontier != heap.last_handle() ||
+            heap.has_storage_aliases() || !stack.initialized(stack.size() - 1)[snapshot.receiver_slot] ||
+            stack.slots(stack.size() - 1)[snapshot.receiver_slot] != snapshot.handle) return false;
+        const auto ref = heap.find(snapshot.handle);
+        if (!ref || ref != snapshot.backing || heap.kind(ref) != EntryKind::Object ||
+            heap.type(ref) != snapshot.layout || heap.in_region(ref) || heap.has_published_storage(ref) ||
+            snapshot.field >= heap.field_count(ref) || !compatible(ref, snapshot.receiver_type) ||
+            !heap.initialized(ref, snapshot.field)) return false;
+        return heap.field(ref, snapshot.field) == snapshot.bits;
+    }
+
+    std::optional<WriterPrefixStamp> freeze_writer_prefix(std::uint64_t id, FrozenWriterPrefix& prefix,
+                                                         bool allow_snapshot) {
         auto& task = scheduler_->tasks.at(id);
         const auto& stack = task.continuation.suspended();
         if (!id || !task.started || task.state != TaskState::Runnable || task.deferred_fault ||
@@ -10870,12 +11020,35 @@ private:
         pending[0] = frame.block;
         std::size_t size = 1;
         prefix.descriptors.reserve(pending.size());
+        WriterPrefixStamp stamp{id, task.context, steps_, collections_, scheduler_->ticks, stack.charged,
+                                depth, frame.function};
         bool has_store = false;
         for (std::size_t i = 0; i < size; ++i) {
             const auto pc = pending[i];
             const auto& block = fn.blocks[pc];
             auto& d = prefix.descriptors.emplace_back();
             d.pc = pc;
+            if (allow_snapshot && block.exits.size() == 1 && block.exits.front().kind == nvr::ExitKind::State &&
+                block.exits.front().operation == nvr::StateOp::ReadField) {
+                const auto& exit = block.exits.front();
+                const auto& graph = image_.graphs[block.graph];
+                d.refused_read = true;
+                if (!exit.poll && exit.arguments.size() == 1 && exit.result_slot < fn.frame_types.size() &&
+                    exit.resume < fn.blocks.size() && exit.resume != pc && exit.assignments.empty() &&
+                    block.inputs.empty() && !graph.input_lanes && graph.nodes.empty() && graph.outputs.empty()) {
+                    if (auto read = capture_writer_read(fn, stack, pc, exit)) {
+                        stamp.snapshots[i] = *read;
+                        d.read = FrozenWriterPrefix::Descriptor::Read{read->bits, read->result_slot, read->resume, &graph};
+                        d.refused_read = false;
+                    }
+                    // Preserve the syntactic frontier even if a selected
+                    // read lacks usable data. The worker refuses that row.
+                    if (size < pending.size() && std::ranges::find(pending.begin(), pending.begin() + size,
+                                                                    exit.resume) == pending.begin() + size)
+                        pending[size++] = exit.resume;
+                }
+                continue;
+            }
             if (!prepare_scalar_block(fn, pc, d.graph.emplace(), false, false, true, true, true)) {
                 d.graph.reset();
                 continue;
@@ -10888,13 +11061,18 @@ private:
                 if (exit.kind != nvr::ExitKind::Continue || exit.poll ||
                     std::ranges::find(pending.begin(), pending.begin() + size, exit.resume) != pending.begin() + size)
                     continue;
-                if (size == pending.size()) return {};
+                // Snapshot mode may also reach validation reads on the
+                // final loop-exit branch. A truncated immutable frontier
+                // is valid, but taking any omitted path refuses on worker.
+                if (size == pending.size()) {
+                    if (!allow_snapshot) return {};
+                    continue;
+                }
                 pending[size++] = exit.resume;
             }
         }
         if (!has_store) return {};
-        return WriterPrefixStamp{id, task.context, steps_, collections_, scheduler_->ticks, stack.charged,
-                                 depth, frame.function};
+        return stamp;
     }
 
     bool revalidate_writer_prefix(const WriterPrefixStamp& stamp, const FrozenWriterPrefix& prefix,
@@ -10925,10 +11103,22 @@ private:
             const auto index = prefix.selected_exits[i];
             if (prefix.source_graphs[i] != &image_.graphs[block.graph] || index >= block.exits.size()) return false;
             const auto& exit = block.exits[index];
-            if (exit.kind != nvr::ExitKind::Continue || exit.poll || exit.resume != row.resume ||
-                exit.assignments.size() != row.count) return false;
-            for (unsigned j = 0; j < row.count; ++j)
-                if (exit.assignments[j].slot != row.assignments[j].first) return false;
+            if (row.kind == FrozenWriterPrefix::Row::Kind::SnapshotRead) {
+                if (prefix.selected_read >= stamp.snapshots.size() || !stamp.snapshots[prefix.selected_read]) return false;
+                const auto& read = *stamp.snapshots[prefix.selected_read];
+                if (read.pc != row.pc || read.resume != row.resume || exit.kind != nvr::ExitKind::State ||
+                    exit.operation != nvr::StateOp::ReadField || exit.poll || exit.arguments.size() != 1 ||
+                    exit.arguments[0].kind != nvr::ValueKind::Slot || exit.arguments[0].index != read.receiver_slot ||
+                    exit.arguments[0].type != read.receiver_type || exit.immediate != read.field ||
+                    exit.result_slot != read.result_slot || !types_.same(types[read.result_slot], read.result_type) ||
+                    row.count != 1 || row.assignments[0] != std::pair{read.result_slot, read.bits} ||
+                    !writer_read_matches(read, stack)) return false;
+            } else {
+                if (exit.kind != nvr::ExitKind::Continue || exit.poll || exit.resume != row.resume ||
+                    exit.assignments.size() != row.count) return false;
+                for (unsigned j = 0; j < row.count; ++j)
+                    if (exit.assignments[j].slot != row.assignments[j].first) return false;
+            }
             pc = row.resume;
         }
         if (prefix.endpoint == nvr::absent) return true;
@@ -10975,7 +11165,12 @@ private:
         if (prefix) {
             if (!stamp || !revalidate_writer_prefix(*stamp, *prefix, id, task, stack)) return {};
             if (prefix->trapped) ++evidence.native_scalar_object_trap_refusals;
+            if (prefix->refused_read) ++evidence.native_writer_snapshot_refusals;
             if (prefix->endpoint == nvr::absent || prefix->count >= proof.rows.size()) return {};
+            if (prefix->selected_read < stamp->snapshots.size()) {
+                if (!stamp->snapshots[prefix->selected_read] || !prefix->store_from_snapshot) return {};
+                proof.snapshot = stamp->snapshots[prefix->selected_read];
+            }
             proof.count = prefix->count;
             proof.rows = prefix->rows;
             proof.worker_rows = prefix->count + 1;
@@ -11014,6 +11209,11 @@ private:
                     return {};
                 }
                 const auto layout = heap_.type(backing);
+                if (!turn && proof.snapshot &&
+                    (handle != proof.snapshot->handle || backing != proof.snapshot->backing || layout != proof.snapshot->layout)) {
+                    ++evidence.native_writer_snapshot_refusals;
+                    return {};
+                }
                 if (turn) {
                     const auto original = heap_.find(turn->handle);
                     if (!original || (backing == original && (handle != turn->handle || turn->index == store.immediate)))
@@ -16641,7 +16841,28 @@ private:
                         for (std::size_t j = 0; j < i; ++j)
                             if (lanes[i].thread == lanes[j].thread) std::terminate();
                     }
-                    granted = gate->grant_prepared_pair();
+                    bool fresh = true;
+                    for (std::size_t i = 0; i < width; ++i) {
+                        const auto* snapshot = turns[i]->object && turns[i]->object->snapshot
+                            ? &*turns[i]->object->snapshot : nullptr;
+                        if (!snapshot) continue;
+                        if (!writer_read_matches(*snapshot, *detached[i])) {
+                            fresh = false;
+                            break;
+                        }
+                        if (evidence.refuse_first_writer_snapshot && !evidence.native_writer_snapshot_stale_refusals) {
+                            auto stale = *snapshot;
+                            ++stale.version;
+                            if (writer_read_matches(stale, *detached[i])) std::terminate();
+                            fresh = false;
+                            break;
+                        }
+                    }
+                    if (!fresh) {
+                        ++evidence.native_writer_snapshot_stale_refusals;
+                        if (!gate->abort_prepared_pair()) std::terminate();
+                    }
+                    granted = fresh && gate->grant_prepared_pair();
                     if (granted) {
                         // Both full turns' reserved logical credits are
                         // irrevocable. The authority retires them in
@@ -16722,6 +16943,7 @@ private:
                     const auto rows = turn->object->count;
                     evidence.native_writer_projection_rows += turn->object->worker_rows;
                     if (turn->object->worker_rhs) ++evidence.native_writer_computed_rhs;
+                    if (turn->object->snapshot) ++evidence.native_writer_snapshot_stores;
                     if (!evidence.native_scalar_object_min_rows || rows < evidence.native_scalar_object_min_rows)
                         evidence.native_scalar_object_min_rows = rows;
                     evidence.native_scalar_object_max_rows = std::max(evidence.native_scalar_object_max_rows, rows);
@@ -17591,7 +17813,7 @@ private:
                     return false;
                 }
                 for (unsigned i = 0; i < width; ++i) {
-                    stamps[i] = freeze_writer_prefix(ready[i], projections[i]);
+                    stamps[i] = freeze_writer_prefix(ready[i], projections[i], evidence.use_worker_writer_snapshot);
                     if (!stamps[i]) return false;
                 }
                 if (!project_writer_prefixes(std::span(projections).first(width), evidence)) return false;
@@ -19429,6 +19651,10 @@ private:
         }
         case nvr::StateOp::WriteField: {
             const auto item = state_receiver(exit, args[0]);
+#ifndef NEURA_WASM_RUNTIME
+            const bool early_scalar_write=concurrent_object_probe_ && concurrent_object_probe_->early_live() &&
+                qualify_early_scalar_heap_write(exit,item);
+#endif
             for (std::size_t i = 1; i < args.size(); ++i) {
                 const auto at = exit.immediate + static_cast<std::uint32_t>(i - 1);
                 if (gc_journal_active() && heap_.initialized(item, at) &&
@@ -19439,6 +19665,7 @@ private:
                 heap_.set_field(item, at, args[i]);
             }
 #ifndef NEURA_WASM_RUNTIME
+            if (early_scalar_write) concurrent_object_probe_->note_scalar_write();
             if (concurrent_object_probe_ && concurrent_object_probe_->active()) [[unlikely]] {
                 const auto& fields = image_.layouts[heap_.type(item)].fields;
                 const auto changed = std::span(fields).subspan(exit.immediate, args.size() - 1);

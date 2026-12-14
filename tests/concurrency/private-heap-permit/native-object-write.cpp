@@ -47,7 +47,8 @@ nvm::RunLimits settings() {
 
 Run run(const nvr::Image& image, unsigned mode, bool native, unsigned slice,
         bool withdraw = false, std::uint64_t cap = 100'000, unsigned width = 2, unsigned start_limit = 8,
-        unsigned heap_cells = 400, bool projected = false, bool revoke_projection = false) {
+        unsigned heap_cells = 400, bool projected = false, bool revoke_projection = false,
+        bool snapshot = false, bool stale_snapshot = false) {
     auto limits = settings();
     limits.max_steps = cap;
     limits.max_heap_cells = heap_cells;
@@ -60,6 +61,8 @@ Run run(const nvr::Image& image, unsigned mode, bool native, unsigned slice,
     out.evidence.use_worker_writer_projection = projected;
     out.evidence.witness_worker_writer_projection = projected;
     out.evidence.refuse_first_worker_writer_projection = revoke_projection;
+    out.evidence.use_worker_writer_snapshot = snapshot;
+    out.evidence.refuse_first_writer_snapshot = stale_snapshot;
     out.evidence.allocation_fence = &allocation_fence;
     if (native) limits.reference_pair_reservation = &out.evidence;
     limits.schedule = &out.schedule;
@@ -100,6 +103,71 @@ int main(int argc, char** argv) try {
     std::ifstream in(argv[1], std::ios::binary);
     const auto image = nvr::load(std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), {}));
     if (argc == 3) {
+        if (std::string_view(argv[2]) == "--worker-snapshot") {
+            for (const auto width : {3U, 4U}) {
+                const auto execute = [&](unsigned mode, bool native, unsigned slice, bool stale = false,
+                                         std::uint64_t cap = 100'000, bool snapshot = true) {
+                    return run(image, mode, native, slice, false, cap, width, 8, 400, native, false,
+                               native && snapshot, stale);
+                };
+                const auto reference = execute(0, false, 0);
+                const auto chosen = execute(0, true, 0);
+                parity(reference, chosen);
+                const auto& proof = chosen.evidence;
+                require(chosen.end.kind == Kind::Completed && !chosen.end.status && chosen.collections &&
+                        proof.native_grants && proof.native_writes == width * proof.native_grants &&
+                        proof.native_writer_snapshot_stores == proof.native_writes &&
+                        proof.native_writer_computed_rhs == proof.native_writes &&
+                        proof.native_writer_projection_rows > proof.native_writes &&
+                        proof.native_writer_projection_overlaps >= proof.native_grants &&
+                        proof.native_worker_starts == width && proof.native_worker_joins == width,
+                        "actual worker read-dependent RHS did not lead to canonical private field mutation");
+                const auto no_snapshot = execute(0, true, 0, false, 100'000, false);
+                parity(reference, no_snapshot);
+                require(!no_snapshot.evidence.native_writes, "unqualified managed read was not left to reference");
+                const auto stale = execute(0, true, 0, true);
+                parity(reference, stale);
+                require(stale.evidence.native_writer_snapshot_stale_refusals == 1 &&
+                        stale.evidence.returned_steps >= 4 * width && stale.evidence.native_writer_snapshot_stores,
+                        "stale read capability did not abort the armed cohort before any writes");
+                for (const auto mode : {1U, 2U, 3U, 4U}) {
+                    const auto refused = execute(mode, true, 0);
+                    parity(execute(mode, false, 0), refused);
+                    require(!refused.evidence.native_writes, "cancelled, aliased, trapped or foreign read committed a private write");
+                    if (mode == 2) require(refused.evidence.native_scalar_object_alias_refusals,
+                                           "actual aliased object read did not meet the ownership guard");
+                    if (mode == 3) require(refused.end.kind == Kind::Trapped && refused.end.trap.reason == 1 &&
+                                           refused.evidence.native_writer_projection_waves &&
+                                           refused.evidence.native_scalar_object_trap_refusals,
+                                           "actual checked read-dependent trap did not return to the oracle");
+                    if (mode == 4) require(refused.end.kind == Kind::Completed && !refused.end.status &&
+                                           refused.evidence.native_writer_snapshot_refusals,
+                                           "read of a different live backing was not refused");
+                    std::cout << "ordinary snapshot refusal width=" << width << " mode=" << mode
+                              << " foreign/refused=" << refused.evidence.native_writer_snapshot_refusals
+                              << " alias=" << refused.evidence.native_scalar_object_alias_refusals
+                              << " traps=" << refused.evidence.native_scalar_object_trap_refusals
+                              << " steps=" << refused.steps << " ticks=" << refused.tick << '\n';
+                }
+                const auto tiny = execute(0, true, 3 * width);
+                parity(execute(0, false, 3 * width), tiny);
+                require(!tiny.evidence.native_writes && tiny.evidence.budget_refusals,
+                        "small slice committed part of a read-dependent turn");
+                for (const auto cap : {240U, 355U, 551U}) {
+                    const auto limited = execute(0, true, 0, false, cap);
+                    parity(execute(0, false, 0, false, cap), limited);
+                    require(limited.end.kind == Kind::Trapped && limited.end.trap.kind == nvm::TrapKind::StepLimit,
+                            "read snapshot changed cumulative budget termination");
+                }
+                std::cout << "ordinary worker snapshot width=" << width << " writes=" << proof.native_writes
+                          << " snapshot_rhs=" << proof.native_writer_snapshot_stores
+                          << " native_rows=" << proof.native_writer_projection_rows
+                          << " overlaps=" << proof.native_writer_projection_overlaps << " retired=" << proof.retired_steps
+                          << " refunded=" << stale.evidence.returned_steps << " steps=" << chosen.steps
+                          << " ticks=" << chosen.tick << " gc=" << chosen.collections << '\n';
+            }
+            return 0;
+        }
         if (std::string_view(argv[2]) == "--worker-prefix") {
             for (const auto width : {3U, 4U}) {
                 const auto execute = [&](unsigned mode, bool native, unsigned slice, bool withdraw = false,

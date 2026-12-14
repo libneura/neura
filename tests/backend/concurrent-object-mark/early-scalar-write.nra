@@ -1,0 +1,56 @@
+// An initialized scalar field mutation during one live early cut.
+import Std.Program as program;
+
+let Node = class (export id: int);
+let Wide = class (
+    export let x0: int = 1;
+    export let x1: int = 1;
+    export let x2: int = 1;
+    export let x3: int = 1;
+    export let x4: int = 1;
+    export let x5: int = 1;
+    export let x6: int = 1;
+    export let x7: int = 1;
+    export let x8: int = 1;
+    export let x9: int = 1;
+    export let x10: int = 1;
+    export let x11: int = 1;
+    export let x12: int = 1;
+    export let x13: int = 1;
+    export let x14: int = 1;
+    export let x15: int = 1;
+);
+let Holder = class (
+    export let edge: Node = new Node(7);
+    export let scalar: int64 = 1;
+    export let wide: Wide = new Wide();
+);
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        last reject = args.length == 1;
+        last twice = args.length == 2;
+        last holder: Holder = new;
+        if (holder.scalar != 1) { return program.ExitCode.Failure; }
+        // Leave the initial soft collection for the later Wide allocation.
+        for (let i = 0; i < 98; i += 1) {
+            holder.edge = new Node(i);
+        }
+        last existing = holder.edge;
+        let sum: int64 = 0;
+        for (let i = 0; i < 180000; i += 1) {
+            sum += (i & 7) as int64;
+        }
+        holder.scalar = sum;
+        if (twice) { holder.scalar = 630001; }
+        if (reject) {
+            // Even an equal owned-field store ends the scalar window.
+            holder.edge = existing;
+        }
+        holder.wide = new Wide();
+        last expected: int64 = if (twice) 630001 else 630000;
+        return if (sum == 630000 && holder.edge.id == 97 && holder.wide.x0 == 1 &&
+                   holder.scalar == expected)
+            program.ExitCode.Ok else program.ExitCode.Failure;
+    };
+);

@@ -1936,6 +1936,22 @@ not enable managed reads in the worker graph, asynchronous retirement,
 recording, or production scheduling. The optional overlap witness is a test
 checkpoint, not required by the normal internal command path.
 
+A separate bounded snapshot option admits one direct, non-polling initialized
+scalar ReadField before that worker's first WriteField. The readonly authority
+captures only the field bits, typed result destination and verified successor
+for the worker, retaining the physical identity, current reservation generation
+and collection/handle frontier privately. The selected numeric result must
+carry data from that read to a store on the same proven-exclusive physical
+object. The exact read slot, initialized bits, collection/frontier, typed
+receiver and backing are verified on return and before the single writer grant,
+while all other native owners can only be armed. This uses the existing
+cross-owner backing/alias and root checks, not logical handle inequality.
+The read's original row is charged and its result initialized during ordered
+authority retirement. Uninitialized or unsupported reads, different or
+published backing, changed snapshot, or checked failure leave the whole
+cohort to the oracle. The worker gets no raw managed references in numeric
+preparation and no authority graph reevaluation or early mutation occurs.
+
 One bounded physical pool executes all admitted native writes. The
 coordinator binds exact logical task claims independent of physical
 worker index; the shared grant cannot commit until all original field

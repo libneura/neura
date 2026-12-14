@@ -188,7 +188,7 @@ std::string describe(const TierStatistics& s) {
         std::vector<std::pair<std::uint64_t, std::pair<std::uint32_t, std::uint32_t>>> ends;
         for (const auto& [block, count] : s.native_deopts) ends.emplace_back(count, block);
         std::sort(ends.begin(), ends.end(), std::greater<>());
-        for (std::size_t i = 0; i < ends.size() && i < 5; ++i) {
+        for (std::size_t i = 0; i < ends.size() && i < 16; ++i) {
             out += "tier: native deoptimized " + std::to_string(ends[i].first) + " times at function " +
                    std::to_string(ends[i].second.first) + " block " + std::to_string(ends[i].second.second) + "\n";
         }

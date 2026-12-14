@@ -1542,7 +1542,11 @@ public:
     }
 
     bool resident_cohort_q2_mode() const noexcept {
-        return limits_.scheduler_execution == SchedulerExecution::ResidentScopeCohortQ2;
+        return limits_.scheduler_execution == SchedulerExecution::ResidentScopeCohortQ2 || resident_helper_mode();
+    }
+
+    bool resident_helper_mode() const noexcept {
+        return limits_.scheduler_execution == SchedulerExecution::ResidentScopeQ2HelperBridge;
     }
 
     bool resident_pair_mode() const noexcept {
@@ -11777,10 +11781,237 @@ private:
         return std::optional<std::optional<Event>>{std::in_place, std::nullopt};
     }
 
+    static constexpr unsigned helper_block_limit = 8;
+
+    // Direct scalar leaves only. The ordinary tier-0 VM evaluates the
+    // actual helper; this check budgets a bounded sidecar and proves it
+    // cannot schedule, publish a shared effect, call again or hold a root.
+    bool scalar_helper(const nvr::Function& fn) const {
+        if (fn.blocks.empty() || fn.blocks.size() > helper_block_limit || !fn.more_results.empty() ||
+            !detached_scalar(fn.result_type) || fn.frame_types.size() > ScalarSliceJob::max_slots ||
+            !std::ranges::all_of(fn.frame_types, [&](auto id) { return detached_scalar(id); })) return false;
+        std::array<std::uint8_t, helper_block_limit> visited{};
+        const auto acyclic = [&](auto&& self, std::uint32_t pos) -> bool {
+            if (pos >= fn.blocks.size() || visited[pos] == 1) return false;
+            if (visited[pos] == 2) return true;
+            visited[pos] = 1;
+            const auto& block = fn.blocks[pos];
+            if (!std::ranges::all_of(block.inputs, [&](const auto& input) { return detached_scalar(input.type); }))
+                return false;
+            for (const auto& exit : block.exits) {
+                if (exit.poll) return false;
+                switch (exit.kind) {
+                case nvr::ExitKind::Continue:
+                    if (!exit.arguments.empty() || !self(self, exit.resume)) return false;
+                    break;
+                case nvr::ExitKind::Return:
+                    if (exit.arguments.size() != 1 || !types_.same(exit.arguments[0].type, fn.result_type)) return false;
+                    break;
+                case nvr::ExitKind::Trap:
+                    if (!exit.arguments.empty()) return false;
+                    break;
+                default: return false;
+                }
+            }
+            visited[pos] = 2;
+            return true;
+        };
+        return acyclic(acyclic, 0);
+    }
+
+    std::optional<std::optional<Event>> try_resident_helper_bridge(std::vector<std::int64_t>& scratch,
+                                                                   std::uint64_t allowance) {
+        auto& resident = *resident_scope_;
+        auto& schedule = *scheduler_;
+        if (!schedule.current || schedule.deciding || frames_.empty() || resident.cohort_batch ||
+            schedule.runnable.empty() || !schedule.deadlines.empty() || !schedule.requests.empty() ||
+            !schedule.cancellations.empty() || active_block_->exits.size() != 1) return std::nullopt;
+        const auto& call = active_block_->exits.front();
+        if (call.kind != nvr::ExitKind::Call || !call.poll || call.result_slot == nvr::absent ||
+            call.target >= image_.functions.size() || !scalar_helper(image_.functions[call.target]) ||
+            !std::ranges::all_of(active_block_->inputs, [&](const auto& arg) { return detached_scalar(arg.type); }))
+            return std::nullopt;
+        const auto id = schedule.current, tick = schedule.ticks, scope = current_task().context;
+        const auto claim = resident.live(id);
+        const auto index = resident.current_worker;
+        const auto depth = frames_.size();
+        const auto entry = frames_.header(depth - 1); // Value, never a Frame proxy across push/pop.
+        const auto& anchor = resident.selected_anchor;
+        const auto& caller = image_.functions[entry.function];
+        if (!anchor.claim || *anchor.claim != claim || anchor.tick != tick || anchor.scope != scope ||
+            anchor.depth != depth || cancelled(scope) || !frames_.hooks.empty() || !frames_.regions.empty() ||
+            call.resume >= caller.blocks.size() || call.result_slot >= caller.frame_types.size() ||
+            !types_.same(caller.frame_types[call.result_slot], image_.functions[call.target].result_type) ||
+            !std::ranges::all_of(call.assignments, [&](const auto& assignment) {
+                return assignment.slot < caller.frame_types.size() && detached_scalar(caller.frame_types[assignment.slot]) &&
+                       detached_scalar(assignment.value.type);
+            })) return std::nullopt;
+        if (schedule.polls != 0) {
+            ++resident.stats.helper_second_poll_refusals;
+            return std::nullopt; // Ordinary Call publishes the real callee before the exhausted poll.
+        }
+        if (allowance < 2) {
+            ++resident.stats.helper_credit_cuts;
+            return std::nullopt; // The already begun Call remains ordinary.
+        }
+        const auto target = call.target, resume = call.resume, result_slot = call.result_slot;
+        const auto call_step = steps_, before = call_step - 1, old_root_epoch = resident.root_generation;
+        const auto before_collections = collections_;
+        // Both phases are authority-only and use the existing graph,
+        // checked argument, heap/GC, frame/return and charge paths. No
+        // helper record or B/C preclaim is held across this transition.
+        auto event = finish_reference_step(scratch, true);
+        resident.stats.helper_call_collections += collections_ - before_collections;
+        if (event) return std::optional<std::optional<Event>>{std::in_place, std::move(event)};
+        const auto valid_turn = [&] {
+            return !schedule.deciding && schedule.current == id && schedule.ticks == tick && schedule.polls == 1 &&
+                resident.current_worker == index && resident.live(id) == claim && current_task().context == scope &&
+                !resident.cohort_batch;
+        };
+        if (!valid_turn() || frames_.size() != depth + 1 ||
+            frames_.header(depth).function != target || frames_.header(depth).block != 0 ||
+            frames_.header(depth).return_slot != result_slot || frames_.header(depth).return_block != resume ||
+            frames_.header(depth).boundary)
+            fault(TrapKind::InvalidTaskOperation, "resident helper: stale canonical call custody");
+        ++resident.stats.helper_calls;
+        auto returned = false;
+        std::uint32_t return_cursor = nvr::absent;
+        for (unsigned work = 0; frames_.size() == depth + 1 && work < helper_block_limit; ++work) {
+            if (steps_ - before >= allowance) {
+                ++resident.stats.helper_credit_cuts;
+                return std::optional<std::optional<Event>>{std::in_place, std::nullopt};
+            }
+            if (!valid_turn() || frames_.header(depth).function != target)
+                fault(TrapKind::InvalidTaskOperation, "resident helper: lost callee ownership");
+            if ((event = begin_active_step<false, true>()))
+                return std::optional<std::optional<Event>>{std::in_place, std::move(event)};
+            const auto frame = frames_.header(depth);
+            event = finish_reference_step(scratch, true);
+            if (event) return std::optional<std::optional<Event>>{std::in_place, std::move(event)};
+            returned = frames_.size() == depth;
+            if (returned) {
+                if (!std::ranges::any_of(image_.functions[target].blocks[frame.block].exits,
+                        [](const auto& exit) { return exit.kind == nvr::ExitKind::Return; }))
+                    fault(TrapKind::InvalidTaskOperation, "resident helper: lost interior return identity");
+                return_cursor = frame.block;
+            }
+        }
+        if (!returned || !valid_turn() || frames_.size() != depth || frames_.header(depth - 1).function != entry.function ||
+            frames_.header(depth - 1).block != resume || !frames_.initialized(depth - 1)[result_slot])
+            fault(TrapKind::InvalidTaskOperation, "resident helper: stale canonical caller return");
+        ++resident.stats.helper_returns;
+        const auto return_step = steps_;
+        const auto returned_word = frames_.slots(depth - 1)[result_slot];
+        const auto fallback = std::optional<std::optional<Event>>{std::in_place, std::nullopt};
+        const auto left = std::min({static_cast<std::uint64_t>(reduction_blocks), allowance - (steps_ - before),
+                                    limits_.max_steps - steps_, frames_.remaining_steps()});
+        if (left < 2) {
+            ++resident.stats.helper_credit_cuts;
+            return fallback;
+        }
+        if (resident.root_generation == UINT64_MAX) return fallback;
+
+        // One poll remains in the *existing* q2 turn. Rebuild every
+        // descriptor/typed root packet around the returned caller, never
+        // retaining a pointer or ticket issued for the pre-Call stack.
+        ReductionPlan plan;
+        ReductionWorkspace output;
+        std::optional<PreparedResidentRequeue> recipe;
+        std::optional<EscrowRootKey> roots;
+        try {
+            if (!prepare_reduction_plan(frames_, left, plan, output) || plan.count < 2 ||
+                !std::ranges::any_of(plan.blocks[0].inputs, [&](const auto& operand) {
+                    return operand.kind == nvr::ValueKind::Slot && operand.index == result_slot;
+                })) return fallback;
+            recipe.emplace(PreparedResidentRequeue{id, tick, 0, schedule.runnable, claim});
+            recipe->successor.push_back(id);
+            roots = register_escrow_roots(id, ++resident.root_generation, frames_);
+        } catch (const std::bad_alloc&) {
+            return fallback;
+        }
+        if (!roots) return fallback;
+        const ResidentHeapAccess::Source source{id, claim.task().generation, resident.root_generation, entry.function, resume};
+        const auto ticket = resident.heap_access.offer_solo_frame(index, source);
+        if (!ticket) {
+            unregister_escrow_roots(*roots);
+            return fallback;
+        }
+        const auto rooted = find_escrow_roots(*roots)->count != 0;
+        const auto authority = std::this_thread::get_id();
+        std::optional<TurnReceipt> receipt;
+        bool accessed = false;
+        {
+            TaskFrameLoan loan(frames_);
+            const auto& held = loan.held();
+            resident.on_worker_at(index, [&](std::size_t worker) {
+                receipt = evaluate_frame_loan(held, *ticket, claim, depth, resident.coordinator,
+                    *resident.heap_workers[worker], worker, accessed, authority,
+                    [&](const FrameStack& exact) -> std::optional<std::size_t> {
+                        reduce_native(exact, plan, output);
+                        return {};
+                    });
+            });
+        }
+        if (!accessed && !resident.heap_access.revoke_offered_frame(*ticket)) std::terminate();
+        unregister_escrow_roots(*roots);
+        if (!resident.heap_access.retire_solo_frame(*ticket)) std::terminate();
+        if (!receipt || !receipt->matches(*ticket, claim, 0) || !valid_turn() ||
+            frames_.size() != depth || frames_.header(depth - 1).block != resume ||
+            frames_.slots(depth - 1)[result_slot] != returned_word || !recipe->matches_queue(schedule.runnable))
+            fault(TrapKind::InvalidTaskOperation, "resident helper: stale rooted suffix receipt");
+        if (output.executed < 2 || output.stop != ReductionStop::Poll || !full_cohort_turn(plan, output))
+            return fallback; // The real Call/Return remain committed; no suffix applied.
+
+        for (std::size_t i = 0; i < output.executed; ++i) {
+            const auto& chosen = plan.blocks[output.order[i]];
+            const auto& row = output.row_at(i, 1);
+            if (!valid_turn() || steps_ != return_step + i || frames_.size() != depth ||
+                frames_.header(depth - 1).function != entry.function || frames_.header(depth - 1).block != chosen.cursor)
+                fault(TrapKind::InvalidTaskOperation, "resident helper: reordered caller suffix");
+            if ((event = begin_active_step<false, true>()))
+                return std::optional<std::optional<Event>>{std::in_place, std::move(event)};
+            if (active_block_ != &caller.blocks[chosen.cursor] || &image_.graphs[active_block_->graph] != chosen.graph ||
+                !std::ranges::equal(materialize_inputs(), std::span(row.wires).first(chosen.graph->input_lanes)))
+                fault(TrapKind::InvalidTaskOperation, "resident helper: stale caller suffix input");
+            auto values = std::span(outputs_).first(chosen.graph->outputs.size());
+            for (std::size_t j = 0; j < values.size(); ++j) values[j] = row.wires[chosen.graph->outputs[j]];
+            if (select(*active_block_, *active_plan_) != row.selected)
+                fault(TrapKind::InvalidTaskOperation, "resident helper: stale caller suffix selector");
+            if (i + 1 == output.executed) {
+                const auto& poll = active_block_->exits[row.selected];
+                if (poll.kind != nvr::ExitKind::Continue || !poll.poll || !recipe->matches_queue(schedule.runnable))
+                    fault(TrapKind::InvalidTaskOperation, "resident helper: stale exhausted poll boundary");
+                recipe->step = steps_;
+                prepared_resident_requeue_ = &*recipe;
+            }
+            struct ClearRecipe {
+                PreparedResidentRequeue*& current;
+                ~ClearRecipe() { current = nullptr; }
+            } clear{prepared_resident_requeue_};
+            event = finish_active_step();
+            if (event) return std::optional<std::optional<Event>>{std::in_place, std::move(event)};
+        }
+        if (!schedule.deciding || !frames_.empty() || resident.current ||
+            resident.find(id).previous != claim || schedule.runnable.empty() || schedule.runnable.back() != id)
+            fault(TrapKind::InvalidTaskOperation, "resident helper: caller suffix did not publish its original turn");
+        resident.note_rooted_capsule(id, rooted);
+        ++resident.stats.returned_frame_packets;
+        ++resident.stats.rooted_worker_blocks;
+        resident.stats.worker_child_graphs += output.executed;
+        if (++resident.stats.helper_suffixes == 1)
+            resident.stats.first_helper_bridge = {id, tick, call_step, return_step, return_step + 1, steps_,
+                old_root_epoch, resident.root_generation, returned_word, entry.function, entry.block, target,
+                return_cursor, resume, output.endpoint};
+        return fallback;
+    }
+
     std::optional<Event> resident_scope_step(std::vector<std::int64_t>& scratch, std::uint64_t allowance) {
         if (auto event = begin_active_step<false, true>()) return event;
         auto& resident = *resident_scope_;
         try {
+            if (resident_helper_mode()) {
+                if (auto helper = try_resident_helper_bridge(scratch, allowance)) return std::move(*helper);
+            }
             if (resident_cohort_q2_mode()) {
                 if (auto cohort = try_resident_cohort<q2_cohort_blocks>(allowance)) return std::move(*cohort);
             } else if (resident_cohort_mode()) {

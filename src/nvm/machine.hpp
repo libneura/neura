@@ -421,7 +421,7 @@ struct PreparedSpawnEvidence {
 
 // Private interpreter execution policy. No CLI, SDK or default-mode promise.
 enum class SchedulerExecution : std::uint8_t { Reference, ResidentScope, ResidentScopePair, ResidentScopeChannels, ResidentScopePairChannels, ResidentScopeReduction,
-    ResidentScopeCohort, ResidentScopeCohortQ2 };
+    ResidentScopeCohort, ResidentScopeCohortQ2, ResidentScopeQ2HelperBridge };
 
 // Internal focused VM instrumentation, never a runtime option. The caller
 // owns both this record and the optional C++ allocation tripwire.
@@ -482,6 +482,15 @@ struct ResidentScopeStats {
     };
     std::array<Q2Witness, 3> first_q2_cohort{};
     std::uint64_t q2_cohort_retained_polls = 0, q2_cohort_repeated_after_poll = 0;
+    struct HelperBridgeWitness {
+        std::uint64_t task = 0, tick = 0, call_step = 0, return_step = 0, suffix_first = 0, suffix_last = 0;
+        std::uint64_t prior_root_epoch = 0, suffix_root_epoch = 0, returned_word = 0;
+        std::uint32_t caller = nvr::absent, call_cursor = nvr::absent, callee = nvr::absent;
+        std::uint32_t return_cursor = nvr::absent, resume = nvr::absent, final_poll = nvr::absent;
+    };
+    HelperBridgeWitness first_helper_bridge;
+    std::uint64_t helper_calls = 0, helper_returns = 0, helper_suffixes = 0;
+    std::uint64_t helper_credit_cuts = 0, helper_second_poll_refusals = 0, helper_call_collections = 0;
 
 };
 

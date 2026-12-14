@@ -1091,6 +1091,18 @@ hold delays publication after a real query, not an open SQLite statement.
 The fixture does not admit overlapping outer routes over the authenticated
 worker socket or expose an HTTP or installed mode.
 
+A separate prepared overlap fixture sends two live outer routes on the
+authenticated Unix socket to a single confined V4 App. The child advances
+one bounded VM slice per pump and services eligible lanes rather than
+waiting synchronously on the lookup lane. Head, chunks and Finish are
+actual scoped writer offers; only exact per-route acknowledgments retire
+them. The lookup-free peer must finish before the host publishes the held
+SQLite result, after which the first route completes with the signed
+value. This fixture deliberately accepts only its two approved request
+shapes and fails closed on other input, including cancellation. Separate
+sequential fixtures cover cancellation and unrepaid provider debt.
+No installed role, listener, HTTP endpoint or multicore claim is added.
+
 #### Standalone provider prerequisite
 
 The optional Linux SQLite build includes a native test for a fixed,

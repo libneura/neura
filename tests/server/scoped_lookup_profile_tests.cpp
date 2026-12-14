@@ -5,6 +5,7 @@
 #include <sqlite3.h>
 #include <future>
 #include "lookup_prepared_fixture.hpp"
+#include "lookup_prepared_overlap.hpp"
 #endif
 #include "server/scoped_lookup_profile.hpp"
 #include "server/scoped_lookup_wire.hpp"
@@ -166,6 +167,178 @@ public:
 
 #ifdef NEURA_PRIVATE_LOOKUP_BRIDGE
 
+
+    class OverlapChild final : public worker::PreparedScopedFixture {
+        using Writer=ScopedStreamLease;
+        using FrameKind=worker::FrameKind;
+        using Key=worker::MuxKey;
+        using Bridge=ScopedLookupChildBridge;
+        using Message=scoped_stream_wire::Message;
+        struct Lane {
+            Clock::time_point due{};
+            std::string name, body;
+            std::optional<ScopedAppStreams::Admission> route;
+            std::optional<VM::R::Receipt> owner;
+            std::optional<VM::Offer> lookup;
+            struct Write { Writer::Offer offer; Message message; bool framed=false, sent=false; };
+            std::optional<Write> write;
+            std::uint32_t call=0;
+            bool input=false, mark_sent=false, permitted=false, lookup_sent=false, finish=false, done=false, retired=false;
+        };
+    public:
+        OverlapChild(int fd,std::shared_ptr<const nvr::Image> image,std::size_t count)
+            : channel_(fd,worker::PeerRole::Worker),
+              vm_(ScopedLookupProfileV4::verify(std::move(image)),VM::Output::ScopedWriter), bridge_(vm_) {
+            require(count==worker::MuxClock::anchor_count,"overlap wrong anchor capacity");
+        }
+        int wake_descriptor() const override { return wake_.watch().descriptor(); }
+        void check_ready(Clock::time_point deadline) override {
+            advance(vm_,2048,[&](const auto&) {
+                require(Clock::now()<deadline,"overlap compiled App startup expired");
+                return std::ranges::all_of(vm_.receives_,[](const auto& receive){return receive.has_value();});
+            });
+        }
+        bool run(Clock::time_point cutoff) override {
+            using namespace lookup_overlap_fixture;
+            cutoff=std::min(cutoff,Clock::now()+4s);
+            bank_=anchors(channel_,cutoff,anchor_);
+            while (Clock::now()<cutoff) {
+                if (auto next=channel_.read()) input(*next);
+                if (channel_.eof)
+                    return std::ranges::all_of(lanes_,[](const auto& lane){return lane.retired;});
+                (void)vm_.assign_next();
+                if (const auto e=vm_.advance()) step(*e);
+                for (auto& lane:lanes_) {
+                    if (lane.route && !lane.owner) lane.owner=vm_.last_assignment(lane.route->key);
+                }
+                if (!channel_.socket.writing()) {
+                    for (std::size_t i=0;i<lanes_.size();++i) {
+                        const auto index=(cursor_+i)%lanes_.size();
+                        if (output({static_cast<std::uint32_t>(index),1},lanes_[index])) {
+                            cursor_=(index+1)%lanes_.size();
+                            break;
+                        }
+                    }
+                }
+                channel_.write();
+                for (std::uint32_t i=0;i<lanes_.size();++i) {
+                    auto& lane=lanes_[i];
+                    if (lane.done && !lane.retired && channel_.socket.retire({i,1})) lane.retired=true;
+                }
+                if (!channel_.socket.writing()) channel_.idle();
+            }
+            return false;
+        }
+    private:
+        void input(const lookup_prepared_fixture::Pipe::Incoming& in) {
+            using namespace lookup_overlap_fixture;
+            auto& l=lanes_.at(in.key.slot);
+            if (in.frame.kind==FrameKind::Assign) {
+                const auto request=worker::decode_assign(in.frame.body);
+                const auto before=Clock::now();
+                const auto now=worker::MuxClock::now();
+                require(l.name.empty() && request && request->kind==nvm::ServerRequest::request && request->method=="POST" &&
+                        request->target==(in.key.slot==0?"/?lookup":"/?peer") && request->body_length==1 && in.deadline && now,
+                        "overlap Assign was outside exact fixture");
+                const auto due=worker::MuxClock::anchored_due(anchor_,*now,bank_,*in.deadline);
+                require(due && *due>*now && *due-*now<=2'000'000'000ULL,"overlap Assign expired");
+                l.due=before+std::chrono::nanoseconds(*due-*now);
+                l.name=request->target;
+            } else if (in.frame.kind==FrameKind::BodyChunk) {
+                require(!l.name.empty() && l.body.empty() && !l.input && in.frame.body.size()==1 &&
+                        in.frame.body[0]==static_cast<unsigned>('c'+in.key.slot),"overlap invalid staged body");
+                l.body.push_back(static_cast<char>(in.frame.body[0]));
+            } else if (in.frame.kind==FrameKind::BodyEnd) {
+                require(!l.input && l.body.size()==1,"overlap incomplete input");
+                l.input=true;
+                l.route=vm_.enqueue_stream(l.name,l.due,std::move(l.body));
+                require(l.route && l.route->writer->claim_writer(),"overlap no independent writer route");
+            } else if (in.frame.kind==FrameKind::Return) {
+                if (!l.permitted) {
+                    require(l.mark_sent && l.owner && mark(*l.owner)==in.frame.body,"overlap wrong admission ACK");
+                    l.permitted=true;
+                } else if (l.lookup_sent && l.lookup) {
+                    require(bridge_.receive({in.key,Direction::HostToWorker,0,FrameKind::Return,in.frame.body})==VM::Return::Delivered,
+                            "overlap lookup Return not owned");
+                    l.lookup.reset();
+                } else {
+                    const auto ack=stream_wire::decode(in.frame.body,true);
+                    require(l.write && l.write->sent && ack && *ack==l.write->message &&
+                            l.route->writer->complete(ack->receipt,ack->success),"overlap writer Return not exact");
+                    l.finish=l.write->offer.receipt.kind==Writer::Kind::Finish;
+                    l.write.reset();
+                }
+            } else throw std::runtime_error("overlap fixture unsupported input frame");
+        }
+        void step(const nvm::Event& e) {
+            require(!e.timer && e.kind!=nvm::Event::Kind::Trapped && e.kind!=nvm::Event::Kind::Completed &&
+                    e.kind!=nvm::Event::Kind::Cancel,"overlap fixture stopped or cancelled before exact completion");
+            if (vm_.is(e,Op::Permit)) require(vm_.permit(),"overlap guest Permit refused");
+            else if (vm_.is(e,Op::Lookup)) {
+                const auto offer=vm_.stage_lookup();
+                auto& a=lanes_[0];
+                require(offer && a.route && offer->receipt.request==a.route->key && !a.lookup && !a.lookup_sent,
+                        "lookup-free peer or duplicate lookup tried provider");
+                a.lookup=*offer;
+            } else if (e.kind==nvm::Event::Kind::HostRequest && !vm_.is(e,Op::Receive)) {
+                require(vm_.offer_stream(),"overlap guest writer offer refused");
+            }
+        }
+        bool output(Key key,Lane& l) {
+            using namespace lookup_overlap_fixture;
+            if (!l.owner || l.done) return false;
+            if (!l.mark_sent) {
+                l.mark_sent=channel_.send(key,FrameKind::Call,mark(*l.owner));
+                if (l.mark_sent) l.call=marker_call;
+                return l.mark_sent;
+            }
+            if (!l.permitted) return false;
+            if (l.lookup && !l.lookup_sent) {
+                require(bridge_.bind(key,lookup_call,*l.lookup) &&
+                        bridge_.pump(key,channel_.sequence.at(key.slot),[&](const auto& p){return channel_.queue(p);})==Bridge::Send::Queued,
+                        "overlap failed to queue canonical lookup");
+                l.call=lookup_call;
+                return l.lookup_sent=true;
+            }
+            if (l.lookup) return false;
+            if (l.finish) {
+                const auto retired=vm_.take_stream(l.route->key);
+                if (!retired) return false;
+                require(*retired==Writer::Terminal::Complete,"overlap writer failed exact scoped close");
+                require(channel_.send(key,FrameKind::Done),"overlap Done could not queue");
+                return l.done=true;
+            }
+            if (!l.write) {
+                const auto offer=l.route->writer->take();
+                if (!offer) return false;
+                require(offer->receipt.request==l.owner->request && offer->receipt.scope==l.owner->owner &&
+                        l.route->writer->authorize(offer->receipt),"overlap writer lost receipt ownership");
+                l.write.emplace(Lane::Write{*offer,{++l.call,offer->receipt,true}});
+            }
+            auto& write=*l.write;
+            if (!write.framed) {
+                const auto kind=write.offer.receipt.kind;
+                if (kind==Writer::Kind::Open)
+                    write.framed=channel_.send(key,FrameKind::Head,worker::encode_head({200,{},-1}));
+                else if (kind==Writer::Kind::Chunk)
+                    write.framed=channel_.send(key,FrameKind::BodyChunk,{
+                        reinterpret_cast<const std::uint8_t*>(write.offer.bytes.data()),write.offer.bytes.size()});
+                else write.framed=channel_.send(key,FrameKind::BodyEnd);
+                return write.framed;
+            }
+            if (write.sent) return false;
+            return write.sent=channel_.send(key,FrameKind::Call,stream_wire::encode(write.message));
+        }
+        lookup_overlap_fixture::Channel channel_;
+        VM vm_;
+        Bridge bridge_;
+        std::array<Lane,2> lanes_{};
+        std::size_t cursor_=0;
+        worker::MuxClock::Anchors bank_{};
+        std::uint64_t anchor_=0;
+        nvm::ReactorWakeup wake_{1};
+    };
+
     class PreparedChild final : public worker::PreparedScopedFixture {
     public:
         PreparedChild(int fd, std::shared_ptr<const nvr::Image> image, std::size_t count)
@@ -320,6 +493,184 @@ public:
                 ->std::unique_ptr<worker::PreparedScopedFixture> {
             return std::make_unique<PreparedChild>(fd,std::move(image),count);
         });
+    }
+
+
+    static int overlap_child(int argc,char** argv) {
+        return worker::run_prepared_lookup_overlap_fixture(argc,argv,[](
+           int fd,std::shared_ptr<const nvr::Image> image,std::size_t capacity)
+              ->std::unique_ptr<worker::PreparedScopedFixture> {
+            return std::make_unique<OverlapChild>(fd,std::move(image),capacity);
+        });
+    }
+
+    static void outer_overlap(const char* path) {
+        using namespace lookup_overlap_fixture;
+        using worker::PreparedMuxProcess;
+        using Host=private_lookup::Relay;
+        using Gate=private_lookup::OwnerProbe;
+        const auto hash=util::sha256_file(path);
+        require(hash.has_value(),"overlap fixture cannot hash compiled App");
+        worker::ImageDigest digest{};
+        auto digit=[](char c){return c>='a'?c-'a'+10:c-'0';};
+        for (std::size_t n=0;n<digest.size();++n)
+            digest[n]=static_cast<std::uint8_t>((digit(hash->hex[2*n])<<4)|digit(hash->hex[2*n+1]));
+        const auto sealed=worker::PreparedMuxImage::pin(path,digest);
+        const auto startup=Clock::now()+2s;
+        auto process=PreparedMuxProcess::start_lookup_overlap_fixture(sealed,startup);
+        const auto pid=process.pid();
+        const auto bank=process.receive_anchors(startup);
+        Channel remote(process.release_socket(),worker::PeerRole::Host);
+        const auto cutoff=Clock::now()+3s;
+
+        sqlite3* db=nullptr;
+        const auto opened=sqlite3_open(":memory:",&db);
+        std::unique_ptr<sqlite3,decltype(&sqlite3_close)> close(db,sqlite3_close);
+        require(opened==SQLITE_OK && sqlite3_exec(db,"CREATE TABLE catalog(key INTEGER PRIMARY KEY,value INTEGER);"
+                "INSERT INTO catalog VALUES(7,-42)",nullptr,nullptr,nullptr)==SQLITE_OK,"outer overlap catalog setup failed");
+        sqlite3_int64 size=0;
+        std::unique_ptr<unsigned char,decltype(&sqlite3_free)> bytes(sqlite3_serialize(db,"main",&size,0),sqlite3_free);
+        require(bytes && size>0 && size<=static_cast<sqlite3_int64>(private_lookup::catalog_limit),"outer overlap catalog bounds");
+        close.reset();
+        auto provider=Gate::open({reinterpret_cast<const char*>(bytes.get()),static_cast<std::size_t>(size)},
+                                 static_cast<std::uint64_t>(pid));
+        struct Unhold { ~Unhold(){Gate::release();} } unhold;
+        Host broker(provider);
+        struct Lane {
+            Clock::time_point deadline{};
+            std::optional<wire::Admission> admitted;
+            std::optional<std::vector<std::uint8_t>> ack;
+            std::optional<Lease::Kind> frame;
+            std::string chunk, body;
+            std::uint64_t writer_sequence=0;
+            std::uint32_t calls=0;
+            unsigned input=0;
+            bool started=false, ended=false, finished=false, done=false;
+        };
+        std::array<Lane,2> lanes{};
+        bool lookup=false, released=false;
+        std::size_t cursor=0;
+
+        auto input=[&](const Pipe::Incoming& in) {
+            auto& l=lanes.at(in.key.slot);
+            const auto& payload=in.frame.body;
+            if (in.frame.kind==FrameKind::Call) {
+                require(!l.ack,"overlap multiple outbound Return owners");
+                if (!l.admitted) {
+                    l.admitted=admission(in);
+                    if (in.key.slot==1) {
+                        require(lanes[0].admitted && l.admitted->domain==lanes[0].admitted->domain &&
+                                l.admitted->slot!=lanes[0].admitted->slot && l.admitted->task!=lanes[0].admitted->task &&
+                                l.admitted->scope!=lanes[0].admitted->scope,"outer overlap lost independent App scope identity");
+                    }
+                    l.calls=marker_call;
+                    l.writer_sequence=l.admitted->minimum_sequence;
+                    l.ack=payload;
+                } else if (in.key.slot==0 && !lookup) {
+                    const worker::MuxPacket p{in.key,Direction::WorkerToHost,0,FrameKind::Call,payload,in.deadline};
+                    const auto parsed=wire::decode_call(p,*l.admitted);
+                    require(parsed && parsed->key==7 && !l.frame &&
+                            broker.accept(p,*l.admitted,provider.generation(),l.deadline)==Host::Intake::Staged,
+                            "outer overlap invalid first lookup");
+                    l.calls=lookup_call;
+                    l.writer_sequence=parsed->id.sequence;
+                    lookup=true;
+                } else {
+                    const auto receipt=stream_wire::decode(payload,true);
+                    const auto& owner=*l.admitted;
+                    require(receipt && receipt->success && receipt->call==l.calls+1 && l.frame==receipt->receipt.kind &&
+                            receipt->receipt.request==VM::R::Key{owner.domain,owner.generation,owner.slot} &&
+                            receipt->receipt.scope==VM::R::Origin{owner.task,owner.scope} &&
+                            receipt->receipt.sequence>l.writer_sequence,"outer overlap writer receipt attribution failed");
+                    l.writer_sequence=receipt->receipt.sequence;
+                    ++l.calls;
+                    if (*l.frame==Lease::Kind::Chunk) l.body+=std::exchange(l.chunk,{});
+                    if (*l.frame==Lease::Kind::Finish) l.finished=true;
+                    l.frame.reset();
+                    l.ack=payload;
+                }
+            } else if (in.frame.kind==FrameKind::Done) {
+                require(l.finished && !l.ack && !l.frame && remote.socket.retire(in.key),
+                        "outer route bypassed writer Finish or packet retirement");
+                l.done=true;
+            } else {
+                require(l.admitted && !l.frame && !l.ack && !l.ended,"outer overlap output had no incremental owner credit");
+                if (in.frame.kind==FrameKind::Head) {
+                    const auto header=worker::decode_head(payload);
+                    require(!l.started && header && header->status==200 && header->body_length==-1,
+                            "outer overlap writer did not open real 200 stream");
+                    l.started=true;
+                    l.frame=Lease::Kind::Open;
+                } else if (in.frame.kind==FrameKind::BodyChunk) {
+                    require(l.started && !payload.empty() && payload.size()<=Lease::chunk_limit &&
+                            payload.size()<=Lease::bytes_limit-l.body.size(),"outer overlap writer chunk outside limits");
+                    l.chunk.assign(payload.begin(),payload.end());
+                    l.frame=Lease::Kind::Chunk;
+                } else if (in.frame.kind==FrameKind::BodyEnd) {
+                    require(l.started && payload.empty(),"outer overlap writer Finish missing status");
+                    l.ended=true;
+                    l.frame=Lease::Kind::Finish;
+                } else throw std::runtime_error("outer overlap invalid writer frame");
+            }
+        };
+        auto output=[&](std::uint32_t index) {
+            auto& l=lanes[index];
+            const MuxKey key{index,1};
+            if (l.done) return false;
+            if (l.ack) {
+                if (!remote.send(key,FrameKind::Return,*l.ack)) return false;
+                l.ack.reset();
+                return true;
+            }
+            if (l.input==0) {
+                if (index==1 && (!lookup || !Gate::read() || !broker.physical_debt())) return false;
+                nvm::ServerRequest request;
+                request.method="POST"; request.target=index==0?"/?lookup":"/?peer"; request.body_length=1;
+                const auto now=worker::MuxClock::now();
+                require(now.has_value(),"outer overlap original clock missing");
+                l.deadline=Clock::now()+1700ms;
+                const auto grant=worker::MuxClock::remaining(bank[index],*now+1'700'000'000ULL);
+                require(grant && remote.send(key,FrameKind::Assign,worker::encode_assign(request),grant),
+                        "outer overlap failed anchored ingress");
+            } else if (l.input==1) {
+                const std::array<std::uint8_t,1> bytes{static_cast<std::uint8_t>('c'+index)};
+                if (!remote.send(key,FrameKind::BodyChunk,bytes)) return false;
+            } else if (l.input==2) {
+                if (!remote.send(key,FrameKind::BodyEnd)) return false;
+            } else if (index==0 && released && !l.started) {
+                return broker.flush(key,[&](MuxKey credited,std::span<const std::uint8_t> body) {
+                    return remote.send(credited,FrameKind::Return,body)?Host::Send::Queued:Host::Send::Backpressure;
+                })==Host::Flush::Queued;
+            } else return false;
+            ++l.input;
+            return true;
+        };
+
+        while (Clock::now()<cutoff && (!lanes[0].done || !lanes[1].done)) {
+            if (auto next=remote.read()) input(*next);
+            require(!remote.eof,"overlap child closed before both real routes");
+            if (lanes[1].done && !released) {
+                require(lanes[1].body=="/?peer:11:1:100:no-lookup|done" && !lanes[0].started &&
+                        broker.physical_debt() && Gate::reads()==1 && process.pid()==pid,
+                        "peer had no useful independently finished output before held A Return");
+                Gate::release();
+                released=true;
+            }
+            if (!remote.socket.writing()) {
+                for (std::uint32_t n=0;n<lanes.size();++n) {
+                    const auto lane=static_cast<std::uint32_t>((cursor+n)%lanes.size());
+                    if (output(lane)) { cursor=(lane+1)%lanes.size(); break; }
+                }
+            }
+            remote.write();
+            if (!remote.socket.writing()) remote.idle();
+        }
+        require(released && lanes[0].done && lanes[1].done && !broker.physical_debt() && Gate::reads()==1 &&
+                lanes[0].body=="/?lookup:12:1:99:value:-42|done" && process.pid()==pid,
+                "outer overlap lost same-App signed result or independent peer receipt");
+        require(::shutdown(remote.socket.descriptor(),SHUT_WR)==0 &&
+                process.reap_until(Clock::now()+1s) && process.pid()<0,"outer overlap failed exact child reap");
+        std::cout << "two live prepared V4 outer routes: independent peer Finish preceded real held SQLite Return\n";
     }
 
     static void prepared_transport(const char* compiled, const char* old_v3, const char* wrong_signature) {
@@ -963,12 +1314,20 @@ int main(int argc, char** argv) {
     try {
 #ifdef NEURA_PRIVATE_LOOKUP_BRIDGE
         if (argc > 1 && std::string_view(argv[1]) == PreparedMuxProcess::command) {
-            if (argc != 6 || std::string_view(argv[5]) != PreparedMuxProcess::lookup_transport_fixture_role)
-                throw std::invalid_argument("wrong private lookup fixture role");
-            return ScopedLookupVmProbe::prepared_child(argc,argv);
+            if (argc != 6) throw std::invalid_argument("wrong private lookup fixture shape");
+            if (std::string_view(argv[5]) == PreparedMuxProcess::lookup_transport_fixture_role)
+                return ScopedLookupVmProbe::prepared_child(argc,argv);
+            if (std::string_view(argv[5]) == PreparedMuxProcess::lookup_overlap_fixture_role)
+                return ScopedLookupVmProbe::overlap_child(argc,argv);
+            throw std::invalid_argument("wrong private lookup fixture role");
         }
         if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-owned-overlap") {
             ScopedLookupVmProbe::owned_stream_overlap(ScopedLookupProfileV4::verify(load_compiled(argv[2])));
+            return 0;
+        }
+        if (argc == 3 && std::string_view(argv[1]) == "--compiled-lookup-outer-overlap") {
+            if (!PreparedMuxProcess::spawn_supported()) return 77;
+            ScopedLookupVmProbe::outer_overlap(argv[2]);
             return 0;
         }
         if (argc == 5 && std::string_view(argv[1]) == "--compiled-lookup-prepared") {

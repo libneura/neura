@@ -1032,7 +1032,7 @@ void verify_helper_bridge(const nvr::Image& image, const nvr::Image& channel) {
           callee_limit.outcome.trap.detail.find("1 steps per call") != std::string::npos &&
           callee_limit.native->helper_calls == callee_limit.native->helper_returns + 1,
           "helper's real in-bridge call budget was reset or bypassed");
-    const std::array<std::string, 3> pressure{"ordinary", "frame", "pressure"};
+    const std::array<std::string, 3> pressure{"pressure", "pressure", "pressure"};
     const auto collected = eval(image, 0, pressure, 100'000, 404);
     check(collected.outcome.kind == nvm::Event::Kind::Completed && collected.outcome.status == 0 &&
           collected.native->helper_call_collections && collected.native->helper_suffixes &&

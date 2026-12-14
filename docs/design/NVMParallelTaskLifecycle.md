@@ -1408,6 +1408,13 @@ credit continue ordinarily from the already completed Call/Return; no
 computed suffix is applied. The closure's managed state stays rooted and
 never enters detached scalar evaluation.
 
+Ordinary compiler fixtures exercise the full bridge, a second-poll call
+that really parks its newly pushed callee, slices ending inside the
+canonical segment, and arithmetic or call-limit faults before return.
+With pressure from ordinary managed allocations, the helper Call itself
+causes a real serial collection and the checked caller and sibling values
+still survive. This is not collection while a worker owns a frame.
+
 The legacy q2 recording remains the oracle for charged steps, poll
 decisions, arithmetic/call-budget failure and final results. The existing
 typed v5 transcript still admits only its exact q1 resident profile; it

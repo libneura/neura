@@ -559,8 +559,9 @@ void verify_reducer(const nvr::Image& mixed, const nvr::Image& channel) {
         same(run(channel, false, 7, q, overflow), trapped);
         check(trapped.outcome.kind == nvm::Event::Kind::Trapped &&
               trapped.native->reductions_issued && trapped.native->workers_joined == 1 &&
-              trapped.native->rooted_worker_blocks == trapped.native->returned_frame_packets,
-              "throwing scalar child changed canonical trap or failed to restore a loan");
+              trapped.native->rooted_worker_blocks == trapped.native->returned_frame_packets &&
+              trapped.native->reduction_traps == (q == 2 ? 1U : 0U),
+              "throwing scalar child changed its exact reducer/ordinary boundary, canonical trap or restored loan");
         std::cout << "resident reducer q=" << q << " canonical_overflow_at=" << trapped.steps
                   << " reduced_graph_overflow=" << trapped.native->reduction_overflows
                   << " reduced_trap=" << trapped.native->reduction_traps << '\n';

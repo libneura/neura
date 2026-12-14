@@ -1133,3 +1133,28 @@ overlap between different functions in the two-worker profile, no overlap
 with a one-step limit, exact old replay and reference equivalence. It does
 not add worker-side managed mutation, multiple-block execution, new
 worker widths, or a new collection policy.
+
+### Bounded same-frame scalar reduction
+
+`ResidentScopeReduction` is a separate internal one-worker policy; the
+reference, one- and two-worker profiles, and typed capture/replay
+admission stay unchanged. It puts at most four prevalidated pure Tier-0
+blocks from a single frame into one existing strict frame loan. Scalar
+slots and constants may contribute; managed references, application
+objects, host operations and scheduler records may not. The worker only
+changes a local scalar overlay and private per-block wires. Simultaneous
+assignments read the pre-block overlay before any destination is changed.
+The original frame and escrow cursor are never mutated while loaned.
+
+A private branch path stops at its first poll, checked fault, trap, missing
+successor, unsupported operation, repeated block, or exact available
+credit. It cannot execute a call, return or effect. The authority restores
+the frame and releases the registered roots under the same arbiter before
+retirement. For every reported block it checks the actual frame/cursor,
+run step, canonical initialized graph inputs and selector, and charges the
+same logical step before using the normal commit path. Any selected poll,
+trap or later shared operation occurs only on the canonical authority.
+A one-block slice never grants reduction; global and per-call step
+limits are independently enforced, and cancelled tasks do not start a
+reducer loan. This qualification is not a multiworker reducer or a
+performance claim.

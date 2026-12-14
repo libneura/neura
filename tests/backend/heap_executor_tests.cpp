@@ -6,6 +6,7 @@
 #include "decompiler/assembly.hpp"
 #include "jit/tier3_native.hpp"
 #include "nvm/heap.hpp"
+#include "nvm/tier1.hpp"
 
 #include "neura_digest.h"
 #include "neura_hash.h"

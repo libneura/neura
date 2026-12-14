@@ -89,6 +89,34 @@ NEURA_TEST(heap, released_handle_intervals_preserve_gaps_and_merge_out_of_order)
     check(released.contains(7) && released.contains(maximum), "merged and maximum handles are present");
 }
 
+NEURA_TEST(heap, released_handle_intervals_match_across_distant_updates) {
+    constexpr std::uint64_t count = 512;
+    nvm::ReleasedHandles scattered;
+    for (std::uint64_t i = count; i != 0; --i) scattered.note(4 * i);
+
+    // Repeated middle insertions exhaust the packed tracker’s movement budget.
+    for (std::uint64_t i = count / 4; i < count / 4 + 64; ++i) scattered.note(4 * i + 2);
+    for (std::uint64_t i = 0; i < count; ++i) {
+        const auto handle = 4 * ((73 * i) % count + 1);
+        scattered.note(handle + 2);
+        scattered.note(handle + 1);
+        scattered.note(handle + 2);
+    }
+
+    nvm::ReleasedHandles ordered;
+    for (std::uint64_t i = 1; i <= count; ++i) {
+        ordered.note(4 * i);
+        ordered.note(4 * i + 1);
+        ordered.note(4 * i + 2);
+        check(scattered.contains(4 * i + 1), "the handle that bridged two intervals is present");
+        check(!scattered.contains(4 * i + 3), "the next handle remains absent");
+    }
+    check_equal(scattered.size(), static_cast<std::size_t>(count), "each released triple is an interval");
+    check(scattered == ordered && ordered == scattered, "equality depends on intervals across either representation");
+    scattered.note(4 * count + 3);
+    check(scattered != ordered, "different endpoints compare unequal even with the same interval count");
+}
+
 NEURA_TEST(heap, retained_cell_storage_has_independent_reachability) {
     Heap heap;
     const auto cell = heap.create_object(7, 1);

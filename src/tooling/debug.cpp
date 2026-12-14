@@ -252,6 +252,8 @@ private:
 #endif
 };
 
+struct InspectedMember;
+
 struct InspectedValue {
     nvm::DebugValue raw;
     bool any = false;
@@ -269,10 +271,16 @@ struct InspectedValue {
     std::string type{};
     // The parts of a folded value that has several words, shown as its
     // children.
-    std::vector<std::pair<std::string, InspectedValue>> members{};
+    std::vector<InspectedMember> members;
     // A record read through its descriptor, or a present `T?` of one:
     // `members` are its components, which a watch reads by name.
     bool record = false;
+};
+
+// Define the recursive member only after its stored value is complete.
+struct InspectedMember {
+    std::string first;
+    InspectedValue second;
 };
 
 using DebugWords = std::span<const nvm::DebugValue>;
@@ -320,7 +328,7 @@ private:
         nvm::DebugValue value;
         // The value is an array or list of characters (InspectedValue).
         std::string characters{};
-        std::vector<std::pair<std::string, InspectedValue>> members{};
+        std::vector<InspectedMember> members{};
     };
     enum class Step { Continue, Into, Over, Out };
 
@@ -2288,7 +2296,7 @@ InspectedValue Adapter::expression(std::string_view text, const FrameRef& select
                     if (result.record) {
                         // A record's component, by name.
                         const auto component = std::ranges::find(result.members, field,
-                                                                  &std::pair<std::string, InspectedValue>::first);
+                                                                  &InspectedMember::first);
                         if (component == result.members.end())
                             throw std::runtime_error(result.type + " has no component " + field);
                         result = InspectedValue(component->second);

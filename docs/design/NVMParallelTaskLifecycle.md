@@ -1158,3 +1158,24 @@ A one-block slice never grants reduction; global and per-call step
 limits are independently enforced, and cancelled tasks do not start a
 reducer loan. This qualification is not a multiworker reducer or a
 performance claim.
+
+### Atomic strict injection-prefix reservation
+
+The internal coordinator may reserve up to eight exact injection entries
+for unique idle worker indices in one transaction. An entry names the full
+task ticket and its exact previous strict claim (or no claim only for a
+never-acquired task). The authority passes empty caller-owned result
+slots. One locked read pass validates the complete FIFO prefix, worker
+availability, uniqueness and tenure capacity. Nothing is assigned,
+dequeued, signaled or re-tenured unless every entry matches. The second
+pass grants normal strict claims in FIFO order without allocation or any
+change to worker-local fairness debt. A task ticket alone is not a
+continuation generation.
+
+The existing resident W2 path uses this operation for its one pending FIFO
+peer. Its shared pair arbiter, complete frame-root publication and
+canonical effect retirement remain unchanged. Native ownership is not a
+VM scheduling decision, and no runtime width or effect eligibility is
+expanded. Direct coordinator tests separately verify an actual four-entry
+grant and final-entry failure, overlapping stop/grant requests, stale
+same-task tenure, wait cancellation and generation-safe re-acquisition.

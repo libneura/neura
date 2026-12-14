@@ -1102,3 +1102,34 @@ scheduler. It also requires a genuine overlapping primary arithmetic trap
 and the corresponding unspent peer at both supported quanta. This does not
 qualify arbitrary concurrent channel operations, replay-observer
 integration, or a public runtime mode.
+
+### Shared resident task-frame capsule
+
+The existing one- and two-worker policies use the same checked native
+frame kernel. The authority offers an indexed `FrameTicket` under the
+existing shared heap arbiter, with an exact escrow root packet already
+registered. The move-only `TaskFrameLoan` holds the original frame arena;
+the worker sees only a const view of that arena, verified scalar operand
+descriptors and immutable graph code. It only reads the authorized
+initialized scalar slots. Managed closure and channel references stay
+traced in the escrow packet, not loaded as graph inputs or dereferenced
+by the worker.
+
+Each worker writes to its own `TurnWorkspace` and returns a
+`TurnReceipt` carrying the same arbiter ticket, the full strict claim
+(incarnation, logical task, slot generation and tenure), and a checked
+graph fault node if one exists. This adds no second tenure counter. A
+receipt for another slot or a prior tenure cannot authorize retirement.
+After the resident dispatch has drained, the original frames are restored,
+their exact roots are unregistered and the shared arbiter retires the
+loans. Only the authority may validate and commit graph outputs, trap, or
+publish an effect. Scope, cancellation, waiter and host state, root plans,
+mutable graph plans and credit accounting remain on the authority.
+
+The installed-compiler regression uses four actual scoped children with
+three different captured closure bodies (branching, linear, and early
+return). It checks correct application sends, rooted child custody, actual
+overlap between different functions in the two-worker profile, no overlap
+with a one-step limit, exact old replay and reference equivalence. It does
+not add worker-side managed mutation, multiple-block execution, new
+worker widths, or a new collection policy.

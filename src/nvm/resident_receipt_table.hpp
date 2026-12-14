@@ -26,17 +26,35 @@ public:
         bool operator==(const Lease&) const = default;
     };
 
+    class AdmittedArchive {
+    public:
+        AdmittedArchive(AdmittedArchive&&) noexcept = default;
+        AdmittedArchive& operator=(AdmittedArchive&&) = delete;
+    private:
+        friend class ResidentReceiptTable;
+        AdmittedArchive(std::unique_ptr<Gate> gate, std::size_t limit) : gate_(std::move(gate)), limit_(limit) {}
+        std::unique_ptr<Gate> gate_;
+        const std::size_t limit_;
+    };
+
+    // A replay embedding can check this before creating a VM, acquiring a
+    // worker/incarnation, or publishing task zero. The resulting capsule
+    // owns precisely the decoded content that passed semantic admission.
+    [[nodiscard]] static AdmittedArchive admit_archive(std::span<const std::uint8_t> bytes, Manifest manifest,
+                                                        std::size_t records, std::size_t live) {
+        const auto limit = bound(live, max_live);
+        auto archive = decode(bytes, manifest, bound(records, max_records));
+        verify_archive(archive, limit);
+        return AdmittedArchive(std::unique_ptr<Gate>(new Gate(std::move(archive))), limit);
+    }
+
     ResidentReceiptTable(Manifest manifest, std::size_t records, std::size_t live,
                          std::uint64_t coordinator_incarnation)
         : journal_(std::in_place, manifest, bound(records, max_records)),
           limit_(bound(live, max_live)), run_(incarnation(coordinator_incarnation)) {}
-    ResidentReceiptTable(std::span<const std::uint8_t> data, Manifest manifest, std::size_t records,
-                         std::size_t live, std::uint64_t coordinator_incarnation)
-        : gate_(std::in_place, data, manifest, bound(records, max_records)),
-          limit_(bound(live, max_live)), run_(incarnation(coordinator_incarnation)) {
-        // All structural issue/terminal pairs must exist before attaching
-        // any VM or accepting a strict queue publication.
-        verify_archive(decode(data, manifest, records));
+    ResidentReceiptTable(AdmittedArchive&& archive, std::uint64_t coordinator_incarnation)
+        : gate_(std::move(archive.gate_)), limit_(archive.limit_), run_(incarnation(coordinator_incarnation)) {
+        if (!gate_) throw InvalidCapture("resident admitted archive was already bound");
     }
     ResidentReceiptTable(const ResidentReceiptTable&) = delete;
     ResidentReceiptTable& operator=(const ResidentReceiptTable&) = delete;
@@ -52,6 +70,8 @@ public:
                 return candidate && candidate->native && candidate->lease.child == issue.parent;
             }))
             refuse("spawn parent is not an actual live resident table receipt");
+        if (!can_use_scope(scope_owners_, scopes_used_, issue.scope, issue.parent))
+            refuse("resident table scope belongs to another canonical task");
         const auto fit = std::ranges::find_if(available, [](const auto& slot) { return !slot; });
         if (fit == available.end()) refuse("resident receipt table is full before issue");
         const auto index = static_cast<std::size_t>(fit - available.begin());
@@ -79,6 +99,7 @@ public:
             refuse("resident table publication disagreed with the exact strict coordinator");
         commit(issue_credit_);
         slot.native = accepted;
+        note_scope(scope_owners_, scopes_used_, slot.issue.scope, slot.issue.parent);
         ++next_child_;
         last_tick_ = pending_->operation.result;
         pending_.reset();
@@ -89,6 +110,10 @@ public:
         if (state_ != State::open || pending_ || result.child != lease.child || result.tick < last_tick_)
             refuse("resident table terminal no longer belongs to this transition");
         auto& slot = require(lease);
+        if (std::ranges::any_of(slots_, [lease](const auto& candidate) {
+                return candidate && candidate->issue.parent == lease.child;
+            }))
+            refuse("resident parent cannot complete with a live structured child");
         if (!slot.native || *slot.native != actual.task() || !coordinator.owns_claim(worker, actual))
             refuse("resident table terminal did not own the original strict task/generation");
         const auto operation = terminal_operation(slot.issue, result);
@@ -140,6 +165,25 @@ private:
     };
     enum class Stage { issue, terminal };
     struct Prepared { Stage stage; Lease lease; Operation operation; };
+    struct ScopeOwner { std::uint64_t scope, owner; };
+    using KnownScopes = std::array<ScopeOwner, max_records / 2>;
+    // A scope identity stays bound to its original owner after the last
+    // recorded child ends. Each distinct scope has at least one issue, so
+    // the same bounded journal also bounds this retained history.
+    static std::size_t find_scope(const KnownScopes& known, std::size_t used, std::uint64_t id) noexcept {
+        const auto candidates = std::span(known).first(used);
+        const auto found = std::ranges::find(candidates, id, &ScopeOwner::scope);
+        return static_cast<std::size_t>(found - candidates.begin());
+    }
+    static bool can_use_scope(const KnownScopes& known, std::size_t used, std::uint64_t id,
+                              std::uint64_t owner) noexcept {
+        const auto index = find_scope(known, used, id);
+        return index < used ? known[index].owner == owner : used < known.size();
+    }
+    static void note_scope(KnownScopes& known, std::size_t& used, std::uint64_t id,
+                           std::uint64_t owner) noexcept {
+        if (find_scope(known, used, id) == used) known[used++] = {id, owner}; // validated in preparation
+    }
     static constexpr std::uint8_t phase = 9;
 
     static std::size_t bound(std::size_t n, std::size_t cap) {
@@ -164,9 +208,11 @@ private:
         return {terminal.child, terminal.tick, issue.child, issue.scope, issue.parent, terminal.result,
                 Kind::terminal, phase};
     }
-    void verify_archive(const Capture& file) const {
+    static void verify_archive(const Capture& file, std::size_t limit) {
         std::array<std::optional<Operation>, max_live> outstanding{};
-        const auto live = std::span(outstanding).first(limit_);
+        const auto live = std::span(outstanding).first(limit);
+        KnownScopes scope_owners{};
+        std::size_t scopes_used = 0;
         std::uint64_t expected_child = 1, last_tick = 0;
         for (const auto& row : file.events) {
             const auto& e = row.operation;
@@ -181,8 +227,10 @@ private:
                     return slot && slot->occurrence == issue.parent;
                 });
                 if (!valid_issue(issue) || !parent_live || issue.child != expected_child ||
-                    issue.tick < last_tick || fit == live.end())
+                    issue.tick < last_tick || fit == live.end() ||
+                    !can_use_scope(scope_owners, scopes_used, issue.scope, issue.parent))
                     throw InvalidCapture("invalid or oversized resident table issue set");
+                note_scope(scope_owners, scopes_used, issue.scope, issue.parent);
                 *fit = e;
                 ++expected_child;
                 last_tick = issue.tick;
@@ -191,8 +239,9 @@ private:
                     return slot && slot->occurrence == e.task;
                 });
                 if (found == live.end() || e.task != e.occurrence || e.object != (*found)->object ||
-                    e.input != (*found)->task || e.site < last_tick || e.result > UINT32_MAX)
-                    throw InvalidCapture("unmatched, duplicate or malformed resident table terminal");
+                    e.input != (*found)->task || e.site < last_tick || e.result > UINT32_MAX ||
+                    std::ranges::any_of(live, [&](const auto& slot) { return slot && slot->task == e.task; }))
+                    throw InvalidCapture("unmatched, misordered or malformed resident table terminal");
                 found->reset();
                 last_tick = e.site;
             } else {
@@ -223,10 +272,12 @@ private:
         throw InvalidCapture(reason);
     }
     std::optional<Journal> journal_;
-    std::optional<Gate> gate_;
+    std::unique_ptr<Gate> gate_;
     const std::size_t limit_;
     const std::uint64_t run_;
     std::array<std::optional<Slot>, max_live> slots_{};
+    KnownScopes scope_owners_{};
+    std::size_t scopes_used_ = 0;
     std::optional<Journal::Ticket> issue_credit_;
     std::optional<Prepared> pending_;
     std::uint64_t next_child_ = 1, last_tick_ = 0;

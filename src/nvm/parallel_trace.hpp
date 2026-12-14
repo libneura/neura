@@ -206,6 +206,10 @@ public:
 
 private:
     friend class ObservableChannelStream;
+    friend class ResidentReceiptTable;
+    // A specialized admission may check the already-decoded complete
+    // archive and hand over the same owned bytes, without a second decode.
+    explicit Gate(Capture admitted) : capture_(std::move(admitted)) {}
     [[nodiscard]] const Operation* next_operation(std::size_t offset = 0) const noexcept;
     GateDecision compare(const Operation& operation);
     GateDecision fail(GateDecision decision, GateStatus status);

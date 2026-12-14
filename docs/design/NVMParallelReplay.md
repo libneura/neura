@@ -1300,3 +1300,12 @@ The planned exact VM hook qualification, including the earlier
 outer-child Return cut and unchanged state on rejection, is in
 [SpawnTerminalReplay.md](../../tests/concurrency/resident-scope/SpawnTerminalReplay.md).
 The table is not yet attached to ResidentScope or public replay.
+
+
+A structured receipt run also rejects completion of a parent with a
+live recorded child. Logical scope IDs stay bound to one owner even
+after all receipts for that scope are retired. A move-only archive
+capsule validates and owns the decoded bounded record set before
+startup, then binds only once to the fresh strict coordinator; it
+does not retain the input byte buffer. This remains an admission
+prerequisite, not a claim that the VM hooks are installed.

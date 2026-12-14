@@ -48,7 +48,7 @@ void terminal(Table& table, ParallelWorkers& worker, const Issued& issue,
     table.publish_terminal(issue.receipt, applied);
 }
 
-enum class Variant { Normal, ReusedSlot, CrossRun, LostPublish, BadTerminal };
+enum class Variant { Normal, ReusedSlot, CrossRun, LostPublish, BadTerminal, PrematureParent, WrongScopeOwner };
 struct Evidence { unsigned completed = 0, stale = 0; };
 
 Evidence two_workers(Table& table, ParallelWorkers& workers, Variant variant = Variant::Normal) {
@@ -69,6 +69,18 @@ Evidence two_workers(Table& table, ParallelWorkers& workers, Variant variant = V
     }
     terminal(table, workers, second, 1, *b, 14);
     ++evidence.completed;
+    if (variant == Variant::WrongScopeOwner) {
+        // Hold the actual live first task but propose transferring its
+        // parent's previously observed scope ID to it.
+        auto crossed = children[2];
+        crossed.scope = children[0].scope;
+        refused([&] { (void)table.prepare_issue(crossed, {1, crossed.scope, 3, true, true}); });
+        check(workers.owns_claim(0, *a) && !workers.try_take_claim(1),
+              "scope owner substitution changed a claim or issued new work");
+        check(workers.complete_claim(0, *a), "scope owner refusal lost its original task");
+        refused([&] { table.finish(0); });
+        return evidence;
+    }
     const auto third = submit(table, workers, 2);
     check(third.receipt.slot == second.receipt.slot && third.receipt.generation != second.receipt.generation &&
           third.task.slot == second.task.slot && third.task.generation != second.task.generation &&
@@ -91,6 +103,8 @@ Evidence two_workers(Table& table, ParallelWorkers& workers, Variant variant = V
             check(copy && other && copy->incarnation != third.task.incarnation, "foreign fixture has no distinct strict run");
             refused([&] { table.prepare_terminal(third.receipt, {3, 18, scalar(3)}, foreign, 0, *other); });
             check(foreign.complete_claim(0, *other), "refusal contaminated foreign claim");
+        } else if (variant == Variant::PrematureParent) {
+            refused([&] { table.prepare_terminal(first.receipt, {1, 18, scalar(1)}, workers, 0, *a); });
         } else {
             table.prepare_terminal(third.receipt, {3, 18, scalar(3)}, workers, 1, *c);
             refused([&] { table.publish_terminal(third.receipt, false); });
@@ -101,16 +115,23 @@ Evidence two_workers(Table& table, ParallelWorkers& workers, Variant variant = V
         refused([&] { table.finish(0); });
         return evidence;
     }
-    terminal(table, workers, first, 0, *a, 18);
-    terminal(table, workers, third, 1, *c, 22);
+    terminal(table, workers, third, 1, *c, 18);
+    terminal(table, workers, first, 0, *a, 22);
     evidence.completed += 2;
     table.finish(0);
     return evidence;
 }
 
 void replay_once(std::span<const std::uint8_t> archive) {
+    std::vector<std::uint8_t> input(archive.begin(), archive.end());
+    auto admitted = Table::admit_archive(input, manifest, records, 2);
+    // The admitted replay owns validated data, not a mutable external
+    // buffer, and it has not obtained a coordinator identity yet.
+    std::ranges::fill(input, 0);
     ParallelWorkers workers(1, 2, mode);
-    Table reader(archive, manifest, records, 2, bind(workers));
+    const auto run = bind(workers);
+    Table reader(std::move(admitted), run);
+    refused([&] { Table duplicate(std::move(admitted), run); });
     const auto first = submit(reader, workers, 0);
     const auto second = submit(reader, workers, 1);
     const auto before = workers.try_take_claim(0);
@@ -121,14 +142,20 @@ void replay_once(std::span<const std::uint8_t> archive) {
     check(b && b->task() == second.task, "parked first task blocked the one physical replay owner");
     terminal(reader, workers, second, 0, *b, 14);
     check(workers.notify_claim(*wait), "exact original strict wait did not become runnable");
-    const auto third = submit(reader, workers, 2);
     const auto a = workers.try_take_claim(0);
     check(a && a->immediately_after(*before) && !workers.owns_claim(0, *before) &&
           !workers.complete_claim(0, *before), "replay accepted a stale pre-park tenure");
-    terminal(reader, workers, first, 0, *a, 18);
+    const auto third = submit(reader, workers, 2);
+    const auto child_wait = workers.arm_claim_wait(0, *a, ParallelWorkers::WaitQueue::Injection);
+    check(child_wait && workers.commit_claim_park(0, *a, *child_wait),
+          "parent did not park on its still-live nested child");
     const auto c = workers.try_take_claim(0);
     check(c && c->task() == third.task, "one-worker replay did not reach the exact third issue");
-    terminal(reader, workers, third, 0, *c, 22);
+    terminal(reader, workers, third, 0, *c, 18);
+    check(workers.notify_claim(*child_wait), "exact parent wait did not wake after its child terminal");
+    const auto parent = workers.try_take_claim(0);
+    check(parent && parent->immediately_after(*a), "parent did not recover an exact fresh tenure after child completion");
+    terminal(reader, workers, first, 0, *parent, 22);
     reader.finish(0);
     check(!workers.try_take_claim(0), "qualified replay has extra strict work");
     refused([&] { (void)reader.encode(); });
@@ -145,16 +172,25 @@ std::vector<std::uint8_t> seal(const pt::Capture& archive) {
 }
 
 void malformed(const pt::Capture& valid) {
-    for (unsigned scenario = 0; scenario < 5; ++scenario) {
+    for (unsigned scenario = 0; scenario < 7; ++scenario) {
         auto bad = valid;
         if (scenario == 0) bad.events.pop_back();
         else if (scenario == 1) bad.events.push_back(bad.events.back());
         else if (scenario == 2) ++bad.events[2].operation.object;
         else if (scenario == 3) bad.events[3].operation.result -= 2;
-        else bad.outcome = 1;
+        else if (scenario == 4) bad.outcome = 1;
+        else if (scenario == 5) {
+            std::swap(bad.events[4], bad.events[5]); // live child remains open behind its parent terminal
+            bad.events[4].operation.site = 18;
+            bad.events[5].operation.site = 22; // other checks still see legal time
+        } else {
+            bad.events[3].operation.object = bad.events[0].operation.object;
+            bad.events[4].operation.object = bad.events[0].operation.object; // paired identity but wrong scope owner
+        }
         ParallelWorkers workers(1, 2, mode);
-        const auto run = bind(workers);
-        refused([&] { Table invalid(seal(bad), manifest, records, 2, run); });
+        // No root claim and no coordinator ID are needed to refuse a bad
+        // archive, so constructor failure cannot follow task publication.
+        refused([&] { (void)Table::admit_archive(seal(bad), manifest, records, 2); });
         check(!workers.try_take_claim(0), "bad complete archive submitted or retained actual strict work");
     }
 }
@@ -173,6 +209,30 @@ void short_credit() {
           !workers.try_take_claim(0), "short credit published a second child or changed the first one");
 }
 
+void retired_scope_owner() {
+    ParallelWorkers workers(1, 2, mode);
+    Table table(manifest, records, 2, bind(workers));
+    const auto first = submit(table, workers, 0);
+    const auto a = workers.try_take_claim(0);
+    check(a && a->task() == first.task, "retired-scope fixture did not take first child");
+    terminal(table, workers, first, 0, *a, 12);
+
+    // Scope 2 no longer has any active table slots, but its original
+    // owner is still pinned for the lifetime of the run.
+    const auto issue = Table::Issue{0, 4, 2, 15, 4, 8, 22, 1, true};
+    const auto lease = table.prepare_issue(issue, {0, 4, 2, true, true});
+    const auto native = workers.submit(2);
+    check(native.has_value(), "retired-scope fixture did not queue second child");
+    table.publish_issue(lease, *native);
+    const auto b = workers.try_take_claim(0);
+    check(b && b->task() == *native, "retired-scope fixture did not take new owner");
+    const auto mismatched = Table::Issue{2, 2, 3, 17, 6, 9, 22, 0, true};
+    refused([&] { (void)table.prepare_issue(mismatched, {2, 2, 3, true, true}); });
+    check(workers.owns_claim(0, *b) && workers.complete_claim(0, *b) && !workers.try_take_claim(0),
+          "retired scope rebinding changed its active contender or submitted work");
+    refused([&] { (void)table.encode(); });
+}
+
 void verify() {
     ParallelWorkers workers(2, 2, mode);
     Table capture(manifest, records, 2, bind(workers));
@@ -181,25 +241,30 @@ void verify() {
     const auto bytes = capture.encode();
     const auto decoded = pt::decode(bytes, manifest, records);
     check(decoded.events.size() == 6 && decoded.events[2].operation.task == 2 &&
-          decoded.events[3].operation.occurrence == 3 && decoded.events[4].operation.task == 1,
+          decoded.events[3].operation.occurrence == 3 && decoded.events[4].operation.task == 3 && decoded.events[5].operation.task == 1,
           "out-of-issue-order strict terminal did not establish the archive order");
     replay_once(bytes);
     malformed(decoded);
     short_credit();
+    retired_scope_owner();
 
     auto corrupt = decoded;
     corrupt.events[2].operation.result ^= 1;
+    auto admitted = Table::admit_archive(seal(corrupt), manifest, records, 2);
     ParallelWorkers altered(2, 2, mode);
-    Table rejected(seal(corrupt), manifest, records, 2, bind(altered));
+    Table rejected(std::move(admitted), bind(altered));
     (void)two_workers(rejected, altered, Variant::BadTerminal);
-    for (const auto fault : {Variant::ReusedSlot, Variant::CrossRun, Variant::LostPublish}) {
+    for (const auto fault : {Variant::ReusedSlot, Variant::CrossRun, Variant::LostPublish,
+                             Variant::PrematureParent, Variant::WrongScopeOwner}) {
         ParallelWorkers denied(2, 2, mode);
         Table capture_denied(manifest, records, 2, bind(denied));
         (void)two_workers(capture_denied, denied, fault);
         refused([&] { (void)capture_denied.encode(); });
     }
     std::cout << "actual_strict_issues=3 overlap_live_receipts=2 out_of_order_terminals=1 reused_slots=1 "
-                 "one_worker_park_replays=1 bad_archives_before_admission=5 late_or_foreign_refusals=3 "
+                 "one_worker_park_replays=1 detached_admitted_capsule=1 duplicate_bind_refusal=1 "
+                 "bad_archives_before_admission=7 late_or_foreign_refusals=3 "
+                 " structured_parent_or_scope_refusals=3 "
                  "bad_scalar_precommit=1 short_shared_credit=1 vm_hook=not-qualified\n";
 }
 } // namespace

@@ -75,3 +75,55 @@ add a copied read-only diagnostic for it before claiming these negative
 checks. Do not infer unchanged state merely from a trap or an incomplete
 trace. This qualifies only one scoped Spawn/terminal pair, not other wait
 types, arbitrary effects, general parallel replay or a public v5 archive.
+
+
+## Mandatory attachment checks
+
+- **Decide before publishing task zero.** Check the exact manifest and the
+  bounded issue/terminal grammar using an owned `AdmittedArchive` without
+  a VM or strict coordinator. Then bind that capsule once to the fresh
+  actual coordinator incarnation. Do not derive the binding from archive
+  data or re-read a caller-owned byte buffer afterward. Refuse missing or
+  extra rows, invalid scope ownership, missing children, parent terminals
+  before their still-live child, and failed outcomes before attachment.
+- **Use explicit authority capabilities.** `LiveIssue` describes checked
+  canonical ownership; its booleans are not a capability or a substitute
+  for the ordinary NVR checks. Establish current language task and live
+  top scope ownership, exact reserved next ID, bounded slots equivalent
+  to normal admission (the VM budget includes task zero while the table
+  counts children), actual transfer validation, and prepared task/queue
+  storage. Bind the ticket returned by the current strict submission,
+  never a cached or caller-supplied substitute. Do not expose a path
+  that can publish irrevocable queue state and then discover archive
+  capacity or a receipt mismatch.
+- **Keep the worker return borrow closed.** The terminal hook runs only
+  after the worker has handed its original frame and roots back, while
+  the canonical owner still holds the exact live strict claim. A mutex
+  snapshot from `owns_claim` alone does not prove the task is in the
+  right VM state; no parking, yield, new worker claim, concurrent
+  collection/capacity transition, or callback may intervene. Validate
+  before removing frame charge, releasing regions, retiring the
+  native claim, writing the child result or waking a Join. A truthful
+  successful native retirement plus the real VM commit is required
+  before publishing the terminal record. Archive data cannot supply
+  the missing result or authority.
+- **Keep the identity promise narrow.** The present issue row describes
+  site, target, argument shape, joinability, parent/scope/child and tick;
+  it does not carry argument values. For the first fixed fixture,
+  validate the actual scalar operand (5 or 7) against its exact bound
+  input and verify the target returns the sanctioned signed int32.
+  For broader use, version and bind typed operands where independent
+  execution or effects can change them; a fixture checksum or metadata
+  equality is not that proof. The same image/profile manifest must
+  include the effective resource limits and execution guarantees.
+  It is a compatibility check, not cryptographic signature verification
+  or permission to run an untrusted effect.
+- **Keep unrepresented paths closed.** First admit only the isolated,
+  host-free Tier-0 fixture and known scheduler/return operations. No
+  unrecorded host/clock/device effects, replayed foreign operations,
+  alternate chooser, prepared Spawn, or GC authority/worker diagnostics.
+  Operating-system thread counts and coordinator incarnations remain
+  out of the trace. Seal only after the verified normal VM root outcome
+  and complete canonical/strict lifetime drainage, with no held
+  uncommitted terminal credit. Stop or abandon on any trap, lost
+  claim, failed bounded preparation or unsupported operation.

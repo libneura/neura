@@ -419,7 +419,8 @@ struct PreparedSpawnEvidence {
 };
 
 // Private interpreter execution policy. No CLI, SDK or default-mode promise.
-enum class SchedulerExecution : std::uint8_t { Reference, ResidentScope, ResidentScopePair, ResidentScopeChannels, ResidentScopePairChannels, ResidentScopeReduction };
+enum class SchedulerExecution : std::uint8_t { Reference, ResidentScope, ResidentScopePair, ResidentScopeChannels, ResidentScopePairChannels, ResidentScopeReduction,
+    ResidentScopeCohort };
 
 // Internal focused VM instrumentation, never a runtime option. The caller
 // owns both this record and the optional C++ allocation tripwire.
@@ -467,6 +468,12 @@ struct ResidentScopeStats {
     std::uint64_t whole_turn_call_boundaries = 0, whole_turn_return_boundaries = 0, whole_turn_scheduler_boundaries = 0;
     std::uint64_t whole_turn_other_boundaries = 0, whole_turn_uninitialized = 0, whole_turn_credit_refusals = 0;
     std::uint64_t whole_turn_cancel_refusals = 0, whole_turn_midturn_poll_refusals = 0, whole_turn_uncontended_polls = 0;
+    std::uint64_t cohorts_issued = 0, cohorts_overlapped = 0, cohorts_distinct_functions = 0;
+    std::uint64_t cohorts_retired = 0, cohort_peer_turns = 0, cohort_middle_traps = 0;
+    std::uint64_t cohort_budget_refusals = 0, cohort_endpoint_refusals = 0, cohort_suffix_restores = 0;
+    std::uint64_t cohort_head_refusals = 0, cohort_unspent_on_trap = 0;
+    std::array<WholeTurnWitness, 3> first_cohort{};
+
 };
 
 struct RunLimits {

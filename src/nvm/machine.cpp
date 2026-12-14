@@ -1529,7 +1529,11 @@ public:
     bool resident_channel_mode() const noexcept {
         return limits_.scheduler_execution == SchedulerExecution::ResidentScopeChannels ||
                limits_.scheduler_execution == SchedulerExecution::ResidentScopePairChannels ||
-               limits_.scheduler_execution == SchedulerExecution::ResidentScopeReduction;
+               limits_.scheduler_execution == SchedulerExecution::ResidentScopeReduction || resident_cohort_mode();
+    }
+
+    bool resident_cohort_mode() const noexcept {
+        return limits_.scheduler_execution == SchedulerExecution::ResidentScopeCohort;
     }
 
     bool resident_pair_mode() const noexcept {
@@ -4695,7 +4699,7 @@ private:
             names_ = nvr::decode_names(image_);
 #ifndef NEURA_WASM_RUNTIME
             if (limits_.scheduler_execution != SchedulerExecution::Reference) {
-                const unsigned width = resident_pair_mode() ? 2 : 1;
+                const unsigned width = resident_cohort_mode() ? 3 : resident_pair_mode() ? 2 : 1;
                 resident_scope_ = std::make_unique<ResidentScopeDispatcher>(static_cast<std::size_t>(limits_.max_tasks), width);
                 const auto started = resident_scope_->workers.start(width);
                 resident_scope_->stats.workers_started = resident_scope_->workers.starts();
@@ -5270,8 +5274,8 @@ private:
         }
         scheduler.deciding = false;
 #ifndef NEURA_WASM_RUNTIME
-        if (resident_scope_ && limits_.scheduler_execution == SchedulerExecution::ResidentScopeReduction &&
-            limits_.task_quantum == 1 && !selected_has_teardown && !frames_.empty()) {
+        if (resident_scope_ && (limits_.scheduler_execution == SchedulerExecution::ResidentScopeReduction ||
+                                  resident_cohort_mode()) && limits_.task_quantum == 1 && !selected_has_teardown && !frames_.empty()) {
             const auto& selected = frames_.header(frames_.size() - 1);
             resident_scope_->selected_anchor = {resident_scope_->live(scheduler.current), task.context,
                 scheduler.ticks, steps_, frames_.size(), selected.function, selected.block};
@@ -10073,6 +10077,10 @@ private:
         NativeFifoWorkers workers;
         ParallelWorkers coordinator;
         std::optional<ParallelWorkers::Claim> current, prepared_peer;
+        using InjectionGrant = ParallelWorkers::InjectionGrant;
+        std::optional<ParallelWorkers::InjectionBatch> cohort_batch;
+        std::array<std::optional<InjectionGrant>, 2> cohort_grants;
+        bool cohort_select_next = false;
         struct SelectedAnchor {
             std::optional<ParallelWorkers::Claim> claim;
             std::uint64_t scope = 0, tick = 0, before_steps = 0;
@@ -10082,9 +10090,9 @@ private:
         SelectedAnchor selected_anchor;
         unsigned current_worker = 0;
         ResidentHeapAccess heap_access;
-        std::array<std::optional<ResidentHeapAccess::Enrollment>, 2> heap_workers;
+        std::array<std::optional<ResidentHeapAccess::Enrollment>, 3> heap_workers;
         ResidentScopeStats stats;
-        std::array<std::vector<std::int64_t>, 2> wires;
+        std::array<std::vector<std::int64_t>, 3> wires;
         std::uint64_t root_generation = 0;
         bool stopped = false;
         bool exercised_result_refusal = false, exercised_head_refusal = false;
@@ -10189,11 +10197,55 @@ private:
             return prepared_peer.has_value();
         }
 
+        bool reserve_cohort(std::array<std::uint64_t, 2> peers, bool deny_head) {
+            if (width != 3 || !current || current_worker != 0 || cohort_batch || prepared_peer)
+                std::terminate();
+            auto& first = find(peers[0]);
+            auto& second = find(peers[1]);
+            if (first.wait || second.wait) std::terminate();
+            auto last = *second.task;
+            if (deny_head) ++last.payload;
+            const std::array requests{
+                ParallelWorkers::InjectionRequest{1, *first.task, first.previous},
+                ParallelWorkers::InjectionRequest{2, last, second.previous}};
+            cohort_batch = coordinator.reserve_exact_injection_prefix(requests, cohort_grants, InjectionGrant{0, *current});
+            return cohort_batch.has_value();
+        }
+
+        void restore_cohort() noexcept {
+            if (!cohort_batch || cohort_select_next) std::terminate();
+            std::array<std::optional<InjectionGrant>, 2> unused = cohort_grants;
+            if (!unused[1]) std::terminate();
+            const std::array suffix{unused[0].value_or(*unused[1]), *unused[1]};
+            for (const auto& grant : unused) if (grant) {
+                auto& cell = find(grant->claim.task().payload);
+                // This native tenure is consumed even without a canonical
+                // selection. The original wait/provenance stays pending.
+                cell.previous = grant->claim;
+            }
+            if (!coordinator.restore_exact_injection_suffix(*cohort_batch,
+                    std::span(suffix).subspan(unused[0] ? 0 : 1))) std::terminate();
+            cohort_batch.reset();
+            for (auto& grant : cohort_grants) grant.reset();
+            ++stats.cohort_suffix_restores;
+        }
+
         void take(std::uint64_t id) {
             if (current) std::terminate();
             auto& cell = find(id);
             if (cell.wait) std::terminate();
-            if (prepared_peer) {
+            if (cohort_batch) {
+                if (!std::exchange(cohort_select_next, false)) std::terminate();
+                auto& grant = cohort_grants[cohort_grants[0] ? 0 : 1];
+                if (!grant || grant->claim.task() != *cell.task ||
+                    !coordinator.authorize_exact_injection_front(*cohort_batch, *grant))
+                    std::terminate();
+                current_worker = grant->worker;
+                verify_native_claim(current_worker, cell, grant->claim);
+                current = grant->claim;
+                grant.reset();
+                if (!cohort_grants[1]) cohort_batch.reset();
+            } else if (prepared_peer) {
                 if (prepared_peer->task() != *cell.task || !coordinator.owns_claim(1, *prepared_peer))
                     std::terminate();
                 current_worker = 1;
@@ -10300,17 +10352,28 @@ private:
 
         void stop() noexcept {
             if (stopped) return;
-            const auto abandoned = static_cast<unsigned>(current.has_value()) + static_cast<unsigned>(prepared_peer.has_value());
+            const auto unused = static_cast<unsigned>(cohort_grants[0].has_value()) +
+                static_cast<unsigned>(cohort_grants[1].has_value());
+            // A terminal outcome may retain unspent strict grants; stop
+            // first invalidates the batch so exact owners can drain.
+            if (cohort_batch) coordinator.stop();
+            const auto abandoned = static_cast<unsigned>(current.has_value()) +
+                static_cast<unsigned>(prepared_peer.has_value()) + unused;
             if (abandoned || std::ranges::any_of(heap_workers, [](const auto& worker) { return worker.has_value(); })) {
                 on_workers([&](std::size_t worker) {
                     if (current && worker == current_worker && !coordinator.complete_claim(worker, *current))
                         std::terminate();
                     if (prepared_peer && worker == 1 && !coordinator.complete_claim(1, *prepared_peer))
                         std::terminate();
+                    for (const auto& grant : cohort_grants) if (grant && worker == grant->worker &&
+                        !coordinator.complete_claim(worker, grant->claim)) std::terminate();
                     heap_workers[worker].reset();
                 });
                 current.reset();
                 prepared_peer.reset();
+                for (auto& grant : cohort_grants) grant.reset();
+                cohort_batch.reset();
+                cohort_select_next = false;
                 stats.stopped_claims += abandoned;
             }
             for (const auto& ticket : tasks)
@@ -10361,13 +10424,16 @@ private:
             throw std::invalid_argument("resident scope admission: requires an isolated host-free tier-0 root execution");
         if (limits_.max_tasks > ResidentScopeDispatcher::capacity)
             throw std::invalid_argument("resident scope admission: max_tasks exceeds 32 live tickets");
-        const bool pair = resident_pair_mode();
+        const bool pair = resident_pair_mode(), cohort = resident_cohort_mode();
+        if (cohort && (limits_.task_quantum != 1 || limits_.observer || limits_.block_observer ||
+            limits_.join_commit_observer || limits_.task_dump || limits_.keep_regions_at_end))
+            throw std::invalid_argument("resident cohort admission: requires observer-free q1 authority");
         const auto signed_i32 = [&](auto id) {
             const auto& word = type(id);
             return word.kind == nvr::TypeKind::Signed && word.width == 32;
         };
         if ((pair && limits_.task_quantum > 2) ||
-            (!pair && (limits_.reject_first_resident_peer_result || limits_.reject_first_resident_peer_head)))
+            (!pair && (limits_.reject_first_resident_peer_result || (!cohort && limits_.reject_first_resident_peer_head))))
             throw std::invalid_argument("resident scope admission: pair profile requires task quantum 1 or 2");
         for (const auto& fn : image_.functions) for (const auto& block : fn.blocks) {
             const auto& graph = image_.graphs[block.graph];

@@ -1078,3 +1078,27 @@ writes the outcome and transfers any value into canonical state before the
 strict wait publishes readiness at the injection tail. A spent native
 receipt cannot resume a task after reacquisition. Stop joins the worker
 and retires pending waits without repeating the language operation.
+
+The separate internal `ResidentScopePairChannels` policy composes the
+ordinary rendezvous above with the existing two-frame numeric overlap at a
+quantum-exhausting poll (quantum 1 or 2). It does not admit a scheduler
+operation into either worker graph. Both workers settle their frame loans
+under the single shared heap arbiter before the authority can retire the
+primary graph, enqueue a waiter, transfer a value, publish readiness, or
+charge and retire the secondary graph. The authority still requires the
+same exact canonical FIFO head, resume state, cancellation state and
+logical credits. A trap in the primary revokes the secondary reservation
+without spending it.
+
+The diagnostic pair witness follows each original channel park, its
+canonical outcome and exactly one fresh strict acquisition (including the
+refusal of the spent wake receipt). It follows subsequent verified yields
+of the same task, but is replaced or cleared at the next park and discarded
+at termination. It is never used to choose the FIFO head or decide the
+language result. A source-level regression requires two distinct previously
+parked and woken tasks to overlap on real native nodes, then verifies each
+task's subsequent send and the application values against the reference
+scheduler. It also requires a genuine overlapping primary arithmetic trap
+and the corresponding unspent peer at both supported quanta. This does not
+qualify arbitrary concurrent channel operations, replay-observer
+integration, or a public runtime mode.

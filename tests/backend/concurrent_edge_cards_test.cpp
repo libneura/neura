@@ -220,6 +220,33 @@ void exact_physical_rooted_closure() {
           "sole serial sweep kept disconnected cycle or freed true closure");
 }
 
+void detach_pending_copied_cut() {
+    Index graph(8);
+    check(graph.publish({})==1 && graph.publish(std::array<Id,1>{1})==2,"detach setup");
+    const auto old=graph.begin(std::array<Id,1>{2});
+    std::latch pending(1),continue_after_revoke(1);
+    Mark first=Mark::Cancelled,last=Mark::Pending;
+    std::jthread worker([&] {
+        first=old->step(1);
+        pending.count_down();
+        continue_after_revoke.wait();
+        last=old->step(1);
+    });
+    pending.wait();
+    const bool revoked=graph.detach(old);
+    const bool absent=!graph.finish_current(old,std::array<Id,1>{2}) && !graph.finish(old);
+    const bool mutating=graph.retire(1);
+    auto fresh=graph.begin(std::array<Id,1>{2});
+    continue_after_revoke.count_down();
+    worker.join();
+    check(first==Mark::Pending && last==Mark::Cancelled && revoked && absent && mutating && fresh,
+          "revoking in-flight copied work waited for the helper or left the old cut consumable");
+    finish_on_worker(fresh,1);
+    auto current=graph.finish(fresh);
+    check(current.has_value(),"new owner cut blocked by revoked copied Store");
+    expect(*current,{2});
+}
+
 // Exercise this prerequisite with real Neura Object storage. The fixture
 // explicitly mediates all mutations; this is not a production Heap barrier.
 // In particular, the helper must finish after actual Heap storage disappears.
@@ -368,6 +395,7 @@ int main() {
         exact_current_cut();
         serial_verified_physical_installation();
         exact_physical_rooted_closure();
+        detach_pending_copied_cut();
         actual_heap_handoff();
         repeated_concurrent_differential();
         refusal_and_lifetime();

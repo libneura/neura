@@ -2,6 +2,7 @@
 
 #include "concurrent_edge_cards.hpp"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <latch>
@@ -20,24 +21,29 @@ public:
     static constexpr auto max_roots = Index::max_roots;
     static constexpr auto max_cards = Index::max_cards;
     static constexpr auto max_batch = Index::max_batch;
-    explicit ConcurrentObjectMarkProbe(Id capacity,bool closure)
-        : cards_(std::make_unique<Index>(capacity)),closure_requested_(closure) {}
+    explicit ConcurrentObjectMarkProbe(Id capacity,bool closure,bool early)
+        : cards_(std::make_unique<Index>(capacity)),closure_requested_(closure),early_enabled_(early) {}
     ConcurrentObjectMarkProbe(const ConcurrentObjectMarkProbe&) = delete;
     ~ConcurrentObjectMarkProbe() {
         finish();
+        revoke_early(); // Shutdown owns the only early helper join.
+        if (early_worker_.joinable()) early_worker_.join();
         std::fprintf(stderr,
-            "gc-object-shadow: epochs=%zu verified=%zu overlaps=%zu before_images=%zu fallback=%zu task_overlaps=%zu suspended_roots=%zu array_writes=%zu array_cut_rows=%zu array_verified_overlap=%zu array_cap_fallback=%zu array_active_fallback=%zu region_array_releases=%zu region_array_verified_retire=%zu current_cut_verified=%zu current_cut_rejected=%zu current_cut_installed=%zu rooted_cut_installed=%zu rooted_cut_declined=%zu rooted_cut_pressure=%zu\n",
+            "gc-object-shadow: epochs=%zu verified=%zu overlaps=%zu before_images=%zu fallback=%zu task_overlaps=%zu suspended_roots=%zu array_writes=%zu array_cut_rows=%zu array_verified_overlap=%zu array_cap_fallback=%zu array_active_fallback=%zu region_array_releases=%zu region_array_verified_retire=%zu current_cut_verified=%zu current_cut_rejected=%zu current_cut_installed=%zu rooted_cut_installed=%zu rooted_cut_declined=%zu rooted_cut_pressure=%zu early_launched=%zu early_adopted=%zu early_revoked=%zu early_pending=%zu early_scalar_exits=%zu\n",
             epochs_, verified_, overlaps_, copied_, fallbacks_, task_overlaps_, suspended_roots_,
             array_writes_,array_cut_rows_,array_verified_overlap_,array_cap_fallback_,array_active_fallback_,
             region_array_releases_,region_array_verified_retire_,current_cut_verified_,current_cut_rejected_,current_cut_installed_,
-            rooted_cut_installed_,rooted_cut_declined_,rooted_cut_pressure_);
+            rooted_cut_installed_,rooted_cut_declined_,rooted_cut_pressure_,
+            early_launched_,early_adopted_,early_revoked_,early_pending_,early_scalar_exits_);
     }
 
     bool active() const { return cards_ != nullptr; }
     void publish(std::uint64_t handle, std::span<const Id> edges) {
+        revoke_early();
         if (cards_ && cards_->publish(edges) != handle) fallback();
     }
     void write(std::uint64_t handle,std::span<const Id> edges,bool typed_mutation,bool on_child,bool array) {
+        revoke_early();
         if (!cards_) return;
         bool retained_own_row=false;
         if (handle>UINT32_MAX || !cards_->replace(static_cast<Id>(handle),edges,&retained_own_row)) {
@@ -56,6 +62,7 @@ public:
         fallback();
     }
     void retire(std::uint64_t handle,bool from_program,bool on_child=false,bool region_array=false) {
+        revoke_early();
         if (!cards_) return;
         bool original_row_retained=false;
         if (handle>UINT32_MAX || !cards_->retire(static_cast<Id>(handle),&original_row_retained)) {
@@ -73,7 +80,76 @@ public:
         }
         if (from_program) observe_mutator(on_child);
     }
-    bool wants_current_cut() const { return cards_ && !current_attempted_; }
+    bool wants_current_cut() const { return cards_ && !current_attempted_ && !early_enabled_; }
+    bool early_enabled() const { return early_enabled_; }
+    bool early_live() const { return early_live_; }
+
+    // Called for selected canonical exits, before applying any assignment.
+    // A streak avoids attempting a speculative cut during ordinary object
+    // construction. At most one autonomous helper is ever started per run.
+    bool preview_after_scalar(bool scalar) {
+        if (!early_enabled_ || !cards_) return false;
+        if (early_live_) {
+            if (scalar) {
+                if (early_scalar_exits_==2'000'000) revoke_early();
+                else ++early_scalar_exits_;
+            }
+            return false;
+        }
+        if (early_attempted_) return false;
+        if (!scalar) { scalar_streak_=0; return false; }
+        return ++scalar_streak_==16;
+    }
+    void start_early(std::span<const Id> roots) {
+        if (!cards_ || early_attempted_) return;
+        early_attempted_=true;
+        Index::Ticket ticket;
+        try {
+            ticket=cards_->begin(roots);
+            if (!ticket) return;
+            early_=std::make_shared<Early>(ticket);
+            early_worker_=std::jthread([task=early_] {
+                auto outcome=Index::Mark::Cancelled;
+                try { outcome=task->ticket->step(Index::max_batch); } catch (...) {}
+                task->outcome.store(outcome,std::memory_order_release);
+            });
+            early_live_=true;
+            ++early_launched_;
+        } catch (const std::bad_alloc&) {
+            if (ticket) (void)cards_->detach(ticket);
+        } catch (const std::system_error&) {
+            if (ticket) (void)cards_->detach(ticket);
+        }
+    }
+    void revoke_early() {
+        if (!early_live_) return;
+        early_live_=false;
+        ++early_revoked_;
+        if (cards_) (void)cards_->detach(early_->ticket);
+    }
+    template<class Commit>
+    bool try_early(std::span<const Id> fresh_roots,Commit&& commit) {
+        if (!early_live_) return false;
+        if (early_->outcome.load(std::memory_order_acquire)!=Index::Mark::Complete || !early_scalar_exits_) {
+            ++early_pending_;
+            revoke_early();
+            return false;
+        }
+        // try_lock inside finish_current; never obtain the result by
+        // waiting or by advancing this helper on the owner.
+        auto cut=cards_->finish_current(early_->ticket,fresh_roots);
+        if (cut) {
+            try {
+                if (commit(cut->frontier(),fresh_roots,std::span<const Id>(cut->exact().reachable))) {
+                    early_live_=false;
+                    ++early_adopted_;
+                    return true;
+                }
+            } catch (const std::bad_alloc&) {}
+        }
+        revoke_early();
+        return false;
+    }
 
     bool prepare_current_cut(std::span<const Id> roots,std::size_t suspended) {
         if (!wants_current_cut()) return false;
@@ -194,6 +270,7 @@ public:
     }
     void fallback() {
         if (!cards_) return;
+        revoke_early();
         ++fallbacks_;
         cards_->invalidate();
         if (job_) {
@@ -246,8 +323,17 @@ private:
     std::size_t region_array_releases_=0,region_array_verified_retire_=0,current_cut_verified_=0,current_cut_rejected_=0;
     std::size_t current_cut_installed_=0;
     bool current_attempted_=false;
-    const bool closure_requested_;
+    const bool closure_requested_,early_enabled_;
     std::size_t rooted_cut_installed_=0,rooted_cut_declined_=0,rooted_cut_pressure_=0;
+    struct Early {
+        explicit Early(Index::Ticket job) : ticket(std::move(job)) {}
+        const Index::Ticket ticket;
+        std::atomic<Index::Mark> outcome{Index::Mark::Pending};
+    };
+    std::shared_ptr<Early> early_;
+    std::jthread early_worker_;
+    std::size_t scalar_streak_=0,early_launched_=0,early_adopted_=0,early_revoked_=0,early_pending_=0,early_scalar_exits_=0;
+    bool early_attempted_=false,early_live_=false;
 };
 
 } // namespace neura::nvm::detail

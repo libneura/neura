@@ -95,6 +95,55 @@ int main(int argc, char** argv) try {
     std::ifstream in(argv[1], std::ios::binary);
     const auto image = nvr::load(std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)), {}));
     if (argc == 3) {
+        if (std::string_view(argv[2]) == "--field-list") {
+            for (const auto width : {3U, 4U}) {
+                const auto ordinary = run(image, 0, false, 0);
+                const auto native = run(image, 0, true, 0, false, 100'000, width);
+                parity(ordinary, native);
+                const auto& proof = native.evidence;
+                require(native.end.kind == Kind::Completed && !native.end.status && native.collections &&
+                        proof.native_grants && proof.native_grants == proof.both_live_borrows &&
+                        proof.native_scalar_object_second_words == proof.native_grants * width &&
+                        proof.native_writes == 2 * proof.native_scalar_object_second_words &&
+                        proof.native_scalar_object_peak_width == width &&
+                        proof.retired_steps > proof.native_writes &&
+                        proof.native_worker_starts == width && proof.native_worker_joins == width,
+                        "the compiler fixture did not actually issue independent complete two-field writer claims");
+                const auto revoked = run(image, 0, true, 0, true, 100'000, width);
+                parity(ordinary, revoked);
+                require(revoked.evidence.lost_owner_aborts == 1 && revoked.evidence.returned_steps > 3 * width &&
+                        revoked.evidence.native_scalar_object_second_words != 0,
+                        "partial ownership loss spent something before the full multi-field grant");
+                for (const auto mode : {1U, 2U, 3U, 4U, 5U}) {
+                    const auto refused = run(image, mode, true, 0, false, 100'000, width);
+                    parity(run(image, mode, false, 0), refused);
+                    require(!refused.evidence.native_writes, "invalid actual ordinary task turn was partly published");
+                    if (mode == 2) require(refused.evidence.native_scalar_object_alias_refusals &&
+                                           refused.evidence.native_scalar_object_prefix_refusals,
+                                           "the ordinary incoming heap alias did not invalidate the whole prefix");
+                    if (mode == 3) require(refused.end.kind == Kind::Trapped && refused.end.trap.reason == 1 &&
+                                           refused.evidence.native_scalar_object_trap_refusals &&
+                                           refused.evidence.native_scalar_object_prefix_refusals,
+                                           "an actual arithmetic fault after the second field was not left to reference");
+                }
+                const auto sliced = run(image, 0, true, 3 * width, false, 100'000, width);
+                parity(run(image, 0, false, 3 * width), sliced);
+                require(!sliced.evidence.native_writes && sliced.evidence.budget_refusals,
+                        "a short logical budget allowed a partial multi-field effect");
+                for (const auto cap : {200U, 355U, 541U}) {
+                    const auto limited = run(image, 0, true, 0, false, cap, width);
+                    parity(run(image, 0, false, 0, false, cap), limited);
+                    require(limited.end.kind == Kind::Trapped && limited.end.trap.kind == nvm::TrapKind::StepLimit,
+                            "field-list claims changed cumulative budget termination");
+                }
+                std::cout << "ordinary same-object list width=" << width << " waves=" << proof.native_grants
+                          << " writes=" << proof.native_writes << " second=" << proof.native_scalar_object_second_words
+                          << " rows=" << proof.native_scalar_object_min_rows << ".." << proof.native_scalar_object_max_rows
+                          << " retired=" << proof.retired_steps << " refunded=" << revoked.evidence.returned_steps
+                          << " steps=" << native.steps << " ticks=" << native.tick << " gc=" << native.collections << '\n';
+            }
+            return 0;
+        }
         if (std::string_view(argv[2]) == "--bounded-turn") {
             for (const auto width : {3U, 4U}) {
                 const auto ordinary = run(image, 0, false, 0);

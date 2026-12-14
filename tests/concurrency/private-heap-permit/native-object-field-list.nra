@@ -1,0 +1,130 @@
+import Std.Program as program;
+
+let Leaf = class (
+    export let alpha: uint64 = 71;
+    export let beta: uint64 = 83;
+    export let gamma: uint64 = 97;
+);
+let Holder = class (
+    export let target: Leaf;
+    export let init = func(value: Leaf) {
+        target = value;
+    };
+);
+let Scratch = class (
+    export let number: int = 0;
+);
+
+const zero = func(word: uint64, expose: bool, overflow: bool) -> bool {
+    let leaf: Leaf = new;
+    let retained: Holder? = if (expose) new Holder(leaf) else nil;
+    let turns = if (overflow) 2147483646 else 48;
+    let decrement = if (overflow) -1 else 1;
+    let count = 0;
+    while (turns > 0) {
+        if (turns > 24) {
+            count += 3;
+        } else {
+            count += 2;
+        }
+        leaf.alpha = word;
+        leaf.beta = 1099511627819;
+        turns -= decrement;
+    }
+    if (retained != nil && retained.target.alpha != word) {
+        return false;
+    }
+    return count == 120 && leaf.alpha == word && leaf.beta == 1099511627819 && leaf.gamma == 97;
+};
+
+const high = func(word: uint64, expose: bool, overflow: bool, control: int) -> bool {
+    let leaf: Leaf = new;
+    let retained: Holder? = if (expose) new Holder(leaf) else nil;
+    let other: Leaf = new;
+    let turns = if (overflow) 2147483646 else 48;
+    let decrement = if (overflow) -1 else 1;
+    while (turns > 0) {
+        leaf.beta = word;
+        if (control == 1) {
+            leaf.beta = 67;
+        } else if (control == 2) {
+            other.gamma = word;
+        } else {
+            leaf.gamma = 0;
+        }
+        turns -= decrement;
+    }
+    if (retained != nil && retained.target.beta != (if (control == 1) 67 else word)) {
+        return false;
+    }
+    return leaf.beta == (if (control == 1) 67 else word) && leaf.alpha == 71 &&
+        leaf.gamma == (if (control == 0) 0 else 97) &&
+        other.gamma == (if (control == 2) word else 97);
+};
+
+const odd = func(word: uint64, expose: bool, overflow: bool) -> bool {
+    let leaf: Leaf = new;
+    let retained: Holder? = if (expose) new Holder(leaf) else nil;
+    let turns = if (overflow) 2147483646 else 48;
+    let decrement = if (overflow) -1 else 1;
+    let count = 0;
+    while (turns > 0) {
+        leaf.gamma = word;
+        if (turns > 24) {
+            count += 1;
+        } else {
+            count += 4;
+        }
+        leaf.alpha = 1099511627823;
+        turns -= decrement;
+    }
+    if (retained != nil && retained.target.gamma != word) {
+        return false;
+    }
+    return count == 120 && leaf.gamma == word && leaf.alpha == 1099511627823 && leaf.beta == 83;
+};
+
+const branch = func(word: uint64, expose: bool, overflow: bool) -> bool {
+    let leaf: Leaf = new;
+    let retained: Holder? = if (expose) new Holder(leaf) else nil;
+    let turns = if (overflow) 2147483646 else 48;
+    let decrement = if (overflow) -1 else 1;
+    while (turns > 0) {
+        leaf.alpha = word;
+        leaf.gamma = 43;
+        turns -= decrement;
+    }
+    if (retained != nil && retained.target.alpha != word) {
+        return false;
+    }
+    return leaf.alpha == word && leaf.beta == 83 && leaf.gamma == 43;
+};
+
+const pressure = func() -> int {
+    let i = 0;
+    while (i < 280) {
+        last scratch: Scratch = new;
+        scratch.number = i;
+        i = scratch.number + 1;
+    }
+    return i;
+};
+
+export let Main = module:program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope (group) {
+            if (args.length == 1) {
+                group.cancel();
+            }
+            let a = spawn zero(0, false, false);
+            let control = if (args.length == 4) 1 else if (args.length == 5) 2 else 0;
+            let b = spawn high(1099511627801, args.length == 2, args.length == 3, control);
+            let c = spawn odd(37, false, false);
+            let d = spawn branch(4294967501, false, false);
+            if (pressure() != 280 || !a.join() || !b.join() || !c.join() || !d.join()) {
+                return program.ExitCode.Failure;
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

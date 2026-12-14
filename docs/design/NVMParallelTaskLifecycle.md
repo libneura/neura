@@ -1892,13 +1892,22 @@ or admits none; it does not skip a middle task, substitute a later one,
 or wait when the prefix is ineligible. Each member follows its actual
 decoded control flow to the first q1 Poll, not a syntactic loop pattern.
 The fixed receipt admits at most eight non-repeated rows, eight scalar
-assignments per row, and exactly one ordinary scalar field store. All
-graphs and simultaneous assignments are checked against a copied scalar
-projection; the managed receiver and original-frame store value may
-not change before the store. Intermediate scalar results initialize
-only copied slots until retirement. A checked trap, unsupported effect,
-second store, repeated pre-poll PC, unknown operand, or bound exhaustion
-declines the whole prefix without publishing.
+assignments per row, and one or two ordinary scalar field stores. Two
+stores must target distinct offsets of the exact same exclusively owned
+object. Each worker receives one ordered physical write list; both words
+and their shared initialization bitmap remain under its one claim. A
+worker arms the complete list or none of it, and cannot initialize any
+field before the whole cohort is granted. The authority checks the full
+physical preimage on a failed two-word loan and every intended word and
+unchanged field after a successful one.
+
+All graphs and simultaneous assignments are checked against a copied
+scalar projection; the managed receiver and each original-frame store
+value may not change before their store. Intermediate scalar results
+initialize only copied slots until retirement. A checked trap,
+unsupported effect, duplicate offset, different backing, third store,
+repeated pre-poll PC, unknown operand, or bound exhaustion declines the
+whole prefix without publishing.
 
 Before any worker can arm, each task must supply its exact row-count
 credits, complete rooted frames, and a physically distinct eligible

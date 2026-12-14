@@ -182,6 +182,82 @@ void verify_ordinary_object_field_bits() {
     std::cout << "paired_scalar_object_init=2 same_backing_distinct_fields_refused=1" << std::endl;
 }
 
+void verify_ordered_object_field_lists() {
+    using Gate = PrivateHeapReadGate;
+    using Store = Gate::Store;
+    nvr::Image image;
+    image.types = {{nvr::TypeKind::Unsigned, 64, 0}};
+    image.layouts = {{nvr::absent, {0, 0, 0}, {}}};
+    for (const bool mismatch : {false, true}) {
+        Heap heap;
+        const std::array handles{heap.create_object(0, 3), heap.create_object(0, 3)};
+        for (const auto handle : handles) heap.set_field(heap.find(handle), 1, 491);
+        ParallelWorkers native(2, 2, ParallelWorkers::Ownership::StrictClaims);
+        const auto first = native.submit(91).value(), second = native.submit(92).value();
+        const std::array<Gate::WideStorePermit, 2> proof{{
+            {first, {handles[0], 0, EntryKind::Object}, 0, 0, {}, Gate::FieldWord{2, 997}},
+            {second, {handles[1], 0, EntryKind::Object}, 2, 956, {}, Gate::FieldWord{0, 0xffff000000000010ULL}},
+        }};
+        auto repeat = proof, outside = proof;
+        repeat[1].second_field->index = 2;
+        outside[1].second_field->index = 3;
+        for (const auto& invalid : {repeat, outside}) {
+            bool refused = false;
+            try { Gate invalid_gate(heap, native, image, invalid); }
+            catch (const std::invalid_argument&) { refused = true; }
+            check(refused, "invalid second field offset was accepted at construction");
+        }
+        Gate gate(heap, native, image, proof);
+        check(!gate.request(), "an armed field-list cohort must not enable collection");
+        std::latch first_claimed(1), prepared(2), decided(1), returned(2);
+        const auto worker = [&](std::size_t index) {
+            const auto claim = native.try_take_exact_injection_claim(index, proof[index].ticket);
+            check(claim && gate.begin(index, *claim, std::span(&proof[index].receiver, 1)), "misbound field-list owner");
+            if (index == 0) first_claimed.count_down();
+            auto borrow = gate.borrow(index, *claim);
+            auto offered = proof[index].second_field;
+            if (mismatch && index == 1) ++offered->bits;
+            const auto& permit = proof[index];
+            check(borrow && borrow->prepare_scalar_fields(handles[index], 0,
+                        {static_cast<std::uint32_t>(permit.index), permit.bits}, offered) ==
+                      (mismatch && index == 1 ? Store::Refused : Store::Prepared) &&
+                  borrow->commit_wide_store() == Store::Refused, "unissued or malformed second field became writable");
+            prepared.count_down();
+            decided.wait();
+            check(borrow->commit_wide_store() == (mismatch ? Store::Refused : Store::Written) &&
+                  borrow->commit_wide_store() == Store::Refused, "field list did not settle exactly once");
+            returned.count_down();
+            returned.wait();
+            borrow.reset();
+            check(gate.finish(index, *claim) && native.complete_claim(index, *claim), "field-list owner was leaked");
+        };
+        std::jthread left(worker, 0);
+        first_claimed.wait();
+        std::jthread right(worker, 1);
+        prepared.wait();
+        for (auto handle : handles) {
+            const auto ref = heap.find(handle);
+            check(!heap.initialized(ref, 0) && !heap.initialized(ref, 2) && heap.field(ref, 1) == 491,
+                  "some field-list word changed before grant");
+        }
+        check(gate.grant_prepared_pair() == !mismatch, "a partial exact backing loan granted");
+        if (mismatch) check(gate.abort_prepared_pair(), "could not irrevocably abort malformed second word");
+        decided.count_down();
+        left.join();
+        right.join();
+        for (unsigned i = 0; i < handles.size(); ++i) {
+            const auto ref = heap.find(handles[i]);
+            const auto& permit = proof[i];
+            for (const auto word : {Gate::FieldWord{static_cast<std::uint32_t>(permit.index), permit.bits},
+                                    *permit.second_field})
+                check(heap.initialized(ref, word.index) == !mismatch &&
+                      (mismatch || heap.field(ref, word.index) == word.bits), "bad field-list bits or initialization");
+            check(heap.initialized(ref, 1) && heap.field(ref, 1) == 491, "neighbor sharing init word was corrupted");
+        }
+    }
+    std::cout << "ordered_same_owner_fields=4 mismatched_second_committed_words=0 shared_init_word_preserved=1\n";
+}
+
 void verify_disjoint_live_writes() {
     using Gate = PrivateHeapReadGate;
     nvr::Image image;
@@ -541,6 +617,7 @@ int main() {
     verify_disjoint_live_writes();
     verify_store_cohort_peer_root_exclusion();
     verify_ordinary_object_field_bits();
+    verify_ordered_object_field_lists();
     verify_sealed_prearm_writer_claims();
     nvr::Image image;
     image.types = {{nvr::TypeKind::Unsigned, 64, 0}, {nvr::TypeKind::Array, 0, 0}};

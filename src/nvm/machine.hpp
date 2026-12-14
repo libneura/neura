@@ -409,6 +409,7 @@ struct ReferencePairReservationEvidence {
     unsigned native_scalar_object_prefix_refusals = 0;
     unsigned native_scalar_object_min_rows = 0;
     unsigned native_scalar_object_max_rows = 0;
+    unsigned native_scalar_object_second_words = 0;
 };
 
 // Private Tier-0 proof: prepare bounded scalar Spawn storage separately from

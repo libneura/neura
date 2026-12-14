@@ -1336,8 +1336,10 @@ public:
             }
         try {
             const auto* trial=std::getenv("NEURA_EXPERIMENT_GC_CLOSURE_CUT");
+            const auto* preview=std::getenv("NEURA_EXPERIMENT_GC_EARLY_CUT");
+            const bool closure=trial && std::string_view(trial)=="1";
             concurrent_object_probe_=std::make_unique<detail::ConcurrentObjectMarkProbe>(
-                detail::ConcurrentEdgeCards::max_cards,trial && std::string_view(trial)=="1");
+                detail::ConcurrentEdgeCards::max_cards,closure,closure && preview && std::string_view(preview)=="1");
         } catch (const std::bad_alloc&) {
             std::fputs("gc-object-shadow: disabled (initial bounded allocation failed)\n", stderr);
         }
@@ -4469,6 +4471,45 @@ private:
           catch (const std::bad_alloc&) { return {}; }
     }
 
+    bool exact_object_closure_context() const {
+        return !scheduler_ && !item_ && !fleet_heap_ && soft_cells_.empty() &&
+               mark_work_.empty() && channel_work_.empty() && !limits_.observable_stream &&
+               !escrow_root_table_ && !image_.transferable_layouts && image_.imports.empty();
+    }
+
+    void note_early_object_exit(const Frame& frame,const nvr::Exit& exit) {
+        auto& proof=*concurrent_object_probe_;
+        if (!proof.early_enabled() || !proof.active()) return;
+        if (!exact_object_closure_context()) { proof.revoke_early(); return; }
+        const auto& frame_types=image_.functions[frame.function].frame_types;
+        const bool scalar_slots=std::ranges::all_of(exit.assignments,[&](const auto& assign) {
+            return !nvr::is_reference(type(frame_types[assign.slot]).kind) &&
+                   !nvr::is_reference(type(assign.value.type).kind);
+        });
+        const bool scalar=scalar_slots && exit.kind==nvr::ExitKind::Continue;
+        if (!scalar && proof.early_live()) {
+            // The only other permitted transition leads directly to the
+            // canonical pre-allocation safepoint, with no root-slot
+            // change and no new object published before it.
+            bool to_soft_cut=false;
+            if (scalar_slots && exit.kind==nvr::ExitKind::State &&
+                exit.operation==nvr::StateOp::AllocateObject && exit.arguments.empty() &&
+                heap_.last_handle()<limits_.max_handles) {
+                const auto fields=image_.layouts[exit.immediate].fields.size();
+                const auto cells=Heap::object_cells(fields);
+                to_soft_cut=fields<=ObjectMark::max_edges &&
+                    cells>next_collection_-std::min(live_cells_,next_collection_) &&
+                    cells<=limits_.max_heap_cells-live_cells_;
+            }
+            if (!to_soft_cut) proof.revoke_early();
+        }
+        if (proof.preview_after_scalar(scalar)) {
+            const auto roots=visit_object_probe_roots({},nullptr);
+            if (!roots) proof.fallback();
+            else proof.start_early(roots->ids());
+        }
+    }
+
     void verify_object_probe_cut(std::span<const std::uint64_t> temporary,const Heap::Builder* allocation,
                                  bool current) {
         auto& proof=*concurrent_object_probe_;
@@ -4560,30 +4601,34 @@ private:
         if (times_) phase_start = TierTimes::Clock::now();
         bool installed_rooted_cut=false;
 #ifndef NEURA_WASM_RUNTIME
-        if (current_object_cut && concurrent_object_probe_->closure_requested()) {
+        if (concurrent_object_probe_) {
             auto& proof=*concurrent_object_probe_;
-            if (!soft_allocation || published || scheduler_ || item_ || fleet_heap_ || !soft_cells_.empty() ||
-                !mark_work_.empty() || !channel_work_.empty() || limits_.observable_stream ||
-                escrow_root_table_ || image_.transferable_layouts || !image_.imports.empty()) {
-                proof.decline_rooted_cut(!soft_allocation);
-            } else if (const auto fresh=visit_object_probe_roots(temporary_roots,allocation)) {
-                installed_rooted_cut=proof.try_rooted_cut(fresh->ids(),[&](auto frontier,auto roots,auto discovery) {
-                    // No application state is touched until exact rooted
-                    // closure has been checked against actual physical
-                    // entries. Use the same typed edge visitor as serial.
-                    return heap_.install_rooted_closure_cut(frontier,discovery,roots,
-                        [&](Heap::Ref item,const auto& offer){visit_heap_edges(item,offer);});
-                });
-            } else {
-                proof.decline_rooted_cut();
-                proof.fallback();
+            const auto install=[&](auto frontier,auto roots,auto discovery) {
+                return heap_.install_rooted_closure_cut(frontier,discovery,roots,
+                    [&](Heap::Ref item,const auto& offer){visit_heap_edges(item,offer);});
+            };
+            const bool eligible=soft_allocation && !published && exact_object_closure_context();
+            if (proof.early_live()) {
+                if (eligible) {
+                    if (const auto fresh=visit_object_probe_roots(temporary_roots,allocation))
+                        installed_rooted_cut=proof.try_early(fresh->ids(),install);
+                }
+                if (!installed_rooted_cut) proof.revoke_early();
+            } else if (current_object_cut && proof.closure_requested()) {
+                if (!eligible) proof.decline_rooted_cut(!soft_allocation);
+                else if (const auto fresh=visit_object_probe_roots(temporary_roots,allocation))
+                    installed_rooted_cut=proof.try_rooted_cut(fresh->ids(),install);
+                else {
+                    proof.decline_rooted_cut();
+                    proof.fallback();
+                }
             }
         }
 #endif
         if (!installed_rooted_cut) mark_reachable(temporary_roots, allocation, published);
         if (times_) times_->collection_mark(TierTimes::Clock::now() - phase_start);
 #ifndef NEURA_WASM_RUNTIME
-        if (concurrent_object_probe_ && !installed_rooted_cut)
+        if (concurrent_object_probe_ && !installed_rooted_cut && !concurrent_object_probe_->early_enabled())
             verify_object_probe_cut(temporary_roots,allocation,current_object_cut);
         if (snapshot) {
             try {
@@ -10531,6 +10576,12 @@ private:
             std::uint32_t start, layout;
             unsigned count = 0;
             std::array<Row, max_rows> rows{};
+            struct SecondStore {
+                ReadOperandPlan input;
+                ScalarOperand value;
+                PrivateHeapReadGate::FieldWord word;
+            };
+            std::optional<SecondStore> second_store{};
         };
 
         unsigned credits(unsigned quantum) const noexcept {
@@ -10673,7 +10724,7 @@ private:
             if (block.exits.size() == 1 && block.exits.front().kind == nvr::ExitKind::State &&
                 block.exits.front().operation == nvr::StateOp::WriteField) {
                 const auto& store = block.exits.front();
-                if (turn || !block.inputs.empty() || graph.input_lanes || !graph.nodes.empty() ||
+                if (proof.second_store || !block.inputs.empty() || graph.input_lanes || !graph.nodes.empty() ||
                     !graph.outputs.empty() || store.poll || store.result_slot != nvr::absent ||
                     store.arguments.size() != 2 || !store.assignments.empty()) return {};
                 const auto& receiver = store.arguments[0];
@@ -10684,8 +10735,11 @@ private:
                 const auto backing = heap_.find(handle);
                 if (!backing || !compatible(backing, receiver.type) || heap_.kind(backing) != EntryKind::Object ||
                     heap_.in_region(backing) || heap_.has_published_storage(backing) || scheduler_object(handle)) return {};
-                proof.layout = heap_.type(backing);
-                const auto& fields = image_.layouts[proof.layout].fields;
+                const auto layout = heap_.type(backing);
+                if (turn && (turn->handle != handle || proof.layout != layout || turn->index == store.immediate))
+                    return {};
+                proof.layout = layout;
+                const auto& fields = image_.layouts[layout].fields;
                 if (fields.size() != heap_.field_count(backing) || fields.size() > 32 || store.immediate >= fields.size() ||
                     !types_.same(fields[store.immediate], store.arguments[1].type) ||
                     !std::ranges::all_of(fields, [&](auto field) { return detached_scalar(field); })) return {};
@@ -10696,9 +10750,10 @@ private:
                 const auto replacement = resolve_scalar_slot(stack, *value);
                 if (!replacement) return {};
                 const ScalarOperand field{nvr::ValueKind::Constant, 0, 32, store.immediate};
-                turn.emplace(ReservedReferenceTurn{id, frame.function, pc, {}, 0, &task,
-                    {receiver.index, receiver.type, field}, *value, stack.remaining_steps(), handle,
-                    store.immediate, *replacement, 0, 0});
+                const ReadOperandPlan input{receiver.index, receiver.type, field};
+                if (turn) proof.second_store = Object::SecondStore{input, *value, {store.immediate, *replacement}};
+                else turn.emplace(ReservedReferenceTurn{id, frame.function, pc, {}, 0, &task,
+                    input, *value, stack.remaining_steps(), handle, store.immediate, *replacement, 0, 0});
                 receipt.kind = Kind::Store;
                 receipt.resume = pc = store.resume;
                 continue;
@@ -15937,6 +15992,12 @@ private:
             std::uint64_t left = 0;
             std::uint64_t right = 0;
             std::uint64_t charged = 0;
+            struct FieldState {
+                std::uint64_t bits = 0;
+                bool initialized = false;
+            };
+            std::array<FieldState, 32> original_fields{};
+            std::size_t field_count = 0;
             std::thread::id thread;
         };
         std::array<Lane, maximum> lanes;
@@ -15973,8 +16034,16 @@ private:
             lane.charged = frames.charged;
             lane.old_word = cell(turn, ref, turn.index);
             lane.old_initialized = initialized(turn, ref, turn.index);
-            lane.has_left = turn.index != 0;
-            lane.has_right = turn.index + 1 < (turn.object ? heap_.field_count(ref) : heap_.length(ref));
+            const auto* addition = turn.object && turn.object->second_store ? &*turn.object->second_store : nullptr;
+            if (addition) {
+                lane.field_count = heap_.field_count(ref);
+                if (lane.field_count > lane.original_fields.size()) std::terminate();
+                for (unsigned field = 0; field < lane.field_count; ++field)
+                    lane.original_fields[field] = {cell(turn, ref, field), initialized(turn, ref, field)};
+            }
+            lane.has_left = turn.index != 0 && (!addition || addition->word.index != turn.index - 1);
+            lane.has_right = turn.index + 1 < (turn.object ? heap_.field_count(ref) : heap_.length(ref)) &&
+                (!addition || addition->word.index != turn.index + 1);
             if (lane.has_left) {
                 lane.left_initialized = initialized(turn, ref, turn.index - 1);
                 lane.left = cell(turn, ref, turn.index - 1);
@@ -15995,7 +16064,9 @@ private:
             if (!tickets[i]) return false;
             const ManagedRoot root{turn.handle, turn.object ? turn.object->layout : turn.input.type,
                                    turn.object ? EntryKind::Object : EntryKind::Array};
-            permits.push_back({*tickets[i], root, turn.index, turn.replacement});
+            const auto second = turn.object && turn.object->second_store
+                ? std::optional{turn.object->second_store->word} : std::nullopt;
+            permits.push_back({*tickets[i], root, turn.index, turn.replacement, {}, second});
         }
         std::optional<PrivateHeapReadGate> gate;
         if (!migrate) gate.emplace(heap_, native, image_, std::span<const PrivateHeapReadGate::WideStorePermit>(permits));
@@ -16124,11 +16195,20 @@ private:
                         const auto& held = *detached[i];
                         const auto operands = exact(i) ? resolve_frame_read(held, turn.input) : std::nullopt;
                         const auto replacement = operands ? resolve_scalar_slot(held, turn.value) : std::nullopt;
-                        if (operands && replacement) {
+                        std::optional<PrivateHeapReadGate::FieldWord> second;
+                        const auto* addition = turn.object && turn.object->second_store
+                            ? &*turn.object->second_store : nullptr;
+                        if (operands && replacement && addition) {
+                            const auto source = resolve_frame_read(held, addition->input);
+                            const auto bits = resolve_scalar_slot(held, addition->value);
+                            if (source && bits && (*source)[0] == (*operands)[0] && (*source)[1] == addition->word.index)
+                                second = PrivateHeapReadGate::FieldWord{addition->word.index, *bits};
+                        }
+                        if (operands && replacement && (!addition || second)) {
                             if (auto loan = gate->borrow(worker, *claim)) {
                                 const auto armed_store = turn.object
-                                    ? loan->prepare_scalar_field_store((*operands)[0], turn.object->layout,
-                                        static_cast<std::uint32_t>((*operands)[1]), *replacement)
+                                    ? loan->prepare_scalar_fields((*operands)[0], turn.object->layout,
+                                        {static_cast<std::uint32_t>((*operands)[1]), *replacement}, second)
                                     : loan->prepare_wide_store((*operands)[0], turn.input.type, (*operands)[1], *replacement);
                                 if (armed_store == PrivateHeapReadGate::Store::Prepared) {
                                     armed.fetch_or(bit, std::memory_order_release);
@@ -16249,6 +16329,17 @@ private:
                 (lane.has_right && (cell(turn, ref, turn.index + 1) != lane.right ||
                     initialized(turn, ref, turn.index + 1) != lane.right_initialized)))
                 std::terminate();
+            if (lane.field_count) {
+                const auto second = turn.object->second_store->word;
+                for (unsigned field = 0; field < lane.field_count; ++field) {
+                    auto expected = lane.original_fields[field];
+                    if (granted && field == turn.index) expected = {turn.replacement, true};
+                    if (granted && field == second.index) expected = {second.bits, true};
+                    if (cell(turn, ref, field) != expected.bits ||
+                        initialized(turn, ref, field) != expected.initialized) std::terminate();
+                }
+                if (granted) ++evidence.native_scalar_object_second_words;
+            }
             if (granted) {
                 evidence.verified_untouched_neighbors += static_cast<unsigned>(lane.has_left) +
                                                          static_cast<unsigned>(lane.has_right);
@@ -16276,7 +16367,10 @@ private:
                     evidence.native_scalar_object_max_rows = std::max(evidence.native_scalar_object_max_rows, rows);
                 }
             }
-            evidence.native_writes += width;
+            for (const auto* turn : turns) {
+                ++evidence.native_writes;
+                if (turn->object && turn->object->second_store) ++evidence.native_writes;
+            }
         }
         return granted;
     }
@@ -18256,6 +18350,8 @@ private:
             [[maybe_unused]] const nvr::Graph* origin_graph) {
 #ifndef NEURA_WASM_RUNTIME
         fence_resident_field_exit(exit, frame);
+        if (concurrent_object_probe_ && concurrent_object_probe_->early_enabled()) [[unlikely]]
+            note_early_object_exit(frame,exit);
 #endif
         if (&turn.frames != &frames_) std::terminate();
         auto& assignments = turn.work.assignments;

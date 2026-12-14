@@ -219,6 +219,18 @@ public:
         invalidate();
         return true;
     }
+    // Revoke consumption without waiting for an in-flight copied-row
+    // read. The caller must retain/join its bounded task independently;
+    // that task's shared ticket owns only the copied Store. It may see a
+    // later row after this revocation, but no result can be consumed.
+    bool detach(const Ticket& ticket) {
+        require_owner();
+        if (!ticket || active_!=ticket) return false;
+        ticket->stop_.store(true,std::memory_order_release);
+        active_.reset();
+        return true;
+    }
+
     std::optional<Result> finish(const Ticket& ticket) {
         require_owner();
         if (!ticket || active_ != ticket) return {};

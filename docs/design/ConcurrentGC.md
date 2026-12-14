@@ -47,6 +47,12 @@ The owner independently re-enumerates canonical typed roots. It verifies unchang
 
 This is not concurrent sweeping, a default, or a speed claim. The owner still reads the entire candidate edge set and bounded physical frontier; general concurrent mutator barriers and root/resource handshakes are not implied.
 
+### Early bounded scalar-overlap trial
+
+The additional private setting NEURA_EXPERIMENT_GC_EARLY_CUT=1 (nested under the closure experiment and native tier-0 verifier) tries one cut before collection, after a streak of canonical scalar-only Continue exits. A helper reads only copied card data and runs one bounded quantum without a startup latch or adoption join. A later soft pre-AllocateObject cut may consume its already complete result only after real guest scalar exits, an unchanged graph revision, a fresh root visit and the exact physical rooted-closure proof. No additional in-collection helper is used in this mode.
+
+Typed heap writes, managed slot assignments, calls, region or task transitions, and noneligible allocations revoke the early ticket; the owner does not wait for in-flight copied work, and only its execution shutdown joins the helper. Pending or revoked work cannot authorize marks, even if it completes later. Pressure, missing/changed roots and unsupported contexts use the serial collector. The scheduler and native tiers remain excluded. The actual SDK scalar-window test observes a prepared result and its use, and a separate equal reference store exercises revocation. This proves preparatory overlap only, not general concurrent marking, concurrent sweep or a performance improvement.
+
 ### Typed deletion-log experiment
 
 `NEURA_EXPERIMENT_GC_JOURNAL` is an opt-in diagnostic, not a collector. Unset keeps ordinary execution; `0` uses checked store helpers without recording; `1` through `4096` bound the per-execution log in handles. It records old values from initialized, typed reference fields, globals, scalar or aggregate collection positions, and soft cells before replacement or removal. It never interprets a numeric value as an edge. The entries are mutator-local; no worker consumes the log or uses it to free memory. Serial mark and sweep still make every reachability and heap-limit decision.

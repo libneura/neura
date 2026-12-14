@@ -42,15 +42,22 @@ public:
         std::size_t to;
     };
 
-    // A single pre-authorized store. Array stores require exact private
-    // region ownership. Paired scalar field stores require the authority's
-    // independent managed-backing ownership proof and a complete q1 grant.
+    struct FieldWord {
+        std::uint32_t index;
+        std::uint64_t bits;
+        bool operator==(const FieldWord&) const = default;
+    };
+
+    // One pre-authorized backing. Array stores permit a single word;
+    // a scalar-only object may permit two distinct words in source order.
+    // The same exact worker owns both words and the shared bitmap word.
     struct WideStorePermit {
         ParallelWorkers::Task ticket;
         ManagedRoot receiver;
         std::uint64_t index;
         std::uint64_t bits;
         std::optional<PreArmHandoff> handoff{};
+        std::optional<FieldWord> second_field{};
     };
 
     struct Word {
@@ -71,11 +78,12 @@ private:
         std::uint64_t index;
         std::uint64_t bits;
         EntryKind kind = EntryKind::Array;
+        std::optional<FieldWord> second_field{};
     };
     enum class PairDecision { Open, Committed, Aborted };
 
 public:
-    // At most one bounded read or armed store. No view or Ref escapes. A Borrow is
+    // At most one bounded read or armed backing write. No view or Ref escapes. A Borrow is
     // thread-affine and must be destroyed before poll, park or finish.
     class Borrow {
     public:
@@ -110,8 +118,13 @@ public:
 
         Store prepare_scalar_field_store(std::uint64_t handle, std::uint32_t layout,
                                          std::uint32_t field, std::uint64_t bits) {
+            return prepare_scalar_fields(handle, layout, {field, bits});
+        }
+
+        Store prepare_scalar_fields(std::uint64_t handle, std::uint32_t layout, FieldWord first,
+                                    std::optional<FieldWord> second = {}) {
             if (!owned_here() || !gate_->disjoint_ || std::exchange(attempted_, true)) return Store::Refused;
-            return gate_->prepare_field_store(gate_->workers_[worker_], handle, layout, field, bits, armed_);
+            return gate_->prepare_field_store(gate_->workers_[worker_], handle, layout, first, second, armed_);
         }
 
         Store commit_wide_store() noexcept {
@@ -122,9 +135,11 @@ public:
             // loan. All fallible admission checks already ran. A violation
             // now is an invariant failure, not a retry/partial success.
             const auto store = *std::exchange(armed_, std::nullopt);
-            if (store.kind == EntryKind::Object)
+            if (store.kind == EntryKind::Object) {
                 gate_->heap_.set_field(store.ref, static_cast<std::uint32_t>(store.index), store.bits);
-            else if (!gate_->heap_.store_existing_wide_region_word(store.ref, store.index, store.bits))
+                if (const auto second = store.second_field)
+                    gate_->heap_.set_field(store.ref, second->index, second->bits);
+            } else if (!gate_->heap_.store_existing_wide_region_word(store.ref, store.index, store.bits))
                 std::terminate();
             return Store::Written;
         }
@@ -486,7 +501,7 @@ private:
         const Heap& heap = heap_;
         const auto& root = proof.receiver;
         if (root.kind != EntryKind::Array || !scalar_wide_array(root.heap_type) ||
-            !root.matches_live(heap)) return std::nullopt;
+            proof.second_field || !root.matches_live(heap)) return std::nullopt;
         const auto ref = heap.find(root.handle);
         if (!heap.in_region(ref) || heap.declared_width(ref) != ElementWidth::W8) return std::nullopt;
         const auto view = heap.elements(ref);
@@ -506,7 +521,9 @@ private:
         const auto& layout = layouts_[root.heap_type];
         if (heap.in_region(ref) || heap.has_published_storage(ref) ||
             proof.index >= layout.fields.size() || layout.fields.size() != heap.field_count(ref) ||
-            layout.fields.size() > 32) return {};
+            layout.fields.size() > 32 ||
+            (proof.second_field && (proof.second_field->index >= layout.fields.size() ||
+                                    proof.second_field->index == proof.index))) return {};
         for (const auto field : layout.fields) {
             if (field >= types_.size()) return {};
             const auto& value = types_[field];
@@ -550,20 +567,22 @@ private:
     }
 
     Store prepare_field_store(const Worker& worker, std::uint64_t handle, std::uint32_t layout,
-                              std::uint32_t field, std::uint64_t bits, std::optional<ArmedStore>& arm) {
+                              FieldWord first, std::optional<FieldWord> second,
+                              std::optional<ArmedStore>& arm) {
         if (!worker.claim || !disjoint_) return Store::Refused;
         const auto i = writer_lane(*worker.claim);
         if (!i || std::exchange(spent_[*i], true)) return Store::Refused;
         const auto& proof = (*disjoint_)[*i];
         if (proof.receiver.kind != EntryKind::Object || proof.receiver.handle != handle ||
-            proof.receiver.heap_type != layout || proof.index != field || proof.bits != bits ||
+            proof.receiver.heap_type != layout || proof.index != first.index || proof.bits != first.bits ||
+            proof.second_field != second ||
             !validate_disjoint() || pair_decision_.load(std::memory_order_acquire) != PairDecision::Open ||
             !std::ranges::any_of(packet(worker), [&](const auto& root) {
                 return root.handle == handle && root.heap_type == layout && root.kind == EntryKind::Object;
             })) return Store::Refused;
         const auto ref = physical_scalar_object(proof);
         if (!ref) return Store::Refused;
-        arm = ArmedStore{*ref, field, bits, EntryKind::Object};
+        arm = ArmedStore{*ref, first.index, first.bits, EntryKind::Object, second};
         pair_ready_.fetch_or(1U << *i, std::memory_order_acq_rel);
         return Store::Prepared;
     }
@@ -579,7 +598,7 @@ private:
         const auto& proof = write_ ? *write_ : (*disjoint_)[*i];
         const auto& expected = proof.receiver;
         if (handle != expected.handle || type != expected.heap_type || expected.kind != EntryKind::Array ||
-            index != proof.index || bits != proof.bits || !scalar_wide_array(type) ||
+            index != proof.index || bits != proof.bits || proof.second_field || !scalar_wide_array(type) ||
             heap_.has_storage_aliases() || (disjoint_ && (!validate_disjoint() ||
                 pair_decision_.load(std::memory_order_acquire) != PairDecision::Open))) return Store::Refused;
         if (!std::ranges::any_of(packet(worker), [&](const auto& root) {

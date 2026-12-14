@@ -24,6 +24,10 @@ CURRENT = re.compile(rb"current_cut_verified=(\d+) current_cut_rejected=(\d+) cu
 ROOTED = re.compile(rb"rooted_cut_installed=(\d+) rooted_cut_declined=(\d+) rooted_cut_pressure=(\d+)")
 
 
+EARLY = re.compile(rb"early_launched=(\d+) early_adopted=(\d+) early_revoked=(\d+) early_pending=(\d+)"
+                   rb" early_scalar_exits=(\d+)")
+
+
 def check(condition, detail):
     if not condition:
         raise RuntimeError(detail)
@@ -43,17 +47,19 @@ def main(compiler, runner):
 
         def build(fixture):
             image = base / (fixture + ".nvr")
-            options = ["--no-optimize"] if fixture == "array-overwrite" else []
+            options = ["--no-optimize"] if fixture in ("array-overwrite", "early-cut") else []
             subprocess.run([compiler, "build", *options, here / (fixture + ".nra"), "-o", image],
                            env=env, check=True, timeout=30)
             return image
 
         image = build("overwrite")
 
-        def run(mode,image_path=image,cells="600",before=(),args=(),closure=False):
+        def run(mode,image_path=image,cells="600",before=(),args=(),closure=False,early=False):
             child_env = dict(env)
             if closure:
                 child_env["NEURA_EXPERIMENT_GC_CLOSURE_CUT"] = "1"
+            if early:
+                child_env["NEURA_EXPERIMENT_GC_EARLY_CUT"] = "1"
             return subprocess.run([runner, "--stats", "--tier=0", "--jit=off",
                 "--max-heap-cells", str(cells), "--gc=" + mode, *before, image_path, "--", *args],
                 env=child_env, capture_output=True, timeout=15)
@@ -155,6 +161,18 @@ def main(compiler, runner):
         check(low_rooted.returncode and machine_outcome(low_rooted) ==
               machine_outcome(run("serial",image_path=arrays,cells="1")) and
               ROOTED.search(low_rooted.stderr)[1] == b"0", low_rooted.stderr)
+
+        overlap_subject = build("early-cut")
+        for args in ((), ("mutate",)):
+            baseline = run("serial", image_path=overlap_subject, args=args)
+            overlapped = run(mode, image_path=overlap_subject, args=args, closure=True, early=True)
+            evidence = EARLY.search(overlapped.stderr)
+            check(baseline.returncode == 0 and machine_outcome(overlapped) == machine_outcome(baseline) and
+                  evidence and int(evidence[5]) >= 16, overlapped.stderr)
+            expected = (b"1", b"0", b"1", b"0") if args else (b"1", b"1", b"0", b"0")
+            check(evidence.groups()[:4] == expected and ROOTED.search(overlapped.stderr)[1] == b"0",
+                  overlapped.stderr)
+            print(evidence.group().decode())
 
         for name, diagnostic in (
             ("unsupported", b"unsupported state operation"), ("channels", b"unsupported scheduler operation"),

@@ -44,14 +44,14 @@ const high = func(word: uint64, expose: bool, overflow: bool, extra: bool) -> bo
     while (turns > 0) {
         leaf.beta = word;
         if (extra) {
-            leaf.gamma = word;
+            leaf.beta = 67;
         }
         turns -= decrement;
     }
-    if (retained != nil && retained.target.beta != word) {
+    if (retained != nil && retained.target.beta != (if (extra) 67 else word)) {
         return false;
     }
-    return leaf.beta == word && leaf.alpha == 71 && leaf.gamma == (if (extra) word else 97);
+    return leaf.beta == (if (extra) 67 else word) && leaf.alpha == 71 && leaf.gamma == 97;
 };
 
 const odd = func(word: uint64, expose: bool, overflow: bool) -> bool {

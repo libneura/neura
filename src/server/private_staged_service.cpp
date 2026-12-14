@@ -5,8 +5,10 @@
 #include "server/scoped_stream_wire.hpp"
 #include "project/lock.hpp"
 
+#include <cerrno>
 #include <charconv>
 #include <csignal>
+#include <dirent.h>
 #include <iostream>
 #include <thread>
 
@@ -76,12 +78,30 @@ const char* phase(Service::Phase status) {
     return "invalid";
 }
 
+struct Admission {
+    std::size_t accepted = 0, refused = 0, peak = 0, exhausted = 0;
+};
+
+int descriptors() {
+    auto* directory = ::opendir("/proc/self/fd");
+    if (!directory) return -1;
+    int count = -1; // Exclude the descriptor used to enumerate this sample.
+    errno = 0;
+    while (const auto* entry = ::readdir(directory))
+        if (entry->d_name[0] != '.') ++count;
+    const bool complete = errno == 0;
+    (void)::closedir(directory);
+    return complete ? count : -1;
+}
+
 void report(std::string_view event, std::uint16_t port, const Service::Snapshot& info,
-            std::size_t connections, std::chrono::milliseconds drain_left = 0ms) {
+            std::size_t connections, const Admission& admission, std::chrono::milliseconds drain_left = 0ms) {
     const auto& work = info.worker;
     std::cout << "private-staged event=" << event << " phase=" << phase(info.phase)
               << " port=" << port << " generation=" << info.generation << " pid=" << info.pid
-              << " sockets=" << connections << " owners=" << info.connection_owners << " retained=" << work.owned
+              << " sockets=" << connections << " accepted=" << admission.accepted << " refused=" << admission.refused
+              << " peak_sockets=" << admission.peak << " exhausted=" << admission.exhausted << " fds=" << descriptors()
+              << " owners=" << info.connection_owners << " retained=" << work.owned
               << " uploading=" << work.uploading << " awaiting=" << work.unconfirmed
               << " active=" << work.confirmed_active << " confirmed=" << work.confirmed_total
               << " pre_vm_retired=" << work.retired_before_vm << " lost=" << work.lost
@@ -133,17 +153,18 @@ int run(Options args) {
     auto renewal = Clock::now() + 700ms;
     const auto end = Clock::now() + process_lifetime;
     std::size_t reports = 0;
+    Admission admission;
     bool failed = false;
     ready = service.snapshot();
     if (ready.phase != Service::Phase::Ready || stopping.load()) return 1;
-    report("bound", port, ready, 0);
+    report("bound", port, ready, 0, admission);
     while (!stopping.load() && Clock::now() < end) {
         std::erase_if(connections, [](const auto& connection) { return connection.exited->load(); });
         const auto state = service.snapshot();
         if (state.phase != Service::Phase::Ready || connection_failure.load()) { failed = true; break; }
         const auto now = Clock::now();
         if (inspect.exchange(false) && reports < max_status) {
-            report("status", port, state, connections.size());
+            report("status", port, state, connections.size(), admission);
             ++reports;
         }
         if (now >= renewal) {
@@ -153,15 +174,25 @@ int run(Options args) {
             }
             renewal = Clock::now() + 700ms;
         }
-        if (connections.size() >= max_connections) {
-            std::this_thread::sleep_for(15ms);
-            continue;
-        }
         auto entry = listener->accept_until(Clock::now() + 20ms);
-        if (entry.status == http::AcceptStatus::Exhausted) std::this_thread::sleep_for(20ms);
+        if (entry.status == http::AcceptStatus::Exhausted) {
+            ++admission.exhausted;
+            std::this_thread::sleep_for(20ms);
+        }
+        if (entry.status == http::AcceptStatus::Refused) {
+            ++admission.refused;
+            std::this_thread::sleep_for(2ms); // Bound the foreground rejection loop under sustained readiness.
+        }
         if (entry.status != http::AcceptStatus::Accepted) continue;
         auto socket = std::move(*entry.connection);
-        if (socket.peer_address() != "127.0.0.1" || socket.secure()) continue;
+        // ListenerSet closes over-cap accepted descriptors immediately.
+        // Also guard the tracked owner count: a just-closed transport can
+        // release its listener slot before its connection thread retires.
+        if (connections.size() >= max_connections || socket.peer_address() != "127.0.0.1" || socket.secure()) {
+            ++admission.refused;
+            std::this_thread::sleep_for(2ms);
+            continue;
+        }
         auto exited = std::make_shared<std::atomic<bool>>(false);
         connections.push_back({exited, std::jthread([&, exited, socket = std::move(socket)]() mutable {
             try {
@@ -185,12 +216,14 @@ int run(Options args) {
             } catch (...) { connection_failure.store(true); }
             exited->store(true);
         })});
+        ++admission.accepted;
+        admission.peak = std::max(admission.peak, connections.size());
     }
 
     const auto drain_by = Clock::now() + 1300ms;
     service.begin_drain(drain_by);
     listener.reset();
-    report("stopping", port, service.snapshot(), connections.size(),
+    report("stopping", port, service.snapshot(), connections.size(), admission,
            std::max(0ms, std::chrono::duration_cast<std::chrono::milliseconds>(drain_by - Clock::now())));
     const auto terminal = service.join_drained();
     // The reaped child's HTTP failures are still written by their owners.
@@ -200,7 +233,7 @@ int run(Options args) {
         std::this_thread::sleep_for(2ms);
     close.request_stop();
     connections.clear();
-    report("exit", port, service.snapshot(), 0);
+    report("exit", port, service.snapshot(), 0, admission);
     return !failed && !connection_failure.load() && terminal == Service::Phase::Graceful ? 0 : 1;
 }
 } // namespace

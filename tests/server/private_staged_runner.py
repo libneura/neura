@@ -1,5 +1,7 @@
 """Exercise the real build-tree staged application runner, not a worker fixture."""
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import hashlib
 import http.client
 import os
@@ -8,7 +10,13 @@ import selectors
 import signal
 import socket
 import subprocess
+from threading import Event
 import time
+
+
+def proc_count(pid, field):
+    entries = Path(f"/proc/{pid}/status").read_text().splitlines()
+    return int(next(line for line in entries if line.startswith(field + ":")).split()[1])
 
 
 def approval(image):
@@ -47,9 +55,7 @@ class Runner:
             assert self.ready["confirmed"] == self.ready["retained"] == self.ready["owners"] == "0"
             self.worker = int(self.ready["pid"])
             assert self.worker > 0
-            ppid = next(line for line in Path(f"/proc/{self.worker}/status").read_text().splitlines()
-                        if line.startswith("PPid:"))
-            assert int(ppid.split()[1]) == self.process.pid
+            assert proc_count(self.worker, "PPid") == self.process.pid
         except BaseException:
             self.__exit__(None, None, None)
             raise
@@ -94,15 +100,20 @@ class Runner:
                 self.lines.extend(more)
         raise AssertionError(f"{kind} missing before bounded deadline")
 
-    def staged(self, count):
+    def status_when(self, predicate):
         for _ in range(6):
             self.process.send_signal(signal.SIGUSR1)
             report = self.event("status")
-            if all(int(report[field]) == count for field in ("uploading", "staged_bytes", "retained", "owners")):
-                assert int(report["sockets"]) >= count, report
+            if predicate(report):
                 return report
             time.sleep(0.012)
-        raise AssertionError("runner failed to stage owned data from actual sockets")
+        raise AssertionError(f"runner resource state did not converge: {report}")
+
+    def staged(self, count):
+        report = self.status_when(lambda r: all(int(r[k]) == count for k in
+                                                ("uploading", "staged_bytes", "retained", "owners")))
+        assert int(report["sockets"]) >= count, report
+        return report
 
     def stopped(self, expected, code):
         final = self.event("exit")
@@ -130,6 +141,94 @@ def answer(fd):
     reply = http.client.HTTPResponse(fd)
     reply.begin()
     return reply.status, reply.read()
+
+
+def overload_and_shutdown(binary, image):
+    with Runner(binary, image) as owner, ExitStack() as peers:
+        baseline = int(owner.ready["fds"])
+        threads = proc_count(owner.process.pid, "Threads")
+        assert baseline > 0 and threads >= 2
+        holding = peers.enter_context(request(owner.port, "/?held-overload", 8, b"a"))
+        progressing = peers.enter_context(request(owner.port, "/?peer-overload", 2, b"b"))
+        owner.staged(2)
+        # The listener may accept a connection while both App lanes are
+        # owned, but admission refuses promptly without evaluating its App.
+        with request(owner.port, "/?lane-overload", 1, b"z") as denied:
+            assert answer(denied) == (503, b"")
+        settled = owner.status_when(lambda r: r["sockets"] == "2" and r["retained"] == "2")
+        assert settled["confirmed"] == "0" and settled["accepted"] == "3", settled
+        idles = [peers.enter_context(socket.create_connection(("127.0.0.1", owner.port), timeout=1))
+                 for _ in range(6)]
+        saturated = owner.status_when(lambda r: r["sockets"] == "8")
+        assert saturated["owners"] == saturated["uploading"] == saturated["staged_bytes"] == "2", saturated
+        assert saturated["accepted"] == "9" and saturated["peak_sockets"] == "8", saturated
+        assert baseline < int(saturated["fds"]) <= baseline + 8 + 2, saturated
+        assert proc_count(owner.process.pid, "Threads") == threads + 8
+        # The newly connected TCP peers get closed rather than queued for an
+        # owner. No application response implies no new HTTP parsing/VM route.
+        incoming = Event()
+
+        def excess_burst():
+            for _ in range(4):
+                with socket.create_connection(("127.0.0.1", owner.port), timeout=0.5) as excess:
+                    incoming.set()
+                    try:
+                        excess.sendall(b"POST /?transport-overload HTTP/1.1\r\n")
+                        assert excess.recv(1) == b"", "transport overload started an HTTP responder"
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+
+        with ThreadPoolExecutor(max_workers=1) as load:
+            shedding = load.submit(excess_burst)
+            assert incoming.wait(0.5)
+            progressing.sendall(b"d")
+            assert answer(progressing) == (200, b"/?peer-overload:11:2:198|done")
+            shedding.result(timeout=2)
+        assert proc_count(owner.process.pid, "Threads") == threads + 8
+        recovered = owner.status_when(lambda r: r["refused"] == "4" and r["confirmed"] == "1")
+        assert recovered["accepted"] == "9" and recovered["peak_sockets"] == "8", recovered
+        assert recovered["uploading"] == recovered["staged_bytes"] == "1", recovered
+        assert int(recovered["fds"]) <= int(saturated["fds"]), recovered
+
+        owner.process.terminate()
+        stop = owner.event("stopping")
+        assert stop["phase"] == "draining" and 0 < int(stop["drain_ms"]) <= 1300, stop
+        assert stop["uploading"] == "1" and int(stop["sockets"]) >= 4, stop
+        owner.unavailable()
+        holding.sendall(b"xxxxxxx")
+        assert answer(holding) == (200, b"/?held-overload:12:8:217|done")
+        drained = owner.stopped("graceful", 0)
+        assert drained["confirmed"] == "2" and drained["refused"] == "4", drained
+        assert 0 < int(drained["fds"]) <= baseline, drained
+        for idle in idles:
+            # Unstarted HTTP sockets are closed during process-owner drain.
+            try:
+                assert idle.recv(1) == b""
+            except ConnectionResetError:
+                pass
+
+    with Runner(binary, image) as owner, ExitStack() as peers:
+        for _ in range(3):
+            peers.enter_context(socket.create_connection(("127.0.0.1", owner.port), timeout=1))
+        holding = peers.enter_context(request(owner.port, "/?hard-shutdown", 8, b"a"))
+        live = owner.staged(1)
+        assert int(live["sockets"]) == 4 and live["confirmed"] == "0", live
+        owner.process.terminate()
+        stop = owner.event("stopping")
+        assert stop["phase"] == "draining" and 0 < int(stop["drain_ms"]) <= 1300, stop
+        assert stop["retained"] == stop["uploading"] == "1", stop
+        owner.unavailable()
+        # Give the still-owned parser one more byte before the 1.2 s idle
+        # limit. Its 1.7 s absolute request deadline remains unchanged; the
+        # shorter hard process-drain limit must retire the physical worker.
+        time.sleep(0.55)
+        holding.sendall(b"b")
+        assert answer(holding) == (502, b"")
+        hard = owner.stopped("forced", 1)
+        assert hard["confirmed"] == "0" and hard["generation"] == "1", hard
+        assert hard["lost"] == hard["pre_vm_retired"] == "1", hard
+        assert hard["accepted"] == "4" and hard["refused"] == "0", hard
+        assert 0 < int(hard["fds"]) <= int(owner.ready["fds"]), hard
 
 
 def verify(binary, image, prior, alien):
@@ -193,4 +292,5 @@ def verify(binary, image, prior, alien):
             assert answer(peer) == (200, b"/?fresh:11:1:100|done")
         externally_started.process.terminate()
         assert externally_started.stopped("graceful", 0)["confirmed"] == "1"
-    print("private build-tree runner: refused prebind, real SDK TCP and orderly drain, exact fatal reap, fresh external start")
+    overload_and_shutdown(binary, image)
+    print("private build-tree runner: refused prebind, early overload shed, graceful and hard drain, fatal reap, fresh start")

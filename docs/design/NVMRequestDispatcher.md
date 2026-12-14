@@ -903,3 +903,20 @@ App. Lifecycle stdout has numeric resource counts and no request
 content; a bounded number of SIGUSR1 snapshots exposes local owner,
 lane and staged-byte counts. These are internal diagnostics, not a
 deployment protocol, telemetry exporter, or full M7 qualification.
+
+At the connection cap, the runner takes and closes an excess TCP socket
+without opening an HTTP owner thread or accepting its request body. A
+short refusal backoff bounds the otherwise-ready accept loop. Reaching
+the separate two-lane App cap is different: a valid HTTP request on an
+owned socket receives 503 without an App scope. The numeric reports
+distinguish started connection owners, transport refusals, descriptor
+exhaustion, peak tracked sockets and current process descriptors.
+Descriptors include the runner's own non-request infrastructure; zero
+remaining socket and lane counts need not mean zero total descriptors.
+
+The diagnostic covers both signal outcomes. A graceful drain completes
+already owned requests while idle transport owners are closed. An
+incomplete upload that remains live past the shorter supervisor drain
+deadline forces exact child reap and exit 1, instead of a successful
+shutdown or automatic retry. It does not reach the App. The fatal
+child-loss path remains distinguishable from this orderly forced drain.

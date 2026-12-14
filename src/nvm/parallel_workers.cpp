@@ -43,7 +43,7 @@ ParallelWorkers::ParallelWorkers(std::size_t workers, std::size_t capacity, Owne
 ParallelWorkers::~ParallelWorkers() {
     // As before, callers must have joined workers and quiesced producers.
     // Detect destruction while a lexical wake permit still points here.
-    if (reserved_wake_) std::terminate();
+    if (reserved_wake_ || reserved_park_) std::terminate();
 }
 
 void ParallelWorkers::push(Queue& queue, std::size_t slot) {
@@ -186,7 +186,8 @@ std::optional<ParallelWorkers::InjectionBatch> ParallelWorkers::reserve_exact_in
     std::optional<InjectionGrant> incumbent) {
     if (ownership_ != Ownership::StrictClaims || requests.size() != grants.size()) return std::nullopt;
     std::lock_guard lock(mutex_);
-    if (batch_serial_ == std::numeric_limits<std::uint64_t>::max() || !validate_injection_prefix(requests, true))
+    if (reserved_park_ || batch_serial_ == std::numeric_limits<std::uint64_t>::max() ||
+        !validate_injection_prefix(requests, true))
         return std::nullopt;
     for (const auto& grant : grants)
         if (grant) return std::nullopt;
@@ -327,7 +328,7 @@ bool ParallelWorkers::complete(std::size_t worker, Task task) {
 bool ParallelWorkers::complete_claim(std::size_t worker, Claim claim) {
     if (ownership_ != Ownership::StrictClaims) return false;
     std::lock_guard lock(mutex_);
-    return owned(worker, claim) && (!slots_[claim.task_.slot].unspent_prefix || stopped_) &&
+    return owned(worker, claim) && !park_pins(claim) && (!slots_[claim.task_.slot].unspent_prefix || stopped_) &&
            complete_owned(worker, claim.task_);
 }
 
@@ -360,7 +361,7 @@ ParallelWorkers::Queue& ParallelWorkers::ready_queue(std::size_t worker, WaitQue
 bool ParallelWorkers::yield_claim(std::size_t worker, Claim claim, WaitQueue queue) {
     if (ownership_ != Ownership::StrictClaims) return false;
     std::lock_guard lock(mutex_);
-    if (stopped_ || !owned(worker, claim)) return false;
+    if (stopped_ || !owned(worker, claim) || park_pins(claim)) return false;
     auto& slot = slots_[claim.task_.slot];
     if (slot.state != State::Running || slot.unspent_prefix ||
         slot.tenure == std::numeric_limits<std::uint64_t>::max()) return false;
@@ -441,7 +442,7 @@ bool ParallelWorkers::notify(Wait wait) {
 std::optional<ParallelWorkers::ClaimWait> ParallelWorkers::arm_claim_wait(std::size_t worker, Claim claim, WaitQueue queue) {
     if (ownership_ != Ownership::StrictClaims || (queue != WaitQueue::Local && queue != WaitQueue::Injection)) return std::nullopt;
     std::lock_guard lock(mutex_);
-    if (!owned(worker, claim)) return std::nullopt;
+    if (!owned(worker, claim) || park_pins(claim)) return std::nullopt;
     const auto operation = arm_wait_owned(claim.task_.slot, queue);
     if (!operation) return std::nullopt;
     return ClaimWait{claim, *operation};
@@ -450,7 +451,106 @@ std::optional<ParallelWorkers::ClaimWait> ParallelWorkers::arm_claim_wait(std::s
 bool ParallelWorkers::commit_claim_park(std::size_t worker, Claim claim, ClaimWait wait) {
     if (ownership_ != Ownership::StrictClaims || claim != wait.claim_) return false;
     std::lock_guard lock(mutex_);
-    return owned(worker, claim) && commit_park_owned(worker, claim.task_.slot, wait.operation_);
+    return owned(worker, claim) && !park_pins(claim) &&
+           commit_park_owned(worker, claim.task_.slot, wait.operation_);
+}
+
+bool ParallelWorkers::park_pins(const Claim& claim) const noexcept {
+    return reserved_park_ && reserved_park_->wait.claim_ == claim;
+}
+
+ParallelWorkers::ParkReservation::ParkReservation(ParkReservation&& other) noexcept
+    : owner_(std::exchange(other.owner_, nullptr)) {}
+
+ParallelWorkers::ParkReservation::~ParkReservation() {
+    if (owner_ && !owner_->abort_reserved_park(false)) std::terminate();
+}
+
+std::optional<ParallelWorkers::ClaimWait> ParallelWorkers::ParkReservation::seal() noexcept {
+    return owner_ ? owner_->seal_reserved_park() : std::nullopt;
+}
+
+ParallelWorkers::ParkPublication ParallelWorkers::ParkReservation::commit() noexcept {
+    if (!owner_) return ParkPublication::Refused;
+    const auto result = owner_->commit_reserved_park();
+    if (result != ParkPublication::Refused) owner_ = nullptr;
+    return result;
+}
+
+bool ParallelWorkers::ParkReservation::abort_before_suspend() noexcept {
+    if (!owner_ || !owner_->abort_reserved_park(true)) return false;
+    owner_ = nullptr;
+    return true;
+}
+
+std::optional<ParallelWorkers::ParkReservation>
+ParallelWorkers::reserve_claim_park(std::size_t worker, Claim claim, WaitQueue queue) {
+    if (ownership_ != Ownership::StrictClaims || wake_thread_stamp != wake_authority_ ||
+        (queue != WaitQueue::Local && queue != WaitQueue::Injection)) return {};
+    std::lock_guard lock(mutex_);
+    if (stopped_ || reserved_park_ || batch_pending() || !owned(worker, claim) ||
+        serial_ == std::numeric_limits<std::uint64_t>::max() ||
+        claim.tenure_ == std::numeric_limits<std::uint64_t>::max()) return {};
+    const auto& slot = slots_[claim.task_.slot];
+    if (slot.state != State::Running || slot.unspent_prefix) return {};
+    // Never rewind the operation series, even when no token escaped. It
+    // shares the same identity space as ordinary strict operations.
+    reserved_park_ = ParkPlan{ClaimWait{claim, ++serial_}, worker, queue, slot.wait_queue,
+                              slot.operation, slot.notified};
+    return ParkReservation(*this);
+}
+
+std::optional<ParallelWorkers::ClaimWait> ParallelWorkers::seal_reserved_park() noexcept {
+    if (wake_thread_stamp != wake_authority_) return {};
+    std::lock_guard lock(mutex_);
+    if (stopped_ || !reserved_park_ || reserved_park_->sealed) return {};
+    auto& plan = *reserved_park_;
+    const auto claim = plan.wait.claim_;
+    auto& slot = slots_[claim.task_.slot];
+    if (!owned(plan.worker, claim) || slot.state != State::Running || slot.unspent_prefix) std::terminate();
+    slot.state = State::Parking;
+    slot.operation = plan.wait.operation_;
+    slot.notified = false;
+    slot.wait_queue = plan.queue;
+    plan.sealed = true;
+    return plan.wait;
+}
+
+ParallelWorkers::ParkPublication ParallelWorkers::commit_reserved_park() noexcept {
+    if (wake_thread_stamp != wake_authority_) return ParkPublication::Refused;
+    std::lock_guard lock(mutex_);
+    if (!reserved_park_ || !reserved_park_->sealed) return ParkPublication::Refused;
+    const auto plan = *reserved_park_;
+    const auto claim = plan.wait.claim_;
+    const auto i = claim.task_.slot;
+    if (!owned(plan.worker, claim)) std::terminate();
+    const auto disposition = stopped_ ? ParkPublication::ReleasedByStop :
+                             slots_[i].notified ? ParkPublication::Runnable : ParkPublication::Parked;
+    // Stop cannot free Running/Parking slots. Once sealed the exact owner
+    // can always relinquish; even a latched result is suppressed after stop.
+    if (!commit_park_owned(plan.worker, i, plan.wait.operation_)) std::terminate();
+    reserved_park_.reset();
+    return disposition;
+}
+
+bool ParallelWorkers::abort_reserved_park(bool explicit_before_suspend) noexcept {
+    if (wake_thread_stamp != wake_authority_) return false;
+    std::lock_guard lock(mutex_);
+    if (!reserved_park_) return false;
+    const auto& plan = *reserved_park_;
+    const auto claim = plan.wait.claim_;
+    auto& slot = slots_[claim.task_.slot];
+    if (!owned(plan.worker, claim)) std::terminate();
+    if (plan.sealed) {
+        if (slot.state != State::Parking || slot.operation != plan.wait.operation_) std::terminate();
+        if (!explicit_before_suspend || slot.notified) return false;
+        slot.state = State::Running;
+        slot.operation = plan.prior_operation;
+        slot.notified = plan.prior_notified;
+        slot.wait_queue = plan.prior_queue;
+    }
+    reserved_park_.reset();
+    return true;
 }
 
 bool ParallelWorkers::parked_wake_available(ClaimWait wait) const {

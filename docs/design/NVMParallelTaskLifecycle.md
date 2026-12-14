@@ -2355,3 +2355,29 @@ offer and parked state, the receiver's stash, and FIFO/ready state
 unchanged before faulting. Unsupported directions, buffered/try
 operations and observer/legacy/retained-peer routes stay on their old
 paths. This is not a new recording or scheduler policy.
+
+### Exact strict park permit (coordinator prerequisite)
+
+One authority-owned move-only ParkReservation pins the existing running
+worker claim and reserves a never-reused native operation identity. This
+does not release physical custody, expose a ClaimWait, or change a FIFO.
+A refused reserve or seal authorizes no guest change; an open permit
+may be destroyed or explicitly revoked. The ordinary arm, completion,
+yield and generic park commit cannot take over the same permit. The
+existing reversible injection batch and this park permit are mutually
+exclusive.
+
+Seal exposes the exact native wait identity while the old worker still
+owns the frame. Producer notification or cooperative cancel may latch,
+but no queue entry or new claim is possible until the authority has
+published the suspended frame/roots and committed. An explicitly aborted
+unsignalled seal restores the prior coordinator slot fields without
+rewinding its operation identity. After a signal wins, abort is refused:
+the caller must finish the already-authorized no-grow commit. Abandoning
+a sealed token is an invariant violation. Terminal stop before seal
+precludes seal and leaves the old owner available for cleanup after
+abort; stop after seal cannot reclaim the in-flight slot until exact
+settlement, which never enqueues after stop. A signal that won before
+stop is suppressed by the normal terminal rule. The coordinator does
+not commit language close/cancel, carry logical trace ordinals, take VM
+roots, or authorize any actual VM park in this change.

@@ -184,6 +184,40 @@ public:
                                             WaitQueue queue = WaitQueue::Local);
     bool commit_claim_park(std::size_t worker, Claim claim, ClaimWait wait);
 
+    // One lexical construction-thread permit for an exact Running claim.
+    // Reserve pins the owner and consumes a unique operation identity, but
+    // neither parks it nor exposes a ClaimWait. Seal must succeed before
+    // publishing any guest continuation/root/FIFO change. After seal there
+    // is one exact no-grow commit, including terminal suppression after stop.
+    enum class ParkPublication { Refused, Parked, Runnable, ReleasedByStop };
+    class ParkReservation {
+    public:
+        ParkReservation(const ParkReservation&) = delete;
+        ParkReservation& operator=(const ParkReservation&) = delete;
+        ParkReservation(ParkReservation&& other) noexcept;
+        ParkReservation& operator=(ParkReservation&&) = delete;
+        ~ParkReservation();
+
+        // A notification after seal may latch but cannot make the task
+        // runnable before the caller's suspended state has been published.
+        std::optional<ClaimWait> seal() noexcept;
+        ParkPublication commit() noexcept;
+        // Certifies that no guest suspension or registration was published.
+        // Refuses once an early signal won. A sealed scope must be settled
+        // explicitly; only an open reservation aborts on destruction.
+        bool abort_before_suspend() noexcept;
+
+    private:
+        friend class ParallelWorkers;
+        explicit ParkReservation(ParallelWorkers& owner) noexcept : owner_(&owner) {}
+        ParallelWorkers* owner_;
+    };
+
+    // Workers must have returned independent execution access to the caller
+    // before reservation; the coordinator does not infer VM/heap custody.
+    std::optional<ParkReservation> reserve_claim_park(std::size_t worker, Claim claim,
+                                                      WaitQueue queue = WaitQueue::Injection);
+
     // The caller's canonical operation authority arbitrates and publishes the
     // result before signaling (never use these methods to commit a language
     // effect). Cancellation is a cooperative resumption, not frame teardown
@@ -228,8 +262,10 @@ public:
     // their tickets, or release them by committing an already armed wait.
     // An open wake permit is revoked by stop. A sealed permit pins its
     // parked slot until authority settlement, but never enqueues after stop;
-    // wait for that settlement before freeing its payload. Payload teardown
-    // and external resource cancellation belong to the caller.
+    // wait for that settlement before freeing its payload. Stop before a
+    // park seal leaves the running owner to abandon the permit and complete;
+    // after seal, commit releases the in-flight slot without new readiness.
+    // Payload teardown and external resource cancellation belong to the caller.
     void stop();
 
 private:
@@ -269,6 +305,14 @@ private:
     const std::uint64_t wake_authority_;
     std::optional<ClaimWait> reserved_wake_;
     bool wake_sealed_ = false;
+    struct ParkPlan {
+        ClaimWait wait;
+        std::size_t worker;
+        WaitQueue queue, prior_queue;
+        std::uint64_t prior_operation;
+        bool prior_notified, sealed = false;
+    };
+    std::optional<ParkPlan> reserved_park_;
     std::vector<Slot> slots_;
     std::vector<Worker> workers_;
     std::vector<std::size_t> free_;
@@ -305,6 +349,10 @@ private:
     bool notify_owned(std::size_t slot, std::uint64_t operation);
     bool valid(ClaimWait wait) const;
     bool parked_wake_available(ClaimWait wait) const;
+    bool park_pins(const Claim& claim) const noexcept;
+    std::optional<ClaimWait> seal_reserved_park() noexcept;
+    ParkPublication commit_reserved_park() noexcept;
+    bool abort_reserved_park(bool explicit_before_suspend) noexcept;
     bool seal_reserved_wake() noexcept;
     WakePublication publish_reserved_wake() noexcept;
     bool abort_reserved_wake(bool explicit_before_effect) noexcept;

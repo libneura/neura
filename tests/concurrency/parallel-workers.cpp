@@ -1009,6 +1009,180 @@ void wake_reservation_contends_with_stop_and_notifier() {
     CHECK(!pool.notify_claim(parked) && !pool.try_take_claim(0));
 }
 
+static_assert(!std::is_copy_constructible_v<ParallelWorkers::ParkReservation>);
+static_assert(std::is_nothrow_move_constructible_v<ParallelWorkers::ParkReservation>);
+
+void park_permit_capacity_and_abort() {
+    using Pool = ParallelWorkers;
+    using Published = Pool::ParkPublication;
+    Pool pool(2, 3, Pool::Ownership::StrictClaims);
+    const auto expected = pool.submit(701).value();
+    const auto other = pool.submit(702).value();
+    const auto claim = pool.take_claim(0).value();
+    const auto peer = pool.take_claim(1).value();
+    const auto tail = pool.submit(703).value();
+    CHECK(!pool.submit(704));
+    Pool foreign(1, 1, Pool::Ownership::StrictClaims);
+    CHECK(!foreign.reserve_claim_park(0, claim) && !pool.reserve_claim_park(1, claim));
+    {
+        NoAllocation check_no_growth;
+        auto open = pool.reserve_claim_park(0, claim).value();
+        CHECK(!pool.reserve_claim_park(0, claim) && !pool.reserve_claim_park(1, peer));
+        CHECK(open.commit() == Published::Refused && pool.owns_claim(0, claim));
+        CHECK(!pool.yield_global(0, claim) && !pool.complete_claim(0, claim) && !pool.arm_claim_wait(0, claim));
+        CHECK(!pool.submit(704));
+        // Open destructor revokes; no runnable publication.
+    }
+    CHECK(pool.owns_claim(0, claim) && pool.owns_claim(1, peer));
+    CHECK(pool.complete_claim(1, peer));
+    std::optional<Pool::ClaimWait> retired;
+    {
+        NoAllocation check_no_growth;
+        auto open = pool.reserve_claim_park(0, claim).value();
+        auto permit = std::move(open);
+        CHECK(!open.seal() && open.commit() == Published::Refused && !open.abort_before_suspend());
+        retired = permit.seal();
+        CHECK(retired && !permit.seal());
+        CHECK(!pool.commit_claim_park(0, claim, *retired)); // Generic commit must not steal the permit.
+        CHECK(!pool.complete_claim(0, claim));
+        CHECK(permit.abort_before_suspend() && !permit.abort_before_suspend());
+        CHECK(!pool.notify_claim(*retired) && !pool.cancel_claim_wait(*retired));
+    }
+    // The same exact worker still owns its original continuation after
+    // rollback, and the unrelated prior FIFO entry is unchanged.
+    CHECK(pool.owns_claim(0, claim) && peer.task() == other);
+    const auto prior = pool.try_take_exact_injection_claim(1, tail).value();
+    CHECK(pool.complete_claim(1, prior));
+    const auto second = pool.reserve_claim_park(0, claim).value().abort_before_suspend();
+    CHECK(second);
+    auto next = pool.reserve_claim_park(0, claim).value();
+    const auto fresh_wait = next.seal().value();
+    CHECK(fresh_wait != *retired && !pool.notify_claim(*retired));
+    CHECK(next.commit() == Published::Parked && next.commit() == Published::Refused);
+    CHECK(pool.can_notify_parked_claim(fresh_wait) && pool.notify_claim(fresh_wait));
+    CHECK(!pool.cancel_claim_wait(fresh_wait));
+    const auto resumed = pool.take_claim(1).value();
+    CHECK(resumed.task() == expected && resumed.immediately_after(claim));
+    CHECK(!pool.notify_claim(fresh_wait) && !pool.reserve_claim_park(0, claim));
+    CHECK(pool.complete_claim(1, resumed));
+    pool.stop();
+}
+
+void park_permit_excludes_unspent_prefix() {
+    using Pool = ParallelWorkers;
+    Pool pool(2, 2, Pool::Ownership::StrictClaims);
+    CHECK(pool.submit(711));
+    const auto incumbent = pool.take_claim(0).value();
+    const std::array requests{Pool::InjectionRequest{1, pool.submit(712).value(), {}}};
+    std::array<std::optional<Pool::InjectionGrant>, 1> grants{};
+    auto open = pool.reserve_claim_park(0, incumbent).value();
+    CHECK(!pool.reserve_exact_injection_prefix(requests, grants, Pool::InjectionGrant{0, incumbent}));
+    CHECK(!grants[0] && pool.owns_claim(0, incumbent));
+    CHECK(open.abort_before_suspend());
+    const auto batch = pool.reserve_exact_injection_prefix(requests, grants, Pool::InjectionGrant{0, incumbent}).value();
+    CHECK(!pool.reserve_claim_park(0, incumbent) && !pool.reserve_claim_park(1, grants[0]->claim));
+    const std::array restore{*grants[0]};
+    CHECK(pool.restore_exact_injection_suffix(batch, restore));
+    CHECK(pool.complete_claim(0, incumbent));
+    const auto peer = pool.try_take_exact_injection_claim(1, requests[0].task).value();
+    CHECK(peer.immediately_after(grants[0]->claim) && pool.complete_claim(1, peer));
+    pool.stop();
+}
+
+void park_permit_early_signal(bool cancel_first) {
+    using Pool = ParallelWorkers;
+    using Published = Pool::ParkPublication;
+    Pool pool(2, 2, Pool::Ownership::StrictClaims);
+    CHECK(pool.submit(721));
+    const auto owner = pool.take_claim(0).value();
+    auto permit = pool.reserve_claim_park(0, owner, Pool::WaitQueue::Local).value();
+    std::thread outsider([&] {
+        CHECK(!pool.reserve_claim_park(0, owner) && !permit.seal());
+        CHECK(permit.commit() == Published::Refused && !permit.abort_before_suspend());
+    });
+    outsider.join();
+    const auto wait = permit.seal().value();
+    std::thread producer([&] {
+        if (cancel_first) CHECK(pool.cancel_claim_wait(wait) && !pool.notify_claim(wait));
+        else CHECK(pool.notify_claim(wait) && !pool.cancel_claim_wait(wait));
+        CHECK(!pool.try_take_claim(1)); // Signal latches, not readiness or custody.
+    });
+    producer.join();
+    CHECK(!permit.abort_before_suspend()); // Accepted close/producer notice cannot be silently dropped.
+    CHECK(!pool.can_notify_parked_claim(wait));
+    int suspended_payload = 0;
+    std::latch taking(1);
+    std::thread consumer([&] {
+        taking.count_down();
+        const auto next = pool.take_claim(1).value();
+        CHECK(next.immediately_after(owner) && suspended_payload == 891);
+        CHECK(pool.complete_claim(1, next));
+    });
+    taking.wait();
+    suspended_payload = 891; // Stands in for caller-owned frame/roots, not part of coordinator.
+    {
+        NoAllocation check_no_growth;
+        CHECK(permit.commit() == Published::Runnable);
+    }
+    consumer.join();
+    CHECK(!pool.notify_claim(wait) && !pool.cancel_claim_wait(wait));
+    pool.stop();
+}
+
+void park_permit_stop(unsigned cut) {
+    using Pool = ParallelWorkers;
+    using Published = Pool::ParkPublication;
+    Pool pool(2, 1, Pool::Ownership::StrictClaims);
+    CHECK(pool.submit(731));
+    const auto owner = pool.take_claim(0).value();
+    auto permit = pool.reserve_claim_park(0, owner).value();
+    std::optional<Pool::ClaimWait> wait;
+    if (cut != 0) wait = permit.seal();
+    if (cut == 2) CHECK(pool.cancel_claim_wait(*wait));
+    if (cut == 3) CHECK(permit.commit() == Published::Parked);
+    std::thread closing([&] {
+        pool.stop();
+        pool.stop();
+        if (wait) CHECK(!pool.cancel_claim_wait(*wait) && !pool.notify_claim(*wait));
+        CHECK(!pool.try_take_claim(1) && !pool.submit(732));
+    });
+    closing.join();
+    NoAllocation check_no_growth;
+    if (cut == 0) {
+        CHECK(pool.owns_claim(0, owner) && !permit.seal() && !pool.complete_claim(0, owner));
+        CHECK(permit.abort_before_suspend() && pool.complete_claim(0, owner));
+    } else if (cut == 1 || cut == 2) {
+        CHECK(pool.owns_claim(0, owner) && !pool.complete_claim(0, owner));
+        CHECK(permit.commit() == Published::ReleasedByStop && !pool.owns_claim(0, owner));
+    }
+    CHECK(!pool.try_take_claim(1) && permit.commit() == Published::Refused);
+}
+
+void park_permit_competes_with_stop_and_notice() {
+    using Pool = ParallelWorkers;
+    using Published = Pool::ParkPublication;
+    Pool pool(1, 1, Pool::Ownership::StrictClaims);
+    CHECK(pool.submit(741));
+    const auto owner = pool.take_claim(0).value();
+    auto permit = pool.reserve_claim_park(0, owner).value();
+    const auto wait = permit.seal().value();
+    std::barrier go(3);
+    std::thread signal([&] {
+        go.arrive_and_wait();
+        (void)pool.cancel_claim_wait(wait);
+    });
+    std::thread stop([&] {
+        go.arrive_and_wait();
+        pool.stop();
+    });
+    go.arrive_and_wait();
+    const auto published = permit.commit();
+    CHECK(published == Published::Parked || published == Published::Runnable || published == Published::ReleasedByStop);
+    signal.join();
+    stop.join();
+    CHECK(!pool.owns_claim(0, owner) && !pool.try_take_claim(0) && !pool.notify_claim(wait));
+}
+
 int main() {
     reconstructed_coordinator_rejects_retired_tickets();
     duplicate_waiting_consumers_are_rejected();
@@ -1034,6 +1208,11 @@ int main() {
     wake_reservation_stop(false, false);
     wake_reservation_stop(true, false);
     wake_reservation_stop(true, true);
+    park_permit_capacity_and_abort();
+    park_permit_excludes_unspent_prefix();
+    park_permit_early_signal(false);
+    park_permit_early_signal(true);
+    for (unsigned cut = 0; cut != 4; ++cut) park_permit_stop(cut);
     for (unsigned i = 0; i != 100; ++i) {
         concurrent_wake_and_shutdown();
         strict_cancel_park_and_notify_race();
@@ -1046,5 +1225,6 @@ int main() {
         reversible_prefix_blocks_competition(true);
         reversible_prefix_stop_race();
         wake_reservation_contends_with_stop_and_notifier();
+        park_permit_competes_with_stop_and_notice();
     }
 }

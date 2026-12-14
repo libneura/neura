@@ -1302,7 +1302,7 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
         check(name);
     };
     const auto prune_sparse = [&] {
-        if (f.variant == Variant::SparseFrames && !find_loops(f, Cfg(f)).empty()) {
+        if (f.variant == Variant::SparseFrames && f.entries.size() == 1 && !find_loops(f, Cfg(f)).empty()) {
             detail::prune_dead_frame_slots(image, f);
         }
     };

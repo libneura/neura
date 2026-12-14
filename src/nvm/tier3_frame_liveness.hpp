@@ -84,12 +84,9 @@ public:
                 case nvr::ExitKind::State:
                     follow(exit.resume, exit.result_slot);
                     break;
+                // Host requests and scheduler exits expose the frame after
+                // exit assignments commit, before any result overwrites a slot.
                 case nvr::ExitKind::Host:
-                    // Exit arguments are already marked read above; host
-                    // requests cannot inspect dead scalar slots of the caller.
-                    follow(exit.resume, exit.result_slot);
-                    follow(exit.error_resume, exit.error_slot);
-                    break;
                 case nvr::ExitKind::Scheduler:
                     observe();
                     break;
@@ -149,7 +146,7 @@ public:
         for (std::size_t function = 0; function < image.functions.size(); ++function) {
             for (const auto& block : image.functions[function].blocks) {
                 for (const auto& exit : block.exits) {
-                    if (exit.poll || exit.kind == nvr::ExitKind::Scheduler) {
+                    if (exit.poll || exit.kind == nvr::ExitKind::Host || exit.kind == nvr::ExitKind::Scheduler) {
                         mark(function);
                     }
                     if (exit.kind != nvr::ExitKind::Call) continue;
@@ -256,7 +253,7 @@ inline std::uint32_t sparse_liveness_block(const nvr::Image& image, const Functi
 // and inlined caller states whose continuations cannot inspect dead scalar
 // slots omit them while keeping initialized flags unchanged.
 inline std::size_t prune_dead_frame_slots(const nvr::Image& image, Function& function) {
-    if (function.variant != Variant::SparseFrames) return 0;
+    if (function.variant != Variant::SparseFrames || function.entries.size() != 1) return 0;
     enum class Use : std::uint8_t { None, Prunable, Full };
     std::vector<Use> uses(function.states.size(), Use::None);
     std::vector<std::vector<std::uint32_t>> resume_blocks(function.states.size());
@@ -290,6 +287,9 @@ inline std::size_t prune_dead_frame_slots(const nvr::Image& image, Function& fun
                 use = Use::Full;
             } else {
                 add_target(inst.state, target);
+                // A suspended caller or a failed helper can still be at the
+                // state's recorded image block when its frame is observed.
+                add_target(inst.state, function.states[inst.state].block);
             }
         }
     }

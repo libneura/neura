@@ -5,8 +5,8 @@ replay mode. The independent receipt table has executable tests now.
 
 ## Supported image
 
-Compile `spawn-terminal-replay.nra` with both SDK optimizer settings, without
-rewriting the resulting NVR. Use no host bindings and no provider or effect
+Compile `tests/concurrency/resident-scope/spawn-terminal-replay.nra` with both
+SDK optimizer settings, without rewriting the resulting NVR. Use no host bindings and no provider or effect
 registry. The root performs one ordinary Spawn and an uncancellable plain
 Join. Its child returns a signed int32 loop result: 34,441 with no arguments
 and 47,563 with one synthetic argument. These are independent calculations

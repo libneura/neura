@@ -1298,7 +1298,7 @@ operations for three issues with overlap, out-of-issue-order
 completion, same-slot reuse, and one-worker park/resume replay.
 The planned exact VM hook qualification, including the earlier
 outer-child Return cut and unchanged state on rejection, is in
-[SpawnTerminalReplay.md](../../tests/concurrency/resident-scope/SpawnTerminalReplay.md).
+[ResidentScope Spawn/terminal replay qualification](NVMSpawnTerminalReplay.md).
 The table is not yet attached to ResidentScope or public replay.
 
 

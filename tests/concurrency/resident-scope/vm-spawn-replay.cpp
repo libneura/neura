@@ -67,7 +67,7 @@ void drive(Run& run, bool input, End end = End::Success, unsigned slice = 7) {
 }
 
 std::vector<std::uint8_t> seal(const pt::Capture& c) {
-    pt::Journal out(c.manifest, 6);
+    pt::Journal out(c.manifest, std::max<std::size_t>(6, c.events.size()));
     for (const auto& e : c.events) {
         auto credit = out.reserve();
         check(credit && credit->commit([&]() noexcept { return e.operation; }), "cannot reseal changed fixture");
@@ -281,14 +281,136 @@ void verify_siblings(std::span<const std::uint8_t> raw) {
                  " sliced_capture_byte_exact=2 wrong_precommit=8 missing_preattach=4 short_capacity_with_live_sibling=2"
                  " lost_issue_or_terminal=2 wrong_live_receipt=1 stale_actual_tenure=1 incompatible_profile=4 legacy_exact=2 m6=not-qualified\n";
 }
+struct CohortOutcome {
+    std::uint64_t steps;
+    nvm::ResidentScopeStats stats;
+};
+CohortOutcome drive_close(Run& run, bool capture, unsigned slice, bool refuse_close = false,
+                         bool expected_unwitnessed = false) {
+    auto l = limits(2);
+    l.scheduler_execution = capture ? nvm::SchedulerExecution::ResidentScopePairChannels
+                                    : nvm::SchedulerExecution::ResidentScopeChannels;
+    nvm::Execution vm(run.image(), {}, l, run);
+    const auto verify_refusal = [&]() -> CohortOutcome {
+        const auto before = run.last_cut();
+        if (expected_unwitnessed) {
+            const auto s = vm.resident_scope_stats();
+            check(run.failed() && s && s->completed == 3 && !s->channel_pair_overlaps,
+                  "unwitnessed capture did not stop after the genuine single-step VM run");
+        } else {
+            check(refuse_close && run.failed() && before && *before == vm.resident_spawn_cut() &&
+                  before->receivers == 2 && !before->channel_closed && !before->wakes &&
+                  before->receiver_tasks[0] == 1 && before->receiver_tasks[1] == 2 &&
+                  before->receiver_ticks[0] < before->receiver_ticks[1] && before->owning_claim == 0,
+                  "close refusal changed frame, waiter FIFO, strict wake, or channel state");
+        }
+        refused([&] { (void)vm.advance(); });
+        refused([&] { (void)run.encode(); });
+        return {};
+    };
+    try {
+        for (unsigned i = 0; i < 100'000; ++i) {
+            const auto event = slice ? vm.advance_slice(slice) : std::optional<nvm::Event>(vm.advance());
+            if (!event) continue;
+            const auto s = vm.resident_scope_stats();
+            check(!refuse_close && !expected_unwitnessed && event->kind == nvm::Event::Kind::Completed &&
+                  !event->status && s && s->submitted == 3 && s->completed == 3 && s->receive_parks == 2 &&
+                  s->channel_closed == 2 && s->late_channel_wakes_refused == 2 &&
+                  s->worker_child_graphs && s->rooted_worker_blocks == s->returned_frame_packets &&
+                  !s->stopped_claims && !s->stopped_channel_waits &&
+                  s->workers_started == (capture ? 2u : 1u) && s->workers_joined == s->workers_started &&
+                  (capture ? (s->channel_pair_overlaps && !s->channel_pair_peer_revoked &&
+                              s->channel_pair_peer_retired == s->channel_pair_overlaps)
+                           : (!s->pairs_issued && !s->channel_pair_overlaps)),
+                  "real worker provenance or cohort lifecycle did not hold");
+            return {vm.steps(), *s};
+        }
+    } catch (const pt::InvalidCapture&) { return verify_refusal(); }
+    catch (const std::invalid_argument&) { return verify_refusal(); }
+    throw std::runtime_error("cohort exceeded its finite fixture budget");
+}
+
+void verify_close(std::span<const std::uint8_t> raw) {
+    using K = nvm::ResidentCloseEvent::Kind;
+    Run capture(Run::CloseCohort{}, raw, std::size_t{10});
+    const auto w2 = drive_close(capture, true, 0);
+    const auto archived = capture.encode();
+    const auto decoded = pt::decode(archived, capture.manifest(), 10);
+    const auto index = [&](K k) {
+        const auto i = std::ranges::find_if(decoded.events, [&](const auto& e) {
+            return e.operation.kind == pt::Kind::shared && e.operation.phase == static_cast<unsigned>(k);
+        });
+        check(i != decoded.events.end(), "missing canonical channel row");
+        return static_cast<std::size_t>(i - decoded.events.begin());
+    };
+    const auto close = index(K::Close);
+    const auto park = index(K::Park);
+    check(decoded.events.size() == 10 && decoded.events.front().operation.phase == static_cast<unsigned>(K::Open),
+          "incomplete real cohort archive");
+    for (const auto& w : w2.stats.first_channel_pair) {
+        check(w.task && w.outcome == nvr::SchedulerOutcome::Closed &&
+            std::ranges::any_of(std::span(decoded.events).subspan(close + 1, 2), [&](const auto& e) {
+                const auto& op = e.operation;
+                return op.phase == static_cast<unsigned>(K::Wake) && op.input == w.task &&
+                       op.occurrence == w.park_tick && op.object == w.channel;
+            }) && std::ranges::any_of(decoded.events, [&](const auto& e) {
+                return e.operation.kind == pt::Kind::terminal && e.operation.task == w.task &&
+                       e.operation.result == (w.task == 1 ? 131u : 142u);
+            }), "pair witness is not this archive's actual parked/woken/returned task");
+    }
+    check(w2.stats.first_channel_pair[0].task != w2.stats.first_channel_pair[1].task, "duplicated concurrent worker witness");
+    for (unsigned slice : {0u, 1u, 7u}) {
+        Run replay(Run::CloseCohort{}, raw, archived);
+        const auto w1 = drive_close(replay, false, slice);
+        check(w1.steps == w2.steps && replay.incarnation() != capture.incarnation(),
+              "replay did not use a fresh actual single worker, or changed logical work");
+    }
+    Run sliced(Run::CloseCohort{}, raw, std::size_t{10});
+    check(drive_close(sliced, true, 7).steps == w2.steps && sliced.encode() == archived, "W2 slicing changed archive bytes");
+    Run no_overlap(Run::CloseCohort{}, raw, std::size_t{10});
+    (void)drive_close(no_overlap, true, 1, false, true);
+
+    auto changed = decoded;
+    for (auto& row : std::span(changed.events).subspan(close, 3)) ++row.operation.site;
+    Run wrong_tick(Run::CloseCohort{}, raw, seal(changed));
+    (void)drive_close(wrong_tick, false, 3, true);
+    for (const auto bad_row : {park, close + 2, decoded.events.size() - 1}) {
+        changed = decoded;
+        changed.events.erase(changed.events.begin() + static_cast<std::ptrdiff_t>(bad_row));
+        refused([&] { Run reject(Run::CloseCohort{}, raw, seal(changed)); });
+    }
+    changed = decoded;
+    ++changed.events[close + 2].operation.occurrence;
+    refused([&] { Run reject(Run::CloseCohort{}, raw, seal(changed)); });
+    for (const std::size_t cap : {7u, 8u, 9u}) {
+        Run short_capacity(Run::CloseCohort{}, raw, cap);
+        (void)drive_close(short_capacity, true, 7, true);
+    }
+
+    auto pair = limits(2);
+    pair.scheduler_execution = nvm::SchedulerExecution::ResidentScopePairChannels;
+    auto reference = pair;
+    reference.scheduler_execution = nvm::SchedulerExecution::Reference;
+    const auto old_pair = nvm::record(capture.image(), {}, {}, pair);
+    const auto old_reference = nvm::record(capture.image(), {}, {}, reference);
+    check(old_pair.outcome.completed && !old_pair.outcome.status &&
+          nvm::write_trace(old_reference) == nvm::write_trace(old_pair) &&
+          nvm::replay(capture.image(), old_pair, {}, reference).matches, "legacy close-cohort trace changed");
+    std::cout << "real_capture_workers=2 witnessed_cohort_pair=" << w2.stats.channel_pair_overlaps
+              << " paired_peers_retired=" << w2.stats.channel_pair_peer_retired
+              << " replay_workers=1 replay_slices=3 scope_children=2 canonical_rows=10"
+                 " malformed_preadmission=4 close_refused_before_mutation=4 unwitnessed_unsealable=1"
+                 " legacy_exact=1 general_m6=not-qualified\n";
+}
 } // namespace
 
 int main(int argc, char** argv) try {
-    check(argc == 2 || (argc == 3 && std::string_view(argv[2]) == "--siblings"), "expected compiled resident spawn fixture");
+    check(argc == 2 || (argc == 3 && (std::string_view(argv[2]) == "--siblings" || std::string_view(argv[2]) == "--close")), "expected compiled resident spawn fixture");
     std::ifstream file(argv[1], std::ios::binary);
     check(file.good(), "cannot read resident spawn fixture");
     const std::vector<std::uint8_t> raw((std::istreambuf_iterator<char>(file)), {});
-    if (argc == 3) verify_siblings(raw);
+    if (argc == 3 && std::string_view(argv[2]) == "--close") verify_close(raw);
+    else if (argc == 3) verify_siblings(raw);
     else verify(raw);
     return 0;
 } catch (const std::exception& error) {

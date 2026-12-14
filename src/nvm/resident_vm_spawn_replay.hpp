@@ -24,6 +24,12 @@ public:
                           std::span<const std::uint8_t> archive)
         : ResidentVmSpawnReplay(binary, std::move(arguments), 2, archive) {}
 
+    struct CloseCohort {};
+    ResidentVmSpawnReplay(CloseCohort, std::span<const std::uint8_t> binary, std::size_t records)
+        : ResidentVmSpawnReplay(binary, {}, 2, records, Stop::None, 1, true) {}
+    ResidentVmSpawnReplay(CloseCohort, std::span<const std::uint8_t> binary, std::span<const std::uint8_t> archive)
+        : ResidentVmSpawnReplay(binary, {}, 2, archive, true) {}
+
     const nvr::Image& image() const noexcept { return image_; }
     const parallel_trace::Manifest& manifest() const noexcept { return manifest_; }
     const std::optional<ResidentSpawnCut>& last_cut() const noexcept { return cut_; }
@@ -40,11 +46,20 @@ public:
     }
     std::uint32_t children() const noexcept override { return children_; }
 
+    bool close_cohort() const noexcept override { return close_cohort_; }
+    bool recording_cohort() const noexcept override { return close_cohort_ && !admitted_; }
+    void prepare_channel(std::span<const ResidentCloseEvent> batch, ResidentSpawnCut cut) override {
+        cut_ = cut;
+        if (!table_ || !close_cohort_ || pending_) fail("not the resident close cohort owner");
+        table_->prepare_channel(batch);
+    }
+    void publish_channel() override { table_->publish_channel(); }
+
     void start(std::uint64_t incarnation) override {
         if (!attached_ || failed_ || table_ || !incarnation) fail("invalid resident replay start");
         incarnation_ = incarnation;
         if (admitted_) table_.emplace(std::move(*admitted_), incarnation_);
-        else table_.emplace(manifest_, records_, children_, incarnation_, children_ == 2);
+        else table_.emplace(manifest_, records_, children_, incarnation_, children_ == 2, close_cohort_);
     }
 
     void prepare_spawn(std::uint64_t scope, std::uint64_t tick, std::uint32_t function,
@@ -70,7 +85,7 @@ public:
         pending_ = 0;
     }
 
-    void prepare_return(std::uint64_t child, std::uint64_t tick, std::uint32_t result, ParallelWorkers& workers,
+    void prepare_return(std::uint64_t child, std::uint64_t tick, std::uint32_t result, ParallelWorkers& workers, unsigned worker,
                         const ParallelWorkers::Claim& claim, const std::optional<ParallelWorkers::Claim>& previous,
                         ResidentSpawnCut cut) override {
         cut_ = cut;
@@ -82,16 +97,16 @@ public:
         if (stop_ == Stop::SubstituteSiblingClaim && child == stop_child_) {
             const auto sibling = child == 1 ? 2u : 1u;
             if (!leases_[sibling - 1]) fail("missing sibling receipt for stale diagnostic");
-            table_->prepare_terminal(*leases_[sibling - 1], {sibling, tick, result}, workers, 0, claim);
+            table_->prepare_terminal(*leases_[sibling - 1], {sibling, tick, result}, workers, worker, claim);
             throw std::logic_error("substituted receipt unexpectedly accepted");
         }
         if (stop_ == Stop::StaleClaim && child == stop_child_) {
             if (!previous || !claim.immediately_after(*previous))
                 throw std::logic_error("stale diagnostic did not obtain an earlier tenure of the same child");
-            table_->prepare_terminal(*leases_[child - 1], {child, tick, result}, workers, 0, *previous);
+            table_->prepare_terminal(*leases_[child - 1], {child, tick, result}, workers, worker, *previous);
             throw std::logic_error("stale same-child claim unexpectedly accepted");
         }
-        table_->prepare_terminal(*leases_[child - 1], {child, tick, result}, workers, 0, claim);
+        table_->prepare_terminal(*leases_[child - 1], {child, tick, result}, workers, worker, claim);
         pending_ = child;
         if (stop_ == Stop::AfterReturnPreparation && child == stop_child_) fail("abandoned authorized resident terminal");
     }
@@ -115,52 +130,63 @@ public:
 private:
     using Table = parallel_trace::ResidentReceiptTable;
     ResidentVmSpawnReplay(std::span<const std::uint8_t> binary, std::vector<std::string> arguments,
-                          std::uint32_t children, std::size_t records, Stop stop, std::uint64_t stop_child)
-        : image_(load(binary, children)), arguments_(std::move(arguments)),
-          manifest_(identity(binary, children, arguments_)), children_(children), records_(records),
-          stop_(stop), stop_child_(stop_child) {
-        if (records_ > 2 * children_ + 2 || stop_child_ == 0 || stop_child_ > children_)
+                          std::uint32_t children, std::size_t records, Stop stop, std::uint64_t stop_child, bool close_cohort = false)
+        : image_(load(binary, children, close_cohort)), arguments_(std::move(arguments)),
+          manifest_(identity(binary, children, arguments_, close_cohort)), children_(children), records_(records),
+          stop_(stop), stop_child_(stop_child), close_cohort_(close_cohort) {
+        if (records_ > (close_cohort_ ? 10u : 2 * children_ + 2) || stop_child_ == 0 || stop_child_ > children_)
             fail("unsupported resident VM capture capacity or stop");
     }
     ResidentVmSpawnReplay(std::span<const std::uint8_t> binary, std::vector<std::string> arguments,
-                          std::uint32_t children, std::span<const std::uint8_t> archive)
-        : image_(load(binary, children)), arguments_(std::move(arguments)),
-          manifest_(identity(binary, children, arguments_)), children_(children), records_(2 * children + 2),
-          stop_(Stop::None), stop_child_(1),
-          admitted_(Table::admit_archive(archive, manifest_, records_, children_, children_ == 2)) {}
+                          std::uint32_t children, std::span<const std::uint8_t> archive, bool close_cohort = false)
+        : image_(load(binary, children, close_cohort)), arguments_(std::move(arguments)),
+          manifest_(identity(binary, children, arguments_, close_cohort)), children_(children),
+          records_(close_cohort ? 10u : 2 * children + 2),
+          stop_(Stop::None), stop_child_(1), close_cohort_(close_cohort),
+          admitted_(Table::admit_archive(archive, manifest_, records_, children_, children_ == 2, close_cohort_)) {}
     static std::vector<std::string> old_arguments(bool argument) {
         return argument ? std::vector<std::string>{"offset"} : std::vector<std::string>{};
     }
-    static nvr::Image load(std::span<const std::uint8_t> bytes, std::uint32_t children) {
+    static nvr::Image load(std::span<const std::uint8_t> bytes, std::uint32_t children, bool close_cohort) {
         if (bytes.size() > (1u << 20)) throw parallel_trace::InvalidCapture("oversized resident replay image");
         auto image = nvr::load(bytes);
         using S = nvr::SchedulerOp;
-        unsigned spawn = 0, join = 0;
+        unsigned spawn = 0, join = 0, open = 0, receive = 0, close = 0;
         for (const auto& fn : image.functions) for (const auto& block : fn.blocks) for (const auto& exit : block.exits) {
             if (exit.kind != nvr::ExitKind::Scheduler) continue;
             switch (exit.scheduler) {
             case S::Spawn: ++spawn; break;
             case S::Join: ++join; break;
-            case S::ScopeEnter:
-            case S::ScopeExit:
-                if (exit.arguments.empty()) break;
+            case S::ChannelOpen: if (close_cohort) { ++open; break; } [[fallthrough]];
+            case S::ChannelReceive: if (close_cohort) { ++receive; break; } [[fallthrough]];
+            case S::ChannelClose: if (close_cohort) { ++close; break; } [[fallthrough]];
+            case S::Take:
+                if (close_cohort) break; // Unreachable SDK Value arm; runtime refuses effect.
                 [[fallthrough]];
             default:
                 throw parallel_trace::InvalidCapture("unrepresented resident replay scheduler action");
+            case S::ScopeEnter:
+            case S::ScopeExit:
+                if (exit.arguments.empty()) break;
+                throw parallel_trace::InvalidCapture("resource-scoped resident replay operation");
             }
         }
-        if (spawn != children || join == 0 || join > children || !image.imports.empty() || !image.callbacks.empty() || image.native_library)
+        if ((close_cohort && (open != 1 || receive != 1 || close != 1)) ||
+            spawn != children || join == 0 || join > children || !image.imports.empty() || !image.callbacks.empty() || image.native_library)
             throw parallel_trace::InvalidCapture("unsupported resident replay image");
         return image;
     }
 
     static parallel_trace::Manifest identity(std::span<const std::uint8_t> bytes, std::uint32_t children,
-                                             const std::vector<std::string>& args) {
+                                             const std::vector<std::string>& args, bool close_cohort) {
         util::Sha256 hash;
         if (children == 1) {
             hash.update("Resident VM spawn/i32 terminal protocol 1; W1 Tier0 JIT off q1 tasks2 steps100000 default heap/frame caps");
             hash.update(std::array{static_cast<std::uint8_t>(!args.empty())});
             if (!args.empty()) hash.update("offset");
+        } else if (close_cohort) {
+            if (!args.empty()) throw parallel_trace::InvalidCapture("resident close cohort is host-free with no arguments");
+            hash.update("Resident close cohort protocol 3; FIFO q1 tasks3 steps100000 default budgets");
         } else {
             if (args.size() > 8) throw parallel_trace::InvalidCapture("too many resident replay arguments");
             hash.update("Resident VM sibling scalar envelope protocol 2; W1 Tier0 JIT off q1 tasks3 steps100000 default heap/frame/handle/stack caps");
@@ -186,6 +212,7 @@ private:
     const std::size_t records_;
     const Stop stop_;
     const std::uint64_t stop_child_;
+    const bool close_cohort_;
     std::optional<Table::AdmittedArchive> admitted_;
     std::optional<Table> table_;
     std::array<std::optional<Table::Lease>, 2> leases_;

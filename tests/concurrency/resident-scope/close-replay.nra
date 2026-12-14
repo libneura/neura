@@ -1,0 +1,29 @@
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+const work = func(input: channels.Receiver<int>, seed: int) -> int {
+    let outcome = match (input.receive()) {
+        channels.Received.Value(_) => -200,
+        channels.Received.Cancelled => -101,
+        channels.Received.Closed => 0,
+    };
+    if (outcome != 0) { return outcome; }
+    let total = seed;
+    for (let i = 0; i < 60; i++) { total += i % 5; }
+    return total;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let (_, gate, opener) = channels.open<int>(0);
+        scope {
+            let a = spawn work(gate, 11);
+            let b = spawn work(gate, 22);
+            let t = 0;
+            for (let i = 0; i < 40; i++) { t += i % 5; }
+            opener.close();
+            return if (a.join() == 131 && b.join() == 142 && t == 80)
+                program.ExitCode.Ok else program.ExitCode.Failure;
+        }
+    };
+);

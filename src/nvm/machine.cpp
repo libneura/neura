@@ -1541,7 +1541,11 @@ public:
 
     // A concurrent image needs a positive quantum; reject it before any run state exists.
     void check_task_settings() const {
-        if (resident_spawn_authority_ && (limits_.scheduler_execution != SchedulerExecution::ResidentScope ||
+        if (resident_spawn_authority_ && (limits_.scheduler_execution !=
+            (resident_spawn_authority_->close_cohort() ?
+                (resident_spawn_authority_->recording_cohort() ? SchedulerExecution::ResidentScopePairChannels
+                                                               : SchedulerExecution::ResidentScopeChannels)
+                : SchedulerExecution::ResidentScope) ||
             limits_.task_quantum != 1 || limits_.jit != jit::Mode::Off ||
             resident_spawn_authority_->children() < 1 || resident_spawn_authority_->children() > 2 ||
             limits_.max_tasks != resident_spawn_authority_->children() + 1 ||
@@ -1550,7 +1554,10 @@ public:
             (resident_spawn_authority_->children() == 2 && (limits_.max_handles != RunLimits{}.max_handles ||
              limits_.max_stack_cells != RunLimits{}.max_stack_cells)) || limits_.observer || limits_.block_observer ||
             limits_.join_commit_observer || limits_.host_modes || limits_.keep_regions_at_end ||
-            limits_.scoped_app_cleanup_steps || limits_.scoped_app_checkpoint_margin))
+            limits_.scoped_app_cleanup_steps || limits_.scoped_app_checkpoint_margin ||
+            (resident_spawn_authority_->close_cohort() && (limits_.max_queued_messages != RunLimits{}.max_queued_messages ||
+             limits_.max_pending_requests != RunLimits{}.max_pending_requests ||
+             limits_.max_held_answer_cells != RunLimits{}.max_held_answer_cells))))
             throw std::invalid_argument("resident spawn replay requires the closed one-worker profile");
 
         if (limits_.scheduler_execution != SchedulerExecution::Reference &&
@@ -3047,7 +3054,13 @@ private:
             const auto& stats = resident_scope_->stats;
             const auto total = resident_spawn_authority_->children() + 1;
             if (scheduler_->live != 1 || !scheduler_->runnable.empty() || stats.submitted != total ||
-                stats.completed != total || stats.stopped_claims || stats.workers_joined != 1 ||
+                stats.completed != total || stats.stopped_claims ||
+                stats.workers_joined != (resident_spawn_authority_->recording_cohort() ? 2u : 1u) ||
+                (resident_spawn_authority_->close_cohort() && (stats.channel_closed != 2 ||
+                 stats.rooted_worker_blocks != stats.returned_frame_packets ||
+                 (resident_spawn_authority_->recording_cohort() &&
+                  (!stats.channel_pair_overlaps || stats.channel_pair_peer_revoked ||
+                   stats.channel_pair_overlaps != stats.channel_pair_peer_retired)))) ||
                 resident_spawn_joined_ != (std::uint32_t{1} << total) - 2)
                 refuse_resident_spawn("resident replay VM did not drain its exact child and root");
             resident_spawn_authority_->finish(static_cast<std::uint32_t>(finished_->status));
@@ -4940,7 +4953,7 @@ private:
             if (id != 0) std::terminate();
             scheduler_->runnable.swap(*resident_spawn_wake_queue_);
             resident_spawn_wake_queue_.reset();
-        } else scheduler_->runnable.push_back(id);
+        } else if (!resident_close_ready_) scheduler_->runnable.push_back(id);
 #ifndef NEURA_WASM_RUNTIME
         if (resident_scope_) resident_scope_->wake(id);
 #endif
@@ -6347,7 +6360,8 @@ private:
                 resident_scope_->current ? resident_scope_->current->task().payload : UINT64_MAX,
                 strict, scheduler_->ticks, steps_, child == tasks.end() ? 0 : child->second.result,
                 parent.state == TaskState::Joining ? parent.join_slot : nvr::absent, parent_value, resident_spawn_joined_, initialized,
-                {UINT64_MAX, UINT64_MAX, UINT64_MAX}, {UINT64_MAX, UINT64_MAX, UINT64_MAX}, {}, {}};
+                {UINT64_MAX, UINT64_MAX, UINT64_MAX}, {UINT64_MAX, UINT64_MAX, UINT64_MAX}, {}, {},
+                frames_.empty() ? nvr::absent : frames_.header(frames_.size() - 1).block, 0, 0, 0, {}, {}, {}, {}};
             if (queue.size() > cut.queued.size() || tasks.size() > cut.tasks.size()) std::terminate();
             std::ranges::copy(queue, cut.queued.begin());
             std::size_t i = 0;
@@ -6355,6 +6369,24 @@ private:
                 cut.tasks[i] = id;
                 cut.results[i] = task.result;
                 cut.continuations[i++] = task.state == TaskState::Running ? frames_.size() : task.continuation.suspended().size();
+            }
+            if (resident_spawn_authority_->close_cohort() && !scheduler_->channels.empty()) {
+                const auto& channel = scheduler_->channels.begin()->second;
+                cut.channel = channel.number;
+                cut.receivers = channel.receivers.size();
+                cut.channel_closed = channel.closed;
+                if (cut.receivers > 2) std::terminate();
+                i = 0;
+                for (const auto& wait : channel.receivers) {
+                    const auto& task = tasks.at(wait.task);
+                    const auto& stack = task.continuation.suspended();
+                    cut.receiver_tasks[i] = wait.task;
+                    cut.receiver_ticks[i] = wait.generation;
+                    cut.receiver_slots[i] = task.join_slot;
+                    const auto depth = stack.size() - 1;
+                    cut.receiver_values[i++] = stack.initialized(depth)[task.join_slot] ?
+                        stack.slots(depth)[task.join_slot] : UINT64_MAX;
+                }
             }
             return cut;
         }
@@ -6382,12 +6414,31 @@ private:
             if (arg.kind != nvr::TypeKind::Object) refuse_resident_spawn("resident spawn requires the scalar envelope");
             const auto box = heap_.find(args.front());
             auto layout = arg.reference;
+            const bool cohort = resident_spawn_authority_->close_cohort();
+            const auto field = cohort ? 1u : 0u;
             if (!box || heap_.kind(box) != EntryKind::Object || heap_.type(box) != layout || heap_.in_region(box) ||
-                heap_.is_storage_handle(args.front()) || heap_.field_count(box) != 1 || !heap_.initialized(box, 0) ||
-                !image_.transferable_layouts || !std::ranges::binary_search(*image_.transferable_layouts, layout) ||
-                image_.layouts[layout].fields.size() != 1 || !resident_spawn_i32(image_.layouts[layout].fields.front()) ||
-                heap_.field(box, 0) > UINT32_MAX)
+                heap_.is_storage_handle(args.front()) || heap_.field_count(box) != field + 1 ||
+                !heap_.initialized(box, field) || !image_.transferable_layouts ||
+                !std::ranges::binary_search(*image_.transferable_layouts, layout) ||
+                image_.layouts[layout].fields.size() != field + 1 ||
+                !resident_spawn_i32(image_.layouts[layout].fields[field]) || heap_.field(box, field) > UINT32_MAX)
                 refuse_resident_spawn("unverified resident spawn envelope or scalar");
+            if (cohort) {
+                // Bind the SDK receiver envelope to the one actual open channel;
+                // neither its managed object number nor a worker ID enters the wire.
+                const auto& receiver_type = type(image_.layouts[layout].fields[0]);
+                if (receiver_type.kind != nvr::TypeKind::Object || !heap_.initialized(box, 0))
+                    refuse_resident_spawn("unverified resident close receiver type");
+                const auto wrapped = heap_.field(box, 0);
+                const auto receiver = heap_.find(wrapped);
+                if (!receiver || heap_.kind(receiver) != EntryKind::Object ||
+                    heap_.type(receiver) != receiver_type.reference || heap_.in_region(receiver) ||
+                    heap_.is_storage_handle(wrapped) || heap_.field_count(receiver) != 1 ||
+                    image_.layouts[receiver_type.reference].fields.size() != 1 || !heap_.initialized(receiver, 0) ||
+                    scheduler_->channels.size() != 1 ||
+                    heap_.field(receiver, 0) != scheduler_->channels.begin()->first)
+                    refuse_resident_spawn("resident close spawn did not carry the exact receiver");
+            }
             for (unsigned depth = 0; (layout = image_.layouts[layout].parent) != nvr::absent; ++depth)
                 if (depth == 8 || !image_.layouts[layout].fields.empty())
                     refuse_resident_spawn("unverified resident spawn envelope ancestry");
@@ -6402,7 +6453,7 @@ private:
             auto children = scope.children;
             children.push_back(id);
             resident_spawn_authority_->prepare_spawn(scope.id, s.ticks, frame.function, block, exit.target,
-                                                       static_cast<std::uint32_t>(heap_.field(box, 0)), resident_spawn_cut());
+                                                       static_cast<std::uint32_t>(heap_.field(box, field)), resident_spawn_cut());
 
             if (!resident_spawn_authority_->grant_native_issue())
                 refuse_resident_spawn("resident native issue authorization refused");
@@ -6443,7 +6494,8 @@ private:
                 std::ranges::count(parent.scopes[child.parent_scope].children, id) != 1 ||
                 !frames_.regions.empty() || !frames_.hooks.empty() || args.size() != 1 ||
                 !resident_spawn_i32(child.result_type) || !resident_spawn_i32(image_.functions[function].result_type) ||
-                args.front() > UINT32_MAX || resident_scope_->width != 1 || resident_scope_->current_worker != 0 ||
+                args.front() > UINT32_MAX || (!resident_spawn_authority_->close_cohort() &&
+                 (resident_scope_->width != 1 || resident_scope_->current_worker != 0)) ||
                 resident_scope_->stats.rooted_worker_blocks != resident_scope_->stats.returned_frame_packets)
                 refuse_resident_spawn("unsupported resident terminal authority");
 
@@ -6456,12 +6508,61 @@ private:
                 queue->push_back(0);
             }
             resident_spawn_authority_->prepare_return(id, scheduler_->ticks, static_cast<std::uint32_t>(args.front()),
-                resident_scope_->coordinator, resident_scope_->live(id), resident_scope_->find(id).previous, resident_spawn_cut());
+                resident_scope_->coordinator, resident_scope_->current_worker, resident_scope_->live(id),
+                resident_scope_->find(id).previous, resident_spawn_cut());
             resident_spawn_wake_queue_ = std::move(queue);
         } catch (...) {
             resident_spawn_authority_->abandon();
             throw;
         }
+    }
+    bool prepare_resident_close_exit(const nvr::Exit& exit, std::span<const std::uint64_t> args) {
+        using S = nvr::SchedulerOp;
+        using K = ResidentCloseEvent::Kind;
+        if (exit.scheduler == S::ScopeEnter || exit.scheduler == S::ScopeExit ||
+            exit.scheduler == S::Spawn || exit.scheduler == S::Join) return false;
+        const auto turn = reference_turn();
+        const auto tick = scheduler_->ticks;
+        const auto heap_access = require_resident_heap("preparing a resident close commitment");
+        std::array<ResidentCloseEvent, 3> batch{};
+        std::optional<std::deque<Waiter>> parked;
+        std::optional<std::deque<std::uint64_t>> ready;
+        std::size_t count = 1;
+        if (exit.scheduler == S::ChannelOpen && !turn.id && args.size() == 2 && !args[1] &&
+            scheduler_->channels.empty() && resident_spawn_i32(exit.target)) {
+            batch[0] = {K::Open, 0, tick, scheduler_->next_channel, 0, 0, 0};
+        } else if ((exit.scheduler == S::ChannelReceive || exit.scheduler == S::ChannelClose) && args.size() == 1) {
+            auto& gate = channel(args[0]);
+            if (gate.closed || gate.capacity || !gate.senders.empty() || !gate.buffer.empty() ||
+                !resident_spawn_i32(gate.type) || scheduler_->channels.size() != 1)
+                refuse_resident_spawn("resident close gate is not the registered unbuffered i32 channel");
+            if (exit.scheduler == S::ChannelReceive && turn.id && !cancelled(turn.task.context) &&
+                turn.task.context && gate.receivers.size() < 2 && exit.result_slot != nvr::absent) {
+                batch[0] = {K::Park, turn.id, tick, gate.number, turn.id, tick, turn.task.context};
+                parked.emplace(gate.receivers);
+                parked->push_back({turn.id, nvr::absent, tick});
+            } else if (exit.scheduler == S::ChannelClose && !turn.id && gate.receivers.size() == 2) {
+                batch[0] = {K::Close, 0, tick, gate.number, 0, 0, gate.receivers.size()};
+                ready.emplace(scheduler_->runnable);
+                for (const auto& wait : gate.receivers) {
+                    check_resident_channel_wait(wait, args[0], TaskState::Receiving);
+                    const auto& child = scheduler_->tasks.at(wait.task);
+                    auto& ticket = resident_scope_->find(wait.task);
+                    if (cancelled(child.context) || !ticket.wait || !ticket.channel_wait ||
+                        ticket.wait->task().payload != wait.task ||
+                        !resident_scope_->coordinator.can_notify_parked_claim(*ticket.wait) ||
+                        std::ranges::find(*ready, wait.task) != ready->end())
+                        refuse_resident_spawn("resident close lost an exact FIFO wake capability");
+                    batch[count++] = {K::Wake, 0, tick, gate.number, wait.task, wait.generation, child.context};
+                    ready->push_back(wait.task);
+                }
+            } else refuse_resident_spawn("unsupported resident close gate action");
+        } else refuse_resident_spawn("unrepresented resident close gate operation");
+        // Authorize the entire suffix before assigning slots or advancing PC.
+        resident_spawn_authority_->prepare_channel(std::span(batch).first(count), resident_spawn_cut());
+        resident_close_park_ = std::move(parked);
+        resident_close_ready_ = std::move(ready);
+        return true;
     }
 #endif
 
@@ -6704,7 +6805,11 @@ private:
             task.waiting_for = arguments.front();
             task.join_slot = exit.result_slot;
             const auto generation = resident_channel_mode() ? scheduler_->ticks : 0;
-            queue.push_back({self, nvr::absent, generation});
+            if (resident_close_park_) {
+                if (state != TaskState::Receiving) std::terminate();
+                queue.swap(*resident_close_park_);
+                resident_close_park_.reset();
+            } else queue.push_back({self, nvr::absent, generation});
             park(turn, state);
         };
         switch (exit.scheduler) {
@@ -12802,6 +12907,13 @@ private:
             if (!scheduler_) fault(TrapKind::InvalidTaskOperation, "a parallel item cannot use tasks");
             check_scheduler_exit(exit, arguments, assignments);
         }
+        bool close_commit = false;
+#ifndef NEURA_WASM_RUNTIME
+        if (resident_spawn_authority_ && resident_spawn_authority_->close_cohort() && exit.kind == nvr::ExitKind::Scheduler) {
+            try { close_commit = prepare_resident_close_exit(exit, arguments); }
+            catch (...) { resident_spawn_authority_->abandon(); throw; }
+        }
+#endif
         for (const auto& [slot, value] : assignments) {
             frame.slots[slot] = value;
             frame.initialized[slot] = 1;
@@ -12901,7 +13013,20 @@ private:
                   static_cast<std::uint32_t>(nvr::TrapReason::ProgramFailure));
         case nvr::ExitKind::Scheduler:
             if (exit.scheduler == nvr::SchedulerOp::RequestStart) return start_request(exit, arguments);
-            scheduler_exit(exit, arguments);
+            if (close_commit) {
+                try {
+                    scheduler_exit(exit, arguments);
+                    if (resident_close_park_) std::terminate();
+                    if (resident_close_ready_) {
+                        scheduler_->runnable.swap(*resident_close_ready_);
+                        resident_close_ready_.reset();
+                    }
+                    resident_spawn_authority_->publish_channel();
+                } catch (...) {
+                    resident_spawn_authority_->abandon();
+                    throw;
+                }
+            } else scheduler_exit(exit, arguments);
             return std::nullopt;
         }
         return std::nullopt;
@@ -14076,6 +14201,8 @@ private:
     ResidentSpawnAuthority* resident_spawn_authority_ = nullptr;
     std::uint32_t resident_spawn_joined_ = 0;
     std::unique_ptr<std::deque<std::uint64_t>> resident_spawn_wake_queue_;
+    std::optional<std::deque<Waiter>> resident_close_park_;
+    std::optional<std::deque<std::uint64_t>> resident_close_ready_;
     std::optional<std::uint32_t> entry_;
     std::vector<std::string> arguments_;
     std::optional<std::uint32_t> start_function_;

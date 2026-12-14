@@ -133,6 +133,7 @@ public:
     // same bounded transition. A terminal owner may retire an armed task via
     // complete_claim after disarming its caller-owned registrations.
     bool notify_claim(ClaimWait wait);
+    bool can_notify_parked_claim(ClaimWait wait);
     bool cancel_claim_wait(ClaimWait wait);
 
     // Terminal stop, not graceful drain: close admission, discard queued and

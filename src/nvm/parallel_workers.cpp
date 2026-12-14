@@ -312,6 +312,14 @@ bool ParallelWorkers::commit_claim_park(std::size_t worker, Claim claim, ClaimWa
     return owned(worker, claim) && commit_park_owned(worker, claim.task_.slot, wait.operation_);
 }
 
+bool ParallelWorkers::can_notify_parked_claim(ClaimWait wait) {
+    if (ownership_ != Ownership::StrictClaims) return false;
+    std::lock_guard lock(mutex_);
+    if (stopped_ || !valid(wait)) return false;
+    const auto& slot = slots_[wait.task().slot];
+    return slot.state == State::Parked && slot.operation == wait.operation_ && !slot.notified;
+}
+
 bool ParallelWorkers::notify_claim(ClaimWait wait) {
     if (ownership_ != Ownership::StrictClaims) return false;
     std::lock_guard lock(mutex_);

@@ -190,3 +190,33 @@ results, strict counts and owner, scope counts and steps at that cut.
 Whole and sliced paths must preserve the same archive and outcomes.
 The profiles do not provide cross-worker-count replay, W2 admission,
 external effect virtualization, public trace v5, or general M6 coverage.
+
+### Private two-worker capture / one-worker replay prerequisite
+
+The close cohort owns one unbuffered signed-i32 channel and exactly two ordinary
+siblings in a root scope. Each sibling waits on the same channel; the root
+closes it, both wake in FIFO order, run numeric workloads and return results
+through ordinary Joins. Explicit capture uses the two-native-worker channel
+scheduler. Replay starts a fresh actual one-worker channel scheduler and
+reexecutes the same canonical FIFO semantics. No physical worker identity or
+native capability is an archive input. Hosts, clocks, sends, buffering, select,
+cancellation, arbitrary tied wakes and alternate scheduling are excluded.
+A compiled receiver's unused value branch may contain Take, but executing it
+fails at the checked boundary.
+
+The separately bound protocol puts each Spawn and its held terminal credit,
+channel open, two parks and atomic close+two wakes into one bounded journal.
+Each invocation's scalar operand is bound by value; its compiler-generated
+receiver wrapper must reference the one actual open channel. Root Joins retain
+canonical semantics under the one-Join-per-sibling gate. Logical ABI, image,
+quantum and limits are bound; full FIFO lifetime grammar is admitted before
+creating workers.
+
+Before a channel operation can change the decoded assignments, cursor, closed
+state or wait queues, the authority reserves and validates all its rows,
+including the complete close suffix. It checks the exact native waits and
+stages the runnable tail before exposing either wake. Workers only evaluate
+scalars; original frame loans return before authority channel effects.
+Incomplete or inconsistent capture is never sealed, and neither is a run
+without actual two-worker overlapping graph retirement. This is not public
+v5, general multicore replay, or M6 qualification.

@@ -458,6 +458,15 @@ struct ResidentScopeStats {
     std::uint64_t reduction_budget_refusals = 0, reduction_cancel_refusals = 0;
     std::uint64_t reduction_poll_stops = 0, reduction_overflows = 0, reduction_traps = 0;
     std::uint64_t reduction_branch_steps = 0;
+    struct WholeTurnWitness {
+        std::uint64_t task = 0, tick = 0, first_step = 0, last_step = 0;
+        std::uint32_t function = nvr::absent, first_block = nvr::absent, last_block = nvr::absent;
+    };
+    WholeTurnWitness first_whole_turn;
+    std::uint64_t whole_turn_yields = 0, whole_turn_multi_block = 0, whole_turn_traps = 0;
+    std::uint64_t whole_turn_call_boundaries = 0, whole_turn_return_boundaries = 0, whole_turn_scheduler_boundaries = 0;
+    std::uint64_t whole_turn_other_boundaries = 0, whole_turn_uninitialized = 0, whole_turn_credit_refusals = 0;
+    std::uint64_t whole_turn_cancel_refusals = 0, whole_turn_midturn_poll_refusals = 0, whole_turn_uncontended_polls = 0;
 };
 
 struct RunLimits {

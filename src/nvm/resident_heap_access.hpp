@@ -33,6 +33,7 @@ class ResidentHeapAccess {
 public:
     static constexpr std::size_t max_workers = 8;
     using FrameMask = std::uint8_t;
+    static_assert(max_workers <= std::numeric_limits<FrameMask>::digits);
     static constexpr std::size_t max_operands = 128;
 
     struct Source {
@@ -434,7 +435,7 @@ private:
                 !offerable(item.worker, item.source, offers.size())) return {};
             for (std::size_t j = 0; j < i; ++j)
                 if (offers[j].source.task == item.source.task ||
-                    offers[j].source.frame_epoch == item.source.frame_epoch) return {};
+                    (!legacy && offers[j].source.frame_epoch == item.source.frame_epoch)) return {};
             mask |= frame_bit(item.worker);
         }
         FrameBatch batch;

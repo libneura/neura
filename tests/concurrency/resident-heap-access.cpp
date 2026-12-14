@@ -17,7 +17,7 @@ using neura::nvr::TypeKind;
 
 void paired_custody() {
     bool invalid_width = false;
-    try { ResidentHeapAccess unsupported(3); }
+    try { ResidentHeapAccess unsupported(ResidentHeapAccess::max_workers + 1); }
     catch (const std::invalid_argument&) { invalid_width = true; }
     CHECK(invalid_width);
 
@@ -156,7 +156,118 @@ void paired_custody() {
           gate.quiescent_after_worker_exit() && gate.close());
 }
 
+void bounded_frame_batch_is_one_custody_transaction() {
+    using Offer = ResidentHeapAccess::FrameOffer;
+    using Batch = ResidentHeapAccess::FrameBatch;
+    ResidentHeapAccess arbiter(4);
+    Heap heap;
+    const auto allocate = [&]() {
+        const auto access = arbiter.try_heap();
+        return access ? heap.create_object(0, 2) : 0;
+    };
+    const std::array offers{Offer{2, {41, 2, 10, 2, 4}}, Offer{0, {42, 3, 11, 3, 5}},
+                           Offer{3, {43, 1, 12, 5, 6}}, Offer{1, {44, 7, 13, 8, 7}}};
+    const std::array indices{1U, 3U, 0U, 2U};
+    std::array<std::jthread, 4> physical;
+    std::array<std::thread::id, 4> ids;
+    std::optional<Batch> first, second;
+    std::latch bound(4), publish_first(1), owned(4), release_left(1), left_returned(1), release_rest(1), returned(4);
+    std::latch publish_second(1), second_owned(2), extra_go(1), extra_claimed(1), release_second(1), second_returned(3);
+    std::latch verify_tail(1), tail_refused(1);
+    for (unsigned worker = 0; worker < physical.size(); ++worker) {
+        physical[worker] = std::jthread([&, worker] {
+            auto enrollment = arbiter.enroll_worker(worker);
+            CHECK(enrollment);
+            ids[worker] = std::this_thread::get_id();
+            bound.count_down();
+            publish_first.wait();
+            const auto i = indices[worker];
+            CHECK(!enrollment->claim(first->at((i + 1) % 4)));
+            {
+                auto loan = enrollment->claim(first->at(i));
+                CHECK(loan && !arbiter.try_heap() && !arbiter.retire_frame_batch(*first));
+                owned.count_down();
+                if (worker == 0) release_left.wait();
+                else release_rest.wait();
+            }
+            if (worker == 0) left_returned.count_down();
+            returned.count_down();
+            publish_second.wait();
+            CHECK(!enrollment->claim(first->at(i)));
+            if (i < 2) {
+                {
+                    auto loan = enrollment->claim(second->at(i));
+                    CHECK(loan);
+                    second_owned.count_down();
+                    release_second.wait();
+                }
+                second_returned.count_down();
+            } else if (i == 2) {
+                // The failed batch revoke must not have consumed this
+                // unclaimed lane while its two companions were Owned.
+                extra_go.wait();
+                {
+                    auto loan = enrollment->claim(second->at(i));
+                    CHECK(loan);
+                    extra_claimed.count_down();
+                }
+                second_returned.count_down();
+            } else {
+                verify_tail.wait();
+                CHECK(!enrollment->claim(second->at(i))); // Full authorized revoke consumed this offer.
+                tail_refused.count_down();
+            }
+        });
+    }
+    bound.wait();
+    auto invalid = offers;
+    invalid.back().source.queue_generation = 0;
+    CHECK(!arbiter.offer_frame_batch(invalid));
+    auto duplicate_worker = offers;
+    duplicate_worker.back().worker = offers.front().worker;
+    CHECK(!arbiter.offer_frame_batch(duplicate_worker));
+    auto duplicate_root = offers;
+    duplicate_root.back().source.frame_epoch = offers.front().source.frame_epoch;
+    CHECK(!arbiter.offer_frame_batch(duplicate_root));
+    CHECK(allocate() == 1 && heap.last_handle() == 1); // No partial offer even in lane four.
+    first = arbiter.offer_frame_batch(offers);
+    CHECK(first && first->size() == 4 && !allocate() &&
+          !arbiter.retire_frame_batch(*first) && !arbiter.revoke_offered_frame(first->at(0)));
+    publish_first.count_down();
+    owned.wait();
+    for (unsigned i = 0; i < ids.size(); ++i) {
+        CHECK(ids[i] != std::this_thread::get_id());
+        for (unsigned j = 0; j < i; ++j) CHECK(ids[i] != ids[j]);
+    }
+    CHECK(!arbiter.revoke_unclaimed_frame_batch(*first));
+    release_left.count_down();
+    left_returned.wait();
+    CHECK(!allocate() && !arbiter.retire_frame_batch(*first) &&
+          !arbiter.retire_solo_frame(first->at(1)) && !arbiter.offer_solo_frame(0, offers[0].source));
+    release_rest.count_down();
+    returned.wait();
+    CHECK(!allocate() && arbiter.retire_frame_batch(*first) && allocate() == 2);
+    auto renewed = offers;
+    for (auto& item : renewed) ++item.source.frame_epoch, ++item.source.queue_generation, ++item.source.block;
+    second = arbiter.offer_frame_batch(renewed);
+    CHECK(second && !arbiter.retire_frame_batch(*first) && !arbiter.revoke_unclaimed_frame_batch(*first));
+    publish_second.count_down();
+    second_owned.wait();
+    CHECK(!arbiter.revoke_unclaimed_frame_batch(*second) && !allocate());
+    extra_go.count_down();
+    extra_claimed.wait();
+    release_second.count_down();
+    second_returned.wait();
+    CHECK(!arbiter.retire_frame_batch(*second) && arbiter.revoke_unclaimed_frame_batch(*second) && !allocate());
+    verify_tail.count_down();
+    tail_refused.wait();
+    CHECK(!allocate() && arbiter.retire_frame_batch(*second) && allocate() == 3);
+    for (auto& worker : physical) worker.join();
+    CHECK(arbiter.quiescent_after_worker_exit() && arbiter.close());
+}
+
 int main() {
+    bounded_frame_batch_is_one_custody_transaction();
     ResidentHeapAccess guard;
     Heap heap;
     const ResidentHeapAccess::Source first{0, 1, 1, 0, 0};

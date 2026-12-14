@@ -966,9 +966,9 @@ void verify_q2_cohort(const nvr::Image& mixed, const nvr::Image& endpoints, cons
 }
 
 void verify_helper_bridge(const nvr::Image& image, const nvr::Image& channel) {
-    constexpr auto heap = std::uint64_t{1} << 26, handles = std::uint64_t{1} << 32;
+    constexpr auto handles = std::uint64_t{1} << 32;
     const auto eval = [&](const nvr::Image& media, unsigned slice, std::span<const std::string> args = {},
-                          std::uint64_t cap = 100'000, std::uint64_t heap_cap = heap,
+                          std::uint64_t cap = 100'000, std::uint64_t heap_cap = std::uint64_t{1} << 26,
                           std::uint32_t frame_cap = nvm::RunLimits{}.max_frames) {
         nvm::ResidentRequeueProbe probe{&poll_allocation_fence};
         auto native = run(media, true, slice, 2, args, cap, 32, heap_cap, handles, false, false,
@@ -1003,7 +1003,7 @@ void verify_helper_bridge(const nvr::Image& image, const nvr::Image& channel) {
           normal.schedule[proof.tick - 1] == proof.task && proof.call_step < proof.return_step &&
           proof.suffix_first == proof.return_step + 1 && proof.suffix_last > proof.suffix_first &&
           proof.suffix_last - proof.suffix_first < 4 && proof.suffix_root_epoch > proof.prior_root_epoch &&
-          proof.returned_word > 0, "same-claim helper witness did not bind actual tick, value or fresh root epoch");
+          proof.returned_word > 0 && proof.rooted_caller, "same-claim helper witness did not bind actual tick, value or fresh root epoch");
     const auto& call = image.functions.at(proof.caller).blocks.at(proof.call_cursor).exits.front();
     check(call.kind == nvr::ExitKind::Call && call.poll && call.target == proof.callee && call.resume == proof.resume &&
           std::ranges::any_of(image.functions.at(proof.callee).blocks.at(proof.return_cursor).exits,

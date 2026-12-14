@@ -11943,9 +11943,9 @@ private:
         {
             TaskFrameLoan loan(frames_);
             const auto& held = loan.held();
-            resident.on_worker_at(index, [&](std::size_t worker) {
+            resident.on_worker_at(index, [&] {
                 receipt = evaluate_frame_loan(held, *ticket, claim, depth, resident.coordinator,
-                    *resident.heap_workers[worker], worker, accessed, authority,
+                    *resident.heap_workers[index], index, accessed, authority,
                     [&](const FrameStack& exact) -> std::optional<std::size_t> {
                         reduce_native(exact, plan, output);
                         return {};
@@ -12001,7 +12001,7 @@ private:
         if (++resident.stats.helper_suffixes == 1)
             resident.stats.first_helper_bridge = {id, tick, call_step, return_step, return_step + 1, steps_,
                 old_root_epoch, resident.root_generation, returned_word, entry.function, entry.block, target,
-                return_cursor, resume, output.endpoint};
+                return_cursor, resume, output.endpoint, rooted};
         return fallback;
     }
 

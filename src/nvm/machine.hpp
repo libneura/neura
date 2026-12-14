@@ -487,6 +487,7 @@ struct ResidentScopeStats {
         std::uint64_t prior_root_epoch = 0, suffix_root_epoch = 0, returned_word = 0;
         std::uint32_t caller = nvr::absent, call_cursor = nvr::absent, callee = nvr::absent;
         std::uint32_t return_cursor = nvr::absent, resume = nvr::absent, final_poll = nvr::absent;
+        bool rooted_caller = false;
     };
     HelperBridgeWitness first_helper_bridge;
     std::uint64_t helper_calls = 0, helper_returns = 0, helper_suffixes = 0;

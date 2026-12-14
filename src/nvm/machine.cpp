@@ -1526,7 +1526,17 @@ public:
     }
 
     bool resident_channel_mode() const noexcept {
-        return limits_.scheduler_execution == SchedulerExecution::ResidentScopeChannels;
+        return limits_.scheduler_execution == SchedulerExecution::ResidentScopeChannels ||
+               limits_.scheduler_execution == SchedulerExecution::ResidentScopePairChannels;
+    }
+
+    bool resident_pair_mode() const noexcept {
+        return limits_.scheduler_execution == SchedulerExecution::ResidentScopePair ||
+               limits_.scheduler_execution == SchedulerExecution::ResidentScopePairChannels;
+    }
+
+    bool resident_pair_channel_mode() const noexcept {
+        return limits_.scheduler_execution == SchedulerExecution::ResidentScopePairChannels;
     }
 
     // A concurrent image needs a positive quantum; reject it before any run state exists.
@@ -1545,7 +1555,7 @@ public:
 
         if (limits_.scheduler_execution != SchedulerExecution::Reference &&
             limits_.scheduler_execution != SchedulerExecution::ResidentScope &&
-            limits_.scheduler_execution != SchedulerExecution::ResidentScopePair && !resident_channel_mode())
+            !resident_pair_mode() && !resident_channel_mode())
             throw std::invalid_argument("unknown internal scheduler execution policy");
         if (limits_.scheduler_execution != SchedulerExecution::Reference) {
 #ifdef NEURA_WASM_RUNTIME
@@ -4632,7 +4642,7 @@ private:
             names_ = nvr::decode_names(image_);
 #ifndef NEURA_WASM_RUNTIME
             if (limits_.scheduler_execution != SchedulerExecution::Reference) {
-                const unsigned width = limits_.scheduler_execution == SchedulerExecution::ResidentScopePair ? 2 : 1;
+                const unsigned width = resident_pair_mode() ? 2 : 1;
                 resident_scope_ = std::make_unique<ResidentScopeDispatcher>(static_cast<std::size_t>(limits_.max_tasks), width);
                 const auto started = resident_scope_->workers.start(width);
                 resident_scope_->stats.workers_started = resident_scope_->workers.starts();
@@ -4995,8 +5005,12 @@ private:
         if (resident_scope_) {
             if (state == TaskState::Runnable) resident_scope_->yield(turn.id);
             else if (state == TaskState::Joining || state == TaskState::LeavingScope ||
-                     (resident_channel_mode() && (state == TaskState::Sending || state == TaskState::Receiving)))
-                resident_scope_->park(turn.id, state);
+                     (resident_channel_mode() && (state == TaskState::Sending || state == TaskState::Receiving))) {
+                std::optional<ResidentScopeStats::ChannelWake> stamp;
+                if (resident_pair_channel_mode() && (state == TaskState::Sending || state == TaskState::Receiving))
+                    stamp = {turn.id, scheduler_->ticks, channel(turn.task.waiting_for).number};
+                resident_scope_->park(turn.id, state, stamp);
+            }
             else std::terminate(); // Rejected by resident profile validation.
         }
 #endif
@@ -5392,7 +5406,7 @@ private:
         task.wait_value_type = nvr::absent;
 #ifndef NEURA_WASM_RUNTIME
         if (resident_channel_mode() && (task.state == TaskState::Sending || task.state == TaskState::Receiving))
-            resident_scope_->channel_result(outcome);
+            resident_scope_->channel_result(id, outcome);
 #endif
         make_runnable(id, task);
     }
@@ -9819,6 +9833,12 @@ private:
             std::optional<ParallelWorkers::ClaimWait> wait;
             std::optional<ParallelWorkers::ClaimWait> spent_wait;
             bool channel_wait = false;
+            struct Provenance {
+                ResidentScopeStats::ChannelWake wake;
+                bool resolved = false;
+                bool reclaimed = false;
+            };
+            std::optional<Provenance> provenance;
         };
         std::array<Ticket, capacity> tasks{};
         const unsigned width;
@@ -9897,7 +9917,23 @@ private:
                 cell.spent_wait.reset();
                 ++stats.late_wakes_refused;
                 if (std::exchange(cell.channel_wait, false)) ++stats.late_channel_wakes_refused;
+                if (cell.provenance) {
+                    if (!cell.provenance->resolved || cell.provenance->reclaimed ||
+                        claim.task().payload != cell.provenance->wake.task) std::terminate();
+                    cell.provenance->reclaimed = true;
+                }
             }
+        }
+
+        std::optional<ResidentScopeStats::ChannelWake> channel_origin(std::uint64_t id, bool claimed) noexcept {
+            const auto& cell = find(id);
+            if (!cell.provenance || !cell.provenance->resolved || cell.wait ||
+                cell.provenance->wake.task != id) return {};
+            // Before preclaim, the exact notified head can still own its
+            // spent wait receipt. First-frame evidence requires fresh strict
+            // acquisition, including rejection of that spent receipt.
+            if (!cell.provenance->reclaimed && (claimed || !cell.spent_wait)) return {};
+            return cell.provenance->wake;
         }
 
         bool preclaim_peer(std::uint64_t id, bool refuse_head) {
@@ -9955,7 +9991,8 @@ private:
             ++stats.yielded;
         }
 
-        void park(std::uint64_t id, TaskState state) noexcept {
+        void park(std::uint64_t id, TaskState state,
+                  std::optional<ResidentScopeStats::ChannelWake> stamp) noexcept {
             const auto owner = live(id);
             auto& cell = find(id);
             on_worker_at(current_worker, [&] {
@@ -9966,6 +10003,11 @@ private:
             current.reset();
             ++stats.parked;
             cell.channel_wait = state == TaskState::Sending || state == TaskState::Receiving;
+            cell.provenance.reset();
+            if (stamp) {
+                if (!cell.channel_wait || stamp->task != id || !stamp->park_tick) std::terminate();
+                cell.provenance = Ticket::Provenance{*stamp};
+            }
             switch (state) {
             case TaskState::Joining: ++stats.join_parks; break;
             case TaskState::LeavingScope: ++stats.scope_parks; break;
@@ -9975,7 +10017,14 @@ private:
             }
         }
 
-        void channel_result(nvr::SchedulerOutcome result) noexcept {
+        void channel_result(std::uint64_t id, nvr::SchedulerOutcome result) noexcept {
+            auto& cell = find(id);
+            if (!cell.wait || !cell.channel_wait) std::terminate();
+            if (cell.provenance) {
+                if (cell.provenance->resolved) std::terminate();
+                cell.provenance->wake.outcome = result;
+                cell.provenance->resolved = true;
+            }
             switch (result) {
             case nvr::SchedulerOutcome::Done: ++stats.channel_delivered; break;
             case nvr::SchedulerOutcome::Closed: ++stats.channel_closed; break;
@@ -10071,7 +10120,7 @@ private:
             throw std::invalid_argument("resident scope admission: requires an isolated host-free tier-0 root execution");
         if (limits_.max_tasks > ResidentScopeDispatcher::capacity)
             throw std::invalid_argument("resident scope admission: max_tasks exceeds 32 live tickets");
-        const bool pair = limits_.scheduler_execution == SchedulerExecution::ResidentScopePair;
+        const bool pair = resident_pair_mode();
         const auto signed_i32 = [&](auto id) {
             const auto& word = type(id);
             return word.kind == nvr::TypeKind::Signed && word.width == 32;
@@ -10205,12 +10254,17 @@ private:
             return std::nullopt;
         const auto second_plan = ResidentTurnPlan::inspect(image_, types_, b.function, b.block);
         if (!second_plan) return std::nullopt;
+        const auto primary_wake = resident.channel_origin(primary_id, true);
+        const auto peer_wake = resident.channel_origin(peer_id, false);
+        const bool channel_pair = primary_wake.has_value() && peer_wake.has_value();
         if (cancelled(primary.context) || cancelled(peer.context)) {
             ++resident.stats.pair_cancel_refusals;
+            if (channel_pair) ++resident.stats.channel_pair_cancel_refusals;
             return std::nullopt;
         }
         if (allowance < 2 || steps_ >= limits_.max_steps || suspended.remaining_steps() == 0) {
             ++resident.stats.pair_budget_refusals;
+            if (channel_pair) ++resident.stats.channel_pair_budget_refusals;
             return std::nullopt;
         }
         if (resident.root_generation > UINT64_MAX - 2 || schedule.ticks > UINT64_MAX - 2 || steps_ == UINT64_MAX)
@@ -10293,7 +10347,8 @@ private:
         };
         const auto offers = resident.heap_access.offer_frame_pair(sources);
         if (!offers) return std::nullopt;
-        const bool wrong = limits_.reject_first_resident_peer_head && !resident.exercised_head_refusal;
+        const bool controls_this_pair = !resident_pair_channel_mode() || channel_pair;
+        const bool wrong = controls_this_pair && limits_.reject_first_resident_peer_head && !resident.exercised_head_refusal;
         if (wrong) resident.exercised_head_refusal = true;
         if (!resident.preclaim_peer(peer_id, wrong)) {
             for (const auto& exact : *offers)
@@ -10301,10 +10356,12 @@ private:
             roots.release();
             if (!resident.heap_access.retire_frame_pair(*offers)) std::terminate();
             ++resident.stats.pair_head_refusals;
+            if (channel_pair) ++resident.stats.channel_pair_head_refusals;
             return std::nullopt;
         }
         packets[0].owner = resident.live(primary_id);
         packets[1].owner = resident.prepared_peer;
+        if (channel_pair && resident.channel_origin(peer_id, true) != peer_wake) std::terminate();
         ++resident.stats.pairs_issued;
         struct Checkpoint {
             std::atomic<unsigned>& arrivals;
@@ -10363,12 +10420,17 @@ private:
         if (!resident.heap_access.retire_frame_pair(*offers)) std::terminate();
         if (!packets[0].evaluated || !packets[1].evaluated) {
             ++resident.stats.peer_steps_revoked;
+            if (channel_pair) ++resident.stats.channel_pair_peer_revoked;
             fault(TrapKind::InvalidTaskOperation, "resident scope pair dispatch: lost exact worker or frame custody");
         }
         resident.stats.rooted_worker_blocks += 2;
         resident.stats.returned_frame_packets += 2;
         resident.stats.worker_child_graphs += 2;
-        if (positive.load(std::memory_order_acquire) == 3) ++resident.stats.paired_graph_overlaps;
+        if (positive.load(std::memory_order_acquire) == 3) {
+            ++resident.stats.paired_graph_overlaps;
+            if (channel_pair && ++resident.stats.channel_pair_overlaps == 1)
+                resident.stats.first_channel_pair = {*primary_wake, *peer_wake};
+        }
 
         const auto commit = [&](const Packet& packet) -> std::optional<Event> {
             if (active_block_ != packet.block || &image_.graphs[active_block_->graph] != packet.graph)
@@ -10382,9 +10444,10 @@ private:
         if (event) {
             retirement->revoke();
             ++resident.stats.peer_steps_revoked;
+            if (channel_pair) ++resident.stats.channel_pair_peer_revoked;
             return std::optional<std::optional<Event>>{std::in_place, std::move(event)};
         }
-        const bool injected = limits_.reject_first_resident_peer_result && !resident.exercised_result_refusal;
+        const bool injected = controls_this_pair && limits_.reject_first_resident_peer_result && !resident.exercised_result_refusal;
         if (injected) resident.exercised_result_refusal = true;
         auto actual_peer = packets[1].id;
         const bool matching = !suspended.empty() && suspended.size() == actual_peer.frame_depth &&
@@ -10402,15 +10465,18 @@ private:
             // Keep the exact peer claim for the ordinary next canonical
             // dispatch; its rejected result and reserved step are unspent.
             ++resident.stats.peer_steps_revoked;
+            if (channel_pair) ++resident.stats.channel_pair_peer_revoked;
             return std::optional<std::optional<Event>>{std::in_place, std::nullopt};
         }
         if (auto next = begin_active_step<false, true>()) {
             ++resident.stats.peer_steps_revoked;
+            if (channel_pair) ++resident.stats.channel_pair_peer_revoked;
             return std::optional<std::optional<Event>>{std::in_place, std::move(next)};
         }
         if (steps_ != before + 2 || scheduler_->current != peer_id || resident.current_worker != 1 ||
             resident.live(peer_id) != *packets[1].owner) std::terminate();
         ++resident.stats.peer_steps_retired;
+        if (channel_pair) ++resident.stats.channel_pair_peer_retired;
         return std::optional<std::optional<Event>>{std::in_place, commit(packets[1])};
     }
 

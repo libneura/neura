@@ -418,9 +418,14 @@ struct PreparedSpawnEvidence {
 };
 
 // Private interpreter execution policy. No CLI, SDK or default-mode promise.
-enum class SchedulerExecution : std::uint8_t { Reference, ResidentScope, ResidentScopePair, ResidentScopeChannels };
+enum class SchedulerExecution : std::uint8_t { Reference, ResidentScope, ResidentScopePair, ResidentScopeChannels, ResidentScopePairChannels };
 
 struct ResidentScopeStats {
+    struct ChannelWake {
+        std::uint64_t task = 0, park_tick = 0, channel = 0;
+        nvr::SchedulerOutcome outcome = nvr::SchedulerOutcome::Cancelled;
+        bool operator==(const ChannelWake&) const = default;
+    };
     std::uint64_t workers_started = 0, workers_joined = 0;
     std::uint64_t submitted = 0, claimed = 0, yielded = 0, parked = 0, woken = 0, completed = 0;
     std::uint64_t join_parks = 0, scope_parks = 0;
@@ -433,6 +438,9 @@ struct ResidentScopeStats {
     std::uint64_t send_parks = 0, receive_parks = 0;
     std::uint64_t channel_delivered = 0, channel_closed = 0, channel_cancelled = 0;
     std::uint64_t late_channel_wakes_refused = 0, stopped_channel_waits = 0;
+    std::uint64_t channel_pair_overlaps = 0, channel_pair_peer_retired = 0, channel_pair_peer_revoked = 0;
+    std::uint64_t channel_pair_head_refusals = 0, channel_pair_budget_refusals = 0, channel_pair_cancel_refusals = 0;
+    std::array<ChannelWake, 2> first_channel_pair{};
 };
 
 struct RunLimits {

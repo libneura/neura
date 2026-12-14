@@ -64,8 +64,9 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
         limits.reject_first_resident_peer_result = stale_result;
     }
     if (channels) {
-        check(native && !pair, "resident channel test requested incompatible modes");
-        limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopeChannels;
+        check(native, "resident channel test requested a reference run");
+        limits.scheduler_execution = pair ? nvm::SchedulerExecution::ResidentScopePairChannels :
+                                            nvm::SchedulerExecution::ResidentScopeChannels;
     }
     limits.schedule = &result.schedule;
     limits.observer = &observer;
@@ -335,11 +336,105 @@ void verify_resident_channels(const nvr::Image& image, const nvr::Image& buffere
           "ordinary native channel waits changed the archive or legacy reference replay");
 }
 
+void verify_resident_channel_pairs(const nvr::Image& image, const nvr::Image& buffered) {
+    constexpr auto heap = std::uint64_t{1} << 26, handles = std::uint64_t{1} << 32;
+    const auto native = [&](const nvr::Image& media, unsigned slice, unsigned quantum,
+                            std::span<const std::string> args, bool wrong_head = false, bool stale_result = false) {
+        return run(media, true, slice, quantum, args, 100'000, 32, heap, handles, true, wrong_head, stale_result, true);
+    };
+    const auto lifecycle = [](const Snapshot& sample) {
+        const auto& stats = *sample.native;
+        check(stats.workers_started == 2 && stats.workers_joined == 2 &&
+              stats.rooted_worker_blocks == stats.returned_frame_packets &&
+              stats.pairs_issued == stats.peer_steps_retired + stats.peer_steps_revoked,
+              "channel pair leaked a native worker, physical frame, or peer reservation");
+    };
+    for (unsigned quantum : {1U, 2U}) {
+        for (unsigned slice : {0U, 1U, 7U}) {
+            const auto reference = run(image, false, slice, quantum, {});
+            const auto resident = native(image, slice, quantum, {});
+            same(reference, resident);
+            lifecycle(resident);
+            const auto& stats = *resident.native;
+            check(resident.outcome.kind == nvm::Event::Kind::Completed && resident.outcome.status == 0 &&
+                  stats.channel_closed == 4 && stats.channel_delivered == 4 &&
+                  stats.late_channel_wakes_refused == stats.send_parks + stats.receive_parks &&
+                  stats.completed == 5 && !stats.stopped_channel_waits,
+                  "compiled channel cohort did not park, close, send correct words, and join");
+            if (slice == 1) {
+                check(stats.channel_pair_budget_refusals && !stats.pairs_issued && !stats.channel_pair_overlaps,
+                      "one-step cutoff granted a second credit or did not reach a real channel-pair candidate");
+            } else {
+                const auto& a = stats.first_channel_pair[0];
+                const auto& b = stats.first_channel_pair[1];
+                const auto observed_park = [&](const nvm::ResidentScopeStats::ChannelWake& receipt) {
+                    return std::ranges::any_of(resident.events, [&](const auto& event) {
+                        return std::get<0>(event) == nvm::TaskEvent::Kind::Park &&
+                            std::get<1>(event) == receipt.park_tick && std::get<2>(event) == receipt.task;
+                    });
+                };
+                check(stats.channel_pair_overlaps && stats.channel_pair_peer_retired == stats.channel_pair_overlaps &&
+                      a.task && b.task && a.task != b.task && a.park_tick != b.park_tick && a.channel == b.channel &&
+                      a.outcome == nvr::SchedulerOutcome::Closed && b.outcome == nvr::SchedulerOutcome::Closed &&
+                      observed_park(a) && observed_park(b),
+                      "two real channel-woken child frames never overlapped before canonical retirement");
+            }
+            std::cout << "resident channel pair q=" << quantum << " slice=" << slice
+                      << " overlaps=" << stats.channel_pair_overlaps << " first_tasks="
+                      << stats.first_channel_pair[0].task << '/' << stats.first_channel_pair[1].task
+                      << " first_park_ticks=" << stats.first_channel_pair[0].park_tick << '/'
+                      << stats.first_channel_pair[1].park_tick
+                      << " capacity_refused=" << stats.channel_pair_budget_refusals << '\n';
+        }
+        const auto reference = run(image, false, 7, quantum, {});
+        const auto wrong_head = native(image, 7, quantum, {}, true, false);
+        const auto stale = native(image, 7, quantum, {}, false, true);
+        same(reference, wrong_head);
+        same(reference, stale);
+        lifecycle(wrong_head);
+        lifecycle(stale);
+        check(wrong_head.native->channel_pair_head_refusals == 1 &&
+              wrong_head.native->channel_pair_peer_retired && !wrong_head.native->channel_pair_peer_revoked &&
+              stale.native->channel_pair_peer_revoked == 1 && stale.native->channel_pair_peer_retired,
+              "wrong native head or stale rooted result did not settle safely on this actual channel cohort");
+        const std::array<std::string, 1> cancel{"cancel"};
+        const auto reference_cancel = run(image, false, 7, quantum, cancel);
+        const auto cancelled = native(image, 7, quantum, cancel);
+        same(reference_cancel, cancelled);
+        lifecycle(cancelled);
+        check(cancelled.outcome.status == 0 && cancelled.native->channel_cancelled == 4 &&
+              cancelled.native->channel_pair_cancel_refusals && !cancelled.native->channel_pair_overlaps &&
+              !cancelled.native->channel_delivered, "cancelled waits published an unsupported pair or sent a value");
+    }
+    const std::array<std::string, 2> overflow{"overflow", "poll"};
+    const auto reference_trap = run(image, false, 7, 2, overflow);
+    const auto resident_trap = native(image, 7, 2, overflow);
+    same(reference_trap, resident_trap);
+    lifecycle(resident_trap);
+    check(resident_trap.outcome.kind == nvm::Event::Kind::Trapped &&
+          resident_trap.native->channel_pair_peer_revoked == 1 && resident_trap.native->stopped_claims == 2,
+          "canonical arithmetic trap did not revoke an admitted channel peer before charging or committing it");
+    const auto rejected = native(buffered, 7, 2, {});
+    lifecycle(rejected);
+    check(rejected.outcome.trap.kind == nvm::TrapKind::InvalidTaskOperation &&
+          rejected.outcome.trap.detail.find("capacity must be zero") != std::string::npos &&
+          !rejected.native->channel_closed && !rejected.native->pairs_issued,
+          "channel pair mode published a buffered channel or a pair before refusal");
+
+    auto limits = settings(true, 100'000, 32, 2);
+    limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopePairChannels;
+    const auto normal = settings(false, 100'000, 32, 2);
+    const auto recorded = nvm::record(image, {}, {}, limits);
+    check(nvm::write_trace(nvm::record(image, {}, {}, normal)) == nvm::write_trace(recorded) &&
+          nvm::replay(image, recorded, {}, normal).matches,
+          "two native channel owners changed the legacy reference archive");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        check(argc == 8, "expected resident-scope, host, buffered channel, recursive, heap-pressure, pair and FIFO controls");
+        check(argc == 9, "expected resident-scope, host, buffered channel, recursive, heap-pressure, pair, FIFO and channel pair controls");
         const auto image = load(argv[1]);
         const auto pressure = load(argv[5]);
         const auto controls = load(argv[6]);
@@ -494,6 +589,7 @@ int main(int argc, char** argv) {
         }
         verify_actual_pairs(image, controls);
         verify_resident_channels(load(argv[7]), unsupported);
+        verify_resident_channel_pairs(load(argv[8]), unsupported);
         return 0;
     } catch (const std::exception& failure) {
         std::cerr << failure.what() << '\n';

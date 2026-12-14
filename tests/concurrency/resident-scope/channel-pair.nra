@@ -1,0 +1,66 @@
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+const busy = func(seed: int) -> int {
+    let total = seed;
+    for (let i = 0; i < 60; i++) {
+        total += i % 5;
+    }
+    return total;
+};
+
+const overflow_on_poll = func -> int {
+    let total = 0;
+    for (let i = 2147483633; i > 0; i++) {
+        total += i % 5;
+    }
+    return total;
+};
+
+const receive = func(input: channels.Receiver<int>) -> int {
+    return match (input.receive()) {
+        channels.Received.Value(value) => value,
+        channels.Received.Closed => -100,
+        channels.Received.Cancelled => -101,
+    };
+};
+
+const child = func(start: channels.Receiver<int>, result: channels.Sender<int>, seed: int, overflow: bool) -> int {
+    let gate = receive(start);
+    if (gate != -100 && gate != -101) { return -200; }
+    if (overflow) { return overflow_on_poll(); }
+    let value = busy(seed);
+    if (gate == -101) { return -value; }
+    if (result.send(value) != channels.SendOutcome.Sent) { return -300; }
+    return value;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let (_, start, open) = channels.open<int>(0);
+        let (out1, in1, _) = channels.open<int>(0);
+        let (out2, in2, _) = channels.open<int>(0);
+        let (out3, in3, _) = channels.open<int>(0);
+        let (out4, in4, _) = channels.open<int>(0);
+        scope (group) {
+            let a = spawn child(start, out1, 11, args.length == 2);
+            let b = spawn child(start, out2, 22, false);
+            let c = spawn child(start, out3, 33, false);
+            let d = spawn child(start, out4, 44, false);
+            if (busy(7) != 127) { return program.ExitCode.Failure; }
+            if (args.length == 1) { group.cancel(); }
+            else { open.close(); }
+            if (args.length == 1) {
+                if (a.join() + b.join() + c.join() + d.join() != -590) {
+                    return program.ExitCode.Failure;
+                }
+            } else {
+                if (receive(in1) != 131 || receive(in2) != 142 || receive(in3) != 153 || receive(in4) != 164 ||
+                    a.join() + b.join() + c.join() + d.join() != 590) {
+                    return program.ExitCode.Failure;
+                }
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

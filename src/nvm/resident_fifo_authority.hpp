@@ -24,6 +24,7 @@ public:
     virtual bool recording() const noexcept = 0;
     virtual bool failed() const noexcept = 0;
     virtual void attach(const nvr::Image&, std::span<const std::string>) = 0;
+    virtual void start(std::uint64_t coordinator_incarnation) = 0;
     virtual void select(const ResidentFifoSite&, std::uint64_t scope, std::uint64_t ready) = 0;
     virtual void begin(const ResidentFifoSite&) = 0;
     virtual void native_proof(const ResidentFifoSite&, NativeProof) noexcept = 0;

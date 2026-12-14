@@ -4733,6 +4733,7 @@ private:
                 if (!resident_scope_->enroll_heap_workers())
                     fault(TrapKind::TaskLimit, "enrolling resident heap workers");
                 const auto root = resident_scope_->publish(0);
+                if (resident_fifo_authority_) resident_fifo_authority_->start(root.incarnation);
                 if (resident_spawn_authority_) {
                     try { resident_spawn_authority_->start(root.incarnation); }
                     catch (...) { resident_spawn_authority_->abandon(); throw; }
@@ -5270,7 +5271,11 @@ private:
             const auto next = scheduler.runnable[position];
             const auto& task = scheduler.tasks.at(next);
             const auto& suspended = task.continuation.suspended();
-            const auto frame = suspended.back();
+            if (suspended.empty()) {
+                resident_fifo_authority_->abandon();
+                throw std::logic_error("resident FIFO choice lacks a suspended continuation");
+            }
+            const auto& frame = suspended.header(suspended.size() - 1);
             resident_fifo_authority_->select({next, scheduler.ticks + 1, steps_, frame.function, frame.block},
                                              task.context, scheduler.runnable.size());
         }

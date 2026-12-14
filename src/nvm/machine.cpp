@@ -330,9 +330,10 @@ void validate_utf8_arguments(std::span<const std::string> arguments) {
 // A zero wire contributes a zero product, which never overflows and leaves
 // the sum unchanged, so skipping it changes nothing but the time taken.
 // `zeros`, when given, counts the edges whose wire is zero.
-template <bool Sparse, bool Count>
+template <bool Sparse, bool Count, bool FirstNodeCheckpoint = false>
 std::optional<std::size_t> evaluate_kernel(const nvr::Graph& graph, std::span<std::int64_t> wires,
-                                           std::uint64_t* zeros = nullptr) {
+                                           std::uint64_t* zeros = nullptr,
+                                           void (*checkpoint)(void*) noexcept = nullptr, void* context = nullptr) {
     for (std::size_t n = 0; n < graph.nodes.size(); ++n) {
         const auto& node = graph.nodes[n];
         std::int64_t sum = node.bias;
@@ -351,6 +352,7 @@ std::optional<std::size_t> evaluate_kernel(const nvr::Graph& graph, std::span<st
             }
         }
         wires[graph.input_lanes + n] = node.activation == nvr::Activation::Relu ? std::max<std::int64_t>(0, sum) : sum;
+        if constexpr (FirstNodeCheckpoint) if (n == 0) checkpoint(context);
     }
     return std::nullopt;
 }
@@ -1023,6 +1025,16 @@ std::optional<std::size_t> evaluate_loaded_outputs(const nvr::Graph& graph, std:
 }
 
 } // namespace
+
+namespace detail {
+
+std::optional<std::size_t> evaluate_resident_graph(
+        const nvr::Graph& graph, std::span<std::int64_t> wires,
+        void (*checkpoint)(void*) noexcept, void* context) noexcept {
+    return evaluate_kernel<true, false, true>(graph, wires, nullptr, checkpoint, context);
+}
+
+} // namespace detail
 
 std::optional<std::size_t> evaluate_graph(const nvr::Graph& graph, std::vector<std::int64_t>& wires) {
     wires.resize(detail::add_elements(graph.input_lanes, graph.nodes.size(), wires.max_size()));

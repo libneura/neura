@@ -1339,3 +1339,37 @@ effect and short-credit restore, canonical first- and middle-turn arithmetic
 traps, and unchanged reference outcomes and legacy recordings. This is an
 internal scalar subset, not general three-worker scheduling or typed parallel
 replay.
+
+### Private quantum-two resident cohort
+
+Quantum two has a separate internal cohort profile. It accepts only the
+same closed, host-free, observer-free scalar eligibility as the earlier
+resident cohort. Unlike quantum one, the initial checked poll retains the
+current strict owner and leaves the canonical selection tick and ready FIFO
+unchanged. Only the second checked poll can publish the staged ready
+successor. A subsequent cohort member therefore cannot begin canonical
+retirement merely because its predecessor completed the first poll.
+
+A frozen graph descriptor may be revisited after the first poll. The
+bounded worker result storage is indexed by evaluation ordinal, not
+descriptor identity, so one graph's later inputs and outputs cannot
+overwrite its earlier result. Each worker has at most twelve checked
+scalar blocks, reduced further by the real caller slice, global and
+per-call budgets. Native workers keep a private scalar overlay; no managed
+resource or application effect crosses the native boundary. All original
+frame and root packets are restored before retirement or abandoned suffix
+publication. Ordinal scratch belongs to the current proposal and is
+destroyed on either retirement or rollback. No new allocation is needed
+for the existing canonical poll publication.
+
+Authority retirement validates the same task, claim tenure, frame cursor,
+input bits, selector and charged ordinal as the canonical step. After the
+first poll the same frame must remain active and its FIFO unchanged; after
+the second, the exact saved continuation and preallocated successor must
+be published. A checked arithmetic trap terminates at its actual ordinal.
+An insufficient or unsupported proposal does not advance any later task.
+Reference, W1, W2, and the previous quantum-one cohort remain separate
+compatibility paths. The typed W3-to-W1 transcript is still precisely
+quantum one and refuses the new profile before attachment. This is a
+bounded experimental scheduling capability, not support for arbitrary
+access to shared memory, external work, or scheduling-policy changes.

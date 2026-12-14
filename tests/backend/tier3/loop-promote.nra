@@ -4,7 +4,7 @@ import Std.Core.Int32 as int32s;
 import Std.Program as program;
 import Std.Core.Result as result;
 
-let accumulate = func(acc: List<float64>, other: List<float64>, idx: int, start: int, n: int) -> float64 {
+const accumulate = func(acc: List<float64>, other: List<float64>, idx: int, start: int, n: int) -> float64 {
     for (let j = start; j < n; j = j + 1) {
         let v = other[j];
         acc[idx] = acc[idx] + v * 0.5;

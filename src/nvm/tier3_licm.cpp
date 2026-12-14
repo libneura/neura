@@ -1088,7 +1088,6 @@ bool reduce_one_product(Function& f, const Cfg& cfg, const Loop& loop, Counts& c
 
 bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Counts& counts,
                              std::span<const LoopSite> checked_loops) {
-    if (sampled_frame_replay_active()) return false;
     if (loop.latches.size() != 1) return false;
     const auto h = loop.header;
     const auto latch = loop.latches.front();
@@ -1211,6 +1210,8 @@ bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Coun
     }
     if (cmp_op != lift::Opcode::Less && cmp_op != lift::Opcode::LessEqual) return false;
     if (iv == c_phi || (has_k_phi && iv == k_head)) return false;
+    if (f.insts[iv].type != ValueType{Type::Int, static_cast<std::uint8_t>(iv_width)} ||
+        !loop_endpoint_fits(f.insts[limit], iv_width)) return false;
 
     // Check latch pred index in h and match iv_next = iv + 1.
     std::uint32_t latch_pred_idx = none;
@@ -1221,12 +1222,16 @@ bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Coun
         }
     }
     if (latch_pred_idx == none) return false;
+    for (std::uint32_t k = 0; k < f.insts[iv].count; ++k) {
+        if (k != latch_pred_idx && !loop_endpoint_fits(f.insts[f.extras[f.insts[iv].extra + k]], iv_width)) return false;
+    }
     const std::uint32_t iv_next = f.extras[f.insts[iv].extra + latch_pred_idx];
     if (iv_next == none || places.block[iv_next] == none || !loop.in_body[places.block[iv_next]]) return false;
     const auto& next_inst = f.insts[iv_next];
     if (next_inst.op != Op::Lift || (next_inst.flags & Checked) != 0) return false;
     if (next_inst.lifted.op != lift::Opcode::Add && next_inst.lifted.op != lift::Opcode::AddWrapping) return false;
-    if (next_inst.lifted.width != iv_width) return false;
+    if (next_inst.lifted.width != iv_width || next_inst.type != ValueType{Type::Int, static_cast<std::uint8_t>(iv_width)})
+        return false;
     std::uint32_t step_v = none;
     if (next_inst.operands[0] == iv) step_v = next_inst.operands[1];
     else if (next_inst.operands[1] == iv) step_v = next_inst.operands[0];
@@ -1331,7 +1336,7 @@ bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Coun
         max_from[b] = block_c_steps[b] + block_k_steps[b] + best;
     }
     const std::uint64_t per_iter_steps = header_steps + max_from[body_start];
-    if (per_iter_steps == 0 || per_iter_steps > (1ULL << 20)) return false;
+    if (per_iter_steps == 0 || per_iter_steps > max_loop_reserve_steps_per_trip) return false;
 
     // Verify no value defined in header_chain (except header phis and header C chain) is used outside header_chain.
     for (const auto b : cfg.rpo) {
@@ -1632,20 +1637,15 @@ bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Coun
         trips = make_lift_bin(f, loop_setup, lift::Opcode::AddWrapping, 64, false, {Type::Int, 64},
                               trips, one64, orig_block, orig_func);
     }
-    constexpr std::uint64_t max_trips = std::uint64_t{1} << 40;
-    const auto c_max_trips = make_const(f, loop_setup, max_trips, 64, orig_block, orig_func);
+    const auto c_max_trips = make_const(f, loop_setup, max_loop_reserve_trips, 64, orig_block, orig_func);
     const auto ok_trips = make_lift_bin(f, loop_setup, lift::Opcode::LessEqual, 64, false, {Type::Int, 1},
                                         trips, c_max_trips, orig_block, orig_func);
     make_guard(f, loop_setup, ok_trips, pf_state, orig_block, orig_func);
     const auto c_per_iter = make_const(f, loop_setup, per_iter_steps, 64, orig_block, orig_func);
-    const auto total_body = make_lift_bin(f, loop_setup, lift::Opcode::Multiply, 64, false, {Type::Int, 64},
-                                          trips, c_per_iter, orig_block, orig_func);
-    std::uint32_t reserve_val = total_body;
-    if (header_steps > 0) {
-        const auto c_hdr = make_const(f, loop_setup, header_steps, 64, orig_block, orig_func);
-        reserve_val = make_lift_bin(f, loop_setup, lift::Opcode::AddWrapping, 64, false, {Type::Int, 64},
-                                    total_body, c_hdr, orig_block, orig_func);
-    }
+    // The static Budget covers the acyclic tail, including the final failed
+    // header test. Only successful iterations need dynamic coverage.
+    const auto reserve_val = make_lift_bin(f, loop_setup, lift::Opcode::Multiply, 64, false, {Type::Int, 64},
+                                           trips, c_per_iter, orig_block, orig_func);
     {
         Inst jmp;
         jmp.op = Op::Jump;

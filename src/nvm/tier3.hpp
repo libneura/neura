@@ -48,6 +48,8 @@ namespace neura::nvm::tier3 {
 //   run of completed blocks and kernel charges to the next Budget or ending.
 //   The context's room is for C with the context's K taken off: a Budget
 //   compares C + P (no inline kernels) or C + (K - context.K) + P with it.
+//   A LoopReserve Budget adds the trip count times the maximum charge of a
+//   trip, with the acyclic exit still covered by P.
 // - Passes (tier3_passes.cpp, run on the built IR by `optimize`): constant
 //   folding, copy propagation, value numbering, range analysis, check
 //   elimination, loop-invariant code motion with guarded loop entries, dead
@@ -171,9 +173,9 @@ enum class Op : std::uint8_t {
     Widen,            // element operands[1] of the array or list with handle operands[0] = operands[2] through
                       // Heap::set_element, which widens the storage first when the value does not fit it
     // Allocation and append with a fast path (design 6.7, 6.8): what the
-    // helper exits[aux] would do, done inline when the heap's state shows
-    // the reference would neither collect, nor trap, nor move the collection
-    // threshold, nor take a new page or chunk; otherwise the helper itself
+    // helper exits[aux] would do, done inline while the collection threshold
+    // allows it, with allocation refill or list growth through a helper when
+    // needed. Other cases use the generic helper itself
     // under R3 (Helper), after writing back the frame of `state` (the state
     // after the block's commit). operands[0] = C with the block's step.
     AllocObject,      // a new object of exits[aux] (layout: the exit's immediate; imm: its field count)
@@ -209,6 +211,10 @@ enum Flag : std::uint16_t {
     LoopReserve = 256,   // Preheader Budget also reserves dynamic steps (operands[2]) for a counted loop.
 };
 
+// Bounds on the operands of a loop reservation's unsigned multiplication.
+inline constexpr std::uint64_t max_loop_reserve_trips = std::uint64_t{1} << 40;
+inline constexpr std::uint64_t max_loop_reserve_steps_per_trip = std::uint64_t{1} << 20;
+
 struct Inst {
     Op op = Op::Const;
     ValueType type;
@@ -238,6 +244,12 @@ struct Inst {
     std::uint32_t origin_seq = 0;
     std::uint16_t flags = 0;
 };
+
+inline bool loop_endpoint_fits(const Inst& in, unsigned width) {
+    // Compare and widen the same bits, including after constant propagation.
+    return in.type.type == Type::Int &&
+           (in.op == Op::Const ? width >= 64 || (in.imm >> width) == 0 : in.type.width <= width);
+}
 
 struct Block {
     std::vector<std::uint32_t> insts;
@@ -355,8 +367,6 @@ constexpr bool standard_variant(Variant variant) {
 // The checker can ask generated code to deoptimize at sampled checkpoints.
 std::optional<std::uint64_t> frame_replay_seed();
 #endif
-
-bool sampled_frame_replay_active();
 
 struct Function {
     std::vector<Inst> insts;
@@ -1013,11 +1023,9 @@ struct Result {
 // callee's block 0.
 Result interpret(Context& context, const Program& program, std::uint32_t entry_index, bool from_native);
 
-// The fast paths of AllocObject and Append on the heap the context
-// publishes, which native code repeats instruction for instruction: true when
-// they ran (the handle in `handle`); false, having changed nothing, when the
-// reference would collect, trap, move the collection threshold, take a page
-// or a chunk, or widen (a full list grows inside native code instead).
+// The AllocObject fast path returns true with the new handle. It can refill
+// a handle page or allocator chunk through the context's refill helper.
+// On failure, `failed` records an exception reported by that helper.
 bool allocate_inline(Context& context, std::uint32_t layout, std::uint64_t fields, std::uint64_t& handle,
                      bool* failed = nullptr);
 // A full list grows here when the context has the grow helper

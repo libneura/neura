@@ -1,9 +1,11 @@
 #include "tier3.hpp"
 #include "tier3_frame_liveness.hpp"
 
+#include "lift/evaluate.hpp"
 #include "tier3_passes.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <map>
 #include <sstream>
 
@@ -266,12 +268,14 @@ private:
             }
         }
         // preds mirror succs.
-        std::vector<std::uint32_t> counted(f_.blocks.size(), 0);
-        for (const auto& block : f_.blocks) {
-            for (const auto s : block.succs) ++counted[s];
+        std::vector<std::vector<std::uint32_t>> predecessors(f_.blocks.size());
+        for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
+            for (const auto s : f_.blocks[b].succs) predecessors[s].push_back(b);
         }
         for (std::uint32_t b = 0; b < f_.blocks.size(); ++b) {
-            if (counted[b] != f_.blocks[b].preds.size()) {
+            auto listed = f_.blocks[b].preds;
+            std::sort(listed.begin(), listed.end());
+            if (predecessors[b] != listed) {
                 fail("V1", "block " + std::to_string(b) + " has predecessors that do not match the successor lists");
                 good = false;
             }
@@ -516,8 +520,10 @@ private:
                     f_.insts[in.operands[0]].type.width != 64) {
                     fail("V2", at(id) + " takes a counter that is not a 64-bit integer");
                 }
-                if (in.op == Op::Budget && (in.flags & LoopReserve) != 0 && in.operands[2] != none) {
-                    if (in.operands[2] >= f_.insts.size() || f_.insts[in.operands[2]].type.type != Type::Int ||
+                if (in.op == Op::Budget && (in.flags & LoopReserve) != 0) {
+                    if (in.operands[2] == none) {
+                        fail("V2", at(id) + " has no loop reservation step count");
+                    } else if (f_.insts[in.operands[2]].type.type != Type::Int ||
                         f_.insts[in.operands[2]].type.width != 64) {
                         fail("V2", at(id) + " reserves a step count that is not a 64-bit integer");
                     }
@@ -740,14 +746,15 @@ private:
                             it = frame_liveness_.emplace(state.function, detail::FrameLiveness(image_, state.function)).first;
                         }
                         bool allowed = false;
-                        if (f_.variant == Variant::SparseFrames && it != frame_liveness_.end()) {
+                        if (f_.variant == Variant::SparseFrames && f_.entries.size() == 1 && it != frame_liveness_.end()) {
                             if (depth == 1) {
                                 if (observing_functions_.empty()) {
                                     observing_functions_ = detail::FrameLiveness::observing_functions(image_);
                                 }
                                 const auto target = detail::sparse_liveness_block(
                                     image_, f_, f_.blocks[block_of_[id]], position_[id], observing_functions_);
-                                allowed = target != none && it->second.dead_scalar(target, r);
+                                allowed = target != none && it->second.dead_scalar(state.block, r) &&
+                                          it->second.dead_scalar(target, r);
                             } else {
                                 allowed = it->second.dead_scalar(state.block, r) &&
                                           it->second.dead_scalar(child_return_block, r);
@@ -1247,43 +1254,221 @@ private:
 
     // --- V8: budgets --------------------------------------------------------------------
 
-    void budgets() {
-        const auto n = f_.blocks.size();
-        std::vector<std::uint64_t> weight(n, 0);
-        std::vector<std::uint8_t> starts(n, 0);
-        for (std::uint32_t b = 0; b < n; ++b) {
-            for (const auto id : f_.blocks[b].insts) {
-                const auto& in = f_.insts[id];
-                if (in.op == Op::CounterAdd) weight[b] += in.imm;
-                if (in.op == Op::Return) weight[b] += 1;
+    const Inst* lifted(std::uint32_t id, lift::Opcode op, unsigned width, bool is_signed) const {
+        if (id == none) return nullptr;
+        const auto& in = f_.insts[id];
+        return in.op == Op::Lift && in.lifted.op == op && in.lifted.width == width &&
+                       in.lifted.is_signed == is_signed ? &in : nullptr;
+    }
+
+    bool literal(std::uint32_t id, std::uint64_t value) const {
+        return id != none && f_.insts[id].op == Op::Const && f_.insts[id].imm == value;
+    }
+
+    // Find the largest C + K charge on a single trip. Every path inside the
+    // reservation must reach the latch before exiting or repeating.
+    std::uint64_t loop_trip_cost(std::uint32_t header, std::uint32_t latch,
+                                 const std::vector<std::uint64_t>& weight) const {
+        std::vector<std::uint8_t> visit(f_.blocks.size(), 0);
+        std::vector<std::uint64_t> cost(f_.blocks.size(), 0);
+        std::vector<std::pair<std::uint32_t, std::size_t>> work{{header, 0}};
+        visit[header] = 1;
+        while (!work.empty()) {
+            auto& [b, next] = work.back();
+            const auto& block = f_.blocks[b];
+            if (b != latch && next < block.succs.size()) {
+                const auto s = block.succs[next++];
+                if (visit[s] == 1 || !dominates(header, s)) return 0;
+                if (visit[s] == 0) {
+                    visit[s] = 1;
+                    work.emplace_back(s, 0);
+                }
+                continue;
             }
-            for (const auto id : f_.blocks[b].insts) {
-                if (f_.insts[id].op == Op::Phi) continue;
-                starts[b] = f_.insts[id].op == Op::Budget;
-                break;
+            if (block.succs.empty()) return 0;
+            for (const auto id : block.insts) {
+                const auto op = f_.insts[id].op;
+                if (op == Op::Budget || op == Op::Widen || safepoint(f_.insts[id])) return 0;
             }
+            std::uint64_t tail = 0;
+            if (b != latch) {
+                for (const auto s : block.succs) tail = std::max(tail, cost[s]);
+            }
+            if (weight[b] > max_loop_reserve_steps_per_trip - tail) return 0;
+            cost[b] = weight[b] + tail;
+            visit[b] = 2;
+            work.pop_back();
         }
-        const auto has_loop_reserve = [&](std::uint32_t b) {
-            for (const auto id : f_.blocks[b].insts) {
-                if (f_.insts[id].op == Op::Budget && (f_.insts[id].flags & LoopReserve) != 0) return true;
+        return cost[header];
+    }
+
+    bool verifies_loop_reserve(std::uint32_t header, std::uint32_t reserve, std::uint32_t latch,
+                               std::uint32_t budget, const std::vector<std::uint64_t>& weight) const {
+        using lift::Opcode;
+        const auto& entry = f_.blocks[reserve];
+        const auto& back = f_.blocks[latch];
+        const auto& checkpoint = f_.insts[budget];
+        if (checkpoint.state >= f_.states.size()) return false;
+        const auto& resume = f_.states[checkpoint.state];
+        if (!resume.loop_preflight || resume.blocks != checkpoint.operands[0] || resume.kernel_steps != checkpoint.operands[1])
+            return false;
+        if (!dominates(reserve, header) || entry.preds.size() != 1 || entry.succs.size() != 1 ||
+            entry.succs.front() != header || f_.insts[entry.insts.back()].op != Op::Jump || back.succs.size() != 2 ||
+            back.succs.front() != header || back.succs.back() == header || f_.insts[back.insts.back()].op != Op::Branch) return false;
+        const auto setup = entry.preds.front();
+        const auto& prepare = f_.blocks[setup];
+        if (!dominates(setup, reserve) || prepare.preds.size() != 1 || prepare.succs.size() != 1 ||
+            prepare.succs.front() != reserve || f_.insts[prepare.insts.back()].op != Op::Jump) return false;
+        const auto pre = prepare.preds.front();
+        const auto& before = f_.blocks[pre];
+        if (!dominates(pre, setup) || before.succs.empty() || before.succs.front() != setup) return false;
+
+        // Recover the actual recurrence and compare from the backedge, and
+        // use the seed on the reserved entry edge of that same phi.
+        const auto end = f_.insts[back.insts.back()].operands[0];
+        if (end == none) return false;
+        const auto& cmp = f_.insts[end];
+        const auto cmp_op = cmp.lifted.op;
+        const auto width = cmp.lifted.width;
+        const bool sign = cmp.lifted.is_signed;
+        const bool inclusive = cmp_op == Opcode::LessEqual;
+        if (cmp.op != Op::Lift || (!inclusive && cmp_op != Opcode::Less) || width == 0 || width > 64) return false;
+        const auto next = cmp.operands[0];
+        const auto limit = cmp.operands[1];
+        if (next == none || limit == none || !dominates(block_of_[limit], pre)) return false;
+        const auto& add = f_.insts[next];
+        if (add.op != Op::Lift || add.lifted.width != width || add.type != ValueType{Type::Int, width} ||
+            (add.lifted.op != Opcode::Add && add.lifted.op != Opcode::AddWrapping)) return false;
+        const auto iv = literal(add.operands[1], 1) ? add.operands[0] :
+                        literal(add.operands[0], 1) ? add.operands[1] : none;
+        if (iv == none || block_of_[iv] != header || f_.insts[iv].op != Op::Phi) return false;
+        const auto& phi = f_.insts[iv];
+        const auto& preds = f_.blocks[header].preds;
+        const auto entry_index = preds.front() == reserve ? 0 : 1;
+        if (phi.count != 2 || phi.type != ValueType{Type::Int, width} ||
+            f_.extras[phi.extra + 1 - entry_index] != next) return false;
+        const auto seed = f_.extras[phi.extra + entry_index];
+        if (!loop_endpoint_fits(f_.insts[seed], width) || !loop_endpoint_fits(f_.insts[limit], width)) return false;
+
+        // The same comparison admits the first trip. Folding may have
+        // replaced it with a Jump when both endpoints are constant.
+        const auto& first = f_.insts[before.insts.back()];
+        const bool constant_endpoints = f_.insts[seed].op == Op::Const && f_.insts[limit].op == Op::Const;
+        const auto evaluate = [](const lift::Instruction& op, std::uint64_t a, std::uint64_t b) {
+            bool failed = false;
+            return lift::evaluate(op, a, b, failed);
+        };
+        const bool positive = constant_endpoints && evaluate(cmp.lifted, f_.insts[seed].imm, f_.insts[limit].imm) != 0;
+        if (first.op == Op::Branch) {
+            const auto* test = lifted(first.operands[0], cmp_op, width, sign);
+            if (!test || test->operands[0] != seed || test->operands[1] != limit ||
+                before.succs.back() == setup) return false;
+        } else if (first.op != Op::Jump || !positive) {
+            return false;
+        }
+
+        const auto has_guard = [&](auto matches) {
+            for (const auto id : prepare.insts) {
+                const auto& in = f_.insts[id];
+                if (in.op == Op::Guard && matches(in.operands[0])) return true;
             }
             return false;
         };
+        const auto amount = checkpoint.operands[2];
+        if (amount == none) return false;
+        // A folded failing guard always deoptimizes before this reservation.
+        if (has_guard([&](std::uint32_t v) { return literal(v, 0); })) return true;
+        if (inclusive) {
+            // iv + 1 must remain representable even when iv == limit.
+            const auto max = lift::mask_of(width - (sign ? 1 : 0));
+            auto less = cmp.lifted;
+            less.op = Opcode::Less;
+            const bool safe_limit = f_.insts[limit].op == Op::Const && evaluate(less, f_.insts[limit].imm, max) != 0;
+            if (!safe_limit && !has_guard([&](std::uint32_t v) {
+                    const auto* test = lifted(v, Opcode::Less, width, sign);
+                    return test && test->operands[0] == limit && literal(test->operands[1], max);
+                })) return false;
+        }
+
+        const auto per_trip = loop_trip_cost(header, latch, weight);
+        if (per_trip == 0) return false;
+        lift::Instruction convert;
+        convert.op = Opcode::ConvertInteger;
+        convert.width = width;
+        convert.is_signed = sign;
+        convert.to_width = 64;
+        convert.to_signed = sign;
+        if (f_.insts[amount].op == Op::Const) {
+            if (!positive) return false;
+            const auto trips = evaluate(convert, f_.insts[limit].imm, 0) - evaluate(convert, f_.insts[seed].imm, 0) + inclusive;
+            return trips > 0 && trips <= max_loop_reserve_trips && f_.insts[amount].imm >= trips * per_trip;
+        }
+
+        const auto* product = lifted(amount, Opcode::Multiply, 64, false);
+        if (!product) return false;
+        const auto factor = product->operands[1];
+        if (factor == none || f_.insts[factor].op != Op::Const || f_.insts[factor].imm < per_trip ||
+            f_.insts[factor].imm > max_loop_reserve_steps_per_trip) return false;
+        const auto trips = product->operands[0];
+        if (trips == none) return false;
+        if (!has_guard([&](std::uint32_t v) {
+                const auto* test = lifted(v, Opcode::LessEqual, 64, false);
+                return test && test->operands[0] == trips && literal(test->operands[1], max_loop_reserve_trips);
+            })) return false;
+        auto difference = trips;
+        if (inclusive) {
+            const auto* increment = lifted(trips, Opcode::AddWrapping, 64, false);
+            if (!increment || !literal(increment->operands[1], 1)) return false;
+            difference = increment->operands[0];
+        }
+        const auto* subtract = lifted(difference, Opcode::SubtractWrapping, 64, false);
+        const auto widened = [&](std::uint32_t v, std::uint32_t source) {
+            if (width == 64 && v == source) return true;
+            if (f_.insts[source].op == Op::Const && literal(v, evaluate(convert, f_.insts[source].imm, 0))) return true;
+            const auto* cast = lifted(v, Opcode::ConvertInteger, width, sign);
+            return cast && cast->lifted.to_width == 64 && cast->lifted.to_signed == sign && cast->operands[0] == source;
+        };
+        return subtract && widened(subtract->operands[0], limit) && widened(subtract->operands[1], seed);
+    }
+
+    void budgets() {
+        const auto n = f_.blocks.size();
+        std::vector<std::uint64_t> weight(n, 0);
+        std::vector<std::uint32_t> starts(n, none);
+        for (std::uint32_t b = 0; b < n; ++b) {
+            for (const auto id : f_.blocks[b].insts) {
+                const auto& in = f_.insts[id];
+                const auto charge = in.op == Op::CounterAdd ? in.imm : in.op == Op::Return ? 1 : 0;
+                if (charge > std::numeric_limits<std::uint64_t>::max() - weight[b]) {
+                    fail("V8", at(id) + " overflows the step count within its block");
+                    return;
+                }
+                weight[b] += charge;
+            }
+            for (const auto id : f_.blocks[b].insts) {
+                if (f_.insts[id].op == Op::Phi) continue;
+                if (f_.insts[id].op == Op::Budget) starts[b] = id;
+                break;
+            }
+        }
         std::vector<std::uint8_t> reserved_ok(n, 0);
         for (std::uint32_t b = 0; b < n; ++b) {
             if (!reachable(b) || !f_.blocks[b].budget_reserved) continue;
-            bool ok = false;
-            std::uint32_t entering = 0;
-            for (const auto p : f_.blocks[b].preds) {
-                if (!reachable(p) || dominates(b, p)) continue;
-                ++entering;
-                if (dominates(p, b) && has_loop_reserve(p)) ok = true;
+            const auto& preds = f_.blocks[b].preds;
+            if (preds.size() == 2 && dominates(b, preds[0]) != dominates(b, preds[1])) {
+                const auto latch_index = dominates(b, preds[0]) ? 0 : 1;
+                const auto preheader = preds[1 - latch_index];
+                const auto budget = starts[preheader];
+                if (budget != none && (f_.insts[budget].flags & LoopReserve) != 0 &&
+                    verifies_loop_reserve(b, preheader, preds[latch_index], budget, weight)) {
+                    reserved_ok[b] = 1;
+                    continue;
+                }
             }
-            if (entering == 1 && ok) reserved_ok[b] = 1;
-            else fail("V8", "reserved loop header b" + std::to_string(b) + " lacks a dominating LoopReserve preheader");
+            fail("V8", "reserved loop header b" + std::to_string(b) + " lacks a LoopReserve that covers its trips");
         }
         const auto cut = [&](std::uint32_t from, std::uint32_t to) {
-            return starts[to] != 0 || (reserved_ok[to] != 0 && dominates(to, from));
+            return starts[to] != none || (reserved_ok[to] != 0 && dominates(to, from));
         };
         // A cycle through no Budget block: removing the Budget blocks must leave no cycle.
         std::vector<std::uint8_t> state(n, 0);
@@ -1300,6 +1485,10 @@ private:
                     std::uint64_t best = 0;
                     for (const auto s : succs) {
                         if (!cut(b, s) && state[s] == 2) best = std::max(best, longest[s]);
+                    }
+                    if (best > std::numeric_limits<std::uint64_t>::max() - weight[b]) {
+                        fail("V8", "the step count to the next Budget overflows");
+                        return;
                     }
                     longest[b] = weight[b] + best;
                     state[b] = 2;

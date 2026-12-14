@@ -2186,6 +2186,39 @@ NEURA_TEST(tier3, rotated_loop_promotes_elements_and_backs_off_on_alias_and_limi
         check(ir.pass_counts["licm.rotated_counted_loop"] > 0, "accumulate rotates and reserves loop budget");
         check(ir.pass_counts["licm.alias_guard"] > 0, "accumulate emits preheader alias guard");
         check(ir.pass_counts["licm.promoted_element"] > 0, "accumulate promotes acc[idx]");
+
+        const auto budget = std::ranges::find_if(ir.insts, [](const t3::Inst& in) {
+            return in.op == t3::Op::Budget && (in.flags & t3::LoopReserve) != 0;
+        });
+        check(budget != ir.insts.end(), "accumulate has a loop reservation");
+        const auto id = static_cast<std::uint32_t>(budget - ir.insts.begin());
+        const auto amount = budget->operands[2];
+        check(amount != t3::none && ir.insts[amount].op == t3::Op::Lift &&
+                  ir.insts[amount].lifted.op == Opcode::Multiply,
+              "accumulate reserves a dynamic product of trips and steps");
+        const auto per_trip = ir.insts[amount].operands[1];
+        check(ir.insts[per_trip].op == t3::Op::Const && ir.insts[per_trip].imm > 1,
+              "a trip costs more than one step");
+        const auto rejects = [&](auto mutate, const char* rule, const char* reason) {
+            auto broken = ir;
+            mutate(broken);
+            const auto errors = t3::verify(image, broken);
+            check(std::ranges::any_of(errors, [&](const std::string& s) { return s.starts_with(rule); }), reason);
+        };
+        rejects([&](t3::Function& f) { f.insts[id].operands[2] = t3::none; }, "V2:",
+                "a loop reservation needs a dynamic operand");
+        rejects([&](t3::Function& f) {
+            auto& in = f.insts[amount];
+            in.op = t3::Op::Const;
+            in.imm = 0;
+            std::ranges::fill(in.operands, t3::none);
+        }, "V8: reserved loop header", "a zero reservation does not cover the loop");
+        rejects([&](t3::Function& f) { f.insts[per_trip].imm = 1; }, "V8: reserved loop header",
+                "a positive reservation must cover every charged step of a trip");
+        rejects([&](t3::Function& f) { f.insts[amount].operands[0] = per_trip; }, "V8: reserved loop header",
+                "the multiplier must be the trip count proved by the loop bounds");
+        rejects([&](t3::Function& f) { f.insts[id].flags &= ~t3::LoopReserve; }, "V8: reserved loop header",
+                "an ordinary budget cannot cover an unchecked backedge");
     }
 
     // Disjoint, aliased (guard failure + preflight back-off), and 0-trip runs must match Tier 0.
@@ -2201,6 +2234,56 @@ NEURA_TEST(tier3, rotated_loop_promotes_elements_and_backs_off_on_alias_and_limi
         for (const auto limit : limit_points(steps)) {
             const Adjust set = [&](nvm::RunLimits& limits) { limits.max_steps = limit; };
             compare_with_tier_0(image, cache, "loop-promote " + mode + " limit " + std::to_string(limit), {mode, "4"}, set);
+        }
+    }
+}
+
+NEURA_TEST(tier3, inclusive_loop_reservations_verify_before_and_after_constant_folding) {
+    for (const bool constant_bound : {false, true}) {
+        LoopOptions options;
+        options.test = Opcode::LessEqual;
+        options.start_at_zero = constant_bound;
+        options.middle_entry = false;
+        auto loop = counted_loop(options, [&](Loop& l) {
+            auto& ir = l.ir;
+            ir.budget(l.body, l.c, l.body_state);
+            l.next = ir.lift(l.body, Opcode::AddWrapping, true, l.i, ir.konst(l.body, 1));
+        });
+        auto& ir = loop->ir;
+        if (constant_bound) {
+            auto& bound = ir.f.insts[loop->first.slot[1]];
+            bound.op = t3::Op::Const;
+            bound.imm = 4;
+        } else {
+            // Value numbering can reuse an earlier trip count and product.
+            const auto b = loop->first.block;
+            const auto jump = ir.f.blocks[b].insts.size() - 1;
+            const auto seed = ir.convert(b, 32, true, 64, true, loop->first.slot[0], false, t3::none);
+            const auto limit = ir.convert(b, 32, true, 64, true, loop->first.slot[1], false, t3::none);
+            const auto one = ir.konst(b, 1, 64);
+            const auto distance = ir.lift(b, Opcode::SubtractWrapping, false, limit, seed, false, t3::none, 64);
+            const auto trips = ir.lift(b, Opcode::AddWrapping, false, distance, one, false, t3::none, 64);
+            ir.lift(b, Opcode::Multiply, false, trips, one, false, t3::none, 64);
+            auto& insts = ir.f.blocks[b].insts;
+            std::rotate(insts.begin() + jump, insts.begin() + jump + 1, insts.end());
+        }
+        ir.expect_valid("before rotation");
+        t3::optimize(ir.image, ir.f, true);
+        const auto budget = std::ranges::find_if(ir.f.insts, [](const t3::Inst& in) {
+            return in.op == t3::Op::Budget && (in.flags & t3::LoopReserve) != 0;
+        });
+        check(budget != ir.f.insts.end(), "the inclusive loop rotates");
+        auto& amount = ir.f.insts[budget->operands[2]];
+        if (constant_bound) {
+            check(amount.op == t3::Op::Const && amount.imm == 5, "the inclusive loop reserves five one-step trips");
+            amount.imm = 4;
+            const auto errors = ir.violations();
+            check(std::ranges::any_of(errors, [](const std::string& s) { return s.starts_with("V8: reserved loop header"); }),
+                  "a folded reservation still needs to cover the inclusive endpoint");
+        } else {
+            check(amount.op == t3::Op::Lift && amount.lifted.op == Opcode::Multiply &&
+                      ir.f.blocks[ir.block_of(budget->operands[2])].entry != t3::none,
+                  "the inclusive dynamic reservation reuses the dominating product");
         }
     }
 }

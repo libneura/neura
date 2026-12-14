@@ -2131,7 +2131,7 @@ if(BUILD_TESTING AND NEURA_SDK)
         set_tests_properties(server-worker-mux PROPERTIES TIMEOUT 30)
 
         add_executable(neura_scoped_lookup_profile_tests tests/server/scoped_lookup_profile_tests.cpp)
-        target_link_libraries(neura_scoped_lookup_profile_tests PRIVATE neura_server_worker_wire neura_nvm)
+        target_link_libraries(neura_scoped_lookup_profile_tests PRIVATE neura_server_worker neura_nvm Threads::Threads)
         neura_target_defaults(neura_scoped_lookup_profile_tests)
         add_test(NAME server-private-scoped-lookup-profile COMMAND neura_scoped_lookup_profile_tests)
         set_tests_properties(server-private-scoped-lookup-profile PROPERTIES TIMEOUT 15 LABELS nvm-scheduler-diagnostics)

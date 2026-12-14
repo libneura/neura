@@ -776,15 +776,21 @@ void verify_q1_cohort(const nvr::Image& image, const nvr::Image& endpoints, cons
           full.native->cohorts_retired && full.native->cohort_head_refusals == 1 &&
           full.native->cohort_stale_result_refusals == 1,
           "compiled diverse closure cohort did not retire actual three-owner work after stale-head rejection");
-    const auto& witness = full.native->first_cohort;
+    // The endpoint fixture provides three differently shaped loops that
+    // all end at polls in the same complete wave, not just an overlap
+    // whose later effect-bearing boundary correctly forces rollback.
+    const auto witnessed = paired(endpoints, 0);
+    check(witnessed.outcome.kind == nvm::Event::Kind::Completed && witnessed.outcome.status == 0 &&
+          witnessed.native->cohorts_retired, "distinct rooted poll witness did not complete");
+    const auto& witness = witnessed.native->first_cohort;
     for (std::size_t i = 0; i < witness.size(); ++i) {
         const auto& turn = witness[i];
-        check(turn.task && turn.tick && turn.tick <= full.schedule.size() &&
-              full.schedule[turn.tick - 1] == turn.task && turn.function < image.functions.size() &&
-              turn.first_block < image.functions[turn.function].blocks.size() &&
-              turn.last_block < image.functions[turn.function].blocks.size() && turn.last_step >= turn.first_step &&
+        check(turn.task && turn.tick && turn.tick <= witnessed.schedule.size() &&
+              witnessed.schedule[turn.tick - 1] == turn.task && turn.function < endpoints.functions.size() &&
+              turn.first_block < endpoints.functions[turn.function].blocks.size() &&
+              turn.last_block < endpoints.functions[turn.function].blocks.size() && turn.last_step >= turn.first_step &&
               turn.last_step - turn.first_step < 4 && std::ranges::any_of(
-                  image.functions[turn.function].blocks[turn.last_block].exits,
+                  endpoints.functions[turn.function].blocks[turn.last_block].exits,
                   [](const auto& exit) { return exit.kind == nvr::ExitKind::Continue && exit.poll; }),
               "distinct rooted cohort was not an exact, bounded real FIFO poll turn");
         for (std::size_t j = 0; j < i; ++j)

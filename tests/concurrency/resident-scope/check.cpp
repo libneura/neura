@@ -539,6 +539,15 @@ void verify_reducer(const nvr::Image& mixed, const nvr::Image& channel) {
                       << " branches=" << stats.reduction_branch_steps << " polls=" << stats.reduction_poll_stops
                       << " budget_refusals=" << stats.reduction_budget_refusals << '\n';
         }
+        const std::array<std::string, 3> call_cap{"call", "frame", "limit"};
+        const auto too_long = reduce(mixed, 7, q, call_cap);
+        same(run(mixed, false, 7, q, call_cap), too_long);
+        check(too_long.outcome.kind == nvm::Event::Kind::Trapped &&
+              too_long.outcome.trap.kind == nvm::TrapKind::StepLimit &&
+              too_long.outcome.trap.detail.find("29 steps per call") != std::string::npos &&
+              too_long.native->reduction_blocks && too_long.native->reduction_budget_refusals &&
+              too_long.native->rooted_worker_blocks == too_long.native->returned_frame_packets,
+              "real inherited per-call budget was not respected by the same-frame worker reservation");
         const std::array<std::string, 1> cancel{"cancel"};
         const auto cancelled = reduce(channel, 7, q, cancel);
         same(run(channel, false, 7, q, cancel), cancelled);

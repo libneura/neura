@@ -53,8 +53,25 @@ const letChildrenPark = func() -> int {
     return count;
 };
 
+.MaxSteps(steps: 29)
+const limited = func(seed: int) -> int {
+    let sum = seed;
+    for (let i = 0; i < 80; i++) {
+        if (i % 2 == 0) { sum += 3; }
+        else { sum += 1; }
+    }
+    return sum;
+};
+
 export let Main = module : program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
+        if (args.length == 3) {
+            scope {
+                let bounded = spawn limited(4);
+                if (bounded.join() < 0) { return program.ExitCode.Failure; }
+            }
+            return program.ExitCode.Failure;
+        }
         let (_, gate, close) = channels.open<int>(0);
         let (aOut, aIn, _) = channels.open<int>(0);
         let (bOut, bIn, _) = channels.open<int>(0);

@@ -2159,6 +2159,52 @@ NEURA_TEST(tier3, the_passes_leave_every_function_program_of_the_test_programs_w
     }
 }
 
+NEURA_TEST(tier3, rotated_loop_promotes_elements_and_backs_off_on_alias_and_limits) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-promote.nra"});
+    const auto names = nvr::decode_names(image);
+    check(names.has_value(), "loop-promote image names its functions");
+    const auto acc_it = std::ranges::find_if(names->functions, [](const std::string& name) {
+        return name == "accumulate" || name.ends_with(".accumulate");
+    });
+    check(acc_it != names->functions.end(), "loop-promote has accumulate");
+    const auto acc_fn = static_cast<std::uint32_t>(acc_it - names->functions.begin());
+
+    // Verify IR transforms on accumulate: LoopReserve, alias guard, and element promotion.
+    {
+        auto options = native_options();
+        options.tier3 = nvm::TierOptions::Tier3::Off;
+        nvm::TierCache cache(image, options);
+        run_captured(image, limits_at(2, &cache), std::nullopt, {"disjoint", "8"});
+        const auto programs = build_all(image, cache);
+        const auto built = std::ranges::find_if(programs, [&](const Built& item) { return item.function == acc_fn; });
+        check(built != programs.end() && built->result.program, "accumulate has Tier 3 IR");
+        auto ir = built->result.program->ir;
+        t3::optimize(image, ir, true);
+        const auto violations = t3::verify(image, ir);
+        check(violations.empty(), "accumulate verifies: " + (violations.empty() ? "" : violations.front()));
+        check(ir.pass_counts["licm.rotated_counted_loop"] > 0, "accumulate rotates and reserves loop budget");
+        check(ir.pass_counts["licm.alias_guard"] > 0, "accumulate emits preheader alias guard");
+        check(ir.pass_counts["licm.promoted_element"] > 0, "accumulate promotes acc[idx]");
+    }
+
+    // Disjoint, aliased (guard failure + preflight back-off), and 0-trip runs must match Tier 0.
+    for (const auto& args : std::vector<std::vector<std::string>>{{"disjoint", "8"}, {"alias", "8"}, {"zero", "0"}}) {
+        nvm::TierCache cache(image, native_options(1, true));
+        compare_with_tier_0(image, cache, "loop-promote " + args[0], args);
+    }
+
+    // Step-limit sweep on disjoint and aliased runs must match Tier 0 at every limit.
+    for (const auto& mode : std::vector<std::string>{"disjoint", "alias"}) {
+        const auto steps = run_captured(image, limits_at(0), std::nullopt, {mode, "4"}).result.steps;
+        nvm::TierCache cache(image, native_options(1, true));
+        for (const auto limit : limit_points(steps)) {
+            const Adjust set = [&](nvm::RunLimits& limits) { limits.max_steps = limit; };
+            compare_with_tier_0(image, cache, "loop-promote " + mode + " limit " + std::to_string(limit), {mode, "4"}, set);
+        }
+    }
+}
+
 } // namespace
 
 } // namespace neura::testing

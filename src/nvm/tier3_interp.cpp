@@ -283,6 +283,14 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
             case Op::Canon: values[id] = canonical_nan(operand(0), in.type.width); break;
             case Op::Sqrt: values[id] = square_root(operand(0), (in.flags & Deferred) != 0); break;
             case Op::Budget:
+                if ((in.flags & LoopReserve) != 0 && in.operands[2] != none) {
+                    const auto c = operand(0);
+                    const auto k_delta = in.operands[1] != none ? operand(1) - context.K : 0;
+                    const auto reserve = operand(2);
+                    const auto total = static_cast<unsigned __int128>(c) + k_delta + reserve + in.imm;
+                    if (total > context.room) return deoptimize(in, Reason::Budget);
+                    break;
+                }
                 // C, the kernel steps charged since the room was computed, and P.
                 if (operand(0) + (in.operands[1] != none ? operand(1) - context.K : 0) + in.imm > context.room) {
                     return deoptimize(in, Reason::Budget);

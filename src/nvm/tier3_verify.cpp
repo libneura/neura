@@ -461,8 +461,16 @@ private:
             };
             switch (in.op) {
             case Op::Lift: {
-                operand_bits(in.operands[0], "its first operand");
-                operand_bits(in.operands[1], "its second operand");
+                const bool ptr_eq = (in.lifted.op == lift::Opcode::Equal || in.lifted.op == lift::Opcode::NotEqual) &&
+                                    in.lifted.width == 64 && !in.lifted.is_signed &&
+                                    in.operands[0] != none && in.operands[1] != none &&
+                                    in.operands[0] < f_.insts.size() && in.operands[1] < f_.insts.size() &&
+                                    f_.insts[in.operands[0]].type.type == Type::Ptr &&
+                                    f_.insts[in.operands[1]].type.type == Type::Ptr;
+                if (!ptr_eq) {
+                    operand_bits(in.operands[0], "its first operand");
+                    operand_bits(in.operands[1], "its second operand");
+                }
                 break;
             }
             case Op::Mask:
@@ -507,6 +515,12 @@ private:
                 if (in.operands[0] == none || f_.insts[in.operands[0]].type.type != Type::Int ||
                     f_.insts[in.operands[0]].type.width != 64) {
                     fail("V2", at(id) + " takes a counter that is not a 64-bit integer");
+                }
+                if (in.op == Op::Budget && (in.flags & LoopReserve) != 0 && in.operands[2] != none) {
+                    if (in.operands[2] >= f_.insts.size() || f_.insts[in.operands[2]].type.type != Type::Int ||
+                        f_.insts[in.operands[2]].type.width != 64) {
+                        fail("V2", at(id) + " reserves a step count that is not a 64-bit integer");
+                    }
                 }
                 break;
             case Op::Phi:
@@ -1232,6 +1246,28 @@ private:
                 break;
             }
         }
+        const auto has_loop_reserve = [&](std::uint32_t b) {
+            for (const auto id : f_.blocks[b].insts) {
+                if (f_.insts[id].op == Op::Budget && (f_.insts[id].flags & LoopReserve) != 0) return true;
+            }
+            return false;
+        };
+        std::vector<std::uint8_t> reserved_ok(n, 0);
+        for (std::uint32_t b = 0; b < n; ++b) {
+            if (!reachable(b) || !f_.blocks[b].budget_reserved) continue;
+            bool ok = false;
+            std::uint32_t entering = 0;
+            for (const auto p : f_.blocks[b].preds) {
+                if (!reachable(p) || dominates(b, p)) continue;
+                ++entering;
+                if (dominates(p, b) && has_loop_reserve(p)) ok = true;
+            }
+            if (entering == 1 && ok) reserved_ok[b] = 1;
+            else fail("V8", "reserved loop header b" + std::to_string(b) + " lacks a dominating LoopReserve preheader");
+        }
+        const auto cut = [&](std::uint32_t from, std::uint32_t to) {
+            return starts[to] != 0 || (reserved_ok[to] != 0 && dominates(to, from));
+        };
         // A cycle through no Budget block: removing the Budget blocks must leave no cycle.
         std::vector<std::uint8_t> state(n, 0);
         std::vector<std::uint64_t> longest(n, 0);
@@ -1246,7 +1282,7 @@ private:
                 if (next == succs.size()) {
                     std::uint64_t best = 0;
                     for (const auto s : succs) {
-                        if (!starts[s] && state[s] == 2) best = std::max(best, longest[s]);
+                        if (!cut(b, s) && state[s] == 2) best = std::max(best, longest[s]);
                     }
                     longest[b] = weight[b] + best;
                     state[b] = 2;
@@ -1254,7 +1290,7 @@ private:
                     continue;
                 }
                 const auto s = succs[next++];
-                if (starts[s]) continue;
+                if (cut(b, s)) continue;
                 if (state[s] == 1) cycle = true;
                 else if (state[s] == 0) {
                     state[s] = 1;

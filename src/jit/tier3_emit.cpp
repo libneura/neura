@@ -759,7 +759,34 @@ private:
             // Deoptimizes when C + P > room (unsigned, wrapping as the
             // interpreter's sum); with inline kernels, C + (K - context.K) +
             // P (the room is for C, the chain's K taken off).
-            const bool kernel = !inst.uses.empty();
+            const auto& ir = f_.insts[step.inst];
+            const bool has_kernel = ir.operands[1] != t3::none;
+            const bool has_reserve = (ir.flags & t3::LoopReserve) != 0 && ir.operands[2] != t3::none;
+            if (has_reserve) {
+                const auto fail = stub(inst, ia);
+                if (step.imm > ~std::uint64_t{0} - pending_) {
+                    a_.jmp(fail);
+                    return;
+                }
+                a_.mov_constant(scratch, step.imm + pending_);
+                a_.alu(Alu::add, S64, scratch, counter);
+                a_.jcc(Cond::b, fail);
+                std::size_t reserve_use = 0;
+                if (has_kernel) {
+                    const auto t = Gpr{ia.temps_gpr.at(0)};
+                    a_.mov(S64, t, gpr(ia.uses[0]));
+                    a_.alu(Alu::sub, S64, t, Mem::at(context, off::K));
+                    a_.alu(Alu::add, S64, scratch, t);
+                    a_.jcc(Cond::b, fail);
+                    reserve_use = 1;
+                }
+                a_.alu(Alu::add, S64, scratch, gpr(ia.uses[reserve_use]));
+                a_.jcc(Cond::b, fail);
+                a_.alu(Alu::cmp, S64, scratch, Mem::at(context, off::room));
+                a_.jcc(Cond::a, fail);
+                return;
+            }
+            const bool kernel = has_kernel;
             if (step.imm + pending_ <= 0x7FFFFFFFULL) {
                 if (kernel) {
                     a_.lea(S64, scratch, Mem::at(counter, gpr(ia.uses[0]), 1, static_cast<std::int32_t>(step.imm + pending_)));

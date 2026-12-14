@@ -1294,8 +1294,12 @@ private:
             step.imm = in.imm;
             step.reason = static_cast<std::uint8_t>(t3::Reason::Budget);
             auto& inst = emit(std::move(step));
-            // K: C + (K - context.K) + P against the room.
+            // K: C + (K - context.K) + P against the room; LoopReserve also adds operands[2].
             if (in.operands[1] != t3::none) inst.uses.push_back(reg(vreg(in.operands[1])));
+            if ((in.flags & t3::LoopReserve) != 0 && in.operands[2] != t3::none) {
+                inst.uses.push_back(reg(vreg(in.operands[2])));
+                if (in.operands[1] != t3::none) inst.temps_gpr = 1;
+            }
             add_state(inst, in.state);
             return;
         }
@@ -1952,6 +1956,23 @@ private:
                 const auto x = canon(static_cast<std::uint32_t>(slot.value));
                 if (vreg_.empty() || x >= vreg_.size() || vreg_[x] == t3::none) continue;
                 candidates[vreg_[x]].push_back(r);
+            }
+        }
+        // Propagate candidate frame slots backwards through phi chains (e.g.,
+        // rotated-loop exit-join phis feeding an outer-loop header phi). The
+        // liveness and Rule 4 checks below still prove every assigned home.
+        for (unsigned pass = 0; pass < 4; ++pass) {
+            for (const auto& block : fn.blocks) {
+                for (const auto& phi : block.phis) {
+                    const auto& dst = candidates[phi.def.id];
+                    if (dst.empty()) continue;
+                    for (const auto& in : phi.inputs) {
+                        if (in.id < nv && candidates[in.id].empty() && fn.classes[in.id] == fn.classes[phi.def.id] &&
+                            f_.insts[value_of_[in.id]].op == Op::Phi) {
+                            candidates[in.id] = dst;
+                        }
+                    }
+                }
             }
         }
         // A deferred float value (Function::frame_canon) may hold the

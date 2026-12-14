@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <set>
 #include <stdexcept>
 
@@ -357,7 +358,9 @@ void compute_budgets(Function& f) {
     const auto n = f.blocks.size();
     std::vector<std::uint64_t> weight(n, 0);
     std::vector<std::uint8_t> starts(n, 0);
+    bool any_reserved = false;
     for (std::uint32_t b = 0; b < n; ++b) {
+        if (f.blocks[b].budget_reserved) any_reserved = true;
         for (const auto id : f.blocks[b].insts) {
             const auto& in = f.insts[id];
             if (in.op == Op::CounterAdd) weight[b] += in.imm;
@@ -369,6 +372,11 @@ void compute_budgets(Function& f) {
             break;
         }
     }
+    std::optional<Cfg> cfg;
+    if (any_reserved) cfg.emplace(f);
+    const auto cut = [&](std::uint32_t from, std::uint32_t to) {
+        return starts[to] != 0 || (any_reserved && f.blocks[to].budget_reserved && cfg->dominates(to, from));
+    };
     std::vector<std::uint64_t> longest(n, 0);
     std::vector<std::uint8_t> state(n, 0);
     for (std::uint32_t root = 0; root < n; ++root) {
@@ -381,7 +389,7 @@ void compute_budgets(Function& f) {
             if (next == succs.size()) {
                 std::uint64_t best = 0;
                 for (const auto s : succs) {
-                    if (!starts[s]) best = std::max(best, longest[s]);
+                    if (!cut(b, s)) best = std::max(best, longest[s]);
                 }
                 longest[b] = weight[b] + best;
                 state[b] = 2;
@@ -389,7 +397,7 @@ void compute_budgets(Function& f) {
                 continue;
             }
             const auto s = succs[next++];
-            if (starts[s]) continue;
+            if (cut(b, s)) continue;
             if (state[s] == 1) throw std::logic_error("tier 3: a loop without a checkpoint");
             if (state[s] == 0) {
                 state[s] = 1;
@@ -750,11 +758,26 @@ public:
         const auto found = classes_.find(cls);
         return found == classes_.end() ? base_ : found->second;
     }
+    std::uint64_t buffer_version(std::uint32_t buffer) {
+        const auto [it, inserted] = buffers_.try_emplace(buffer, base_);
+        return it->second;
+    }
     void kill_all() {
         base_ = ++*counter_;
         classes_.clear();
+        buffers_.clear();
     }
     void kill(std::uint64_t cls) { classes_[cls] = ++*counter_; }
+    void kill_all_buffers() {
+        for (auto& [buf, ver] : buffers_) ver = ++*counter_;
+    }
+    template <typename Disjoint>
+    void kill_buffer(std::uint32_t buffer, const Disjoint& is_disjoint) {
+        buffers_[buffer] = ++*counter_;
+        for (auto& [other, ver] : buffers_) {
+            if (other != buffer && !is_disjoint(other, buffer)) ver = ++*counter_;
+        }
+    }
 
     // A wildcard invalidates all classes. Other effects invalidate only
     // the same classes they already invalidated on a straight-line path.
@@ -780,7 +803,14 @@ public:
         }
     }
 
-    void apply(const Inst& in) {
+    template <typename Disjoint>
+    void apply(const Inst& in, Replacements& repl, const Disjoint& is_disjoint) {
+        if (in.op == Op::StoreElement && in.aux == none && in.operands[0] != none) {
+            kill(element_class(in));
+            kill_buffer(repl.find(in.operands[0]), is_disjoint);
+            return;
+        }
+        if (in.op == Op::Widen) kill_all_buffers();
         writes(in, [&](std::uint64_t cls) { accept_write(cls); });
     }
 
@@ -793,6 +823,7 @@ private:
     std::uint64_t* counter_;
     std::uint64_t base_;
     std::map<std::uint64_t, std::uint64_t> classes_;
+    std::map<std::uint32_t, std::uint64_t> buffers_;
 };
 
 // The class a heap read or check depends on; none for one that depends on
@@ -817,7 +848,7 @@ std::uint64_t depends_on(const Inst& in) {
 }
 
 // The key of a heap read or check under `memory`.
-bool heap_key(const Inst& in, Replacements& repl, const Memory& memory, Key& key) {
+bool heap_key(const Inst& in, Replacements& repl, Memory& memory, Key& key) {
     if (!is_heap_check(in.op) && !is_heap_read(in.op)) return false;
     key.clear();
     key.push_back(0x100 + static_cast<std::uint64_t>(in.op));
@@ -825,14 +856,18 @@ bool heap_key(const Inst& in, Replacements& repl, const Memory& memory, Key& key
     key.push_back(in.imm);
     key.push_back(in.aux);
     for (const auto operand : in.operands) key.push_back(operand == none ? ~std::uint64_t{0} : repl.find(operand));
-    const auto cls = depends_on(in);
-    key.push_back(cls == none ? 0 : memory.version(cls));
+    if (in.op == Op::LoadElement && in.aux == none && in.operands[0] != none) {
+        key.push_back(memory.buffer_version(repl.find(in.operands[0])));
+    } else {
+        const auto cls = depends_on(in);
+        key.push_back(cls == none ? 0 : memory.version(cls));
+    }
     return true;
 }
 
 // The key of the check a write makes true: StoreField sets its field's
 // initialized bit, StoreGlobal its global's.
-bool implied_check(const Inst& in, Replacements& repl, const Memory& memory, Key& key) {
+bool implied_check(const Inst& in, Replacements& repl, Memory& memory, Key& key) {
     Inst check;
     if (in.op == Op::StoreField) {
         check.op = Op::CheckInit;
@@ -864,23 +899,39 @@ bool number_pure(Function& f, Counts& counts) {
     const Cfg cfg(f);
     Replacements repl(f.insts.size());
     std::map<Key, std::uint32_t> table;
+    std::set<std::pair<std::uint32_t, std::uint32_t>> disjoint;
+    const auto is_disjoint = [&](std::uint32_t a, std::uint32_t b) {
+        a = repl.find(a);
+        b = repl.find(b);
+        if (a == b) return false;
+        return disjoint.contains({std::min(a, b), std::max(a, b)});
+    };
     std::vector<std::uint32_t> removed;
     struct Frame {
         std::uint32_t block;
         std::size_t child;
         std::vector<Key> added;
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> added_disjoint;
     };
     std::vector<Frame> stack;
     std::uint64_t counter = 0;
     std::vector<Memory> ends(f.blocks.size(), Memory(counter));
     std::vector<std::vector<std::uint64_t>> writes(f.blocks.size());
+    std::vector<std::vector<std::uint32_t>> buffer_writes(f.blocks.size());
+    std::vector<std::uint8_t> wild_buffers(f.blocks.size(), 0);
     for (const auto b : cfg.rpo) {
         auto& classes = writes[b];
+        auto& bufs = buffer_writes[b];
         for (const auto id : f.blocks[b].insts) {
-            Memory::writes(f.insts[id], [&](std::uint64_t cls) { classes.push_back(cls); });
+            const auto& in = f.insts[id];
+            Memory::writes(in, [&](std::uint64_t cls) { classes.push_back(cls); });
+            if (in.op == Op::StoreElement && in.aux == none && in.operands[0] != none) bufs.push_back(in.operands[0]);
+            else if (in.op == Op::Widen) wild_buffers[b] = 1;
         }
         std::sort(classes.begin(), classes.end());
         classes.erase(std::unique(classes.begin(), classes.end()), classes.end());
+        std::sort(bufs.begin(), bufs.end());
+        bufs.erase(std::unique(bufs.begin(), bufs.end()), bufs.end());
     }
     std::vector<std::uint32_t> visited(f.blocks.size(), none);
     const auto entry_memory = [&](std::uint32_t b) {
@@ -913,12 +964,16 @@ bool number_pure(Function& f, Counts& counts) {
                 if (cls == Memory::all) return Memory(counter);
                 memory.accept_write(cls);
             }
+            if (wild_buffers[p]) memory.kill_all_buffers();
+            else {
+                for (const auto buf : buffer_writes[p]) memory.kill_buffer(repl.find(buf), is_disjoint);
+            }
             if (!queue_predecessors(p)) return Memory(counter);
         }
         return memory;
     };
     const auto enter = [&](std::uint32_t b) {
-        Frame frame{b, 0, {}};
+        Frame frame{b, 0, {}, {}};
         Memory memory = entry_memory(b);
         for (const auto id : f.blocks[b].insts) {
             const auto& in = f.insts[id];
@@ -936,7 +991,7 @@ bool number_pure(Function& f, Counts& counts) {
                 continue;
             }
             if (implied_check(in, repl, memory, own)) {
-                memory.apply(in);
+                memory.apply(in, repl, is_disjoint);
                 // The write's own key: the check after it, under the
                 // versions after the write.
                 implied_check(in, repl, memory, own);
@@ -946,7 +1001,19 @@ bool number_pure(Function& f, Counts& counts) {
                 }
                 continue;
             }
-            memory.apply(in);
+            if (in.op == Op::Guard && in.operands[0] != none) {
+                const auto& cmp = f.insts[repl.find(in.operands[0])];
+                if (cmp.op == Op::Lift && cmp.lifted.op == lift::Opcode::NotEqual && (cmp.flags & Checked) == 0 &&
+                    cmp.operands[0] != none && cmp.operands[1] != none) {
+                    const auto x = repl.find(cmp.operands[0]);
+                    const auto y = repl.find(cmp.operands[1]);
+                    if (x != y) {
+                        const auto pair = std::make_pair(std::min(x, y), std::max(x, y));
+                        if (disjoint.insert(pair).second) frame.added_disjoint.push_back(pair);
+                    }
+                }
+            }
+            memory.apply(in, repl, is_disjoint);
             const bool checked = in.op == Op::Lift && (in.flags & Checked) != 0;
             if (!value_key(f, in, repl, checked, own)) continue;
             // An unchecked op may merge into a checked one: after the check
@@ -980,6 +1047,7 @@ bool number_pure(Function& f, Counts& counts) {
                 continue;
             }
             for (const auto& key : frame.added) table.erase(key);
+            for (const auto& pair : frame.added_disjoint) disjoint.erase(pair);
             stack.pop_back();
         }
     }
@@ -1173,6 +1241,12 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     run("loop-invariant code motion", [&] { hoist_invariants(image, f, counts, checked_loops); });
     run("value numbering", [&] { number_values(f, counts); });
     run("guarded heap bounds", [&] { guard_heap_bounds(f, counts, checked_loops); });
+    if (optimize_loop_elements(image, f, counts, checked_loops)) {
+        compact(f);
+        check("loop elements");
+        run("value numbering", [&] { number_values(f, counts); });
+        run("fold and propagate", [&] { simplify(f, counts); });
+    }
     run("dead code removal", [&] { remove_dead(f, counts); });
     run("checkpoint lengths", [&] { compute_budgets(f); });
     f.pass_counts = std::move(counts);

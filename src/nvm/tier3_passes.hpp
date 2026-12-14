@@ -162,6 +162,10 @@ bool hoist_invariants(const nvr::Image& image, Function& f, Counts& counts,
                       std::span<const LoopSite> checked_loops = {});
 // Bounds checks covered by stable heap metadata and a preheader guard.
 bool guard_heap_bounds(Function& f, Counts& counts, std::span<const LoopSite> checked_loops = {});
+// Loop element aliasing, invariant LoadElement hoisting, counted-loop
+// step reservation, and loop-carried scalar promotion.
+bool optimize_loop_elements(const nvr::Image& image, Function& f, Counts& counts,
+                            std::span<const LoopSite> checked_loops = {});
 
 // A natural loop with a single header that dominates it.
 struct Loop {

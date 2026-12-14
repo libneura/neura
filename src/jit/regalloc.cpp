@@ -1444,15 +1444,6 @@ std::vector<Move> sequentialize(const std::vector<Move>& moves, std::uint32_t sp
         if (!same_place(m.from, m.cls, m.to, m.cls)) pending.push_back(m);
     }
     std::vector<Move> out;
-    const auto emit = [&](const Move& m) {
-        if (is_memory(m.from) && is_memory(m.to)) {
-            const Location s{LocKind::Reg, scratch(m.cls)};
-            out.push_back({m.from, s, m.cls});
-            out.push_back({s, m.to, m.cls, m.vreg});
-        } else {
-            out.push_back(m);
-        }
-    };
     // Whether a pending move other than `except` reads `where`.
     const auto read_by_other = [&](const Location& where, RegClass cls, std::size_t except) {
         for (std::size_t i = 0; i < pending.size(); ++i) {
@@ -1469,8 +1460,27 @@ std::vector<Move> sequentialize(const std::vector<Move>& moves, std::uint32_t sp
                     ++i;
                     continue;
                 }
-                emit(pending[i]);
+                const auto move = pending[i];
                 pending.erase(pending.begin() + static_cast<std::ptrdiff_t>(i));
+                if (is_memory(move.from) && is_memory(move.to)) {
+                    const Location s{LocKind::Reg, scratch(move.cls)};
+                    out.push_back({move.from, s, move.cls});
+                    out.push_back({s, move.to, move.cls, move.vreg});
+                    // Several destinations on the same edge can read the same
+                    // spilled source; load it once into the scratch register.
+                    for (std::size_t j = i; j < pending.size();) {
+                        const auto& copy = pending[j];
+                        if (copy.cls != move.cls || copy.from != move.from || !is_memory(copy.to) ||
+                            read_by_other(copy.to, copy.cls, j)) {
+                            ++j;
+                            continue;
+                        }
+                        out.push_back({s, copy.to, copy.cls, copy.vreg});
+                        pending.erase(pending.begin() + static_cast<std::ptrdiff_t>(j));
+                    }
+                } else {
+                    out.push_back(move);
+                }
                 progress = true;
             }
         }

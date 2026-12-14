@@ -206,6 +206,7 @@ enum Flag : std::uint16_t {
     // observed bit the reference's).
     Deferred = 16,
     BoundsProven = 32,   // Element access whose bounds were proved without a guard.
+    LoopReserve = 256,   // Preheader Budget also reserves dynamic steps (operands[2]) for a counted loop.
 };
 
 struct Inst {
@@ -255,6 +256,9 @@ struct Block {
     // A preheader the passes made: a block with one successor, the loop head,
     // that every entry into the loop passes through.
     bool preheader = false;
+    // A counted loop header whose step budget is reserved in its dominating
+    // preheader via a LoopReserve Budget, so interior Budgets are omitted.
+    bool budget_reserved = false;
 };
 
 struct StateSlot {
@@ -351,6 +355,8 @@ constexpr bool standard_variant(Variant variant) {
 // The checker can ask generated code to deoptimize at sampled checkpoints.
 std::optional<std::uint64_t> frame_replay_seed();
 #endif
+
+bool sampled_frame_replay_active();
 
 struct Function {
     std::vector<Inst> insts;

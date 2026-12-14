@@ -421,6 +421,14 @@ struct PreparedSpawnEvidence {
 // Private interpreter execution policy. No CLI, SDK or default-mode promise.
 enum class SchedulerExecution : std::uint8_t { Reference, ResidentScope, ResidentScopePair, ResidentScopeChannels, ResidentScopePairChannels, ResidentScopeReduction };
 
+// Internal focused VM instrumentation, never a runtime option. The caller
+// owns both this record and the optional C++ allocation tripwire.
+struct ResidentRequeueProbe {
+    std::atomic<bool>* allocation_fence = nullptr;
+    bool reject_first_staged_successor = false;
+    std::uint64_t entered_fence = 0, left_fence = 0, rejected_successors = 0;
+};
+
 struct ResidentScopeStats {
     struct ChannelWake {
         std::uint64_t task = 0, park_tick = 0, channel = 0;
@@ -445,6 +453,7 @@ struct ResidentScopeStats {
     std::array<ChannelWake, 2> first_channel_pair{};
     std::uint64_t capsule_rooted_children = 0, capsule_cross_function_overlaps = 0;
     std::uint64_t stale_capsule_receipts_refused = 0;
+    std::uint64_t prepared_poll_requeues = 0, staged_poll_requeue_refusals = 0;
     std::uint64_t reductions_issued = 0, reduction_blocks = 0, multi_block_reductions = 0;
     std::uint64_t reduction_budget_refusals = 0, reduction_cancel_refusals = 0;
     std::uint64_t reduction_poll_stops = 0, reduction_overflows = 0, reduction_traps = 0;
@@ -901,6 +910,7 @@ public:
     // (NEURA_TIER_CHECK=2) behaves as advance().
     std::optional<Event> advance_slice(std::uint64_t budget);
     std::optional<ResidentScopeStats> resident_scope_stats() const noexcept;
+    void attach_resident_requeue_probe(ResidentRequeueProbe& probe);
 
     // Private reference embedding on the owner thread between VM steps.
     // Act only on the exact live task and the scope that spawned it.

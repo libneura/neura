@@ -5058,7 +5058,65 @@ private:
     // decision, which the driver can precede with deliveries and time.
     void park(TaskState state) { park(reference_turn(), state); }
 
+#ifndef NEURA_WASM_RUNTIME
+    struct PreparedResidentRequeue {
+        std::uint64_t task, tick, step;
+        std::deque<std::uint64_t> successor;
+        std::optional<ParallelWorkers::Claim> owner;
+
+        bool matches_queue(const std::deque<std::uint64_t>& prior) const noexcept {
+            return !successor.empty() && prior.size() == successor.size() - 1 &&
+                successor.back() == task &&
+                std::equal(prior.begin(), prior.end(), successor.begin());
+        }
+    };
+
+    // Only actual pair retirement lends a recipe to the canonical park.
+    // The view is lexical and never reaches a worker or another decision.
+    PreparedResidentRequeue* prepared_resident_requeue_ = nullptr;
+    ResidentRequeueProbe* resident_requeue_probe_ = nullptr;
+
+    void attach_resident_requeue_probe(ResidentRequeueProbe& probe) {
+        if (started_ || resident_requeue_probe_ || !resident_pair_mode())
+            throw std::invalid_argument("resident requeue probe requires an unstarted private pair execution");
+        resident_requeue_probe_ = &probe;
+    }
+#endif
+
     void park(const ReferenceTurn& turn, TaskState state) {
+#ifndef NEURA_WASM_RUNTIME
+        if (auto* recipe = prepared_resident_requeue_) {
+            if (state != TaskState::Runnable || !recipe->owner || recipe->task != turn.id ||
+                recipe->tick != scheduler_->ticks || recipe->step != steps_ ||
+                scheduler_->polls != limits_.task_quantum || scheduler_->deciding ||
+                turn.task.state != TaskState::Running || turn.frames.empty() ||
+                !recipe->matches_queue(scheduler_->runnable) || resident_scope_->live(turn.id) != *recipe->owner)
+                fault(TrapKind::InvalidTaskOperation, "resident poll requeue: stale canonical receipt");
+            std::atomic<bool>* fence = resident_requeue_probe_ ? resident_requeue_probe_->allocation_fence : nullptr;
+            if (fence) {
+                if (fence->exchange(true, std::memory_order_release)) std::terminate();
+                ++resident_requeue_probe_->entered_fence;
+            }
+            // All validation and allocation preceded this cut. The normal
+            // suspension/root publication precedes native injection-tail
+            // readiness; wakeups and no chooser state are changed here.
+            publish_suspended_turn(turn, TaskState::Runnable);
+            static_assert(noexcept(scheduler_->runnable.swap(recipe->successor)));
+            scheduler_->runnable.swap(recipe->successor);
+            resident_scope_->yield(turn.id);
+            scheduler_->deciding = true;
+            prepared_resident_requeue_ = nullptr;
+            ++resident_scope_->stats.prepared_poll_requeues;
+            if (fence) {
+                fence->store(false, std::memory_order_release);
+                ++resident_requeue_probe_->left_fence;
+            }
+            // An external observer is expressly not part of the bounded
+            // no-allocation interval. Its original event/order is retained.
+            emit(TaskEvent::Kind::Park, turn.id, 0, [] { return std::string("quantum spent"); });
+            return;
+        }
+#endif
         publish_suspended_turn(turn, state);
         if (state == TaskState::Runnable) scheduler_->runnable.push_back(turn.id);
 #ifndef NEURA_WASM_RUNTIME
@@ -10667,6 +10725,31 @@ private:
             packet.id.root_generation = ++resident.root_generation;
         const auto before = steps_ - 1;
         const auto tick = schedule.ticks;
+        // The active primary is already absent from the canonical ready
+        // deque; only the exact FIFO peer is removed before the second
+        // retired turn. Both successor deques are allocated pre-grant.
+        std::array<std::optional<PreparedResidentRequeue>, 2> requeues;
+        const auto primary_owner = resident.live(primary_id);
+        try {
+            requeues[0].emplace(PreparedResidentRequeue{primary_id, tick, steps_, schedule.runnable, primary_owner});
+            requeues[0]->successor.push_back(primary_id);
+            requeues[1].emplace(PreparedResidentRequeue{peer_id, tick + 1, steps_ + 1,
+                                                       requeues[0]->successor, {}});
+            if (requeues[1]->successor.empty() || requeues[1]->successor.front() != peer_id)
+                return std::nullopt;
+            requeues[1]->successor.pop_front();
+            requeues[1]->successor.push_back(peer_id);
+        } catch (const std::bad_alloc&) {
+            return std::nullopt;
+        }
+        if (resident_requeue_probe_ && resident_requeue_probe_->reject_first_staged_successor &&
+            !resident_requeue_probe_->rejected_successors)
+            requeues[0]->successor.back() = peer_id;
+        if (!requeues[0]->matches_queue(schedule.runnable) || resident.live(primary_id) != primary_owner) {
+            ++resident.stats.staged_poll_requeue_refusals;
+            if (resident_requeue_probe_) ++resident_requeue_probe_->rejected_successors;
+            return std::nullopt; // No strict FIFO take or frame movement took place.
+        }
         auto retirement = ResidentPairRetirement::admit(
             packets[0].id, packets[1].id, tick, before, allowance, limits_.max_steps - before);
         if (!retirement) return std::nullopt;
@@ -10689,8 +10772,9 @@ private:
             if (channel_pair) ++resident.stats.channel_pair_head_refusals;
             return std::nullopt;
         }
-        packets[0].owner = resident.live(primary_id);
+        packets[0].owner = primary_owner;
         packets[1].owner = resident.prepared_peer;
+        requeues[1]->owner = packets[1].owner;
         if (channel_pair && resident.channel_origin(peer_id, true) != peer_wake) std::terminate();
         ++resident.stats.pairs_issued;
         struct Checkpoint {
@@ -10758,15 +10842,21 @@ private:
                 resident.stats.first_channel_pair = {*primary_wake, *peer_wake};
         }
 
-        const auto commit = [&](const Packet& packet) -> std::optional<Event> {
+        const auto commit = [&](const Packet& packet, PreparedResidentRequeue& recipe) -> std::optional<Event> {
             if (active_block_ != packet.block || &image_.graphs[active_block_->graph] != packet.graph)
                 std::terminate();
             if (packet.receipt->failed_node) return fail_step(*packet.receipt->failed_node);
             auto result = outputs.first(packet.graph->outputs.size());
             for (std::size_t i = 0; i < result.size(); ++i) result[i] = packet.workspace.wires[packet.graph->outputs[i]];
+            if (prepared_resident_requeue_) std::terminate();
+            struct ClearRecipe {
+                PreparedResidentRequeue*& current;
+                ~ClearRecipe() { current = nullptr; }
+            } clear{prepared_resident_requeue_};
+            prepared_resident_requeue_ = &recipe;
             return finish_active_step();
         };
-        auto event = commit(packets[0]); // Includes choosing Trap instead of Poll and stopping both claims.
+        auto event = commit(packets[0], *requeues[0]); // Includes choosing Trap instead of Poll and stopping both claims.
         if (event) {
             retirement->revoke();
             ++resident.stats.peer_steps_revoked;
@@ -10807,7 +10897,7 @@ private:
             resident.live(peer_id) != *packets[1].owner) std::terminate();
         ++resident.stats.peer_steps_retired;
         if (channel_pair) ++resident.stats.channel_pair_peer_retired;
-        return std::optional<std::optional<Event>>{std::in_place, commit(packets[1])};
+        return std::optional<std::optional<Event>>{std::in_place, commit(packets[1], *requeues[1])};
     }
 
     static constexpr std::size_t reduction_blocks = ScalarSliceJob::max_blocks;
@@ -15453,6 +15543,14 @@ std::optional<Event> Execution::advance_slice(std::uint64_t budget) { return sta
 
 std::optional<ResidentScopeStats> Execution::resident_scope_stats() const noexcept {
     return state_->resident_scope_stats();
+}
+void Execution::attach_resident_requeue_probe(ResidentRequeueProbe& probe) {
+#ifdef NEURA_WASM_RUNTIME
+    (void)probe;
+    throw std::invalid_argument("resident requeue probe requires the native dispatcher");
+#else
+    state_->attach_resident_requeue_probe(probe);
+#endif
 }
 bool Execution::scoped_host_task_live(std::uint64_t task, std::uint64_t scope) const {
     return state_->scoped_host_task_live(task, scope);

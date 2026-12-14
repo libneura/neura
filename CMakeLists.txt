@@ -1666,8 +1666,8 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     set_tests_properties(nvm-parallel-select PROPERTIES TIMEOUT 30)
 
     if(NEURA_SDK AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        add_executable(neura_resident_scope_test tests/concurrency/resident-scope/check.cpp)
-        target_link_libraries(neura_resident_scope_test PRIVATE neura_nvm)
+        add_executable(neura_resident_scope_test src/nvm/parallel_trace.cpp tests/concurrency/resident-scope/check.cpp)
+        target_link_libraries(neura_resident_scope_test PRIVATE neura_nvm neura_hash)
         neura_target_defaults(neura_resident_scope_test)
         add_test(NAME nvm-internal-resident-scope COMMAND ${CMAKE_COMMAND}
             "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"

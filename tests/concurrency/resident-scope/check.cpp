@@ -6,11 +6,48 @@
 #include <thread>
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cstdlib>
+#include <limits>
+#include <new>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
 #include <tuple>
+
+namespace {
+std::atomic<bool> poll_allocation_fence{false};
+void require_outside_poll_fence() noexcept {
+    if (poll_allocation_fence.load(std::memory_order_acquire)) std::abort();
+}
+}
+
+void* operator new(std::size_t bytes) {
+    require_outside_poll_fence();
+    if (auto* p = std::malloc(bytes ? bytes : 1)) return p;
+    throw std::bad_alloc();
+}
+void* operator new[](std::size_t bytes) { return ::operator new(bytes); }
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
+
+void* operator new(std::size_t bytes, std::align_val_t requested) {
+    require_outside_poll_fence();
+    const auto align = static_cast<std::size_t>(requested);
+    if (bytes <= std::numeric_limits<std::size_t>::max() - align) {
+        const auto size = bytes ? (bytes + align - 1) / align * align : align;
+        if (auto* p = std::aligned_alloc(align, size)) return p;
+    }
+    throw std::bad_alloc();
+}
+void* operator new[](std::size_t bytes, std::align_val_t a) { return ::operator new(bytes, a); }
+void operator delete(void* p, std::align_val_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::align_val_t) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
 
 namespace {
 using namespace neura;
@@ -23,6 +60,7 @@ struct Observer final : nvm::TaskObserver {
     using Row = std::tuple<nvm::TaskEvent::Kind, std::uint64_t, std::uint64_t, std::uint64_t, std::string>;
     std::vector<Row> rows;
     void event(const nvm::TaskEvent& event) override {
+        require_outside_poll_fence(); // External callback must never observe an armed interval.
         rows.emplace_back(event.kind, event.tick, event.task, event.other, event.detail);
     }
 };
@@ -52,7 +90,8 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
              std::span<const std::string> args, std::uint64_t steps = 100'000, std::uint64_t task_cap = 32,
              std::uint64_t max_heap = std::uint64_t{1} << 26,
              std::uint64_t max_handles = std::uint64_t{1} << 32,
-             bool pair = false, bool stale_head = false, bool stale_result = false, bool channels = false, bool reducer = false) {
+             bool pair = false, bool stale_head = false, bool stale_result = false, bool channels = false, bool reducer = false,
+             nvm::ResidentRequeueProbe* requeue_probe = nullptr) {
     Snapshot result;
     Observer observer;
     auto limits = settings(native, steps, task_cap, quantum);
@@ -75,6 +114,7 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
     limits.schedule = &result.schedule;
     limits.observer = &observer;
     nvm::Execution execution(image, args, limits);
+    if (requeue_probe) execution.attach_resident_requeue_probe(*requeue_probe);
     if (!allowance) {
         result.outcome = execution.advance();
     } else {
@@ -574,6 +614,54 @@ void verify_reducer(const nvr::Image& mixed, const nvr::Image& channel) {
           nvm::replay(mixed, trace, {}, normal).matches, "same-frame reduction changed legacy trace or reference replay");
 }
 
+void verify_prepared_poll_requeue(const nvr::Image& mixed, const nvr::Image& channel) {
+    constexpr auto heap = std::uint64_t{1} << 26, handles = std::uint64_t{1} << 32;
+    const auto with_probe = [&](const nvr::Image& image, unsigned slice, unsigned q,
+                                nvm::ResidentRequeueProbe& probe, std::span<const std::string> args = {}) {
+        auto result = run(image, true, slice, q, args, 100'000, 32, heap, handles,
+                          true, false, false, true, false, &probe);
+        check(!poll_allocation_fence.load(std::memory_order_acquire), "allocation fence leaked past the poll");
+        return result;
+    };
+    for (unsigned q : {1U, 2U}) {
+        for (const auto* media : {&mixed, &channel}) {
+            for (unsigned slice : {0U, 1U, 7U}) {
+                nvm::ResidentRequeueProbe probe{&poll_allocation_fence};
+                const auto native = with_probe(*media, slice, q, probe);
+                same(run(*media, false, slice, q, {}), native);
+                const auto& stats = *native.native;
+                check(probe.entered_fence == stats.prepared_poll_requeues &&
+                      probe.left_fence == probe.entered_fence && !probe.rejected_successors,
+                      "poll transaction failed to exercise and leave the allocation guard exactly");
+                if (slice == 1)
+                    check(!probe.entered_fence && !stats.pairs_issued && stats.pair_budget_refusals,
+                          "one-step allowance took a peer or entered a requeue grant");
+                else
+                    check(stats.pairs_issued && stats.pairs_issued <= probe.entered_fence &&
+                          stats.paired_graph_overlaps, "no real exhausted canonical polls were covered");
+                std::cout << "prepared requeue q=" << q << " slice=" << slice << " mixed=" << (media == &mixed)
+                          << " guarded=" << probe.entered_fence << " pair_grants=" << stats.pairs_issued << '\n';
+            }
+        }
+        nvm::ResidentRequeueProbe stale{&poll_allocation_fence, true};
+        const auto rejected = with_probe(mixed, 7, q, stale);
+        const auto reference = run(mixed, false, 7, q, {});
+        same(reference, rejected);
+        check(stale.rejected_successors == 1 && rejected.native->staged_poll_requeue_refusals == 1 &&
+              !rejected.native->pair_head_refusals && !rejected.native->peer_steps_revoked &&
+              rejected.native->pairs_issued && stale.entered_fence == stale.left_fence,
+              "stale staged successor changed FIFO, strict claims or credits before the actual grant");
+    }
+    const std::array<std::string, 2> overflow{"overflow", "poll"};
+    nvm::ResidentRequeueProbe trap{&poll_allocation_fence};
+    const auto trapped = with_probe(channel, 7, 2, trap, overflow);
+    same(run(channel, false, 7, 2, overflow), trapped);
+    check(trapped.outcome.kind == nvm::Event::Kind::Trapped &&
+          trapped.native->channel_pair_overlapping_primary_traps && trapped.native->channel_pair_peer_revoked &&
+          trapped.native->stopped_claims == 2 && trap.entered_fence && trap.entered_fence == trap.left_fence,
+          "a canonical primary trap failed to drain or left allocation guard active");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -736,7 +824,9 @@ int main(int argc, char** argv) {
         verify_resident_channel_pairs(load(argv[8]), unsupported);
         const auto mixed = load(argv[9]);
         verify_mixed_capsules(mixed);
-        verify_reducer(mixed, load(argv[8]));
+        const auto channel_pair = load(argv[8]);
+        verify_reducer(mixed, channel_pair);
+        verify_prepared_poll_requeue(mixed, channel_pair);
         return 0;
     } catch (const std::exception& failure) {
         std::cerr << failure.what() << '\n';

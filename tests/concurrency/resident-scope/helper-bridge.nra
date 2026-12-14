@@ -13,7 +13,7 @@ const limited = func(value: int) -> int {
     return 1 - value;
 };
 
-const child = func(gate: channels.Receiver<int>, seed: int, phase: bool, overflow: bool, cap: bool) -> int {
+const child = func(gate: channels.Receiver<int>, seed: int, phase: bool, overflow: bool, cap: bool, pressure: bool) -> int {
     let released = match (gate.receive()) {
         channels.Received.Closed => true,
         _ => false,
@@ -29,6 +29,13 @@ const child = func(gate: channels.Receiver<int>, seed: int, phase: bool, overflo
         if (cap && i == 8) { total = limited(total); }
         let input = total % 23;
         if (overflow && i == 11) { input = 2147483647; }
+        if (pressure) {
+            last former: Box = new;
+            last recent: Box = new;
+            former.value = i;
+            recent.value = i;
+            input += former.value - recent.value;
+        }
         let delta = adjust(input, seed);
         total += delta * 2 + i % 7;
     }
@@ -45,9 +52,9 @@ export let Main = module : program.Entry (
     export let main = func(args: string[]) -> program.ExitCode {
         let (_, start, release) = channels.open<int>(0);
         scope {
-            let a = spawn child(start, 3, false, args.length == 1, args.length == 2);
-            let b = spawn child(start, 5, true, false, false);
-            let c = spawn child(start, 7, false, false, false);
+            let a = spawn child(start, 3, false, false, false, args.length == 3);
+            let b = spawn child(start, 5, true, args.length == 1, args.length == 2, args.length == 3);
+            let c = spawn child(start, 7, false, false, false, args.length == 3);
             if (letChildrenPark() != 99) { return program.ExitCode.Failure; }
             release.close();
             if (a.join() != 915 || b.join() != 1077 || c.join() != 1193) {

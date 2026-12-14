@@ -1024,12 +1024,23 @@ void verify_helper_bridge(const nvr::Image& image, const nvr::Image& channel) {
     const auto bad = eval(image, 0, overflow);
     check(bad.outcome.kind == nvm::Event::Kind::Trapped &&
           (bad.outcome.trap.kind == nvm::TrapKind::Program || bad.outcome.trap.kind == nvm::TrapKind::GraphOverflow) &&
-          bad.outcome.trap.function == proof.callee, "actual arithmetic helper trap changed function or outcome");
+          bad.outcome.trap.function == proof.callee && bad.native->helper_calls == bad.native->helper_returns + 1,
+          "actual in-bridge arithmetic helper trap changed function, ownership, or outcome");
     const std::array<std::string, 2> capped{"ordinary", "callee"};
     const auto callee_limit = eval(image, 0, capped);
     check(callee_limit.outcome.trap.kind == nvm::TrapKind::StepLimit &&
-          callee_limit.outcome.trap.detail.find("1 steps per call") != std::string::npos,
-          "helper's real call budget was reset or bypassed");
+          callee_limit.outcome.trap.detail.find("1 steps per call") != std::string::npos &&
+          callee_limit.native->helper_calls == callee_limit.native->helper_returns + 1,
+          "helper's real in-bridge call budget was reset or bypassed");
+    const std::array<std::string, 3> pressure{"ordinary", "frame", "pressure"};
+    const auto collected = eval(image, 0, pressure, 100'000, 404);
+    check(collected.outcome.kind == nvm::Event::Kind::Completed && collected.outcome.status == 0 &&
+          collected.native->helper_call_collections && collected.native->helper_suffixes &&
+          collected.native->first_helper_bridge.rooted_caller && collected.heap <= 404,
+          "ordinary collection inside an actual Call did not preserve the caller and sibling roots");
+    const auto frame_limit = eval(image, 0, {}, 100'000, std::uint64_t{1} << 26, 3);
+    check(frame_limit.outcome.trap.kind == nvm::TrapKind::FrameLimit && !frame_limit.native->helper_suffixes,
+          "ordinary frame limit was bypassed");
     const std::array<std::string, 1> cancel{"cancel"};
     const auto cancelled = eval(channel, 0, cancel);
     check(cancelled.outcome.status == 0 && cancelled.native->channel_cancelled == 4,

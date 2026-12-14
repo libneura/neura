@@ -1626,6 +1626,13 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     neura_target_defaults(neura_mutator_rendezvous_tests)
     add_test(NAME nvm-mutator-rendezvous COMMAND neura_mutator_rendezvous_tests)
 
+    add_executable(neura_resident_heap_access_tests tests/concurrency/resident-heap-access.cpp)
+    target_include_directories(neura_resident_heap_access_tests PRIVATE src)
+    target_link_libraries(neura_resident_heap_access_tests PRIVATE Threads::Threads)
+    neura_target_defaults(neura_resident_heap_access_tests)
+    add_test(NAME nvm-resident-heap-access COMMAND neura_resident_heap_access_tests)
+    set_tests_properties(nvm-resident-heap-access PROPERTIES TIMEOUT 15)
+
     add_executable(neura_rendezvous_root_tests src/nvm/mutator_rendezvous.cpp
         src/nvm/rendezvous_roots.cpp tests/concurrency/rendezvous-roots.cpp)
     target_include_directories(neura_rendezvous_root_tests PRIVATE src)

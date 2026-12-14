@@ -91,7 +91,7 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
              std::uint64_t max_heap = std::uint64_t{1} << 26,
              std::uint64_t max_handles = std::uint64_t{1} << 32,
              bool pair = false, bool stale_head = false, bool stale_result = false, bool channels = false, bool reducer = false,
-             nvm::ResidentRequeueProbe* requeue_probe = nullptr) {
+             nvm::ResidentRequeueProbe* requeue_probe = nullptr, bool cohort = false) {
     Snapshot result;
     Observer observer;
     auto limits = settings(native, steps, task_cap, quantum);
@@ -111,8 +111,12 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
         check(native && channels && !pair, "invalid resident reducer test profile");
         limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopeReduction;
     }
+    if (cohort && native) {
+        limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopeCohort;
+        limits.reject_first_resident_peer_head = stale_head;
+    }
     limits.schedule = &result.schedule;
-    limits.observer = &observer;
+    if (!cohort) limits.observer = &observer;
     nvm::Execution execution(image, args, limits);
     if (requeue_probe) execution.attach_resident_requeue_probe(*requeue_probe);
     if (!allowance) {
@@ -735,6 +739,62 @@ void verify_selected_q1_turn(const nvr::Image& image, const nvr::Image& channel)
           "selected q1 whole-turn observation changed the legacy archive or reference replay");
 }
 
+void verify_q1_cohort(const nvr::Image& image, const nvr::Image& endpoints, const nvr::Image& channel) {
+    constexpr auto heap = std::uint64_t{1} << 26, handles = std::uint64_t{1} << 32;
+    const auto get = [&](const nvr::Image& media, bool resident, unsigned slice,
+                         std::span<const std::string> args = {}, std::uint64_t cap = 100'000, bool wrong = false) {
+        return run(media, resident, slice, 1, args, cap, 32, heap, handles, false, wrong,
+                   false, false, false, nullptr, true);
+    };
+    const auto paired = [&](const nvr::Image& media, unsigned slice, std::span<const std::string> args = {},
+                            std::uint64_t cap = 100'000, bool wrong = false) {
+        const auto got = get(media, true, slice, args, cap, wrong);
+        same(get(media, false, slice, args, cap), got);
+        const auto& st = *got.native;
+        check(st.workers_started == 3 && st.workers_joined == 3 && !st.pairs_issued,
+              "q1 cohort changed worker width or used W2 dispatcher");
+        std::cout << "q1 cohort slice=" << slice << " args=" << args.size() << " cap=" << cap
+                  << " waves=" << st.cohorts_issued << " overlap=" << st.cohorts_overlapped
+                  << " distinct=" << st.cohorts_distinct_functions << " retired=" << st.cohorts_retired
+                  << " restores=" << st.cohort_suffix_restores << " credit=" << st.cohort_budget_refusals
+                  << " head=" << st.cohort_head_refusals << " middle_traps=" << st.cohort_middle_traps
+                  << " unspent=" << st.cohort_unspent_on_trap << " stopped=" << st.stopped_claims
+                  << " step=" << got.steps << std::endl;
+        return got;
+    };
+    const auto full = paired(image, 0, {}, 100'000, true);
+    check(full.outcome.kind == nvm::Event::Kind::Completed && full.outcome.status == 0 &&
+          full.native->cohorts_overlapped && full.native->cohorts_distinct_functions &&
+          full.native->cohorts_retired && full.native->cohort_head_refusals == 1,
+          "compiled diverse closure cohort did not retire actual three-owner work after stale-head rejection");
+    check(full.native->cohort_suffix_restores && full.native->cohort_endpoint_refusals,
+          "effect or unavailable endpoint did not restore held FIFO claims");
+    const auto short_slice = paired(image, 1);
+    check(!short_slice.native->cohorts_issued && short_slice.native->cohort_budget_refusals,
+          "one-step slice issued native cohort ownership");
+    (void)paired(image, 7);
+    (void)paired(image, 0, {}, 800);
+    const std::array<std::string, 1> overflow{"overflow"};
+    const auto trap = paired(endpoints, 0, overflow);
+    check(trap.outcome.kind == nvm::Event::Kind::Trapped && trap.native->cohort_middle_traps &&
+          trap.native->cohort_unspent_on_trap == 1 && trap.native->stopped_claims == 2,
+          "actual middle trap did not preserve the unspent third task");
+    (void)paired(channel, 0);
+    auto limits = settings(true, 100'000, 32, 2);
+    limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopeCohort;
+    reject(image, limits, "observer-free q1");
+    limits.task_quantum = 1;
+    Observer observer;
+    limits.observer = &observer;
+    reject(image, limits, "observer-free q1");
+    limits.observer = nullptr;
+    const auto reference = settings(false, 100'000, 32, 1);
+    const auto archived = nvm::record(image, {}, {}, limits);
+    check(nvm::write_trace(archived) == nvm::write_trace(nvm::record(image, {}, {}, reference)) &&
+          nvm::replay(image, archived, {}, reference).matches,
+          "private three-worker run changed the ordinary legacy archive");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -901,6 +961,7 @@ int main(int argc, char** argv) {
         verify_reducer(mixed, channel_pair);
         verify_prepared_poll_requeue(mixed, channel_pair);
         verify_selected_q1_turn(load(argv[10]), channel_pair);
+        verify_q1_cohort(mixed, load(argv[10]), channel_pair);
         return 0;
     } catch (const std::exception& failure) {
         std::cerr << failure.what() << '\n';

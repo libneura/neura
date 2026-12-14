@@ -11080,7 +11080,7 @@ private:
             output.order[output.executed++] = n;
             visited[n] = true;
             row.failed_node = checkpoint && output.executed == 1 ?
-                evaluate_kernel<true, true>(*block.graph, row.wires, checkpoint, checkpoint_context) :
+                evaluate_kernel<true, false, true>(*block.graph, row.wires, nullptr, checkpoint, checkpoint_context) :
                 evaluate_nodes(*block.graph, row.wires);
             if (row.failed_node) { output.stop = ReductionStop::GraphOverflow; return; }
             std::uint32_t selector = 0;
@@ -11473,6 +11473,17 @@ private:
             ++resident.stats.cohort_head_refusals;
             return std::nullopt;
         }
+        struct UnwindCohort {
+            ResidentFrameBatchEscrow& frames;
+            ResidentScopeDispatcher& resident;
+            ~UnwindCohort() {
+                frames.restore();
+                if (resident.cohort_batch) {
+                    resident.cohort_select_next = false;
+                    resident.restore_cohort();
+                }
+            }
+        } unwind{escrow, resident};
         lanes[0].claim = anchor.claim;
         lanes[1].claim = resident.cohort_grants[0]->claim;
         lanes[2].claim = resident.cohort_grants[1]->claim;
@@ -11502,7 +11513,7 @@ private:
         resident.on_workers([&](std::size_t worker) {
             auto& lane = lanes[worker];
             Checkpoint sync{reached, graph_work, 1U << worker};
-            lane.receipt = evaluate_frame_loan(*held[worker], lane.plan.depth, tickets[worker], *lane.claim,
+            lane.receipt = evaluate_frame_loan(*held[worker], tickets[worker], *lane.claim, lane.plan.depth,
                 resident.coordinator, *resident.heap_workers[worker], worker, lane.accessed, authority,
                 [&](const FrameStack& stack) -> std::optional<std::size_t> {
                     reduce_native(stack, lane.plan, lane.result, [](void* raw) noexcept {
@@ -11522,7 +11533,7 @@ private:
                 lanes[0].plan.function != lanes[1].plan.function && lanes[0].plan.function != lanes[2].plan.function &&
                 lanes[1].plan.function != lanes[2].plan.function) ++resident.stats.cohorts_distinct_functions;
         }
-        bool full = true;
+        bool full = true, terminal_prefix = false;
         for (std::size_t i = 0; i < lanes.size(); ++i) {
             const auto& lane = lanes[i];
             if (!lane.receipt || !lane.receipt->matches(tickets[i], *lane.claim, 0) ||
@@ -11530,7 +11541,19 @@ private:
                 origins[i]->back().function != lane.plan.function || origins[i]->back().block != lane.plan.initial_cursor ||
                 origins[i]->remaining_steps() != lane.call_credit || tasks[i]->context != lane.scope)
                 fault(TrapKind::InvalidTaskOperation, "resident cohort: lost exact frame receipt");
-            full = full && full_cohort_turn(lane.plan, lane.result);
+            if (!terminal_prefix && full) {
+                full = full_cohort_turn(lane.plan, lane.result);
+                if (full) terminal_prefix = lane.result.stop != ReductionStop::Poll;
+                else if (lane.result.stop == ReductionStop::Credit) ++resident.stats.cohort_credit_rollbacks;
+                else if (lane.result.stop == ReductionStop::Unprepared) {
+                    const auto& fn = image_.functions[lane.plan.function];
+                    if (lane.result.endpoint < fn.blocks.size() &&
+                        std::ranges::any_of(fn.blocks[lane.result.endpoint].exits, [](const auto& exit) {
+                            return exit.kind == nvr::ExitKind::Call || exit.kind == nvr::ExitKind::Return ||
+                                   exit.kind == nvr::ExitKind::Scheduler || exit.kind == nvr::ExitKind::State;
+                        })) ++resident.stats.cohort_effect_rollbacks;
+                }
+            }
         }
         if (!full) {
             ++resident.stats.cohort_endpoint_refusals;

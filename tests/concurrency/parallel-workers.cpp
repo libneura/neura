@@ -3,6 +3,7 @@
 
 #include "nvm/parallel_workers.hpp"
 
+#include <array>
 #include <atomic>
 #include <barrier>
 #include <cstdlib>
@@ -540,6 +541,120 @@ void exact_injection_two_workers_race_for_one_generation(bool stop) {
     CHECK(!pool.try_take_claim(0) && !pool.try_take_claim(1));
 }
 
+void exact_injection_prefix_conserves_queue_and_tenures() {
+    using Request = ParallelWorkers::InjectionRequest;
+    using Claim = std::optional<ParallelWorkers::Claim>;
+    ParallelWorkers pool(4, 7, ParallelWorkers::Ownership::StrictClaims);
+    const auto occupied = pool.submit(10).value();
+    const auto holder = pool.try_take_exact_injection_claim(3, occupied).value();
+    const auto a = pool.submit(11).value(), b = pool.submit(12).value(), c = pool.submit(13).value();
+    const auto d = pool.submit(14).value(), tail = pool.submit(15).value();
+    const std::array requests{Request{2, a, {}}, Request{0, b, {}}, Request{1, c, {}}, Request{3, d, {}}};
+    std::array<Claim, 4> outputs{};
+    auto broken = requests;
+    ++broken.back().task.payload;
+    auto all_empty = [&] { for (const auto& claim : outputs) CHECK(!claim); };
+    CHECK(!pool.try_take_exact_injection_prefix(broken, outputs)); // Final identity wrong.
+    all_empty();
+    CHECK(!pool.try_take_exact_injection_prefix(requests, outputs)); // Final worker already owns a task.
+    all_empty();
+    CHECK(pool.owns_claim(3, holder) && pool.complete_claim(3, holder));
+    broken = requests;
+    broken.back().worker = broken.front().worker;
+    CHECK(!pool.try_take_exact_injection_prefix(broken, outputs)); // Duplicate physical assignment.
+    all_empty();
+    broken = requests;
+    broken.back().task = c;
+    CHECK(!pool.try_take_exact_injection_prefix(broken, outputs)); // Duplicate logical identity.
+    all_empty();
+    ParallelWorkers foreign(1, 1, ParallelWorkers::Ownership::StrictClaims);
+    broken = requests;
+    broken.back().task = foreign.submit(d.payload).value();
+    CHECK(!pool.try_take_exact_injection_prefix(broken, outputs));
+    CHECK(!pool.try_take_exact_injection_prefix(requests, std::span(outputs).first(3)));
+    CHECK(!pool.try_take_exact_injection_prefix({}, {}));
+    all_empty();
+    outputs.back() = holder; // Even a non-empty caller receipt must survive refusal unchanged.
+    CHECK(!pool.try_take_exact_injection_prefix(requests, outputs));
+    CHECK(outputs.back() == holder && !outputs.front());
+    outputs.back().reset();
+    CHECK(pool.try_take_exact_injection_prefix(requests, outputs));
+    std::barrier all_live(5);
+    std::array<std::thread::id, 4> workers;
+    std::optional<ParallelWorkers::ClaimWait> wait;
+    std::array<std::jthread, 4> workload;
+    for (unsigned i = 0; i < workload.size(); ++i) {
+        CHECK(outputs[i] && outputs[i]->initial_tenure() && outputs[i]->task() == requests[i].task);
+        workload[i] = std::jthread([&, i] {
+            const auto& claim = *outputs[i];
+            const auto worker = requests[i].worker;
+            workers[i] = std::this_thread::get_id();
+            CHECK(pool.owns_claim(worker, claim));
+            all_live.arrive_and_wait();
+            if (i == 0) {
+                wait = pool.arm_claim_wait(worker, claim, ParallelWorkers::WaitQueue::Injection);
+                CHECK(wait && pool.commit_claim_park(worker, claim, *wait));
+            } else if (i == 1) CHECK(pool.yield_global(worker, claim));
+            else CHECK(pool.complete_claim(worker, claim));
+        });
+    }
+    all_live.arrive_and_wait();
+    for (unsigned i = 0; i < workers.size(); ++i) {
+        CHECK(workers[i] != std::this_thread::get_id());
+        for (unsigned j = 0; j < i; ++j) CHECK(workers[i] != workers[j]);
+    }
+    for (auto& worker : workload) worker.join();
+    CHECK(wait && pool.cancel_claim_wait(*wait) && !pool.notify_claim(*wait));
+    const std::array resumed{Request{3, tail, {}}, Request{0, b, outputs[1]}, Request{1, a, outputs[0]}};
+    std::array<Claim, 3> fresh{};
+    auto wrong_tenure = resumed;
+    wrong_tenure.back().previous.reset(); // Same Task, wrong expectation of an initial tenure.
+    CHECK(!pool.try_take_exact_injection_prefix(wrong_tenure, fresh));
+    CHECK(!fresh[0] && !fresh[1] && !fresh[2]);
+    CHECK(pool.try_take_exact_injection_prefix(resumed, fresh));
+    CHECK(fresh[0]->initial_tenure() && fresh[1]->immediately_after(*outputs[1]) && fresh[2]->immediately_after(*outputs[0]));
+    CHECK(!pool.owns_claim(0, *outputs[1]) && !pool.complete_claim(0, *outputs[1]));
+    CHECK(!pool.cancel_claim_wait(*wait));
+    CHECK(pool.yield_global(0, *fresh[1]));
+    CHECK(pool.complete_claim(3, *fresh[0]) && pool.complete_claim(1, *fresh[2]));
+    const std::array expected{Request{0, b, outputs[1]}}; // Full Task unchanged; prior tenure now two old.
+    std::array<Claim, 1> one{};
+    CHECK(!pool.try_take_exact_injection_prefix(expected, one) && !one[0]);
+    const std::array retry{Request{0, b, fresh[1]}};
+    CHECK(pool.try_take_exact_injection_prefix(retry, one) && one[0]->immediately_after(*fresh[1]));
+    CHECK(pool.complete_claim(0, *one[0]) && !pool.try_take_claim(0));
+    pool.stop();
+    CHECK(!pool.try_take_exact_injection_prefix(retry, one));
+}
+
+void exact_injection_prefix_competes_atomically(bool stop) {
+    using Request = ParallelWorkers::InjectionRequest;
+    using Claim = std::optional<ParallelWorkers::Claim>;
+    ParallelWorkers pool(4, 2, ParallelWorkers::Ownership::StrictClaims);
+    const auto a = pool.submit(91).value(), b = pool.submit(92).value();
+    std::barrier start(3);
+    std::atomic<unsigned> winners = 0;
+    const auto compete = [&](unsigned worker) {
+        const std::array requests{Request{worker, a, {}}, Request{worker + 1, b, {}}};
+        std::array<Claim, 2> outputs;
+        start.arrive_and_wait();
+        if (!pool.try_take_exact_injection_prefix(requests, outputs)) {
+            CHECK(!outputs[0] && !outputs[1]);
+            return;
+        }
+        CHECK(++winners == 1 && outputs[0]->initial_tenure() && outputs[1]->initial_tenure());
+        CHECK(pool.owns_claim(worker, *outputs[0]) && pool.owns_claim(worker + 1, *outputs[1]));
+        CHECK(pool.complete_claim(worker, *outputs[0]) && pool.complete_claim(worker + 1, *outputs[1]));
+    };
+    std::jthread a_thread(compete, 0), b_thread(compete, 2);
+    start.arrive_and_wait();
+    if (stop) pool.stop();
+    a_thread.join();
+    b_thread.join();
+    CHECK(stop || winners == 1);
+    for (unsigned i = 0; i < 4; ++i) CHECK(!pool.try_take_claim(i));
+}
+
 int main() {
     reconstructed_coordinator_rejects_retired_tickets();
     duplicate_waiting_consumers_are_rejected();
@@ -555,11 +670,14 @@ int main() {
     strict_injection_wait_and_yield_preserve_fifo();
     exact_injection_refusal_preserves_local_and_global_order();
     exact_injection_rejects_aba_and_disabled_mode();
+    exact_injection_prefix_conserves_queue_and_tenures();
     for (unsigned i = 0; i != 100; ++i) {
         concurrent_wake_and_shutdown();
         strict_cancel_park_and_notify_race();
         strict_stop_races_with_park_and_cancellation();
         exact_injection_two_workers_race_for_one_generation(false);
         exact_injection_two_workers_race_for_one_generation(true);
+        exact_injection_prefix_competes_atomically(false);
+        exact_injection_prefix_competes_atomically(true);
     }
 }

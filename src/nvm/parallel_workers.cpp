@@ -142,7 +142,9 @@ bool ParallelWorkers::try_take_exact_injection_prefix(std::span<const InjectionR
         const auto& worker = workers_[expected.worker];
         if (worker.taking || worker.current != empty || ticket(slot) != expected.task) return false;
         const auto& record = slots_[slot];
-        if (record.state != State::Runnable || record.worker != empty ||
+        // Woken slots may retain their former worker solely for wait routing;
+        // FIFO membership, Runnable state and absent live claim are decisive.
+        if (record.state != State::Runnable ||
             record.tenure == std::numeric_limits<std::uint64_t>::max()) return false;
         if (expected.previous ? Claim{expected.task, record.tenure} != *expected.previous : record.tenure != 0)
             return false;

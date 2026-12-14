@@ -435,6 +435,111 @@ void strict_injection_wait_and_yield_preserve_fifo() {
     CHECK(!pool.try_take_claim(0));
 }
 
+void exact_injection_refusal_preserves_local_and_global_order() {
+    using Ownership = ParallelWorkers::Ownership;
+    ParallelWorkers pool(2, 4, Ownership::StrictClaims);
+    const auto root = pool.submit(11).value();
+    const auto original = pool.take_claim(0).value();
+    CHECK(original.task() == root && pool.yield_local(0, original));
+
+    const auto a = pool.submit(21).value();
+    const auto b = pool.submit(22).value();
+    auto wrong = a;
+    ++wrong.payload;
+    CHECK(!pool.try_take_exact_injection_claim(0, root)); // Local head, not injection.
+    CHECK(!pool.try_take_exact_injection_claim(0, b));
+    CHECK(!pool.try_take_exact_injection_claim(0, wrong));
+    CHECK(!pool.try_take_exact_injection_claim(2, a));
+
+    const auto local = pool.try_take_claim(0).value();
+    CHECK(local.task() == root && local.immediately_after(original));
+    CHECK(!pool.try_take_exact_injection_claim(0, a));
+    CHECK(!pool.try_take_exact_injection_claim(1, b));
+    const auto exact = pool.try_take_exact_injection_claim(1, a).value();
+    CHECK(exact.task() == a && exact.initial_tenure());
+    CHECK(!pool.try_take_exact_injection_claim(1, b));
+    CHECK(pool.complete_claim(1, exact));
+    CHECK(pool.yield_local(0, local));
+    const auto stolen = pool.try_steal_claim(1, 0).value();
+    CHECK(stolen.task() == root && stolen.immediately_after(local));
+    CHECK(pool.complete_claim(1, stolen));
+    const auto rest = pool.try_take_claim(0).value();
+    CHECK(rest.task() == b && rest.initial_tenure());
+    CHECK(pool.complete_claim(0, rest));
+    CHECK(!pool.try_take_exact_injection_claim(0, b));
+
+    // Exact acquisition is explicitly injection-only and must not consume a
+    // local task even when the caller also has a ready local continuation.
+    const auto x = pool.submit(31).value();
+    const auto x_first = pool.take_claim(0).value();
+    CHECK(pool.yield_local(0, x_first));
+    const auto y = pool.submit(32).value();
+    const auto y_first = pool.try_take_exact_injection_claim(0, y).value();
+    CHECK(y_first.task() == y && y_first.initial_tenure() && pool.complete_claim(0, y_first));
+    const auto x_next = pool.take_claim(0).value();
+    CHECK(x_next.task() == x && x_next.immediately_after(x_first) && pool.complete_claim(0, x_next));
+}
+
+void exact_injection_rejects_aba_and_disabled_mode() {
+    using Ownership = ParallelWorkers::Ownership;
+    ParallelWorkers pool(1, 1, Ownership::StrictClaims);
+    const auto old = pool.submit(8).value();
+    const auto owner = pool.try_take_exact_injection_claim(0, old).value();
+    CHECK(pool.complete_claim(0, owner));
+    const auto fresh = pool.submit(8).value();
+    CHECK(old.slot == fresh.slot && old.payload == fresh.payload && old.generation != fresh.generation);
+
+    ParallelWorkers foreign(1, 1, Ownership::StrictClaims);
+    const auto first_foreign = foreign.submit(8).value();
+    const auto foreign_claim = foreign.try_take_exact_injection_claim(0, first_foreign).value();
+    CHECK(foreign.complete_claim(0, foreign_claim));
+    const auto foreign_now = foreign.submit(8).value();
+    CHECK(foreign_now.slot == fresh.slot && foreign_now.generation == fresh.generation &&
+          foreign_now.incarnation != fresh.incarnation);
+    CHECK(!pool.try_take_exact_injection_claim(0, old));
+    CHECK(!pool.try_take_exact_injection_claim(0, foreign_now));
+
+    const auto live = pool.try_take_exact_injection_claim(0, fresh).value();
+    CHECK(live.initial_tenure() && live.task() == fresh);
+    CHECK(pool.yield_global(0, live));
+    CHECK(!pool.try_take_exact_injection_claim(0, old));
+    const auto reacquired = pool.try_take_exact_injection_claim(0, fresh).value();
+    CHECK(reacquired.immediately_after(live));
+    CHECK(pool.complete_claim(0, reacquired));
+
+    ParallelWorkers legacy(1, 1, Ownership::LegacyTasks);
+    const auto legacy_task = legacy.submit(8).value();
+    CHECK(!legacy.try_take_exact_injection_claim(0, legacy_task));
+    CHECK(legacy.take(0) == legacy_task && legacy.complete(0, legacy_task));
+}
+
+void exact_injection_two_workers_race_for_one_generation(bool stop) {
+    ParallelWorkers pool(2, 1, ParallelWorkers::Ownership::StrictClaims);
+    const auto expected = pool.submit(9).value();
+    std::barrier start(3);
+    std::atomic<unsigned> winners = 0;
+    const auto compete = [&](std::size_t worker) {
+        start.arrive_and_wait();
+        if (const auto claim = pool.try_take_exact_injection_claim(worker, expected)) {
+            CHECK(claim->initial_tenure() && claim->task() == expected);
+            CHECK(!pool.try_take_exact_injection_claim(worker, expected));
+            CHECK(++winners == 1);
+            CHECK(pool.owns_claim(worker, *claim));
+            CHECK(pool.complete_claim(worker, *claim)); // Stop must not steal live custody.
+        }
+    };
+    std::thread a(compete, 0), b(compete, 1);
+    start.arrive_and_wait();
+    if (stop) pool.stop();
+    a.join();
+    b.join();
+    if (!stop) CHECK(winners == 1);
+    else CHECK(!pool.submit(9));
+    CHECK(!pool.try_take_exact_injection_claim(0, expected));
+    CHECK(!pool.try_take_exact_injection_claim(1, expected));
+    CHECK(!pool.try_take_claim(0) && !pool.try_take_claim(1));
+}
+
 int main() {
     reconstructed_coordinator_rejects_retired_tickets();
     duplicate_waiting_consumers_are_rejected();
@@ -448,9 +553,13 @@ int main() {
     strict_stop_does_not_transfer_armed_custody();
     strict_reconstructed_coordinator_rejects_wait_aba();
     strict_injection_wait_and_yield_preserve_fifo();
+    exact_injection_refusal_preserves_local_and_global_order();
+    exact_injection_rejects_aba_and_disabled_mode();
     for (unsigned i = 0; i != 100; ++i) {
         concurrent_wake_and_shutdown();
         strict_cancel_park_and_notify_race();
         strict_stop_races_with_park_and_cancellation();
+        exact_injection_two_workers_race_for_one_generation(false);
+        exact_injection_two_workers_race_for_one_generation(true);
     }
 }

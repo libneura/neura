@@ -115,6 +115,18 @@ std::optional<ParallelWorkers::Claim> ParallelWorkers::try_take_claim(std::size_
     return take_owned(index, false);
 }
 
+std::optional<ParallelWorkers::Claim>
+ParallelWorkers::try_take_exact_injection_claim(std::size_t index, Task expected) {
+    if (ownership_ != Ownership::StrictClaims) return std::nullopt;
+    std::lock_guard lock(mutex_);
+    if (stopped_ || index >= workers_.size() || injection_.head == empty) return std::nullopt;
+    const auto& worker = workers_[index];
+    const auto head = injection_.head;
+    if (worker.taking || worker.current != empty || ticket(head) != expected ||
+        slots_[head].tenure == std::numeric_limits<std::uint64_t>::max()) return std::nullopt;
+    return claim_popped(index, pop(injection_));
+}
+
 std::optional<ParallelWorkers::Claim> ParallelWorkers::try_steal_claim(std::size_t index, std::size_t peer) {
     if (ownership_ != Ownership::StrictClaims)
         throw std::logic_error("strict steal on legacy parallel coordinator");

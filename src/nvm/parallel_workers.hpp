@@ -87,6 +87,14 @@ public:
     // Strict, nonblocking acquisition with the same bounded locality and
     // stealing policy. An empty queue leaves the worker with no ownership.
     std::optional<Claim> try_take_claim(std::size_t worker);
+    // Claim only this exact shared FIFO head, never local or peer work.
+    // Once the caller has prepared every other reversible reservation, it
+    // can attempt this final commit. A mismatch, unavailable worker, stale
+    // ticket or stopped coordinator changes neither queues nor ownership.
+    // Success starts a normal strict tenure without changing locality debt.
+    // A Task identifies a logical admission, not a snapshot of its payload;
+    // the caller retains responsibility for canonical continuation versioning.
+    std::optional<Claim> try_take_exact_injection_claim(std::size_t worker, Task expected);
     // Take only the specified peer's local head; does not wait for work
     // and never consumes injection or the caller's own local queue.
     std::optional<Claim> try_steal_claim(std::size_t worker, std::size_t peer);

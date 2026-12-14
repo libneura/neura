@@ -1,6 +1,7 @@
 #include "machine.hpp"
 #include "observable_stream.hpp"
 #include "resident_spawn_authority.hpp"
+#include "resident_fifo_authority.hpp"
 #include "providers.hpp"
 
 #include "addressable.hpp"
@@ -1080,8 +1081,10 @@ class Execution::State {
 
 public:
     State(const nvr::Image& image, std::span<const std::string> arguments, RunLimits limits,
-          std::optional<std::uint32_t> entry = {}, ResidentSpawnAuthority* replay = nullptr)
-        : image_(image), types_(image), limits_(limits), ceiling_steps_(limits.max_steps), resident_spawn_authority_(replay), entry_(entry) {
+          std::optional<std::uint32_t> entry = {}, ResidentSpawnAuthority* replay = nullptr,
+          ResidentFifoAuthority* fifo_trace = nullptr)
+        : image_(image), types_(image), limits_(limits), ceiling_steps_(limits.max_steps), resident_spawn_authority_(replay),
+          resident_fifo_authority_(fifo_trace), entry_(entry) {
         check_device();
         check_task_settings();
         setup_tier();
@@ -1089,6 +1092,7 @@ public:
         else validate_utf8_arguments(arguments);
         arguments_.assign(arguments.begin(), arguments.end());
         if (resident_spawn_authority_) resident_spawn_authority_->attach(image_, arguments_);
+        if (resident_fifo_authority_) resident_fifo_authority_->attach(image_, arguments_);
         plan_shadow(true);
         if (limits_.observable_stream) {
             observable_waits_ = std::make_unique<std::map<std::uint64_t, std::uint64_t>>();
@@ -1118,6 +1122,7 @@ public:
 
     ~State() {
         if (resident_spawn_authority_ && !finished_) resident_spawn_authority_->abandon();
+        if (resident_fifo_authority_ && !finished_) resident_fifo_authority_->abandon();
         if (limits_.observable_stream && !finished_) limits_.observable_stream->abandon();
 #ifndef NEURA_WASM_RUNTIME
         stop_resident_scope();
@@ -1547,6 +1552,19 @@ public:
 
     // A concurrent image needs a positive quantum; reject it before any run state exists.
     void check_task_settings() const {
+        if (resident_fifo_authority_ && (resident_spawn_authority_ || limits_.scheduler_execution !=
+            (resident_fifo_authority_->recording() ? SchedulerExecution::ResidentScopeCohort :
+                                                     SchedulerExecution::ResidentScopeChannels) ||
+            limits_.task_quantum != 1 || limits_.max_tasks != 32 || limits_.max_steps != 100'000 ||
+            limits_.max_frames != RunLimits{}.max_frames || limits_.max_heap_cells != RunLimits{}.max_heap_cells ||
+            limits_.max_stack_cells != RunLimits{}.max_stack_cells || limits_.max_handles != RunLimits{}.max_handles ||
+            limits_.max_pending_requests != RunLimits{}.max_pending_requests ||
+            limits_.max_held_answer_cells != RunLimits{}.max_held_answer_cells ||
+            limits_.max_queued_messages != RunLimits{}.max_queued_messages ||
+            limits_.observer || limits_.block_observer || limits_.join_commit_observer || limits_.host_modes ||
+            limits_.keep_regions_at_end || limits_.reject_first_resident_peer_head ||
+            limits_.reject_first_resident_peer_result))
+            throw std::invalid_argument("resident FIFO transcript requires the closed q1 W3-capture/W1-replay policy");
         if (resident_spawn_authority_ && (limits_.scheduler_execution !=
             (resident_spawn_authority_->close_cohort() ?
                 (resident_spawn_authority_->recording_cohort() ? SchedulerExecution::ResidentScopePairChannels
@@ -1733,7 +1751,8 @@ public:
     try
 #endif
     {
-        if (resident_spawn_authority_ && resident_spawn_authority_->failed())
+        if ((resident_spawn_authority_ && resident_spawn_authority_->failed()) ||
+            (resident_fifo_authority_ && resident_fifo_authority_->failed()))
             throw std::invalid_argument("a refused resident replay cannot advance");
 #ifndef NEURA_WASM_RUNTIME
         require_resident_authority_thread();
@@ -1941,7 +1960,8 @@ public:
     try
 #endif
     {
-        if (resident_spawn_authority_ && resident_spawn_authority_->failed())
+        if ((resident_spawn_authority_ && resident_spawn_authority_->failed()) ||
+            (resident_fifo_authority_ && resident_fifo_authority_->failed()))
             throw std::invalid_argument("a refused resident replay cannot advance");
 #ifndef NEURA_WASM_RUNTIME
         require_resident_authority_thread();
@@ -2004,6 +2024,7 @@ public:
 
     Event fail_step(std::size_t node) {
         if (!active_block_) throw std::logic_error("fail_step() called without a begun step");
+        if (resident_fifo_authority_) resident_fifo_authority_->commit(UINT64_MAX, {}, node);
         const auto graph = std::exchange(active_block_, nullptr)->graph;
         try {
             fault(TrapKind::GraphOverflow, "graph " + std::to_string(graph) + " node " + std::to_string(node));
@@ -3092,6 +3113,7 @@ private:
         // release) is released with it, so no region cell outlives the run.
         if (!limits_.keep_regions_at_end) release_all_regions();
         finished_ = std::move(event);
+        if (resident_fifo_authority_) resident_fifo_authority_->finished();
         stop_tracking_heap();
 #ifndef NEURA_WASM_RUNTIME
         if (resident_spawn_authority_ && !resident_spawn_authority_->failed()) {
@@ -3126,6 +3148,10 @@ private:
         Event event;
         event.kind = Event::Kind::Trapped;
         event.trap = failure.trap;
+        if (resident_fifo_authority_) resident_fifo_authority_->terminal(
+            {scheduler_ ? scheduler_->current : 0, scheduler_ ? scheduler_->ticks : 0, steps_,
+             event.trap.function, event.trap.block}, true,
+            (std::uint64_t(event.trap.kind) << 32) | event.trap.reason, 0, event.trap.detail);
         set_finished(event);
         return event;
     }
@@ -5239,6 +5265,14 @@ private:
         if (limits_.chooser) {
             position = limits_.chooser->choose(scheduler.ticks, scheduler.runnable.size());
             if (position >= scheduler.runnable.size()) position = 0;
+        }
+        if (resident_fifo_authority_) {
+            const auto next = scheduler.runnable[position];
+            const auto& task = scheduler.tasks.at(next);
+            const auto& suspended = task.continuation.suspended();
+            const auto frame = suspended.back();
+            resident_fifo_authority_->select({next, scheduler.ticks + 1, steps_, frame.function, frame.block},
+                                             task.context, scheduler.runnable.size());
         }
         scheduler.current = scheduler.runnable[position];
 #ifndef NEURA_WASM_RUNTIME
@@ -8004,6 +8038,10 @@ private:
         }
         if (scoped_app_escrow_ && !frames_.budgets.empty() && frames_.remaining_steps() < 1)
             call_limit_exceeded();
+        if (resident_fifo_authority_) {
+            const auto frame = frames_.back();
+            resident_fifo_authority_->begin({scheduler_->current, scheduler_->ticks, steps_ + 1, frame.function, frame.block});
+        }
         if (scoped_app_escrow_) charge_scoped_app_steps(1);
         charge_call_steps(1);
         if (scoped_step_budgets_ && !scoped_app_escrow_) charge_scoped_app_steps(1);
@@ -11608,6 +11646,14 @@ private:
                 if (publish_witness && last)
                     resident.stats.first_cohort[i] = {ids[i], tick + i, first_step, steps_,
                                                      lane.plan.function, lane.plan.initial_cursor, chosen.cursor};
+                if (resident_fifo_authority_ && last) {
+                    const ResidentFifoSite site{ids[i], tick + i, steps_, lane.plan.function, chosen.cursor};
+                    if (i == 2 && distinct && lane.result.stop == ReductionStop::Poll)
+                        resident_fifo_authority_->native_proof(site, ResidentFifoAuthority::NativeProof::third_poll);
+                    if (i == 1 && overlap && (lane.result.stop == ReductionStop::Trap ||
+                                             lane.result.stop == ReductionStop::GraphOverflow))
+                        resident_fifo_authority_->native_proof(site, ResidentFifoAuthority::NativeProof::middle_trap);
+                }
                 std::optional<Event> event;
                 if (row.failed_node) event = fail_step(*row.failed_node);
                 else {
@@ -13861,7 +13907,11 @@ private:
 #include "tier_shadow.inc"
 
     std::optional<Event> commit_step(const nvr::Block& block, const BlockPlan& plan) {
-        return commit_exit(block.exits[select(block, plan)]);
+        const auto selected = select(block, plan);
+        if (resident_fifo_authority_) resident_fifo_authority_->commit(
+            (std::uint64_t(block.exits[selected].kind) << 32) | selected,
+            std::span(outputs_).first(image_.graphs[block.graph].outputs.size()));
+        return commit_exit(block.exits[selected]);
     }
 
     std::optional<Event> return_from_frame(std::span<const std::uint64_t> arguments) {
@@ -13876,6 +13926,9 @@ private:
             if (!scopes.empty() && scopes.back().frame_depth == frames_.size()) {
                 fault(TrapKind::InvalidTaskOperation, "return leaves an open scope");
             }
+            if (resident_fifo_authority_ && frames_.size() == 1 && !scheduler_->current)
+                resident_fifo_authority_->terminal({0, scheduler_->ticks, steps_, function, frame.block},
+                                                   false, 0, result, {});
 #ifndef NEURA_WASM_RUNTIME
             if (resident_spawn_authority_ && frames_.size() == 1 && scheduler_->current)
                 prepare_resident_return(arguments, function);
@@ -15259,6 +15312,7 @@ private:
     std::optional<std::uint64_t> scoped_credit_ceiling_{};
     std::uint64_t scoped_credit_generation_ = 0;
     ResidentSpawnAuthority* resident_spawn_authority_ = nullptr;
+    ResidentFifoAuthority* resident_fifo_authority_ = nullptr;
     std::uint32_t resident_spawn_joined_ = 0;
     std::unique_ptr<std::deque<std::uint64_t>> resident_spawn_wake_queue_;
     std::optional<std::deque<Waiter>> resident_close_park_;
@@ -15953,6 +16007,10 @@ Execution::Execution(const nvr::Image& image, std::span<const std::string> argum
 Execution::Execution(const nvr::Image& image, std::span<const std::string> args, RunLimits limits,
                      ResidentSpawnAuthority& replay)
     : state_(std::make_unique<State>(image, args, limits, std::nullopt, &replay)) {}
+
+Execution::Execution(const nvr::Image& image, std::span<const std::string> args, RunLimits limits,
+                     ResidentFifoAuthority& replay)
+    : state_(std::make_unique<State>(image, args, limits, std::nullopt, nullptr, &replay)) {}
 
 ResidentSpawnCut Execution::resident_spawn_cut() const { return state_->resident_spawn_cut(); }
 

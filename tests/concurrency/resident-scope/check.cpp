@@ -379,16 +379,31 @@ void verify_resident_channel_pairs(const nvr::Image& image, const nvr::Image& bu
             } else {
                 const auto& a = stats.first_channel_pair[0];
                 const auto& b = stats.first_channel_pair[1];
-                const auto observed_park = [&](const nvm::ResidentScopeStats::ChannelWake& receipt) {
-                    return std::ranges::any_of(resident.events, [&](const auto& event) {
+                const auto observed_cycle = [&](const nvm::ResidentScopeStats::ChannelWake& receipt) {
+                    const auto last = resident.events.end();
+                    const auto park = std::ranges::find_if(resident.events, [&](const auto& event) {
                         return std::get<0>(event) == nvm::TaskEvent::Kind::Park &&
                             std::get<1>(event) == receipt.park_tick && std::get<2>(event) == receipt.task;
+                    });
+                    if (park == last) return false;
+                    const auto close = std::ranges::find_if(std::next(park), last, [&](const auto& event) {
+                        return std::get<0>(event) == nvm::TaskEvent::Kind::Close &&
+                            std::get<3>(event) == receipt.channel;
+                    });
+                    if (close == last) return false;
+                    const auto wake = std::ranges::find_if(std::next(close), last, [&](const auto& event) {
+                        return std::get<0>(event) == nvm::TaskEvent::Kind::Wake &&
+                            std::get<1>(event) == std::get<1>(*close) && std::get<2>(event) == receipt.task;
+                    });
+                    if (wake == last) return false;
+                    return std::ranges::any_of(std::next(wake), last, [&](const auto& event) {
+                        return std::get<0>(event) == nvm::TaskEvent::Kind::Send && std::get<2>(event) == receipt.task;
                     });
                 };
                 check(stats.channel_pair_overlaps && stats.channel_pair_peer_retired == stats.channel_pair_overlaps &&
                       a.task && b.task && a.task != b.task && a.park_tick != b.park_tick && a.channel == b.channel &&
                       a.outcome == nvr::SchedulerOutcome::Closed && b.outcome == nvr::SchedulerOutcome::Closed &&
-                      observed_park(a) && observed_park(b),
+                      observed_cycle(a) && observed_cycle(b),
                       "two real channel-woken child frames never overlapped before canonical retirement");
             }
             std::cout << "resident channel pair q=" << quantum << " slice=" << slice

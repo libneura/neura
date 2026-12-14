@@ -674,7 +674,6 @@ std::uint32_t strip_index_cast(const Function& f, std::uint32_t v, unsigned widt
 }
 
 bool safe_body_op(const Inst& in) {
-    if ((in.flags & Checked) != 0 && in.op != Op::Budget) return false;
     switch (in.op) {
     case Op::Phi:
     case Op::Const:
@@ -701,6 +700,390 @@ bool safe_body_op(const Inst& in) {
     case Op::Switch: return true;
     default: return false;
     }
+}
+
+std::uint32_t make_checked_lift_bin(Function& f, std::uint32_t block, lift::Opcode op, unsigned width, bool is_signed,
+                                    ValueType type, std::uint32_t a, std::uint32_t b, std::uint32_t state,
+                                    std::uint32_t origin_block, std::uint32_t origin_function,
+                                    bool before_terminator = false) {
+    Inst in;
+    in.op = Op::Lift;
+    in.type = type;
+    in.operands[0] = a;
+    in.operands[1] = b;
+    in.lifted.op = op;
+    in.lifted.width = static_cast<std::uint8_t>(width);
+    in.lifted.is_signed = is_signed;
+    in.state = state;
+    in.flags = Checked;
+    in.origin_block = origin_block;
+    in.origin_function = origin_function;
+    return append_inst(f, block, std::move(in), before_terminator);
+}
+
+// For an ascending bounded induction variable iv (iv < limit or iv <= limit, step +1),
+// strength-reduce:
+//   1. Multiply(iv, scale) — for constant scale (2 <= scale <= max) or loop-invariant variable scale;
+//      if Multiply's sole use is Add(mul, offset) with invariant offset, fuse both into one Phi.
+//   2. Checked Add(iv, offset) — with loop-invariant offset.
+// All endpoints are guarded in the preheader with loop_preflight = true so OSR entries and
+// overflowing inputs safely deoptimize back to the original loop header.
+bool reduce_one_product(Function& f, const Cfg& cfg, const Loop& loop, Counts& counts) {
+    if (head_state(f, loop) == none || loop.latches.size() != 1) return false;
+    const auto h = loop.header;
+    const auto latch = loop.latches.front();
+    if (f.blocks[latch].insts.empty()) return false;
+
+    // Walk header chain h -> ... -> cond_block ending in Branch(cmp) exiting the loop.
+    std::vector<std::uint8_t> in_header(f.blocks.size(), 0);
+    std::uint32_t cond_block = h;
+    std::uint32_t body_start = none;
+    for (std::size_t hops = 0; hops < 8; ++hops) {
+        if (!loop.in_body[cond_block] || in_header[cond_block]) return false;
+        in_header[cond_block] = 1;
+        const auto& succs = f.blocks[cond_block].succs;
+        if (succs.size() == 2) {
+            const bool s0_in = loop.in_body[succs[0]];
+            const bool s1_in = loop.in_body[succs[1]];
+            if (s0_in == s1_in) return false;
+            body_start = s0_in ? succs[0] : succs[1];
+            break;
+        }
+        if (succs.size() != 1 || succs[0] == h) return false;
+        if (f.blocks[succs[0]].preds.size() != 1) return false;
+        cond_block = succs[0];
+    }
+    if (body_start == none || in_header[body_start]) return false;
+
+    const auto& cond_insts = f.blocks[cond_block].insts;
+    if (cond_insts.empty() || f.insts[cond_insts.back()].op != Op::Branch) return false;
+    const auto cmp_id = f.insts[cond_insts.back()].operands[0];
+    if (cmp_id == none || f.insts[cmp_id].op != Op::Lift || (f.insts[cmp_id].flags & Checked) != 0) return false;
+    const auto cmp_inst = f.insts[cmp_id];
+
+    const bool enter_on_true = f.blocks[cond_block].succs[0] == body_start;
+    lift::Opcode cmp_op = cmp_inst.lifted.op;
+    if (!enter_on_true) {
+        switch (cmp_op) {
+        case lift::Opcode::Less: cmp_op = lift::Opcode::GreaterEqual; break;
+        case lift::Opcode::LessEqual: cmp_op = lift::Opcode::Greater; break;
+        case lift::Opcode::Greater: cmp_op = lift::Opcode::LessEqual; break;
+        case lift::Opcode::GreaterEqual: cmp_op = lift::Opcode::Less; break;
+        default: return false;
+        }
+    }
+
+    const Places places(f);
+    const auto& head = f.blocks[h];
+    std::uint32_t back = none;
+    for (std::uint32_t k = 0; k < head.preds.size(); ++k) {
+        if (head.preds[k] == latch) {
+            back = k;
+            break;
+        }
+    }
+    if (back == none) return false;
+
+    const auto is_fixed_phi = [&](std::uint32_t v) {
+        return v != none && places.block[v] == h && f.insts[v].op == Op::Phi &&
+               f.extras[f.insts[v].extra + back] == v;
+    };
+    const auto is_inv = [&](std::uint32_t v, ValueType expected) {
+        if (v == none || f.insts[v].type != expected) return false;
+        if (f.insts[v].op == Op::Const) return true;
+        if (is_fixed_phi(v)) return true;
+        const auto b = places.block[v];
+        return b != none && !loop.in_body[b] && cfg.dominates(b, h);
+    };
+
+    std::uint32_t iv = none;
+    std::uint32_t limit = none;
+    const std::uint32_t lhs = cmp_inst.operands[0];
+    const std::uint32_t rhs = cmp_inst.operands[1];
+    if (lhs != none && places.block[lhs] == h && f.insts[lhs].op == Op::Phi) {
+        iv = lhs;
+        limit = rhs;
+    } else if (rhs != none && places.block[rhs] == h && f.insts[rhs].op == Op::Phi) {
+        iv = rhs;
+        limit = lhs;
+        switch (cmp_op) {
+        case lift::Opcode::Less: cmp_op = lift::Opcode::Greater; break;
+        case lift::Opcode::LessEqual: cmp_op = lift::Opcode::GreaterEqual; break;
+        case lift::Opcode::Greater: cmp_op = lift::Opcode::Less; break;
+        case lift::Opcode::GreaterEqual: cmp_op = lift::Opcode::LessEqual; break;
+        default: return false;
+        }
+    } else {
+        return false;
+    }
+    if (cmp_op != lift::Opcode::Less && cmp_op != lift::Opcode::LessEqual) return false;
+
+    const auto counter = f.insts[iv];
+    if (counter.type.type != Type::Int || counter.type.width < 2 || counter.type.width > 64) return false;
+    const unsigned width = counter.type.width;
+    const bool is_signed = cmp_inst.lifted.is_signed;
+    if (cmp_inst.lifted.width != width) return false;
+    if (!is_inv(limit, counter.type)) return false;
+
+    // All entering operands of iv must have matching type.
+    for (std::uint32_t k = 0; k < head.preds.size(); ++k) {
+        if (k == back) continue;
+        const auto ev = f.extras[counter.extra + k];
+        if (ev == none || f.insts[ev].type != counter.type) return false;
+    }
+
+    // Match ascending unit step iv_next = iv + 1.
+    const auto iv_next_id = f.extras[counter.extra + back];
+    if (iv_next_id == none || places.block[iv_next_id] == none || !loop.in_body[places.block[iv_next_id]]) return false;
+    const auto& increment = f.insts[iv_next_id];
+    if (increment.op != Op::Lift || increment.lifted.width != width ||
+        (increment.lifted.op != lift::Opcode::Add && increment.lifted.op != lift::Opcode::AddWrapping)) {
+        return false;
+    }
+    const auto stride = increment.operands[0] == iv ? increment.operands[1]
+                      : increment.operands[1] == iv ? increment.operands[0]
+                                                    : none;
+    if (stride == none || f.insts[stride].op != Op::Const || f.insts[stride].imm != 1) return false;
+
+    const std::uint64_t maximum = is_signed ? ((std::uint64_t{1} << (width - 1)) - 1)
+                                            : (~std::uint64_t{0} >> (64 - width));
+
+    // Count uses across the function to enable fusing sole-use Multiply into Add(Multiply, offset).
+    std::vector<std::uint32_t> inst_uses(f.insts.size(), 0);
+    std::vector<std::uint32_t> sole_user(f.insts.size(), none);
+    std::vector<std::uint8_t> other_uses(f.insts.size(), 0);
+    for (const auto b : cfg.rpo) {
+        for (const auto id : f.blocks[b].insts) {
+            const auto& in = f.insts[id];
+            for_each_operand(f, in, [&](std::uint32_t v) {
+                if (v < inst_uses.size()) {
+                    ++inst_uses[v];
+                    sole_user[v] = id;
+                }
+            });
+            if (in.guard != none && in.guard < other_uses.size()) other_uses[in.guard] = 1;
+            if (in.state != none) {
+                for_each_state_value(f, in.state, [&](std::uint32_t v) {
+                    if (v < other_uses.size()) other_uses[v] = 1;
+                });
+            }
+        }
+    }
+
+    enum class MatchKind { None, ConstMul, VarOrFusedMul, CheckedAdd };
+    MatchKind match = MatchKind::None;
+    std::uint32_t mul_id = none;
+    std::uint32_t mul_block = none;
+    std::uint32_t add_id = none;
+    std::uint32_t add_block = none;
+    std::uint32_t factor = none;
+    std::uint32_t offset = none;
+
+    // Pass 1: look for Multiply(iv, factor), optionally fused with sole-use Add(mul, offset).
+    for (const auto b : loop.body) {
+        if (in_header[b] || !cfg.dominates(body_start, b)) continue;
+        for (const auto id : f.blocks[b].insts) {
+            const auto& product = f.insts[id];
+            if (product.op != Op::Lift || product.lifted.op != lift::Opcode::Multiply ||
+                product.lifted.is_signed != is_signed || product.lifted.width != width ||
+                product.type != counter.type) {
+                continue;
+            }
+            const auto fac = product.operands[0] == iv ? product.operands[1]
+                           : product.operands[1] == iv ? product.operands[0]
+                                                       : none;
+            if (!is_inv(fac, counter.type)) continue;
+            const bool const_fac = f.insts[fac].op == Op::Const;
+            if (const_fac) {
+                const auto scale = f.insts[fac].imm;
+                if (scale < 2 || scale > maximum) continue;
+            }
+            // Check if sole use is Add(product, inv_offset).
+            std::uint32_t fused_add = none;
+            std::uint32_t fused_add_blk = none;
+            std::uint32_t fused_off = none;
+            if (inst_uses[id] == 1 && !other_uses[id] && sole_user[id] != none) {
+                const auto uid = sole_user[id];
+                const auto ub = places.block[uid];
+                if (ub != none && loop.in_body[ub] && !in_header[ub] && cfg.dominates(body_start, ub)) {
+                    const auto& uin = f.insts[uid];
+                    if (uin.op == Op::Lift &&
+                        (uin.lifted.op == lift::Opcode::Add || uin.lifted.op == lift::Opcode::AddWrapping) &&
+                        uin.lifted.is_signed == is_signed && uin.lifted.width == width &&
+                        uin.type == counter.type) {
+                        const auto off = uin.operands[0] == id ? uin.operands[1]
+                                       : uin.operands[1] == id ? uin.operands[0]
+                                                               : none;
+                        if (off != id && is_inv(off, counter.type) &&
+                            !(is_signed && f.insts[off].op == Op::Const && f.insts[off].imm > maximum)) {
+                            fused_add = uid;
+                            fused_add_blk = ub;
+                            fused_off = off;
+                        }
+                    }
+                }
+            }
+            mul_id = id;
+            mul_block = b;
+            factor = fac;
+            add_id = fused_add;
+            add_block = fused_add_blk;
+            offset = fused_off;
+            match = (const_fac && fused_add == none) ? MatchKind::ConstMul : MatchKind::VarOrFusedMul;
+            break;
+        }
+        if (match != MatchKind::None) break;
+    }
+
+    // Pass 2: if no Multiply matched, look for Checked Add(iv, inv_offset).
+    if (match == MatchKind::None) {
+        for (const auto b : loop.body) {
+            if (in_header[b] || !cfg.dominates(body_start, b)) continue;
+            for (const auto id : f.blocks[b].insts) {
+                const auto& in = f.insts[id];
+                if (in.op != Op::Lift || in.lifted.op != lift::Opcode::Add || (in.flags & Checked) == 0 ||
+                    in.lifted.is_signed != is_signed || in.lifted.width != width || in.type != counter.type) {
+                    continue;
+                }
+                const auto off = in.operands[0] == iv ? in.operands[1]
+                               : in.operands[1] == iv ? in.operands[0]
+                                                      : none;
+                if (off == iv || !is_inv(off, counter.type)) continue;
+                if (f.insts[off].op == Op::Const && (f.insts[off].imm <= 1 || (is_signed && f.insts[off].imm > maximum))) {
+                    continue;
+                }
+                add_id = id;
+                add_block = b;
+                offset = off;
+                match = MatchKind::CheckedAdd;
+                break;
+            }
+            if (match != MatchKind::None) break;
+        }
+    }
+    if (match == MatchKind::None) return false;
+
+    // Record invariant metadata BEFORE make_preheader mutates header preds/phis.
+    const bool limit_fixed_phi = is_fixed_phi(limit);
+    const bool limit_const = f.insts[limit].op == Op::Const;
+    const std::uint64_t limit_imm = limit_const ? f.insts[limit].imm : 0;
+    const bool factor_fixed_phi = factor != none && is_fixed_phi(factor);
+    const bool factor_const = factor != none && f.insts[factor].op == Op::Const;
+    const std::uint64_t factor_imm = factor_const ? f.insts[factor].imm : 0;
+    const bool offset_fixed_phi = offset != none && is_fixed_phi(offset);
+    const bool offset_const = offset != none && f.insts[offset].op == Op::Const;
+    const std::uint64_t offset_imm = offset_const ? f.insts[offset].imm : 0;
+
+    const auto pre = make_preheader(f, loop);
+    const auto initial = entry_operand(f, loop, iv);
+    const auto state = preheader_state(f, loop, pre);
+    f.states[state].loop_preflight = true;
+
+    const auto pre_ob = f.blocks[pre].origin_block;
+    const auto pre_of = f.blocks[pre].origin_function;
+    const auto latch_ob = f.blocks[latch].origin_block;
+    const auto latch_of = f.blocks[latch].origin_function;
+
+    const auto materialize_pre = [&](std::uint32_t v, bool fixed, bool is_c, std::uint64_t imm) {
+        if (fixed) return entry_operand(f, loop, v);
+        if (is_c) return make_const(f, pre, imm, width, pre_ob, pre_of, true);
+        return v;
+    };
+    const auto guard_ule = [&](std::uint32_t lhs_v, std::uint32_t rhs_v) {
+        const auto cmp = make_lift_bin(f, pre, lift::Opcode::LessEqual, width, false, {Type::Int, 1},
+                                       lhs_v, rhs_v, pre_ob, pre_of, true);
+        make_guard(f, pre, cmp, state, pre_ob, pre_of, true);
+    };
+
+    const auto limit_pre = materialize_pre(limit, limit_fixed_phi, limit_const, limit_imm);
+
+    // For iv <= limit, ensure limit < max so iv + 1 cannot wrap on the final iteration.
+    if (cmp_op == lift::Opcode::LessEqual) {
+        const auto cmax_lt = make_const(f, pre, maximum, width, pre_ob, pre_of, true);
+        const auto ok_lt = make_lift_bin(f, pre, lift::Opcode::Less, width, is_signed, {Type::Int, 1},
+                                         limit_pre, cmax_lt, pre_ob, pre_of, true);
+        make_guard(f, pre, ok_lt, state, pre_ob, pre_of, true);
+    }
+
+    std::uint32_t start = none;
+    std::uint32_t step_val = none;
+    std::uint32_t target_id = none;
+    std::uint32_t target_block = none;
+
+    if (match == MatchKind::ConstMul) {
+        const auto factor_pre = materialize_pre(factor, false, true, factor_imm);
+        const auto bound = make_const(f, pre, maximum / factor_imm, width, pre_ob, pre_of, true);
+        // Unsigned comparison also rejects a negative signed endpoint.
+        guard_ule(initial, bound);
+        guard_ule(limit_pre, bound);
+        start = make_lift_bin(f, pre, lift::Opcode::Multiply, width, is_signed, counter.type,
+                              initial, factor_pre, pre_ob, pre_of, true);
+        step_val = factor_pre;
+        target_id = mul_id;
+        target_block = mul_block;
+        ++counts["strength.induction_product"];
+    } else if (match == MatchKind::VarOrFusedMul) {
+        const auto factor_pre = materialize_pre(factor, factor_fixed_phi, factor_const, factor_imm);
+        const auto offset_pre = offset != none ? materialize_pre(offset, offset_fixed_phi, offset_const, offset_imm) : none;
+        if (is_signed) {
+            const auto cmax = make_const(f, pre, maximum, width, pre_ob, pre_of, true);
+            guard_ule(initial, cmax);
+            guard_ule(limit_pre, cmax);
+            if (!factor_const) guard_ule(factor_pre, cmax);
+            if (offset != none && !offset_const) guard_ule(offset_pre, cmax);
+        }
+        const auto start_mul = make_checked_lift_bin(f, pre, lift::Opcode::Multiply, width, is_signed, counter.type,
+                                                     initial, factor_pre, state, pre_ob, pre_of, true);
+        const auto end_mul = make_checked_lift_bin(f, pre, lift::Opcode::Multiply, width, is_signed, counter.type,
+                                                   limit_pre, factor_pre, state, pre_ob, pre_of, true);
+        if (add_id != none) {
+            start = make_checked_lift_bin(f, pre, lift::Opcode::Add, width, is_signed, counter.type,
+                                          start_mul, offset_pre, state, pre_ob, pre_of, true);
+            (void)make_checked_lift_bin(f, pre, lift::Opcode::Add, width, is_signed, counter.type,
+                                        end_mul, offset_pre, state, pre_ob, pre_of, true);
+            std::erase(f.blocks[mul_block].insts, mul_id);
+            target_id = add_id;
+            target_block = add_block;
+        } else {
+            start = start_mul;
+            target_id = mul_id;
+            target_block = mul_block;
+        }
+        step_val = factor_pre;
+        ++counts["strength.induction_product"];
+    } else { // MatchKind::CheckedAdd
+        const auto offset_pre = materialize_pre(offset, offset_fixed_phi, offset_const, offset_imm);
+        if (is_signed) {
+            const auto cmax = make_const(f, pre, maximum, width, pre_ob, pre_of, true);
+            guard_ule(initial, cmax);
+            guard_ule(limit_pre, cmax);
+            if (!offset_const) guard_ule(offset_pre, cmax);
+        }
+        start = make_checked_lift_bin(f, pre, lift::Opcode::Add, width, is_signed, counter.type,
+                                      initial, offset_pre, state, pre_ob, pre_of, true);
+        (void)make_checked_lift_bin(f, pre, lift::Opcode::Add, width, is_signed, counter.type,
+                                    limit_pre, offset_pre, state, pre_ob, pre_of, true);
+        step_val = make_const(f, latch, 1, width, latch_ob, latch_of, true);
+        target_id = add_id;
+        target_block = add_block;
+        ++counts["strength.induction_offset"];
+    }
+
+    const auto next = make_lift_bin(f, latch, lift::Opcode::AddWrapping, width, is_signed, counter.type,
+                                    target_id, step_val, latch_ob, latch_of, true);
+    Inst phi;
+    phi.op = Op::Phi;
+    phi.type = counter.type;
+    phi.origin_block = f.blocks[h].origin_block;
+    phi.origin_function = f.blocks[h].origin_function;
+    phi.extra = static_cast<std::uint32_t>(f.extras.size());
+    phi.count = static_cast<std::uint32_t>(f.blocks[h].preds.size());
+    for (const auto pred : f.blocks[h].preds) f.extras.push_back(pred == pre ? start : next);
+
+    std::erase(f.blocks[target_block].insts, target_id);
+    f.blocks[h].insts.insert(f.blocks[h].insts.begin(), target_id);
+    f.insts[target_id] = std::move(phi);
+    return true;
 }
 
 bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Counts& counts,
@@ -875,6 +1258,7 @@ bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Coun
     std::map<std::uint32_t, std::uint64_t> block_c_steps;
     std::map<std::uint32_t, std::uint64_t> block_k_steps;
     bool has_interior_budget = false;
+    bool has_checked_body_op = false;
     std::set<std::uint32_t> written_datas;
     std::set<std::uint32_t> read_datas;
     bool all_write_datas_inv = true;
@@ -894,6 +1278,7 @@ bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Coun
             const auto& in = f.insts[id];
             if (!safe_body_op(in)) return false;
             if (in.op == Op::Budget) has_interior_budget = true;
+            else if ((in.flags & Checked) != 0) has_checked_body_op = true;
             if (in.op == Op::CounterAdd) {
                 if (is_c_val[in.operands[0]]) {
                     is_c_val[id] = 1;
@@ -974,20 +1359,41 @@ bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Coun
             }
         }
     }
-    // Also check FrameStates outside the loop don't reference header_chain temps (except header phis and c_after_header).
-    for (std::uint32_t s = 0; s < f.states.size(); ++s) {
-        // Only care about states used outside header_chain & body (interior Budgets will be deleted).
-        bool used_outside = false;
-        for (const auto b : cfg.rpo) {
-            if (loop.in_body[b]) continue;
-            for (const auto id : f.blocks[b].insts) {
-                if (f.insts[id].state == s) used_outside = true;
+    // Also check FrameStates outside the loop and in body_blocks don't reference header_chain temps
+    // (except header phis and c_after_header), and that no state shared between body and outside
+    // references header phis or c_after_header.
+    const auto mark_callers = [&](std::vector<std::uint8_t>& marks) {
+        for (std::uint32_t s = 0; s < f.states.size(); ++s) {
+            if (!marks[s]) continue;
+            for (auto cur = f.states[s].caller; cur != none && cur < f.states.size() && !marks[cur];
+                 cur = f.states[cur].caller) {
+                marks[cur] = 1;
             }
         }
-        if (!used_outside) continue;
+    };
+    std::vector<std::uint8_t> init_outside_state(f.states.size(), 0);
+    std::vector<std::uint8_t> init_body_state(f.states.size(), 0);
+    for (const auto b : cfg.rpo) {
+        if (!loop.in_body[b]) {
+            for (const auto id : f.blocks[b].insts) {
+                if (f.insts[id].state != none) init_outside_state[f.insts[id].state] = 1;
+            }
+        } else if (!in_header[b]) {
+            for (const auto id : f.blocks[b].insts) {
+                const auto& in = f.insts[id];
+                if (in.op != Op::Budget && in.state != none) init_body_state[in.state] = 1;
+            }
+        }
+    }
+    mark_callers(init_outside_state);
+    mark_callers(init_body_state);
+    for (std::uint32_t s = 0; s < f.states.size(); ++s) {
+        if (!init_outside_state[s] && !init_body_state[s]) continue;
+        const bool shared = init_outside_state[s] && init_body_state[s];
         const auto& st = f.states[s];
         const auto check_sv = [&](std::uint32_t v) {
             if (v == none || places.block[v] == none || !in_header[places.block[v]]) return true;
+            if (shared) return false;
             if (f.insts[v].op == Op::Phi && places.block[v] == h) return true;
             if (v == c_after_header) return true;
             return false;
@@ -1002,7 +1408,8 @@ bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Coun
     }
 
     // Check profitability: either removes dead-in-loop phis, removes interior budgets,
-    // hoists invariant LoadElements, adds alias guards, or promotes carried elements.
+    // hoists invariant LoadElements, adds alias guards, promotes carried elements,
+    // or rotates a compact straight-line counted loop to eliminate per-iteration Budget.
     // Find which header phis are actually used inside body_blocks (ignoring interior Budgets).
     std::set<std::uint32_t> body_used_phis;
     body_used_phis.insert(iv);
@@ -1021,6 +1428,7 @@ bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Coun
             } else if (in.op == Op::Gather) {
                 for (std::uint32_t j = 0; j < in.count; j += 2) mark(f.extras[in.extra + j]);
             }
+            if (in.state != none) for_each_state_value(f, in.state, mark);
         }
     }
     // Transitive closure over kept header phis whose latch operand is another header phi.
@@ -1086,7 +1494,7 @@ bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Coun
         std::uint32_t disjoint_inv_base = none; // if != none, guard (init > disjoint_inv_base)
     };
     std::vector<Promoted> promoted;
-    if (straight_line && all_write_datas_inv) {
+    if (straight_line && all_write_datas_inv && !has_checked_body_op) {
         std::set<std::pair<std::uint32_t, std::uint32_t>> seen_keys;
         for (const auto b : body_blocks) {
             for (const auto id : f.blocks[b].insts) {
@@ -1604,6 +2012,32 @@ bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Coun
     if (c_after_header != c_phi) {
         std::map<std::uint32_t, std::uint32_t> body_c_map{{c_after_header, c_body_after_hdr}};
         for (const auto b : body_blocks) remap_block(b, body_c_map);
+        std::vector<std::uint8_t> body_state(f.states.size(), 0);
+        for (const auto b : body_blocks) {
+            for (const auto id : f.blocks[b].insts) {
+                if (f.insts[id].state != none) body_state[f.insts[id].state] = 1;
+            }
+        }
+        mark_callers(body_state);
+        for (std::uint32_t s = 0; s < f.states.size(); ++s) {
+            if (!body_state[s]) continue;
+            auto& st = f.states[s];
+            const auto sub = [&](std::uint32_t& v) {
+                if (v == c_after_header) v = c_body_after_hdr;
+            };
+            sub(st.blocks);
+            sub(st.kernel_steps);
+            for (auto& sl : st.slots) {
+                if (sl.kind == StateSlot::Kind::Value) {
+                    auto v = static_cast<std::uint32_t>(sl.value);
+                    sub(v);
+                    sl.value = v;
+                }
+            }
+            for (auto& fl : st.flags) {
+                if (fl.kind == StateFlag::Kind::Value) sub(fl.value);
+            }
+        }
     }
     std::vector<std::uint8_t> is_loop_or_new(f.blocks.size(), 0);
     is_loop_or_new[h] = 1;
@@ -1664,6 +2098,26 @@ bool rotate_and_promote_loop(Function& f, const Cfg& cfg, const Loop& loop, Coun
 }
 
 } // namespace
+
+bool reduce_induction_products(Function& f, Counts& counts, std::span<const LoopSite> checked_loops) {
+    std::vector<std::uint32_t> headers;
+    {
+        const Cfg cfg(f);
+        for (const auto& loop : find_loops(f, cfg)) headers.push_back(loop.header);
+    }
+    bool any = false;
+    for (const auto header : headers) {
+        for (unsigned iter = 0; iter < 6; ++iter) {
+            const Cfg cfg(f);
+            const auto loops = find_loops(f, cfg);
+            const auto found = std::find_if(loops.begin(), loops.end(), [&](const Loop& l) { return l.header == header; });
+            if (found == loops.end() || loop_preflight_disabled(f, *found, checked_loops)) break;
+            if (!reduce_one_product(f, cfg, *found, counts)) break;
+            any = true;
+        }
+    }
+    return any;
+}
 
 bool optimize_loop_elements(const nvr::Image&, Function& f, Counts& counts, std::span<const LoopSite> checked_loops) {
     bool any = false;

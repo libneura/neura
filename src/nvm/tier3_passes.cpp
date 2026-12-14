@@ -1314,6 +1314,11 @@ void optimize(const nvr::Image& image, Function& f, bool verify_each, std::span<
     run("loop-invariant code motion", [&] { hoist_invariants(image, f, counts, checked_loops); });
     run("value numbering", [&] { number_values(f, counts); });
     run("guarded heap bounds", [&] { guard_heap_bounds(f, counts, checked_loops); });
+    if (reduce_induction_products(f, counts, checked_loops)) {
+        compact(f);
+        check("induction strength reduction");
+        run("value numbering", [&] { number_values(f, counts); });
+    }
     if (optimize_loop_elements(image, f, counts, checked_loops)) {
         compact(f);
         prune_sparse();

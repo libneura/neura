@@ -3,6 +3,7 @@
 #include "addressable.hpp"
 #include "graph_device.hpp"
 #include "heap.hpp"
+#include "released_handles.hpp"
 #include "run_support.hpp"
 #include "scalar_text.hpp"
 #include "tier1.hpp"
@@ -5130,72 +5131,6 @@ private:
     std::uint64_t region_serial_ = 0;
     std::vector<std::uint64_t> static_handles_;
     mutable std::optional<std::vector<std::string>> policy_names_;
-    class ReleasedHandles {
-    public:
-        void note(std::uint64_t handle) {
-            if (!dirty_) {
-                if (intervals_.empty()) {
-                    intervals_.emplace_back(handle, handle);
-                    return;
-                }
-                auto& back = intervals_.back();
-                if (handle == back.second + 1) {
-                    ++back.second;
-                    return;
-                }
-                if (handle > back.second + 1) {
-                    intervals_.emplace_back(handle, handle);
-                    return;
-                }
-                dirty_ = true;
-            }
-            intervals_.emplace_back(handle, handle);
-        }
-
-        bool contains(std::uint64_t handle) const {
-            if (intervals_.empty()) return false;
-            compact();
-            auto at = std::upper_bound(
-                intervals_.begin(), intervals_.end(), handle,
-                [](std::uint64_t key, const std::pair<std::uint64_t, std::uint64_t>& entry) {
-                    return key < entry.first;
-                });
-            if (at == intervals_.begin()) return false;
-            --at;
-            return handle <= at->second;
-        }
-
-        std::size_t size() const {
-            compact();
-            return intervals_.size();
-        }
-
-        bool operator!=(const ReleasedHandles& other) const {
-            compact();
-            other.compact();
-            return intervals_ != other.intervals_;
-        }
-
-    private:
-        void compact() const {
-            if (!dirty_) return;
-            std::sort(intervals_.begin(), intervals_.end());
-            std::size_t out = 0;
-            for (const auto& cur : intervals_) {
-                if (out == 0 || cur.first > intervals_[out - 1].second + 1) {
-                    intervals_[out++] = cur;
-                } else if (cur.second > intervals_[out - 1].second) {
-                    intervals_[out - 1].second = cur.second;
-                }
-            }
-            intervals_.resize(out);
-            dirty_ = false;
-        }
-
-        mutable std::vector<std::pair<std::uint64_t, std::uint64_t>> intervals_;
-        mutable bool dirty_ = false;
-    };
-
     ReleasedHandles released_handles_;
     FleetHeapCells* fleet_heap_ = nullptr;
     // The largest live heap size the run reached, in cells.

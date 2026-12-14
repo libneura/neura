@@ -4,6 +4,7 @@
 
 #include "ir-optimization/support.hpp"
 #include "nvm/heap.hpp"
+#include "nvm/released_handles.hpp"
 
 #include <algorithm>
 #include <array>
@@ -51,6 +52,41 @@ NEURA_TEST(heap, handles_count_up_and_are_never_reused) {
     check_equal(heap.next_live(0), b, "first live handle");
     check_equal(heap.next_live(b), c, "next live handle");
     check_equal(heap.next_live(c), std::uint64_t{0}, "no live handle after the last");
+}
+
+NEURA_TEST(heap, nested_region_releases_keep_tracking_bounded_without_lookups) {
+    nvm::ReleasedHandles released;
+    constexpr std::uint64_t last_handle = 32'768;
+    for (std::uint64_t outer = 1; outer < last_handle; outer += 2) {
+        released.note(outer + 1);
+        check_equal(released.size(), outer == 1 ? std::size_t{1} : std::size_t{2},
+                    "the inner release adds one interval");
+        released.note(outer);
+        check_equal(released.size(), std::size_t{1}, "the outer release joins the intervals immediately");
+    }
+    check(released.contains(1) && released.contains(last_handle), "both interval endpoints were released");
+    check(!released.contains(0) && !released.contains(last_handle + 1), "handles outside the interval were not released");
+}
+
+NEURA_TEST(heap, released_handle_intervals_preserve_gaps_and_merge_out_of_order) {
+    nvm::ReleasedHandles released;
+    constexpr auto maximum = std::numeric_limits<std::uint64_t>::max();
+    for (const auto handle : {maximum, maximum - 1, std::uint64_t{6}, std::uint64_t{8}, std::uint64_t{5}}) {
+        released.note(handle);
+    }
+    check_equal(released.size(), std::size_t{3}, "sparse releases keep three intervals");
+    check(!released.contains(7) && !released.contains(9) && !released.contains(maximum - 2), "gaps stay absent");
+    released.note(7);
+    released.note(6);
+    released.note(maximum);
+    check_equal(released.size(), std::size_t{2}, "filling a gap joins its neighbors and duplicates change nothing");
+
+    nvm::ReleasedHandles ordered;
+    for (const auto handle : {std::uint64_t{5}, std::uint64_t{6}, std::uint64_t{7}, std::uint64_t{8}, maximum - 1, maximum}) {
+        ordered.note(handle);
+    }
+    check(released == ordered, "release order does not affect the tracked set");
+    check(released.contains(7) && released.contains(maximum), "merged and maximum handles are present");
 }
 
 NEURA_TEST(heap, retained_cell_storage_has_independent_reachability) {

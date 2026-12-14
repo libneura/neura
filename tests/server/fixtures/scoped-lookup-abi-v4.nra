@@ -9,4 +9,4 @@ export let ScopedLookup = module (
     export let chunk = func(ticket: uint64, body: string) -> Done host("neura.service.scoped.lookup.chunk", 4);
     export let read_i64 = func(ticket: uint64, key: uint64) -> Lookup host("neura.service.scoped.lookup.read_i64", 4);
     export let close = func(ticket: uint64) -> Done host("neura.service.scoped.lookup.close", 4);
-);diff --git a/tests/server/fixtures/scoped-lookup-app-v4.nra b/tests/server/fixtures/scoped-lookup-app-v4.nra
+);

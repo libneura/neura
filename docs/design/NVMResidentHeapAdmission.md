@@ -93,3 +93,26 @@ handle exhaustion. A foreign thread cannot advance a live execution
 before the established authority's next turn. This remains a
 one-worker internal reference-authority mode, with no native access to
 a shared heap and no new allocation or collection policy.
+
+## Paired frame loans
+
+The independent W2 handoff profile enrolls exactly two distinct
+physical worker indices under one authority. It does not use one
+heap gate per lane: that would allow one gate to incorrectly approve
+an allocation while the other held a raw frame.
+
+Both exact offers are checked and published under the same mutex, or
+neither is published. A ready offer names its physical index; an
+enrollment cannot claim the other worker's ticket even if it has
+the complete numeric source stamp. One returned (or revoked) loan
+does not admit heap access while the other is outstanding. The
+authority must restore both real frames and retire both root
+packets, then retire the ordered pair together. There is no partial
+frame retirement or copied-input mode under W2.
+
+The paired guard fixture uses two real workers and an actual Heap.
+It covers partial enrollment, duplicate task identity, wrong worker,
+stale generation, partial return, one-side revocation with the other
+worker still owning its frame, and refusal before any new handle
+is minted. It does not attach W2 to the VM; it preserves the current
+W1 dispatcher and leaves runtime overlap to a separate qualification.

@@ -419,7 +419,7 @@ struct PreparedSpawnEvidence {
 };
 
 // Private interpreter execution policy. No CLI, SDK or default-mode promise.
-enum class SchedulerExecution : std::uint8_t { Reference, ResidentScope, ResidentScopePair, ResidentScopeChannels, ResidentScopePairChannels };
+enum class SchedulerExecution : std::uint8_t { Reference, ResidentScope, ResidentScopePair, ResidentScopeChannels, ResidentScopePairChannels, ResidentScopeReduction };
 
 struct ResidentScopeStats {
     struct ChannelWake {
@@ -445,6 +445,10 @@ struct ResidentScopeStats {
     std::array<ChannelWake, 2> first_channel_pair{};
     std::uint64_t capsule_rooted_children = 0, capsule_cross_function_overlaps = 0;
     std::uint64_t stale_capsule_receipts_refused = 0;
+    std::uint64_t reductions_issued = 0, reduction_blocks = 0, multi_block_reductions = 0;
+    std::uint64_t reduction_budget_refusals = 0, reduction_cancel_refusals = 0;
+    std::uint64_t reduction_poll_stops = 0, reduction_overflows = 0, reduction_traps = 0;
+    std::uint64_t reduction_branch_steps = 0;
 };
 
 struct RunLimits {

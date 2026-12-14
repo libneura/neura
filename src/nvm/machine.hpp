@@ -416,7 +416,7 @@ struct PreparedSpawnEvidence {
 };
 
 // Private interpreter execution policy. No CLI, SDK or default-mode promise.
-enum class SchedulerExecution : std::uint8_t { Reference, ResidentScope, ResidentScopePair };
+enum class SchedulerExecution : std::uint8_t { Reference, ResidentScope, ResidentScopePair, ResidentScopeChannels };
 
 struct ResidentScopeStats {
     std::uint64_t workers_started = 0, workers_joined = 0;
@@ -428,6 +428,9 @@ struct ResidentScopeStats {
     std::uint64_t pairs_issued = 0, paired_graph_overlaps = 0;
     std::uint64_t peer_steps_retired = 0, peer_steps_revoked = 0;
     std::uint64_t pair_budget_refusals = 0, pair_cancel_refusals = 0, pair_head_refusals = 0;
+    std::uint64_t send_parks = 0, receive_parks = 0;
+    std::uint64_t channel_delivered = 0, channel_closed = 0, channel_cancelled = 0;
+    std::uint64_t late_channel_wakes_refused = 0, stopped_channel_waits = 0;
 };
 
 struct RunLimits {

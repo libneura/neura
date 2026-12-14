@@ -52,7 +52,7 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
              std::span<const std::string> args, std::uint64_t steps = 100'000, std::uint64_t task_cap = 32,
              std::uint64_t max_heap = std::uint64_t{1} << 26,
              std::uint64_t max_handles = std::uint64_t{1} << 32,
-             bool pair = false, bool stale_head = false, bool stale_result = false) {
+             bool pair = false, bool stale_head = false, bool stale_result = false, bool channels = false) {
     Snapshot result;
     Observer observer;
     auto limits = settings(native, steps, task_cap, quantum);
@@ -62,6 +62,10 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
         limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopePair;
         limits.reject_first_resident_peer_head = stale_head;
         limits.reject_first_resident_peer_result = stale_result;
+    }
+    if (channels) {
+        check(native && !pair, "resident channel test requested incompatible modes");
+        limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopeChannels;
     }
     limits.schedule = &result.schedule;
     limits.observer = &observer;
@@ -251,11 +255,91 @@ void verify_actual_pairs(const nvr::Image& image, const nvr::Image& controls) {
     reject(image, mode, "pair profile");
 }
 
+void verify_resident_channels(const nvr::Image& image, const nvr::Image& buffered) {
+    constexpr auto heap = std::uint64_t{1} << 26;
+    constexpr auto handles = std::uint64_t{1} << 32;
+    const auto channel_run = [&](const nvr::Image& media, unsigned slice, unsigned quantum,
+                                 std::span<const std::string> args, std::uint64_t steps = 100'000) {
+        return run(media, true, slice, quantum, args, steps, 32, heap, handles, false, false, false, true);
+    };
+    for (unsigned quantum : {1U, 2U, 7U}) {
+        for (unsigned slice : {0U, 1U, 7U}) {
+            const auto oracle = run(image, false, slice, quantum, {});
+            const auto resident = channel_run(image, slice, quantum, {});
+            same(oracle, resident);
+            const auto& stats = *resident.native;
+            check(resident.outcome.kind == nvm::Event::Kind::Completed && resident.outcome.status == 0 &&
+                  stats.workers_started == 1 && stats.workers_joined == 1 && stats.completed == 9 &&
+                  stats.send_parks == 4 && stats.receive_parks == 4 && stats.channel_delivered == 4 &&
+                  stats.channel_closed == 2 && stats.channel_cancelled == 2 && !stats.stopped_channel_waits &&
+                  stats.late_channel_wakes_refused == 8 && stats.stale_wakes_refused == 1 &&
+                  stats.parked == stats.woken && stats.late_wakes_refused == stats.woken &&
+                  stats.rooted_worker_blocks == stats.returned_frame_packets &&
+                  stats.worker_child_graphs && !stats.pairs_issued,
+                  "ordinary channel source did not exercise exact native parks and canonical FIFO outcomes");
+            std::cout << "resident channels q=" << quantum << " slice=" << slice
+                      << " send_parks=" << stats.send_parks << " recv_parks=" << stats.receive_parks
+                      << " delivered=" << stats.channel_delivered << " closed=" << stats.channel_closed
+                      << " cancelled=" << stats.channel_cancelled
+                      << " stale_after_reacquisition=" << stats.late_channel_wakes_refused << '\n';
+        }
+    }
+    const std::array<std::string, 1> deadlock{"deadlock"};
+    const auto stuck_oracle = run(image, false, 1, 2, deadlock);
+    const auto stuck = channel_run(image, 1, 2, deadlock);
+    same(stuck_oracle, stuck);
+    check(stuck.outcome.kind == nvm::Event::Kind::Trapped && stuck.outcome.trap.kind == nvm::TrapKind::Deadlock &&
+          stuck.native->workers_joined == 1 && stuck.native->stopped_channel_waits == 3 &&
+          !stuck.native->channel_delivered && stuck.native->rooted_worker_blocks == stuck.native->returned_frame_packets,
+          "deadlock did not release the one native worker and all three exact pending channel waits");
+    std::uint64_t cut_after_park = 0;
+    {
+        auto mode = settings(true, 100'000, 32, 2);
+        mode.scheduler_execution = nvm::SchedulerExecution::ResidentScopeChannels;
+        nvm::Execution execution(image, std::span<const std::string>{}, mode);
+        while (!execution.resident_scope_stats() || !execution.resident_scope_stats()->send_parks)
+            check(!execution.advance_slice(1), "compiled fixture did not park before its resource cut");
+        cut_after_park = execution.steps();
+        // The destructor must drain a run with an outstanding channel wait.
+    }
+    const auto limited_oracle = run(image, false, 1, 2, {}, cut_after_park);
+    const auto limited = channel_run(image, 1, 2, {}, cut_after_park);
+    same(limited_oracle, limited);
+    check(limited.outcome.trap.kind == nvm::TrapKind::StepLimit && limited.native->workers_joined == 1 &&
+          limited.native->stopped_channel_waits == 1 && !limited.native->channel_delivered,
+          "resource exhaustion changed the canonical trap or leaked an unresolved waiter");
+
+    const auto rejected = channel_run(buffered, 1, 1, {});
+    check(rejected.outcome.kind == nvm::Event::Kind::Trapped &&
+          rejected.outcome.trap.kind == nvm::TrapKind::InvalidTaskOperation &&
+          rejected.outcome.trap.detail.find("capacity must be zero") != std::string::npos &&
+          rejected.native->workers_joined == 1 && !rejected.native->parked &&
+          !std::ranges::any_of(rejected.events, [](const auto& event) {
+              const auto kind = std::get<0>(event);
+              return kind == nvm::TaskEvent::Kind::Close || kind == nvm::TaskEvent::Kind::Send ||
+                     kind == nvm::TaskEvent::Kind::Receive;
+          }), "nonzero real compiled channel capacity was not refused before any channel effect");
+    const auto ordinary_buffered = run(buffered, false, 1, 1, {});
+    check(ordinary_buffered.outcome.kind == nvm::Event::Kind::Completed && ordinary_buffered.outcome.status == 0,
+          "bounded mode modified the reference scheduler's valid buffered behavior");
+
+    const auto oracle = settings(false, 100'000, 32, 1);
+    auto limits = settings(true, 100'000, 32, 1);
+    limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopePair;
+    reject(image, limits, "unsupported scheduling operation");
+    limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopeChannels;
+    const auto resident_trace = nvm::record(image, {}, {}, limits);
+    const auto reference_trace = nvm::record(image, {}, {}, oracle);
+    check(nvm::write_trace(resident_trace) == nvm::write_trace(reference_trace) &&
+          nvm::replay(image, resident_trace, {}, oracle).matches,
+          "ordinary native channel waits changed the archive or legacy reference replay");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        check(argc == 7, "expected resident-scope, host, channel, recursive, heap-pressure, and pair controls");
+        check(argc == 8, "expected resident-scope, host, buffered channel, recursive, heap-pressure, pair and FIFO controls");
         const auto image = load(argv[1]);
         const auto pressure = load(argv[5]);
         const auto controls = load(argv[6]);
@@ -409,6 +493,7 @@ int main(int argc, char** argv) {
             });
         }
         verify_actual_pairs(image, controls);
+        verify_resident_channels(load(argv[7]), unsupported);
         return 0;
     } catch (const std::exception& failure) {
         std::cerr << failure.what() << '\n';

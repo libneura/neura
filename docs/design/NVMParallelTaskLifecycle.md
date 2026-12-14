@@ -1052,3 +1052,29 @@ prefix before authority retirement, but only an accepted complete wave
 registers the Join waits. In the injected refusal, workers may have
 performed a valid bounded steal while the authority has not installed
 any of that wave's Join waits.
+
+### Internal resident ordinary rendezvous
+
+`ResidentScopeChannels` is a separate, one-native-worker diagnostic
+execution policy for verified host-free Tier-0 scoped images. The authority
+owns scheduler records, wait queues and channel effects. The worker owns a
+bounded frame loan for eligible scalar graph evaluation only. It returns
+the frame before any channel effect can commit or park.
+
+The policy admits ordinary signed 32-bit integer sends, receives, takes and
+closes; it does not admit select, timers, buffered or try operations, or
+host or replay-observer effects. Image validation checks scalar types.
+Compiled generic channel constructors can compute capacity, so the
+checked open rejects any nonzero decoded capacity before publishing the
+channel record. The reference policy retains its original channel
+operations; the two-resident policy remains channel-free.
+
+A strict native wait mirrors the published suspended continuation. The
+task ID, park decision tick, direction and channel handle must still match
+before the authority consumes the registration. A turn can park only once.
+Handoff and close use canonical FIFO order; cancellation removes the
+exact member without reordering the remaining waiters. The authority
+writes the outcome and transfers any value into canonical state before the
+strict wait publishes readiness at the injection tail. A spent native
+receipt cannot resume a task after reacquisition. Stop joins the worker
+and retires pending waits without repeating the language operation.

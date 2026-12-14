@@ -1,0 +1,64 @@
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+const receive = func(input: channels.Receiver<int>) -> int {
+    return match (input.receive()) {
+        channels.Received.Value(value) => value,
+        channels.Received.Closed => -100,
+        channels.Received.Cancelled => -101,
+    };
+};
+
+const send = func(out: channels.Sender<int>, value: int) -> int {
+    return match (out.send(value)) {
+        channels.SendOutcome.Sent => 1,
+        channels.SendOutcome.Closed => -200,
+        channels.SendOutcome.Cancelled => -201,
+    };
+};
+
+const givePeersTurns = func() -> int {
+    let sum = 0;
+    for (let i = 0; i < 120; i++) { sum += i; }
+    return sum;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let (send0, recv0, close0) = channels.open<int>(0);
+        let (send1, recv1, close1) = channels.open<int>(0);
+        scope {
+            let a = spawn send(send0, -41);
+            let b = spawn send(send0, 19);
+            if (givePeersTurns() != 7140) { return program.ExitCode.Failure; }
+            if (args.length > 0) {
+                // Leave the first pair parked; root now waits on an unrelated channel.
+                let _ = receive(recv1);
+                return program.ExitCode.Failure;
+            }
+            if (receive(recv0) != -41 || receive(recv0) != 19 ||
+                a.join() != 1 || b.join() != 1) { return program.ExitCode.Failure; }
+            let c = spawn receive(recv1);
+            let d = spawn receive(recv1);
+            if (givePeersTurns() != 7140) { return program.ExitCode.Failure; }
+            if (send(send1, -7) != 1 || send(send1, 61) != 1 ||
+                c.join() != -7 || d.join() != 61) { return program.ExitCode.Failure; }
+            scope (cancelable) {
+                let e = spawn send(send0, 99);
+                let f = spawn receive(recv1);
+                if (givePeersTurns() != 7140) { return program.ExitCode.Failure; }
+                cancelable.cancel();
+                if (e.join() != -201 || f.join() != -101) { return program.ExitCode.Failure; }
+            }
+            let g = spawn send(send0, 111);
+            let h = spawn receive(recv1);
+            if (givePeersTurns() != 7140) { return program.ExitCode.Failure; }
+            close0.close();
+            close1.close();
+            close0.close();
+            if (g.join() != -200 || h.join() != -100 ||
+                receive(recv0) != -100 || send(send1, 19) != -200) { return program.ExitCode.Failure; }
+        }
+        return program.ExitCode.Ok;
+    };
+);

@@ -1522,11 +1522,15 @@ public:
         }
     }
 
+    bool resident_channel_mode() const noexcept {
+        return limits_.scheduler_execution == SchedulerExecution::ResidentScopeChannels;
+    }
+
     // A concurrent image needs a positive quantum; reject it before any run state exists.
     void check_task_settings() const {
         if (limits_.scheduler_execution != SchedulerExecution::Reference &&
             limits_.scheduler_execution != SchedulerExecution::ResidentScope &&
-            limits_.scheduler_execution != SchedulerExecution::ResidentScopePair)
+            limits_.scheduler_execution != SchedulerExecution::ResidentScopePair && !resident_channel_mode())
             throw std::invalid_argument("unknown internal scheduler execution policy");
         if (limits_.scheduler_execution != SchedulerExecution::Reference) {
 #ifdef NEURA_WASM_RUNTIME
@@ -2489,7 +2493,8 @@ private:
     };
 
     // A parked select arm's generation is the owner's commit count at
-    // registration. Other wait kinds leave the arm absent.
+    // registration. Other wait kinds leave the arm absent. The isolated
+    // resident channel profile stamps an ordinary wait with its park turn.
     struct Waiter {
         std::uint64_t task = 0;
         std::uint32_t arm = nvr::absent;
@@ -4949,8 +4954,9 @@ private:
 #ifndef NEURA_WASM_RUNTIME
         if (resident_scope_) {
             if (state == TaskState::Runnable) resident_scope_->yield(turn.id);
-            else if (state == TaskState::Joining || state == TaskState::LeavingScope)
-                resident_scope_->park(turn.id, state == TaskState::Joining);
+            else if (state == TaskState::Joining || state == TaskState::LeavingScope ||
+                     (resident_channel_mode() && (state == TaskState::Sending || state == TaskState::Receiving)))
+                resident_scope_->park(turn.id, state);
             else std::terminate(); // Rejected by resident profile validation.
         }
 #endif
@@ -5317,12 +5323,37 @@ private:
         if (archived) observer->parked_select(*archived);
     }
 
+    // Channel registration ends its turn, so (task, direction, channel,
+    // park tick) names exactly one canonical wait. Check before unlinking,
+    // writing its result, or letting any other task consume its value.
+    void check_resident_channel_wait(const Waiter& waiter, std::uint64_t handle, TaskState expected) const {
+        if (!resident_channel_mode()) return;
+        const auto task = scheduler_->tasks.find(waiter.task);
+        if (waiter.select_arm() || !waiter.generation || task == scheduler_->tasks.end() ||
+            task->second.state != expected || task->second.since_tick != waiter.generation ||
+            task->second.waiting_for != handle || task->second.continuation.suspended().empty())
+            std::terminate(); // Impossible for a verified ordinary channel queue.
+    }
+
+    void check_resident_channel_cancel(const std::deque<Waiter>& queue, std::uint64_t id,
+                                       std::uint64_t handle, TaskState expected) const {
+        if (!resident_channel_mode()) return;
+        const auto wait = std::ranges::find(queue, id, &Waiter::task);
+        if (wait == queue.end() || std::ranges::find(std::next(wait), queue.end(), id, &Waiter::task) != queue.end())
+            std::terminate();
+        check_resident_channel_wait(*wait, handle, expected);
+    }
+
     // Ends a parked operation with its uint32 outcome.
     void complete_parked(std::uint64_t id, Task& task, nvr::SchedulerOutcome outcome) {
         if (limits_.observable_stream && task.state == TaskState::Receiving && observable_waits_->erase(id) != 1)
             unsupported_observable("observable receiver lifetime was not registered");
         write_result(task.continuation.suspended().back(), task.join_slot, static_cast<std::uint64_t>(outcome));
         task.wait_value_type = nvr::absent;
+#ifndef NEURA_WASM_RUNTIME
+        if (resident_channel_mode() && (task.state == TaskState::Sending || task.state == TaskState::Receiving))
+            resident_scope_->channel_result(outcome);
+#endif
         make_runnable(id, task);
     }
 
@@ -5407,6 +5438,7 @@ private:
         if (!checked_handoff && !stream) discard_stale_selections(target.receivers);
         if (!target.receivers.empty()) {
             const auto waiter = target.receivers.front();
+            check_resident_channel_wait(waiter, handle, TaskState::Receiving);
             if (checked_handoff) {
                 const auto& receiver = scheduler_->tasks.at(waiter.task);
                 const auto& element = type(target.type);
@@ -5459,7 +5491,7 @@ private:
     // Receives without parking; on Done the value is stashed for the active receiver.
     // Buffered values come first, in order, and the longest-parked sender's
     // value takes the place a receive frees.
-    Attempt try_receive(const ReferenceTurn& turn, Channel& source) {
+    Attempt try_receive(const ReferenceTurn& turn, std::uint64_t handle, Channel& source) {
         if (limits_.observable_stream && !observable_rendezvous(source))
             unsupported_observable("observable receiver cannot complete reverse or buffered delivery");
         if (limits_.channel_commit_observer && limits_.channel_commit_observer->checks_plain_handoff(source.number) &&
@@ -5488,6 +5520,7 @@ private:
         if (!source.senders.empty()) {
             // A rendezvous: the sender has been waiting for this receive.
             const auto waiter = source.senders.front();
+            check_resident_channel_wait(waiter, handle, TaskState::Sending);
             source.senders.pop_front();
             const auto value = offered_value(waiter);
             emit(TaskEvent::Kind::Send, waiter.task, source.number);
@@ -5500,8 +5533,14 @@ private:
         return source.closed ? Attempt::Closed : Attempt::Blocked;
     }
 
-    void close_channel(const ReferenceTurn& turn, Channel& target) {
+    void close_channel(const ReferenceTurn& turn, std::uint64_t handle, Channel& target) {
         if (target.closed) return;
+        if (resident_channel_mode()) {
+            for (const auto& waiter : target.senders)
+                check_resident_channel_wait(waiter, handle, TaskState::Sending);
+            for (const auto& waiter : target.receivers)
+                check_resident_channel_wait(waiter, handle, TaskState::Receiving);
+        }
         target.closed = true;
         emit(TaskEvent::Kind::Close, turn.id, target.number);
         // Parked senders learn the channel closed; their values are not
@@ -5530,6 +5569,7 @@ private:
         switch (task.state) {
         case TaskState::Sending: {
             auto& target = channel(task.waiting_for);
+            check_resident_channel_cancel(target.senders, id, task.waiting_for, TaskState::Sending);
             unregister(target.senders, id);
             complete_parked(id, task, nvr::SchedulerOutcome::Cancelled);
             channel_commit(ChannelCommitKind::CancelledSend, target, id);
@@ -5537,6 +5577,7 @@ private:
         }
         case TaskState::Receiving: {
             auto& source = channel(task.waiting_for);
+            check_resident_channel_cancel(source.receivers, id, task.waiting_for, TaskState::Receiving);
             unregister(source.receivers, id);
             complete_parked(id, task, nvr::SchedulerOutcome::Cancelled);
             channel_commit(ChannelCommitKind::CancelledReceive, source, id);
@@ -6145,6 +6186,8 @@ private:
             if (static_cast<std::int64_t>(arguments[1]) < 0) {
                 fault(TrapKind::InvalidTaskOperation, "a channel capacity is not negative");
             }
+            if (resident_channel_mode() && arguments[1] != 0)
+                fault(TrapKind::InvalidTaskOperation, "resident channel admission: capacity must be zero");
             roots.push_back(arguments[0]);
             cells = channel_record_cells;
             break;
@@ -6455,7 +6498,8 @@ private:
             }
             task.waiting_for = arguments.front();
             task.join_slot = exit.result_slot;
-            queue.push_back({self, nvr::absent});
+            const auto generation = resident_channel_mode() ? scheduler_->ticks : 0;
+            queue.push_back({self, nvr::absent, generation});
             park(turn, state);
         };
         switch (exit.scheduler) {
@@ -6615,7 +6659,7 @@ private:
         case Op::ChannelReceive:
         case Op::ChannelTryReceive: {
             auto& source = channel(arguments[0]);
-            switch (try_receive(turn, source)) {
+            switch (try_receive(turn, arguments[0], source)) {
             case Attempt::Done: outcome(Outcome::Done); break;
             case Attempt::Closed: outcome(Outcome::Closed); break;
             case Attempt::Blocked:
@@ -6629,7 +6673,7 @@ private:
         }
         case Op::ChannelClose:
             require_no_channel_observer("unrepresented channel close transaction");
-            close_channel(turn, channel(arguments[0]));
+            close_channel(turn, arguments[0], channel(arguments[0]));
             break;
         case Op::TimerOpen: {
             auto& opened = scheduler_->timers[arguments[0]];
@@ -6776,7 +6820,7 @@ private:
                 Attempt attempt = Attempt::Blocked;
                 switch (arm.kind) {
                 case nvr::SelectArm::Receive:
-                    attempt = try_receive(turn, channel(arm.handle));
+                    attempt = try_receive(turn, arm.handle, channel(arm.handle));
                     break;
                 case nvr::SelectArm::Send:
                     attempt = try_send(turn, arm.handle, channel(arm.handle), arm.value);
@@ -9568,6 +9612,7 @@ private:
             std::optional<ParallelWorkers::Claim> previous;
             std::optional<ParallelWorkers::ClaimWait> wait;
             std::optional<ParallelWorkers::ClaimWait> spent_wait;
+            bool channel_wait = false;
         };
         std::array<Ticket, capacity> tasks{};
         const unsigned width;
@@ -9637,6 +9682,7 @@ private:
                 if (coordinator.notify_claim(*cell.spent_wait)) std::terminate();
                 cell.spent_wait.reset();
                 ++stats.late_wakes_refused;
+                if (std::exchange(cell.channel_wait, false)) ++stats.late_channel_wakes_refused;
             }
         }
 
@@ -9695,7 +9741,7 @@ private:
             ++stats.yielded;
         }
 
-        void park(std::uint64_t id, bool joining) noexcept {
+        void park(std::uint64_t id, TaskState state) noexcept {
             const auto owner = live(id);
             auto& cell = find(id);
             on_worker_at(current_worker, [&] {
@@ -9705,8 +9751,23 @@ private:
             cell.previous = owner;
             current.reset();
             ++stats.parked;
-            if (joining) ++stats.join_parks;
-            else ++stats.scope_parks;
+            cell.channel_wait = state == TaskState::Sending || state == TaskState::Receiving;
+            switch (state) {
+            case TaskState::Joining: ++stats.join_parks; break;
+            case TaskState::LeavingScope: ++stats.scope_parks; break;
+            case TaskState::Sending: ++stats.send_parks; break;
+            case TaskState::Receiving: ++stats.receive_parks; break;
+            default: std::terminate();
+            }
+        }
+
+        void channel_result(nvr::SchedulerOutcome result) noexcept {
+            switch (result) {
+            case nvr::SchedulerOutcome::Done: ++stats.channel_delivered; break;
+            case nvr::SchedulerOutcome::Closed: ++stats.channel_closed; break;
+            case nvr::SchedulerOutcome::Cancelled: ++stats.channel_cancelled; break;
+            default: std::terminate();
+            }
         }
 
         void wake(std::uint64_t id) noexcept {
@@ -9748,6 +9809,8 @@ private:
                 prepared_peer.reset();
                 stats.stopped_claims += abandoned;
             }
+            for (const auto& ticket : tasks)
+                if (ticket.channel_wait && ticket.wait) ++stats.stopped_channel_waits;
             coordinator.stop();
             workers.stop();
             if (!heap_access.quiescent_after_worker_exit() ||
@@ -9795,6 +9858,10 @@ private:
         if (limits_.max_tasks > ResidentScopeDispatcher::capacity)
             throw std::invalid_argument("resident scope admission: max_tasks exceeds 32 live tickets");
         const bool pair = limits_.scheduler_execution == SchedulerExecution::ResidentScopePair;
+        const auto signed_i32 = [&](auto id) {
+            const auto& word = type(id);
+            return word.kind == nvr::TypeKind::Signed && word.width == 32;
+        };
         if ((pair && limits_.task_quantum > 2) ||
             (!pair && (limits_.reject_first_resident_peer_result || limits_.reject_first_resident_peer_head)))
             throw std::invalid_argument("resident scope admission: pair profile requires task quantum 1 or 2");
@@ -9840,9 +9907,25 @@ private:
                     case Schedule::IsFinished: case Schedule::ScopeCancel: case Schedule::ScopeIsCancelled:
                     case Schedule::TaskCancelled:
                         continue; // Scope identity and scheduler effects are authoritative.
+                    case Schedule::ChannelOpen:
+                        if (!resident_channel_mode()) break;
+                        if (signed_i32(exit.target)) continue; // Capacity is checked on the decoded exit.
+                        throw std::invalid_argument("resident channel admission: requires signed i32 elements");
+                    case Schedule::ChannelSend:
+                        if (!resident_channel_mode()) break;
+                        if (signed_i32(exit.arguments[1].type)) continue;
+                        throw std::invalid_argument("resident channel admission: requires signed i32 sends");
+                    case Schedule::Take:
+                        if (!resident_channel_mode()) break;
+                        if (signed_i32(fn.frame_types[exit.result_slot])) continue;
+                        throw std::invalid_argument("resident channel admission: requires a signed i32 take");
+                    case Schedule::ChannelReceive: case Schedule::ChannelClose:
+                        if (resident_channel_mode()) continue;
+                        break;
                     default:
-                        throw std::invalid_argument("resident scope admission: unsupported scheduling operation");
+                        break;
                     }
+                    throw std::invalid_argument("resident scope admission: unsupported scheduling operation");
                 default:
                     throw std::invalid_argument("resident scope admission: unsupported effect");
                 }

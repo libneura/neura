@@ -2395,7 +2395,10 @@ void add_socket_services(const Adder& add, const OverlapAdder& overlap, Standard
         const auto attempt = [=](bool cancelled) { return transfer->attempt(*table, cancelled); };
         if (auto done = attempt(false)) return *done;
         PendingOperation operation;
-        operation.wait_source = PosixWait{{static_cast<std::intptr_t>(held->descriptor), PosixWait::Events::Write}};
+        // FileTransfer keeps its duplicate open through every attempt. Closing
+        // the logical ID is still observed by the provider, not by the reactor.
+        operation.wait_source = PosixWait{{static_cast<std::intptr_t>(held->descriptor), PosixWait::Events::Write},
+                                          {}, held->owner};
         operation.attempt = attempt;
         operation.deadline = deadline_after(request.now, transfer_timeout);
         operation.expire = [transfer] { return transfer->finish(host_error::timed_out); };
@@ -2716,7 +2719,8 @@ void add_seqpacket_services(const Adder& add, const OverlapAdder& cancellable, S
         };
         if (auto done = attempt(false)) return *done;
         PendingOperation operation;
-        operation.wait_source = PosixWait{{static_cast<std::intptr_t>(held->descriptor), PosixWait::Events::Read}};
+        operation.wait_source = PosixWait{{static_cast<std::intptr_t>(held->descriptor), PosixWait::Events::Read},
+                                          {}, held->owner};
         operation.attempt = attempt;
         if (timeout > 0) {
             operation.deadline = deadline_after(request.now, timeout);

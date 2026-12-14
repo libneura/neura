@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <climits>
+#include <set>
 #include <stdexcept>
 #include <thread>
 
@@ -733,6 +734,118 @@ private:
 
 } // namespace
 
+#ifdef __linux__
+// Per execution, never shared across two runs on the same native thread.
+// Narrow fast path: an immutable wait backed by a real descriptor owner.
+// Dynamic provider interests, phased/external signals, background wakes,
+// duplicate registrations, and unsupported descriptors take the full check.
+struct PendingRequests::PersistentLinuxWait {
+    static constexpr std::size_t maximum = 4096;
+    struct Watch {
+        int fd;
+        std::uint64_t token;
+        std::shared_ptr<const void> owner;
+        std::int64_t deadline;
+    };
+    struct Candidate { std::uint64_t sequence; bool ready; };
+
+    int fd = ::epoll_create1(EPOLL_CLOEXEC);
+    std::uint64_t last_token = 0;
+    std::map<std::uint64_t, Watch> watches;
+    std::map<std::uint64_t, std::uint64_t> token_to_sequence;
+    std::set<int> descriptors;
+    std::set<std::pair<std::int64_t, std::uint64_t>> deadlines;
+    std::set<std::uint64_t> timed_sequences;
+    std::set<std::uint64_t> answers;
+    std::vector<epoll_event> events;
+    std::vector<Candidate> candidates;
+
+    ~PersistentLinuxWait() {
+        if (fd >= 0) ::close(fd);
+    }
+
+    bool insert(std::uint64_t sequence, const Entry& entry) {
+        if (fd < 0) return false;
+        if (entry.answer) {
+            answers.insert(sequence);
+            return true;
+        }
+        const auto& op = entry.operation;
+        const auto* posix = std::get_if<PosixWait>(&op.wait_source);
+        if (entry.reactor_generation || !posix || posix->current_interest || op.wake_at || op.attempt_phase ||
+            posix->interest.descriptor < 0 || posix->interest.descriptor > INT_MAX ||
+            watches.size() == maximum || last_token == UINT64_MAX) return false;
+        auto owner = posix->descriptor_lease.lock();
+        if (!owner) return false;
+        const auto socket = static_cast<int>(posix->interest.descriptor);
+        if (descriptors.contains(socket)) return false;
+        epoll_event event{};
+        const auto mask = poll_events(posix->interest.events);
+        event.events = (mask & POLLIN ? EPOLLIN : 0u) | (mask & POLLOUT ? EPOLLOUT : 0u);
+        event.data.u64 = ++last_token;
+        // All owning allocations precede the kernel operation. If any
+        // registration cannot be installed, the caller drops the entire set
+        // before falling back; a partial kernel snapshot is never delivered.
+        if (events.size() < watches.size() + 1)
+            events.resize(std::min(maximum, std::max<std::size_t>(8, events.size() * 2)));
+        watches.emplace(sequence, Watch{socket, last_token, std::move(owner), op.deadline});
+        token_to_sequence.emplace(last_token, sequence);
+        descriptors.insert(socket);
+        if (op.deadline != none) {
+            deadlines.emplace(op.deadline, sequence);
+            timed_sequences.insert(sequence);
+        }
+        int result;
+        do { result = ::epoll_ctl(fd, EPOLL_CTL_ADD, socket, &event); } while (result < 0 && errno == EINTR);
+        return result == 0;
+    }
+
+    bool retire(std::uint64_t sequence) noexcept {
+        const auto at = watches.find(sequence);
+        if (at == watches.end()) return true;
+        const auto& watch = at->second;
+        int result;
+        do { result = ::epoll_ctl(fd, EPOLL_CTL_DEL, watch.fd, nullptr); } while (result < 0 && errno == EINTR);
+        if (result != 0) return false;
+        token_to_sequence.erase(watch.token);
+        descriptors.erase(watch.fd);
+        if (watch.deadline != none) {
+            deadlines.erase({watch.deadline, sequence});
+            timed_sequences.erase(sequence);
+        }
+        watches.erase(at); // Release the descriptor owner only after DEL.
+        return true;
+    }
+
+    void wait_ready(int timeout_ms) {
+        candidates.clear();
+        if (watches.empty()) return;
+        // This buffer can hold all registrations: one level-triggered
+        // snapshot, not a readiness prefix that could change delivery order.
+        const auto ready = ::epoll_wait(fd, events.data(), static_cast<int>(events.size()), timeout_ms);
+        if (ready < 0 && errno != EINTR)
+            throw std::runtime_error("epoll_wait failed while waiting for host requests");
+        for (int index = 0; index < ready; ++index) {
+            const auto& event = events[index];
+            if ((event.events & (EPOLLIN | EPOLLOUT | EPOLLERR | EPOLLHUP)) == 0) continue;
+            if (const auto found = token_to_sequence.find(event.data.u64); found != token_to_sequence.end())
+                candidates.push_back({found->second, true});
+        }
+        sort_from(candidates.begin());
+    }
+
+    void sort_from(std::vector<Candidate>::iterator first) {
+        std::sort(first, candidates.end(), [](const Candidate& a, const Candidate& b) {
+            if (a.sequence != b.sequence) return a.sequence < b.sequence;
+            return a.ready && !b.ready;
+        });
+    }
+};
+#endif
+
+PendingRequests::PendingRequests(TaskClock& clock, IoBackend backend) : clock_(clock), backend_(backend) {}
+PendingRequests::~PendingRequests() = default;
+
 IoBackend io_backend() {
 #ifdef _WIN32
     return IoBackend::WaitForMultipleObjects;
@@ -759,6 +872,12 @@ void PendingRequests::apply_service_selection(const HostRequest& request, const 
 #endif
         break;
     }
+#ifdef __linux__
+    if (backend_ != IoBackend::Epoll) {
+        persistent_.reset();
+        persistent_retry_ = true;
+    }
+#endif
 }
 
 const char* io_backend_name(IoBackend backend) {
@@ -808,14 +927,33 @@ void PendingRequests::add(std::uint64_t sequence, std::variant<HostCompletion, P
         }
         validate_wait_source(entry.operation.wait_source);
     }
-    if (!entries_.emplace(sequence, std::move(entry)).second) {
+    const auto [at, inserted] = entries_.emplace(sequence, std::move(entry));
+    if (!inserted) {
         throw std::logic_error("host request " + std::to_string(sequence) + " started twice");
     }
+#ifdef __linux__
+    if (persistent_) {
+        try {
+            if (persistent_->insert(sequence, at->second)) return;
+        } catch (...) {
+            // Canonical entries retain ownership; never keep partial state.
+            persistent_.reset();
+            throw;
+        }
+        persistent_.reset();
+        persistent_retry_ = false;
+    } else {
+        persistent_retry_ = true;
+    }
+#endif
 }
 
 void PendingRequests::add_background(BackgroundWork* work) {
     if (work && std::find(background_.begin(), background_.end(), work) == background_.end()) {
         background_.push_back(work);
+#ifdef __linux__
+        persistent_.reset();
+#endif
     }
 }
 
@@ -847,12 +985,107 @@ void PendingRequests::cancel(std::uint64_t sequence) {
     // A finished operation keeps its answer. A noncancellable one runs to its end.
     if (entry.answer || !entry.cancellable) return;
     check(0, sequence);
-    if (entry.answer) return;
-    auto answer = attempt_pending(entry.operation, true);
-    entry.answer = answer ? std::move(*answer) : HostCompletion::failed(HostValue{host_error::cancelled, {}, {}});
+    if (!entry.answer) {
+        auto answer = attempt_pending(entry.operation, true);
+        entry.answer = answer ? std::move(*answer) : HostCompletion::failed(HostValue{host_error::cancelled, {}, {}});
+    }
+#ifdef __linux__
+    update_persistent_linux(sequence, entry);
+#endif
 }
 
+#ifdef __linux__
+void PendingRequests::use_stepped_wait_owner() noexcept {
+    persistent_.reset();
+    persistent_allowed_ = false;
+}
+
+void PendingRequests::update_persistent_linux(std::uint64_t sequence, Entry& entry) {
+    if (!persistent_ || !entry.answer) return;
+    try {
+        persistent_->answers.insert(sequence);
+    } catch (...) {
+        persistent_.reset();
+        throw;
+    }
+    if (!persistent_->retire(sequence)) {
+        persistent_.reset();
+        persistent_retry_ = false;
+    }
+}
+
+void PendingRequests::erase_persistent_linux(std::uint64_t sequence) noexcept {
+    if (persistent_) {
+        persistent_->answers.erase(sequence);
+        if (!persistent_->retire(sequence)) persistent_.reset();
+    }
+    persistent_retry_ = true;
+}
+
+bool PendingRequests::check_persistent_linux(int timeout_ms) {
+    if (!persistent_allowed_ || backend_ != IoBackend::Epoll || !background_.empty()) return false;
+    if (!persistent_) {
+        if (!persistent_retry_ || entries_.empty()) return false;
+        persistent_retry_ = false;
+        auto trial = std::make_unique<PersistentLinuxWait>();
+        for (const auto& [sequence, entry] : entries_)
+            if (!trial->insert(sequence, entry)) return false;
+        persistent_ = std::move(trial);
+    }
+
+    auto& wait = *persistent_;
+    wait.wait_ready(timeout_ms);
+    auto& candidates = wait.candidates;
+    // Reference checks sample the clock just before the first unanswered
+    // timed sequence, even if that fd isn't ready. Earlier ready callbacks
+    // may themselves advance the clock, so do not move this read forward.
+    std::optional<std::int64_t> now;
+    std::size_t processed = 0;
+    const auto timed_first = wait.timed_sequences.empty() ? std::optional<std::uint64_t>{} :
+                                                             *wait.timed_sequences.begin();
+    if (timed_first) {
+        while (processed < candidates.size() && candidates[processed].sequence < *timed_first) {
+            const auto candidate = candidates[processed++];
+            auto& entry = entries_.at(candidate.sequence);
+            advance_ready(entry, true, now, false);
+        }
+        if (!now) now = clock_.now();
+        for (auto at = wait.deadlines.begin(); at != wait.deadlines.end() && at->first <= *now; ++at)
+            candidates.push_back({at->second, false});
+        wait.sort_from(candidates.begin() + static_cast<std::ptrdiff_t>(processed));
+    }
+    for (auto index = processed; index < candidates.size();) {
+        bool ready = false;
+        const auto sequence = candidates[index].sequence;
+        do { ready |= candidates[index++].ready; }
+        while (index < candidates.size() && candidates[index].sequence == sequence);
+        advance_ready(entries_.at(sequence), ready, now, false);
+    }
+
+    // Retire only after every provider callback for this readiness cut.
+    for (const auto candidate : candidates) {
+        update_persistent_linux(candidate.sequence, entries_.at(candidate.sequence));
+        // A DEL failure discards the set, including candidates. Do not run
+        // a second native/provider check for this scheduling point.
+        if (!persistent_) break;
+    }
+    return true;
+}
+#endif
+
 void PendingRequests::check(int timeout_ms, std::optional<std::uint64_t> only) {
+#ifdef __linux__
+    if (!only) {
+        try {
+            if (check_persistent_linux(timeout_ms)) return;
+        } catch (...) {
+            // The provider may have completed earlier sequences before
+            // throwing. A later check must not retry those operations.
+            persistent_.reset();
+            throw;
+        }
+    }
+#endif
     struct Check {
         Entry* entry;
         std::optional<std::size_t> native_index{};
@@ -893,7 +1126,9 @@ void PendingRequests::check(int timeout_ms, std::optional<std::uint64_t> only) {
             }
         }
     }
-    native.wait(timeout_ms, backend_);
+    // Probing one cancellation must not rewrite a full epoll set. A
+    // level-triggered poll on one descriptor has the same ready/failure mask.
+    native.wait(timeout_ms, only && backend_ == IoBackend::Epoll ? IoBackend::Poll : backend_);
     for (auto* work : live) work->run();
     for (auto& check : checks) {
         check.ready = check.native_index ? native.ready(*check.native_index) : !check.external || check.external->take();
@@ -939,15 +1174,35 @@ std::optional<PendingRequests::Done> PendingRequests::poll_external(
         if (!entry.answer) return std::nullopt;
     }
     Done done{sequence, std::move(*entry.answer), entry.cancelled};
+#ifdef __linux__
+    erase_persistent_linux(sequence);
+#endif
     entries_.erase(found);
     return done;
 }
 
 std::vector<PendingRequests::Done> PendingRequests::collect() {
     std::vector<Done> done;
+#ifdef __linux__
+    if (persistent_) {
+        auto& answers = persistent_->answers;
+        done.reserve(answers.size());
+        for (const auto sequence : answers) {
+            const auto at = entries_.find(sequence);
+            auto& entry = at->second;
+            done.push_back({sequence, std::move(*entry.answer), entry.cancelled});
+            entries_.erase(at);
+        }
+        answers.clear();
+        return done;
+    }
+#endif
     for (auto at = entries_.begin(); at != entries_.end();) {
         if (at->second.answer) {
             done.push_back({at->first, std::move(*at->second.answer), at->second.cancelled});
+#ifdef __linux__
+            persistent_retry_ = true; // Removing an ineligible source may unlock the fast path.
+#endif
             at = entries_.erase(at);
         } else {
             ++at;
@@ -980,6 +1235,12 @@ std::vector<PendingRequests::Done> PendingRequests::wait(std::optional<std::int6
         if (!wake_now) wake_now = clock_.now();
         wake = std::min(wake, work->wake_at(*wake_now));
     }
+#ifdef __linux__
+    if (persistent_) {
+        if (!persistent_->deadlines.empty()) earliest = std::min(earliest, persistent_->deadlines.begin()->first);
+        has_native_wait = !persistent_->watches.empty();
+    } else
+#endif
     for (const auto& [sequence, entry] : entries_) {
         const auto& operation = entry.operation;
         earliest = std::min(earliest, operation.deadline);

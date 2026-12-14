@@ -28,7 +28,7 @@ public:
         std::uint64_t id() const { return id_; }
     private:
         friend class SteppedHostReactor;
-        explicit Scope(std::uint64_t id) : id_(id), pending_(clock_) {}
+        explicit Scope(std::uint64_t id) : id_(id), pending_(clock_) { pending_.use_stepped_wait_owner(); }
         const std::uint64_t id_;
         SteadyTaskClock clock_;
         PendingRequests pending_;

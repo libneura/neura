@@ -240,6 +240,9 @@ void fd_reuse_and_reject() {
     run->pending().cancel(1);
     static_cast<void>(run->pending().poll());
     run->pending().add(1, op(original.socket, true), true);
+    const auto owners = original.socket.use_count();
+    check(run->pending().poll().empty() && original.socket.use_count() == owners,
+          "pre-attach check acquired a second persistent descriptor owner");
     const auto previous = reactor.attach(*run, 1);
     check(previous.has_value(), "leased descriptor refused");
     check(::write(original.peer->fd, "x", 1) == 1, "set old readiness");

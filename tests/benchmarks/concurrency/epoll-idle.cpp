@@ -51,11 +51,14 @@ int main() {
     for (int i = 0; i < descriptors; ++i) {
         const auto descriptor = std::make_shared<Descriptor>();
         if (descriptor->fd < 0) throw std::runtime_error("eventfd unavailable");
-        PosixWait source{{}, [descriptor] { return PosixWait::Interest{descriptor->fd, PosixWait::Events::Read}; }};
+        PosixWait source{{descriptor->fd, PosixWait::Events::Read}};
         lease_if_supported(source, descriptor);
         PendingOperation operation;
         operation.wait_source = std::move(source);
-        operation.attempt = [](bool) -> std::optional<HostCompletion> { throw std::logic_error("idle fd fired"); };
+        operation.attempt = [descriptor](bool cancelled) -> std::optional<HostCompletion> {
+            if (!cancelled) throw std::logic_error("idle fd fired");
+            return HostCompletion::ok();
+        };
         queue.add(i, std::move(operation), true);
     }
     queue.poll();
@@ -63,7 +66,13 @@ int main() {
     const auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < checks; ++i) queue.poll();
     const auto elapsed = std::chrono::steady_clock::now() - start;
-    std::printf("descriptors=%d checks=%d setup_ctl=%u steady_ctl=%u us_per_check=%.3f\n",
-                descriptors, checks, setup, controls - setup, std::chrono::duration<double, std::micro>(elapsed).count() / checks);
-    return queue.size() == descriptors && setup == descriptors ? 0 : 1;
+    const auto steady = controls - setup;
+    const auto before_cancel = controls;
+    queue.cancel(0);
+    const auto done = queue.poll();
+    std::printf("descriptors=%d checks=%d setup_ctl=%u steady_ctl=%u cancel_ctl=%u us_per_check=%.3f\n",
+                descriptors, checks, setup, steady, controls - before_cancel,
+                std::chrono::duration<double, std::micro>(elapsed).count() / checks);
+    return queue.size() == descriptors - 1 && done.size() == 1 && done[0].sequence == 0 && done[0].cancelled &&
+           setup == descriptors ? 0 : 1;
 }

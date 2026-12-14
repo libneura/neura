@@ -74,6 +74,9 @@ struct Fixture {
             }
         };
         add_socket_services(add, overlap, table, capabilities, prefixes);
+#ifdef __linux__
+        add_seqpacket_services(add, overlap, table, capabilities, prefixes);
+#endif
     }
     auto start(std::string name, std::vector<HostValue> args) {
         const auto start = std::chrono::steady_clock::now();
@@ -433,7 +436,12 @@ void file_transfer_resumes_under_the_scheduler() {
         HostRequest request{1, 0, {int64_value(1), int64_value(1), int64_value(0),
                                    int64_value(static_cast<std::int64_t>(content.size()))}};
         request.now = clock.now();
-        pending.add(1, f.begin.at("neura.net.send_file")(request), true);
+        auto started = f.begin.at("neura.net.send_file")(request);
+        const auto* operation = std::get_if<PendingOperation>(&started);
+        assert(operation != nullptr);
+        const auto& wait = std::get<PosixWait>(operation->wait_source);
+        assert(!wait.current_interest && !wait.descriptor_lease.expired());
+        pending.add(1, std::move(started), true);
         pending.add(2, HostCompletion::ok(int64_value(42)), false);
         std::optional<HostCompletion> transferred;
         bool other = false;
@@ -680,7 +688,67 @@ void file_transfer_to_a_gone_peer_survives_sigpipe() {
     std::cout << "PASS: a file transfer to a gone peer reports ConnectionReset and survives SIGPIPE\n";
 }
 
-int main() {
+#ifdef __linux__
+void seqpacket_waits_through_the_driver() {
+    for (const auto backend : {IoBackend::Poll, IoBackend::Epoll}) {
+        Fixture f;
+        int channel[2];
+        assert(::socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, channel) == 0);
+        f.table.sockets[1] = {channel[0]};
+        ManualClock clock;
+        PendingRequests pending(clock, backend);
+        const auto start = [&](std::uint64_t id, std::int64_t timeout) {
+            HostRequest request{id, 0, {int64_value(1), int32_value(16), int64_value(timeout)}};
+            request.now = clock.now();
+            auto started = f.begin.at("neura.net.unix.seqpacket.receive")(request);
+            const auto& operation = std::get<PendingOperation>(started);
+            const auto& wait = std::get<PosixWait>(operation.wait_source);
+            assert(!wait.current_interest && !wait.descriptor_lease.expired());
+            auto weak = wait.descriptor_lease;
+            pending.add(id, std::move(started), true);
+            return weak;
+        };
+        auto lease = start(1, 30);
+        assert(pending.poll().empty() && !lease.expired());
+        assert(::send(channel[1], "abc", 3, MSG_NOSIGNAL) == 3);
+        auto batch = pending.wait(std::nullopt);
+        assert(batch.size() == 1 && batch[0].sequence == 1 && !batch[0].cancelled &&
+               batch[0].completion.success && lease.expired());
+        assert(batch[0].completion.value.elements.at(0).bytes == "abc");
+        lease = start(2, 30);
+        assert(pending.poll().empty());
+        pending.cancel(2);
+        batch = pending.poll();
+        assert(batch.size() == 1 && batch[0].sequence == 2 && batch[0].cancelled &&
+               !batch[0].completion.success && batch[0].completion.value.bits == host_error::cancelled && lease.expired());
+        lease = start(3, 30);
+        batch = pending.wait(std::nullopt);
+        assert(clock.time == 30 && batch.size() == 1 && batch[0].sequence == 3 &&
+               batch[0].completion.value.bits == host_error::timed_out && lease.expired());
+        lease = start(4, 30);
+        assert(pending.poll().empty());
+        ::close(channel[1]);
+        batch = pending.wait(std::nullopt); // A ready hang-up must win over advancing the virtual clock.
+        assert(clock.time == 30 && batch.size() == 1 && batch[0].sequence == 4 &&
+               batch[0].completion.success && batch[0].completion.value.elements.at(0).bytes.empty() && lease.expired());
+        assert(pending.empty());
+        ::close(channel[0]);
+    }
+    std::cout << "PASS: leased seqpacket receives preserve records, cancellation, timeout and peer close under poll and epoll\n";
+}
+#endif
+
+int main(int argc, char** argv) {
+#ifdef __linux__
+    if (argc == 2 && std::string_view(argv[1]) == "--leased-waits") {
+        file_transfer_resumes_under_the_scheduler();
+        seqpacket_waits_through_the_driver();
+        return 0;
+    }
+#else
+    (void)argc;
+    (void)argv;
+#endif
     quiet_source_and_backpressure();
     zero_copy_backpressure();
     zero_copy_deadline_after_a_prefix();
@@ -690,6 +758,7 @@ int main() {
     file_transfer_resumes_under_the_scheduler();
     file_prefix_transfer_has_an_idle_deadline();
 #ifdef __linux__
+    seqpacket_waits_through_the_driver();
     file_transfer_falls_back_to_a_copy();
 #endif
     file_transfer_to_a_gone_peer_survives_sigpipe();

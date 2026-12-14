@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <iostream>
@@ -647,6 +648,149 @@ void leased_descriptors() {
     check(lease.expired(), "cancelled operation retained its descriptor");
 }
 
+#ifdef __linux__
+// Actual driver queue, level-triggered owned descriptors and a deterministic
+// task clock; both backends must present the very same readiness cut.
+void ordered_leased_waits() {
+    for (const auto backend : {IoBackend::Poll, IoBackend::Epoll}) {
+        Clock clock;
+        PendingRequests pending(clock, backend);
+        const auto insert = [&](std::uint64_t seq, const std::shared_ptr<Pipe>& pipe, std::int64_t deadline,
+                                bool advance_clock, bool expire_first) {
+            auto op = with_source(PosixWait{{pipe->reader(), PosixWait::Events::Read}, {}, pipe});
+            op.deadline = deadline;
+            op.expire_without_attempt = expire_first;
+            op.expire = [] { return value(99); };
+            op.attempt = [pipe, &clock, seq, advance_clock](bool cancel) -> std::optional<HostCompletion> {
+                if (cancel) return value(98);
+                char byte;
+                if (::read(pipe->reader(), &byte, 1) != 1) return std::nullopt;
+                if (advance_clock) clock.time = 40;
+                return value(seq);
+            };
+            pending.add(seq, std::move(op), true);
+        };
+        auto first = std::make_shared<Pipe>();
+        auto middle = std::make_shared<Pipe>();
+        auto strict = std::make_shared<Pipe>();
+        auto last = std::make_shared<Pipe>();
+        const auto never = PendingOperation::no_deadline;
+        insert(20, last, 20, false, false);
+        insert(4, middle, 20, false, false);
+        insert(5, strict, 20, false, true);
+        insert(1, first, never, true, false);
+        check(pending.poll().empty(), "idle ordered waits produced an answer");
+        last->send('x');
+        strict->send('x');
+        first->send('x');
+        const auto simultaneous = pending.poll();
+        check(simultaneous.size() == 4, "clock/readiness cut lost an operation");
+        const std::array<std::uint64_t, 4> sequences{1, 4, 5, 20};
+        const std::array<std::uint64_t, 4> answers{1, 99, 99, 20};
+        for (std::size_t i = 0; i < answers.size(); ++i)
+            check(simultaneous[i].sequence == sequences[i] && simultaneous[i].completion.value.bits == answers[i] &&
+                  !simultaneous[i].cancelled, "wrong readiness/expiry order or tie precedence");
+        strict->receive('x'); // expire_without_attempt cannot consume a byte.
+
+        clock.time = 0;
+        insert(8, middle, 25, false, false);
+        insert(9, first, 20, false, false);
+        check(pending.wait(15).empty() && clock.time == 15, "scheduler timer did not win");
+        completed(pending.wait(std::nullopt), 9, 99);
+        check(clock.time == 20, "operation timer did not win");
+        middle->send('x');
+        pending.cancel(8); // final readiness gets first refusal before cancel
+        completed(pending.poll(), 8, 8, true);
+        check(pending.empty(), "cancellation retained an answer");
+    }
+}
+
+void leased_wait_falls_back_as_a_complete_cut() {
+    Clock clock;
+    PendingRequests pending(clock, IoBackend::Epoll);
+    auto pipe = std::make_shared<Pipe>();
+    auto leased = with_source(PosixWait{{pipe->reader(), PosixWait::Events::Read}, {}, pipe});
+    leased.attempt = [pipe](bool) { pipe->receive('x'); return value(8); };
+    pending.add(8, std::move(leased), false);
+    check(pending.poll().empty(), "idle leased source completed");
+    auto file = std::shared_ptr<std::FILE>(std::tmpfile(), [](std::FILE* handle) {
+        if (handle) std::fclose(handle);
+    });
+    check(file != nullptr, "temporary file unavailable");
+    auto regular = with_source(PosixWait{{::fileno(file.get()), PosixWait::Events::Read}, {}, file});
+    regular.attempt = [file](bool) { return value(2); };
+    pending.add(2, std::move(regular), false); // Linux refuses epoll registration of a regular file.
+    pipe->send('x');
+    auto cut = pending.poll();
+    check(cut.size() == 2 && cut[0].sequence == 2 && cut[1].sequence == 8 && pending.empty(),
+          "kernel refusal delivered a partial or reordered snapshot");
+
+    // When a later callback raises, an already settled earlier one is not
+    // attempted again on the next check even though the watcher was live.
+    unsigned early_calls = 0;
+    auto early = with_source(PosixWait{{pipe->reader(), PosixWait::Events::Read}, {}, pipe});
+    early.attempt = [pipe, &early_calls](bool) { ++early_calls; pipe->receive('x'); return value(1); };
+    auto fault = std::make_shared<Pipe>();
+    auto late = with_source(PosixWait{{fault->reader(), PosixWait::Events::Read}, {}, fault});
+    late.attempt = [fault](bool cancelled) -> HostCompletion {
+        if (cancelled) return value(4);
+        fault->receive('x');
+        throw std::logic_error("intentional provider fault");
+    };
+    pending.add(1, std::move(early), false);
+    pending.add(4, std::move(late), true);
+    check(pending.poll().empty(), "idle recovery fixture completed");
+    pipe->send('x');
+    fault->send('x');
+    try {
+        (void)pending.poll();
+        check(false, "provider fault swallowed");
+    } catch (const std::logic_error& failure) {
+        check(std::string_view(failure.what()) == "intentional provider fault", "wrong provider fault");
+    }
+    pending.cancel(4);
+    auto recovered = pending.poll();
+    check(early_calls == 1 && recovered.size() == 2 && recovered[0].sequence == 1 &&
+          recovered[1].sequence == 4 && recovered[1].cancelled, "completed callback repeated after a fault");
+}
+
+void leased_descriptor_reuse() {
+    const auto old = std::make_shared<Pipe>();
+    const auto replacement = std::make_shared<Pipe>();
+    Clock clock;
+    PendingRequests pending(clock, IoBackend::Epoll);
+    const auto adopt = [](int fd) {
+        check(fd >= 0, "dup failed");
+        return std::shared_ptr<int>(new int(fd), [](int* owned) { ::close(*owned); delete owned; });
+    };
+    const auto add = [&](const std::shared_ptr<int>& owner) {
+        auto op = with_source(PosixWait{{*owner, PosixWait::Events::Read}, {}, owner});
+        op.attempt = [owner](bool cancel) -> std::optional<HostCompletion> {
+            if (cancel) return value(99);
+            char byte = 0;
+            return ::read(*owner, &byte, 1) == 1 ? std::optional(value(byte)) : std::nullopt;
+        };
+        pending.add(17, std::move(op), true);
+    };
+    auto a = adopt(::dup(old->reader()));
+    const auto recycled = *a;
+    std::weak_ptr<int> retired = a;
+    add(a);
+    a.reset();
+    check(pending.poll().empty(), "old descriptor started ready");
+    pending.cancel(17);
+    completed(pending.poll(), 17, 99, true);
+    check(retired.expired(), "epoll kept the retired registration owner");
+    auto b = adopt(::dup2(replacement->reader(), recycled));
+    check(*b == recycled, "descriptor number did not recycle");
+    add(b);
+    old->send('o'); // The original open file description still exists.
+    check(pending.poll().empty(), "old file or operation token resumed the new owner");
+    replacement->send('n');
+    completed(pending.poll(), 17, 'n');
+}
+#endif
+
 void phase_change() {
     const auto operation = [](const std::shared_ptr<ExternalSignal>& signal,
                               const std::shared_ptr<Pipe>& pipe, unsigned& attempts) {
@@ -950,6 +1094,11 @@ int main() {
         external_cancel_and_deadline();
         replaced_descriptor();
         leased_descriptors();
+#ifdef __linux__
+        ordered_leased_waits();
+        leased_descriptor_reuse();
+        leased_wait_falls_back_as_a_complete_cut();
+#endif
         phase_change();
         phase_fairness();
         native_events();

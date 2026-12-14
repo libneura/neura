@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <variant>
 #include <vector>
@@ -51,7 +52,8 @@ bool imports_background_work(const Bindings& bindings);
 // The overlapping requests a driver has started and not yet delivered.
 class PendingRequests {
 public:
-    explicit PendingRequests(TaskClock& clock, IoBackend backend = io_backend()) : clock_(clock), backend_(backend) {}
+    explicit PendingRequests(TaskClock& clock, IoBackend backend = io_backend());
+    ~PendingRequests();
 
     // What a completed request reports back.
     struct Done {
@@ -135,6 +137,17 @@ private:
     std::vector<BackgroundWork*> background_;
     // The real time before which service() runs only work whose wake-up has come.
     std::chrono::steady_clock::time_point service_floor_{};
+#ifdef __linux__
+    struct PersistentLinuxWait;
+    std::unique_ptr<PersistentLinuxWait> persistent_;
+    // After a fallback, try again only when queue membership/backend changes.
+    bool persistent_retry_ = true;
+    bool persistent_allowed_ = true;
+    void use_stepped_wait_owner() noexcept;
+    bool check_persistent_linux(int timeout_ms);
+    void update_persistent_linux(std::uint64_t sequence, Entry& entry);
+    void erase_persistent_linux(std::uint64_t sequence) noexcept;
+#endif
 };
 
 // What the driver asks of its caller. Every function may be empty except

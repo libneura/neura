@@ -152,27 +152,47 @@ def answer(fd):
     return reply.status, reply.read()
 
 
+def fd_plateau(baseline, observed, sockets, eventfds):
+    delta = {"fds": sockets + eventfds, "fd_sockets": sockets, "fd_eventfds": eventfds,
+             "fd_epoll": 0, "fd_other": 0}
+    assert baseline["fd_unresolved"] == observed["fd_unresolved"] == "0", (baseline, observed)
+    assert all(int(observed[name]) == int(baseline[name]) + increase for name, increase in delta.items()), (
+        baseline, observed)
+    for report in (baseline, observed):
+        assert int(report["fds"]) == sum(int(report[name]) for name in
+                                         ("fd_sockets", "fd_eventfds", "fd_epoll", "fd_other")), report
+
+
 def overload_and_shutdown(binary, image):
     with Runner(binary, image) as owner, ExitStack() as peers:
         baseline = int(owner.ready["fds"])
         threads = proc_count(owner.process.pid, "Threads")
         assert baseline > 0 and threads >= 2
-        holding = peers.enter_context(request(owner.port, "/?held-overload", 8, b"a"))
-        progressing = peers.enter_context(request(owner.port, "/?peer-overload", 2, b"b"))
-        owner.staged(2)
-        # The listener may accept a connection while both App lanes are
-        # owned, but admission refuses promptly without evaluating its App.
-        with request(owner.port, "/?lane-overload", 1, b"z") as denied:
-            assert answer(denied) == (503, b"")
-        settled = owner.status_when(lambda r: r["sockets"] == "2" and r["retained"] == "2")
-        assert settled["confirmed"] == "0" and settled["accepted"] == "3", settled
-        idles = [peers.enter_context(socket.create_connection(("127.0.0.1", owner.port), timeout=1))
-                 for _ in range(6)]
-        saturated = owner.status_when(lambda r: r["sockets"] == "8")
-        assert saturated["owners"] == saturated["uploading"] == saturated["staged_bytes"] == "2", saturated
-        assert saturated["accepted"] == "9" and saturated["peak_sockets"] == "8", saturated
-        assert baseline < int(saturated["fds"]) <= baseline + 8 + 2, saturated
+        # Reach a socket-only plateau before starting any App work.
+        # Both later uploads use those same sockets, without accept/close churn.
+        transports = [peers.enter_context(socket.create_connection(("127.0.0.1", owner.port), timeout=1))
+                      for _ in range(8)]
+        idle = owner.status_when(lambda r: r["sockets"] == r["transports"] == "8")
+        assert idle["owners"] == idle["requests"] == idle["retained"] == idle["confirmed"] == "0", idle
+        assert idle["accepted"] == idle["peak_sockets"] == "8", idle
+        fd_plateau(owner.ready, idle, sockets=8, eventfds=0)
+
+        holding, progressing, denied = transports[:3]
+        send_request(holding, owner.port, "/?held-overload", 8, b"a")
+        send_request(progressing, owner.port, "/?peer-overload", 2, b"b")
+        saturated = owner.staged(2)
+        assert saturated["sockets"] == saturated["transports"] == saturated["accepted"] == "8", saturated
+        assert saturated["confirmed"] == saturated["writers"] == saturated["retiring_transports"] == "0", saturated
+        fd_plateau(owner.ready, saturated, sockets=8, eventfds=2)
         assert proc_count(owner.process.pid, "Threads") == threads + 8
+        # A request on a third already-accepted transport gets 503 while
+        # both App lanes are owned. The same socket stays in its lifecycle.
+        send_request(denied, owner.port, "/?lane-overload", 1, b"z")
+        assert answer(denied) == (503, b"")
+        still_owned = owner.staged(2)
+        assert still_owned["sockets"] == still_owned["transports"] == still_owned["accepted"] == "8", still_owned
+        assert still_owned["confirmed"] == "0", still_owned
+        fd_plateau(owner.ready, still_owned, sockets=8, eventfds=2)
         # The newly connected TCP peers get closed rather than queued for an
         # owner. No application response implies no new HTTP parsing/VM route.
         incoming = Event()
@@ -195,7 +215,7 @@ def overload_and_shutdown(binary, image):
             shedding.result(timeout=2)
         assert proc_count(owner.process.pid, "Threads") == threads + 8
         recovered = owner.status_when(lambda r: r["refused"] == "4" and r["confirmed"] == "1")
-        assert recovered["accepted"] == "9" and recovered["peak_sockets"] == "8", recovered
+        assert recovered["accepted"] == recovered["transports"] == recovered["peak_sockets"] == "8", recovered
         assert recovered["uploading"] == recovered["staged_bytes"] == "1", recovered
         assert int(recovered["fds"]) <= int(saturated["fds"]), recovered
 
@@ -209,8 +229,8 @@ def overload_and_shutdown(binary, image):
         drained = owner.stopped("graceful", 0)
         assert drained["confirmed"] == "2" and drained["refused"] == "4", drained
         assert 0 < int(drained["fds"]) <= baseline, drained
-        for idle in idles:
-            # Unstarted HTTP sockets are closed during process-owner drain.
+        for idle in transports[2:]:
+            # Rejected and unstarted HTTP sockets are closed during process-owner drain.
             try:
                 assert idle.recv(1) == b""
             except ConnectionResetError:

@@ -10,6 +10,7 @@
 #include <charconv>
 #include <csignal>
 #include <dirent.h>
+#include <unistd.h>
 #include <iostream>
 #include <thread>
 
@@ -84,26 +85,55 @@ struct Admission {
     std::size_t accepted = 0, refused = 0, peak = 0, exhausted = 0;
 };
 
-int descriptors() {
+struct DescriptorSample {
+    int total = -1;
+    std::size_t sockets = 0, eventfds = 0, epoll = 0, other = 0, unresolved = 0;
+};
+
+DescriptorSample descriptors() {
     auto* directory = ::opendir("/proc/self/fd");
-    if (!directory) return -1;
-    int count = -1; // Exclude the descriptor used to enumerate this sample.
-    errno = 0;
-    while (const auto* entry = ::readdir(directory))
-        if (entry->d_name[0] != '.') ++count;
-    const bool complete = errno == 0;
+    if (!directory) return {};
+    DescriptorSample sample{.total = 0};
+    const auto probe = ::dirfd(directory);
+    for (;;) {
+        errno = 0;
+        const auto* entry = ::readdir(directory);
+        if (!entry) {
+            if (errno != 0) sample.total = -1;
+            break;
+        }
+        if (entry->d_name[0] == '.') continue;
+        const std::string_view name = entry->d_name;
+        int descriptor = -1;
+        const auto [end, error] = std::from_chars(name.data(), name.data() + name.size(), descriptor);
+        if (error == std::errc{} && end == name.data() + name.size() && descriptor == probe) continue;
+        // Count every observed FD even if it closes before classification.
+        // The scanner's exact descriptor is the only excluded entry.
+        ++sample.total;
+        char target[64];
+        const auto size = ::readlinkat(probe, entry->d_name, target, sizeof(target));
+        if (size < 0) { ++sample.unresolved; continue; }
+        const std::string_view type(target, static_cast<std::size_t>(size));
+        if (type.starts_with("socket:[")) ++sample.sockets;
+        else if (type == "anon_inode:[eventfd]") ++sample.eventfds;
+        else if (type == "anon_inode:[eventpoll]") ++sample.epoll;
+        else ++sample.other;
+    }
     (void)::closedir(directory);
-    return complete ? count : -1;
+    return sample;
 }
 
 void report(std::string_view event, std::uint16_t port, const Service::Snapshot& info,
             std::size_t connections, const Admission& admission, const HostAdmission::Snapshot& host,
             std::chrono::milliseconds drain_left = 0ms) {
     const auto& work = info.worker;
+    const auto fds = descriptors();
     std::cout << "private-staged event=" << event << " phase=" << phase(info.phase)
               << " port=" << port << " generation=" << info.generation << " pid=" << info.pid
               << " sockets=" << connections << " accepted=" << admission.accepted << " refused=" << admission.refused
-              << " peak_sockets=" << admission.peak << " exhausted=" << admission.exhausted << " fds=" << descriptors()
+              << " peak_sockets=" << admission.peak << " exhausted=" << admission.exhausted << " fds=" << fds.total
+              << " fd_sockets=" << fds.sockets << " fd_eventfds=" << fds.eventfds << " fd_epoll=" << fds.epoll
+              << " fd_other=" << fds.other << " fd_unresolved=" << fds.unresolved
               << " transports=" << host.transports << " requests=" << host.requests
               << " retiring_transports=" << host.retiring_transports
               << " drain_request_refusals=" << host.drain_request_refusals

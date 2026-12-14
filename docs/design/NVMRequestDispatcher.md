@@ -939,3 +939,14 @@ previously used keep-alive socket cannot start new App work after that
 boundary. If still open, they receive 503 on an otherwise eligible
 request. Separate numeric lifetimes and drain refusal counts verify the
 distinction without exposing input data.
+
+An FD sample excludes only its own proc directory descriptor and
+reports sockets, eventfds, epoll instances, other descriptors, and
+unresolved entries separately. An entry that disappears before
+classification still contributes to the raw total. The live sample
+is not atomic across connection owners. The overload diagnostic
+therefore first establishes eight idle transports, then stages two
+bodies on sockets already held open. It requires exact increases
+of eight socket descriptors and then two eventfds, with no change
+in any other descriptor class. A 503 on a third existing transport
+is checked without closing that connection or changing these plateaus.

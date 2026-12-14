@@ -10926,13 +10926,13 @@ private:
         resident.note_rooted_capsule(task, rooted);
         ++resident.stats.rooted_worker_blocks;
         ++resident.stats.returned_frame_packets;
-        if (output.executed > 1) ++resident.stats.multi_block_reductions;
         std::array<bool, reduction_blocks> retired{};
         for (std::size_t i = 0; i < output.executed; ++i) {
             const auto index = output.order[i];
             if (index >= plan.count || std::exchange(retired[index], true) || scheduler_->deciding ||
                 cancelled(context) || steps_ != initial_step + (i ? i - 1 : 0) ||
                 frames_.size() != plan.depth || scheduler_->current != task || scheduler_->ticks != tick ||
+                frames_.header(plan.depth - 1).function != plan.function ||
                 frames_.header(plan.depth - 1).block != plan.blocks[index].cursor)
                 fault(TrapKind::InvalidTaskOperation, "resident reduction: stale or reordered block receipt");
             if (i != 0) {
@@ -10940,11 +10940,12 @@ private:
             }
             const auto& block = plan.blocks[index];
             const auto& row = output.rows[index];
-            if (!active_block_ || &image_.graphs[active_block_->graph] != block.graph ||
+            if (active_block_ != &fn.blocks[block.cursor] || &image_.graphs[active_block_->graph] != block.graph ||
                 !std::ranges::equal(materialize_inputs(), std::span(row.wires).first(block.graph->input_lanes)) ||
                 (row.failed_node && *row.failed_node >= block.graph->nodes.size()))
                 fault(TrapKind::InvalidTaskOperation, "resident reduction: stale graph inputs or result");
             ++resident.stats.reduction_blocks;
+            if (i == 1) ++resident.stats.multi_block_reductions;
             ++resident.stats.worker_child_graphs;
             if (row.failed_node) {
                 ++resident.stats.reduction_overflows;

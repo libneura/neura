@@ -33,7 +33,7 @@ struct Snapshot {
     std::vector<std::uint64_t> schedule, functions;
     std::vector<Observer::Row> events;
     std::optional<nvm::ResidentScopeStats> native;
-    std::uint64_t first_pair_budget_refusal = 0, first_channel_pair_budget_refusal = 0;
+    std::uint64_t first_pair_budget_refusal = 0, first_channel_pair_budget_refusal = 0, first_reduction_budget_refusal = 0;
 };
 
 nvm::RunLimits settings(bool native, std::uint64_t steps, std::uint64_t task_cap, unsigned quantum) {
@@ -52,7 +52,7 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
              std::span<const std::string> args, std::uint64_t steps = 100'000, std::uint64_t task_cap = 32,
              std::uint64_t max_heap = std::uint64_t{1} << 26,
              std::uint64_t max_handles = std::uint64_t{1} << 32,
-             bool pair = false, bool stale_head = false, bool stale_result = false, bool channels = false) {
+             bool pair = false, bool stale_head = false, bool stale_result = false, bool channels = false, bool reducer = false) {
     Snapshot result;
     Observer observer;
     auto limits = settings(native, steps, task_cap, quantum);
@@ -67,6 +67,10 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
         check(native, "resident channel test requested a reference run");
         limits.scheduler_execution = pair ? nvm::SchedulerExecution::ResidentScopePairChannels :
                                             nvm::SchedulerExecution::ResidentScopeChannels;
+    }
+    if (reducer) {
+        check(native && channels && !pair, "invalid resident reducer test profile");
+        limits.scheduler_execution = nvm::SchedulerExecution::ResidentScopeReduction;
     }
     limits.schedule = &result.schedule;
     limits.observer = &observer;
@@ -84,6 +88,11 @@ Snapshot run(const nvr::Image& image, bool native, std::uint64_t allowance, unsi
                     result.first_pair_budget_refusal = execution.steps();
                 if (stats && stats->channel_pair_budget_refusals && !result.first_channel_pair_budget_refusal)
                     result.first_channel_pair_budget_refusal = execution.steps();
+            }
+            if (reducer && !result.first_reduction_budget_refusal) {
+                const auto stats = execution.resident_scope_stats();
+                if (stats && stats->reduction_budget_refusals)
+                    result.first_reduction_budget_refusal = execution.steps();
             }
             if (!event) continue;
             result.outcome = *event;
@@ -495,6 +504,66 @@ void verify_mixed_capsules(const nvr::Image& image) {
     }
 }
 
+void verify_reducer(const nvr::Image& mixed, const nvr::Image& channel) {
+    constexpr auto heap = std::uint64_t{1} << 26, handles = std::uint64_t{1} << 32;
+    const auto reduce = [&](const nvr::Image& image, unsigned slice, unsigned q,
+                            std::span<const std::string> args, std::uint64_t max = 100'000) {
+        return run(image, true, slice, q, args, max, 32, heap, handles, false, false, false, true, true);
+    };
+    for (unsigned q : {1U, 2U}) {
+        for (unsigned slice : {0U, 1U, 2U, 7U}) {
+            const auto reference = run(mixed, false, slice, q, {});
+            const auto native = reduce(mixed, slice, q, {});
+            same(reference, native);
+            const auto& stats = *native.native;
+            check(native.outcome.kind == nvm::Event::Kind::Completed && native.outcome.status == 0 &&
+                  stats.workers_started == 1 && stats.workers_joined == 1 &&
+                  stats.rooted_worker_blocks == stats.returned_frame_packets && stats.capsule_rooted_children == 4,
+                  "reducer changed canonical mixed child custody or result");
+            if (slice == 1) {
+                check(stats.reduction_budget_refusals && !stats.reductions_issued && !stats.reduction_blocks &&
+                      native.first_reduction_budget_refusal, "one-credit slice authorized extra work");
+                const auto cap = native.first_reduction_budget_refusal;
+                const auto target = reduce(mixed, 7, q, {}, cap);
+                same(run(mixed, false, 7, q, {}, cap), target);
+                check(target.outcome.trap.kind == nvm::TrapKind::StepLimit && target.steps == cap &&
+                      target.native->reduction_budget_refusals && target.native->workers_joined == 1,
+                      "real global cap changed the canonical step trap or leaked frame loan");
+            } else {
+                check(stats.multi_block_reductions && stats.reduction_blocks > stats.reductions_issued &&
+                      stats.reduction_branch_steps && stats.reduction_poll_stops,
+                      "mixed source did not really retire a multi-block scalar prefix through both branches and polls");
+            }
+            std::cout << "resident reducer q=" << q << " slice=" << slice << " loans=" << stats.reductions_issued
+                      << " multi_block=" << stats.multi_block_reductions << " steps=" << stats.reduction_blocks
+                      << " branches=" << stats.reduction_branch_steps << " polls=" << stats.reduction_poll_stops
+                      << " budget_refusals=" << stats.reduction_budget_refusals << '\n';
+        }
+        const std::array<std::string, 1> cancel{"cancel"};
+        const auto cancelled = reduce(channel, 7, q, cancel);
+        same(run(channel, false, 7, q, cancel), cancelled);
+        check(cancelled.outcome.status == 0 && cancelled.native->channel_cancelled == 4 &&
+              cancelled.native->reduction_cancel_refusals && !cancelled.native->reductions_issued,
+              "cancelled child spent a reduction reservation");
+        const std::array<std::string, 2> overflow{"overflow", "poll"};
+        const auto trapped = reduce(channel, 7, q, overflow);
+        same(run(channel, false, 7, q, overflow), trapped);
+        check(trapped.outcome.kind == nvm::Event::Kind::Trapped &&
+              trapped.native->reductions_issued && trapped.native->workers_joined == 1 &&
+              trapped.native->rooted_worker_blocks == trapped.native->returned_frame_packets,
+              "throwing scalar child changed canonical trap or failed to restore a loan");
+        std::cout << "resident reducer q=" << q << " canonical_overflow_at=" << trapped.steps
+                  << " reduced_graph_overflow=" << trapped.native->reduction_overflows
+                  << " reduced_trap=" << trapped.native->reduction_traps << '\n';
+    }
+    auto mode = settings(true, 100'000, 32, 1);
+    mode.scheduler_execution = nvm::SchedulerExecution::ResidentScopeReduction;
+    const auto normal = settings(false, 100'000, 32, 1);
+    const auto trace = nvm::record(mixed, {}, {}, mode);
+    check(nvm::write_trace(trace) == nvm::write_trace(nvm::record(mixed, {}, {}, normal)) &&
+          nvm::replay(mixed, trace, {}, normal).matches, "same-frame reduction changed legacy trace or reference replay");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -655,7 +724,9 @@ int main(int argc, char** argv) {
         verify_actual_pairs(image, controls);
         verify_resident_channels(load(argv[7]), unsupported);
         verify_resident_channel_pairs(load(argv[8]), unsupported);
-        verify_mixed_capsules(load(argv[9]));
+        const auto mixed = load(argv[9]);
+        verify_mixed_capsules(mixed);
+        verify_reducer(mixed, load(argv[8]));
         return 0;
     } catch (const std::exception& failure) {
         std::cerr << failure.what() << '\n';

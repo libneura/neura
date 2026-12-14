@@ -1,0 +1,43 @@
+import Std.Program as program;
+import Std.Concurrent.Cancellation as cancellation;
+
+const child = func -> int {
+    let value = 11;
+    for (let i = 0; i < 20; i++) {
+        if (cancellation.requested()) { return 7; }
+        value += i % 5;
+    }
+    return value;
+};
+
+const nested = func -> int {
+    let answer = 0;
+    scope {
+        let a = spawn child();
+        let b = spawn child();
+        answer = a.join() + b.join();
+    }
+    return answer;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope { spawn child(); } // Unjoinable child wakes the normal scope-exit waiter.
+        if (args.length == 2) {
+            let divisor = (args.length as int) - 2;
+            if (10 / divisor == 0) { return program.ExitCode.Failure; }
+        }
+        scope (cancelable) {
+            let a = spawn nested();
+            let b = spawn nested();
+            if (args.length > 0) { cancelable.cancel(); }
+            let result = a.join() + b.join();
+            if (args.length > 0) {
+                if (result != 28) { return program.ExitCode.Failure; }
+            } else {
+                if (result != 204) { return program.ExitCode.Failure; }
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

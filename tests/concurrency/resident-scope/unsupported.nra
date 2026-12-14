@@ -1,0 +1,12 @@
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            let (sender, receiver, close) = channels.open<int>(1);
+            close.close();
+        }
+        return program.ExitCode.Ok;
+    };
+);

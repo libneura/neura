@@ -1,0 +1,16 @@
+import Std.Program as program;
+
+const recurse = func(depth: int) -> int {
+    if (depth == 0) { return 0; }
+    return recurse(depth - 1) + 1;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        scope {
+            let work = spawn recurse(20);
+            if (work.join() != 20) { return program.ExitCode.Failure; }
+        }
+        return program.ExitCode.Ok;
+    };
+);

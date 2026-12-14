@@ -1649,6 +1649,20 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     set_tests_properties(nvm-parallel-select PROPERTIES TIMEOUT 30)
 
     if(NEURA_SDK AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(neura_resident_scope_test tests/concurrency/resident-scope/check.cpp)
+        target_link_libraries(neura_resident_scope_test PRIVATE neura_nvm)
+        neura_target_defaults(neura_resident_scope_test)
+        add_test(NAME nvm-internal-resident-scope COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_resident_scope_test>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/ordinary.nra"
+            "-DUNSUPPORTED=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/unsupported.nra"
+            "-DRECURSIVE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/recursive.nra"
+            "-DWITH_HOST=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/private-heap-permit/live-native-join-cohort.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/resident-scope"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/check.cmake")
+        set_tests_properties(nvm-internal-resident-scope PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
+
         add_executable(neura_scalar_pair_test tests/concurrency/scalar-pair/check.cpp)
         target_link_libraries(neura_scalar_pair_test PRIVATE neura_nvm)
         neura_target_defaults(neura_scalar_pair_test)

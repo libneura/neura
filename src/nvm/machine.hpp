@@ -415,6 +415,18 @@ struct PreparedSpawnEvidence {
     std::atomic<bool>* allocation_fence = nullptr;
 };
 
+// Private interpreter execution policy. No CLI, SDK or default-mode promise.
+enum class SchedulerExecution : std::uint8_t { Reference, ResidentScope };
+
+struct ResidentScopeStats {
+    std::uint64_t workers_started = 0, workers_joined = 0;
+    std::uint64_t submitted = 0, claimed = 0, yielded = 0, parked = 0, woken = 0, completed = 0;
+    std::uint64_t join_parks = 0, scope_parks = 0;
+    std::uint64_t stale_claims_refused = 0, stale_wakes_refused = 0, late_wakes_refused = 0, stopped_claims = 0;
+    std::uint64_t rooted_worker_blocks = 0, returned_frame_packets = 0, worker_child_graphs = 0;
+    std::uint64_t reference_operand_blocks = 0;
+};
+
 struct RunLimits {
     // Block evaluations, counting every block entered.
     std::uint64_t max_steps = 100'000'000;
@@ -551,6 +563,7 @@ struct RunLimits {
     std::size_t scoped_app_credit_lanes = 0;
     // Null for ordinary execution. Never stages managed operands.
     PreparedSpawnEvidence* prepared_spawn_evidence = nullptr;
+    SchedulerExecution scheduler_execution = SchedulerExecution::Reference;
 };
 
 // Chooses among the runnable tasks at a scheduling decision
@@ -858,6 +871,7 @@ public:
     // next call goes on exactly where this one stopped. A run with a shadow
     // (NEURA_TIER_CHECK=2) behaves as advance().
     std::optional<Event> advance_slice(std::uint64_t budget);
+    std::optional<ResidentScopeStats> resident_scope_stats() const noexcept;
 
     // Private reference embedding on the owner thread between VM steps.
     // Act only on the exact live task and the scope that spawned it.

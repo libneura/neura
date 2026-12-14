@@ -1102,6 +1102,7 @@ public:
     ~State() {
         if (limits_.observable_stream && !finished_) limits_.observable_stream->abandon();
 #ifndef NEURA_WASM_RUNTIME
+        stop_resident_scope();
         stop_reference_native_workers();
         stop_exclusive_scalar_pool();
         stop_queued_scalars();
@@ -1510,6 +1511,13 @@ public:
     // A concurrent image needs a positive quantum; reject it before any run state exists.
     void check_task_settings() const {
         check_observable_profile();
+        if (limits_.scheduler_execution == SchedulerExecution::ResidentScope) {
+#ifdef NEURA_WASM_RUNTIME
+            throw std::invalid_argument("resident scope dispatcher requires a native execution");
+#else
+            check_resident_scope_settings();
+#endif
+        }
         if (image_.transferable_layouts && limits_.task_quantum == 0) {
             throw std::invalid_argument("task quantum must be positive");
         }
@@ -1636,6 +1644,8 @@ public:
 #endif
         if (limits_.verify_concurrent_object_mark)
             throw std::invalid_argument("concurrent object mark verification is unavailable inside a fleet");
+        if (limits_.scheduler_execution != SchedulerExecution::Reference)
+            throw std::invalid_argument("resident scope dispatcher cannot run inside a fleet");
         if (limits_.prepared_spawn_evidence)
             throw std::invalid_argument("prepared spawn proof is unavailable inside a fleet");
         if (limits_.reference_pair_reservation)
@@ -1867,6 +1877,8 @@ public:
 #endif
 
     std::optional<Event> begin_step(GraphStep& step) {
+        if (limits_.scheduler_execution != SchedulerExecution::Reference)
+            throw std::logic_error("resident scope dispatcher requires advance or advance_slice");
         if (auto event = begin_active_step<false>()) return event;
         const auto& graph = image_.graphs[active_block_->graph];
         step = GraphStep{active_block_->graph, std::span(inputs_).first(graph.input_lanes), graph.outputs.size()};
@@ -1890,6 +1902,13 @@ public:
         } catch (const Fault& failure) {
             return trap(failure);
         }
+    }
+
+    std::optional<ResidentScopeStats> resident_scope_stats() const noexcept {
+#ifndef NEURA_WASM_RUNTIME
+        if (resident_scope_) return resident_scope_->stats;
+#endif
+        return std::nullopt;
     }
 
     void complete(const HostCompletion& completion) {
@@ -2947,6 +2966,7 @@ private:
 
     void set_finished(Event event) {
 #ifndef NEURA_WASM_RUNTIME
+        stop_resident_scope();
         discard_future_heap_read();
         restore_all_persistent_hosts();
 #endif
@@ -4546,6 +4566,16 @@ private:
             scheduler_ = std::make_unique<Scheduler>();
             scheduler_->tasks.try_emplace(0);
             names_ = nvr::decode_names(image_);
+#ifndef NEURA_WASM_RUNTIME
+            if (limits_.scheduler_execution == SchedulerExecution::ResidentScope) {
+                resident_scope_ = std::make_unique<ResidentScopeDispatcher>(static_cast<std::size_t>(limits_.max_tasks));
+                if (!resident_scope_->workers.start(1))
+                    fault(TrapKind::TaskLimit, "starting the resident scope worker");
+                resident_scope_->stats.workers_started = 1;
+                resident_scope_->publish(0);
+                resident_scope_->take(0);
+            }
+#endif
         }
         const_values_.resize(image_.constants.size());
         for (std::size_t i = 0; i < image_.constants.size(); ++i) {
@@ -4826,6 +4856,9 @@ private:
     void make_runnable(std::uint64_t id, Task& task) {
         set_state(task, TaskState::Runnable);
         scheduler_->runnable.push_back(id);
+#ifndef NEURA_WASM_RUNTIME
+        if (resident_scope_) resident_scope_->wake(id);
+#endif
         emit(TaskEvent::Kind::Wake, id);
     }
 
@@ -4883,6 +4916,14 @@ private:
     void park(const ReferenceTurn& turn, TaskState state) {
         publish_suspended_turn(turn, state);
         if (state == TaskState::Runnable) scheduler_->runnable.push_back(turn.id);
+#ifndef NEURA_WASM_RUNTIME
+        if (resident_scope_) {
+            if (state == TaskState::Runnable) resident_scope_->yield(turn.id);
+            else if (state == TaskState::Joining || state == TaskState::LeavingScope)
+                resident_scope_->park(turn.id, state == TaskState::Joining);
+            else std::terminate(); // Rejected by resident profile validation.
+        }
+#endif
         scheduler_->deciding = true;
         emit(TaskEvent::Kind::Park, turn.id, 0, [&] {
             return state == TaskState::Runnable ? std::string("quantum spent")
@@ -4988,6 +5029,7 @@ private:
         }
         scheduler.current = scheduler.runnable[position];
 #ifndef NEURA_WASM_RUNTIME
+        if (resident_scope_) resident_scope_->take(scheduler.current);
         if (future_heap_read_ && (future_heap_read_->task != scheduler.current ||
                                   future_heap_read_->tick != scheduler.ticks + 1))
             discard_future_heap_read();
@@ -6426,6 +6468,9 @@ private:
                 scheduler_->runnable.push_back(id);
                 add_live_cells(task_record_cells + frame_cells(exit.target));
             }
+#ifndef NEURA_WASM_RUNTIME
+            if (resident_scope_) resident_scope_->publish(id);
+#endif
             write_result(frame, exit.result_slot, id);
             emit(TaskEvent::Kind::Spawn, self, id, [] { return std::string(); },
                  limits_.observer ? task_location(frame.function, block) : std::string());
@@ -6975,6 +7020,9 @@ private:
         }
 #endif
         auto& child = current_task();
+#ifndef NEURA_WASM_RUNTIME
+        if (resident_scope_) resident_scope_->complete(id);
+#endif
         child.result = result;
         set_state(child, TaskState::Finished);
         emit(TaskEvent::Kind::Finish, id);
@@ -7380,6 +7428,8 @@ private:
     std::optional<Event> begin_active_step() {
         if (finished_) return *finished_;
         if constexpr (Prepared) {
+            if (limits_.scheduler_execution != SchedulerExecution::Reference)
+                throw std::logic_error("resident scope dispatcher has no external prepared-step path");
             // One branch guards the fleet's path. A caller that advanced again
             // after a device threw would otherwise charge the step twice.
             if (!started_ || pending_ || active_block_) {
@@ -8852,6 +8902,8 @@ private:
     // A ticket is run-local and nonreused even when a slot is reused.
     static constexpr std::size_t max_escrow_root_packets = 8;
     static constexpr unsigned max_resident_graph_hold_steps = 32;
+    static constexpr std::size_t max_escrow_frames = 16;
+    static constexpr std::size_t max_escrow_slots = 512;
     struct EscrowRootKey {
         std::uint64_t task;
         std::uint64_t generation;
@@ -8873,13 +8925,12 @@ private:
     };
 
     std::optional<EscrowRootPacket> capture_escrow_roots(EscrowRootKey key, const FrameStack& frames) {
-        constexpr std::size_t max_frames = 16, max_slots = 512;
-        if (frames.empty() || frames.size() > max_frames || frames.regions.size() > max_frames)
+        if (frames.empty() || frames.size() > max_escrow_frames || frames.regions.size() > max_escrow_frames)
             return std::nullopt;
         std::size_t slots = 0;
         for (std::size_t i = 0; i < frames.size(); ++i) {
             const auto size = image_.functions[frames.header(i).function].frame_types.size();
-            if (size > max_slots - slots) return std::nullopt;
+            if (size > max_escrow_slots - slots) return std::nullopt;
             slots += size;
         }
         EscrowRootPacket packet;
@@ -9473,6 +9524,329 @@ private:
         unsigned joins_ = 0;
         bool stopping_ = false;
     };
+
+    // One physical worker and one strict Task ticket per live language task.
+    // The single canonical scheduler still owns queue order and shared
+    // effects. Every worker operation is a bounded mailbox rendezvous;
+    // returning from it relinquishes physical frame custody, not the
+    // logical claim for the current turn.
+    struct ResidentScopeDispatcher {
+        static constexpr std::size_t capacity = 32;
+
+        struct Ticket {
+            std::optional<ParallelWorkers::Task> task;
+            std::optional<ParallelWorkers::Claim> previous;
+            std::optional<ParallelWorkers::ClaimWait> wait;
+            std::optional<ParallelWorkers::ClaimWait> spent_wait;
+        };
+        std::array<Ticket, capacity> tasks{};
+        NativeFifoWorkers workers{1};
+        ParallelWorkers coordinator;
+        std::optional<ParallelWorkers::Claim> current;
+        ResidentScopeStats stats;
+        std::vector<std::int64_t> wires;
+        std::uint64_t root_generation = 0;
+        bool stopped = false;
+
+        explicit ResidentScopeDispatcher(std::size_t limit)
+            : coordinator(1, limit, ParallelWorkers::Ownership::StrictClaims) {}
+
+        template<class Work>
+        void on_worker(const Work& work) noexcept {
+            const auto call = [&](std::size_t worker, NativeFifoWorkers::OldClaim&) noexcept {
+                if (worker != 0) std::terminate();
+                work();
+            };
+            const auto wave = workers.submit(call);
+            if (!wave || !workers.drain(*wave)) std::terminate();
+        }
+
+        Ticket& find(std::uint64_t id) noexcept {
+            for (auto& task : tasks) if (task.task && task.task->payload == id) return task;
+            std::terminate();
+        }
+
+        void publish(std::uint64_t id) {
+            // check_scheduler_exit reserves the real live-task count first.
+            // The capacity of this mirror is exactly that same limit; no
+            // slot, queue operation or side effect can allocate here.
+            const auto admitted = coordinator.submit(id);
+            if (!admitted || admitted->slot >= tasks.size()) std::terminate();
+            auto& cell = tasks[admitted->slot];
+            if (cell.task) std::terminate();
+            cell.task = admitted;
+            ++stats.submitted;
+        }
+
+        void take(std::uint64_t id) {
+            if (current) std::terminate();
+            auto& cell = find(id);
+            if (cell.wait) std::terminate();
+            on_worker([&] {
+                const auto claim = coordinator.try_take_claim(0);
+                if (!claim || claim->task() != *cell.task) std::terminate();
+                if (cell.previous) {
+                    if (!claim->immediately_after(*cell.previous) ||
+                        coordinator.owns_claim(0, *cell.previous) ||
+                        coordinator.complete_claim(0, *cell.previous)) std::terminate();
+                    ++stats.stale_claims_refused;
+                }
+                if (cell.spent_wait) {
+                    if (coordinator.notify_claim(*cell.spent_wait)) std::terminate();
+                    cell.spent_wait.reset();
+                    ++stats.late_wakes_refused;
+                }
+                current = claim;
+            });
+            ++stats.claimed;
+        }
+
+        ParallelWorkers::Claim live(std::uint64_t id) const noexcept {
+            if (!current || current->task().payload != id) std::terminate();
+            return *current;
+        }
+
+        void yield(std::uint64_t id) noexcept {
+            const auto owner = live(id);
+            auto& cell = find(id);
+            on_worker([&] { if (!coordinator.yield_global(0, owner)) std::terminate(); });
+            cell.previous = owner;
+            current.reset();
+            ++stats.yielded;
+        }
+
+        void park(std::uint64_t id, bool joining) noexcept {
+            const auto owner = live(id);
+            auto& cell = find(id);
+            on_worker([&] {
+                cell.wait = coordinator.arm_claim_wait(0, owner, ParallelWorkers::WaitQueue::Injection);
+                if (!cell.wait || !coordinator.commit_claim_park(0, owner, *cell.wait)) std::terminate();
+            });
+            cell.previous = owner;
+            current.reset();
+            ++stats.parked;
+            if (joining) ++stats.join_parks;
+            else ++stats.scope_parks;
+        }
+
+        void wake(std::uint64_t id) noexcept {
+            auto& cell = find(id);
+            // The authority already committed the real wake result into
+            // the suspended VM frame. Only then publish native readiness.
+            if (!cell.wait || !coordinator.notify_claim(*cell.wait)) std::terminate();
+            if (!stats.stale_wakes_refused) {
+                if (coordinator.notify_claim(*cell.wait)) std::terminate();
+                ++stats.stale_wakes_refused;
+            }
+            cell.spent_wait = std::exchange(cell.wait, std::nullopt);
+            ++stats.woken;
+        }
+
+        void complete(std::uint64_t id) noexcept {
+            const auto owner = live(id);
+            auto& cell = find(id);
+            on_worker([&] { if (!coordinator.complete_claim(0, owner)) std::terminate(); });
+            cell = {};
+            current.reset();
+            ++stats.completed;
+        }
+
+        void stop() noexcept {
+            if (stopped) return;
+            if (current) {
+                const auto owner = *current;
+                on_worker([&] { if (!coordinator.complete_claim(0, owner)) std::terminate(); });
+                current.reset();
+                ++stats.stopped_claims;
+            }
+            coordinator.stop();
+            workers.stop();
+            stats.workers_joined = workers.joins();
+            stopped = true;
+        }
+
+        ~ResidentScopeDispatcher() { stop(); }
+    };
+
+    void stop_resident_scope() noexcept {
+        if (resident_scope_) resident_scope_->stop();
+    }
+
+    void check_resident_scope_settings() const {
+        using Exit = nvr::ExitKind;
+        using StateOp = nvr::StateOp;
+        using Schedule = nvr::SchedulerOp;
+        if (entry_ || start_function_ || !image_.transferable_layouts || !image_.imports.empty() ||
+            !image_.callbacks.empty() || image_.native_library || limits_.tier != 0 ||
+            limits_.graph_device || limits_.jit == jit::Mode::On || limits_.parallel_workers != 1 ||
+            limits_.tier_shadow || tier_shadow_enabled() || limits_.chooser || limits_.task_dump ||
+            limits_.scalar_pair_evidence || limits_.worker_heap_read_evidence ||
+            limits_.prepared_spawn_evidence || limits_.reference_pair_reservation ||
+            limits_.background_heap_release || limits_.verify_background_mark ||
+            limits_.host_scope_tracking || limits_.scoped_app_request_steps || limits_.channel_commit_observer)
+            throw std::invalid_argument("resident scope admission: requires an isolated host-free tier-0 root execution");
+        if (limits_.max_tasks > ResidentScopeDispatcher::capacity)
+            throw std::invalid_argument("resident scope admission: max_tasks exceeds 32 live tickets");
+        for (const auto& fn : image_.functions) for (const auto& block : fn.blocks) {
+            const auto& graph = image_.graphs[block.graph];
+            if (graph.input_lanes > 2048 || graph.nodes.size() > 32768 || graph.outputs.size() > 2048 ||
+                block.inputs.size() > 128)
+                throw std::invalid_argument("resident scope admission: unbounded graph or operand packet");
+            std::size_t edges = 0;
+            for (const auto& node : graph.nodes) {
+                if (node.edges.size() > 262144 - edges)
+                    throw std::invalid_argument("resident scope admission: unbounded graph edge count");
+                edges += node.edges.size();
+            }
+            for (const auto& input : block.inputs) {
+                if (!detached_scalar(input.type) && !nvr::is_reference(type(input.type).kind))
+                    throw std::invalid_argument("resident scope admission: unsupported graph operand type");
+                if ((input.kind == nvr::ValueKind::Slot && input.index < fn.frame_types.size() &&
+                     types_.same(input.type, fn.frame_types[input.index])) ||
+                    (input.kind == nvr::ValueKind::Constant && input.index < image_.constants.size() &&
+                     types_.same(input.type, image_.constants[input.index].type)))
+                    continue;
+                throw std::invalid_argument("resident scope admission: invalid typed graph operand");
+            }
+            for (const auto& exit : block.exits) {
+                switch (exit.kind) {
+                case Exit::Continue: case Exit::Call: case Exit::Return: case Exit::Trap: case Exit::MessageTrap:
+                    continue;
+                case Exit::State:
+                    switch (exit.operation) {
+                    case StateOp::AllocateObject: case StateOp::ReadTag: case StateOp::ReadField:
+                    case StateOp::WriteField: case StateOp::ReadGlobal: case StateOp::ReadLength:
+                        continue; // Canonical authority; never exposed to the worker.
+                    case StateOp::WriteGlobal:
+                        if (&fn == &image_.functions[image_.entry]) continue;
+                        throw std::invalid_argument("resident scope admission: global write outside the root initializer");
+                    default:
+                        throw std::invalid_argument("resident scope admission: unsupported state operation");
+                    }
+                case Exit::Scheduler:
+                    switch (exit.scheduler) {
+                    case Schedule::ScopeEnter: case Schedule::ScopeExit: case Schedule::Spawn: case Schedule::Join:
+                    case Schedule::IsFinished: case Schedule::ScopeCancel: case Schedule::ScopeIsCancelled:
+                    case Schedule::TaskCancelled:
+                        continue; // Scope identity and scheduler effects are authoritative.
+                    default:
+                        throw std::invalid_argument("resident scope admission: unsupported scheduling operation");
+                    }
+                default:
+                    throw std::invalid_argument("resident scope admission: unsupported effect");
+                }
+            }
+        }
+
+        // The existing immutable root transport has deliberate limits.
+        // Prove the entire direct-call stack fits them before creating an
+        // execution. Each Spawn starts a new stack, not a deeper caller.
+        // The admitted StateOp set cannot introduce regions or hooks.
+        struct Chain { std::size_t frames = 0, slots = 0, roots = 0; };
+        std::vector<Chain> bounds(image_.functions.size());
+        std::vector<bool> exploring(image_.functions.size(), false);
+        const auto checked_chain = [&](auto&& self, std::uint32_t id, unsigned dfs_depth) -> Chain {
+            if (exploring[id])
+                throw std::invalid_argument("resident scope admission: recursive call chain is not supported");
+            if (dfs_depth > max_escrow_frames)
+                throw std::invalid_argument("resident scope admission: call chain exceeds rooted frame capacity");
+            if (bounds[id].frames) return bounds[id];
+            exploring[id] = true;
+            const auto& fn = image_.functions[id];
+            Chain desc;
+            for (const auto& block : fn.blocks) for (const auto& exit : block.exits) {
+                if (exit.kind != Exit::Call) continue;
+                const auto callee = self(self, exit.target, dfs_depth + 1);
+                desc.frames = std::max(desc.frames, callee.frames);
+                desc.slots = std::max(desc.slots, callee.slots);
+                desc.roots = std::max(desc.roots, callee.roots);
+            }
+            const auto root_slots = static_cast<std::size_t>(std::ranges::count_if(fn.frame_types, [&](auto slot) {
+                return nvr::is_reference(type(slot).kind);
+            }));
+            if (desc.frames >= max_escrow_frames || fn.frame_types.size() > max_escrow_slots - desc.slots ||
+                root_slots > EscrowRootPacket::max_roots - desc.roots)
+                throw std::invalid_argument("resident scope admission: call chain exceeds rooted frame capacity");
+            exploring[id] = false;
+            return bounds[id] = {desc.frames + 1, desc.slots + fn.frame_types.size(), desc.roots + root_slots};
+        };
+        for (std::uint32_t i = 0; i < image_.functions.size(); ++i) checked_chain(checked_chain, i, 1);
+    }
+
+    std::optional<Event> resident_scope_step(std::vector<std::int64_t>& scratch) {
+        if (auto event = begin_active_step<false, true>()) return event;
+        auto& resident = *resident_scope_;
+        const auto& block = *active_block_;
+        // Opaque reference lanes are not scalar values. Their graphs run
+        // on the canonical authority as an explicit part of this profile;
+        // no arbitrary operation or rejected worker job falls back to it.
+        if (std::ranges::any_of(block.inputs, [&](const auto& input) { return !detached_scalar(input.type); })) {
+            ++resident.stats.reference_operand_blocks;
+            return finish_reference_step(scratch, true);
+        }
+        try {
+            const auto id = scheduler_->current;
+            const auto claim = resident.live(id);
+            const auto depth = frames_.size() - 1;
+            const auto& header = frames_.header(depth);
+            const auto function = header.function, cursor = header.block;
+            std::array<ScalarOperand, 128> operands{};
+            for (std::size_t i = 0; i < block.inputs.size(); ++i) {
+                const auto& input = block.inputs[i];
+                // Structural type identity was validated at admission,
+                // including distinct but equivalent NVR scalar indices.
+                operands[i] = {input.kind, input.index, nvr::lane_count(type(input.type)),
+                               input.kind == nvr::ValueKind::Constant ? const_values_[input.index] : 0};
+            }
+            const auto& graph = image_.graphs[block.graph];
+            auto wires = lanes(resident.wires, std::size_t{graph.input_lanes} + graph.nodes.size());
+            auto outputs = lanes(outputs_, graph.outputs.size());
+            if (resident.root_generation == UINT64_MAX)
+                fault(TrapKind::TaskLimit, "resident scope dispatch: frame publication identity exhausted");
+            const auto roots = register_escrow_roots(id, ++resident.root_generation, frames_, true);
+            if (!roots)
+                fault(TrapKind::TaskLimit, "resident scope dispatch: complete rooted frame packet unavailable");
+            std::optional<std::size_t> failed;
+            const auto inputs = std::span(operands).first(block.inputs.size());
+            const auto authority_thread = std::this_thread::get_id();
+            {
+                // Authority does not execute the VM while the resident
+                // owns this actual FrameStack, and collection cannot run.
+                ScalarFrameEscrow custody(frames_);
+                const auto& held = custody.held;
+                resident.on_worker([&resident, &held, &graph, &failed, claim, depth, function, cursor,
+                                    inputs, wires, authority_thread, id] {
+                    if (std::this_thread::get_id() == authority_thread ||
+                        !resident.coordinator.owns_claim(0, claim) || held.size() != depth + 1 ||
+                        held.header(depth).function != function || held.header(depth).block != cursor)
+                        std::terminate();
+                    const auto* slots = held.slots(depth);
+                    const auto* initialized = held.initialized(depth);
+                    std::size_t lane = 0;
+                    for (const auto& operand : inputs) {
+                        if (operand.kind == nvr::ValueKind::Slot && !initialized[operand.index]) std::terminate();
+                        const auto value = operand.kind == nvr::ValueKind::Slot ? slots[operand.index] : operand.constant;
+                        for (unsigned bit = 0; bit < operand.width; ++bit)
+                            wires[lane++] = static_cast<std::int64_t>((value >> bit) & 1U);
+                    }
+                    if (lane != graph.input_lanes) std::terminate();
+                    failed = evaluate_nodes(graph, wires);
+                    ++resident.stats.rooted_worker_blocks;
+                    if (id != 0 && !graph.nodes.empty()) ++resident.stats.worker_child_graphs;
+                });
+            }
+            // The authority must again own the exact original frame
+            // before commit, trap, collection or any task transition.
+            unregister_escrow_roots(*roots);
+            ++resident.stats.returned_frame_packets;
+            if (failed) return fail_step(*failed);
+            for (std::size_t i = 0; i < graph.outputs.size(); ++i) outputs[i] = wires[graph.outputs[i]];
+            return finish_active_step();
+        } catch (const Fault& failure) {
+            active_block_ = nullptr;
+            return trap(failure);
+        }
+    }
 
     NativeFifoWorkers* reference_native_workers(ReferencePairReservationEvidence& evidence, unsigned width = 2) {
         if (reference_native_start_refused_) return nullptr;
@@ -10883,8 +11257,8 @@ private:
     }
 
     std::optional<EscrowRootKey> register_escrow_roots(std::uint64_t task, std::uint64_t generation,
-                                                     const FrameStack& frames) {
-        if (!task || !generation || &frames != escrow_authority_frames(task) ||
+                                                     const FrameStack& frames, bool resident_root = false) {
+        if ((!task && !resident_root) || !generation || &frames != escrow_authority_frames(task) ||
             escrow_root_serial_ == std::numeric_limits<std::uint64_t>::max())
             return std::nullopt;
         if (!escrow_root_table_) escrow_root_table_ = std::make_unique<EscrowRootTable>();
@@ -11541,6 +11915,8 @@ private:
                               [[maybe_unused]] std::uint64_t allowance = std::numeric_limits<std::uint64_t>::max()) {
         if (tier_) return tier_step(scratch);
 #ifndef NEURA_WASM_RUNTIME
+        if (limits_.scheduler_execution == SchedulerExecution::ResidentScope)
+            return resident_scope_step(scratch);
         if (limits_.reference_pair_reservation) [[unlikely]] {
             if (run_reference_pair_reservation(allowance)) return std::nullopt;
         }
@@ -11623,6 +11999,9 @@ private:
         if (frames_.empty() || boundary) {
             if (scheduler_ && frames_.empty()) {
                 auto& root = current_task();
+#ifndef NEURA_WASM_RUNTIME
+                if (resident_scope_) resident_scope_->complete(0);
+#endif
                 root.result_type = image_.functions[function].result_type;
                 root.result = result;
                 root.state = TaskState::Finished;
@@ -11695,6 +12074,11 @@ private:
         case nvr::ExitKind::Return:
             return return_from_frame(arguments);
         case nvr::ExitKind::State: {
+#ifndef NEURA_WASM_RUNTIME
+            if (resident_scope_ && exit.operation == nvr::StateOp::WriteGlobal &&
+                (scheduler_->current || scheduler_->next_id != 1 || frames_.size() != 1))
+                fault(TrapKind::InvalidTaskOperation, "resident scope authority: global write beyond root initialization");
+#endif
             const auto result = state(exit, arguments);
             if (exit.result_slot != nvr::absent) {
                 frame.slots[exit.result_slot] = result;
@@ -12954,6 +13338,7 @@ private:
     unsigned reference_pair_attempts_ = 0;
     bool reference_native_start_refused_ = false;
     std::unique_ptr<NativeFifoWorkers> reference_native_workers_;
+    std::unique_ptr<ResidentScopeDispatcher> resident_scope_;
     std::unique_ptr<NativeJoinTable> native_join_parks_;
     std::unique_ptr<PreparedChildStamps> prepared_child_stamps_;
     std::optional<FutureHeapRead> future_heap_read_;
@@ -13714,6 +14099,10 @@ Execution::ReferenceRounds Execution::advance_reference_rounds(std::vector<std::
 
 Event Execution::advance() { return state_->advance(); }
 std::optional<Event> Execution::advance_slice(std::uint64_t budget) { return state_->advance_slice(budget); }
+
+std::optional<ResidentScopeStats> Execution::resident_scope_stats() const noexcept {
+    return state_->resident_scope_stats();
+}
 bool Execution::scoped_host_task_live(std::uint64_t task, std::uint64_t scope) const {
     return state_->scoped_host_task_live(task, scope);
 }

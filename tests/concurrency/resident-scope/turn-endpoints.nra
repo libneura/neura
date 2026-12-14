@@ -1,0 +1,86 @@
+import Std.Program as program;
+import Std.Concurrent.Channel as channels;
+
+const released = func(gate: channels.Receiver<int>) -> bool {
+    return match (gate.receive()) {
+        channels.Received.Closed => true,
+        _ => false,
+    };
+};
+
+const helper = func(value: int) -> int {
+    let result = value;
+    for (let i = 0; i < 20; i++) { result += i % 3; }
+    return result;
+};
+
+const returns = func(gate: channels.Receiver<int>, stop: int) -> int {
+    if (!released(gate)) { return -1; }
+    let result = 30;
+    for (let i = 0; i < 80; i++) {
+        if (i == stop) { return result; }
+        result += i % 2;
+    }
+    return -1;
+};
+
+const calls = func(gate: channels.Receiver<int>, stop: int) -> int {
+    if (!released(gate)) { return -2; }
+    let result = 40;
+    for (let i = 0; i < 80; i++) {
+        if (i == stop) { return helper(result); }
+        result += i % 2;
+    }
+    return -2;
+};
+
+const closes = func(gate: channels.Receiver<int>, out: channels.Closer<int>, stop: int) -> int {
+    if (!released(gate)) { return -3; }
+    let result = 50;
+    for (let i = 0; i < 80; i++) {
+        if (i == stop) {
+            out.close();
+            return result;
+        }
+        result += i % 2;
+    }
+    return -3;
+};
+
+const companion = func(gate: channels.Receiver<int>, overflow: bool) -> int {
+    if (!released(gate)) { return -4; }
+    if (overflow) {
+        let result: int = 0;
+        for (let i = 2147483634; i > 0; i++) { result += i % 5; }
+        return result;
+    }
+    let result = 70;
+    for (let i = 0; i < 90; i++) { result += i % 2; }
+    return result;
+};
+
+const waitForChildren = func() -> int {
+    let result = 0;
+    for (let i = 0; i < 150; i++) { result += i % 2; }
+    return result;
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let (_, start, release) = channels.open<int>(0);
+        let (_, closeWitness, closeOutput) = channels.open<int>(0);
+        scope {
+            let a = spawn returns(start, 17);
+            let b = spawn calls(start, 21);
+            let c = spawn closes(start, closeOutput, 25);
+            let d = spawn companion(start, args.length > 0);
+            if (waitForChildren() != 75) { return program.ExitCode.Failure; }
+            release.close();
+            if (!released(closeWitness)) { return program.ExitCode.Failure; }
+            if (a.join() != 38 || b.join() != 69 || c.join() != 62 || d.join() != 115) {
+                return program.ExitCode.Failure;
+            }
+        }
+        return program.ExitCode.Ok;
+    };
+);

@@ -662,11 +662,72 @@ void verify_prepared_poll_requeue(const nvr::Image& mixed, const nvr::Image& cha
           "a canonical primary trap failed to drain or left allocation guard active");
 }
 
+void verify_selected_q1_turn(const nvr::Image& image, const nvr::Image& channel) {
+    constexpr auto heap = std::uint64_t{1} << 26, handles = std::uint64_t{1} << 32;
+    const auto native = [&](const nvr::Image& media, unsigned slice, unsigned q,
+                            std::span<const std::string> args = {}, std::uint64_t max = 100'000) {
+        return run(media, true, slice, q, args, max, 32, heap, handles, false, false, false, true, true);
+    };
+    for (unsigned slice : {0U, 1U, 7U}) {
+        const auto reduced = native(image, slice, 1);
+        same(run(image, false, slice, 1, {}), reduced);
+        const auto& stats = *reduced.native;
+        check(reduced.outcome.kind == nvm::Event::Kind::Completed && reduced.outcome.status == 0 &&
+              stats.workers_started == 1 && stats.workers_joined == 1 && !stats.pairs_issued &&
+              stats.rooted_worker_blocks == stats.returned_frame_packets &&
+              std::ranges::count_if(reduced.events, [](const auto& event) {
+                  return std::get<0>(event) == nvm::TaskEvent::Kind::Close;
+              }) == 2, "selected-q1 fixture did not reach both real canonical channel closures");
+        if (slice == 1) {
+            check(!stats.whole_turn_yields && stats.whole_turn_credit_refusals &&
+                  !stats.first_whole_turn.task, "an insufficient slice certified a whole turn");
+        } else {
+            const auto& first = stats.first_whole_turn;
+            check(stats.whole_turn_yields && stats.whole_turn_multi_block && first.task &&
+                  first.first_step <= first.last_step && first.last_step - first.first_step < 4 &&
+                  first.function < image.functions.size() &&
+                  first.first_block < image.functions[first.function].blocks.size() &&
+                  first.last_block < image.functions[first.function].blocks.size() &&
+                  std::ranges::any_of(image.functions[first.function].blocks[first.last_block].exits,
+                      [](const auto& exit) { return exit.kind == nvr::ExitKind::Continue && exit.poll; }) &&
+                  std::ranges::any_of(reduced.events, [&](const auto& event) {
+                      return std::get<0>(event) == nvm::TaskEvent::Kind::Park &&
+                          std::get<1>(event) == first.tick && std::get<2>(event) == first.task &&
+                          std::get<4>(event) == "quantum spent";
+                  }), "worker receipt was not an actual fresh same-frame terminal poll and canonical FIFO yield");
+        }
+        std::cout << "selected q1 slice=" << slice << " true_yields=" << stats.whole_turn_yields
+                  << " multi=" << stats.whole_turn_multi_block << " call=" << stats.whole_turn_call_boundaries
+                  << " ret=" << stats.whole_turn_return_boundaries << " sched=" << stats.whole_turn_scheduler_boundaries
+                  << " other=" << stats.whole_turn_other_boundaries << " midturn=" << stats.whole_turn_midturn_poll_refusals
+                  << " credit=" << stats.whole_turn_credit_refusals << '\n';
+    }
+    const auto q2 = native(image, 7, 2);
+    same(run(image, false, 7, 2, {}), q2);
+    check(!q2.native->whole_turn_yields && !q2.native->first_whole_turn.task,
+          "q1 turn profile accidentally certified a wider quantum");
+    const std::array<std::string, 1> cancel{"cancel"};
+    const auto cancelled = native(channel, 7, 1, cancel);
+    same(run(channel, false, 7, 1, cancel), cancelled);
+    check(cancelled.native->whole_turn_cancel_refusals && !cancelled.native->whole_turn_yields,
+          "cancelled selected tasks received a yield certificate");
+    const std::array<std::string, 1> overflow{"overflow"};
+    for (unsigned slice : {0U, 2U, 7U}) {
+        const auto trapped = native(image, slice, 1, overflow);
+        same(run(image, false, slice, 1, overflow), trapped);
+        check(trapped.outcome.kind == nvm::Event::Kind::Trapped && trapped.native->workers_joined == 1 &&
+              trapped.native->rooted_worker_blocks == trapped.native->returned_frame_packets &&
+              !trapped.native->pairs_issued, "selected q1 overflow changed the terminal outcome");
+        std::cout << "selected q1 overflow slice=" << slice << " complete_traps=" << trapped.native->whole_turn_traps
+                  << " canonical_step=" << trapped.steps << '\n';
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     try {
-        check(argc == 10, "expected resident-scope, host, buffered channel, recursive, heap-pressure, pair, FIFO, channel pair and mixed capsules");
+        check(argc == 11, "expected resident-scope, host, buffered channel, recursive, heap-pressure, pair, FIFO, channel pair, mixed and q1 endpoint media");
         const auto image = load(argv[1]);
         const auto pressure = load(argv[5]);
         const auto controls = load(argv[6]);
@@ -827,6 +888,7 @@ int main(int argc, char** argv) {
         const auto channel_pair = load(argv[8]);
         verify_reducer(mixed, channel_pair);
         verify_prepared_poll_requeue(mixed, channel_pair);
+        verify_selected_q1_turn(load(argv[10]), channel_pair);
         return 0;
     } catch (const std::exception& failure) {
         std::cerr << failure.what() << '\n';

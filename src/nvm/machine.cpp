@@ -1134,6 +1134,7 @@ public:
         check_device();
         check_task_settings();
         if (reference_field_) reference_field_->attach(image_);
+        if (auto* tape = writer_timeline()) tape->begin(image_);
         const bool early_fifo_attach = resident_fifo_authority_ && (resident_fifo_authority_->numeric_adoption() ||
                                         resident_fifo_authority_->global_step_denial_limit() || resident_host_trace());
         if (early_fifo_attach) resident_fifo_authority_->attach(image_, arguments);
@@ -1174,6 +1175,7 @@ public:
         if (resident_spawn_authority_ && !finished_) resident_spawn_authority_->abandon();
         if (resident_fifo_authority_ && !finished_) resident_fifo_authority_->abandon();
         if (reference_field_ && !finished_) reference_field_->abandon();
+        if (auto* tape = writer_timeline(); tape && !finished_) tape->abandon();
         if (limits_.observable_stream && !finished_) limits_.observable_stream->abandon();
 #ifndef NEURA_WASM_RUNTIME
         stop_resident_scope();
@@ -1782,6 +1784,15 @@ public:
                     ? !pair.verify_native_scalar_object_stores || !pair.use_worker_writer_snapshot
                     : pair.verify_native_stores || pair.verify_native_scalar_fragments)))
                 throw std::invalid_argument("writer row audit requires an isolated unrecorded q1 oracle or native pregrant");
+            if (pair.writer_provenance && pair.writer_provenance->whole_timeline() &&
+                (limits_.jit != jit::Mode::Off || limits_.max_tasks != 8 || limits_.max_steps != 4096 ||
+                 limits_.max_heap_cells != RunLimits{}.max_heap_cells || limits_.max_frames != RunLimits{}.max_frames ||
+                 limits_.max_handles != RunLimits{}.max_handles || limits_.max_stack_cells != RunLimits{}.max_stack_cells ||
+                 limits_.task_dump || limits_.observer || limits_.chooser || limits_.block_observer ||
+                 limits_.host_modes || limits_.channel_commit_observer || limits_.join_commit_observer ||
+                 limits_.prepared_spawn_evidence || limits_.keep_regions_at_end || tier_check_enabled() ||
+                 std::getenv("NEURA_EXPERIMENT_GC_JOURNAL") || std::getenv("NEURA_VERIFY_VM_ROOTS")))
+                throw std::invalid_argument("whole writer timeline requires the fixed host-free Reference contract");
             if ((pair.use_worker_writer_projection && !pair.verify_native_scalar_object_stores) ||
                 (!pair.use_worker_writer_projection && (pair.witness_worker_writer_projection ||
                  pair.refuse_first_worker_writer_projection || pair.use_worker_writer_snapshot)) ||
@@ -1920,7 +1931,8 @@ public:
     {
         if ((resident_spawn_authority_ && resident_spawn_authority_->failed()) ||
             (resident_fifo_authority_ && resident_fifo_authority_->failed()) ||
-            (reference_field_ && reference_field_->failed()))
+            (reference_field_ && reference_field_->failed()) ||
+            (writer_timeline() && writer_timeline()->failed()))
             throw std::invalid_argument("a refused resident replay cannot advance");
 #ifndef NEURA_WASM_RUNTIME
         require_resident_authority_thread();
@@ -2133,7 +2145,8 @@ public:
     {
         if ((resident_spawn_authority_ && resident_spawn_authority_->failed()) ||
             (resident_fifo_authority_ && resident_fifo_authority_->failed()) ||
-            (reference_field_ && reference_field_->failed()))
+            (reference_field_ && reference_field_->failed()) ||
+            (writer_timeline() && writer_timeline()->failed()))
             throw std::invalid_argument("a refused resident replay cannot advance");
 #ifndef NEURA_WASM_RUNTIME
         require_resident_authority_thread();
@@ -3436,6 +3449,9 @@ private:
         if (resident_fifo_authority_) resident_fifo_authority_->finished();
         if (reference_field_) reference_field_->finish(finished_->kind == Event::Kind::Completed
             ? std::optional{static_cast<std::uint32_t>(finished_->status)} : std::nullopt);
+        if (auto* tape = writer_timeline()) tape->finish(finished_->kind == Event::Kind::Completed,
+            static_cast<std::uint32_t>(finished_->status), steps_, scheduler_ ? scheduler_->ticks : 0,
+            collections_, peak_heap_cells());
         stop_tracking_heap();
 #ifndef NEURA_WASM_RUNTIME
         if (resident_spawn_authority_ && !resident_spawn_authority_->failed()) {
@@ -5905,6 +5921,15 @@ private:
             resident_scope_->preflight_host_selection(id, scheduler.tasks.at(id));
         }
 #endif
+        if (auto* tape = writer_timeline()) {
+            const auto next = scheduler.runnable[position];
+            const auto& task = scheduler.tasks.at(next);
+            const auto& stack = task.continuation.suspended();
+            if (stack.empty()) reject_writer_timeline(*tape);
+            const auto& frame = stack.header(stack.size() - 1);
+            tape->choose(next, task.context, scheduler.ticks + 1, steps_, frame.function, frame.block,
+                         scheduler.runnable.size());
+        }
         scheduler.current = scheduler.runnable[position];
 #ifndef NEURA_WASM_RUNTIME
         if (resident_scope_) resident_scope_->take(scheduler.current);
@@ -16792,7 +16817,7 @@ private:
                 if (!saw_read || !saw_write || object->rows[object->count - 1].kind != Kind::Poll) return false;
             }
             offered_provenance = true;
-            return probe->pregrant(std::span(output).first(size));
+            return probe->pregrant(std::span(output).first(size), scheduler_->runnable.size());
         };
         {
             std::array<std::optional<ScalarFrameEscrow>, maximum> holds{};
@@ -18076,6 +18101,7 @@ private:
                 ++evidence.native_refusals;
                 evidence.returned_steps += credits;
                 if (!unchanged()) std::terminate();
+                if (auto* tape = writer_timeline(); tape && tape->failed()) reject_writer_timeline(*tape);
                 return false;
             }
         }
@@ -18995,6 +19021,8 @@ private:
         if (auto* oracle = writer_serial_oracle()) [[unlikely]] {
             const auto frame = turn.frames.back();
             const auto& exit = block.exits[selected];
+            if (oracle->whole_timeline() && !writer_timeline_exit(exit))
+                reject_writer_timeline(*oracle);
             WriterRowWires packed;
             const auto count = image_.graphs[block.graph].outputs.size();
             if (count <= WriterRowWires::maximum &&
@@ -19004,7 +19032,7 @@ private:
                 oracle->oracle_row({task, task ? current_task().context : 0, scheduler_ ? scheduler_->ticks : 0,
                     steps_, frame.function, frame.block, block.graph, selected, exit.resume, exit.kind, exit.poll,
                     packed, std::nullopt});
-            }
+            } else if (oracle->whole_timeline()) reject_writer_timeline(*oracle);
         }
         if (resident_fifo_authority_ && resident_fifo_authority_->numeric_adoption() &&
             !admissible_numeric_exit(block.exits[selected])) {
@@ -19138,6 +19166,12 @@ private:
         arguments.clear();
         for (const auto& argument : exit.arguments) {
             arguments.push_back(read(argument, frame, turn.work.outputs));
+        }
+        if (auto* tape = writer_timeline()) {
+            const bool field = exit.kind == nvr::ExitKind::State &&
+                (exit.operation == nvr::StateOp::ReadField || exit.operation == nvr::StateOp::WriteField ||
+                 exit.operation == nvr::StateOp::WriteGlobal);
+            if (!field && !arguments.empty()) tape->operands(steps_, arguments);
         }
         return commit_materialized_exit(turn, exit, frame, origin_graph);
     }
@@ -19710,24 +19744,62 @@ private:
 #endif
     }
 
+    WriterProvenanceProbe* writer_timeline() const noexcept {
+        const auto* evidence = limits_.reference_pair_reservation;
+        auto* probe = evidence ? evidence->writer_provenance : nullptr;
+        return probe && probe->whole_timeline() ? probe : nullptr;
+    }
+
+    [[noreturn]] static void reject_writer_timeline(WriterProvenanceProbe& tape) {
+        tape.invalidate();
+        throw std::invalid_argument("closed writer timeline refused");
+    }
+
+    static bool writer_timeline_exit(const nvr::Exit& exit) noexcept {
+        using Op = nvr::SchedulerOp;
+        using State = nvr::StateOp;
+        switch (exit.kind) {
+        case nvr::ExitKind::Continue: case nvr::ExitKind::Call: case nvr::ExitKind::Return:
+        case nvr::ExitKind::Trap: case nvr::ExitKind::MessageTrap: return true;
+        case nvr::ExitKind::Scheduler:
+            return (exit.scheduler == Op::ScopeEnter && exit.arguments.empty()) ||
+                exit.scheduler == Op::ScopeExit || exit.scheduler == Op::Spawn || exit.scheduler == Op::Join;
+        case nvr::ExitKind::State:
+            switch (exit.operation) {
+            case State::AllocateObject: case State::AllocateCollection: case State::ReadLength:
+            case State::ReadTag: case State::ReadGlobal:
+                return true;
+            case State::WriteGlobal: return exit.arguments.size() == 1;
+            case State::ReadField: return exit.arguments.size() == 1 && !exit.poll;
+            case State::WriteField: return exit.arguments.size() == 2 && !exit.poll;
+            default: return false;
+            }
+        default: return false;
+        }
+    }
+
     WriterProvenanceProbe* writer_serial_oracle() const noexcept {
         const auto* evidence = limits_.reference_pair_reservation;
         auto* probe = evidence ? evidence->writer_provenance : nullptr;
-        return probe && probe->mode == WriterProvenanceProbe::Mode::SerialOracle ? probe : nullptr;
+        return probe && (probe->mode == WriterProvenanceProbe::Mode::SerialOracle || probe->whole_timeline())
+            ? probe : nullptr;
     }
 
     void observe_writer_oracle_field(const nvr::Exit& exit, Heap::Ref ref, std::uint64_t handle,
                                      std::optional<std::uint64_t> replacement) {
         auto* oracle = writer_serial_oracle();
-        if (!oracle || heap_.kind(ref) != EntryKind::Object ||
-            !heap_.initialized(ref, exit.immediate)) return;
+        if (!oracle || heap_.kind(ref) != EntryKind::Object) return;
         const auto layout = heap_.type(ref), field = exit.immediate;
         const auto type_index = image_.layouts[layout].fields[field];
-        if (type(type_index) != nvr::Type{nvr::TypeKind::Signed, 32}) return;
+        const auto initialized = heap_.initialized(ref, field);
+        const auto old = initialized ? heap_.field(ref, field) : 0;
+        if (oracle->whole_timeline()) {
+            if (heap_.has_storage_aliases() || heap_.has_published_storage(ref) ||
+                (!replacement && !initialized) || !detached_scalar(type_index)) reject_writer_timeline(*oracle);
+        } else if (!initialized || type(type_index) != nvr::Type{nvr::TypeKind::Signed, 32}) return;
         using Kind = WriterCanonicalRow::Effect::Kind;
-        const auto old = heap_.field(ref, field);
         oracle->oracle_effect(steps_, {replacement ? Kind::Write : Kind::Read, handle, layout,
-            field, type_index, old, replacement.value_or(old)});
+            field, type_index, old, replacement.value_or(old), initialized});
     }
 
     std::optional<ReferenceI32FieldAuthority::Word> reference_field_word(
@@ -20073,6 +20145,9 @@ private:
                     nvr::is_reference(type(image_.globals[at].type).kind))
                     journal_old_handle(globals_[at]);
                 if (heap_log_) heap_log_->push_back({true, false, 0, at, globals_[at], global_initialized_[at], args[i]});
+                if (auto* tape = writer_timeline())
+                    tape->global_before(steps_, at, image_.globals[at].type, global_initialized_[at],
+                        global_initialized_[at] ? globals_[at] : 0, args[i]);
                 globals_[at] = args[i];
                 global_initialized_[at] = 1;
             }
@@ -21823,6 +21898,7 @@ std::uint64_t Execution::peak_tasks() const { return state_->peak_tasks(); }
 #ifndef NEURA_WASM_RUNTIME
 std::vector<Execution::Tier3Frame> Execution::tier3_frames() const { return state_->tier3_frames(); }
 Execution::Tier3Ending Execution::tier3_run(const tier3::Program& program, std::uint32_t entry) {
+    if (state_->writer_timeline()) throw std::logic_error("whole writer tape requires canonical Advancement");
     if (state_->reference_field_) throw std::logic_error("private field tape has only canonical advancement");
     return state_->tier3_run(program, entry);
 }
@@ -21848,6 +21924,7 @@ void Execution::deliver(std::uint64_t sequence, const HostCompletion& completion
     if (state_->shadow_) state_->shadow_deliver(sequence, completion);
 }
 std::size_t Execution::advance_clock(std::int64_t now) {
+    if (state_->writer_timeline()) throw std::logic_error("whole writer tape requires canonical Advancement");
     if (state_->reference_field_) throw std::logic_error("private field tape has only canonical advancement");
     const auto expired = state_->advance_clock(now);
     if (state_->shadow_) state_->shadow_advance_clock(now, expired);
@@ -21869,6 +21946,7 @@ std::string Execution::location(std::uint32_t function, std::uint32_t block) con
 }
 
 std::optional<Event> Execution::begin_step(GraphStep& step) {
+    if (state_->writer_timeline()) throw std::logic_error("whole writer tape requires canonical Advancement");
     if (state_->reference_field_) throw std::logic_error("private field tape has only canonical advancement");
     if (state_->limits_.observable_stream && state_->limits_.observable_stream->allows_async_checkpoint())
         state_->unsupported_observable("mixed async checkpoint requires whole reference or slice advancement");
@@ -21878,6 +21956,7 @@ std::optional<Event> Execution::begin_step(GraphStep& step) {
 }
 
 std::optional<Event> Execution::finish_step(std::span<const std::int64_t> outputs) {
+    if (state_->writer_timeline()) throw std::logic_error("whole writer tape requires canonical Advancement");
     if (state_->reference_field_) throw std::logic_error("private field tape has only canonical advancement");
     auto event = state_->finish_step(outputs);
     if (event && state_->shadow_) state_->shadow_event(*event);
@@ -21885,6 +21964,7 @@ std::optional<Event> Execution::finish_step(std::span<const std::int64_t> output
 }
 
 Event Execution::fail_step(std::size_t node) {
+    if (state_->writer_timeline()) throw std::logic_error("whole writer tape requires canonical Advancement");
     if (state_->reference_field_) throw std::logic_error("private field tape has only canonical advancement");
     auto event = state_->fail_step(node);
     if (state_->shadow_) state_->shadow_event(event);

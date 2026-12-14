@@ -2127,3 +2127,51 @@ whole VM. A future separate policy must still bind every non-wave
 canonical row, exact scheduling readiness, whole-run accounting, legal
 terminal state and fresh Reference replay before native recording can
 be admitted.
+
+### Closed ordinary writer timeline: one native W3 cohort to fresh Reference
+
+This internal diagnostic closes one **normal-completion, host-free,
+quantum-one** writer transcript. Its manifest binds the complete verified
+NVR image bytes, policy, fixed resources, empty arguments and interpreter
+tier. It is not a CLI recording mode and cannot compose with other
+recorders, externally supplied graph output, a virtual clock, managed
+storage aliases, or provider/native callbacks. The scope/spawn/join and
+small State operation whitelist is enforced on actual selected exits;
+unknown operations and nonbinary or over-capacity wire vectors refuse
+before publishing that transition. This does not authorize general replay.
+
+One sequencer stages normal authoritative choices with exact ready count
+and charged logical cursor, then records every selected ordinary Block
+with its entire bounded binary output vector. Non-wave materialized
+operands and actual typed global and field writes are checked before their
+canonical effects. Initialized field reads and writes bind their actual
+logical allocation, layout, field, type and preimage, including the
+initialization status; no physical backing identifier goes on wire.
+Deterministic allocation, frames, calls, scopes and lifecycle effects
+still run in the ordinary VM from the bound image. The terminal records
+the independent outcome, charged steps, scheduler ticks, actual collection
+count and heap peak. Trap, unsupported paths and incomplete capture
+cannot seal a successful normal-completion archive.
+
+At most one exact bounded native cohort in this policy supplies the same
+Selected/Block/field rows that Reference would produce, including each
+real q1 poll. Its entire journal group is reserved while native loans are
+still revocable. A short group capacity declines the whole grant, checks
+the preserved heap and queue, then stops this capture without spending, or
+canonically proceeding past, that denied cut. With all owners sealed, the
+only commit point is publication of the entire matching journal group
+before the native release command. There is no rollback after accepting a
+physical effect and no duplicate ordinary callback during native
+retirement. Pre- and post-wave execution record through the ordinary
+authority on the same timeline.
+
+Fresh one-worker Reference recomputes the complete trace from the
+original image, without starting native workers or reading any tape value
+as a guest input. Wrong early or later effect records fail before their
+associated heap setter, not before unrelated earlier legitimate work.
+The compiled opt/no-opt fixture checks a real contiguous native group,
+ordinary prefix and suffix, independent byte-identical recordings,
+ready/field/terminal mismatches, and a denied group whose three actual
+initialized field words remain unchanged. Claims are confined to this
+strict closed profile; arbitrary managed data, unsupported effects and
+general multicore replay remain outside it.

@@ -44,6 +44,7 @@ struct WriterCanonicalRow {
         std::uint64_t logical_handle;
         std::uint32_t layout, field, type;
         std::uint64_t old_word, new_word;
+        bool initialized = true;
         bool operator==(const Effect&) const = default;
     };
     std::optional<Effect> effect;
@@ -62,7 +63,23 @@ struct WriterProvenanceProbe {
     const Mode mode;
     virtual void oracle_row(const WriterCanonicalRow&) {}
     virtual void oracle_effect(std::uint64_t, WriterCanonicalRow::Effect) {}
+    virtual bool whole_timeline() const noexcept { return false; }
+    virtual void begin(const nvr::Image&) {}
+    virtual void choose(std::uint64_t task, std::uint64_t scope, std::uint64_t tick, std::uint64_t step,
+                        std::uint32_t function, std::uint32_t pc, std::size_t ready) {
+        (void)task; (void)scope; (void)tick; (void)step; (void)function; (void)pc; (void)ready;
+    }
+    virtual void operands(std::uint64_t, std::span<const std::uint64_t>) {}
+    virtual void global_before(std::uint64_t, std::uint32_t, std::uint32_t, bool, std::uint64_t, std::uint64_t) {}
+    virtual void finish(bool, std::uint32_t, std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t) {}
+    virtual void invalidate() {}
+    virtual void abandon() noexcept {}
+    virtual bool failed() const noexcept { return false; }
     virtual bool pregrant(std::span<const WriterCanonicalRow>) noexcept { return false; }
+    virtual bool pregrant(std::span<const WriterCanonicalRow> rows, std::size_t ready) noexcept {
+        (void)ready;
+        return pregrant(rows);
+    }
     // Invoked only after successful sealing of every exact live loan and
     // before any legal native write. A real bounded component may commit
     // its staged journal rows here, but this observer is not an execution

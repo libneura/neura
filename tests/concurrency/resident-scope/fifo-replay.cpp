@@ -219,6 +219,13 @@ void verify(std::span<const std::uint8_t> raw, bool overflow) {
               "W1 replay did not execute independently of the physical W3 witness");
     }
 
+    Transcript q2_refused(raw, args, bytes);
+    auto q2_mode = limits(false);
+    q2_mode.scheduler_execution = nvm::SchedulerExecution::ResidentScopeCohortQ2;
+    q2_mode.task_quantum = 2;
+    refuses([&] { nvm::Execution invalid(q2_refused.image(), args, q2_mode, q2_refused); });
+    check(!q2_refused.incarnation() && !q2_refused.failed(), "q2 attached to an existing q1 replay archive");
+
     auto old_w3 = limits(true), old_reference = limits(false);
     old_reference.scheduler_execution = nvm::SchedulerExecution::Reference;
     const auto legacy = nvm::record(capture.image(), {}, args, old_w3);

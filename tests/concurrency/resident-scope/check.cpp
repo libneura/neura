@@ -899,10 +899,12 @@ void verify_q2_cohort(const nvr::Image& mixed, const nvr::Image& endpoints, cons
                });
     };
     unsigned recurrent = 0;
+    bool repeated_poll_pc = false;
     for (std::size_t i = 0; i < first.size(); ++i) {
         const auto& turn = first[i];
         const auto& poll = stats.first_q2_cohort[i];
         recurrent += poll.repeated_after_poll;
+        repeated_poll_pc |= poll.first_poll_cursor == turn.last_block && poll.repeated_after_poll != 0;
         check(turn.task && turn.tick && witnessed.schedule.at(turn.tick - 1) == turn.task &&
               turn.first_step <= poll.first_poll_step && poll.first_poll_step < turn.last_step &&
               turn.last_step - turn.first_step < 12 && is_poll(turn.function, poll.first_poll_cursor) &&
@@ -914,7 +916,7 @@ void verify_q2_cohort(const nvr::Image& mixed, const nvr::Image& endpoints, cons
         if (i) check(turn.tick == first[i - 1].tick + 1 && turn.first_step == first[i - 1].last_step + 1,
                      "q2 first-poll retention changed following task order or double charged");
     }
-    check(recurrent, "no actual repeated-PC after the non-yielding first poll");
+    check(recurrent && repeated_poll_pc, "no same-PC canonical polls on either side of the retained first poll");
     const auto too_short = evaluate(endpoints, 5);
     check(!too_short.native->cohorts_issued && !too_short.native->q2_cohort_retained_polls &&
           too_short.native->cohort_budget_refusals, "q2 candidate took ownership without two poll budgets per task");
@@ -936,20 +938,19 @@ void verify_q2_cohort(const nvr::Image& mixed, const nvr::Image& endpoints, cons
     check(cancelled.outcome.status == 0 && cancelled.native->channel_cancelled == 4,
           "ordinary cancellation changed under q2 owner gating");
     const std::array<std::string, 1> overflow{"overflow"};
-    bool middle = false;
-    for (auto slice : {0U, 17U, 19U, 21U, 23U, 25U, 27U, 29U, 31U, 33U, 35U, 37U, 39U, 41U, 43U, 47U}) {
-        const auto trap = evaluate(endpoints, slice, overflow);
-        check(trap.outcome.kind == nvm::Event::Kind::Trapped &&
-              (trap.outcome.trap.kind == nvm::TrapKind::Program || trap.outcome.trap.kind == nvm::TrapKind::GraphOverflow),
-              "ordinary q2 arithmetic trap was omitted");
-        if (trap.native->cohort_middle_traps) {
-            check(trap.native->cohort_unspent_on_trap == 1 && trap.native->stopped_claims == 2,
-                  "middle q2 arithmetic trap charged or retired its untouched suffix");
-            middle = true;
-            break;
-        }
-    }
-    check(middle, "q2 fixture has no actual overlapping middle arithmetic trap");
+    // Both allowances reproduce the same ordinary q2 arithmetic failure.
+    // With slice 29, the actual failing task is the middle of a live wave.
+    const auto first_trap = evaluate(endpoints, 0, overflow);
+    const auto middle_trap = evaluate(endpoints, 29, overflow);
+    const auto arithmetic = [](const auto& run) {
+        return run.outcome.kind == nvm::Event::Kind::Trapped &&
+            (run.outcome.trap.kind == nvm::TrapKind::Program || run.outcome.trap.kind == nvm::TrapKind::GraphOverflow);
+    };
+    check(arithmetic(first_trap) && arithmetic(middle_trap) && first_trap.steps == middle_trap.steps &&
+          !first_trap.native->cohort_middle_traps && first_trap.native->cohort_unspent_on_trap == 2 &&
+          first_trap.native->stopped_claims == 3 && middle_trap.native->cohort_middle_traps == 1 &&
+          middle_trap.native->cohort_unspent_on_trap == 1 && middle_trap.native->stopped_claims == 2,
+          "actual middle q2 arithmetic failure charged or retired an untouched suffix");
     auto mode = settings(true, 100'000, 32, 2);
     mode.scheduler_execution = nvm::SchedulerExecution::ResidentScopeCohortQ2;
     const auto canonical = settings(false, 100'000, 32, 2);

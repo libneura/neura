@@ -97,6 +97,10 @@ NEURA_EXPERIMENT_GC_ROLLING_EARLY=1, nested under rolling final-view shadow veri
 
 This diagnostic reports arm/check/match and actual changed/avoided typed rows; these are not application speed, absence of GC overhead, guest scheduling guarantees or authority to clear or install marks. Default, device, provider, task/fleet, weak/alias/region and detached release behavior do not change.
 
+### Rolling checked owner preflight (read-only)
+
+NEURA_EXPERIMENT_GC_ROLLING_PREFLIGHT=1 is nested under the private rolling early trial. Only a completed exact receipt at the real empty-mark soft boundary can be prepared, with no temporary or builder roots and at most 64 survivors. The owner reuses the rolling verifier's single independent physical typed census, validates fresh roots, final closure and a strictly earlier real parent edge for every non-root, and freezes IDs only. It never writes mark bits. After canonical serial marking, the same cut's mark-plane read must agree exactly before the plan is destroyed. No second typed census runs for a consumed receipt, including on refusal, and no plan is consulted by sweep. This is not an extra collector, change of authority, performance result or supported production mode.
+
 ### Typed deletion-log experiment
 
 `NEURA_EXPERIMENT_GC_JOURNAL` is an opt-in diagnostic, not a collector. Unset keeps ordinary execution; `0` uses checked store helpers without recording; `1` through `4096` bound the per-execution log in handles. It records old values from initialized, typed reference fields, globals, scalar or aggregate collection positions, and soft cells before replacement or removal. It never interprets a numeric value as an edge. The entries are mutator-local; no worker consumes the log or uses it to free memory. Serial mark and sweep still make every reachability and heap-limit decision.

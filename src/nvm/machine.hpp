@@ -487,6 +487,9 @@ struct ResidentReadySendProbe {
     std::atomic<bool>* allocation_fence = nullptr;
     bool reject_first_wait_stamp = false;
     std::uint64_t entered_fence = 0, left_fence = 0, rejected_stamps = 0;
+    bool abort_first_wake_open = false, refuse_first_wake_reservation = false;
+    std::uint64_t reserved_wakes = 0, sealed_wakes = 0, published_reserved_wakes = 0, aborted_unchanged = 0;
+    std::uint64_t api_refusals_unchanged = 0;
 };
 
 // Private sent-to-next-choice diagnostic, separate from logical accounting.

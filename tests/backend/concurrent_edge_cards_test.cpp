@@ -698,6 +698,79 @@ void bounded_premark_reuses_only_a_proven_final_set() {
           "result for an expired cut was consumed during teardown");
 }
 
+void owner_preflight_shares_one_census_without_writing_marks() {
+    using neura::nvm::Heap;
+    using Audit=neura::nvm::detail::RollingFinalMark;
+    for (const bool dirty:{false,true}) {
+        Heap heap;
+        auto audit=std::make_unique<Audit>(false,true,true);
+        const auto old_child=heap.create_object(0,0); // Allocated before its parent.
+        const auto head=heap.create_object(1,1);
+        const auto extra=heap.create_object(0,0);
+        heap.set_field(heap.find(head),0,old_child);
+        Audit::Row leaf{}; leaf.live=true;
+        Audit::Row object{true,0,1,1,1,{}};
+        object.edges[0]=static_cast<Id>(old_child);
+        const std::array rows{Audit::Row{},leaf,object,leaf};
+        for (Id id=1;id<rows.size();++id) audit->publish(id,rows[id]);
+        struct Roots {
+            std::array<Id,1> first;
+            std::span<const Id> ids() const { return first; }
+        };
+        const Roots roots{{static_cast<Id>(head)}};
+        auto ranked=Audit::build_premark(rows,static_cast<Id>(extra),roots.ids());
+        Audit::Mask root_mask{}; root_mask[head]=1;
+        check(Audit::prove_ranked_cut(ranked,static_cast<Id>(extra),rows,root_mask) &&
+              ranked.ranks[head]<ranked.ranks[old_child],"discovery rank incorrectly used handle order");
+        auto broken=ranked;
+        broken.ranks[old_child]=ranked.ranks[head];
+        check(!Audit::prove_ranked_cut(broken,static_cast<Id>(extra),rows,root_mask),"duplicate discovery accepted");
+        broken=ranked; broken.count=Audit::max_plan_members+1;
+        check(!Audit::prove_ranked_cut(broken,static_cast<Id>(extra),rows,root_mask),"wide plan accepted");
+        auto changed=rows;
+        changed[head].edges[0]=static_cast<Id>(extra);
+        check(!Audit::prove_ranked_cut(ranked,static_cast<Id>(extra),changed,root_mask),
+              "new actual successor or disconnected old member accepted");
+
+        bool armed=false,closed=false;
+        const auto end=std::chrono::steady_clock::now()+std::chrono::seconds(2);
+        do {
+            armed=audit->arm(roots.ids());
+            if (!armed) std::this_thread::yield();
+        } while (!armed && std::chrono::steady_clock::now()<end);
+        check(armed,"exact rolling ticket never armed");
+        std::size_t censuses=0;
+        if (dirty) heap.mark(heap.find(extra));
+        do {
+            closed=audit->before_serial(heap.last_handle(),[&] { return std::optional{roots}; },
+                [&](const auto& receive) {
+                    ++censuses;
+                    for (auto id=heap.next_live(0);id;id=heap.next_live(id)) {
+                        const auto ref=heap.find(id);
+                        if (!receive(id,rows[id],heap.marked(ref))) return false;
+                    }
+                    return true;
+                });
+            if (!closed) std::this_thread::yield();
+        } while (!closed && std::chrono::steady_clock::now()<end);
+        check(closed && censuses==1 && !heap.marked(heap.find(head)) && !heap.marked(heap.find(old_child)) &&
+              heap.marked(heap.find(extra))==dirty,"read-only preflight rewrote mark plane or repeated census");
+        heap.mark(heap.find(head));
+        heap.mark(heap.find(old_child)); // Independent canonical serial result for this graph.
+        const auto marks=[&](auto& mask) {
+            for (auto id=heap.next_live(0);id;id=heap.next_live(id))
+                if (heap.marked(heap.find(id))) mask[id]=1;
+            return true;
+        };
+        check(audit->compare_serial(heap.last_handle(),marks)==!dirty &&
+              !audit->compare_serial(heap.last_handle(),marks) && audit->agreed_preflights()==!dirty &&
+              !audit->before_serial(heap.last_handle(),[&] { return std::optional{roots}; },
+                                    [](const auto&){return true;}),
+              "preflight consumed a dirty plane or reused the same serial receipt");
+        audit->close();
+    }
+}
+
 // Exercise the existing physical handoff with the checked rooted mask,
 // before any canonical serial mark. This is a Heap composition test,
 // not permission to combine the two application execution modes.
@@ -856,6 +929,7 @@ int main() {
         repeated_row_keeps_original_before_image();
         rolling_final_preserves_the_pending_serial_cut();
         bounded_premark_reuses_only_a_proven_final_set();
+        owner_preflight_shares_one_census_without_writing_marks();
         rooted_mask_to_detached_sweep();
         repeated_concurrent_differential();
         refusal_and_lifetime();

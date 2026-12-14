@@ -1522,15 +1522,18 @@ void verify_helper_bridge(const nvr::Image& image, const nvr::Image& channel) {
 
 void verify_ready_send(const nvr::Image& image, const nvr::Image* mixed = nullptr) {
     const auto eval = [&](unsigned quantum, std::uint64_t slice, bool stale,
-                          std::span<const std::string> args = {}, std::uint64_t cap = 100'000) {
+                          std::span<const std::string> args = {}, std::uint64_t cap = 100'000,
+                          bool abort_open = false, bool refuse_api = false) {
         nvm::ResidentReadySendProbe probe{&poll_allocation_fence, stale};
+        probe.abort_first_wake_open = abort_open;
+        probe.refuse_first_wake_reservation = refuse_api;
         const auto perform = [&](bool native) {
             return run(image, native, slice, quantum, args, cap, 32, std::uint64_t{1} << 26, std::uint64_t{1} << 32,
                 false, false, false, false, false, nullptr, false, false, nvm::RunLimits{}.max_frames,
                 true, native ? &probe : nullptr);
         };
         auto trial = perform(true);
-        same(perform(false), trial);
+        if (!refuse_api) same(perform(false), trial);
         const auto& stats = *trial.native;
         const auto& first = stats.first_ready_send;
         const auto& numeric = stats.first_numeric_ready_send;
@@ -1538,13 +1541,21 @@ void verify_ready_send(const nvr::Image& image, const nvr::Image* mixed = nullpt
               probe.entered_fence == probe.left_fence && probe.entered_fence == stats.prepared_ready_sends &&
               probe.rejected_stamps == unsigned(stale) && !poll_allocation_fence.load(std::memory_order_acquire),
               "exact ready send witness lost queue provenance or no-allocation fence");
+        check(probe.reserved_wakes == stats.prepared_ready_sends &&
+              probe.aborted_unchanged == unsigned(abort_open) &&
+              probe.api_refusals_unchanged == unsigned(refuse_api) &&
+              probe.sealed_wakes + probe.aborted_unchanged == probe.reserved_wakes &&
+              probe.published_reserved_wakes == probe.sealed_wakes,
+              "exact reserved wake did not seal/publish once or abort before all logical mutation");
         std::cout << "ready send q=" << quantum << " slice=" << slice << " args=" << args.size() <<
             " stale=" << stale << " prepared=" << stats.prepared_ready_sends <<
             " numeric=" << stats.numeric_ready_sends << " refused=" << stats.ready_send_refusals <<
             " delivered=" << stats.channel_delivered << " first=" << first.sender << "/" << first.receiver <<
             "/" << first.park_tick << "/" << first.tick << "/" << first.step <<
             " numeric_site=" << numeric.native_function << ":" << numeric.native_block <<
-            " first_numeric_word=" << numeric.payload << " calls=" << numeric.native_step << "/" << numeric.call_step <<
+            " reserved=" << probe.reserved_wakes << " sealed=" << probe.sealed_wakes <<
+            " published=" << probe.published_reserved_wakes << " aborted=" << probe.aborted_unchanged <<
+            " api_refused_unchanged=" << probe.api_refusals_unchanged << " first_numeric_word=" << numeric.payload << " calls=" << numeric.native_step << "/" << numeric.call_step <<
             "/" << numeric.step << " steps=" << trial.steps << " trap=" << static_cast<unsigned>(trial.outcome.trap.kind)
             << std::endl;
         return trial;
@@ -1603,6 +1614,22 @@ void verify_ready_send(const nvr::Image& image, const nvr::Image* mixed = nullpt
               stale.channel_receipts->first_received.task == captured.task &&
               stale.channel_receipts->last_received.payload == 49,
               "bad prepared wait identity changed the authoritative ordinary receipt");
+        const auto open_abort = eval(q, 1, false, {}, 100'000, true);
+        check(open_abort.outcome.status == 0 && open_abort.channel_receipts &&
+              open_abort.channel_receipts->received == 2 && open_abort.channel_receipts->staged == 2 &&
+              open_abort.channel_receipts->selected == 2 &&
+              open_abort.channel_receipts->first_received.payload == captured.payload &&
+              open_abort.channel_receipts->last_received.payload == 49,
+              "revoked lexical wake permit duplicated or changed a canonical delivery");
+        const auto api_refused = eval(q, 1, false, {}, 100'000, false, true);
+        check(api_refused.outcome.kind == nvm::Event::Kind::Trapped &&
+              api_refused.outcome.trap.kind == nvm::TrapKind::InvalidTaskOperation &&
+              api_refused.outcome.trap.detail.starts_with("stale ready-send wake reservation (task ") &&
+              api_refused.steps == first.step && !api_refused.native->prepared_ready_sends &&
+              !api_refused.native->channel_delivered && api_refused.native->stopped_channel_waits >= 1 &&
+              api_refused.channel_receipts && !api_refused.channel_receipts->staged &&
+              !api_refused.channel_receipts->selected && !api_refused.channel_receipts->unselected_at_stop,
+              "actual API refusal was not terminal before the first receiver wake");
         const std::array<std::string, 2> cancel{"cancel", "close"};
         const auto closed = eval(q, 7, false, cancel);
         check(closed.outcome.status == 0 && closed.native->channel_cancelled == 1 &&

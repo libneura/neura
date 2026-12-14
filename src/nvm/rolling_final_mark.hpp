@@ -9,8 +9,10 @@
 #include <cstdio>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <thread>
+#include <utility>
 
 namespace neura::nvm::detail {
 
@@ -38,7 +40,8 @@ public:
     static constexpr std::size_t early_dirty_limit=128;
     struct Premark {
         Mask roots{},members{};
-        std::array<Id,early_frontier+1> parents{};
+        std::array<Id,early_frontier+1> parents{},ranks{};
+        Id count=0;
         bool complete=false;
     };
     // The worker can use only this immutable opening packet. These
@@ -54,6 +57,7 @@ public:
                 proof.members[id]=1;
                 proof.parents[id]=parent;
                 queue[size++]=id;
+                proof.ranks[id]=static_cast<Id>(size);
             }
             return true;
         };
@@ -68,6 +72,7 @@ public:
             for (Id h:std::span(row.edges).first(row.used))
                 if (!offer(h,id)) return Premark{};
         }
+        proof.count=static_cast<Id>(size);
         proof.complete=true;
         return proof;
     }
@@ -107,12 +112,47 @@ public:
         }
         return true;
     }
-    explicit RollingFinalMark(bool report=false,bool early=false)
-        : incarnation_(mint_incarnation()),report_(report),early_enabled_(early),active_(incarnation_!=0),
+    static constexpr Id max_plan_members=64;
+
+    // Read-only exact rooted proof against the owner-checked physical
+    // rows. Rank is a traversal witness, never an allocation/handle order.
+    static bool prove_ranked_cut(const Premark& proof,Id frontier,std::span<const Row> physical,const Mask& fresh) {
+        if (!proof.complete || proof.count>max_plan_members || !frontier || frontier>max_handle ||
+            physical.size()<=frontier || proof.members[0] || fresh[0]) return false;
+        std::array<bool,max_plan_members+1> ranks{};
+        Id counted=0;
+        for (Id id=1;id<=max_handle;++id) {
+            if (fresh[id] && !proof.members[id]) return false;
+            if (!proof.members[id]) continue;
+            if (id>frontier || id>early_frontier || !valid(physical[id],frontier)) return false;
+            const auto rank=proof.ranks[id];
+            if (!rank || rank>proof.count || ranks[rank]) return false;
+            ranks[rank]=true;
+            ++counted;
+            const auto edges=std::span(physical[id].edges).first(physical[id].used);
+            for (Id h:edges)
+                if (physical[h].live && !proof.members[h]) return false;
+            if (fresh[id]) continue;
+            const auto p=proof.parents[id];
+            if (!p || p>frontier || p>early_frontier || !proof.members[p] || !proof.ranks[p] ||
+                proof.ranks[p]>=rank || !valid(physical[p],frontier)) return false;
+            const auto parent_edges=std::span(physical[p].edges).first(physical[p].used);
+            if (std::ranges::find(parent_edges,id)==parent_edges.end()) return false;
+        }
+        return counted==proof.count;
+    }
+
+    explicit RollingFinalMark(bool report=false,bool early=false,bool preflight=false)
+        : incarnation_(mint_incarnation()),report_(report),early_enabled_(early),
+          preflight_enabled_(early && preflight),active_(incarnation_!=0),
           worker_(active_ ? std::thread([this]{run();}) : std::thread{}) {}
     RollingFinalMark(const RollingFinalMark&)=delete;
     ~RollingFinalMark() {
         close();
+        if (report_ && preflight_enabled_)
+            std::fprintf(stderr,"gc-rolling-preflight: checked=%llu prepared=%llu agreed=%llu declined=%llu\n",
+                         number(preflight_checked_),number(preflight_prepared_),number(preflight_agreed_),
+                         number(preflight_declined_));
         if (report_ && early_enabled_)
             std::fprintf(stderr,"gc-rolling-early: armed=%llu examined=%llu matched=%llu declined=%llu stale=%llu changed=%llu avoided=%llu\n",
                          number(armed_),number(examined_),number(matched_),number(declined_),number(stale_),
@@ -125,6 +165,8 @@ public:
     }
     bool active() const { return active_; }
     const Counts& counts() const { return counts_; }
+    bool preflight_enabled() const { return preflight_enabled_; }
+    std::uint64_t agreed_preflights() const { return preflight_agreed_; }
     std::uint64_t matched_premarks() const { return matched_; }
     std::uint64_t discarded_premarks() const { return stale_; }
     void poison() { if (active_) { active_=false; ++counts_.poisoned; } }
@@ -178,6 +220,52 @@ public:
         return true;
     }
 
+    // Returns whether this cut consumed its ready receipt, even if
+    // preflight refused it. The caller never runs a second typed census
+    // for that same cut, and always performs the ordinary serial mark.
+    template<class FreshRoots,class Census>
+    bool before_serial(std::uint64_t physical_frontier,FreshRoots&& fresh_roots,Census&& census) {
+        if (!preflight_enabled_ || !active_ || plan_ || counts_.cuts==UINT64_MAX) return false;
+        std::unique_lock lock(mutex_,std::try_to_lock);
+        if (!lock || slot_!=Slot::Ready || !pending_.early) return false;
+        if (result_!=submitted_ || result_.incarnation!=incarnation_ || result_.cut!=counts_.cuts+1) {
+            discard_early(); return false;
+        }
+        const Stamp candidate=result_;
+        slot_=Slot::Idle;
+        ++counts_.cuts;
+        ++preflight_checked_;
+        // Witness data cannot be changed by the sleeping worker until the
+        // owner posts a different immutable packet under this same lock.
+        const auto roots=fresh_roots();
+        Mask marked{},rootset{};
+        if (!roots || !capture_cut(physical_frontier,roots->ids(),census,marked,rootset,true)) {
+            poison();
+            ++preflight_declined_;
+        } else if (prove_ranked_cut(witness_,frontier_,current_,rootset)) {
+            plan_=Plan{candidate,revision_,frontier_,witness_.members};
+            ++preflight_prepared_;
+        } else ++preflight_declined_;
+        return true;
+    }
+
+    // One immediate compare from the owner between ordinary mark/sweep.
+    // A plan encloses IDs and a mask only; it cannot perform any heap write.
+    template<class Canonical>
+    bool compare_serial(std::uint64_t physical_frontier,Canonical&& canonical) {
+        if (!plan_) return false;
+        auto plan=std::exchange(plan_,std::nullopt);
+        Mask actual{};
+        if (!active_ || plan->source.incarnation!=incarnation_ || plan->source.cut!=counts_.cuts ||
+            plan->revision!=revision_ || plan->frontier!=frontier_ || physical_frontier!=frontier_ ||
+            !canonical(actual) || plan->members!=actual) {
+            ++counts_.mismatch;
+            return false;
+        }
+        ++preflight_agreed_;
+        return true;
+    }
+
     // Owner only, after actual serial marking and before any marks or
     // handles are cleared. Census is a fresh complete physical snapshot
     // visitor; a null row is unsupported, not a leaf. One busy slot skips
@@ -198,24 +286,8 @@ public:
         if (!active_) return false;
         if (!eligible) { ++counts_.pressure; return false; }
         if (slot_!=Slot::Idle && !candidate) { ++counts_.busy; return false; }
-        if (physical_frontier!=frontier_ || roots.size()>max_roots ||
-            std::ranges::any_of(roots,[&](Id root){return !root || root>frontier_;})) {
-            poison(); return false;
-        }
-
-        Mask marked{},seen{},rootset{};
-        Id previous=0;
-        const auto receive=[&](std::uint64_t id,const Row& row,bool is_marked) {
-            if (id<=previous || id>frontier_ || !valid(row,frontier_) || row!=current_[id]) return false;
-            previous=static_cast<Id>(id);
-            seen[id]=1;
-            marked[id]=is_marked;
-            return true;
-        };
-        if (!census(receive)) { poison(); return false; }
-        for (Id id=1;id<=frontier_;++id)
-            if (seen[id]!=current_[id].live) { poison(); return false; }
-        for (const auto root:roots) rootset[root]=1;
+        Mask marked{},rootset{};
+        if (!capture_cut(physical_frontier,roots,census,marked,rootset,false)) { poison(); return false; }
         if (candidate) {
             ++examined_;
             std::size_t changed=0,avoided=0;
@@ -275,6 +347,35 @@ private:
         Id frontier=0;
         bool operator==(const Stamp&) const=default;
     };
+    struct Plan {
+        Stamp source;
+        std::uint64_t revision;
+        Id frontier;
+        Mask members;
+    };
+    template<class Census>
+    bool capture_cut(std::uint64_t physical_frontier,std::span<const Id> roots,Census&& census,
+                     Mask& marked,Mask& rootset,bool require_empty) const {
+        if (physical_frontier!=frontier_ || roots.size()>max_roots ||
+            std::ranges::any_of(roots,[&](Id root){return !root || root>frontier_;})) {
+            return false;
+        }
+
+        Mask seen{};
+        Id previous=0;
+        const auto receive=[&](std::uint64_t id,const Row& row,bool is_marked) {
+            if ((require_empty && is_marked) || id<=previous || id>frontier_ || !valid(row,frontier_) || row!=current_[id]) return false;
+            previous=static_cast<Id>(id);
+            seen[id]=1;
+            marked[id]=is_marked;
+            return true;
+        };
+        if (!census(receive)) return false;
+        for (Id id=1;id<=frontier_;++id)
+            if (seen[id]!=current_[id].live) return false;
+        for (const auto root:roots) rootset[root]=1;
+        return true;
+    }
     struct Packet {
         Stamp stamp;
         std::array<Row,max_handle+1> rows{};
@@ -351,7 +452,9 @@ private:
     }
 
     const std::uint64_t incarnation_;
-    const bool report_,early_enabled_;
+    const bool report_,early_enabled_,preflight_enabled_;
+    std::optional<Plan> plan_;
+    std::uint64_t preflight_checked_=0,preflight_prepared_=0,preflight_agreed_=0,preflight_declined_=0;
     bool active_;
     std::uint64_t last_armed_=0,armed_=0,examined_=0,matched_=0,declined_=0,stale_=0,changed_=0,avoided_=0;
     std::array<std::uint64_t,max_handle+1> row_revision_{};

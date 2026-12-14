@@ -2312,3 +2312,32 @@ sealed permit is a substitute for settlement. Existing legacy/strict
 notification, including a notification retained during Parking, is
 unchanged without a permit. This is a coordinator prerequisite only; no
 VM, journal, capture or replay calls this permit API.
+
+### Reserved resident forward send
+
+The existing unrecorded ReadySend path may reserve the wake of an
+already parked ordinary signed-i32 receiver. The authority confirms that
+physical frame loans are back, holds the heap authority lease, and
+verifies the exact prepared wait/predecessor, suspended result slot and
+park revision, and staged runnable successor. It takes and seals the
+coordinator permit before changing the exit cursor, unlinking the
+receiver or writing stash/results. The canonical handoff initializes the
+receiver's result and spends that exact wait before the sealed native
+enqueue. Stale or stopped authorization refuses before these changes;
+there is no retry through ordinary notify. A deliberate open revocation
+in the diagnostic runs ordinary notification only after observing the
+same unmodified parked receiver and live wait.
+
+Retained/detached peer processing, legacy trace-driven task execution
+and all other channel operations keep their previous route. In this cut,
+terminal stop cannot intervene while the advancing authority holds the
+lexical permit; suppression is not a VM wake. No trace format, default
+scheduler or broader native recording behavior changes.
+
+The refusal regression briefly holds a test-only open permit for the
+actual target wait. The real second reservation call must then refuse.
+After revoking the diagnostic permit, the authority verifies the same
+live parked FIFO, frame value and initialization, stash, wake provenance
+and ready state, and faults before the first send publishes. This tests
+an API refusal, not a simulated terminal stop or a stale proposal in
+preparation.

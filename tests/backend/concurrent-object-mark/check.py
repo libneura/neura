@@ -34,6 +34,7 @@ ROLLING = re.compile(rb"gc-rolling-final: cuts=(\d+) posted=(\d+) checked=(\d+) 
                      rb" first=(\d+) last=(\d+)")
 PREMARK = re.compile(rb"gc-rolling-early: armed=(\d+) examined=(\d+) matched=(\d+)"
                      rb" declined=(\d+) stale=(\d+) changed=(\d+) avoided=(\d+)")
+PREFLIGHT = re.compile(rb"gc-rolling-preflight: checked=(\d+) prepared=(\d+) agreed=(\d+) declined=(\d+)")
 
 
 def check(condition, detail):
@@ -43,7 +44,8 @@ def check(condition, detail):
 
 def machine_outcome(result):
     return (result.returncode, result.stdout,
-            [line for line in result.stderr.splitlines() if not line.startswith((b"gc-object-shadow:",b"gc-rolling-final:",b"gc-rolling-early:"))])
+            [line for line in result.stderr.splitlines() if not line.startswith((b"gc-object-shadow:",b"gc-rolling-final:",b"gc-rolling-early:",
+                                    b"gc-rolling-preflight:"))])
 
 
 def main(compiler, runner):
@@ -64,7 +66,8 @@ def main(compiler, runner):
         image = build("overwrite")
 
         def run(mode,image_path=image,cells="600",before=(),args=(),closure=False,early=False,detach=False,
-                scalar_write=False,ref_write=False,ref_pair=False,ref_same=False,rolling=False,premark=False):
+                scalar_write=False,ref_write=False,ref_pair=False,ref_same=False,rolling=False,premark=False,
+                preflight=False):
             child_env = dict(env)
             if closure:
                 child_env["NEURA_EXPERIMENT_GC_CLOSURE_CUT"] = "1"
@@ -84,6 +87,8 @@ def main(compiler, runner):
                 child_env["NEURA_EXPERIMENT_GC_ROLLING_FINAL"] = "1"
             if premark:
                 child_env["NEURA_EXPERIMENT_GC_ROLLING_EARLY"] = "1"
+            if preflight:
+                child_env["NEURA_EXPERIMENT_GC_ROLLING_PREFLIGHT"] = "1"
             return subprocess.run([runner, "--stats", "--tier=0", "--jit=off",
                 "--max-heap-cells", str(cells), "--gc=" + mode, *before, image_path, "--", *args],
                 env=child_env, capture_output=True, timeout=15)
@@ -312,6 +317,16 @@ def main(compiler, runner):
         check(armed >= examined >= matched > 0 and changed > 0 and avoided > 0 and
               rolling_tail[4] == b"0" and rolling_tail[7] == b"0",trial.stderr)
         print(counts.group().decode())
+
+        preflight = run(mode,image_path=early_subject,rolling=True,premark=True,preflight=True)
+        preflight_off = run("serial",image_path=early_subject,rolling=True,premark=True,preflight=True)
+        receipt,serial_tail = PREFLIGHT.search(preflight.stderr),ROLLING.search(preflight.stderr)
+        check(receipt and serial_tail and machine_outcome(preflight) == machine_outcome(baseline) ==
+              machine_outcome(preflight_off) and not PREFLIGHT.search(preflight_off.stderr) and
+              not PREFLIGHT.search(trial.stderr),preflight.stderr)
+        visited,prepared,agreed,refused = map(int,receipt.groups())
+        check(visited==prepared+refused and prepared==agreed>0 and serial_tail[4]==b"0",preflight.stderr)
+        print(receipt.group().decode())
 
         # Exact immutable text is generated in temporary SDK fixture source,
         # not sent in argv or stored as a large file in the repository.

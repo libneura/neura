@@ -1309,3 +1309,10 @@ capsule validates and owns the decoded bounded record set before
 startup, then binds only once to the fresh strict coordinator; it
 does not retain the input byte buffer. This remains an admission
 prerequisite, not a claim that the VM hooks are installed.
+
+
+The first actual VM hook, [NVMSpawnTerminalReplay.md](NVMSpawnTerminalReplay.md),
+connects the bounded authority only to one ordinary host-free ResidentScope
+Spawn and its exact signed-i32 outer terminal. It does not attach the general
+observable channel or host stream, alter paired worker dispatch, or enable
+a public replay format.

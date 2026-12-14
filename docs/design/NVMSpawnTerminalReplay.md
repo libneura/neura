@@ -1,7 +1,9 @@
 # Exact ResidentScope Spawn/terminal replay qualification
 
-This is the acceptance plan for a future VM hook, not a test of an enabled
-replay mode. The independent receipt table has executable tests now.
+This is the acceptance contract for the internal one-child VM hook.
+The SDK fixture runs in `nvm-resident-vm-spawn-replay` with no public
+scheduler or recording flag. The wider receipt-table tests remain
+independent; no generalized ResidentScope replay mode is enabled.
 
 ## Supported image
 
@@ -14,8 +16,9 @@ for seeds 5 and 7: start with the seed and repeat `total = 3 * total + i`
 for `i = 0..7`. Bind exact NVR bytes and exact argument values, scheduler
 quantum, admitted frame/heap/task/step budgets, runtime/protocol version and
 policy in each manifest. Physical worker identity and the selected topology
-are diagnostics, never replay input. Start with reference authority and one
-actual ResidentScope worker, Tier 0, JIT off and a quantum of one. No
+are diagnostics, never replay input. Use reference authority and one actual ResidentScope worker, Tier 0,
+JIT off, a quantum of one, two live VM tasks including task zero,
+100,000 steps, and the default frame/heap limits. No
 prepared-Spawn proof, provider, native stores or H1/GC proof combinations.
 
 ## Required VM cuts
@@ -127,3 +130,32 @@ types, arbitrary effects, general parallel replay or a public v5 archive.
   and complete canonical/strict lifetime drainage, with no held
   uncommitted terminal credit. Stop or abandon on any trap, lost
   claim, failed bounded preparation or unsupported operation.
+
+
+## Current internal implementation boundary
+
+The fixture compiler lowers Spawn's scalar argument to a transferable
+one-field invocation envelope. The hook reads the initialized signed-i32
+field under the returned heap authority and checks the seed before preparing
+the logical issue; it does not serialize a managed handle. Canonical Spawn
+first stages its map node, frame, scope vector and runnable queue. The
+receipt table reserves its issue and terminal before the strict child
+ticket is accepted. The new exact strict ticket, not an observer, publishes
+the record after both queues and the returned task handle are committed.
+
+At the outer-child Return, the hook checks the original strict claim,
+restored frame packet, live joining root, returned i32 and staged root wake
+before removing any frame storage. Normal native retirement and canonical
+Join wake consume the staged result; only then is the terminal published.
+The actual VM exposes a copied rejection cut with both scheduler task and
+queue identities, scope count, native issue/retirement/wake counts, frame
+and heap accounting, pending Join slot and its value, plus logical ticks.
+The test compares those values before and after refusal. An injected
+pre-submit grant refusal and abort after terminal preparation are diagnostic
+scenarios, not simulations of OS thread creation failure.
+
+The embedding owns immutable NVR and explicitly binds the argument form
+and fixed profile to the internal protocol manifest. Replay's owned capsule
+is checked before an Execution or strict coordinator exists. Physical
+incarnations intentionally differ between capture and replay. The independent
+reference mode and the existing v1–4 archive remain unchanged.

@@ -27,6 +27,8 @@ struct TaskDumpRequest;
 class ScheduleChooser;
 class TaskObserver;
 class ObservableStream;
+class ResidentSpawnAuthority;
+struct ResidentSpawnCut;
 
 // Test hooks of the shadow-run oracle of NEURA_TIER_CHECK=2
 // (docs/runtime/NVM.md, "Controls"; src/nvm/tier_shadow.inc). A run given
@@ -856,6 +858,8 @@ class Execution {
 public:
     // Throws std::invalid_argument when an argument is not valid UTF-8.
     Execution(const nvr::Image& image, std::span<const std::string> arguments, RunLimits limits = {});
+    Execution(const nvr::Image&, std::span<const std::string>, RunLimits, ResidentSpawnAuthority&);
+    ResidentSpawnCut resident_spawn_cut() const;
     // Starts at an explicit entry-signature function (one text array,
     // returning int32). Throws std::invalid_argument for a mismatched
     // signature or an argument that is not valid UTF-8.

@@ -1721,6 +1721,18 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/scalar-pair/check.cmake")
         set_tests_properties(nvm-scalar-pair PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED stdlib)
 
+        add_executable(neura_resident_vm_spawn_replay_test
+            src/nvm/parallel_trace.cpp tests/concurrency/resident-scope/vm-spawn-replay.cpp)
+        target_link_libraries(neura_resident_vm_spawn_replay_test PRIVATE neura_nvm neura_hash)
+        neura_target_defaults(neura_resident_vm_spawn_replay_test)
+        add_test(NAME nvm-resident-vm-spawn-replay COMMAND ${CMAKE_COMMAND}
+            "-DNEURA=${CMAKE_CURRENT_BINARY_DIR}/stdlib-install/prefix/bin/neura${CMAKE_EXECUTABLE_SUFFIX}"
+            "-DCHECK=$<TARGET_FILE:neura_resident_vm_spawn_replay_test>"
+            "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/resident-scope/spawn-terminal-replay.nra"
+            "-DIMAGE=${CMAKE_CURRENT_BINARY_DIR}/resident-vm-spawn-replay"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/worker-channel-wake/check.cmake")
+        set_tests_properties(nvm-resident-vm-spawn-replay PROPERTIES TIMEOUT 90 FIXTURES_REQUIRED stdlib)
+
         add_executable(neura_worker_channel_wake_test tests/concurrency/worker-channel-wake/check.cpp)
         target_link_libraries(neura_worker_channel_wake_test PRIVATE neura_nvm)
         neura_target_defaults(neura_worker_channel_wake_test)
@@ -4487,7 +4499,7 @@ if(BUILD_TESTING)
     # boundary checks, not the production qualification or performance suite.
     set(neura_scheduler_diagnostics
         nvm-resource-budget nvm-internal-parallel-trace nvm-parallel-workers nvm-internal-resident-scope
-        nvm-resident-issue-admission nvm-resident-receipt-table nvm-resident-heap-access nvm-internal-resident-pair-mailbox
+        nvm-resident-issue-admission nvm-resident-receipt-table nvm-resident-vm-spawn-replay nvm-resident-heap-access nvm-internal-resident-pair-mailbox
         backend-concurrent-edge-cards backend-concurrent-object-mark backend-gc-journal backend-gc-journal-run
         nvm-mutator-rendezvous nvm-rendezvous-roots nvm-h1-host-join-roots nvm-private-heap-read-gate nvm-internal-shared-heap-proof
         nvm-parallel-channel nvm-parallel-select nvm-scalar-pair nvm-worker-channel-wake nvm-channel-claim-replay nvm-observable-channel-stream nvm-observable-cancel-batch nvm-observable-scope-deadline nvm-observable-clock-checkpoint nvm-observable-ordinary-async-host nvm-observable-mixed-async-scope nvm-observable-cancellable-host-choice nvm-worker-join-completion nvm-internal-channel-replay

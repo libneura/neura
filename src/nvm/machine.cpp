@@ -1,5 +1,6 @@
 #include "machine.hpp"
 #include "observable_stream.hpp"
+#include "resident_spawn_authority.hpp"
 #include "providers.hpp"
 
 #include "addressable.hpp"
@@ -1078,14 +1079,15 @@ class Execution::State {
 
 public:
     State(const nvr::Image& image, std::span<const std::string> arguments, RunLimits limits,
-          std::optional<std::uint32_t> entry = {})
-        : image_(image), types_(image), limits_(limits), ceiling_steps_(limits.max_steps), entry_(entry) {
+          std::optional<std::uint32_t> entry = {}, ResidentSpawnAuthority* replay = nullptr)
+        : image_(image), types_(image), limits_(limits), ceiling_steps_(limits.max_steps), resident_spawn_authority_(replay), entry_(entry) {
         check_device();
         check_task_settings();
         setup_tier();
         if (entry_) validate_entry_arguments(image, *entry_, arguments);
         else validate_utf8_arguments(arguments);
         arguments_.assign(arguments.begin(), arguments.end());
+        if (resident_spawn_authority_) resident_spawn_authority_->attach(image_, arguments_);
         plan_shadow(true);
         if (limits_.observable_stream) {
             observable_waits_ = std::make_unique<std::map<std::uint64_t, std::uint64_t>>();
@@ -1114,6 +1116,7 @@ public:
     }
 
     ~State() {
+        if (resident_spawn_authority_ && !finished_) resident_spawn_authority_->abandon();
         if (limits_.observable_stream && !finished_) limits_.observable_stream->abandon();
 #ifndef NEURA_WASM_RUNTIME
         stop_resident_scope();
@@ -1528,6 +1531,14 @@ public:
 
     // A concurrent image needs a positive quantum; reject it before any run state exists.
     void check_task_settings() const {
+        if (resident_spawn_authority_ && (limits_.scheduler_execution != SchedulerExecution::ResidentScope ||
+            limits_.task_quantum != 1 || limits_.jit != jit::Mode::Off || limits_.max_tasks != 2 ||
+            limits_.max_steps != 100'000 || limits_.max_frames != RunLimits{}.max_frames ||
+            limits_.max_heap_cells != RunLimits{}.max_heap_cells || limits_.observer || limits_.block_observer ||
+            limits_.join_commit_observer || limits_.host_modes || limits_.keep_regions_at_end ||
+            limits_.scoped_app_cleanup_steps || limits_.scoped_app_checkpoint_margin))
+            throw std::invalid_argument("resident spawn replay requires the closed one-worker profile");
+
         if (limits_.scheduler_execution != SchedulerExecution::Reference &&
             limits_.scheduler_execution != SchedulerExecution::ResidentScope &&
             limits_.scheduler_execution != SchedulerExecution::ResidentScopePair && !resident_channel_mode())
@@ -1695,6 +1706,8 @@ public:
     try
 #endif
     {
+        if (resident_spawn_authority_ && resident_spawn_authority_->failed())
+            throw std::invalid_argument("a refused resident replay cannot advance");
 #ifndef NEURA_WASM_RUNTIME
         require_resident_authority_thread();
 #endif
@@ -1863,6 +1876,8 @@ public:
     try
 #endif
     {
+        if (resident_spawn_authority_ && resident_spawn_authority_->failed())
+            throw std::invalid_argument("a refused resident replay cannot advance");
 #ifndef NEURA_WASM_RUNTIME
         require_resident_authority_thread();
 #endif
@@ -2994,6 +3009,8 @@ private:
     }
 
     void set_finished(Event event) {
+        if (resident_spawn_authority_ && (event.kind != Event::Kind::Completed || event.status != 0))
+            resident_spawn_authority_->abandon();
 #ifndef NEURA_WASM_RUNTIME
         stop_resident_scope();
         discard_future_heap_read();
@@ -3011,6 +3028,15 @@ private:
         if (!limits_.keep_regions_at_end) release_all_regions();
         finished_ = std::move(event);
         stop_tracking_heap();
+#ifndef NEURA_WASM_RUNTIME
+        if (resident_spawn_authority_ && !resident_spawn_authority_->failed()) {
+            const auto& stats = resident_scope_->stats;
+            if (scheduler_->live != 1 || !scheduler_->runnable.empty() || stats.submitted != 2 ||
+                stats.completed != 2 || stats.stopped_claims || stats.workers_joined != 1)
+                refuse_resident_spawn("resident replay VM did not drain its exact child and root");
+            resident_spawn_authority_->finish(static_cast<std::uint32_t>(finished_->status));
+        }
+#endif
         if (auto* stream = limits_.observable_stream) {
             if (finished_->kind == Event::Kind::Completed && observable_waits_->empty() && !observable_deadline_)
                 stream->complete(static_cast<std::uint32_t>(finished_->status));
@@ -4607,7 +4633,11 @@ private:
                 if (!started) fault(TrapKind::TaskLimit, "starting resident scope workers");
                 if (!resident_scope_->enroll_heap_workers())
                     fault(TrapKind::TaskLimit, "enrolling resident heap workers");
-                resident_scope_->publish(0);
+                const auto root = resident_scope_->publish(0);
+                if (resident_spawn_authority_) {
+                    try { resident_spawn_authority_->start(root.incarnation); }
+                    catch (...) { resident_spawn_authority_->abandon(); throw; }
+                }
                 resident_scope_->take(0);
             }
 #endif
@@ -4890,7 +4920,11 @@ private:
 
     void make_runnable(std::uint64_t id, Task& task) {
         set_state(task, TaskState::Runnable);
-        scheduler_->runnable.push_back(id);
+        if (resident_spawn_wake_queue_) {
+            if (id != 0) std::terminate();
+            scheduler_->runnable.swap(*resident_spawn_wake_queue_);
+            resident_spawn_wake_queue_.reset();
+        } else scheduler_->runnable.push_back(id);
 #ifndef NEURA_WASM_RUNTIME
         if (resident_scope_) resident_scope_->wake(id);
 #endif
@@ -6260,6 +6294,137 @@ private:
         return policy == 0 ? std::string("no policy") : "layout " + std::to_string(layout);
     }
 
+    [[noreturn]] void refuse_resident_spawn(const char* reason) {
+        resident_spawn_authority_->abandon();
+        throw std::invalid_argument(reason);
+    }
+
+    ResidentSpawnCut resident_spawn_cut() const {
+#ifndef NEURA_WASM_RUNTIME
+        if (resident_spawn_authority_ && scheduler_ && resident_scope_) {
+            const auto& queue = scheduler_->runnable;
+            const auto& tasks = scheduler_->tasks;
+            const auto& parent = tasks.at(0);
+            const auto& root = resident_scope_->tasks;
+            const auto strict = std::ranges::any_of(root, [](const auto& ticket) {
+                return ticket.task && !ticket.task->payload && ticket.wait.has_value();
+            });
+            const auto child = tasks.find(1);
+            std::uint64_t parent_value = 0;
+            bool initialized = false;
+            if (parent.state == TaskState::Joining && !parent.continuation.suspended().empty() &&
+                parent.join_slot != nvr::absent) {
+                const auto& parked = parent.continuation.suspended();
+                const auto depth = parked.size() - 1;
+                initialized = parked.initialized(depth)[parent.join_slot];
+                if (initialized) parent_value = parked.slots(depth)[parent.join_slot];
+            }
+            ResidentSpawnCut cut{scheduler_->next_id, scheduler_->live,
+                parent.scopes.empty() ? 0 : parent.scopes.back().live_children,
+                parent.state == TaskState::Joining ? parent.waiting_for : 0, frames_.size(),
+                frames_.regions.size(), live_cells_, resident_scope_->stats.submitted, resident_scope_->stats.completed,
+                resident_scope_->stats.woken,
+                resident_scope_->current ? resident_scope_->current->task().payload : UINT64_MAX,
+                strict, scheduler_->ticks, steps_, child == tasks.end() ? 0 : child->second.result,
+                parent.state == TaskState::Joining ? parent.join_slot : nvr::absent, parent_value, initialized,
+                {UINT64_MAX, UINT64_MAX}, {UINT64_MAX, UINT64_MAX}};
+            if (queue.size() > cut.queued.size() || tasks.size() > cut.tasks.size()) std::terminate();
+            std::ranges::copy(queue, cut.queued.begin());
+            std::size_t i = 0;
+            for (const auto& row : tasks) cut.tasks[i++] = row.first;
+            return cut;
+        }
+#endif
+        throw std::invalid_argument("no resident spawn replay cut");
+    }
+
+#ifndef NEURA_WASM_RUNTIME
+    bool resident_spawn_i32(std::uint32_t id) const {
+        return id != nvr::absent && type(id).kind == nvr::TypeKind::Signed && type(id).width == 32;
+    }
+
+    void replay_resident_spawn(const ReferenceTurn& turn, const nvr::Exit& exit,
+                               std::span<const std::uint64_t> args, std::uint32_t block) {
+        try {
+            auto& scope = turn.task.scopes.back();
+            auto frame = turn.frames.back();
+            if (turn.id != 0 || scheduler_->next_id != 1 || scheduler_->live != 1 || !scope.id ||
+                scheduler_->scopes.at(scope.id).owner != 0 || cancelled(scope.id) ||
+                exit.result_slot == nvr::absent || args.size() != 1 || !resident_spawn_i32(image_.functions[exit.target].result_type))
+                refuse_resident_spawn("unsupported resident spawn candidate");
+            const auto heap_access = require_resident_heap("reading the replay Spawn operand");
+            const auto& arg = type(exit.arguments[0].type);
+            if (arg.kind != nvr::TypeKind::Object) refuse_resident_spawn("resident spawn requires the scalar envelope");
+            const auto box = heap_.find(args.front());
+            auto layout = arg.reference;
+            if (!box || heap_.kind(box) != EntryKind::Object || heap_.type(box) != layout || heap_.in_region(box) ||
+                heap_.is_storage_handle(args.front()) || heap_.field_count(box) != 1 || !heap_.initialized(box, 0) ||
+                !std::ranges::binary_search(*image_.transferable_layouts, layout) ||
+                image_.layouts[layout].fields.size() != 1 || !resident_spawn_i32(image_.layouts[layout].fields.front()) ||
+                heap_.field(box, 0) != resident_spawn_authority_->expected_seed())
+                refuse_resident_spawn("unverified resident spawn envelope or scalar");
+            for (unsigned depth = 0; (layout = image_.layouts[layout].parent) != nvr::absent; ++depth)
+                if (depth == 8 || !image_.layouts[layout].fields.empty())
+                    refuse_resident_spawn("unverified resident spawn envelope ancestry");
+
+            // Canonical resource/transfer checks already ran. All further
+            // allocating work is prepared off the actual scheduler queues.
+            auto& s = *scheduler_;
+            decltype(s.tasks) staging;
+            initialize_spawn_child(staging.try_emplace(1).first->second, turn, exit, args, frame.function, block);
+            auto queue = s.runnable;
+            queue.push_back(1);
+            auto children = scope.children;
+            children.push_back(1);
+            resident_spawn_authority_->prepare_spawn(scope.id, s.ticks, frame.function, block, exit.target, resident_spawn_cut());
+
+            if (!resident_spawn_authority_->grant_native_issue())
+                refuse_resident_spawn("resident native issue authorization refused");
+            const auto accepted = resident_scope_->try_publish(1);
+            if (!accepted) refuse_resident_spawn("resident native issue capacity refused");
+            if (!s.tasks.insert(staging.extract(staging.begin())).inserted) std::terminate();
+            ++s.next_id;
+            ++scope.live_children;
+            scope.children.swap(children);
+            s.peak_live = std::max(s.peak_live, ++s.live);
+            s.runnable.swap(queue);
+            add_live_cells(task_record_cells + frame_cells(exit.target));
+            write_result(frame, exit.result_slot, 1);
+            resident_spawn_authority_->publish_spawn(*accepted);
+        } catch (...) {
+            resident_spawn_authority_->abandon();
+            throw;
+        }
+    }
+
+    void prepare_resident_return(std::span<const std::uint64_t> args, std::uint32_t function) {
+        try {
+            const auto& child = current_task();
+            const auto& parent = scheduler_->tasks.at(0);
+            if (scheduler_->current != 1 || child.parent || child.unjoinable || child.state != TaskState::Running ||
+                parent.state != TaskState::Joining || parent.waiting_for != 1 || child.parent_scope >= parent.scopes.size() ||
+                parent.scopes[child.parent_scope].id != child.context || parent.scopes[child.parent_scope].live_children != 1 ||
+                !frames_.regions.empty() || !frames_.hooks.empty() || args.size() != 1 ||
+                !resident_spawn_i32(child.result_type) || !resident_spawn_i32(image_.functions[function].result_type) ||
+                args.front() > UINT32_MAX || resident_scope_->width != 1 || resident_scope_->current_worker != 0 ||
+                resident_scope_->stats.rooted_worker_blocks != resident_scope_->stats.returned_frame_packets)
+                refuse_resident_spawn("unsupported resident terminal authority");
+
+            const auto heap_access = require_resident_heap("preparing the replay child terminal");
+            // Stage the parent's only runnable publication before either the
+            // last frame or the current strict claim can be consumed.
+            auto queue = std::make_unique<std::deque<std::uint64_t>>(scheduler_->runnable);
+            queue->push_back(0);
+            resident_spawn_authority_->prepare_return(scheduler_->ticks, static_cast<std::uint32_t>(args.front()),
+                resident_scope_->coordinator, resident_scope_->live(1), resident_spawn_cut());
+            resident_spawn_wake_queue_ = std::move(queue);
+        } catch (...) {
+            resident_spawn_authority_->abandon();
+            throw;
+        }
+    }
+#endif
+
     void initialize_spawn_child(Task& child, const ReferenceTurn& turn, const nvr::Exit& exit,
                                 std::span<const std::uint64_t> arguments,
                                 std::uint32_t function, std::uint32_t block) {
@@ -6524,6 +6689,12 @@ private:
             else park(TaskState::LeavingScope);
             break;
         case Op::Spawn: {
+#ifndef NEURA_WASM_RUNTIME
+            if (resident_spawn_authority_) {
+                replay_resident_spawn(turn, exit, arguments, block);
+                break;
+            }
+#endif
             std::optional<std::uint64_t> prepared;
 #ifndef NEURA_WASM_RUNTIME
             if (auto* proof = limits_.prepared_spawn_evidence) [[unlikely]]
@@ -9659,16 +9830,24 @@ private:
             std::terminate();
         }
 
-        void publish(std::uint64_t id) {
+        std::optional<ParallelWorkers::Task> try_publish(std::uint64_t id) {
             // check_scheduler_exit reserves the real live-task count first.
             // The capacity of this mirror is exactly that same limit; no
             // slot, queue operation or side effect can allocate here.
             const auto admitted = coordinator.submit(id);
-            if (!admitted || admitted->slot >= tasks.size()) std::terminate();
+            if (!admitted) return {};
+            if (admitted->slot >= tasks.size()) std::terminate();
             auto& cell = tasks[admitted->slot];
             if (cell.task) std::terminate();
             cell.task = admitted;
             ++stats.submitted;
+            return admitted;
+        }
+
+        ParallelWorkers::Task publish(std::uint64_t id) {
+            const auto accepted = try_publish(id);
+            if (!accepted) std::terminate();
+            return *accepted;
         }
 
         void verify_native_claim(unsigned index, Ticket& cell, const ParallelWorkers::Claim& claim) {
@@ -12431,6 +12610,10 @@ private:
             if (!scopes.empty() && scopes.back().frame_depth == frames_.size()) {
                 fault(TrapKind::InvalidTaskOperation, "return leaves an open scope");
             }
+#ifndef NEURA_WASM_RUNTIME
+            if (resident_spawn_authority_ && frames_.size() == 1 && scheduler_->current)
+                prepare_resident_return(arguments, function);
+#endif
             remove_live_cells(frame_cells(frame.function));
         }
         // The regions the frame entered and did not release (NVR 1.7).
@@ -12440,7 +12623,16 @@ private:
             fault(TrapKind::InvalidHook, "a frame returns with a class hook event open");
         frames_.pop_back();
         if (scheduler_ && frames_.empty() && scheduler_->current != 0) {
-            finish_task(result);
+            if (resident_spawn_authority_) {
+                try {
+                    finish_task(result);
+                    if (resident_spawn_wake_queue_) std::terminate();
+                    resident_spawn_authority_->publish_return();
+                } catch (...) {
+                    resident_spawn_authority_->abandon();
+                    throw;
+                }
+            } else finish_task(result);
             return std::nullopt;
         }
         if (frames_.empty() || boundary) {
@@ -13775,6 +13967,8 @@ private:
     std::unique_ptr<ScopedStepBudgets> scoped_step_budgets_;
     std::optional<std::uint64_t> scoped_credit_ceiling_{};
     std::uint64_t scoped_credit_generation_ = 0;
+    ResidentSpawnAuthority* resident_spawn_authority_ = nullptr;
+    std::unique_ptr<std::deque<std::uint64_t>> resident_spawn_wake_queue_;
     std::optional<std::uint32_t> entry_;
     std::vector<std::string> arguments_;
     std::optional<std::uint32_t> start_function_;
@@ -14461,6 +14655,12 @@ void Execution::read_tier_counts(TierStatistics& stats) const {
 
 Execution::Execution(const nvr::Image& image, std::span<const std::string> arguments, RunLimits limits)
     : state_(std::make_unique<State>(image, arguments, limits)) {}
+
+Execution::Execution(const nvr::Image& image, std::span<const std::string> args, RunLimits limits,
+                     ResidentSpawnAuthority& replay)
+    : state_(std::make_unique<State>(image, args, limits, std::nullopt, &replay)) {}
+
+ResidentSpawnCut Execution::resident_spawn_cut() const { return state_->resident_spawn_cut(); }
 
 Execution::Execution(const nvr::Image& image, std::uint32_t entry, std::span<const std::string> arguments,
                      RunLimits limits)

@@ -10433,6 +10433,27 @@ private:
         ParallelWorkers::Claim claim;
     };
 
+    // One claim/ticket validation and lifetime fence for all resident
+    // evaluations. The callback can see only the const rooted arena.
+    template<typename Evaluate>
+    static std::optional<TurnReceipt> evaluate_frame_loan(const FrameStack& frame,
+            const ResidentHeapAccess::FrameTicket& ticket, const ParallelWorkers::Claim& owner,
+            std::size_t depth, ParallelWorkers& coordinator, ResidentHeapAccess::Enrollment& enrollment,
+            unsigned index, bool& accessed, std::thread::id authority, const Evaluate& evaluate) noexcept {
+        const auto source = ticket.source();
+        if (std::this_thread::get_id() == authority || source.task != owner.task().payload ||
+            source.queue_generation != owner.task().generation || !coordinator.owns_claim(index, owner))
+            return {};
+        const auto access = enrollment.claim(ticket);
+        accessed = access.has_value();
+        if (!access || !depth || frame.size() != depth || frame.header(depth - 1).function != source.function ||
+            frame.header(depth - 1).block != source.block)
+            return {};
+        const auto failure = evaluate(frame);
+        if (!coordinator.owns_claim(index, owner)) return {};
+        return TurnReceipt{ticket, owner, failure};
+    }
+
     // No authority State, native heap, mutable plan, application effect,
     // queue publication or caller-owned output scratch reaches this kernel.
     static std::optional<TurnReceipt> run_task_frame(const FrameStack& frame,
@@ -10440,33 +10461,28 @@ private:
             ResidentHeapAccess::Enrollment& enrollment, unsigned index, bool& accessed,
             std::thread::id authority, void (*checkpoint)(void*) noexcept = nullptr,
             void* checkpoint_context = nullptr) noexcept {
-        const auto source = job.ticket.source();
-        if (std::this_thread::get_id() == authority || source.task != job.claim.task().payload ||
-            source.queue_generation != job.claim.task().generation || !coordinator.owns_claim(index, job.claim))
-            return {};
-        const auto access = enrollment.claim(job.ticket);
-        accessed = access.has_value();
-        if (!access || frame.size() != job.depth || !job.depth ||
-            workspace.wires.size() != std::size_t{job.graph.input_lanes} + job.graph.nodes.size())
-            return {};
-        const auto depth = job.depth - 1;
-        if (frame.header(depth).function != source.function || frame.header(depth).block != source.block)
-            return {};
-        const auto* slots = frame.slots(depth);
-        const auto* initialized = frame.initialized(depth);
-        std::size_t lane = 0;
-        for (const auto& operand : job.operands) {
-            if (operand.kind == nvr::ValueKind::Slot && !initialized[operand.index]) return {};
-            const auto value = operand.kind == nvr::ValueKind::Slot ? slots[operand.index] : operand.constant;
-            for (unsigned bit = 0; bit < operand.width; ++bit)
-                workspace.wires[lane++] = static_cast<std::int64_t>((value >> bit) & 1U);
-        }
-        if (lane != job.graph.input_lanes) std::terminate();
-        const auto failure = checkpoint
-            ? detail::evaluate_resident_graph(job.graph, workspace.wires, checkpoint, checkpoint_context)
-            : evaluate_nodes(job.graph, workspace.wires);
-        if (!coordinator.owns_claim(index, job.claim)) return {};
-        return TurnReceipt{job.ticket, job.claim, failure};
+        if (workspace.wires.size() != std::size_t{job.graph.input_lanes} + job.graph.nodes.size()) return {};
+        bool valid_inputs = true;
+        auto result = evaluate_frame_loan(frame, job.ticket, job.claim, job.depth, coordinator, enrollment,
+            index, accessed, authority, [&](const FrameStack& held) -> std::optional<std::size_t> {
+                const auto* slots = held.slots(job.depth - 1);
+                const auto* initialized = held.initialized(job.depth - 1);
+                std::size_t lane = 0;
+                for (const auto& operand : job.operands) {
+                    if (operand.kind == nvr::ValueKind::Slot && !initialized[operand.index]) {
+                        valid_inputs = false;
+                        return {};
+                    }
+                    const auto value = operand.kind == nvr::ValueKind::Slot ? slots[operand.index] : operand.constant;
+                    for (unsigned bit = 0; bit < operand.width; ++bit)
+                        workspace.wires[lane++] = static_cast<std::int64_t>((value >> bit) & 1U);
+                }
+                if (lane != job.graph.input_lanes) std::terminate();
+                return checkpoint
+                    ? detail::evaluate_resident_graph(job.graph, workspace.wires, checkpoint, checkpoint_context)
+                    : evaluate_nodes(job.graph, workspace.wires);
+            });
+        return valid_inputs ? std::move(result) : std::nullopt;
     }
 
     // A real two-owner cut inside advance/advance_slice. The primary block
@@ -10901,15 +10917,12 @@ private:
             TaskFrameLoan custody(frames_);
             const auto& held = custody.held();
             resident.on_worker_at(0, [&resident, &held, &plan, &output, &receipt, &accessed, &loan, &owner, authority] {
-                if (std::this_thread::get_id() == authority || !resident.coordinator.owns_claim(0, owner)) return;
-                const auto access = resident.heap_workers[0]->claim(*loan);
-                accessed = access.has_value();
-                const auto source = loan->source();
-                if (!access || source.task != owner.task().payload || source.queue_generation != owner.task().generation ||
-                    held.size() != plan.depth || held.header(plan.depth - 1).function != source.function ||
-                    held.header(plan.depth - 1).block != source.block) return;
-                reduce_native(held, plan, output);
-                if (resident.coordinator.owns_claim(0, owner)) receipt.emplace(TurnReceipt{*loan, owner, {}});
+                receipt = evaluate_frame_loan(held, *loan, owner, plan.depth, resident.coordinator,
+                    *resident.heap_workers[0], 0, accessed, authority,
+                    [&](const FrameStack& exact) -> std::optional<std::size_t> {
+                        reduce_native(exact, plan, output);
+                        return {}; // Individual checked faults are indexed in the private rows.
+                    });
             });
         }
         if (!accessed && !resident.heap_access.revoke_offered_frame(*loan)) std::terminate();

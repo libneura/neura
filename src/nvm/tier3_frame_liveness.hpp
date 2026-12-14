@@ -85,9 +85,8 @@ public:
                     follow(exit.resume, exit.result_slot);
                     break;
                 case nvr::ExitKind::Host:
-                    // The caller still exists when the driver receives the
-                    // request, before either host result word is written.
-                    observe();
+                    // Exit arguments are already marked read above; host
+                    // requests cannot inspect dead scalar slots of the caller.
                     follow(exit.resume, exit.result_slot);
                     follow(exit.error_resume, exit.error_slot);
                     break;
@@ -138,6 +137,35 @@ public:
                (live_[block][slot / 64] & bit(slot)) == 0;
     }
 
+    static std::vector<std::uint8_t> observing_functions(const nvr::Image& image) {
+        std::vector<std::uint8_t> result(image.functions.size());
+        std::vector<std::vector<std::size_t>> callers(image.functions.size());
+        std::vector<std::size_t> work;
+        const auto mark = [&](std::size_t function) {
+            if (result[function]) return;
+            result[function] = 1;
+            work.push_back(function);
+        };
+        for (std::size_t function = 0; function < image.functions.size(); ++function) {
+            for (const auto& block : image.functions[function].blocks) {
+                for (const auto& exit : block.exits) {
+                    if (exit.poll || exit.kind == nvr::ExitKind::Scheduler) {
+                        mark(function);
+                    }
+                    if (exit.kind != nvr::ExitKind::Call) continue;
+                    if (exit.target < callers.size()) callers[exit.target].push_back(function);
+                    else mark(function);
+                }
+            }
+        }
+        while (!work.empty()) {
+            const auto function = work.back();
+            work.pop_back();
+            for (const auto caller : callers[function]) mark(caller);
+        }
+        return result;
+    }
+
 private:
     using Bits = std::vector<std::uint64_t>;
 
@@ -167,38 +195,6 @@ private:
         }
     }
 
-    // A host request or scheduler boundary in any transitive callee can
-    // expose the suspended caller frame. The image's call exits include
-    // every possible direct, closure and dispatch target.
-    static std::vector<std::uint8_t> observing_functions(const nvr::Image& image) {
-        std::vector<std::uint8_t> result(image.functions.size());
-        std::vector<std::vector<std::size_t>> callers(image.functions.size());
-        std::vector<std::size_t> work;
-        const auto mark = [&](std::size_t function) {
-            if (result[function]) return;
-            result[function] = 1;
-            work.push_back(function);
-        };
-        for (std::size_t function = 0; function < image.functions.size(); ++function) {
-            for (const auto& block : image.functions[function].blocks) {
-                for (const auto& exit : block.exits) {
-                    if (exit.poll || exit.kind == nvr::ExitKind::Host || exit.kind == nvr::ExitKind::Scheduler) {
-                        mark(function);
-                    }
-                    if (exit.kind != nvr::ExitKind::Call) continue;
-                    if (exit.target < callers.size()) callers[exit.target].push_back(function);
-                    else mark(function);
-                }
-            }
-        }
-        while (!work.empty()) {
-            const auto function = work.back();
-            work.pop_back();
-            for (const auto caller : callers[function]) mark(caller);
-        }
-        return result;
-    }
-
     std::vector<std::uint8_t> scalar_;
     std::vector<Bits> live_;
 };
@@ -224,39 +220,93 @@ inline bool precommit_deopt(const Inst& inst) {
     }
 }
 
-// A state shared with a commit or a caller frame still has its full payload.
-// Leaf pre-commit deopt states (including inlined frames) omit dead scalar
-// slots while keeping initialized flags unchanged.
+inline std::uint32_t sparse_exit_resume(const nvr::Image& image, const Function& function, const Inst& inst,
+                                        const std::vector<std::uint8_t>& observers) {
+    if (inst.aux >= function.exits.size() || function.exits[inst.aux] == nullptr) return none;
+    const auto& exit = *function.exits[inst.aux];
+    if (exit.poll) return none;
+    if (inst.op == Op::Call) {
+        if (exit.target >= image.functions.size() ||
+            (exit.target < observers.size() && observers[exit.target] != 0)) {
+            return none;
+        }
+    }
+    return exit.resume;
+}
+
+inline std::uint32_t sparse_liveness_block(const nvr::Image& image, const Function& function, const Block& block,
+                                           std::size_t pos, const std::vector<std::uint8_t>& observers) {
+    const auto& inst = function.insts[block.insts[pos]];
+    if (inst.state >= function.states.size()) return none;
+    if (precommit_deopt(inst)) return function.states[inst.state].block;
+    if (inst.op == Op::AllocObject || inst.op == Op::Append || inst.op == Op::Helper || inst.op == Op::Call) {
+        return sparse_exit_resume(image, function, inst, observers);
+    }
+    if (inst.op == Op::WriteBack && pos + 1 < block.insts.size()) {
+        const auto& next = function.insts[block.insts[pos + 1]];
+        if (next.op == Op::Leave) return function.states[inst.state].block;
+        if ((next.op == Op::Call || next.op == Op::Helper) && next.state == inst.state) {
+            return sparse_exit_resume(image, function, next, observers);
+        }
+    }
+    return none;
+}
+
+// A state shared with an observing call still has its full payload. Leaf states
+// and inlined caller states whose continuations cannot inspect dead scalar
+// slots omit them while keeping initialized flags unchanged.
 inline std::size_t prune_dead_frame_slots(const nvr::Image& image, Function& function) {
     if (function.variant != Variant::SparseFrames) return 0;
-    enum class Use : std::uint8_t { None, DeoptOnly, Full };
-    std::vector<Use> uses(function.states.size());
+    enum class Use : std::uint8_t { None, Prunable, Full };
+    std::vector<Use> uses(function.states.size(), Use::None);
+    std::vector<std::vector<std::uint32_t>> resume_blocks(function.states.size());
+    std::vector<std::uint8_t> observers;
+    const auto get_observers = [&]() -> const std::vector<std::uint8_t>& {
+        if (observers.empty()) observers = FrameLiveness::observing_functions(image);
+        return observers;
+    };
+    const auto add_target = [&](std::size_t state_index, std::uint32_t blk) {
+        if (uses[state_index] == Use::Full) return;
+        uses[state_index] = Use::Prunable;
+        auto& targets = resume_blocks[state_index];
+        if (std::find(targets.begin(), targets.end(), blk) == targets.end()) targets.push_back(blk);
+    };
     for (const auto& frame : function.states) {
-        if (frame.caller < uses.size()) uses[frame.caller] = Use::Full;
+        if (frame.caller < uses.size()) {
+            add_target(frame.caller, function.states[frame.caller].block);
+            add_target(frame.caller, frame.return_block);
+        }
     }
     for (const auto& block : function.blocks) {
-        for (const auto id : block.insts) {
-            const auto& inst = function.insts[id];
+        for (std::size_t pos = 0; pos < block.insts.size(); ++pos) {
+            const auto& inst = function.insts[block.insts[pos]];
             if (inst.state >= uses.size()) continue;
             auto& use = uses[inst.state];
-            if (!precommit_deopt(inst)) use = Use::Full;
-            else if (use == Use::None) use = Use::DeoptOnly;
+            const bool need_obs = inst.op == Op::Call ||
+                                  (inst.op == Op::WriteBack && pos + 1 < block.insts.size() &&
+                                   function.insts[block.insts[pos + 1]].op == Op::Call);
+            const auto target = sparse_liveness_block(image, function, block, pos, need_obs ? get_observers() : observers);
+            if (target == none) {
+                use = Use::Full;
+            } else {
+                add_target(inst.state, target);
+            }
         }
     }
 
-    if (std::none_of(uses.begin(), uses.end(), [](Use use) { return use == Use::DeoptOnly; })) return 0;
+    if (std::none_of(uses.begin(), uses.end(), [](Use use) { return use == Use::Prunable; })) return 0;
     std::map<std::uint32_t, FrameLiveness> liveness;
     std::size_t pruned = 0;
     for (std::size_t i = 0; i < function.states.size(); ++i) {
         auto& frame = function.states[i];
-        if (uses[i] != Use::DeoptOnly || frame.function >= image.functions.size()) continue;
+        if (uses[i] != Use::Prunable || frame.function >= image.functions.size() || resume_blocks[i].empty()) continue;
         auto it = liveness.find(frame.function);
         if (it == liveness.end()) it = liveness.emplace(frame.function, FrameLiveness(image, frame.function)).first;
         const auto& live = it->second;
         for (std::uint32_t slot = 0; slot < frame.slots.size(); ++slot) {
             auto& value = frame.slots[slot];
             if (value.kind == StateSlot::Kind::Unchanged || value.kind == StateSlot::Kind::Dead) continue;
-            if (live.dead_scalar(frame.block, slot)) {
+            if (std::ranges::all_of(resume_blocks[i], [&](std::uint32_t blk) { return live.dead_scalar(blk, slot); })) {
                 value = {StateSlot::Kind::Dead, 0};
                 ++pruned;
             }

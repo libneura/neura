@@ -707,6 +707,7 @@ private:
             // The chain, innermost first.
             std::uint32_t depth = 0;
             std::uint32_t s = in.state;
+            std::uint32_t child_return_block = none;
             bool good = true;
             while (s != none) {
                 if (s >= f_.states.size() || ++depth > 64) {
@@ -738,8 +739,21 @@ private:
                         if (it == frame_liveness_.end() && state.function < image_.functions.size()) {
                             it = frame_liveness_.emplace(state.function, detail::FrameLiveness(image_, state.function)).first;
                         }
-                        if (f_.variant != Variant::SparseFrames || depth != 1 || it == frame_liveness_.end() ||
-                            !detail::precommit_deopt(in) || !it->second.dead_scalar(state.block, r)) {
+                        bool allowed = false;
+                        if (f_.variant == Variant::SparseFrames && it != frame_liveness_.end()) {
+                            if (depth == 1) {
+                                if (observing_functions_.empty()) {
+                                    observing_functions_ = detail::FrameLiveness::observing_functions(image_);
+                                }
+                                const auto target = detail::sparse_liveness_block(
+                                    image_, f_, f_.blocks[block_of_[id]], position_[id], observing_functions_);
+                                allowed = target != none && it->second.dead_scalar(target, r);
+                            } else {
+                                allowed = it->second.dead_scalar(state.block, r) &&
+                                          it->second.dead_scalar(child_return_block, r);
+                            }
+                        }
+                        if (!allowed) {
                             fail("V3", at(id) + " omits a scalar needed at its frame continuation");
                             good = false;
                         }
@@ -774,6 +788,7 @@ private:
                                         "return slot and block");
                     good = false;
                 }
+                child_return_block = state.return_block;
                 s = state.caller;
             }
             if (good && depth > f_.max_inline_depth + 1) {
@@ -1467,6 +1482,7 @@ private:
     std::vector<std::uint32_t> number_;
     std::map<std::uint32_t, std::vector<std::uint8_t>> written_before_;
     std::map<std::uint32_t, detail::FrameLiveness> frame_liveness_;
+    std::vector<std::uint8_t> observing_functions_;
     std::uint32_t root_ = 0;
 };
 

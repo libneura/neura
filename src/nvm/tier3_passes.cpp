@@ -1,6 +1,7 @@
 #include "tier3_passes.hpp"
 #include "tier3_frame_liveness.hpp"
 #include "environment.hpp"
+#include "heap.hpp"
 
 #include "lift/evaluate.hpp"
 
@@ -793,10 +794,20 @@ public:
             kill(storage);
             for (const std::uint64_t w : {1, 2, 4, 8}) kill(elements(w));
             break;
-        case Op::Helper:
-        case Op::Call:
         case Op::AllocObject:
-        case Op::Append: kill(all); break;
+            // AllocObject creates a fresh entry and cannot modify globals,
+            // existing fields, or elements; it still kills entries/storage so
+            // no Lookup or LoadData pointer crosses the safepoint (V6).
+            kill(entries);
+            kill(storage);
+            break;
+        case Op::Append:
+            kill(entries);
+            kill(storage);
+            for (const std::uint64_t w : {1, 2, 4, 8}) kill(elements(w));
+            break;
+        case Op::Helper:
+        case Op::Call: kill(all); break;
         case Op::StateCall:
             if ((in.flags & CheckReference) == 0) kill(all);
             break;
@@ -811,7 +822,7 @@ public:
             kill_buffer(repl.find(in.operands[0]), is_disjoint);
             return;
         }
-        if (in.op == Op::Widen) kill_all_buffers();
+        if (in.op == Op::Widen || in.op == Op::Append) kill_all_buffers();
         writes(in, [&](std::uint64_t cls) { accept_write(cls); });
     }
 
@@ -927,7 +938,7 @@ bool number_pure(Function& f, Counts& counts) {
             const auto& in = f.insts[id];
             Memory::writes(in, [&](std::uint64_t cls) { classes.push_back(cls); });
             if (in.op == Op::StoreElement && in.aux == none && in.operands[0] != none) bufs.push_back(in.operands[0]);
-            else if (in.op == Op::Widen) wild_buffers[b] = 1;
+            else if (in.op == Op::Widen || in.op == Op::Append) wild_buffers[b] = 1;
         }
         std::sort(classes.begin(), classes.end());
         classes.erase(std::unique(classes.begin(), classes.end()), classes.end());
@@ -978,6 +989,23 @@ bool number_pure(Function& f, Counts& counts) {
         Memory memory = entry_memory(b);
         for (const auto id : f.blocks[b].insts) {
             const auto& in = f.insts[id];
+            if (in.op == Op::CheckKind && in.operands[0] != none && in.imm < f.type_tests.size()) {
+                const auto entry = repl.find(in.operands[0]);
+                if (f.insts[entry].op == Op::Lookup && f.insts[entry].operands[0] != none) {
+                    const auto handle = repl.find(f.insts[entry].operands[0]);
+                    const auto& src = f.insts[handle];
+                    if (src.op == Op::AllocObject && src.aux < f.exits.size() && f.exits[src.aux] != nullptr) {
+                        const auto layout = static_cast<std::uint32_t>(f.exits[src.aux]->immediate);
+                        const auto& test = f.type_tests[in.imm];
+                        if (test.kind == static_cast<std::uint8_t>(EntryKind::Object) &&
+                            (test.any_type || std::binary_search(test.types.begin(), test.types.end(), layout))) {
+                            removed.push_back(id);
+                            ++counts["gvn.kind"];
+                            continue;
+                        }
+                    }
+                }
+            }
             Key own;
             if (heap_key(in, repl, memory, own)) {
                 const auto found = table.find(own);
@@ -997,6 +1025,17 @@ bool number_pure(Function& f, Counts& counts) {
                 // versions after the write.
                 implied_check(in, repl, memory, own);
                 if (!table.contains(own)) {
+                    table[own] = id;
+                    frame.added.push_back(std::move(own));
+                }
+                continue;
+            }
+            if (in.op == Op::AllocObject) {
+                memory.apply(in, repl, is_disjoint);
+                Inst not_nil;
+                not_nil.op = Op::CheckNotNil;
+                not_nil.operands[0] = id;
+                if (heap_key(not_nil, repl, memory, own) && !table.contains(own)) {
                     table[own] = id;
                     frame.added.push_back(std::move(own));
                 }

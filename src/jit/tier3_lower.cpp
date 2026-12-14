@@ -2174,12 +2174,19 @@ unsigned lift_arity(const lift::Instruction& in) {
     }
 }
 
-bool constant_divisor(const lift::Instruction& in, std::uint64_t value) {
+bool magic_signed_divisor(const lift::Instruction& in, std::uint64_t value, bool fits_a) {
+    if (!fits_a || !in.is_signed || in.width > 32 || in.width < 2) return false;
+    const auto y = lift::sign_extend(value, in.width);
+    return y >= 3 && (static_cast<std::uint64_t>(y) & (static_cast<std::uint64_t>(y) - 1)) != 0;
+}
+
+bool constant_divisor(const lift::Instruction& in, std::uint64_t value, bool fits_a) {
     if (value == 0) return true;
     if (!in.is_signed) return (value & (value - 1)) == 0;
     const auto y = lift::sign_extend(value, in.width);
     if (y == 1 || y == -1) return true;
-    return y > 0 && (static_cast<std::uint64_t>(y) & (static_cast<std::uint64_t>(y) - 1)) == 0;
+    if (y > 0 && (static_cast<std::uint64_t>(y) & (static_cast<std::uint64_t>(y) - 1)) == 0) return true;
+    return magic_signed_divisor(in, value, fits_a);
 }
 
 LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
@@ -2321,9 +2328,10 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
         return shape;
     case Opcode::Divide:
     case Opcode::Remainder:
-        if (c && constant_divisor(in, v)) {
+        if (c && constant_divisor(in, v, step.a_width <= w)) {
             shape.b = U::Immediate;
             shape.def = D::SameAsA;
+            if (in.op == Opcode::Remainder && magic_signed_divisor(in, v, step.a_width <= w)) shape.temps = 1;
             return shape;
         }
         shape.a = U::Rax;

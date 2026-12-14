@@ -35,6 +35,7 @@
 #include "nvm/tier3.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -2008,17 +2009,22 @@ private:
         a_.alu(Alu::cmp, S64, h, Mem::at(context, o3::max_handles));
         a_.jcc(Cond::ae, slow);
         cells_fit(1 + fields, t, slow);
-        // The page of the handle exists.
+        // The page of the handle exists and a free block or chunk room exists.
+        // If either needs refilling (max_handles and cells_fit already passed),
+        // refill in a cold path without WriteBack and retry inline.
         a_.alu(Alu::add, S64, h, Imm32{1});
+        const auto retry = a_.label();
+        const auto refill = a_.label();
+        a_.bind(retry);
         a_.mov(S64, page, h);
         a_.shift(Shift::shr, S64, page, Imm8{static_cast<std::uint8_t>(H::handle_page_bits())});
         a_.mov(S64, scratch, Mem::at(context, o3::handle_table));
         a_.alu(Alu::cmp, S64, page, Mem::at(scratch, static_cast<std::int32_t>(offsetof(H::HandleTable, count))));
-        a_.jcc(Cond::ae, slow);
+        a_.jcc(Cond::ae, refill);
         a_.mov(S64, scratch, Mem::at(scratch, static_cast<std::int32_t>(offsetof(H::HandleTable, pages))));
         a_.mov(S64, page, Mem::at(scratch, page, 8, 0));
         a_.test(S64, page, page);
-        a_.jcc(Cond::e, slow);
+        a_.jcc(Cond::e, refill);
         // A free block of the class, or room in its chunk.
         const auto pop = a_.label();
         const auto have = a_.label();
@@ -2028,10 +2034,17 @@ private:
         a_.mov(S64, scratch, end_at);
         a_.alu(Alu::sub, S64, scratch, next_at);
         a_.alu(Alu::cmp, S64, scratch, imm32(size));
-        a_.jcc(Cond::b, slow);
+        a_.jcc(Cond::b, refill);
         a_.mov(S64, scratch, next_at);
         a_.alu(Alu::add, S64, next_at, imm32(size));
         a_.jmp(have);
+        cold_.push_back([this, refill, retry, c] {
+            a_.bind(refill);
+            call_saving(nvm::tier3::offsets::refill_alloc, [&] { a_.mov(S32, x64::rsi, imm32(c)); });
+            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
+            a_.jcc(Cond::e, retry);
+            a_.jmp(exception_exit_);
+        });
         a_.bind(pop);
         a_.mov(S64, t, Mem::at(scratch));
         a_.mov(S64, free_at, t);
@@ -2045,10 +2058,11 @@ private:
             a_.mov_constant(t, fields);
             a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::count_offset())), t);
         }
-        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::identity_offset())), Imm32{0});
+        a_.alu(Alu::xor_, S32, t, t);
+        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::identity_offset())), t);
         const auto zeroed = (fields + 63) / 64 + fields;
         for (std::uint64_t k = 0; k < zeroed; ++k) {
-            a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)), Imm32{0});
+            a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)), t);
         }
         // Its handle: the page's entry, its live count, the last handle.
         a_.mov(S32, t, h);
@@ -2553,19 +2567,51 @@ private:
         a_.test(S64, rcx, rcx);
         a_.jcc(Cond::e, fail());
         if (!in.is_signed) {
+            const auto slow64 = a_.label();
+            const auto done = a_.label();
+            a_.mov(S64, scratch, rax);
+            a_.alu(Alu::or_, S64, scratch, rcx);
+            a_.shift(Shift::shr, S64, scratch, Imm8{32});
+            a_.jcc(Cond::ne, slow64);
+            a_.alu(Alu::xor_, S32, rdx, rdx);
+            a_.div(S32, rcx);
+            a_.jmp(done);
+            a_.bind(slow64);
             a_.alu(Alu::xor_, S32, rdx, rdx);
             a_.div(S64, rcx);
+            a_.bind(done);
             return;
         }
+        const bool fits = step.a_width <= w && step.b_width <= w;
         sign_extend(rax, w, step.a_width <= w);
         sign_extend(rcx, w, step.b_width <= w);
         const auto minus_one = a_.label();
         const auto done = a_.label();
+        if (w == 64 || !fits) {
+            // Non-negative 32-bit-range operands (e.g. PRNG modulo) avoid
+            // microcoded 64-bit idiv in favor of 32-bit unsigned div.
+            const auto slow64 = a_.label();
+            a_.mov(S64, scratch, rax);
+            a_.alu(Alu::or_, S64, scratch, rcx);
+            a_.shift(Shift::shr, S64, scratch, Imm8{32});
+            a_.jcc(Cond::ne, slow64);
+            a_.alu(Alu::xor_, S32, rdx, rdx);
+            a_.div(S32, rcx);
+            if (w < 64) mask(remainder ? rdx : rax, w);
+            a_.jmp(done);
+            a_.bind(slow64);
+        }
         a_.alu(Alu::cmp, S64, rcx, Imm32{-1});
         a_.jcc(Cond::e, minus_one);
-        a_.cqo();
-        a_.idiv(S64, rcx);
-        mask(remainder ? rdx : rax, w);
+        if (w <= 32 && fits) {
+            a_.cdq();
+            a_.idiv(S32, rcx);
+            if (w < 32) mask(remainder ? rdx : rax, w);
+        } else {
+            a_.cqo();
+            a_.idiv(S64, rcx);
+            mask(remainder ? rdx : rax, w);
+        }
         a_.jmp(done);
         a_.bind(minus_one);
         if (remainder) {
@@ -2584,7 +2630,9 @@ private:
     // of the whole value; signed, of x = sign_extend(a): by 1, x masked (and
     // a remainder of 0); by -1, the negation (MIN fails); by 2^k, the
     // quotient truncated toward zero, (x + ((x >> 63) >>> (64 - k))) >> k,
-    // and the remainder x minus the quotient times 2^k, masked.
+    // and the remainder x minus the quotient times 2^k, masked; by a signed
+    // <= 32-bit positive non-power-of-two y >= 3, exact 64-bit magic multiply
+    // ((x * ceil(2^s / y)) >> s) - (x >> 63) with s = 31 + bit_width(y - 1).
     template <typename Fail>
     void constant_division(const lift::Instruction& in, const Step& step, const Operands& o, const Fail& fail) {
         const bool remainder = in.op == Opcode::Remainder;
@@ -2629,7 +2677,33 @@ private:
             mask(d, w);
             return;
         }
-        const auto k = log2(static_cast<std::uint64_t>(y));
+        const auto uy = static_cast<std::uint64_t>(y);
+        if ((uy & (uy - 1)) != 0) {
+            const unsigned l = static_cast<unsigned>(std::bit_width(uy - 1));
+            const unsigned s = 31 + l;
+            const std::uint64_t m = ((std::uint64_t{1} << s) + uy - 1) / uy;
+            if (remainder) {
+                const auto t = o.temps.at(0);
+                a_.mov(S64, t, d);
+                a_.mov_constant(scratch, m);
+                a_.imul(S64, scratch, d);
+                a_.shift(Shift::sar, S64, scratch, Imm8{static_cast<std::uint8_t>(s)});
+                a_.shift(Shift::sar, S64, t, Imm8{63});
+                a_.alu(Alu::sub, S64, scratch, t);
+                a_.imul(S64, scratch, scratch, imm32(uy));
+                a_.alu(Alu::sub, S64, d, scratch);
+            } else {
+                a_.mov_constant(scratch, m);
+                a_.imul(S64, scratch, d);
+                a_.shift(Shift::sar, S64, scratch, Imm8{static_cast<std::uint8_t>(s)});
+                a_.shift(Shift::sar, S64, d, Imm8{63});
+                a_.alu(Alu::sub, S64, scratch, d);
+                a_.mov(S64, d, scratch);
+            }
+            mask(d, w);
+            return;
+        }
+        const auto k = log2(uy);
         // r11 = 2^k - 1 when x is negative, else 0
         a_.mov(S64, scratch, d);
         a_.shift(Shift::sar, S64, scratch, Imm8{63});

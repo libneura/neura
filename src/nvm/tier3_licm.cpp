@@ -301,6 +301,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
     // leave it are those nothing in it changes (6.4, 6.6 of the design: a
     // helper, call or state call may free, collect, grow or write anything).
     bool safepoint = false;
+    bool may_write_globals = false;
     bool widens = false;
     bool stable_for_preflight = !loop_preflight_disabled(f, loop, checked_loops);
     bool has_list_bounds = false;
@@ -313,8 +314,10 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
             if (in.op == Op::CheckIndex && in.operands[1] != none && f.insts[in.operands[1]].op == Op::LoadLength) {
                 has_list_bounds = true;
             }
-            if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall || in.op == Op::AllocObject ||
-                in.op == Op::Append) {
+            if (in.op == Op::Helper || in.op == Op::Call || in.op == Op::StateCall) {
+                safepoint = true;
+                may_write_globals = true;
+            } else if (in.op == Op::AllocObject || in.op == Op::Append) {
                 safepoint = true;
             }
             else if (in.op == Op::Widen) widens = true;
@@ -419,9 +422,10 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                 // global's flag, while nothing in the loop frees or
                 // collects.
                 const bool of_values = in.op == Op::CheckNotNil || in.op == Op::CheckIndex;
+                const bool global_check = in.op == Op::CheckGlobalInit;
                 if (const auto reason = check_refusal(in, on_every_path, effect_seen)) {
                     refuse(reason);
-                } else if (!of_values && safepoint) {
+                } else if (global_check ? may_write_globals : (!of_values && safepoint)) {
                     refuse("loop may invalidate a heap check");
                 } else {
                     take_constants();
@@ -430,7 +434,7 @@ bool hoist_one(const nvr::Image& image, Function& f, const Cfg& cfg, const Loop&
                     plan.push_back({id, true, !on_every_path || effect_seen});
                 }
             } else if (is_heap_read(in.op) && in.op != Op::LoadElement) {
-                if (safepoint) {
+                if (in.op == Op::LoadGlobal ? may_write_globals : safepoint) {
                     refuse("loop may invalidate a heap read");
                     continue;
                 }

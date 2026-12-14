@@ -1056,6 +1056,12 @@ public:
     // Gives the full list `entry` (a ListEntry) room for another element, as
     // append does; for native code, which grows a list without leaving.
     void grow_list_entry(void* entry) { grow(*static_cast<ListEntry*>(entry)); }
+    // Ensures the next handle's page exists and size class `size_class` has a
+    // free block or chunk room; for native AllocObject without WriteBack.
+    NEURA_HEAP_OUT_OF_LINE void refill_native_allocation(std::size_t size_class) {
+        reserve_handle();
+        if (size_class < allocator_class_count) blocks_.refill(size_class);
+    }
     static constexpr std::size_t list_version_offset() { return offsetof(ListEntry, version); }
 
     // The handle table. A live handle h names the entry whose header address
@@ -1270,6 +1276,16 @@ private:
             native.next[c] += size;
             unpoison(block, size);
             return block;
+        }
+
+        void refill(std::size_t c) {
+            if (!pooled || native.free[c] != nullptr) return;
+            if (static_cast<std::size_t>(native.end[c] - native.next[c]) >= sizes[c]) return;
+            auto* chunk = static_cast<unsigned char*>(::operator new(chunk_bytes));
+            chunks_.push_back(chunk);
+            poison(chunk, chunk_bytes);
+            native.next[c] = chunk;
+            native.end[c] = chunk + chunk_bytes;
         }
 
         // Frees a block that allocate(`bytes`) returned.

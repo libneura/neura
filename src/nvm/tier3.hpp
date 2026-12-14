@@ -896,6 +896,7 @@ struct Context {
         // Grows the full list whose entry is the second argument (Heap::grow);
         // status Ok, or Exception when the allocation fails.
         std::uint64_t (*grow_list)(Context*, void* entry);
+        std::uint64_t (*refill_alloc)(Context*, std::size_t size_class);
     } heap_functions{};
 };
 
@@ -988,6 +989,8 @@ inline constexpr std::int32_t check_heap =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, check_heap));
 inline constexpr std::int32_t grow_list =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, grow_list));
+inline constexpr std::int32_t refill_alloc =
+    static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, refill_alloc));
 inline constexpr std::int32_t inlined_helper =
     static_cast<std::int32_t>(offsetof(Context, heap_functions) + offsetof(Context::HeapFunctions, inlined_helper));
 } // namespace offsets
@@ -1015,7 +1018,8 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
 // they ran (the handle in `handle`); false, having changed nothing, when the
 // reference would collect, trap, move the collection threshold, take a page
 // or a chunk, or widen (a full list grows inside native code instead).
-bool allocate_inline(Context& context, std::uint32_t layout, std::uint64_t fields, std::uint64_t& handle);
+bool allocate_inline(Context& context, std::uint32_t layout, std::uint64_t fields, std::uint64_t& handle,
+                     bool* failed = nullptr);
 // A full list grows here when the context has the grow helper
 // (Context::heap_functions); `failed` is set when that fails (the status of
 // the context says how).

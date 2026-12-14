@@ -104,10 +104,15 @@ const t3::Function* native_ir(nvm::TierCache& cache, std::uint32_t function) {
     return code == nullptr ? nullptr : &code->ir;
 }
 
-// Whether some frame state of `ir` is an inlined frame of `function`.
+// Whether `ir` contains an inlined frame state or instruction of `function`.
+// When GVN removes every check from a small inlined leaf (such as a setter
+// adapter), its frame states are compacted away while its instructions remain.
 bool inlines(const t3::Function& ir, std::uint32_t function) {
     return std::any_of(ir.states.begin(), ir.states.end(),
-                       [&](const t3::FrameState& state) { return state.caller != t3::none && state.function == function; });
+                       [&](const t3::FrameState& state) { return state.caller != t3::none && state.function == function; }) ||
+           (function != ir.function &&
+            std::any_of(ir.insts.begin(), ir.insts.end(),
+                        [&](const t3::Inst& inst) { return inst.origin_function == function; }));
 }
 
 std::uint64_t deoptimizations(const nvm::NativeCounts& n) {
@@ -215,6 +220,67 @@ NEURA_TEST(tier3, a_dispatch_whose_receivers_change_after_compilation_misses_int
     for (std::uint64_t limit = 1; limit <= 400; limit += 7) {
         compare_with_tier_0(image, cache, "dispatch with " + std::to_string(limit) + " steps", arguments,
                             [&](nvm::RunLimits& limits) { limits.max_steps = limit; });
+    }
+}
+
+NEURA_TEST(tier3, an_ineligible_profiled_target_keeps_its_generic_call) {
+    if (!programs_run()) return;
+    const auto image = inline_image(environment);
+    auto options = inline_options();
+    options.native_inlining = false;
+    nvm::TierCache cache(image, options);
+    compare_with_tier_0(image, cache, "collect dispatch regions", {"dispatch", "20"});
+    const auto root = cache.program(function_named(image, "weigh"), std::uint64_t{1} << 40).region;
+    check(root != nullptr && !root->dispatch_tables.empty(), "the mixed dispatch has a built region");
+    if (!root || root->dispatch_tables.empty()) return;
+    const auto excluded = function_named(image, "Stick.weight");
+    t3::DispatchRecord record;
+    for (const auto& [tag, exit] : root->dispatch_tables.front().exits) record.record(tag);
+    std::map<std::string, std::uint64_t> refusals;
+    const t3::InlineSource source{
+        [&](std::uint32_t function) -> t3::InlineSource::CalleeProgram {
+            if (function == excluded) return {nullptr, true};
+            return {cache.program(function, std::uint64_t{1} << 40).region, true};
+        },
+        [&](const nvm::tier2::Region& program, std::uint32_t table) -> const t3::DispatchRecord* {
+            return &program == root && table == 0 ? &record : nullptr;
+        },
+        refusals};
+    auto built = t3::build(image, *root, true);
+    check(built.program != nullptr, "the dispatch region can be lowered");
+    if (!built.program) return;
+    auto& ir = built.program->ir;
+    check(t3::inline_calls(image, ir, source, true).empty(), "the partial dispatch verifies");
+    check(ir.class_tested_dispatches > 0 && inlines(ir, function_named(image, "Square.weight")),
+          "an eligible arm still inlines");
+    check(!inlines(ir, excluded) && std::any_of(ir.insts.begin(), ir.insts.end(), [&](const t3::Inst& in) {
+        return in.op == t3::Op::Call && in.imm == excluded;
+    }), "the unavailable arm retains its original call");
+}
+
+NEURA_TEST(tier3, a_partial_text_callee_runs_its_cold_exit_with_the_original_frame) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "partial-text-callee.nra"});
+    for (const auto mode : {nvm::TierOptions::Tier3::Interp, nvm::TierOptions::Tier3::Native}) {
+        if (mode == nvm::TierOptions::Tier3::Native && !jit::native::supported()) continue;
+        auto options = inline_options();
+        options.tier3 = mode;
+        nvm::TierCache cache(image, options);
+        for (int repeat = 0; repeat < 2; ++repeat) {
+            compare_with_tier_0(image, cache, "no slice", {});
+            compare_with_tier_0(image, cache, "slice on the last iteration", {"abc"});
+            compare_with_tier_0(image, cache, "non-boundary slice traps at the callee", {"é"});
+        }
+        const auto ref = run_captured(image, limits_at(0), std::nullopt, {"é"});
+        check(!ref.result.completed && ref.result.trap.kind == nvm::TrapKind::InvalidText, "the fallback has a UTF-8 trap");
+        for (const auto steps : {ref.result.steps - 1, ref.result.steps, ref.result.steps + 1})
+            compare_with_tier_0(image, cache, "step around cold slice", {"é"},
+                                [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        if (thresholds_kept()) {
+            const auto* sum = native_ir(cache, function_named(image, "sum"));
+            check(sum && sum->outlined_helper_exits && inlines(*sum, function_named(image, "width")),
+                  "the direct branch runs in a partial clone with a replayed exit");
+        }
     }
 }
 
@@ -712,6 +778,31 @@ NEURA_TEST(tier3, machine_code_pushes_and_pops_frames_in_place_at_the_frame_limi
 }
 
 // --- The IR -----------------------------------------------------------------------
+
+NEURA_TEST(tier3, nested_native_calls_preserve_live_values_and_permuted_arguments) {
+    if (!programs_run() || !jit::native::supported()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "native-call-registers.nra"});
+    auto options = inline_options();
+    options.tier3 = nvm::TierOptions::Tier3::Native;
+    options.native_inlining = false;
+    nvm::TierCache cache(image, options);
+    if (!cache.machine_code()) return;
+    for (const auto& args : std::vector<std::vector<std::string>>{{}, {"one", "two"}}) {
+        const auto reference = run_captured(image, limits_at(0), std::nullopt, args);
+        check(reference.result.completed, "the recursive register-pressure fixture completes");
+        for (int repeat = 0; repeat < 2; ++repeat)
+            check_same(run_captured(image, limits_at(2, &cache), std::nullopt, args), reference, "nested native result");
+        for (const std::uint32_t frames : {2, 16, 20, 21, 32}) {
+            compare_with_tier_0(image, cache, "register arguments at a frame limit", args,
+                                [&](nvm::RunLimits& limits) { limits.max_frames = frames; });
+        }
+        for (const auto steps : {reference.result.steps / 2, reference.result.steps - 1}) {
+            compare_with_tier_0(image, cache, "register arguments at a step limit", args,
+                                [&](nvm::RunLimits& limits) { limits.max_steps = steps; });
+        }
+    }
+    if (thresholds_kept()) check(cache.statistics().native.cell_entries > 0, "calls entered a native callee directly");
+}
 
 NEURA_TEST(tier3, a_recursive_function_is_not_inlined_into_itself) {
     if (!programs_run()) return;

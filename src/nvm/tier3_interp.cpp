@@ -124,7 +124,8 @@ unsigned element_bytes(std::uint64_t storage, std::uint64_t declared) {
 
 } // namespace
 
-bool allocate_inline(Context& context, std::uint32_t layout, std::uint64_t fields, std::uint64_t& handle) {
+bool allocate_inline(Context& context, std::uint32_t layout, std::uint64_t fields, std::uint64_t& handle,
+                     bool* failed) {
     if (context.fast_allocation == 0) return false;
     const auto bytes = Heap::object_block_bytes(static_cast<std::size_t>(fields));
     if (bytes > Heap::allocator_largest()) return false;
@@ -135,15 +136,26 @@ bool allocate_inline(Context& context, std::uint32_t layout, std::uint64_t field
     const auto next = *context.next_collection;
     if (live > next || cells > next - live) return false;
     const auto h = words.last + 1;
-    const auto* table = static_cast<const Heap::HandleTable*>(context.handle_table);
     const auto page_index = h >> Heap::handle_page_bits();
-    if (page_index >= table->count) return false;
-    const auto page = reinterpret_cast<std::uintptr_t>(table->pages[page_index]);
-    if (page == 0) return false;
     const auto c = Heap::allocator_class_of(bytes);
     const auto size = Heap::allocator_class_size(c);
+    const auto* table = static_cast<const Heap::HandleTable*>(context.handle_table);
+    std::uintptr_t page = page_index < table->count ? reinterpret_cast<std::uintptr_t>(table->pages[page_index]) : 0;
     auto* block = static_cast<unsigned char*>(words.free[c]);
-    if (block == nullptr && static_cast<std::size_t>(words.end[c] - words.next[c]) < size) return false;
+    if (page == 0 || (block == nullptr && static_cast<std::size_t>(words.end[c] - words.next[c]) < size)) {
+        if (context.heap_functions.refill_alloc == nullptr) return false;
+        context.heap_functions.refill_alloc(&context, c);
+        if (context.status != static_cast<std::uint32_t>(NativeStatus::Ok)) {
+            if (failed != nullptr) *failed = true;
+            return false;
+        }
+        table = static_cast<const Heap::HandleTable*>(context.handle_table);
+        page = page_index < table->count ? reinterpret_cast<std::uintptr_t>(table->pages[page_index]) : 0;
+        block = static_cast<unsigned char*>(words.free[c]);
+        if (page == 0 || (block == nullptr && static_cast<std::size_t>(words.end[c] - words.next[c]) < size)) {
+            return false;
+        }
+    }
     // Every condition holds: what Blocks::allocate, the new object's
     // initialization, store_new() and the executor's count do.
     if (block != nullptr) {
@@ -292,6 +304,19 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
             case Op::Canon: values[id] = canonical_nan(operand(0), in.type.width); break;
             case Op::Sqrt: values[id] = square_root(operand(0), (in.flags & Deferred) != 0); break;
             case Op::Budget:
+                if ((in.flags & LoopReserve) != 0 && in.operands[2] != none) {
+                    const auto c = operand(0);
+                    const auto k_delta = in.operands[1] != none ? operand(1) - context.K : 0;
+                    const auto reserve = operand(2);
+                    bool overflow = false;
+                    const auto add = [&](std::uint64_t a, std::uint64_t b) {
+                        if (a > ~std::uint64_t{0} - b) overflow = true;
+                        return a + b;
+                    };
+                    const auto total = add(add(add(c, k_delta), reserve), in.imm);
+                    if (overflow || total > context.room) return deoptimize(in, Reason::Budget);
+                    break;
+                }
                 // C, the kernel steps charged since the room was computed, and P.
                 if (operand(0) + (in.operands[1] != none ? operand(1) - context.K : 0) + in.imm > context.room) {
                     return deoptimize(in, Reason::Budget);
@@ -439,6 +464,23 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
             case Op::LoadLength: values[id] = load(operand(0) + Heap::length_offset(), 8); break;
             case Op::LoadData: values[id] = load(operand(0) + Heap::data_offset(), 8); break;
             case Op::LoadStorage: values[id] = load(operand(0) + Heap::storage_width_offset(), 1); break;
+            case Op::TextEqual: {
+                const auto left = operand(0);
+                const auto right = operand(1);
+                if (left == right) {
+                    values[id] = 1;
+                    break;
+                }
+                const auto length = load(left + Heap::length_offset(), 8);
+                if (length != load(right + Heap::length_offset(), 8)) {
+                    values[id] = 0;
+                    break;
+                }
+                const auto* a = reinterpret_cast<const void*>(load(left + Heap::data_offset(), 8));
+                const auto* b = reinterpret_cast<const void*>(load(right + Heap::data_offset(), 8));
+                values[id] = length == 0 || std::memcmp(a, b, static_cast<std::size_t>(length)) == 0;
+                break;
+            }
             case Op::LoadElement: {
                 const auto bytes = element_bytes(operand(2), in.imm);
                 values[id] = load(operand(0) + operand(1) * bytes, bytes);
@@ -473,7 +515,10 @@ Result interpret(Context& context, const Program& program, std::uint32_t entry_i
                 bool fast = false;
                 std::uint64_t result = 0;
                 if (in.op == Op::AllocObject) {
-                    fast = allocate_inline(context, static_cast<std::uint32_t>(fn.exits[in.aux]->immediate), in.imm, result);
+                    bool failed = false;
+                    fast = allocate_inline(context, static_cast<std::uint32_t>(fn.exits[in.aux]->immediate), in.imm,
+                                           result, &failed);
+                    if (failed) return {Outcome::Exception, 0};
                     context.fast_allocations += fast ? 1 : 0;
                 } else {
                     bool failed = false;

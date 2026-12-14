@@ -63,6 +63,7 @@ struct Fake {
     // it and their count, and C.
     std::uint64_t returned = 0;
     std::uint32_t returned_words = 0;
+    std::uint64_t inline_returns = 0;
     std::vector<std::uint64_t> returned_extra;
     std::uint64_t returned_counter = 0;
 };
@@ -161,7 +162,7 @@ Compiled compile(t3::Function function) {
 
 // Runs entry 0 of `program` on a frame of `slots` (every flag clear).
 Fake run(const t3::Program& program, const std::vector<std::uint64_t>& slots, std::uint64_t room = ~std::uint64_t{0},
-         std::uint64_t extra_result = 0) {
+         std::uint64_t extra_result = 0, t3::FrameRecord* nested = nullptr) {
     Fake fake;
     fake.slots = slots;
     fake.flags.assign(slots.size(), 0);
@@ -178,7 +179,12 @@ Fake run(const t3::Program& program, const std::vector<std::uint64_t>& slots, st
     c.program = &program;
     c.values = fake.values.data();
     c.run_constants = fake.constants.data();
-    c.native_depth = 1;
+    c.native_depth = nested ? 2 : 1;
+    c.frames = nested;
+    if (nested) {
+        c.slots = nested->slots + nested->slot_size - slots.size();
+        c.flags = nested->initialized + nested->slot_size - slots.size();
+    }
     c.globals = fake.globals.data();
     c.global_initialized = fake.global_flags.data();
     c.functions = {&fake_state, &fake_check_reference, &fake_helper,     &fake_call,
@@ -187,6 +193,7 @@ Fake run(const t3::Program& program, const std::vector<std::uint64_t>& slots, st
     std::uint64_t bytes = 0;
     std::string failure;
     program.enter(c, program.entry(nvr::Image{}, 0, bytes, failure).address);
+    fake.inline_returns = c.inline_returns;
     return fake;
 }
 
@@ -1015,7 +1022,7 @@ NEURA_TEST(jit, tier_3_a_return_of_several_words_hands_every_word_to_the_helper)
                                              0x7FF8000000000000ULL, 0xFFF8000000000001ULL, 0x7FF0000000000001ULL,
                                              0xFFFFFFFFFFFFFFFFULL};
     const t3::ValueType type{t3::Type::F64, 64};
-    for (const std::uint32_t extra_words : {1U, 2U, 5U}) {
+    for (const std::uint32_t extra_words : {1U, 2U, 3U, 5U, 63U}) {
         Builder b(3);
         b.f.slot_types.assign(3, type);
         const auto x = b.value(0, t3::Op::EntryLoad, 64, 0);
@@ -1054,6 +1061,44 @@ NEURA_TEST(jit, tier_3_a_return_of_several_words_hands_every_word_to_the_helper)
         const auto compiled = compile(std::move(b.f));
         check(compiled.program != nullptr, "the function compiles: " + compiled.failure);
         if (!compiled.program) continue;
+        for (const bool discarded : {false, true}) {
+            for (const bool boundary : {false, true}) {
+                alignas(8) std::array<std::uint8_t, t3::frame_offsets::header_bytes * 2> headers{};
+                auto* callee = headers.data() + t3::frame_offsets::header_bytes;
+                const auto result = discarded ? nvr::absent : 1U;
+                const auto resume = std::uint32_t{37};
+                const auto base = static_cast<std::size_t>(extra_words + 2);
+                std::memcpy(callee + t3::frame_offsets::base, &base, sizeof base);
+                std::memcpy(callee + t3::frame_offsets::return_slot, &result, sizeof result);
+                std::memcpy(callee + t3::frame_offsets::return_block, &resume, sizeof resume);
+                callee[t3::frame_offsets::boundary] = boundary;
+                constexpr auto sentinel = std::uint64_t{0xBAD0CAFE};
+                std::vector<std::uint64_t> slots(base + 3, sentinel);
+                std::vector<std::uint8_t> flags(slots.size(), 0);
+                const auto first = std::uint64_t{0x3FF0000000000000}; // 1.0
+                const auto second = std::uint64_t{0x4000000000000000}; // 2.0
+                const std::vector<std::uint64_t> args{first, second, 0x77};
+                std::copy(args.begin(), args.end(), slots.begin() + base);
+                t3::FrameRecord stack{headers.data(), 2, 2, slots.data(), flags.data(), slots.size(), slots.size()};
+                const auto fake = run(*compiled.program, args, ~std::uint64_t{0}, 0, &stack);
+                check_equal(fake.inline_returns, boundary ? std::uint64_t{0} : std::uint64_t{1},
+                            "only nested native returns bypass the helper");
+                check_equal(stack.size, boundary ? std::size_t{2} : std::size_t{1}, "number of live frames");
+                check_equal(stack.slot_size, boundary ? slots.size() : base, "popped slot arena");
+                for (std::size_t k = 0; k < base; ++k) {
+                    const bool written = !discarded && !boundary && k >= 1;
+                    const std::uint64_t expected = k == 1 ? first : k == 2 ? std::uint64_t{0x4008000000000000}
+                                                          : k % 2 ? second : first;
+                    check_equal(slots[k], written ? expected : sentinel, "caller slot bits");
+                    check_equal(static_cast<unsigned>(flags[k]), written ? 1U : 0U, "caller initialized flag");
+                }
+                check(std::equal(args.begin(), args.end(), slots.begin() + base), "callee words remain unmodified");
+                std::uint32_t caller_block = 0;
+                std::memcpy(&caller_block, headers.data() + t3::frame_offsets::block, sizeof caller_block);
+                check_equal(caller_block, boundary ? 0U : resume, "caller resume block");
+                if (boundary) check_equal(fake.returned_words, extra_words, "callback boundary uses the helper");
+            }
+        }
         for (const auto a : doubles) {
             for (const auto other : doubles) {
                 bool failed = false;
@@ -1256,6 +1301,93 @@ NEURA_TEST(jit, tier_3_budget_deoptimizes_only_when_the_counter_passes_the_room)
             check(fake.deopt_state == 0 && fake.deopt_reason == static_cast<std::uint32_t>(t3::Reason::Budget) &&
                       fake.left_at == t3::none,
                   "C + P = 5 beyond a room of " + std::to_string(room) + " deoptimizes for the budget");
+        }
+    }
+}
+
+NEURA_TEST(jit, wide_selectors_route_each_word_and_preserve_budget_and_selector_deoptimization) {
+    if (!native_runs()) return;
+    constexpr std::uint64_t top = ~std::uint64_t{0};
+    std::vector<std::uint64_t> dense_18;
+    for (std::uint64_t i = 0; i < 18; ++i) dense_18.push_back(20 + i + (i >= 10 ? 2 : 0));
+    std::vector<std::uint64_t> sparse_18;
+    for (std::uint64_t i = 0; i < 16; ++i) sparse_18.push_back(i * 1000000ULL + 1);
+    sparse_18.push_back(0x8000000000000000ULL);
+    sparse_18.push_back(top);
+    const std::vector<std::vector<std::uint64_t>> tables{
+        {}, // A checked switch with seven exits.
+        dense_18, // A dense wide dispatch with holes.
+        sparse_18, // A sparse wide dispatch over 64-bit keys.
+    };
+    for (const auto& tags : tables) {
+        const std::uint32_t width = tags.empty() ? 7U : static_cast<std::uint32_t>(tags.size() + 1);
+        Builder b(1);
+        const auto selector = b.value(0, t3::Op::EntryLoad, 64, 0);
+        const auto counter = b.value(0, t3::Op::EntryCounter, 64, 0);
+        t3::Inst jump;
+        jump.op = t3::Op::Jump;
+        b.add(0, jump);
+        t3::Inst budget;
+        budget.op = t3::Op::Budget;
+        budget.operands[0] = counter;
+        budget.imm = 1;
+        budget.flags = t3::Checked;
+        budget.state = b.state(counter, 23);
+        b.add(1, budget);
+        t3::Inst select;
+        select.operands[0] = selector;
+        if (tags.empty()) {
+            auto check = budget;
+            check.op = t3::Op::SwitchCheck;
+            check.operands[0] = selector;
+            check.imm = width;
+            check.state = b.state(counter, 23);
+            b.add(1, check);
+            select.op = t3::Op::Switch;
+            select.imm = width;
+        } else {
+            select.op = t3::Op::Dispatch;
+            b.f.dispatch_tables.emplace_back();
+            auto& table = b.f.dispatch_tables.back();
+            table.fallback = width - 1;
+            for (std::uint32_t i = 0; i < tags.size(); ++i) table.exits.emplace_back(tags[i], i);
+        }
+        b.add(1, select);
+        b.f.blocks.resize(2 + width);
+        for (std::uint32_t i = 0; i < width; ++i) {
+            const auto to = i + 2;
+            b.f.blocks[1].succs.push_back(to);
+            b.f.blocks[to].preds = {1};
+            const auto charged = b.value(to, t3::Op::CounterAdd, 64, 1, counter);
+            t3::Inst leave;
+            leave.op = t3::Op::Leave;
+            leave.operands[0] = charged;
+            leave.imm = 30 + i;
+            b.add(to, leave);
+        }
+        const auto compiled = compile(std::move(b.f));
+        check(compiled.program != nullptr, "wide selector compiles: " + compiled.failure);
+        if (!compiled.program) continue;
+        std::vector<std::uint64_t> values{0, 1, 2, 3, 4, 5, 6, 7, 19, 30, 31, 45, 0xffffffffULL,
+                                          0x8000000000000001ULL, top - 1, top};
+        values.insert(values.end(), tags.begin(), tags.end());
+        for (const auto value : values) {
+            const auto starved = run(*compiled.program, {value}, 0);
+            check(starved.deopt_state == 0 && starved.deopt_counter == 0 &&
+                      starved.deopt_reason == static_cast<std::uint32_t>(t3::Reason::Budget),
+                  "budget failure precedes selector and all table loads");
+            const auto result = run(*compiled.program, {value}, 1);
+            if (tags.empty() && value >= width) {
+                check(result.deopt_state == 1 && result.deopt_counter == 0 &&
+                          result.deopt_reason == static_cast<std::uint32_t>(t3::Reason::Selectors),
+                      "invalid switch selector recovers its original frame and counter");
+            } else {
+                const auto found = std::find(tags.begin(), tags.end(), value);
+                const auto index = tags.empty() ? static_cast<std::uint32_t>(value) :
+                    found == tags.end() ? width - 1 : static_cast<std::uint32_t>(found - tags.begin());
+                check_equal(result.left_at, 30U + index, "selected exit including the original fallback");
+                check_equal(result.left_counter, std::uint64_t{1}, "selected exit charges exactly once");
+            }
         }
     }
 }

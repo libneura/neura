@@ -35,6 +35,7 @@
 #include "nvm/tier3.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -131,7 +132,8 @@ public:
         const auto argument_bytes = std::uint64_t{8} * l_.argument_words;
         spill_base_ = static_cast<std::uint32_t>(argument_bytes);
         saved_program_ = spill_base_ + 8 * alloc_.stack_slots;
-        std::uint64_t need = std::uint64_t{saved_program_} + 8;
+        saved_registers_ = callee_saved_writes();
+        std::uint64_t need = std::uint64_t{saved_program_} + 8 + 8 * saved_registers_.size();
         if (need % 16 != 8) need += 8;
         if (need + 8 > max_frame_bytes) throw EmitError("a stack frame over 2 KiB");
         frame_bytes_ = static_cast<std::uint32_t>(need);
@@ -194,6 +196,8 @@ public:
         ending(trapped_exit_, t3::Outcome::Trapped);
         ending(left_exit_, t3::Outcome::Leave);
         a_.bind(ret_outcome_);
+        for (std::size_t i = 0; i < saved_registers_.size(); ++i)
+            a_.mov(S64, saved_registers_[i], Mem::at(x64::rsp, displacement(saved_program_ + 8 * (i + 1))));
         a_.alu(Alu::add, S64, x64::rsp, Imm32{static_cast<std::int32_t>(frame_bytes_)});
         a_.ret();
         // Constant data the code reads (the tables of type tests).
@@ -229,6 +233,7 @@ private:
     std::vector<Label> block_labels_;
     std::uint32_t spill_base_ = 0;
     std::uint32_t saved_program_ = 0;
+    std::vector<Gpr> saved_registers_;
     std::uint32_t frame_bytes_ = 0;
     std::uint32_t block_ = 0;
     // Block steps counted but not yet added to r12 (design 4.1: one add per
@@ -394,10 +399,47 @@ private:
 
     // ---- small sequences ----------------------------------------------------
 
+    static bool native_callee_saved(Gpr reg) {
+        return reg == x64::rbx || reg == x64::rbp || reg == x64::r14;
+    }
+
+    // These three allocatable registers have the same preserved status in
+    // generated functions and in System V helpers. A unit saves only the
+    // registers which its instructions or allocation moves can overwrite.
+    std::vector<Gpr> callee_saved_writes() const {
+        std::uint32_t used = 0;
+        const auto mark = [&](const mir::Location& location, mir::RegClass cls) {
+            if (cls == mir::RegClass::Gpr && in_register(location)) used |= 1U << location.index;
+        };
+        const auto moves = [&](const auto& list) {
+            for (const auto& move : list) mark(move.to, move.cls);
+        };
+        for (std::size_t b = 0; b < alloc_.blocks.size(); ++b) {
+            const auto& block = alloc_.blocks[b];
+            for (const auto& edge : block.edges) moves(edge);
+            for (std::size_t i = 0; i < block.insts.size(); ++i) {
+                const auto& ia = block.insts[i];
+                const auto& inst = l_.function.blocks[b].insts[i];
+                for (std::size_t d = 0; d < ia.defs.size(); ++d) mark(ia.defs[d], inst.defs[d].vreg.cls);
+                for (std::size_t u = 0; u < ia.uses.size(); ++u) mark(ia.uses[u], inst.uses[u].vreg.cls);
+                for (const auto temp : ia.temps_gpr) used |= 1U << temp;
+                moves(ia.before);
+                moves(ia.after);
+            }
+        }
+        std::vector<Gpr> result;
+        for (const auto r : {x64::rbx, x64::rbp, x64::r14}) {
+            if (used & (1U << r.n)) result.push_back(r);
+        }
+        return result;
+    }
+
     void prologue() {
         a_.alu(Alu::sub, S64, x64::rsp, Imm32{static_cast<std::int32_t>(frame_bytes_)});
         a_.mov(S64, scratch, Mem::at(context, off::program));
         a_.mov(S64, Mem::at(x64::rsp, static_cast<std::int32_t>(saved_program_)), scratch);
+        for (std::size_t i = 0; i < saved_registers_.size(); ++i)
+            a_.mov(S64, Mem::at(x64::rsp, displacement(saved_program_ + 8 * (i + 1))), saved_registers_[i]);
     }
 
     // r &= mask(w).
@@ -601,19 +643,28 @@ private:
         a_.mov(S64, frame, Mem::at(context, off::slots));
     }
 
-    void store_arguments(const mir::Inst& inst, const mir::InstAllocation& ia, std::size_t first, std::size_t count) {
-        for (std::size_t i = 0; i < count; ++i) {
-            const auto& location = ia.uses[first + i];
-            const auto to = Mem::at(x64::rsp, static_cast<std::int32_t>(8 * i));
-            if (in_register(location) && inst.uses[first + i].vreg.cls == mir::RegClass::Xmm) {
-                a_.movs(Prec::dbl, to, xmm(location));
-            } else if (in_register(location)) {
-                a_.mov(S64, to, gpr(location));
-            } else {
-                a_.mov(S64, scratch, memory(location));
-                a_.mov(S64, to, scratch);
-            }
+    void store_argument(const mir::Inst& inst, const mir::InstAllocation& ia, std::size_t i, const Mem& to) {
+        const auto& location = ia.uses[i];
+        if (in_register(location) && inst.uses[i].vreg.cls == mir::RegClass::Xmm) {
+            a_.movs(Prec::dbl, to, xmm(location));
+        } else if (in_register(location)) {
+            a_.mov(S64, to, gpr(location));
+        } else {
+            a_.mov(S64, scratch, memory(location));
+            a_.mov(S64, to, scratch);
         }
+    }
+
+    void store_arguments(const mir::Inst& inst, const mir::InstAllocation& ia, std::size_t first, std::size_t count) {
+        for (std::size_t i = 0; i < count; ++i)
+            store_argument(inst, ia, first + i, Mem::at(x64::rsp, static_cast<std::int32_t>(8 * i)));
+    }
+
+    // The in-place push preserves these sources until it has filled the
+    // callee slots. Other argument registers are used for push bookkeeping.
+    static bool survives_push(const mir::Inst& inst, const mir::InstAllocation& ia, std::size_t i) {
+        const auto& location = ia.uses[i];
+        return !in_register(location) || inst.uses[i].vreg.cls == mir::RegClass::Xmm || native_callee_saved(gpr(location));
     }
 
     // Branches to the slow path unless the status is Ok; the slow path goes
@@ -759,21 +810,47 @@ private:
             // Deoptimizes when C + P > room (unsigned, wrapping as the
             // interpreter's sum); with inline kernels, C + (K - context.K) +
             // P (the room is for C, the chain's K taken off).
-            const bool kernel = !inst.uses.empty();
-            if (step.imm + pending_ <= 0x7FFFFFFFULL) {
-                if (kernel) {
-                    a_.lea(S64, scratch, Mem::at(counter, gpr(ia.uses[0]), 1, static_cast<std::int32_t>(step.imm + pending_)));
-                } else {
-                    a_.lea(S64, scratch, Mem::at(counter, static_cast<std::int32_t>(step.imm + pending_)));
+            const auto& ir = f_.insts[step.inst];
+            const bool has_kernel = ir.operands[1] != t3::none;
+            const bool has_reserve = (ir.flags & t3::LoopReserve) != 0 && ir.operands[2] != t3::none;
+            if (has_reserve) {
+                const auto fail = stub(inst, ia);
+                if (step.imm > ~std::uint64_t{0} - pending_) {
+                    a_.jmp(fail);
+                    return;
                 }
-            } else {
                 a_.mov_constant(scratch, step.imm + pending_);
                 a_.alu(Alu::add, S64, scratch, counter);
-                if (kernel) a_.alu(Alu::add, S64, scratch, gpr(ia.uses[0]));
+                a_.jcc(Cond::b, fail);
+                std::size_t reserve_use = 0;
+                if (has_kernel) {
+                    const auto t = Gpr{ia.temps_gpr.at(0)};
+                    a_.mov(S64, t, gpr(ia.uses[0]));
+                    a_.alu(Alu::sub, S64, t, Mem::at(context, off::K));
+                    a_.alu(Alu::add, S64, scratch, t);
+                    a_.jcc(Cond::b, fail);
+                    reserve_use = 1;
+                }
+                a_.alu(Alu::add, S64, scratch, gpr(ia.uses[reserve_use]));
+                a_.jcc(Cond::b, fail);
+                a_.alu(Alu::cmp, S64, scratch, Mem::at(context, off::room));
+                a_.jcc(Cond::a, fail);
+            } else {
+                if (step.imm + pending_ <= 0x7FFFFFFFULL) {
+                    if (has_kernel) {
+                        a_.lea(S64, scratch, Mem::at(counter, gpr(ia.uses[0]), 1, static_cast<std::int32_t>(step.imm + pending_)));
+                    } else {
+                        a_.lea(S64, scratch, Mem::at(counter, static_cast<std::int32_t>(step.imm + pending_)));
+                    }
+                } else {
+                    a_.mov_constant(scratch, step.imm + pending_);
+                    a_.alu(Alu::add, S64, scratch, counter);
+                    if (has_kernel) a_.alu(Alu::add, S64, scratch, gpr(ia.uses[0]));
+                }
+                if (has_kernel) a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
+                a_.alu(Alu::cmp, S64, scratch, Mem::at(context, off::room));
+                a_.jcc(Cond::a, stub(inst, ia));
             }
-            if (kernel) a_.alu(Alu::sub, S64, scratch, Mem::at(context, off::K));
-            a_.alu(Alu::cmp, S64, scratch, Mem::at(context, off::room));
-            a_.jcc(Cond::a, stub(inst, ia));
 #ifdef NEURA_TEST_FRAME_HOOKS
             if (frame_replay_seed_) {
                 // Sample by original continuation and executed block count. The
@@ -858,11 +935,9 @@ private:
                 }
             }
             store_kernel_steps(ia, first_word + step.index);
-            // A function with several result words returns through the
-            // helper: popping the frame in place writes one result slot. So
-            // does a function that enters a storage region (NVR 1.7): the
-            // helper releases the regions its frame left open.
-            if (t3::standard_variant(f_.variant) && step.index == 0 && !f_.enters_region) inline_pop();
+            // A nested native return can fill all consecutive result slots.
+            // The helper releases any regions an allocating frame left open.
+            if (t3::standard_variant(f_.variant) && !f_.enters_region) inline_pop(step.index);
             a_.mov(S64, x64::rdx, counter);
             a_.mov(S64, x64::rdi, context);
             a_.mov(S32, x64::rcx, imm32(step.index));
@@ -912,6 +987,13 @@ private:
             no_moves_after(ia);
             const auto& succs = l_.function.blocks[block_].succs;
             const auto index = gpr(ia.uses[0]);
+            if (succs.size() > 4) {
+                std::vector<Label> targets;
+                targets.reserve(succs.size());
+                for (const auto target : succs) targets.push_back(block_labels_[target]);
+                dense_jump(index, Gpr{ia.temps_gpr.at(0)}, 0, std::move(targets), block_labels_[succs.back()]);
+                return;
+            }
             for (std::size_t i = 0; i + 1 < succs.size(); ++i) {
                 a_.alu(Alu::cmp, S64, index, imm32(i));
                 a_.jcc(Cond::e, block_labels_[succs[i]]);
@@ -924,16 +1006,92 @@ private:
             const auto& succs = l_.function.blocks[block_].succs;
             const auto& table = f_.dispatch_tables[step.imm];
             const auto tag = gpr(ia.uses[0]);
+            const auto fallback = block_labels_[succs[table.fallback]];
+            if (step.dense_dispatch) {
+                const auto first = table.exits.front().first;
+                std::vector<Label> targets(static_cast<std::size_t>(table.exits.back().first - first + 1), fallback);
+                for (const auto& [value, exit] : table.exits)
+                    targets[static_cast<std::size_t>(value - first)] = block_labels_[succs[exit]];
+                dense_jump(tag, Gpr{ia.temps_gpr.at(0)}, first, std::move(targets), fallback);
+                return;
+            }
+            if (!ia.temps_gpr.empty()) {
+                sparse_jump(tag, ia, table, succs, fallback);
+                return;
+            }
             for (const auto& [value, exit] : table.exits) {
                 compare_constant(tag, value);
                 a_.jcc(Cond::e, block_labels_[succs[exit]]);
             }
-            a_.jmp(block_labels_[succs[table.fallback]]);
+            a_.jmp(fallback);
             return;
         }
         default: return heap(inst, ia, step);
         }
         throw EmitError("an unknown machine instruction");
+    }
+
+    // Dense selectors index signed, position-independent offsets. An
+    // unsigned subtraction checks both ends, including for 64-bit tags.
+    void dense_jump(Gpr selector, Gpr index, std::uint64_t first, std::vector<Label> targets, Label fallback) {
+        a_.mov(S64, index, selector);
+        if (first) {
+            if (simm32(first)) a_.alu(Alu::sub, S64, index, imm32(first));
+            else {
+                a_.mov_constant(scratch, first);
+                a_.alu(Alu::sub, S64, index, scratch);
+            }
+        }
+        a_.alu(Alu::cmp, S64, index, imm32(targets.size()));
+        a_.jcc(Cond::ae, fallback);
+        const auto table = a_.label();
+        a_.lea(S64, scratch, Mem::rip_relative(table));
+        a_.movsxd(index, Mem::at(scratch, index, 4));
+        a_.alu(Alu::add, S64, scratch, index);
+        a_.jmp(Rm(scratch));
+        data_.push_back([this, table, targets = std::move(targets)] {
+            a_.align(4);
+            a_.bind(table);
+            for (const auto target : targets) a_.data32_offset(target, table);
+        });
+    }
+
+    // Widely separated tags use an unsigned binary search over exact
+    // 64-bit keys. The adjacent offset table is indexed only on a match.
+    void sparse_jump(Gpr tag, const mir::InstAllocation& ia, const nvm::tier2::Region::DispatchTable& dispatch,
+                     const std::vector<std::uint32_t>& succs, Label fallback) {
+        const auto lo = Gpr{ia.temps_gpr.at(0)}, hi = Gpr{ia.temps_gpr.at(1)}, mid = Gpr{ia.temps_gpr.at(2)};
+        const auto table = a_.label(), search = a_.label(), lower = a_.label(), found = a_.label();
+        const auto count = static_cast<std::uint32_t>(dispatch.exits.size());
+        a_.lea(S64, scratch, Mem::rip_relative(table));
+        a_.alu(Alu::xor_, S32, lo, lo);
+        a_.mov(S32, hi, imm32(count));
+        a_.bind(search);
+        a_.alu(Alu::cmp, S32, lo, hi);
+        a_.jcc(Cond::ae, fallback);
+        a_.lea(S32, mid, Mem::at(lo, hi, 1));
+        a_.shift(Shift::shr, S32, mid, Imm8{1});
+        a_.alu(Alu::cmp, S64, tag, Mem::at(scratch, mid, 8));
+        a_.jcc(Cond::e, found);
+        a_.jcc(Cond::b, lower);
+        a_.lea(S32, lo, Mem::at(mid, 1));
+        a_.jmp(search);
+        a_.bind(lower);
+        a_.mov(S32, hi, mid);
+        a_.jmp(search);
+        a_.bind(found);
+        a_.movsxd(mid, Mem::at(scratch, mid, 4, static_cast<std::int32_t>(8 * count)));
+        a_.alu(Alu::add, S64, scratch, mid);
+        a_.jmp(Rm(scratch));
+        std::vector<std::pair<std::uint64_t, Label>> entries;
+        entries.reserve(count);
+        for (const auto& [value, exit] : dispatch.exits) entries.emplace_back(value, block_labels_[succs[exit]]);
+        data_.push_back([this, table, entries = std::move(entries)] {
+            a_.align(8);
+            a_.bind(table);
+            for (const auto& entry : entries) a_.data64(entry.first);
+            for (const auto& entry : entries) a_.data32_offset(entry.second, table);
+        });
     }
 
     static void no_moves_after(const mir::InstAllocation& ia) {
@@ -1048,7 +1206,8 @@ private:
     // their flags set, and the stack's sizes. Only where the stack has room
     // for it without growing and the frame limit lets it be pushed (else
     // `slow`); the innermost frame in the context becomes the callee's.
-    void inline_push(const Step& step, std::uint32_t count, std::uint32_t slots, Label slow) {
+    void inline_push(const mir::Inst& inst, const mir::InstAllocation& ia, const Step& step,
+                     std::uint32_t count, std::uint32_t slots, Label slow) {
         const auto& exit = *f_.exits[step.index];
         const auto record = x64::rax, size = x64::rcx, base = x64::rdx, end = x64::rsi, header = x64::rdi,
                    t = x64::r8, values = x64::r9, flags = x64::r10;
@@ -1078,15 +1237,45 @@ private:
         a_.mov(S64, flags, Mem::at(record, frame_off::initialized));
         a_.alu(Alu::add, S64, flags, base);
         const auto prefix = slots <= max_unrolled_frame ? slots : count;
-        for (std::uint32_t i = 0; i < prefix; ++i) {
+        for (std::uint32_t i = 0; i < count; ++i) {
             const auto at = static_cast<std::int32_t>(8 * i);
-            if (i < count) {
+            if (survives_push(inst, ia, i)) {
+                store_argument(inst, ia, i, Mem::at(values, at));
+            } else {
                 a_.mov(S64, t, Mem::at(x64::rsp, at));
                 a_.mov(S64, Mem::at(values, at), t);
-            } else {
-                a_.mov(S64, Mem::at(values, at), Imm32{0});
             }
-            a_.mov(S8, Mem::at(flags, static_cast<std::int32_t>(i)), Imm32{i < count ? 1 : 0});
+        }
+        if (prefix > count) {
+            a_.alu(Alu::xor_, S32, t, t);
+            for (std::uint32_t i = count; i < prefix; ++i) {
+                a_.mov(S64, Mem::at(values, static_cast<std::int32_t>(8 * i)), t);
+            }
+        }
+        // Pack initialized flags into 8/4/2/1-byte stores.
+        for (std::uint32_t i = 0; i < prefix;) {
+            const auto rem = prefix - i;
+            const auto chunk = rem >= 8 ? 8U : rem >= 4 ? 4U : rem >= 2 ? 2U : 1U;
+            std::uint64_t mask = 0;
+            for (std::uint32_t b = 0; b < chunk; ++b) {
+                if (i + b < count) mask |= std::uint64_t{1} << (8 * b);
+            }
+            const auto dst = Mem::at(flags, static_cast<std::int32_t>(i));
+            if (chunk == 8) {
+                if (mask == 0) {
+                    a_.mov(S64, dst, Imm32{0});
+                } else {
+                    a_.mov_constant(t, mask);
+                    a_.mov(S64, dst, t);
+                }
+            } else if (chunk == 4) {
+                a_.mov(S32, dst, imm32(mask));
+            } else if (chunk == 2) {
+                a_.mov(S16, dst, imm32(mask));
+            } else {
+                a_.mov(S8, dst, imm32(mask));
+            }
+            i += chunk;
         }
         a_.alu(Alu::add, S64, size, Imm32{1});
         a_.mov(S64, Mem::at(record, frame_off::size), size);
@@ -1114,12 +1303,13 @@ private:
     // A return to a native caller with the innermost frame popped in place,
     // exactly as commit_exit's Return does: when the frame is not the last
     // nor a callback's (else the return helper, which deoptimizes), the
-    // stack's sizes go back to the caller's, the caller's result slot gets
-    // the value (in rsi) and its flag, and its block is the return block.
+    // stack's sizes go back to the caller's, the caller's result slots get
+    // the values (first in rsi, later words in the context) and their flags,
+    // and its block is the return block.
     // The return block's step is C's; the value comes back in rax. An
     // activation the dispatcher entered returns through the helper, which
     // ends it as a Leave.
-    void inline_pop() {
+    void inline_pop(std::uint32_t extra_words) {
         const auto slow = a_.label();
         const auto record = x64::rax, size = x64::rcx, t = x64::rdx, header = x64::rdi, caller = x64::r8,
                    at = x64::r9, arena = x64::r10;
@@ -1147,8 +1337,42 @@ private:
         a_.alu(Alu::add, S64, at, t);
         a_.mov(S64, arena, Mem::at(record, frame_off::slots));
         a_.mov(S64, Mem::at(arena, at, 8), x64::rsi);
-        a_.mov(S64, arena, Mem::at(record, frame_off::initialized));
-        a_.mov(S8, Mem::at(arena, at, 1), Imm32{1});
+        if (extra_words == 0) {
+            a_.mov(S64, arena, Mem::at(record, frame_off::initialized));
+            a_.mov(S8, Mem::at(arena, at, 1), Imm32{1});
+        } else {
+            // All result words were staged in the context before the pop;
+            // none are read from a reclaimed frame. The loader checked
+            // that every word fits its caller slot.
+            a_.lea(S64, arena, Mem::at(arena, at, 8));
+            a_.mov(S64, t, Mem::at(record, frame_off::initialized));
+            a_.lea(S64, at, Mem::at(t, at, 1));
+            if (extra_words <= 3) {
+                for (std::uint32_t i = 0; i < extra_words; ++i) {
+                    const auto word = static_cast<std::int32_t>(i);
+                    a_.mov(S64, scratch, Mem::at(context, off::result_words + 8 * word));
+                    a_.mov(S64, Mem::at(arena, 8 * (word + 1)), scratch);
+                }
+                if (extra_words == 1) {
+                    a_.mov(S16, Mem::at(at), Imm32{0x0101});
+                } else if (extra_words == 2) {
+                    a_.mov(S16, Mem::at(at), Imm32{0x0101});
+                    a_.mov(S8, Mem::at(at, 2), Imm32{1});
+                } else {
+                    a_.mov(S32, Mem::at(at), Imm32{0x01010101});
+                }
+            } else {
+                a_.mov(S8, Mem::at(at), Imm32{1});
+                const auto next = a_.label();
+                a_.mov(S32, t, imm32(extra_words));
+                a_.bind(next);
+                a_.mov(S64, scratch, Mem::at(context, t, 8, off::result_words - 8));
+                a_.mov(S64, Mem::at(arena, t, 8), scratch);
+                a_.mov(S8, Mem::at(at, t, 1), Imm32{1});
+                a_.alu(Alu::sub, S32, t, Imm32{1});
+                a_.jcc(Cond::ne, next);
+            }
+        }
         a_.bind(no_result);
         a_.mov(S32, t, Mem::at(header, frame_off::return_block));
         a_.mov(S32, Mem::at(caller, frame_off::block), t);
@@ -1194,7 +1418,8 @@ private:
         };
         for (std::uint32_t i = 0; i < count; ++i) {
             if (widths->second[i] >= 64) continue;
-            a_.mov(S64, x64::rcx, Mem::at(x64::rsp, static_cast<std::int32_t>(8 * i)));
+            // r9 still points at the fully initialized callee slots.
+            a_.mov(S64, x64::rcx, Mem::at(x64::r9, static_cast<std::int32_t>(8 * i)));
             a_.shift(Shift::shr, S64, x64::rcx, Imm8{widths->second[i]});
             a_.jcc(Cond::ne, helper_path);
         }
@@ -1223,7 +1448,6 @@ private:
         const auto count = f_.insts[step.inst].count;
         a_.mov(S64, Mem::at(context, off::C), counter);
         store_kernel_steps(ia, count);
-        store_arguments(inst, ia, 0, count);
         const auto frame_size = f_.call_frames.find(static_cast<std::uint32_t>(step.imm));
         const bool in_place = t3::standard_variant(f_.variant) && frame_size != f_.call_frames.end() &&
                               frame_size->second <= max_inline_frame && count <= max_unrolled_frame &&
@@ -1232,7 +1456,13 @@ private:
         const auto entered = a_.label();
         if (in_place) {
             const auto slow = a_.label();
-            inline_push(step, count, frame_size->second, slow);
+            // Caller-saved argument registers are staged before the push
+            // clobbers them. Stable homes reach the callee slots directly.
+            for (std::uint32_t i = 0; i < count; ++i) {
+                if (!survives_push(inst, ia, i))
+                    store_argument(inst, ia, i, Mem::at(x64::rsp, static_cast<std::int32_t>(8 * i)));
+            }
+            inline_push(inst, ia, step, count, frame_size->second, slow);
             const auto helper_path = a_.label();
             enter_from_cell(step, count, helper_path, entered);
             a_.bind(helper_path);
@@ -1241,6 +1471,12 @@ private:
             call_helper(off::enter);
             a_.jmp(pushed);
             a_.bind(slow);
+            for (std::uint32_t i = 0; i < count; ++i) {
+                if (survives_push(inst, ia, i))
+                    store_argument(inst, ia, i, Mem::at(x64::rsp, static_cast<std::int32_t>(8 * i)));
+            }
+        } else {
+            store_arguments(inst, ia, 0, count);
         }
         a_.mov(S64, x64::rdi, context);
         a_.mov(S32, x64::rsi, imm32(step.index));
@@ -1616,31 +1852,89 @@ private:
         case Kind::LoadVersion:
             a_.mov(S64, gpr(ia.defs[0]), Mem::at(gpr(ia.uses[0]), static_cast<std::int32_t>(H::list_version_offset())));
             return;
+        case Kind::TextEqual: {
+            const auto left = gpr(ia.uses[0]);
+            const auto right = gpr(ia.uses[1]);
+            const auto result = gpr(ia.defs[0]);
+            const Gpr count{ia.temps_gpr[0]}, left_data{ia.temps_gpr[1]}, right_data{ia.temps_gpr[2]};
+            const auto equal = a_.label();
+            const auto unequal = a_.label();
+            const auto words = a_.label();
+            const auto tail = a_.label();
+            const auto bytes = a_.label();
+            const auto done = a_.label();
+            // Text handles each own an entry. Both have already passed the
+            // reference and kind checks, so equal entries imply equal text.
+            a_.alu(Alu::cmp, S64, left, right);
+            a_.jcc(Cond::e, equal);
+            a_.mov(S64, count, Mem::at(left, static_cast<std::int32_t>(H::length_offset())));
+            a_.alu(Alu::cmp, S64, count, Mem::at(right, static_cast<std::int32_t>(H::length_offset())));
+            a_.jcc(Cond::ne, unequal);
+            a_.test(S64, count, count);
+            a_.jcc(Cond::e, equal);
+            a_.mov(S64, left_data, Mem::at(left, static_cast<std::int32_t>(H::data_offset())));
+            a_.mov(S64, right_data, Mem::at(right, static_cast<std::int32_t>(H::data_offset())));
+            // Count backward in words, then compare the remaining leading
+            // bytes. Every load stays inside both sequences.
+            a_.bind(words);
+            a_.alu(Alu::sub, S64, count, imm32(8));
+            a_.jcc(Cond::b, tail);
+            a_.mov(S64, scratch, Mem::at(left_data, count, 1, 0));
+            a_.alu(Alu::cmp, S64, scratch, Mem::at(right_data, count, 1, 0));
+            a_.jcc(Cond::ne, unequal);
+            a_.jmp(words);
+            a_.bind(tail);
+            a_.alu(Alu::add, S64, count, imm32(8));
+            a_.jcc(Cond::e, equal);
+            a_.bind(bytes);
+            a_.alu(Alu::sub, S64, count, imm32(1));
+            a_.mov(S8, scratch, Mem::at(left_data, count, 1, 0));
+            a_.alu(Alu::cmp, S8, scratch, Mem::at(right_data, count, 1, 0));
+            a_.jcc(Cond::ne, unequal);
+            a_.test(S64, count, count);
+            a_.jcc(Cond::ne, bytes);
+            a_.bind(equal);
+            a_.mov(S32, result, imm32(1));
+            a_.jmp(done);
+            a_.bind(unequal);
+            a_.alu(Alu::xor_, S32, result, result);
+            a_.bind(done);
+            return;
+        }
         case Kind::LoadElement:
         case Kind::StoreElement: {
             const auto p = gpr(ia.uses[0]);
             const auto i = gpr(ia.uses[1]);
             const bool load = step.kind == Kind::LoadElement;
+            const std::size_t val_use = step.checked ? 2 : 3;
             const auto access = [&](std::uint64_t bytes) {
                 const auto at = Mem::at(p, i, static_cast<unsigned>(bytes), 0);
                 if (load) load_heap_payload(inst.defs[0].vreg.cls, ia.defs[0], at, bytes);
-                else store_heap_payload(inst.uses[3].vreg.cls, ia.uses[3], at, bytes);
+                else store_heap_payload(inst.uses[val_use].vreg.cls, ia.uses[val_use], at, bytes);
             };
-            if (step.imm == 8) {
-                access(8);
+            if (step.imm == 8 || step.checked) {
+                access(step.imm);
                 return;
             }
             // The storage is the declared width, or eight bytes once widened.
+            // Keep the widened path out of line so the common unwidened path
+            // falls straight through without an unconditional jump.
             const auto wide = a_.label();
             const auto done = a_.label();
             if (in_register(ia.uses[2])) a_.alu(Alu::cmp, S64, gpr(ia.uses[2]), imm32(step.imm));
             else a_.alu(Alu::cmp, S64, memory(ia.uses[2]), imm32(step.imm));
             a_.jcc(Cond::ne, wide);
             access(step.imm);
-            a_.jmp(done);
-            a_.bind(wide);
-            access(8);
             a_.bind(done);
+            const auto def_cls = load ? inst.defs[0].vreg.cls : inst.uses[val_use].vreg.cls;
+            const auto val_loc = load ? ia.defs[0] : ia.uses[val_use];
+            cold_.push_back([this, wide, done, p, i, load, def_cls, val_loc] {
+                a_.bind(wide);
+                const auto at = Mem::at(p, i, 8, 0);
+                if (load) load_heap_payload(def_cls, val_loc, at, 8);
+                else store_heap_payload(def_cls, val_loc, at, 8);
+                a_.jmp(done);
+            });
             return;
         }
         case Kind::ResultWord:
@@ -1723,17 +2017,22 @@ private:
         a_.alu(Alu::cmp, S64, h, Mem::at(context, o3::max_handles));
         a_.jcc(Cond::ae, slow);
         cells_fit(1 + fields, t, slow);
-        // The page of the handle exists.
+        // The page of the handle exists and a free block or chunk room exists.
+        // If either needs refilling (max_handles and cells_fit already passed),
+        // refill in a cold path without WriteBack and retry inline.
         a_.alu(Alu::add, S64, h, Imm32{1});
+        const auto retry = a_.label();
+        const auto refill = a_.label();
+        a_.bind(retry);
         a_.mov(S64, page, h);
         a_.shift(Shift::shr, S64, page, Imm8{static_cast<std::uint8_t>(H::handle_page_bits())});
         a_.mov(S64, scratch, Mem::at(context, o3::handle_table));
         a_.alu(Alu::cmp, S64, page, Mem::at(scratch, static_cast<std::int32_t>(offsetof(H::HandleTable, count))));
-        a_.jcc(Cond::ae, slow);
+        a_.jcc(Cond::ae, refill);
         a_.mov(S64, scratch, Mem::at(scratch, static_cast<std::int32_t>(offsetof(H::HandleTable, pages))));
         a_.mov(S64, page, Mem::at(scratch, page, 8, 0));
         a_.test(S64, page, page);
-        a_.jcc(Cond::e, slow);
+        a_.jcc(Cond::e, refill);
         // A free block of the class, or room in its chunk.
         const auto pop = a_.label();
         const auto have = a_.label();
@@ -1743,10 +2042,17 @@ private:
         a_.mov(S64, scratch, end_at);
         a_.alu(Alu::sub, S64, scratch, next_at);
         a_.alu(Alu::cmp, S64, scratch, imm32(size));
-        a_.jcc(Cond::b, slow);
+        a_.jcc(Cond::b, refill);
         a_.mov(S64, scratch, next_at);
         a_.alu(Alu::add, S64, next_at, imm32(size));
         a_.jmp(have);
+        cold_.push_back([this, refill, retry, c] {
+            a_.bind(refill);
+            call_saving(nvm::tier3::offsets::refill_alloc, [&] { a_.mov(S32, x64::rsi, imm32(c)); });
+            a_.alu(Alu::cmp, S32, Mem::at(context, off::status), Imm32{0});
+            a_.jcc(Cond::e, retry);
+            a_.jmp(exception_exit_);
+        });
         a_.bind(pop);
         a_.mov(S64, t, Mem::at(scratch));
         a_.mov(S64, free_at, t);
@@ -1760,10 +2066,11 @@ private:
             a_.mov_constant(t, fields);
             a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::count_offset())), t);
         }
-        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::identity_offset())), Imm32{0});
+        a_.alu(Alu::xor_, S32, t, t);
+        a_.mov(S64, Mem::at(scratch, static_cast<std::int32_t>(H::identity_offset())), t);
         const auto zeroed = (fields + 63) / 64 + fields;
         for (std::uint64_t k = 0; k < zeroed; ++k) {
-            a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)), Imm32{0});
+            a_.mov(S64, Mem::at(scratch, displacement(H::initialized_offset() + 8 * k)), t);
         }
         // Its handle: the page's entry, its live count, the last handle.
         a_.mov(S32, t, h);
@@ -1801,11 +2108,31 @@ private:
         a_.jcc(Cond::ne, slow);
         a_.movzx(S32, storage, S8, Mem::at(e, static_cast<std::int32_t>(H::storage_width_offset())));
         if (step.checked) {
-            // The value fits the storage: no bit above it.
+            // The value fits the storage: test the declared width first so the
+            // common unwidened path executes a single branch.
             const auto fits = a_.label();
-            a_.alu(Alu::cmp, S32, storage, Imm32{8});
-            a_.jcc(Cond::e, fits);
+            if (declared == 8) {
+                a_.alu(Alu::cmp, S32, storage, Imm32{8});
+                a_.jcc(Cond::e, fits);
+            } else {
+                const auto other_width = a_.label();
+                a_.alu(Alu::cmp, S32, storage, imm32(declared));
+                a_.jcc(Cond::ne, other_width);
+                if (declared == 1 || declared == 2) {
+                    a_.alu(Alu::cmp, S64, v, imm32((std::uint64_t{1} << (8 * declared)) - 1));
+                    a_.jcc(Cond::a, slow);
+                } else {
+                    a_.mov(S64, scratch, v);
+                    a_.shift(Shift::shr, S64, scratch, Imm8{32});
+                    a_.jcc(Cond::ne, slow);
+                }
+                a_.jmp(fits);
+                a_.bind(other_width);
+                a_.alu(Alu::cmp, S32, storage, Imm32{8});
+                a_.jcc(Cond::e, fits);
+            }
             for (const std::uint64_t w : {1, 2}) {
+                if (w == declared) continue;
                 const auto other = a_.label();
                 a_.alu(Alu::cmp, S32, storage, imm32(w));
                 a_.jcc(Cond::ne, other);
@@ -1814,9 +2141,11 @@ private:
                 a_.jmp(fits);
                 a_.bind(other);
             }
-            a_.mov(S64, scratch, v);
-            a_.shift(Shift::shr, S64, scratch, Imm8{32});
-            a_.jcc(Cond::ne, slow);
+            if (declared != 4) {
+                a_.mov(S64, scratch, v);
+                a_.shift(Shift::shr, S64, scratch, Imm8{32});
+                a_.jcc(Cond::ne, slow);
+            }
             a_.bind(fits);
         }
         // A full list grows in a cold path (Heap::grow, as the generic append
@@ -1848,10 +2177,12 @@ private:
             a_.alu(Alu::cmp, S32, storage, imm32(declared));
             a_.jcc(Cond::ne, wide);
             store(declared);
-            a_.jmp(stored);
-            a_.bind(wide);
-            store(8);
             a_.bind(stored);
+            cold_.push_back([this, wide, stored, count, v] {
+                a_.bind(wide);
+                a_.mov(S64, Mem::at(scratch, count, 8, 0), v);
+                a_.jmp(stored);
+            });
         }
         a_.alu(Alu::add, S64, count, Imm32{1});
         a_.mov(S64, Mem::at(e, static_cast<std::int32_t>(H::count_offset())), count);
@@ -2244,19 +2575,51 @@ private:
         a_.test(S64, rcx, rcx);
         a_.jcc(Cond::e, fail());
         if (!in.is_signed) {
+            const auto slow64 = a_.label();
+            const auto done = a_.label();
+            a_.mov(S64, scratch, rax);
+            a_.alu(Alu::or_, S64, scratch, rcx);
+            a_.shift(Shift::shr, S64, scratch, Imm8{32});
+            a_.jcc(Cond::ne, slow64);
+            a_.alu(Alu::xor_, S32, rdx, rdx);
+            a_.div(S32, rcx);
+            a_.jmp(done);
+            a_.bind(slow64);
             a_.alu(Alu::xor_, S32, rdx, rdx);
             a_.div(S64, rcx);
+            a_.bind(done);
             return;
         }
+        const bool fits = step.a_width <= w && step.b_width <= w;
         sign_extend(rax, w, step.a_width <= w);
         sign_extend(rcx, w, step.b_width <= w);
         const auto minus_one = a_.label();
         const auto done = a_.label();
+        if (w == 64 || !fits) {
+            // Non-negative 32-bit-range operands (e.g. PRNG modulo) avoid
+            // microcoded 64-bit idiv in favor of 32-bit unsigned div.
+            const auto slow64 = a_.label();
+            a_.mov(S64, scratch, rax);
+            a_.alu(Alu::or_, S64, scratch, rcx);
+            a_.shift(Shift::shr, S64, scratch, Imm8{32});
+            a_.jcc(Cond::ne, slow64);
+            a_.alu(Alu::xor_, S32, rdx, rdx);
+            a_.div(S32, rcx);
+            if (w < 64) mask(remainder ? rdx : rax, w);
+            a_.jmp(done);
+            a_.bind(slow64);
+        }
         a_.alu(Alu::cmp, S64, rcx, Imm32{-1});
         a_.jcc(Cond::e, minus_one);
-        a_.cqo();
-        a_.idiv(S64, rcx);
-        mask(remainder ? rdx : rax, w);
+        if (w <= 32 && fits) {
+            a_.cdq();
+            a_.idiv(S32, rcx);
+            if (w < 32) mask(remainder ? rdx : rax, w);
+        } else {
+            a_.cqo();
+            a_.idiv(S64, rcx);
+            mask(remainder ? rdx : rax, w);
+        }
         a_.jmp(done);
         a_.bind(minus_one);
         if (remainder) {
@@ -2275,7 +2638,9 @@ private:
     // of the whole value; signed, of x = sign_extend(a): by 1, x masked (and
     // a remainder of 0); by -1, the negation (MIN fails); by 2^k, the
     // quotient truncated toward zero, (x + ((x >> 63) >>> (64 - k))) >> k,
-    // and the remainder x minus the quotient times 2^k, masked.
+    // and the remainder x minus the quotient times 2^k, masked; by a signed
+    // <= 32-bit positive non-power-of-two y >= 3, exact 64-bit magic multiply
+    // ((x * ceil(2^s / y)) >> s) - (x >> 63) with s = 31 + bit_width(y - 1).
     template <typename Fail>
     void constant_division(const lift::Instruction& in, const Step& step, const Operands& o, const Fail& fail) {
         const bool remainder = in.op == Opcode::Remainder;
@@ -2320,7 +2685,33 @@ private:
             mask(d, w);
             return;
         }
-        const auto k = log2(static_cast<std::uint64_t>(y));
+        const auto uy = static_cast<std::uint64_t>(y);
+        if ((uy & (uy - 1)) != 0) {
+            const unsigned l = static_cast<unsigned>(std::bit_width(uy - 1));
+            const unsigned s = 31 + l;
+            const std::uint64_t m = ((std::uint64_t{1} << s) + uy - 1) / uy;
+            if (remainder) {
+                const auto t = o.temps.at(0);
+                a_.mov(S64, t, d);
+                a_.mov_constant(scratch, m);
+                a_.imul(S64, scratch, d);
+                a_.shift(Shift::sar, S64, scratch, Imm8{static_cast<std::uint8_t>(s)});
+                a_.shift(Shift::sar, S64, t, Imm8{63});
+                a_.alu(Alu::sub, S64, scratch, t);
+                a_.imul(S64, scratch, scratch, imm32(uy));
+                a_.alu(Alu::sub, S64, d, scratch);
+            } else {
+                a_.mov_constant(scratch, m);
+                a_.imul(S64, scratch, d);
+                a_.shift(Shift::sar, S64, scratch, Imm8{static_cast<std::uint8_t>(s)});
+                a_.shift(Shift::sar, S64, d, Imm8{63});
+                a_.alu(Alu::sub, S64, scratch, d);
+                a_.mov(S64, d, scratch);
+            }
+            mask(d, w);
+            return;
+        }
+        const auto k = log2(uy);
         // r11 = 2^k - 1 when x is negative, else 0
         a_.mov(S64, scratch, d);
         a_.shift(Shift::sar, S64, scratch, Imm8{63});
@@ -2652,7 +3043,7 @@ Generated generate_units(const nvm::tier3::Function& function, const std::vector
                     "CheckKind", "CheckInit", "CheckIndex", "CheckGlobalInit", "TestKind", "LoadTag", "LoadField",
                     "LoadLength", "LoadData", "LoadStorage", "LoadElement", "LoadVersion", "LoadGlobal", "Select",
                     "StoreField", "StoreElement", "StoreGlobal", "Widen", "AllocObject", "Append", "Convert",
-                    "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "ResultWord"};
+                    "KernelLoad", "KernelAdd", "Canon", "Sqrt", "Abs", "TextEqual", "ResultWord"};
                 static_assert(std::size(kind_names) == static_cast<std::size_t>(Kind::ResultWord) + 1,
                               "one name for every step kind");
                 const auto text = mir::describe(lowered.function, allocation, [&](std::uint32_t op) {

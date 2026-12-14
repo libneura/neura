@@ -167,10 +167,10 @@ std::string Execution::suspend_ui(std::size_t limit) {
         handles(region.handles);
     }
     out.put(s.released_handles_.size());
-    for (auto [first, last] : s.released_handles_) {
+    s.released_handles_.for_each([&](auto first, auto last) {
         out.put(first);
         out.put(last);
-    }
+    });
     out.put(schedule.polls);
     out.put(schedule.ticks);
     out.put(schedule.next_scope);
@@ -315,7 +315,7 @@ void Execution::resume_ui(std::string_view bytes) try {
         const auto first = in.take(last);
         const auto end = in.take(last);
         check_ui(first > previous && end >= first);
-        s.released_handles_.emplace(first, end);
+        s.released_handles_.append_sorted(first, end);
         previous = end;
     }
     auto& schedule = *s.scheduler_;

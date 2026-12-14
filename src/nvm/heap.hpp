@@ -314,6 +314,17 @@ public:
         return {item.data, static_cast<std::size_t>(item.head.count), item.head.storage};
     }
 
+    struct MutableElementView {
+        void* data = nullptr;
+        std::size_t length = 0;
+        ElementWidth width = ElementWidth::W8;
+    };
+
+    MutableElementView mutable_elements(Ref ref) {
+        auto& item = sequence(ref);
+        return {item.data, static_cast<std::size_t>(item.head.count), item.head.storage};
+    }
+
     // The bytes of a text or bytes entry, under the same validity rule as
     // ElementView.
     std::string_view text(Ref ref) const {
@@ -562,9 +573,7 @@ public:
     // A text or bytes entry holding `bytes`.
     std::uint64_t create_text(EntryKind kind, std::uint32_t type, std::string_view bytes) {
         reserve_handle();
-        auto* item = new (blocks_.allocate(inline_bytes(bytes.size(), ElementWidth::W1))) ArrayEntry{};
-        item->head = {kind, inline_flag, ElementWidth::W1, ElementWidth::W1, type, bytes.size()};
-        item->data = reinterpret_cast<unsigned char*>(item + 1);
+        auto* item = new_text(kind, type, bytes.size());
         if (!bytes.empty()) std::memcpy(item->data, bytes.data(), bytes.size());
         ++text_counters_.allocations;
         text_counters_.bytes_copied += bytes.size();
@@ -577,9 +586,7 @@ public:
     // views of live entries: allocating a block never moves an entry.
     std::uint64_t create_text_parts(std::uint32_t type, std::size_t total, std::span<const std::string_view> parts) {
         reserve_handle();
-        auto* item = new (blocks_.allocate(inline_bytes(total, ElementWidth::W1))) ArrayEntry{};
-        item->head = {EntryKind::Text, inline_flag, ElementWidth::W1, ElementWidth::W1, type, total};
-        item->data = reinterpret_cast<unsigned char*>(item + 1);
+        auto* item = new_text(EntryKind::Text, type, total);
         std::size_t at = 0;
         for (const auto part : parts) {
             if (!part.empty()) std::memcpy(item->data + at, part.data(), part.size());
@@ -588,6 +595,26 @@ public:
         ++text_counters_.allocations;
         text_counters_.bytes_copied += total;
         return store_new(&item->head);
+    }
+
+    // A slice has its own handle and full logical cell charge. Share the
+    // immutable backing when the result pays for its descriptor and keeps
+    // at most four times its byte length alive. Nested views refer directly
+    // to the original block, independently of any intermediate handles.
+    std::uint64_t create_text_slice(std::uint32_t type, Ref source, std::size_t start, std::size_t length) {
+        auto& from = sequence(source);
+        auto* owner = (from.head.flags & inline_flag) ? &from : reinterpret_cast<TextView*>(&from)->owner;
+        if (length < shared_text_minimum || length < (owner->head.count + 3) / 4) {
+            return create_text(EntryKind::Text, type, text(source).substr(start, length));
+        }
+        reserve_handle();
+        auto* view = new (blocks_.allocate(sizeof(TextView))) TextView{};
+        view->array.head = {EntryKind::Text, 0, ElementWidth::W1, ElementWidth::W1, type, length};
+        view->array.data = from.data + start;
+        view->owner = owner;
+        set_text_owners(*owner, text_owners(*owner) + 1);
+        ++text_counters_.allocations;
+        return store_new(&view->array.head);
     }
 
     // Test-only counts of the text and bytes entries the heap has created
@@ -679,7 +706,7 @@ public:
         auto& item = stored->entries[handle & page_mask];
         drop_handle(handle, std::exchange(item, nullptr));
         if (--stored->live == 0 && page < ((blocks_.native.last + 1) >> page_bits)) {
-            delete std::exchange(stored, nullptr);
+            recycle_page(std::exchange(stored, nullptr));
             // The page's index stays in live_pages_ until it is compacted,
             // once at least half of the list is released pages.
             if (++released_pages_ * 2 > live_pages_.size()) compact_pages();
@@ -784,22 +811,44 @@ public:
         // the released ones from live_pages_ as it goes.
         std::size_t kept = 0;
         swept_pages_ = 0;
+        const bool has_aliases = !storage_aliases_.empty();
+        const auto last_page = (blocks_.native.last + 1) >> page_bits;
         for (std::size_t at = 0; at < live_pages_.size(); ++at) {
             const auto page = live_pages_[at];
             auto& stored = pages_[page];
             if (!stored) continue;
             ++swept_pages_;
-            for (std::size_t index = 0; index < page_size; ++index) {
-                auto& item = stored->entries[index];
-                if (!item) continue;
-                const auto handle = (static_cast<std::uint64_t>(page) << page_bits) | index;
-                if (clear_mark(handle, item)) continue;
-                dropped(handle, cells_released_by(handle, Ref{item}));
-                drop_handle(handle, std::exchange(item, nullptr));
-                --stored->live;
+            if (stored->live != 0) {
+                std::size_t unseen = stored->live;
+                if (!has_aliases) {
+                    for (std::size_t index = 0; index < page_size && unseen != 0; ++index) {
+                        auto& item = stored->entries[index];
+                        if (!item) continue;
+                        --unseen;
+                        if ((item->flags & marked_flag) != 0) {
+                            item->flags &= static_cast<std::uint8_t>(~marked_flag);
+                            continue;
+                        }
+                        const auto handle = (static_cast<std::uint64_t>(page) << page_bits) | index;
+                        dropped(handle, cells(Ref{item}));
+                        release(std::exchange(item, nullptr));
+                        --stored->live;
+                    }
+                } else {
+                    for (std::size_t index = 0; index < page_size && unseen != 0; ++index) {
+                        auto& item = stored->entries[index];
+                        if (!item) continue;
+                        --unseen;
+                        const auto handle = (static_cast<std::uint64_t>(page) << page_bits) | index;
+                        if (clear_mark(handle, item)) continue;
+                        dropped(handle, cells_released_by(handle, Ref{item}));
+                        drop_handle(handle, std::exchange(item, nullptr));
+                        --stored->live;
+                    }
+                }
             }
-            if (stored->live == 0 && page < ((blocks_.native.last + 1) >> page_bits)) {
-                delete std::exchange(stored, nullptr);
+            if (stored->live == 0 && page < last_page) {
+                recycle_page(std::exchange(stored, nullptr));
                 continue;
             }
             live_pages_[kept++] = page;
@@ -1081,8 +1130,9 @@ public:
     //   ceil(count / 64) uint64 words; then the fields, uint64 each, at
     //   first_field_offset(count). An object never widens.
     // Array, text, bytes: 16 data (a pointer to element 0); 24 the inline
-    //   elements, count of them at the storage width. Text and bytes are
-    //   always inline at W1. An array whose storage widened has flag bit 1
+    //   elements, count of them at the storage width. Bytes are inline at
+    //   W1. Text is W1 and may instead hold a view with flag bit 1 clear.
+    //   Readers always take the data pointer. An array whose storage widened has flag bit 1
     //   clear and data pointing to a separate buffer of count uint64 words.
     // List: 16 data (a pointer to a separate buffer; while the capacity is
     //   zero, to a static block that holds nothing), 24 capacity (uint64, elements the buffer holds at the storage
@@ -1115,6 +1165,12 @@ public:
     // Gives the full list `entry` (a ListEntry) room for another element, as
     // append does; for native code, which grows a list without leaving.
     void grow_list_entry(void* entry) { grow(*static_cast<ListEntry*>(entry)); }
+    // Ensures the next handle's page exists and size class `size_class` has a
+    // free block or chunk room; for native AllocObject without WriteBack.
+    NEURA_HEAP_OUT_OF_LINE void refill_native_allocation(std::size_t size_class) {
+        reserve_handle();
+        if (size_class < allocator_class_count) blocks_.refill(size_class);
+    }
     static constexpr std::size_t list_version_offset() { return offsetof(ListEntry, version); }
 
     // The handle table. A live handle h names the entry whose header address
@@ -1213,6 +1269,12 @@ private:
     struct ArrayEntry {
         Entry head;
         alignas(8) unsigned char* data;
+    };
+    // A shared text slice. Its owner is always an inline text with a
+    // physical reference count trailing its bytes.
+    struct TextView {
+        ArrayEntry array;
+        ArrayEntry* owner;
     };
     // The header of a list; its elements are in a separate buffer.
     struct ListEntry {
@@ -1325,6 +1387,16 @@ private:
             return block;
         }
 
+        void refill(std::size_t c) {
+            if (!pooled || native.free[c] != nullptr) return;
+            if (static_cast<std::size_t>(native.end[c] - native.next[c]) >= sizes[c]) return;
+            auto* chunk = static_cast<unsigned char*>(::operator new(chunk_bytes));
+            chunks_.push_back(chunk);
+            poison(chunk, chunk_bytes);
+            native.next[c] = chunk;
+            native.end[c] = chunk + chunk_bytes;
+        }
+
         // Frees a block that allocate(`bytes`) returned.
         void deallocate(void* block, std::size_t bytes) {
             if (bytes == 0) return;
@@ -1408,6 +1480,32 @@ private:
     }
     static std::size_t inline_bytes(std::size_t length, ElementWidth width) {
         return detail::allocation_bytes(length, static_cast<std::size_t>(width), sizeof(ArrayEntry));
+    }
+
+    static constexpr std::size_t shared_text_minimum = 64;
+
+    static std::size_t text_block_bytes(EntryKind kind, std::size_t length) {
+        const auto trailer = kind == EntryKind::Text && length >= shared_text_minimum ? sizeof(std::uint64_t) : 0;
+        return detail::allocation_bytes(length, 1, sizeof(ArrayEntry) + trailer);
+    }
+
+    // The counter may be unaligned. It counts physical references from
+    // the original handle and slice descriptors, never logical GC roots.
+    static std::uint64_t text_owners(const ArrayEntry& owner) {
+        std::uint64_t count;
+        std::memcpy(&count, owner.data + owner.head.count, sizeof count);
+        return count;
+    }
+    static void set_text_owners(ArrayEntry& owner, std::uint64_t count) {
+        std::memcpy(owner.data + owner.head.count, &count, sizeof count);
+    }
+
+    ArrayEntry* new_text(EntryKind kind, std::uint32_t type, std::size_t length) {
+        auto* item = new (blocks_.allocate(text_block_bytes(kind, length))) ArrayEntry{};
+        item->head = {kind, inline_flag, ElementWidth::W1, ElementWidth::W1, type, length};
+        item->data = reinterpret_cast<unsigned char*>(item + 1);
+        if (kind == EntryKind::Text && length >= shared_text_minimum) set_text_owners(*item, 1);
+        return item;
     }
 
     // A new object block with no field initialized and every field zero.
@@ -1535,7 +1633,7 @@ private:
         if (!stored) {
             live_pages_.push_back(static_cast<std::size_t>(page));
             try {
-                stored = new Page();
+                stored = take_page();
             } catch (...) {
                 live_pages_.pop_back();
                 throw;
@@ -1582,7 +1680,18 @@ private:
                 return;
             }
             break;
-        case EntryKind::Text:
+        case EntryKind::Text: {
+            if (item->count < shared_text_minimum) break;
+            auto* owner = reinterpret_cast<ArrayEntry*>(item);
+            if ((item->flags & inline_flag) == 0) {
+                owner = reinterpret_cast<TextView*>(item)->owner;
+                blocks_.deallocate(item, sizeof(TextView));
+            }
+            const auto remaining = text_owners(*owner) - 1;
+            if (remaining) set_text_owners(*owner, remaining);
+            else blocks_.deallocate(owner, text_block_bytes(EntryKind::Text, static_cast<std::size_t>(owner->head.count)));
+            return;
+        }
         case EntryKind::Bytes:
             break;
         }
@@ -1604,6 +1713,10 @@ private:
     }
 
     void drop_handle(std::uint64_t handle, Entry* item) {
+        if (storage_aliases_.empty()) {
+            release(item);
+            return;
+        }
         const auto alias = storage_aliases_.find(handle);
         if (alias == storage_aliases_.end()) {
             release(item);
@@ -1631,6 +1744,23 @@ private:
         }
     }
 
+    Page* take_page() {
+        if (!free_pages_.empty()) {
+            auto* page = free_pages_.back();
+            free_pages_.pop_back();
+            return page;
+        }
+        return new Page();
+    }
+
+    void recycle_page(Page* page) {
+        if (free_pages_.size() < 64) {
+            free_pages_.push_back(page);
+        } else {
+            delete page;
+        }
+    }
+
     void release_all() {
         for (std::size_t page = 0; page < pages_.size(); ++page) {
             const auto* stored = pages_[page];
@@ -1641,6 +1771,8 @@ private:
             }
             delete stored;
         }
+        for (auto* page : free_pages_) delete page;
+        free_pages_.clear();
     }
 
     // Handles index a two-level table of pages directly: a page is allocated
@@ -1682,6 +1814,7 @@ private:
     // page before it. The index of a page that free() releases stays until
     // a sweep or compact_pages() removes it; released_pages_ counts those.
     std::vector<std::size_t> live_pages_;
+    std::vector<Page*> free_pages_;
     std::size_t released_pages_ = 0;
     std::size_t swept_pages_ = 0;
     std::uint64_t last_identity_ = 0;

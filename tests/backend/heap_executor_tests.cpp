@@ -9,6 +9,7 @@
 
 #include "neura_digest.h"
 #include "neura_hash.h"
+#include "neura_text.h"
 
 #include <algorithm>
 #include <atomic>
@@ -372,6 +373,102 @@ NEURA_TEST(heap, scalar_elements_do_not_keep_objects_alive) {
     }
 }
 
+NEURA_TEST(heap, steady_live_set_bounds_serial_collection_slack) {
+    // Each allocation overwrites the only object slot in use. At a trace
+    // the argument array and the previous object retain three cells. The
+    // collector's 256-cell minimum window should remain sufficient however
+    // many times this happens. This checks policy, not cross-tier identity.
+    const nvr::Value two{ValueKind::Constant, 6, 1};
+    auto image = scalar_elements_image(state_block(Op::RepeatCollection, 2, 1, {two, two}, 5));
+    auto& make = image.functions[1];
+    make.blocks.clear();
+    for (std::uint32_t block = 0; block < 1024; ++block)
+        make.blocks.push_back(state_block(Op::AllocateObject, block + 1, 0));
+    make.blocks.push_back(return_block());
+    image = nvr::load(nvr::encode(image));
+
+    nvm::RunLimits limits;
+    limits.tier = 0;
+    for (const std::uint64_t cap : {128, 4096}) {
+        limits.max_heap_cells = cap;
+        const auto run = finish(image, limits);
+        check(run.event.kind == nvm::Event::Kind::Completed, describe(run, image));
+        check(run.peak <= std::min<std::uint64_t>(cap, 3 + 256), "collection slack stays bounded");
+    }
+}
+
+NEURA_TEST(heap, hard_limit_traces_before_admitting_a_serial_allocation) {
+    const nvr::Value repeated{ValueKind::Constant, 6, 1};
+    auto image = scalar_elements_image(state_block(Op::RepeatCollection, 2, 1, {repeated, repeated}, 5));
+    image.constants[1].payload = {4, 1, 0, 0, 0, 0, 0, 0}; // 260 elements
+    constexpr std::uint32_t objects = 130;
+    auto& make = image.functions[1];
+    make.blocks.clear();
+    for (std::uint32_t block = 0; block < objects; ++block)
+        make.blocks.push_back(state_block(Op::AllocateObject, block + 1, 0));
+    make.blocks.push_back(return_block());
+    image = nvr::load(nvr::encode(image));
+
+    // At the list allocation, all 130 two-cell objects are dead. Only the
+    // one-cell argument array and the incoming 261-cell list need to fit.
+    const auto verify = [&](const std::string& mode, nvm::RunLimits limits) {
+        for (int repeat = 0; repeat < 2; ++repeat) {
+            limits.max_heap_cells = 262;
+            limits.max_handles = objects + 2;
+            const auto accepted = finish(image, limits);
+            check(accepted.event.kind == nvm::Event::Kind::Completed, mode + ": " + describe(accepted, image));
+            check_equal(accepted.live, std::uint64_t{262}, mode + ": admitted cells");
+            check_equal(accepted.entries.size(), std::size_t{2}, mode + ": garbage was collected");
+            check_equal(accepted.entries.back().handle, std::uint64_t{objects + 2}, mode + ": next handle");
+
+            for (const std::uint64_t limit : {261, 260}) {
+                limits.max_heap_cells = limit;
+                const auto rejected = finish(image, limits);
+                const auto& trap = rejected.event.trap;
+                check(rejected.event.kind == nvm::Event::Kind::Trapped && trap.kind == nvm::TrapKind::HeapLimit &&
+                          trap.function == 0 && trap.block == 1,
+                      mode + ": the list fails at the hard bound");
+                check_equal(trap.detail, std::string("allocation of 261 cells"), mode + ": the trap names the request");
+                if (limit == 261) {
+                    check_equal(rejected.live, std::uint64_t{1}, mode + ": the full trace ran before the trap");
+                } else {
+                    check(rejected.live > 1, mode + ": a request larger than the whole heap skips the trace");
+                }
+            }
+
+            limits.max_heap_cells = 262;
+            limits.max_handles = objects + 1;
+            const auto exhausted = finish(image, limits);
+            check(exhausted.event.kind == nvm::Event::Kind::Trapped &&
+                      exhausted.event.trap.kind == nvm::TrapKind::HandleLimit &&
+                      exhausted.event.trap.function == 0 && exhausted.event.trap.block == 1,
+                  mode + ": collection does not reset the handle limit");
+        }
+    };
+    nvm::TierOptions options;
+    options.hint_after = 1;
+    options.region_after = 1;
+    options.native_after = 1;
+    options.programs = nvm::TierOptions::Programs::On;
+    options.tier3 = nvm::TierOptions::Tier3::Off;
+    nvm::TierCache regions(image, options);
+    nvm::RunLimits limits;
+    limits.jit = jit::Mode::Off;
+    limits.tier_cache = &regions;
+    for (const std::uint8_t tier : {0, 1, 2}) {
+        limits.tier = tier;
+        verify("tier " + std::to_string(tier), limits);
+    }
+    if (nvm::tier_ceiling() >= 2 && jit::native::supported()) {
+        limits.jit = jit::Mode::On;
+        verify("tier 2 with JIT", limits);
+        options.tier3 = nvm::TierOptions::Tier3::Native;
+        nvm::TierCache native(image, options);
+        limits.tier_cache = &native;
+        verify("native tier 3", limits);
+    }
+}
+
 NEURA_TEST(heap, reference_elements_keep_objects_alive) {
     // Handle 2 is the list's only element and, after the exit's parallel
     // assignment overwrites its slot, reachable only through the list being
@@ -587,6 +684,49 @@ std::vector<std::uint8_t> le_bytes(std::uint64_t bits, unsigned bytes) {
 
 } // namespace
 
+NEURA_TEST(heap, trim_edge_kernels_match_the_c_implementation_and_charge_at_the_exit) {
+    const std::vector<std::string> cases{
+        "", "untouched", "\t\n\v\f\r ", std::string{"\0 \t", 3}, " \té\v", "\xc2\xa0",
+        std::string(64, ' '), "\r" + std::string(126, 'a') + "\n",
+    };
+    for (const auto& bytes : cases) {
+        const neura_text view{reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()};
+        for (const bool prefix : {false, true}) {
+            nvr::Image image;
+            image.types = {{Kind::Void}, {Kind::Text}, {Kind::Signed, 64}};
+            image.graphs = {nvr::Graph{}};
+            image.constants.push_back({1, std::vector<std::uint8_t>(bytes.begin(), bytes.end())});
+            image.kernels = {{prefix ? "neura.text.space_prefix_length" : "neura.text.space_suffix_start", 1, {1}, 2}};
+            nvr::Function function;
+            function.result_type = 2;
+            function.frame_types = {2};
+            function.blocks = {state_block(Op::Kernel, 1, 0, {{ValueKind::Constant, 1, 0}}),
+                               return_block({{ValueKind::Slot, 2, 0}})};
+            image.functions = {std::move(function)};
+            add_entry(image);
+            image = nvr::load(nvr::encode(image));
+            const auto expected = prefix ? neura_k_text_space_prefix_length(view) : neura_k_text_space_suffix_start(view);
+            const std::uint64_t cost = 1 + bytes.size() / 64;
+            for (std::uint64_t budget = 1; budget <= cost + 2; ++budget) {
+                nvm::RunLimits limits;
+                limits.max_steps = budget;
+                nvm::Execution run(image, 0, std::span<const std::uint64_t>{}, limits);
+                const auto event = run.advance();
+                if (budget == cost + 2) {
+                    check(event.kind == nvm::Event::Kind::Completed, describe_event(event, image));
+                    check_equal(event.result, static_cast<std::uint64_t>(expected), "trim edge offset");
+                    check_equal(run.steps(), cost + 2, "two blocks plus the kernel charge");
+                } else {
+                    check(event.kind == nvm::Event::Kind::Trapped && event.trap.kind == nvm::TrapKind::StepLimit,
+                          "trim edge budget trap");
+                    check_equal(event.trap.block, budget <= cost ? 0U : 1U, "trim edge budget location");
+                    check_equal(run.steps(), budget <= cost ? std::uint64_t{1} : cost + 1, "no partial kernel charge");
+                }
+            }
+        }
+    }
+}
+
 NEURA_TEST(heap, narrow_read_only_kernel_views_run_in_place) {
     // types: 0 void, 1 uint8, 2 List<uint8>, 3 uint32, 4 uint8[], 5 int64,
     // 6 List<int64>
@@ -634,6 +774,86 @@ NEURA_TEST(heap, narrow_read_only_kernel_views_run_in_place) {
         check(run.event.kind == nvm::Event::Kind::Completed, std::string(c.label) + ": " + describe_event(run.event, image));
         check_equal(run.event.result, std::uint64_t{c.expected}, std::string(c.label) + ": the kernel's result");
         check_equal(run.in_place, std::uint64_t{1}, std::string(c.label) + ": the view is passed in place");
+    }
+}
+
+NEURA_TEST(heap, utf8_conversion_preserves_a_dying_source_and_both_allocation_limits) {
+    nvr::Image image;
+    image.types = {{Kind::Void}, {Kind::Bool}, {Kind::Text}, {Kind::Unsigned, 8}, {Kind::List, 0, 3},
+                   {Kind::Object, 0, 0}, {Kind::Unsigned, 64}};
+    image.layouts = {{nvr::absent, {1, 2}}};
+    image.graphs = {nvr::Graph{}};
+    image.constants = {{6, le_bytes(128, 8)}, {3, {'x'}}};
+    // The assignment overwrites the only slot holding the 128 input bytes
+    // before the state allocation can collect. Its empty replacement costs
+    // one cell. The result text costs 129 cells and the box three more.
+    const nvr::Value source{ValueKind::Slot, 4, 0}, spare{ValueKind::Slot, 4, 1};
+    auto convert = state_block(Op::TextFromUtf8, 3, 2, {source});
+    convert.exits[0].assignments = {{0, spare}};
+    nvr::Function function;
+    function.result_type = 6;
+    function.frame_types = {4, 4, 5, 2, 6};
+    function.blocks = {state_block(Op::RepeatCollection, 1, 0, {{ValueKind::Constant, 6, 0}, {ValueKind::Constant, 3, 1}}, 4),
+                       state_block(Op::AllocateCollection, 2, 1, {}, 4), std::move(convert),
+                       state_block(Op::ReadField, 4, 3, {{ValueKind::Slot, 5, 2}}, 1),
+                       state_block(Op::ReadLength, 5, 4, {{ValueKind::Slot, 2, 3}}),
+                       return_block({{ValueKind::Slot, 6, 4}})};
+    image.functions = {std::move(function)};
+    add_entry(image);
+    image = nvr::load(nvr::encode(image));
+    for (const bool valid : {true, false}) {
+        image.constants[1].payload[0] = valid ? 'x' : 0xff;
+        for (std::uint8_t tier = 0; tier <= 2; ++tier) {
+            for (const auto handles : {2U, 3U, 4U}) {
+                for (const auto cells : {132U, 133U}) {
+                    nvm::RunLimits limits;
+                    limits.tier = tier;
+                    limits.max_handles = handles;
+                    limits.max_heap_cells = cells;
+                    nvm::Execution run(image, 0, std::span<const std::uint64_t>{}, limits);
+                    const auto event = run.advance();
+                    if (handles < 4 || (valid && cells < 133)) {
+                        check(event.kind == nvm::Event::Kind::Trapped && event.trap.block == 2,
+                              "conversion traps at the state exit");
+                        check(event.trap.kind == (handles < 4 ? nvm::TrapKind::HandleLimit : nvm::TrapKind::HeapLimit),
+                              "conversion reports the original resource");
+                    } else {
+                        check(event.kind == nvm::Event::Kind::Completed, describe_event(event, image));
+                        check_equal(event.result, valid ? std::uint64_t{128} : std::uint64_t{0}, "text byte length");
+                    }
+                }
+            }
+        }
+    }
+}
+
+NEURA_TEST(heap, a_repeated_utf8_snapshot_observes_a_same_length_mutation) {
+    nvr::Image image;
+    image.types = {{Kind::Void}, {Kind::Bool}, {Kind::Text}, {Kind::Unsigned, 8}, {Kind::List, 0, 3},
+                   {Kind::Object, 0, 0}, {Kind::Unsigned, 64}};
+    image.layouts = {{nvr::absent, {1, 2}}};
+    image.graphs = {nvr::Graph{}};
+    image.constants = {{6, le_bytes(64, 8)}, {3, {'x'}}, {6, le_bytes(0, 8)}, {3, {0xff}}};
+    const nvr::Value source{ValueKind::Slot, 4, 0}, result{ValueKind::Slot, 5, 1};
+    nvr::Function function;
+    function.result_type = 1;
+    function.frame_types = {4, 5, 1};
+    function.blocks = {state_block(Op::RepeatCollection, 1, 0, {{ValueKind::Constant, 6, 0}, {ValueKind::Constant, 3, 1}}, 4),
+                       state_block(Op::TextFromUtf8, 2, 1, {source}),
+                       state_block(Op::TextFromUtf8, 3, 1, {source}),
+                       state_block(Op::WriteElement, 4, nvr::absent, {source, {ValueKind::Constant, 6, 2}, {ValueKind::Constant, 3, 3}}),
+                       state_block(Op::TextFromUtf8, 5, 1, {source}),
+                       state_block(Op::ReadField, 6, 2, {result}), return_block({{ValueKind::Slot, 1, 2}})};
+    image.functions = {std::move(function)};
+    add_entry(image);
+    image = nvr::load(nvr::encode(image));
+    for (int repeat = 0; repeat < 2; ++repeat) {
+        nvm::Execution run(image, 0, std::span<const std::uint64_t>{});
+        const auto event = run.advance();
+        check(event.kind == nvm::Event::Kind::Completed, describe_event(event, image));
+        check_equal(event.result, std::uint64_t{0}, "an indexed write invalidates the previous byte proof");
+        check_equal(run.text_allocations(), std::uint64_t{3}, "three logical text allocations");
+        check_equal(run.text_bytes_copied(), std::uint64_t{64}, "only the first valid snapshot copies bytes");
     }
 }
 

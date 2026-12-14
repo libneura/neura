@@ -28,8 +28,17 @@ std::string_view describe(LoadError::Kind kind) {
 
 bool valid_utf8(std::string_view bytes) {
     std::size_t i = 0;
-    while (i < bytes.size()) {
-        const auto lead = static_cast<unsigned char>(bytes[i]);
+    const auto n = bytes.size();
+    const auto* data = bytes.data();
+    while (i < n) {
+        while (i + 8 <= n) {
+            std::uint64_t word = 0;
+            std::memcpy(&word, data + i, 8);
+            if ((word & 0x8080808080808080ULL) != 0) break;
+            i += 8;
+        }
+        if (i >= n) break;
+        const auto lead = static_cast<unsigned char>(data[i]);
         if (lead < 0x80) {
             ++i;
             continue;

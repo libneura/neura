@@ -207,6 +207,17 @@ void Assembler::encode(const Encoding& e, unsigned reg, const RawRm& rm) {
 void Assembler::data8(std::uint8_t value) { byte(value); }
 void Assembler::data16(std::uint16_t value) { immediate(value, 2); }
 void Assembler::data32(std::uint32_t value) { immediate(value, 4); }
+
+void Assembler::data32_offset(Label target, Label base) {
+    require(base.id < labels_.size() && labels_[base.id].bound && labels_[base.id].marks == marks_.size(),
+            "an offset table has a bound base in the same block of data");
+    // reference() is relative to the word's end. The distance from the
+    // base to that end is fixed while preceding branches and padding relax.
+    const auto distance = raw_.size() - labels_[base.id].position + 4;
+    require(distance <= 0x7fffffffU, "an offset table larger than 2 GiB");
+    reference(target, 0, static_cast<std::int32_t>(distance));
+}
+
 void Assembler::data64(std::uint64_t value) { immediate(static_cast<std::int64_t>(value), 8); }
 
 void Assembler::data(const void* bytes, std::size_t count) {

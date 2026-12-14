@@ -18,28 +18,15 @@
 //   them cover the inlined blocks once the lengths are recomputed, and C
 //   counts every inlined block as the reference does.
 //
-// What is inlined (the limits of design 5.8, measured in program ops and
-// image blocks): the callee has a published function program whose entry 0
-// is at block 0 and reads only parameters, is not on the inline chain, sits at
-// most 4 levels deep, has at most 64 blocks and 400 ops after its own
-// inlining, and keeps the native program within 8 times the root's ops and
-// 20000. After its own inlining it has no Helper, no Call, no Leave and no
-// write-back: inlined code writes a frame only on the slow path of an
-// allocation or append (AllocObject, Append), which materializes every frame
-// of its state, runs the helper, and leaves at the helper's resume block. Its arguments and return
-// values fit the types of the slots they go to. A callee whose function has a storage region
-// operation (NVR 1.7), lifted or not, is never inlined: its regions belong to its own frame,
-// which only a call pushes, and its Return releases them through the return helper. Host, scheduler and message
-// exits are deoptimizations in function programs already.
+// The limits below apply after nested inlining. A callee must enter at
+// block 0, read only parameters there and fit the caller's argument and
+// result slots. A partial clone ends at a replayable block before the call
+// or helper commits. Region operations always execute with a real frame.
 //
-// Dispatch and closure sites: the exits the recorded tags select (at most 6,
-// not megamorphic) whose callees each pass those rules with at most 8 blocks
-// have their calls inlined, and a chain of class tests, one per recorded tag
-// in recording order, jumps to the exit's code before the generic Dispatch,
-// which every other tag reaches as before: a miss never deoptimizes. A table
-// with exactly one entry can use the direct-call limit. It still selects
-// the inlined call through the original dispatch. Wider calls and callees
-// with outlined helpers also pay separate caller and program growth limits.
+// Profiled dispatch sites test eligible recorded tags in order and fall
+// back to the original dispatch. Megamorphic sites have a smaller budget.
+// A single-entry table keeps the original dispatch check and can use the
+// direct-call limits without profiling.
 #include "tier3.hpp"
 
 #include "tier3_passes.hpp"
@@ -80,13 +67,25 @@ bool DispatchRecord::read(std::vector<std::uint64_t>& out) const {
     return true;
 }
 
+void DispatchRecord::read_recorded(std::vector<std::uint64_t>& out) const {
+    out.clear();
+    for (const auto& entry : tags) {
+        const auto held = entry.load(std::memory_order_relaxed);
+        if (held == 0) break;
+        out.push_back(held - 1);
+    }
+}
+
 namespace {
 
 constexpr std::uint32_t max_depth = 4;
-constexpr std::uint64_t max_callee_blocks = 64;
-constexpr std::uint64_t max_callee_ops = 400;
+constexpr std::uint64_t max_callee_blocks = 128;
+constexpr std::uint64_t max_callee_ops = 600;
 constexpr std::uint64_t max_dispatch_blocks = 8;
+constexpr std::uint64_t max_megamorphic_leaf_blocks = 4;
+constexpr std::uint64_t max_megamorphic_leaf_ops = 24;
 constexpr std::size_t max_class_exits = 6;
+constexpr std::size_t max_megamorphic_class_exits = 4;
 constexpr std::uint64_t max_total_ops = 20000;
 constexpr std::uint64_t max_growth = 8;
 constexpr std::uint64_t max_extended_caller_cost = 6000;
@@ -242,7 +241,8 @@ public:
 
     void run(Function& root) {
         const auto own = size_of(*root.region);
-        limit_ = std::min<std::uint64_t>(max_growth * own.ops, max_total_ops);
+        limit_ = std::min<std::uint64_t>(std::max<std::uint64_t>(max_growth * own.ops, 2 * max_callee_ops),
+                                         max_total_ops);
         total_ = own.ops;
         std::vector<std::uint32_t> chain{root.function};
         inline_into(root, chain, 0, own);
@@ -376,6 +376,7 @@ private:
         std::vector<std::uint32_t> exits;
         std::vector<std::pair<std::uint64_t, std::uint32_t>> tests;
         const bool monomorphic = table.exits.size() == 1;
+        bool megamorphic = false;
         if (monomorphic) {
             exits.push_back(table.exits.front().second);
         } else {
@@ -383,7 +384,10 @@ private:
             const auto* record = source_.record ? source_.record(*f.programs[program], index) : nullptr;
             std::vector<std::uint64_t> tags;
             if (record == nullptr) return refuse("no dispatch profile");
-            if (!record->read(tags)) return refuse("too many receiver classes");
+            if (!record->read(tags)) {
+                megamorphic = true;
+                record->read_recorded(tags);
+            }
             for (const auto tag : tags) {
                 const auto found = std::lower_bound(table.exits.begin(), table.exits.end(), tag,
                                                     [](const auto& entry, std::uint64_t key) { return entry.first < key; });
@@ -391,35 +395,54 @@ private:
                 tests.emplace_back(tag, found->second);
                 if (std::find(exits.begin(), exits.end(), found->second) == exits.end()) exits.push_back(found->second);
             }
-            if (exits.size() > max_class_exits) return refuse("too many dispatch exits");
+            if (!megamorphic && exits.size() > max_class_exits) return refuse("too many dispatch exits");
         }
-        if (exits.empty()) return refuse("no profiled dispatch target");
-        // Every exit's callee must pass, or nothing is inlined here.
+        if (exits.empty()) return refuse(megamorphic ? "too many receiver classes" : "no profiled dispatch target");
+        // Every accepted arm keeps the original generic dispatch as the
+        // fallback for unprofiled or ineligible calls. For megamorphic sites,
+        // only tiny pure leaf arms (e.g. constant/field getters) are class-tested.
         std::vector<std::pair<CallSite, Callee>> chosen;
         Size added;
         bool extends_caller = false;
         bool extends_program = false;
-        const auto block_limit = monomorphic ? max_callee_blocks : max_dispatch_blocks;
+        std::vector<std::uint32_t> accepted;
+        const auto block_limit = monomorphic ? max_callee_blocks
+                                             : megamorphic ? max_megamorphic_leaf_blocks : max_dispatch_blocks;
         for (const auto exit : exits) {
+            if (megamorphic && chosen.size() >= max_megamorphic_class_exits) break;
             if (exit == table.fallback || exit >= f.blocks[d].succs.size()) {
-                return refuse("unsupported dispatch exit");
+                if (!megamorphic) refuse("unsupported dispatch exit");
+                continue;
             }
             const auto block = f.blocks[d].succs[exit];
             const auto site = call_site(f, block);
             if (!site || f.blocks[block].preds.size() != 1 || f.insts[f.blocks[block].insts.front()].op == Op::Phi) {
-                return refuse("unsupported dispatch exit");
+                if (!megamorphic) refuse("unsupported dispatch exit");
+                continue;
             }
             const auto callee =
                 prepare(static_cast<std::uint32_t>(f.insts[site->call].imm), chain, level + 1, block_limit);
-            if (!callee) return;
-            if (!compatible(f, *site, *callee->ir)) return refuse("arguments or results do not fit");
+            if (!callee) continue;
+            if (megamorphic && (callee->outlines_helper || callee->size.ops > max_megamorphic_leaf_ops)) continue;
+            if (!compatible(f, *site, *callee->ir)) {
+                if (!megamorphic) refuse("arguments or results do not fit");
+                continue;
+            }
+            accepted.push_back(exit);
             added.ops += callee->size.ops;
             added.blocks += callee->size.blocks;
-            extends_caller |= callee->outlines_helper || callee->size.blocks > max_dispatch_blocks;
+            extends_caller |= callee->outlines_helper || (!monomorphic && callee->size.blocks > max_dispatch_blocks);
             extends_program |= callee->size.extended != 0;
             chosen.emplace_back(*site, *callee);
         }
-        // A dispatch is accepted as a group. If an extension enables one
+        if (chosen.empty()) {
+            if (megamorphic) refuse("too many receiver classes");
+            return;
+        }
+        std::erase_if(tests, [&](const auto& test) {
+            return std::find(accepted.begin(), accepted.end(), test.second) == accepted.end();
+        });
+        // The accepted subset is budgeted together. If an extension enables one
         // arm, charge the whole group and its additional class tests.
         Growth growth;
         if (extends_caller || extends_program) {
@@ -471,7 +494,7 @@ private:
         for (const auto slot : program->entries.front().reads) {
             if (slot >= program->parameter_count) return reject("callee entry reads non-parameters");
         }
-        if (uses_storage_regions(image_.functions.at(function))) return reject("callee uses storage regions");
+        const bool has_regions = uses_storage_regions(image_.functions.at(function));
         const auto base = size_of(*program);
         if (base.blocks > max_blocks) return reject("callee block limit");
         if (base.ops > max_callee_ops) return reject("callee operation limit");
@@ -480,7 +503,7 @@ private:
         key.push_back(level);
         const auto [found, inserted] = prepared_.try_emplace(std::move(key));
         auto& prepared = found->second;
-        if (inserted) {
+        if (inserted && !has_regions) {
             auto built = build_inline_callee(image_, *program);
             if (!built.program) {
                 prepared.refusal = "callee could not be lowered";
@@ -499,6 +522,23 @@ private:
                 }
             }
         }
+        if (inserted && !prepared.callee && base.blocks <= 24 && base.ops <= 160) {
+            // Try the bounded partial clone only after ordinary inlining failed.
+            // No nested expansion on this retry. A real return must remain
+            // reachable from entry; V11 still forbids executing any region
+            // operation inside a virtual frame.
+            auto built = build_inline_callee(image_, *program, false, true);
+            if (built.program) {
+                auto& ir = built.program->ir;
+                restrict_to_function_entry(ir);
+                const bool returns = std::ranges::any_of(ir.insts, [](const Inst& in) { return in.op == Op::Return; });
+                if (returns && ir.outlined_helper_exits > 0 && ir.outlined_helper_exits <= 4 && inlinable(ir)) {
+                    prepared.refusal = nullptr;
+                    prepared.callee = Callee{std::make_shared<const Function>(std::move(ir)), base, true};
+                }
+            }
+        }
+        if (inserted && has_regions && !prepared.callee) prepared.refusal = "callee uses storage regions";
         if (prepared.refusal) return reject(prepared.refusal);
         if (prepared.callee->size.blocks > max_blocks) return reject("callee block limit after nested inlining");
         return prepared.callee;
@@ -634,7 +674,17 @@ private:
         const auto oe = static_cast<std::uint32_t>(f.exits.size());
         const auto od = static_cast<std::uint32_t>(f.dispatch_tables.size());
         const auto op = static_cast<std::uint32_t>(f.programs.size());
-        const auto ot = static_cast<std::uint32_t>(f.type_tests.size());
+        std::vector<std::uint32_t> type_test_map;
+        type_test_map.reserve(g.type_tests.size());
+        for (const auto& test : g.type_tests) {
+            const auto found = std::find(f.type_tests.begin(), f.type_tests.end(), test);
+            if (found != f.type_tests.end()) {
+                type_test_map.push_back(static_cast<std::uint32_t>(found - f.type_tests.begin()));
+            } else {
+                type_test_map.push_back(static_cast<std::uint32_t>(f.type_tests.size()));
+                f.type_tests.push_back(test);
+            }
+        }
         const auto entry = g.entries.front().ir_block;
 
         // What the callee's entry values are here: the arguments for its
@@ -705,13 +755,12 @@ private:
             // kernels see the caller's K, which does not change in it.
             if (in.op == Op::Budget && in.operands[1] == none) in.operands[1] = kernel;
             if (in.op == Op::Return && in.operands[2] == none) in.operands[2] = kernel;
-            // The callee's type tests follow the caller's.
-            if (in.op == Op::CheckKind || in.op == Op::TestKind) in.imm += ot;
+            // Reuse matching caller type tests so GVN merges CheckKind across inlined calls.
+            if (in.op == Op::CheckKind || in.op == Op::TestKind) in.imm = type_test_map.at(in.imm);
             f.insts.push_back(std::move(in));
         }
         f.exits.insert(f.exits.end(), g.exits.begin(), g.exits.end());
         f.dispatch_tables.insert(f.dispatch_tables.end(), g.dispatch_tables.begin(), g.dispatch_tables.end());
-        f.type_tests.insert(f.type_tests.end(), g.type_tests.begin(), g.type_tests.end());
         for (const auto& [program, table] : g.dispatch_origins) f.dispatch_origins.emplace_back(program + op, table);
         f.programs.insert(f.programs.end(), g.programs.begin(), g.programs.end());
         f.call_frames.insert(g.call_frames.begin(), g.call_frames.end());

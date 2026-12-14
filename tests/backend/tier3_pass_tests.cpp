@@ -2445,6 +2445,301 @@ NEURA_TEST(tier3, the_passes_leave_every_function_program_of_the_test_programs_w
     }
 }
 
+NEURA_TEST(tier3, rotated_loop_promotes_elements_and_backs_off_on_alias_and_limits) {
+    if (!programs_run()) return;
+    const auto image = build_program({backend_dir(environment) / "tier3" / "loop-promote.nra"});
+    const auto names = nvr::decode_names(image);
+    check(names.has_value(), "loop-promote image names its functions");
+    const auto acc_it = std::ranges::find_if(names->functions, [](const std::string& name) {
+        return name == "accumulate" || name.ends_with(".accumulate");
+    });
+    check(acc_it != names->functions.end(), "loop-promote has accumulate");
+    const auto acc_fn = static_cast<std::uint32_t>(acc_it - names->functions.begin());
+
+    // Verify IR transforms on accumulate: LoopReserve, alias guard, and element promotion.
+    {
+        auto options = native_options();
+        options.tier3 = nvm::TierOptions::Tier3::Off;
+        nvm::TierCache cache(image, options);
+        run_captured(image, limits_at(2, &cache), std::nullopt, {"disjoint", "8"});
+        const auto programs = build_all(image, cache);
+        const auto built = std::ranges::find_if(programs, [&](const Built& item) { return item.function == acc_fn; });
+        check(built != programs.end() && built->result.program, "accumulate has Tier 3 IR");
+        auto ir = built->result.program->ir;
+        t3::optimize(image, ir, true);
+        const auto violations = t3::verify(image, ir);
+        check(violations.empty(), "accumulate verifies: " + (violations.empty() ? "" : violations.front()));
+        check(ir.pass_counts["licm.rotated_counted_loop"] > 0, "accumulate rotates and reserves loop budget");
+        check(ir.pass_counts["licm.alias_guard"] > 0, "accumulate emits preheader alias guard");
+        check(ir.pass_counts["licm.promoted_element"] > 0, "accumulate promotes acc[idx]");
+
+        const auto budget = std::ranges::find_if(ir.insts, [](const t3::Inst& in) {
+            return in.op == t3::Op::Budget && (in.flags & t3::LoopReserve) != 0;
+        });
+        check(budget != ir.insts.end(), "accumulate has a loop reservation");
+        const auto id = static_cast<std::uint32_t>(budget - ir.insts.begin());
+        const auto amount = budget->operands[2];
+        check(amount != t3::none && ir.insts[amount].op == t3::Op::Lift &&
+                  ir.insts[amount].lifted.op == Opcode::Multiply,
+              "accumulate reserves a dynamic product of trips and steps");
+        const auto per_trip = ir.insts[amount].operands[1];
+        check(ir.insts[per_trip].op == t3::Op::Const && ir.insts[per_trip].imm > 1,
+              "a trip costs more than one step");
+        const auto rejects = [&](auto mutate, const char* rule, const char* reason) {
+            auto broken = ir;
+            mutate(broken);
+            const auto errors = t3::verify(image, broken);
+            check(std::ranges::any_of(errors, [&](const std::string& s) { return s.starts_with(rule); }), reason);
+        };
+        rejects([&](t3::Function& f) { f.insts[id].operands[2] = t3::none; }, "V2:",
+                "a loop reservation needs a dynamic operand");
+        rejects([&](t3::Function& f) {
+            auto& in = f.insts[amount];
+            in.op = t3::Op::Const;
+            in.imm = 0;
+            std::ranges::fill(in.operands, t3::none);
+        }, "V8: reserved loop header", "a zero reservation does not cover the loop");
+        rejects([&](t3::Function& f) { f.insts[per_trip].imm = 1; }, "V8: reserved loop header",
+                "a positive reservation must cover every charged step of a trip");
+        rejects([&](t3::Function& f) { f.insts[amount].operands[0] = per_trip; }, "V8: reserved loop header",
+                "the multiplier must be the trip count proved by the loop bounds");
+        rejects([&](t3::Function& f) { f.insts[id].flags &= ~t3::LoopReserve; }, "V8: reserved loop header",
+                "an ordinary budget cannot cover an unchecked backedge");
+    }
+
+    // Disjoint, aliased (guard failure + preflight back-off), and 0-trip runs must match Tier 0.
+    for (const auto& args : std::vector<std::vector<std::string>>{{"disjoint", "8"}, {"alias", "8"}, {"zero", "0"}}) {
+        nvm::TierCache cache(image, native_options(1, true));
+        compare_with_tier_0(image, cache, "loop-promote " + args[0], args);
+    }
+
+    // Step-limit sweep on disjoint and aliased runs must match Tier 0 at every limit.
+    for (const auto& mode : std::vector<std::string>{"disjoint", "alias"}) {
+        const auto steps = run_captured(image, limits_at(0), std::nullopt, {mode, "4"}).result.steps;
+        nvm::TierCache cache(image, native_options(1, true));
+        for (const auto limit : limit_points(steps)) {
+            const Adjust set = [&](nvm::RunLimits& limits) { limits.max_steps = limit; };
+            compare_with_tier_0(image, cache, "loop-promote " + mode + " limit " + std::to_string(limit), {mode, "4"}, set);
+        }
+    }
+}
+
+NEURA_TEST(tier3, inclusive_loop_reservations_verify_before_and_after_constant_folding) {
+    for (const bool constant_bound : {false, true}) {
+        LoopOptions options;
+        options.test = Opcode::LessEqual;
+        options.start_at_zero = constant_bound;
+        options.middle_entry = false;
+        auto loop = counted_loop(options, [&](Loop& l) {
+            auto& ir = l.ir;
+            ir.budget(l.body, l.c, l.body_state);
+            l.next = ir.lift(l.body, Opcode::AddWrapping, true, l.i, ir.konst(l.body, 1));
+        });
+        auto& ir = loop->ir;
+        if (constant_bound) {
+            auto& bound = ir.f.insts[loop->first.slot[1]];
+            bound.op = t3::Op::Const;
+            bound.imm = 4;
+        } else {
+            // Value numbering can reuse an earlier trip count and product.
+            const auto b = loop->first.block;
+            const auto jump = ir.f.blocks[b].insts.size() - 1;
+            const auto seed = ir.convert(b, 32, true, 64, true, loop->first.slot[0], false, t3::none);
+            const auto limit = ir.convert(b, 32, true, 64, true, loop->first.slot[1], false, t3::none);
+            const auto one = ir.konst(b, 1, 64);
+            const auto distance = ir.lift(b, Opcode::SubtractWrapping, false, limit, seed, false, t3::none, 64);
+            const auto trips = ir.lift(b, Opcode::AddWrapping, false, distance, one, false, t3::none, 64);
+            ir.lift(b, Opcode::Multiply, false, trips, one, false, t3::none, 64);
+            auto& insts = ir.f.blocks[b].insts;
+            std::rotate(insts.begin() + jump, insts.begin() + jump + 1, insts.end());
+        }
+        ir.expect_valid("before rotation");
+        t3::optimize(ir.image, ir.f, true);
+        const auto budget = std::ranges::find_if(ir.f.insts, [](const t3::Inst& in) {
+            return in.op == t3::Op::Budget && (in.flags & t3::LoopReserve) != 0;
+        });
+        check(budget != ir.f.insts.end(), "the inclusive loop rotates");
+        auto& amount = ir.f.insts[budget->operands[2]];
+        if (constant_bound) {
+            check(amount.op == t3::Op::Const && amount.imm == 5, "the inclusive loop reserves five one-step trips");
+            amount.imm = 4;
+            const auto errors = ir.violations();
+            check(std::ranges::any_of(errors, [](const std::string& s) { return s.starts_with("V8: reserved loop header"); }),
+                  "a folded reservation still needs to cover the inclusive endpoint");
+        } else {
+            check(amount.op == t3::Op::Lift && amount.lifted.op == Opcode::Multiply &&
+                      ir.f.blocks[ir.block_of(budget->operands[2])].entry != t3::none,
+                  "the inclusive dynamic reservation reuses the dominating product");
+        }
+    }
+}
+
+NEURA_TEST(tier3, scaled_induction_has_unsigned_endpoint_guards_and_an_original_frame_on_failure) {
+    for (const bool backoff : {false, true}) {
+        LoopOptions options;
+        options.middle_entry = true;
+        std::uint32_t product = t3::none;
+        auto l = counted_loop(options, [&](Loop& loop) {
+            auto& ir = loop.ir;
+            product = ir.lift(loop.body, Opcode::Multiply, true, loop.i, ir.konst(loop.body, 17), true, loop.body_state);
+            increment(loop, options.width);
+        });
+        const t3::LoopSite disabled[] = {{0, 1}};
+        auto& ir = l->ir;
+        ir.expect_valid("before strength reduction");
+        d3::reduce_induction_products(ir.f, ir.counts,
+                                      backoff ? std::span<const t3::LoopSite>(disabled) : std::span<const t3::LoopSite>{});
+        ir.expect_valid("after strength reduction");
+        if (backoff) {
+            check(ir.f.insts[product].op == t3::Op::Lift, "a checked header keeps the original multiplication");
+            continue;
+        }
+        const auto p = preheader_of(ir, l->head);
+        check(p != t3::none && ir.block_of(product) == l->head && ir.f.insts[product].op == t3::Op::Phi,
+              "a scaled induction phi replaces the multiplication");
+        std::size_t endpoints = 0;
+        for (const auto id : ir.f.blocks[p].insts) {
+            const auto& guard = ir.f.insts[id];
+            if (guard.op != t3::Op::Guard) continue;
+            const auto& test = ir.f.insts[guard.operands[0]];
+            if (test.lifted.op != Opcode::LessEqual || test.lifted.is_signed) continue;
+            check_equal(ir.f.insts[test.operands[1]].imm, std::uint64_t{2147483647} / 17, "safe endpoint");
+            check(ir.f.states[guard.state].loop_preflight && ir.f.states[guard.state].block == 1,
+                  "a failing guard resumes at the original loop header");
+            ++endpoints;
+        }
+        check_equal(endpoints, std::size_t{2}, "the OSR seed and exclusive loop limit both fit");
+    }
+}
+
+struct ScalarLoopEnding {
+    std::array<std::uint64_t, 2> slots;
+    std::array<std::uint8_t, 2> flags{1, 1};
+    std::uint32_t block = t3::none;
+    std::uint64_t steps = 0;
+    t3::Reason reason = t3::Reason::Exits;
+    bool operator==(const ScalarLoopEnding&) const = default;
+};
+
+ScalarLoopEnding run_scalar_loop(const t3::Function& f, std::uint32_t entry, std::uint64_t initial,
+                                 std::uint64_t limit, std::uint64_t already = 0) {
+    t3::Program program;
+    program.ir = f;
+    ScalarLoopEnding result{{initial, limit}};
+    t3::Helpers hooks{};
+    hooks.frame = [](t3::Context* ctx, std::uint64_t** slots, std::uint8_t** flags) {
+        auto& run = *static_cast<ScalarLoopEnding*>(ctx->owner);
+        *slots = run.slots.data();
+        *flags = run.flags.data();
+    };
+    hooks.deoptimize = [](t3::Context* ctx, const t3::Function* fn, std::uint32_t id, t3::Reason reason,
+                         const std::uint64_t* values) {
+        auto& run = *static_cast<ScalarLoopEnding*>(ctx->owner);
+        const auto& state = fn->states[id];
+        run.block = state.block;
+        run.steps = values[state.blocks];
+        run.reason = reason;
+        for (std::size_t i = 0; i < state.slots.size(); ++i) {
+            const auto slot = state.slots[i];
+            if (slot.kind == t3::StateSlot::Kind::Value) run.slots[i] = values[slot.value];
+            if (slot.kind == t3::StateSlot::Kind::Const) run.slots[i] = slot.value;
+            const auto flag = state.flags[i];
+            if (flag.kind == t3::StateFlag::Kind::One) run.flags[i] = 1;
+            if (flag.kind == t3::StateFlag::Kind::Value) run.flags[i] = values[flag.value] & 1U;
+        }
+    };
+    t3::Context ctx;
+    ctx.owner = &result;
+    ctx.helpers = &hooks;
+    ctx.room = ~std::uint64_t{0};
+    ctx.C = already;
+    check(t3::interpret(ctx, program, entry, false).outcome == t3::Outcome::Deopt,
+          "the synthetic exit or a recovery checkpoint ended execution");
+    return result;
+}
+
+NEURA_TEST(tier3, a_scaled_product_recovers_the_original_direct_or_osr_frame_on_overflow) {
+    // 1. Constant-factor induction product (i * 3) with downstream trap recovery.
+    {
+        LoopOptions options;
+        options.width = 8;
+        auto l = counted_loop(options, [&](Loop& loop) {
+            auto& ir = loop.ir;
+            const auto factor = ir.konst(loop.body, 3);
+            loop.index = ir.lift(loop.body, Opcode::Multiply, true, loop.i, factor, true, loop.body_state);
+            const auto nine = ir.konst(loop.body, 9);
+            const auto divisor = ir.lift(loop.body, Opcode::Subtract, true, nine, loop.index);
+            const auto guarded_state = ir.state(2, loop.c, {{0, loop.i}, {1, loop.index}});
+            ir.f.states[guarded_state].flags[1] = {t3::StateFlag::Kind::One, 0};
+            ir.lift(loop.body, Opcode::Divide, true, nine, divisor, true, guarded_state);
+            increment(loop, options.width);
+        });
+        const auto before = l->ir.f;
+        d3::reduce_induction_products(l->ir.f, l->ir.counts);
+        l->ir.expect_valid("constant scaled product");
+        check_equal(l->ir.count_of("strength.induction_product"), std::uint64_t{1}, "the checked product is reduced");
+        for (const auto entry : {0U, 1U}) {
+            for (const auto& [start, end] : std::array<std::pair<unsigned, unsigned>, 7>{{
+                    {0, 0}, {1, 2}, {0, 5}, {3, 4}, {41, 42}, {41, 44}, {255, 4}}}) {
+                const auto expected = run_scalar_loop(before, entry, start, end);
+                auto actual = run_scalar_loop(l->ir.f, entry, start, end);
+                if (actual.reason == t3::Reason::Guards) {
+                    check_equal(actual.block, 1U, "a rejected preflight resumed the original header");
+                    check_equal(actual.slots[0], static_cast<std::uint64_t>(start), "the direct/OSR seed is unmodified");
+                    check_equal(actual.slots[1], static_cast<std::uint64_t>(end), "the original loop limit is visible");
+                    actual = run_scalar_loop(before, 1, actual.slots[0], actual.slots[1], actual.steps);
+                }
+                check(actual == expected, "same exit or arithmetic failure, logical count, slots and flags");
+            }
+        }
+    }
+
+    // 2. Variable-factor fused product (i * n + 2) and checked offset (i + n).
+    {
+        LoopOptions options;
+        options.width = 8;
+        std::uint32_t mul_id = t3::none;
+        std::uint32_t fused_id = t3::none;
+        std::uint32_t off_id = t3::none;
+        auto l = counted_loop(options, [&](Loop& loop) {
+            auto& ir = loop.ir;
+            mul_id = ir.lift(loop.body, Opcode::Multiply, true, loop.i, loop.n, true, loop.body_state);
+            const auto two = ir.konst(loop.body, 2);
+            fused_id = ir.lift(loop.body, Opcode::Add, true, mul_id, two, true, loop.body_state);
+            off_id = ir.lift(loop.body, Opcode::Add, true, loop.i, loop.n, true, loop.body_state);
+            const auto fourteen = ir.konst(loop.body, 14);
+            const auto divisor = ir.lift(loop.body, Opcode::Subtract, true, fourteen, fused_id);
+            const auto guarded_state = ir.state(2, loop.c, {{0, off_id}, {1, fused_id}});
+            ir.f.states[guarded_state].flags[1] = {t3::StateFlag::Kind::One, 0};
+            ir.lift(loop.body, Opcode::Divide, true, fourteen, divisor, true, guarded_state);
+            increment(loop, options.width);
+        });
+        const auto before = l->ir.f;
+        d3::reduce_induction_products(l->ir.f, l->ir.counts);
+        l->ir.expect_valid("variable fused product and checked offset");
+        check_equal(l->ir.count_of("strength.induction_product"), std::uint64_t{1}, "variable product fused");
+        check_equal(l->ir.count_of("strength.induction_offset"), std::uint64_t{1}, "checked offset reduced");
+        check(l->ir.block_of(fused_id) == l->head && l->ir.f.insts[fused_id].op == t3::Op::Phi,
+              "fused product+offset became a header phi");
+        check(l->ir.block_of(off_id) == l->head && l->ir.f.insts[off_id].op == t3::Op::Phi,
+              "checked offset became a header phi");
+        for (const auto entry : {0U, 1U}) {
+            for (const auto& [start, end] : std::array<std::pair<unsigned, unsigned>, 8>{{
+                    {0, 0}, {0, 4}, {1, 5}, {2, 6}, {0, 11}, {0, 12}, {255, 4}, {0, 250}}}) {
+                const auto expected = run_scalar_loop(before, entry, start, end);
+                auto actual = run_scalar_loop(l->ir.f, entry, start, end);
+                if (actual.block == 1U &&
+                    (actual.reason == t3::Reason::Guards || actual.reason == t3::Reason::Checks)) {
+                    check_equal(actual.slots[0], static_cast<std::uint64_t>(start), "preflight keeps start");
+                    check_equal(actual.slots[1], static_cast<std::uint64_t>(end), "preflight keeps limit");
+                    actual = run_scalar_loop(before, 1, actual.slots[0], actual.slots[1], actual.steps);
+                }
+                check(actual == expected, "variable fused + offset matches reference on every input");
+            }
+        }
+    }
+}
+
 } // namespace
 
 } // namespace neura::testing

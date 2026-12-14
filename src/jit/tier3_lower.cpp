@@ -1294,8 +1294,12 @@ private:
             step.imm = in.imm;
             step.reason = static_cast<std::uint8_t>(t3::Reason::Budget);
             auto& inst = emit(std::move(step));
-            // K: C + (K - context.K) + P against the room.
+            // K: C + (K - context.K) + P against the room; LoopReserve also adds operands[2].
             if (in.operands[1] != t3::none) inst.uses.push_back(reg(vreg(in.operands[1])));
+            if ((in.flags & t3::LoopReserve) != 0 && in.operands[2] != t3::none) {
+                inst.uses.push_back(reg(vreg(in.operands[2])));
+                if (in.operands[1] != t3::none) inst.temps_gpr = 1;
+            }
             add_state(inst, in.state);
             return;
         }
@@ -1382,7 +1386,7 @@ private:
             // K, stored into the context before the call.
             if (in.operands[1] != t3::none) inst.uses.push_back(any(vreg(in.operands[1])));
             inst.defs.push_back(fixed(vreg(id), rax));
-            inst.clobbers_gpr = in.op == Op::Helper ? caller_saved_gpr : allocatable_gpr;
+            inst.clobbers_gpr = caller_saved_gpr;
             inst.clobbers_xmm = allocatable_xmm;
             inst.is_call = true;
             return;
@@ -1457,8 +1461,11 @@ private:
             Step step;
             step.kind = Kind::Switch;
             step.inst = id;
-            step.imm = f_.blocks[block_of_[id]].succs.size();
-            emit(std::move(step)).uses.push_back(reg(operand));
+            const auto count = f_.blocks[block_of_[id]].succs.size();
+            step.imm = count;
+            auto& inst = emit(std::move(step));
+            inst.uses.push_back(reg(operand));
+            if (count > 4) inst.temps_gpr = 1;
             return;
         }
         case Op::Dispatch: {
@@ -1474,7 +1481,16 @@ private:
             step.kind = Kind::Dispatch;
             step.inst = id;
             step.imm = in.imm;
-            emit(std::move(step)).uses.push_back(reg(operand));
+            const bool wide = table.exits.size() > 16 && table.exits.size() <= 0x7fffffffU / 16 &&
+                std::adjacent_find(table.exits.begin(), table.exits.end(), [](const auto& a, const auto& b) {
+                    return a.first >= b.first;
+                }) == table.exits.end();
+            const std::uint64_t span = wide ? table.exits.back().first - table.exits.front().first : 0;
+            const bool dense = wide && (span < 2 * table.exits.size() || (span < 4 * table.exits.size() && span < 256));
+            step.dense_dispatch = dense;
+            auto& inst = emit(std::move(step));
+            inst.uses.push_back(reg(operand));
+            if (wide) inst.temps_gpr = dense ? 1 : 3;
             return;
         }
         default: lower_heap(id, in); return;
@@ -1581,6 +1597,15 @@ private:
             inst.temps_gpr = 1;
             return;
         }
+        case Op::TextEqual: {
+            step.kind = Kind::TextEqual;
+            auto& inst = emit(std::move(step));
+            use(inst, 0);
+            use(inst, 1);
+            def(inst);
+            inst.temps_gpr = 3;
+            return;
+        }
         case Op::LoadTag:
         case Op::LoadField:
         case Op::LoadLength:
@@ -1603,10 +1628,13 @@ private:
         case Op::StoreElement: {
             if (in.imm != 1 && in.imm != 2 && in.imm != 4 && in.imm != 8) refuse("an element width out of range");
             step.kind = in.op == Op::LoadElement ? Kind::LoadElement : Kind::StoreElement;
+            const bool fixed_storage =
+                in.imm == 8 || (known(in.operands[2]) && known_value(in.operands[2]) == in.imm);
+            step.checked = fixed_storage;
             auto& inst = emit(std::move(step));
             use(inst, 0);
             use(inst, 1);
-            inst.uses.push_back(any(value(in.operands[2])));
+            if (!fixed_storage) inst.uses.push_back(any(value(in.operands[2])));
             if (in.op == Op::StoreElement) use(inst, 3);
             else def(inst);
             return;
@@ -1945,6 +1973,23 @@ private:
                 candidates[vreg_[x]].push_back(r);
             }
         }
+        // Propagate candidate frame slots backwards through phi chains (e.g.,
+        // rotated-loop exit-join phis feeding an outer-loop header phi). The
+        // liveness and Rule 4 checks below still prove every assigned home.
+        for (unsigned pass = 0; pass < 4; ++pass) {
+            for (const auto& block : fn.blocks) {
+                for (const auto& phi : block.phis) {
+                    const auto& dst = candidates[phi.def.id];
+                    if (dst.empty()) continue;
+                    for (const auto& in : phi.inputs) {
+                        if (in.id < nv && candidates[in.id].empty() && fn.classes[in.id] == fn.classes[phi.def.id] &&
+                            f_.insts[value_of_[in.id]].op == Op::Phi) {
+                            candidates[in.id] = dst;
+                        }
+                    }
+                }
+            }
+        }
         // A deferred float value (Function::frame_canon) may hold the
         // hardware's NaN, which no frame slot may hold where reference code
         // reads the frame (a spill can come after the write-back before a
@@ -2132,12 +2177,19 @@ unsigned lift_arity(const lift::Instruction& in) {
     }
 }
 
-bool constant_divisor(const lift::Instruction& in, std::uint64_t value) {
+bool magic_signed_divisor(const lift::Instruction& in, std::uint64_t value, bool fits_a) {
+    if (!fits_a || !in.is_signed || in.width > 32 || in.width < 2) return false;
+    const auto y = lift::sign_extend(value, in.width);
+    return y >= 3 && (static_cast<std::uint64_t>(y) & (static_cast<std::uint64_t>(y) - 1)) != 0;
+}
+
+bool constant_divisor(const lift::Instruction& in, std::uint64_t value, bool fits_a) {
     if (value == 0) return true;
     if (!in.is_signed) return (value & (value - 1)) == 0;
     const auto y = lift::sign_extend(value, in.width);
     if (y == 1 || y == -1) return true;
-    return y > 0 && (static_cast<std::uint64_t>(y) & (static_cast<std::uint64_t>(y) - 1)) == 0;
+    if (y > 0 && (static_cast<std::uint64_t>(y) & (static_cast<std::uint64_t>(y) - 1)) == 0) return true;
+    return magic_signed_divisor(in, value, fits_a);
 }
 
 LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
@@ -2279,9 +2331,10 @@ LiftShape lift_shape(const lift::Instruction& in, const Step& step) {
         return shape;
     case Opcode::Divide:
     case Opcode::Remainder:
-        if (c && constant_divisor(in, v)) {
+        if (c && constant_divisor(in, v, step.a_width <= w)) {
             shape.b = U::Immediate;
             shape.def = D::SameAsA;
+            if (in.op == Opcode::Remainder && magic_signed_divisor(in, v, step.a_width <= w)) shape.temps = 1;
             return shape;
         }
         shape.a = U::Rax;

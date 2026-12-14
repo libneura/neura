@@ -5,6 +5,7 @@
 #include "ir-optimization/support.hpp"
 #include "nvm/addressable.hpp"
 #include "nvm/heap.hpp"
+#include "nvm/released_handles.hpp"
 
 #include <algorithm>
 #include <array>
@@ -57,6 +58,87 @@ NEURA_TEST(heap, handles_count_up_and_are_never_reused) {
     check_equal(heap.next_live(0), b, "first live handle");
     check_equal(heap.next_live(b), c, "next live handle");
     check_equal(heap.next_live(c), std::uint64_t{0}, "no live handle after the last");
+}
+
+NEURA_TEST(heap, nested_region_releases_keep_tracking_bounded_without_lookups) {
+    nvm::ReleasedHandles released;
+    constexpr std::uint64_t last_handle = 32'768;
+    for (std::uint64_t outer = 1; outer < last_handle; outer += 2) {
+        released.note(outer + 1);
+        check_equal(released.size(), outer == 1 ? std::size_t{1} : std::size_t{2},
+                    "the inner release adds one interval");
+        released.note(outer);
+        check_equal(released.size(), std::size_t{1}, "the outer release joins the intervals immediately");
+    }
+    check(released.contains(1) && released.contains(last_handle), "both interval endpoints were released");
+    check(!released.contains(0) && !released.contains(last_handle + 1), "handles outside the interval were not released");
+}
+
+NEURA_TEST(heap, released_handle_intervals_preserve_gaps_and_merge_out_of_order) {
+    nvm::ReleasedHandles released;
+    constexpr auto maximum = std::numeric_limits<std::uint64_t>::max();
+    for (const auto handle : {maximum, maximum - 1, std::uint64_t{6}, std::uint64_t{8}, std::uint64_t{5}}) {
+        released.note(handle);
+    }
+    check_equal(released.size(), std::size_t{3}, "sparse releases keep three intervals");
+    check(!released.contains(7) && !released.contains(9) && !released.contains(maximum - 2), "gaps stay absent");
+    released.note(7);
+    released.note(6);
+    released.note(maximum);
+    check_equal(released.size(), std::size_t{2}, "filling a gap joins its neighbors and duplicates change nothing");
+
+    nvm::ReleasedHandles ordered;
+    for (const auto handle : {std::uint64_t{5}, std::uint64_t{6}, std::uint64_t{7}, std::uint64_t{8}, maximum - 1, maximum}) {
+        ordered.note(handle);
+    }
+    check(released == ordered, "release order does not affect the tracked set");
+    check(released.contains(7) && released.contains(maximum), "merged and maximum handles are present");
+}
+
+NEURA_TEST(heap, released_handle_intervals_match_across_distant_updates) {
+    constexpr std::uint64_t count = 512;
+    nvm::ReleasedHandles scattered;
+    for (std::uint64_t i = count; i != 0; --i) scattered.note(4 * i);
+
+    // Repeated middle insertions exhaust the packed tracker’s movement budget.
+    for (std::uint64_t i = count / 4; i < count / 4 + 64; ++i) scattered.note(4 * i + 2);
+    for (std::uint64_t i = 0; i < count; ++i) {
+        const auto handle = 4 * ((73 * i) % count + 1);
+        scattered.note(handle + 2);
+        scattered.note(handle + 1);
+        scattered.note(handle + 2);
+    }
+
+    nvm::ReleasedHandles ordered;
+    for (std::uint64_t i = 1; i <= count; ++i) {
+        ordered.note(4 * i);
+        ordered.note(4 * i + 1);
+        ordered.note(4 * i + 2);
+        check(scattered.contains(4 * i + 1), "the handle that bridged two intervals is present");
+        check(!scattered.contains(4 * i + 3), "the next handle remains absent");
+    }
+    check_equal(scattered.size(), static_cast<std::size_t>(count), "each released triple is an interval");
+    check(scattered == ordered && ordered == scattered, "equality depends on intervals across either representation");
+    scattered.note(4 * count + 3);
+    check(scattered != ordered, "different endpoints compare unequal even with the same interval count");
+}
+
+NEURA_TEST(heap, restored_release_ranges_round_trip_without_expansion) {
+    constexpr auto last = std::numeric_limits<std::uint64_t>::max();
+    nvm::ReleasedHandles restored;
+    restored.append_sorted(1, last - 4);
+    restored.append_sorted(last - 3, last - 2);
+    restored.append_sorted(last, last);
+    check_equal(restored.size(), std::size_t{2}, "adjacent snapshot intervals coalesce");
+    check(restored.contains(1) && restored.contains(last - 2) && restored.contains(last),
+          "snapshot intervals retain both endpoints");
+    check(!restored.contains(0) && !restored.contains(last - 1), "snapshot gaps remain absent");
+
+    nvm::ReleasedHandles copied;
+    restored.for_each([&](auto first, auto end) { copied.append_sorted(first, end); });
+    check(copied == restored, "serialized intervals reconstruct the same released handles");
+    copied.note(last - 1);
+    check_equal(copied.size(), std::size_t{1}, "release after restoration joins both ranges");
 }
 
 NEURA_TEST(heap, retained_cell_storage_has_independent_reachability) {
@@ -289,6 +371,38 @@ NEURA_TEST(heap, text_and_bytes_are_bytes) {
     const auto empty = live(heap, heap.create_text(EntryKind::Text, 6, ""));
     check(heap.text(empty).empty() && heap.cells(empty) == 1, "empty text counts one cell");
     check_equal(Heap::text_cells(5), std::uint64_t{6}, "text_cells");
+}
+
+NEURA_TEST(heap, text_slice_ownership_survives_free_and_sweep) {
+    for (const bool drop_owner_first : {false, true}) {
+        Heap heap;
+        std::string bytes(267, 'x');
+        for (std::size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<char>('A' + i % 26);
+        const auto original = heap.create_text(EntryKind::Text, 6, bytes);
+        const auto middle = heap.create_text_slice(7, live(heap, original), 8, 230);
+        const auto nested = heap.create_text_slice(7, live(heap, middle), 16, 100);
+        const auto small = heap.create_text_slice(7, live(heap, middle), 3, 64);
+        const auto empty = heap.create_text_slice(7, live(heap, original), bytes.size(), 0);
+        check_equal(heap.type(live(heap, middle)), std::uint32_t{7}, "the slice carries the result type");
+        check_equal(heap.last_handle(), original + 4, "every slice issued a separate handle");
+        check_equal(heap.cells(live(heap, nested)), std::uint64_t{101}, "full logical cell charge");
+        check_equal(heap.text_counters().bytes_copied, std::uint64_t{267 + 64}, "a small fraction was detached");
+        check(heap.text(live(heap, middle)).data() + 16 == heap.text(live(heap, nested)).data(),
+              "nested bytes share their backing");
+        if (drop_owner_first) heap.free(original);
+        heap.free(middle);
+        if (!drop_owner_first) heap.free(original);
+        check(!heap.find(original) && !heap.find(middle), "discarded handles are gone");
+        heap.mark(live(heap, nested));
+        heap.mark(live(heap, small));
+        heap.sweep([](std::uint64_t, std::uint64_t) {});
+        check(!heap.find(empty), "an independent empty slice is collected");
+        check_equal(std::string(heap.text(live(heap, nested))), bytes.substr(24, 100), "nested view after collection");
+        check_equal(std::string(heap.text(live(heap, small))), bytes.substr(11, 64), "copied text after collection");
+        heap.free(nested);
+        check_equal(std::string(heap.text(live(heap, small))), bytes.substr(11, 64), "copied slice owns its bytes");
+        check(heap.check().empty(), "heap after freeing the last view");
+    }
 }
 
 NEURA_TEST(heap, bulk_copies_truncate_and_zero_extend) {

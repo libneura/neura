@@ -14,6 +14,7 @@
 #include "jit/tier3_native.hpp"
 #include "nvm/tier1.hpp"
 #include "nvm/tier3.hpp"
+#include "nvm/tier3_frame_liveness.hpp"
 
 #include <cfenv>
 #include <cstdlib>
@@ -342,6 +343,73 @@ NEURA_TEST(tier3, the_affine_heap_guard_runs_at_the_int16_limit_and_replays_widt
     }
 }
 
+NEURA_TEST(tier3, sparse_frame_recovery_preserves_host_and_suspended_caller_slots) {
+    constexpr auto assigned = nvr::Value{nvr::ValueKind::Constant, 0, 0};
+    constexpr auto dispatch_tag = nvr::Value{nvr::ValueKind::Slot, 0, 0};
+    constexpr auto kept = t3::StateSlot::Kind::Const;
+    constexpr auto dead = t3::StateSlot::Kind::Dead;
+
+    nvr::Image image;
+    image.types.push_back({.kind = nvr::TypeKind::Unsigned, .width = 32});
+    image.functions.resize(3);
+    auto& caller = image.functions[0];
+    caller.frame_types = {0, 0};
+    caller.blocks.resize(2);
+    caller.blocks[0].inputs.push_back(dispatch_tag);
+    auto& caller_exit = caller.blocks[0].exits.emplace_back();
+    caller_exit.kind = nvr::ExitKind::Call;
+    caller_exit.target = 1;
+    caller_exit.result_slot = 1;
+    caller_exit.resume = 1;
+    caller.blocks[1].exits.emplace_back().kind = nvr::ExitKind::Return;
+    auto& wrapper = image.functions[1];
+    wrapper.blocks.resize(1);
+    auto& wrapper_exit = wrapper.blocks[0].exits.emplace_back();
+    wrapper_exit.kind = nvr::ExitKind::Call;
+    wrapper_exit.target = 2;
+    auto& leaf = image.functions[2];
+    leaf.frame_types = {0, 0};
+    leaf.blocks.resize(1);
+    auto& leaf_exit = leaf.blocks[0].exits.emplace_back();
+    leaf_exit.kind = nvr::ExitKind::Host;
+    leaf_exit.assignments.push_back({0, assigned});
+
+    const t3::detail::FrameLiveness host_liveness(image, 2);
+    check(host_liveness.dead_scalar(0, 0), "the host sees the assigned scalar");
+    check(!host_liveness.dead_scalar(0, 1), "the host sees the other scalar's original value");
+    const t3::detail::FrameLiveness caller_liveness(image, 0);
+    check(!caller_liveness.dead_scalar(0, 1), "a nested host exit can see the caller before the result overwrites it");
+    check(caller_liveness.dead_scalar(1, 1), "the continuation after the call discards the result");
+
+    t3::Function ir;
+    ir.variant = t3::Variant::SparseFrames;
+    ir.entries.emplace_back();
+    ir.exits.push_back(&caller_exit);
+    auto& call = ir.insts.emplace_back();
+    call.op = t3::Op::Call;
+    call.aux = 0;
+    call.state = 0;
+    ir.blocks.emplace_back();
+    ir.blocks[0].insts.push_back(0);
+    auto& state = ir.states.emplace_back();
+    state.function = 0;
+    state.block = 0;
+    state.slots = {{kept, 1}, {kept, 2}};
+    check_equal(t3::detail::prune_dead_frame_slots(image, ir), std::size_t{0},
+                "a native call that can reach a host exit writes back the full caller");
+
+    leaf_exit = {};
+    leaf_exit.kind = nvr::ExitKind::Return;
+    auto generic = ir;
+    generic.entries.push_back({.block = 1});
+    check_equal(t3::detail::prune_dead_frame_slots(image, generic), std::size_t{0},
+                "multiple entries keep the full caller even when no callee can inspect it");
+    check_equal(t3::detail::prune_dead_frame_slots(image, ir), std::size_t{1},
+                "a call with no host exit can omit the unused caller slot");
+    check(state.slots[0].kind == kept && state.slots[1].kind == dead,
+          "the suspended frame still has the dispatch tag read at its original call block");
+}
+
 NEURA_TEST(tier3, natural_checks_recover_sparse_frames_at_the_original_loop_traps) {
     std::ifstream fixture(backend_dir(environment) / "tier3" / "sparse-guard-recovery.nvra");
     const std::string source((std::istreambuf_iterator<char>(fixture)), std::istreambuf_iterator<char>());
@@ -401,6 +469,13 @@ NEURA_TEST(tier3, natural_checks_recover_sparse_frames_at_the_original_loop_trap
             check(resolved.region != nullptr, label + ": the loop has a function program");
             const auto* code = cache.native_code(*resolved.region, t3::Variant::SparseFrames);
             check(code && code->function_entry && code->function_entry->machine, label + ": tier statistics used sparse entry code");
+            const auto omits_slot = [](const t3::FrameState& state) {
+                return std::ranges::any_of(state.slots, [](const auto& slot) {
+                    return slot.kind == t3::StateSlot::Kind::Dead;
+                });
+            };
+            check(code->ir.entries.size() > 1 && std::ranges::none_of(code->ir.states, omits_slot),
+                  label + ": the generic multi-entry graph keeps full frames");
             const auto& ir = code->function_entry->ir;
             const bool reference = scenario.trap == nvm::TrapKind::ReferenceType;
             const auto checked_sparse_state = [&](const t3::Inst& in) {

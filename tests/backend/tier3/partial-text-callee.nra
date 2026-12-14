@@ -1,0 +1,28 @@
+import Std.Io.Console as console;
+import Std.Program as program;
+
+let PartialTextCallee = module:program.Entry (
+    let width = func(text: string, sliced: bool) -> int {
+        if (sliced) {
+            return text.slice(1, text.byte_length).byte_length;
+        }
+        return text.byte_length;
+    };
+
+    let sum = func(text: string, sliced: bool) -> int {
+        let total = 0;
+        for (let i = 0; i < 40; i++) {
+            total += width(text, sliced && i == 39);
+        }
+        return total;
+    };
+
+    export let main = func(args: string[]) -> program.ExitCode {
+        let text = "abc";
+        if (args.length > 0) {
+            text = args[0];
+        }
+        console.print_line(sum(text, args.length > 0).to_string());
+        return program.ExitCode.Ok;
+    };
+);

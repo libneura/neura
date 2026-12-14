@@ -292,8 +292,9 @@ constexpr std::size_t max_instructions = std::size_t{1} << 21;
 
 class Builder {
 public:
-    Builder(const nvr::Image& image, const tier2::Region& region, Variant variant, bool inline_callee = false)
-        : image_(image), region_(region), variant_(variant), inline_callee_(inline_callee) {}
+    Builder(const nvr::Image& image, const tier2::Region& region, Variant variant,
+            bool inline_callee = false, bool partial = false)
+        : image_(image), region_(region), variant_(variant), inline_callee_(inline_callee), partial_(partial) {}
 
     BuildResult run(bool check, bool carry_kernel_steps) {
         BuildResult result;
@@ -409,10 +410,43 @@ private:
         return nullptr;
     }
 
+    // A partial clone ends before this image block commits. Tier 1 runs
+    // the original call, text helper or storage operation after the stub
+    // reconstructs the callee frame. Only compiler-generated checked trap
+    // arms may accompany the normal exit, and the entire prefix must be
+    // replayable so no effect or charge can run twice.
+    bool partial_boundary(const tier2::Op& op) const {
+        if (!partial_ || op.block == 0 || op.index >= region_.exits.size() ||
+            op.block >= region_.block_labels.size()) return false;
+        const auto& exits = image_.functions[region_.function].blocks[op.block].exits;
+        const auto* exit = region_.exits[op.index];
+        if (std::ranges::none_of(exits, [&](const nvr::Exit& arm) { return &arm == exit; }) ||
+            std::ranges::any_of(exits, [&](const nvr::Exit& arm) {
+                return arm.poll || !arm.assignments.empty() || (&arm != exit && arm.kind != nvr::ExitKind::Trap);
+            })) return false;
+        if (op.code == Code::Call) {
+            if (exit->kind != nvr::ExitKind::Call) return false;
+        } else if (op.code != Code::Helper || exit->kind != nvr::ExitKind::State ||
+                   (!nvr::is_region_operation(exit->operation) && exit->operation != nvr::StateOp::TextSlice &&
+                    exit->operation != nvr::StateOp::TextFromUtf8)) {
+            return false;
+        }
+        const auto start = region_.block_labels[op.block];
+        const auto next = static_cast<std::size_t>(op.block) + 1;
+        const auto end = next < region_.block_labels.size() ? region_.block_labels[next] : region_.code.size();
+        return start < end && end <= region_.code.size() && after_replayable_prefix(start, end) == &op;
+    }
+
     bool outline_append_run(const tier2::Op& op) const {
         if (!inline_callee_ || op.index >= region_.exits.size()) return false;
         const auto& run = *region_.exits[op.index];
+        // Only outline guarded TextFieldRange (StringBuilder.append), whose
+        // short arm (< 16 bytes) dominates typical builder calls. Bulk copy
+        // helpers like TextQuadRange (Strings.append_bytes, called from
+        // Strings.join on long lines) hit AppendRun frequently and stay faster
+        // as standalone native calls without deoptimizing.
         if (run.kind != nvr::ExitKind::State || run.operation != nvr::StateOp::AppendRun ||
+            static_cast<nvr::AppendRunKind>(run.immediate) != nvr::AppendRunKind::TextFieldRange ||
             run.arguments.size() < 4 || run.poll || !run.assignments.empty()) {
             return false;
         }
@@ -482,10 +516,12 @@ private:
             return next;
         }
         case Code::Helper:
-            if (outline_append_run(op)) return {};
+            if (partial_boundary(op) || outline_append_run(op)) return {};
             return {op.target};
-        case Code::Jump:
-        case Code::Call: return {op.target};
+        case Code::Call:
+            if (partial_boundary(op)) return {};
+            return {op.target};
+        case Code::Jump: return {op.target};
         case Code::Leave:
         case Code::Return:
         case Code::Deopt: return {};
@@ -1073,6 +1109,7 @@ private:
         case StateOp::ReadGlobal:
         case StateOp::ReadLength:
         case StateOp::ReadElement:
+        case StateOp::TextEqual:
         case StateOp::ReadVersion:
         case StateOp::ReadComponent:
         case StateOp::ClassIs:
@@ -1145,7 +1182,10 @@ private:
             const auto word = arithmetic(lift::Opcode::Add, first, constant(exit.immediate, integer(bits_of(exit.immediate))),
                                          state);
             const auto data = heap_op(Op::LoadData, {Type::Ptr, 0}, entry);
-            const auto storage = heap_op(Op::LoadStorage, integer(8), entry);
+            const auto seq_kind = image_.types[types[0].type].kind;
+            const auto storage = (seq_kind == nvr::TypeKind::Text || seq_kind == nvr::TypeKind::Bytes)
+                                     ? constant(1, integer(8))
+                                     : heap_op(Op::LoadStorage, integer(8), entry);
             // The component rides in aux: its own alias class (Memory).
             const auto component = static_cast<std::uint32_t>(exit.immediate);
             if (exit.operation == StateOp::ReadComponent) {
@@ -1169,12 +1209,21 @@ private:
                 break;
             }
             const auto data = heap_op(Op::LoadData, {Type::Ptr, 0}, entry);
-            const auto storage = heap_op(Op::LoadStorage, integer(8), entry);
+            const auto seq_kind = image_.types[types[0].type].kind;
+            const auto storage = (seq_kind == nvr::TypeKind::Text || seq_kind == nvr::TypeKind::Bytes)
+                                     ? constant(1, integer(8))
+                                     : heap_op(Op::LoadStorage, integer(8), entry);
             if (exit.operation == StateOp::ReadElement) {
                 result = heap_op(Op::LoadElement, result_type, data, args[1], storage, none, declared, none, bounds);
             } else {
                 heap_op(Op::StoreElement, {}, data, args[1], storage, args[2], declared, none, bounds);
             }
+            break;
+        }
+        case StateOp::TextEqual: {
+            const auto left = typed_entry(args[0], types[0].type, state);
+            const auto right = typed_entry(args[1], types[1].type, state);
+            result = heap_op(Op::TextEqual, result_type, left, right);
             break;
         }
         case StateOp::ReadVersion: {
@@ -1395,7 +1444,7 @@ private:
         case Code::Call:
         case Code::Helper: {
             const bool call = op.code == Code::Call;
-            if (!call && outline_append_run(op)) {
+            if (partial_boundary(op) || (!call && outline_append_run(op))) {
                 Inst in;
                 in.op = Op::Deopt;
                 in.operands[0] = read(c_var(), cur_);
@@ -1942,6 +1991,7 @@ private:
     const tier2::Region& region_;
     const Variant variant_;
     const bool inline_callee_;
+    const bool partial_;
     nvr::TypeSystem types_{image_};
     Function* f_ = nullptr;
     std::string error_;
@@ -1978,8 +2028,9 @@ BuildResult build(const nvr::Image& image, const tier2::Region& program, bool ch
     return Builder(image, program, variant).run(check, carry_kernel_steps);
 }
 
-BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program, bool carry_kernel_steps) {
-    return Builder(image, program, Variant::Standard, true).run(false, carry_kernel_steps);
+BuildResult build_inline_callee(const nvr::Image& image, const tier2::Region& program,
+                                bool carry_kernel_steps, bool partial) {
+    return Builder(image, program, Variant::Standard, true, partial).run(false, carry_kernel_steps);
 }
 
 namespace {

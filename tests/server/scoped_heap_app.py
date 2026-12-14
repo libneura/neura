@@ -43,6 +43,7 @@ def lookup_preflight(args, root, bin_dir, library):
     wrong_name = build(fixtures / "scoped-lookup-app-v4.nra", "lookup-wrong-name")
     subprocess.run([args.fixture, "--compiled-v4", good, v3, key32, unsigned_value, wrong_name],
                    check=True, timeout=10)
+    subprocess.run([args.fixture, "--compiled-vm-receipts", good], check=True, timeout=10)
 
 
 def main():

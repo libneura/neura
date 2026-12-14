@@ -1,5 +1,6 @@
 #include "server/scoped_lookup_profile.hpp"
 #include "server/scoped_lookup_wire.hpp"
+#include "server/scoped_lookup_vm.hpp"
 #include "server/scoped_stream_profile.hpp"
 
 #include "nvr/format.hpp"
@@ -7,6 +8,114 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+
+
+namespace neura::server {
+
+class ScopedLookupVmProbe {
+    using VM = ScopedLookupVm;
+    using Clock = VM::Clock;
+    using Op = VM::Op;
+
+    static void require(bool ok, const char* message) {
+        if (!ok) throw std::runtime_error(message);
+    }
+    static void advance(VM& vm, unsigned tries, auto observe) {
+        for (unsigned turn = 0; turn < tries; ++turn) {
+            const auto e = vm.advance();
+            if (!e) continue;
+            require(e->kind != nvm::Event::Kind::Trapped && e->kind != nvm::Event::Kind::Completed && !e->timer,
+                    "receipt fixture stopped or used an unsupported timer");
+            if (observe(*e)) return;
+        }
+        throw std::runtime_error("receipt fixture failed to progress within its deterministic turn bound");
+    }
+    static VM::Offer lookup(VM& vm) {
+        const auto route = vm.enqueue("/?lookup", Clock::now() + std::chrono::seconds(2), "c");
+        require(route.has_value(), "could not admit fixture route");
+        (void)vm.assign_next();
+        std::optional<VM::Offer> staged;
+        advance(vm, 2048, [&](const auto& event) {
+            if (vm.is(event, Op::Receive)) (void)vm.assign_next();
+            else if (vm.is(event, Op::Permit)) require(vm.permit(), "authoritative lookup permit failed");
+            else if (vm.is(event, Op::Lookup)) {
+                staged = vm.stage_lookup();
+                require(staged && staged->receipt.request == *route && staged->key == 7 && !vm.stage_lookup(),
+                        "actual VM event did not mint exactly one scoped read");
+                return true;
+            }
+            return false;
+        });
+        return *staged;
+    }
+    static void closed(VM& vm, VM::R::Key route) {
+        if (auto done = vm.take(route)) {
+            require(done->result == VM::R::Result::Cancelled, "logical cancellation did not retire route");
+            return;
+        }
+        advance(vm, 2048, [&](const auto& event) {
+            if (event.kind == nvm::Event::Kind::Cancel)
+                require(vm.consume_cancel(), "unexpected VM cancel after lookup receipt");
+            const auto done = vm.take(route);
+            if (!done) return false;
+            require(done->result == VM::R::Result::Cancelled, "logical cancellation did not retire route");
+            return true;
+        });
+    }
+
+public:
+    static void test(ScopedLookupProfileV4 profile) {
+        using State = VM::Return;
+        VM vm(profile);
+        const auto old = lookup(vm);
+        auto mismatched = old;
+        ++mismatched.receipt.owner.scope;
+        require(vm.complete(mismatched, std::int64_t{9}) == State::Stale &&
+                vm.cancel(old.receipt.request), "wrong scope consumed live receipt or cancel failed");
+        advance(vm, 2048, [&](const auto& event) {
+            if (event.kind != nvm::Event::Kind::Cancel) return false;
+            require(vm.consume_cancel(), "actual VM Cancel did not retire lookup event");
+            return true;
+        });
+        require(!vm.take(old.receipt.request) && vm.complete(old, std::int64_t{9}) == State::Retired &&
+                vm.complete(old, std::int64_t{9}) == State::Stale,
+                "late Return gave a value to cancelled lookup or retired twice");
+        closed(vm, old.receipt.request);
+
+        const auto good = lookup(vm);
+        require(vm.complete(old, std::int64_t{9}) == State::Stale &&
+                vm.complete(good, std::int64_t{-42}) == State::Delivered &&
+                vm.complete(good, scoped_lookup_wire::Error::Rejected) == State::Stale,
+                "live lookup did not deliver exactly one checked signed result");
+        advance(vm, 2048, [&](const auto& event) {
+            if (vm.is(event, Op::Open)) {
+                const auto& arg = event.request.arguments;
+                require(arg.size() == 2 && arg[1].bits == 200 &&
+                        vm.vm_.scoped_host_request_scope(event.task,event.request.sequence) == good.receipt.owner.scope,
+                        "expected only in-memory diagnostic Open after lookup");
+                // Test-only acknowledgement to observe application bytes;
+                // no production output, writer lease, or HTTP success.
+                vm.vm_.deliver(event.request.sequence, nvm::HostCompletion::ok());
+            } else if (vm.is(event, Op::Chunk)) {
+                const auto& arg = event.request.arguments;
+                require(arg.size() == 2 && arg[1].bytes == "/?lookup:11:1:99:value:-42",
+                        "actual SDK App did not observe exact signed value or cancellation isolation");
+                return true;
+            }
+            return false;
+        });
+        // A separate fixture proves cancel after delivery without assuming
+        // that cooperative cancellation undoes already committed VM work.
+        VM after(std::move(profile));
+        const auto race = lookup(after);
+        require(after.complete(race, scoped_lookup_wire::Error::Busy) == State::Delivered &&
+                after.cancel(race.receipt.request) &&
+                after.complete(race, std::int64_t{12}) == State::Stale,
+                "cancel after logical result allowed a replacement Return");
+    }
+};
+
+} // namespace neura::server
 
 namespace {
 using namespace neura;
@@ -208,7 +317,10 @@ int main(int argc, char** argv) {
     try {
         if (argc == 1) { profiles(); envelopes(); }
         else if (argc == 7 && std::string_view(argv[1]) == "--compiled-v4") compiled(argv+2);
-        else throw std::invalid_argument("expected --compiled-v4 <v4> <v3> <key32> <unsigned-value> <wrong-name>");
+        else if (argc == 3 && std::string_view(argv[1]) == "--compiled-vm-receipts") {
+            ScopedLookupVmProbe::test(ScopedLookupProfileV4::verify(load_compiled(argv[2])));
+            std::cout << "actual SDK App: scoped lookup delivery, cancellation tombstone and stale Return\n";
+        } else throw std::invalid_argument("expected --compiled-v4 or --compiled-vm-receipts with SDK images");
         return 0;
     }
     catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

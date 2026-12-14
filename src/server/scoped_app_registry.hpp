@@ -40,7 +40,7 @@ public:
         Key request;
         Origin owner;
         std::uint64_t sequence;
-        enum class Kind { Assign, Permit, Respond } kind;
+        enum class Kind { Assign, Permit, Respond, Lookup } kind;
         bool operator==(const Receipt&) const = default;
     };
     struct Reply {
@@ -198,6 +198,7 @@ public:
     // Logical settlement occurs only on the VM owner with an exact
     // actionable receipt; physical readiness cannot deliver directly.
     bool settle(const Receipt& receipt) {
+        if (receipt.kind == Receipt::Kind::Lookup) return false;
         if (receipt.kind == Receipt::Kind::Assign)
             return settle_assignment(receipt) == AssignResult::Delivered;
         require_owner();
@@ -289,6 +290,7 @@ public:
 
 private:
     friend class ScopedAppStreams;
+    friend class ScopedLookupVm;
     enum class State { Free, Queued, Assigned, Delivered, Waiting, Permitted, Responded, Acked };
     struct Slot {
         std::uint64_t generation = 0, order = 0;

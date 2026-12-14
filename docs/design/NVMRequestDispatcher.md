@@ -1040,8 +1040,14 @@ lookup result and a distinct typed error arm. It loads the resulting
 NVR and checks that an actual host-call exit uses both result destinations.
 It separately builds and loads V3 and three alternate V4 signatures (key
 width, result signedness and import name); these must not acquire V4
-authority. The test overlays only a private copy of the standard library
-and does not evaluate the App, launch a service or query a database.
+authority. The test overlays only a private copy of the standard library.
+A separate native invocation of the same compiled App exercises its real
+scoped VM lookup event. The local VM owner checks the exact guest token,
+task, scope and receive generation, retains a wire tombstone after logical
+cancellation and injects fixture scalars or errors only after validating the
+complete local receipt. The test inspects App output bytes in memory, not
+an HTTP response. It does not launch a service, activate a worker role,
+or query a database.
 
 A native host-relay fixture composes these receipts with the pinned
 SQLite lookup. Each admitted route has at most one fixed result mailbox;

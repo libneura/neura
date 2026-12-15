@@ -228,6 +228,7 @@ if(NEURA_WASM_RUNTIME)
         src/nvm/layered.cpp
         src/nvm/machine.cpp
         src/nvm/scalar_text.cpp
+        src/nvm/scheduler_config.cpp
         src/nvm/tier1.cpp
         src/nvm/tier2.cpp)
     target_compile_definitions(neura_nvm PUBLIC NEURA_WASM_RUNTIME)
@@ -296,6 +297,11 @@ if(NEURA_SDK AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT NEURA_STATIC_LAUNCHE
     endif()
 endif()
 
+# The data side of the install lifecycle (docs/Install.md): SHA-256, version
+# precedence, and the marker and release metadata formats.
+add_library(neura_hash STATIC src/util/sha256.cpp)
+neura_target_defaults(neura_hash)
+
 # The Neura Virtual Machine. It depends only on the image format, so a
 # runtime-only distribution needs no compiler code.
 # Keep code sensitive to the launcher's interop, resolver, TLS or HTTP/2
@@ -330,11 +336,14 @@ set(neura_nvm_common_sources
     src/nvm/pending_requests.cpp
     src/nvm/parallel_workers.cpp
     src/nvm/mutator_rendezvous.cpp
+    src/nvm/parallel_scheduler.cpp
+    src/nvm/parallel_trace_v5.cpp
     src/nvm/rendezvous_roots.cpp
     src/nvm/placement.cpp
     src/nvm/providers.cpp
     src/nvm/scalar_text.cpp
     src/nvm/schedule.cpp
+    src/nvm/scheduler_config.cpp
     src/nvm/tier1.cpp
     src/nvm/tier2.cpp
     src/nvm/tier3_build.cpp
@@ -366,14 +375,14 @@ if(NEURA_HAS_STATIC_LAUNCHER)
     # Embed the same objects in both archives. Neither archive links the
     # other, so the static launcher never inherits libffi or OpenSSL.
     add_library(neura_nvm_common OBJECT ${neura_nvm_common_sources})
-    target_link_libraries(neura_nvm_common PRIVATE neura_nvr neura_lift neura_platform Threads::Threads)
+    target_link_libraries(neura_nvm_common PRIVATE neura_nvr neura_lift neura_platform neura_hash Threads::Threads)
     neura_target_defaults(neura_nvm_common)
     list(APPEND neura_nvm_sources $<TARGET_OBJECTS:neura_nvm_common>)
 else()
     list(APPEND neura_nvm_sources ${neura_nvm_common_sources})
 endif()
 add_library(neura_nvm STATIC ${neura_nvm_sources})
-target_link_libraries(neura_nvm PUBLIC neura_nvr neura_lift neura_platform)
+target_link_libraries(neura_nvm PUBLIC neura_nvr neura_lift neura_platform neura_hash)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(neura_nvm PRIVATE Threads::Threads)
 endif()
@@ -448,7 +457,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     if(NEURA_HAS_STATIC_LAUNCHER)
         add_library(neura_nvm_static STATIC ${neura_nvm_sources})
         target_link_libraries(neura_nvm_static PUBLIC neura_nvr neura_lift neura_platform)
-        target_link_libraries(neura_nvm_static PRIVATE Threads::Threads)
+        target_link_libraries(neura_nvm_static PRIVATE Threads::Threads neura_hash)
         # A static program cannot use the C library's resolver portably,
         # so this launcher takes numeric addresses and "localhost" only.
         target_compile_definitions(neura_nvm_static PRIVATE NEURA_NO_NATIVE_INTEROP NEURA_NUMERIC_ADDRESSES_ONLY)
@@ -524,12 +533,6 @@ if(NEURA_HAS_GPU)
     target_compile_definitions(neura_gpu PRIVATE VK_NO_PROTOTYPES)
     neura_target_defaults(neura_gpu)
 endif()
-
-# The data side of the install lifecycle (docs/Install.md): SHA-256, version
-# precedence, and the marker and release metadata formats. It has no
-# dependency on the rest of the tool, so the unit tests link only this.
-add_library(neura_hash STATIC src/util/sha256.cpp)
-neura_target_defaults(neura_hash)
 
 add_library(neura_migration_files STATIC src/sql/migration_files.cpp)
 target_include_directories(neura_migration_files PUBLIC src)
@@ -1613,6 +1616,13 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     neura_target_defaults(neura_parallel_trace_tests)
     add_test(NAME nvm-internal-parallel-trace COMMAND neura_parallel_trace_tests)
     set_tests_properties(nvm-internal-parallel-trace PROPERTIES TIMEOUT 30)
+
+    add_executable(neura_parallel_scheduler_tests tests/backend/parallel_scheduler_tests.cpp)
+    target_include_directories(neura_parallel_scheduler_tests PRIVATE src)
+    target_link_libraries(neura_parallel_scheduler_tests PRIVATE neura_nvm neura_runner neura_hash Threads::Threads)
+    neura_target_defaults(neura_parallel_scheduler_tests)
+    add_test(NAME nvm-parallel-scheduler COMMAND neura_parallel_scheduler_tests)
+    set_tests_properties(nvm-parallel-scheduler PROPERTIES TIMEOUT 30)
 
     add_executable(neura_parallel_workers_tests src/nvm/parallel_workers.cpp tests/concurrency/parallel-workers.cpp)
     target_include_directories(neura_parallel_workers_tests PRIVATE src)
@@ -2700,6 +2710,9 @@ if(BUILD_TESTING AND NEURA_SDK)
         "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/concurrency-frontend-tests"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/frontend.cmake"
     )
+    add_test(NAME concurrency-parallel-scheduler COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/concurrency/parallel-scheduler.py" "$<TARGET_FILE:neura>")
+    set_tests_properties(concurrency-parallel-scheduler PROPERTIES TIMEOUT 180)
     add_test(NAME concurrency-programs COMMAND ${CMAKE_COMMAND}
         "-DNEURA=$<TARGET_FILE:neura>"
         "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"

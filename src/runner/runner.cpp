@@ -2,6 +2,7 @@
 
 #include "nvm/schedule.hpp"
 #include "nvm/credential_headers.hpp"
+#include "nvm/parallel_trace_v5.hpp"
 #include "nvm/tier1.hpp"
 
 #include "nvm/trace.hpp"
@@ -18,6 +19,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
+#include <unordered_map>
 
 #ifndef _WIN32
 #include <atomic>
@@ -388,7 +390,7 @@ nvm::RunResult result_of(const nvm::Trace& trace) {
 // A trace is refused rather than edited, so here every cookie of at least
 // CredentialHeaders::min_bytes counts as a credential, not only the cookies
 // the log treats as credentials.
-std::optional<std::string> recording_refusal(nvm::Trace& trace) {
+std::optional<std::string> recording_refusal(nvm::Trace& trace, bool exact = false) {
     nvm::CredentialHeaders credentials({}, nvm::CredentialHeaders::Cookies::Every);
     const char* refusal = nullptr;
     const auto redact = [&](nvm::HostValue& list, bool incoming) {
@@ -404,6 +406,10 @@ std::optional<std::string> recording_refusal(nvm::Trace& trace) {
                 // them could neither hide the source nor replay the call.
                 if (!incoming) {
                     refusal = "the program sends a credential header";
+                    return false;
+                }
+                if (exact) {
+                    refusal = "the request or response contains a credential header";
                     return false;
                 }
                 credentials.collect(key, list.elements[i + 1].bytes);
@@ -423,7 +429,7 @@ std::optional<std::string> recording_refusal(nvm::Trace& trace) {
             if (!redact(entry.completion.value.elements.at(4), true)) return refusal;
         }
         if (entry.import == "neura.http.server.respond" && !redact(entry.arguments.at(1), false)) return refusal;
-        if (server && entry.import == "neura.http.fetch" &&
+        if ((server || exact) && entry.import == "neura.http.fetch" &&
             (!redact(entry.arguments.at(2), false) ||
              (!entry.abandoned && entry.completion.success &&
               !redact(entry.completion.value.elements.at(1), false)))) return refusal;
@@ -443,6 +449,39 @@ std::optional<std::string> recording_refusal(nvm::Trace& trace) {
         for (const auto& arg : entry.arguments) if (contains(contains, arg)) return copied;
     }
     return std::nullopt;
+}
+
+// Rebuild the host request pairs in submit order. The credential check and
+// console renderer have exactly the same input as for a legacy trace.
+nvm::Trace host_entries(const nvr::Image& image, const nvm::ParallelTraceFile& file) {
+    nvm::Trace trace;
+    std::unordered_map<std::int64_t, std::size_t> requests;
+    for (const auto& event : file.events) {
+        if (event.kind == nvm::ParallelEventKind::HostSubmit) {
+            const auto& imp = image.imports.at(event.object_id);
+            if (!requests.emplace(event.value_i64, trace.entries.size()).second)
+                throw std::runtime_error("duplicate Trace v5 request");
+            auto& entry = trace.entries.emplace_back();
+            entry.import = imp.name;
+            entry.version = imp.interface_version;
+            entry.abandoned = true;
+            if (!nvm::decode_host_arguments(event.payload, entry.arguments))
+                throw std::runtime_error("invalid Trace v5 host arguments");
+        } else if (event.kind == nvm::ParallelEventKind::HostComplete) {
+            auto& entry = trace.entries.at(requests.at(event.value_i64));
+            if (!entry.abandoned || !nvm::decode_host_completion(event.payload, entry.completion))
+                throw std::runtime_error("invalid Trace v5 host completion");
+            entry.abandoned = false;
+        }
+    }
+    return trace;
+}
+
+std::optional<std::string> parallel_refusal(const nvr::Image& image, const nvm::ParallelTraceFile& file) {
+    if (file.manifest.redacted) return std::nullopt;
+    if (!file.manifest.complete || file.manifest.truncated) return "incomplete parallel recording";
+    auto trace = host_entries(image, file);
+    return recording_refusal(trace, true);
 }
 
 nvm::Trace read_trace_file(const fs::path& path) {
@@ -556,35 +595,90 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
     // checked: every input the recorder gives it reaches the shadow too.
     if (options.replay) limits.tier_check_off = "the run replays a trace";
     if (options.replay) {
-        // No service runs: every response comes from the trace. Console
-        // output is reproduced from the recorded requests so that the
-        // replayed run prints what the recorded one printed.
-        const auto expected = read_trace_file(*options.replay);
-        begin();
-        const auto replayed = nvm::replay(
-            image, expected, arguments, limits, [&](const nvm::TraceEntry& entry) {
-                nvm::replay_console_output(entry.import, entry.version, entry.arguments, entry.completion,
-                                                  host.output, host.error);
-            });
-        if (!replayed.matches) {
-            throw std::runtime_error("replay of " + options.replay->string() + " diverged: " + replayed.difference);
-        }
-        result = result_of(replayed.trace);
-    } else if (options.record) {
-        // A trace would hold every secret byte: no secret buffer is created.
-        host.secrets.set_recording(true);
-        const auto bindings = nvm::bind(image, host.registry);
-        begin();
-        auto trace = nvm::record(image, bindings, arguments, limits, clock);
-        end_run(host);
-        if (const auto refusal = recording_refusal(trace)) {
-            if (options.record_refused) options.record_refused(*refusal);
-            else std::cerr << "neura: --record wrote no trace to " << options.record->string() << ": " << *refusal << '\n';
+        const auto raw_bytes = read_file(*options.replay);
+        if (nvm::is_trace_v5(raw_bytes)) {
+            auto decoded = nvm::ParallelTraceRecorder::decode(raw_bytes);
+            if (!decoded.ok) {
+                throw std::runtime_error("invalid Trace v5 file " + options.replay->string() + ": " + decoded.error);
+            }
+            nvm::ParallelTraceReplayer replayer(std::move(decoded.trace), image, arguments);
+            if (!replayer.valid()) {
+                throw std::runtime_error("replay of " + options.replay->string() + " rejected: " +
+                                         replayer.validation_error().message);
+            }
+            limits.scheduler_mode = nvm::SchedulerMode::Parallel;
+            limits.parallel_trace_replayer = &replayer;
+            const auto bindings = nvm::bind(image, host.registry);
+            begin();
+            result = nvm::run(image, bindings, arguments, limits, clock);
+            for (const auto& entry : host_entries(image, replayer.trace()).entries) {
+                if (!entry.abandoned)
+                    nvm::replay_console_output(entry.import, entry.version, entry.arguments, entry.completion,
+                                               host.output, host.error);
+            }
         } else {
-            const auto text = nvm::write_trace(trace);
-            write_file(*options.record, std::vector<std::uint8_t>(text.begin(), text.end()));
+            // Legacy Trace v1-v4 path preserved unchanged.
+            const auto expected = read_trace_file(*options.replay);
+            begin();
+            const auto replayed = nvm::replay(
+                image, expected, arguments, limits, [&](const nvm::TraceEntry& entry) {
+                    nvm::replay_console_output(entry.import, entry.version, entry.arguments, entry.completion,
+                                               host.output, host.error);
+                });
+            if (!replayed.matches) {
+                throw std::runtime_error("replay of " + options.replay->string() + " diverged: " + replayed.difference);
+            }
+            result = result_of(replayed.trace);
         }
-        result = result_of(trace);
+    } else if (options.record) {
+        if (limits.scheduler_mode == nvm::SchedulerMode::Parallel) {
+            nvm::ParallelTraceManifest manifest;
+            manifest.image_digest = nvm::compute_image_digest(image);
+            manifest.worker_count = static_cast<std::uint32_t>(nvm::resolve_worker_count(limits.parallel_config));
+            manifest.seed = limits.parallel_config.trace_seed;
+            manifest.max_tasks = static_cast<std::uint32_t>(limits.max_tasks);
+            manifest.max_steps = limits.max_steps;
+            manifest.max_heap_cells = limits.max_heap_cells;
+            manifest.recording_policy = limits.parallel_config.trace_policy;
+            manifest.overflow_policy = limits.parallel_config.trace_overflow;
+            manifest.chunk_interval = static_cast<std::uint32_t>(limits.parallel_config.trace_chunk_events);
+            manifest.arguments.assign(arguments.begin(), arguments.end());
+            if (manifest.recording_policy != nvm::TraceRecordingPolicy::Full) {
+                manifest.redacted = true;
+            }
+            host.secrets.set_recording(true);
+            nvm::ParallelTraceRecorder recorder(
+                std::move(manifest), limits.parallel_config.trace_max_bytes, limits.scheduler_metrics);
+            limits.parallel_trace_recorder = &recorder;
+            const auto bindings = nvm::bind(image, host.registry);
+            begin();
+            result = nvm::run(image, bindings, arguments, limits, clock);
+            end_run(host);
+            const auto file = recorder.snapshot();
+            const auto refusal = !result.completed && limits.request_deadline != nvm::PendingOperation::no_deadline
+                ? std::optional<std::string>("failed or timed out in-process request") : parallel_refusal(image, file);
+            if (refusal) {
+                if (options.record_refused) options.record_refused(*refusal);
+                else std::cerr << "neura: --record wrote no trace to " << options.record->string() << ": " << *refusal << '\n';
+            } else {
+                write_file(*options.record, nvm::ParallelTraceRecorder::encode_file(file));
+            }
+        } else {
+            // A trace would hold every secret byte: no secret buffer is created.
+            host.secrets.set_recording(true);
+            const auto bindings = nvm::bind(image, host.registry);
+            begin();
+            auto trace = nvm::record(image, bindings, arguments, limits, clock);
+            end_run(host);
+            if (const auto refusal = recording_refusal(trace)) {
+                if (options.record_refused) options.record_refused(*refusal);
+                else std::cerr << "neura: --record wrote no trace to " << options.record->string() << ": " << *refusal << '\n';
+            } else {
+                const auto text = nvm::write_trace(trace);
+                write_file(*options.record, std::vector<std::uint8_t>(text.begin(), text.end()));
+            }
+            result = result_of(trace);
+        }
     } else {
         const auto bindings = nvm::bind(image, host.registry);
         begin();

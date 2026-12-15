@@ -491,6 +491,8 @@ int serve_assignment(const WorkerOptions& options, const PreparedImage& prepared
         });
         runner::Host host(capabilities, &exchange, options.response_bytes, &sql);
         runner::RunOptions run_options;
+        run_options.limits.scheduler_mode = options.scheduler_mode;
+        run_options.limits.parallel_config.workers = options.scheduler_workers;
         if (options.max_steps) run_options.limits.max_steps = *options.max_steps;
         if (options.tier) run_options.limits.tier = *options.tier;
         if (options.jit && !jit::parse_mode(*options.jit, run_options.limits.jit)) return 70;

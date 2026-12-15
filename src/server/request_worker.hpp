@@ -46,6 +46,8 @@ struct WorkerOptions {
     bool no_core = false;
     // The host may initiate a fresh channel sequence after a clean run.
     bool reuse = false;
+    nvm::SchedulerMode scheduler_mode = nvm::SchedulerMode::Reference;
+    std::size_t scheduler_workers = 0;
 };
 
 // An image read, hashed, loaded and verified: everything a worker does

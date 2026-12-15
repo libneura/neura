@@ -82,7 +82,13 @@ Event drive(Execution& execution, const Bindings& bindings, TaskClock& clock, Dr
                 throw std::logic_error("the run waits for a host request this driver never started");
             }
             for (;;) {
-                auto done = pending.wait(event.timer ? std::optional(event.deadline) : std::nullopt);
+                auto deadline = event.timer ? std::optional(event.deadline) : std::nullopt;
+                const auto end = execution.request_deadline();
+                if (end != PendingOperation::no_deadline) {
+                    if (clock.now() >= end) throw std::runtime_error("request deadline passed");
+                    deadline = std::min(end, deadline.value_or(end));
+                }
+                auto done = pending.wait(deadline);
                 deliver(event, done);
                 const auto expired = event.timer ? read_clock(event) : 0;
                 if (!done.empty() || expired != 0) break;

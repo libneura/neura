@@ -5,10 +5,14 @@
 
 #include "cli/http_client_options.hpp"
 #include "cli/tool.hpp"
+#include "nvm/blocking_pool.hpp"
+#include "nvm/scheduler_config.hpp"
+#include "nvm/tier1.hpp"
 #include "nvr/format.hpp"
 #include "platform/text.hpp"
 #include "runner/runner.hpp"
 #include "nvm/credential_headers.hpp"
+#include "server/sql_channel.hpp"
 #include "server/http_listener.hpp"
 #include "server/page_render.hpp"
 #include "server/process_confinement.hpp"
@@ -147,6 +151,11 @@ constexpr std::string_view usage =
     "  --worker-jit off|on|auto       native compilation of a worker's tier-2 regions (default auto)\n"
     "  --worker-start zygote|exec     fork workers from a process that loaded the image once (zygote,\n"
     "                                 the default on Linux), or start each with exec\n"
+    "  --scheduler reference|parallel NVM task scheduler per execution (default reference)\n"
+    "  --scheduler-workers N          workers for --scheduler=parallel (default: CPU/cgroup auto)\n"
+    "  --service-mode standard|multicore  host service profile (default standard)\n"
+    "  --isolation process|in-process isolate each request in a worker process (default) or in-process\n"
+    "  --snapshot-init off|auto|require  reuse verified shared image/tier initialization (default auto)\n"
     "  --allow-fs[=prefix,...], --allow-net, --allow-env\n"
     "  --allow-http-client[=origin,...], --deny-http-client\n"
     "                                 grant the workers that group (default: none)\n"
@@ -203,6 +212,7 @@ struct HostOptions {
     fs::path config_base = fs::current_path();
     bool migrate_only = false;
     bool zygote = zygote_supported();
+    bool explicit_start = false;
     // Environment variables that hold the host's secrets (the variables the
     // pools' password_env settings name, and PG* with a PostgreSQL pool):
     // never passed to a worker, and never read through Context.config.
@@ -210,6 +220,12 @@ struct HostOptions {
     bool postgres = false;
     // TLS keys or SQL pools (with their passwords) are loaded: no core files.
     bool holds_secrets = false;
+    neura::nvm::SchedulerMode scheduler_mode = neura::nvm::SchedulerMode::Reference;
+    bool scheduler_explicit = false;
+    std::size_t scheduler_workers = 0;
+    enum class ServiceMode { Standard, Multicore } service_mode = ServiceMode::Standard;
+    enum class IsolationMode { Process, InProcess } isolation = IsolationMode::Process;
+    enum class SnapshotInitMode { Off, Auto, Require } snapshot_init = SnapshotInitMode::Auto;
 };
 
 std::uint64_t parse_count(std::string_view option, std::string_view text, std::uint64_t low, std::uint64_t high) {
@@ -354,7 +370,32 @@ HostOptions read_options(int argc, char** argv) {
             if (mode == "zygote" && !zygote_supported()) {
                 throw std::runtime_error("--worker-start zygote needs Linux");
             }
+            options.explicit_start = true;
             options.zygote = mode == "zygote";
+        } else if (is(arg, "--scheduler")) {
+            const auto mode = value_of(i, arg, "--scheduler");
+            const auto parsed = neura::nvm::parse_scheduler_mode(mode);
+            if (!parsed) throw std::runtime_error("--scheduler expects reference or parallel");
+            options.scheduler_mode = *parsed;
+            options.scheduler_explicit = true;
+        } else if (is(arg, "--scheduler-workers")) {
+            options.scheduler_workers = parse_count(arg, value_of(i, arg, "--scheduler-workers"), 1, 1024);
+        } else if (is(arg, "--service-mode")) {
+            const auto mode = value_of(i, arg, "--service-mode");
+            if (mode == "standard") options.service_mode = HostOptions::ServiceMode::Standard;
+            else if (mode == "multicore") options.service_mode = HostOptions::ServiceMode::Multicore;
+            else throw std::runtime_error("--service-mode expects standard or multicore");
+        } else if (is(arg, "--isolation")) {
+            const auto mode = value_of(i, arg, "--isolation");
+            if (mode == "process") options.isolation = HostOptions::IsolationMode::Process;
+            else if (mode == "in-process") options.isolation = HostOptions::IsolationMode::InProcess;
+            else throw std::runtime_error("--isolation expects process or in-process");
+        } else if (is(arg, "--snapshot-init")) {
+            const auto mode = value_of(i, arg, "--snapshot-init");
+            if (mode == "off") options.snapshot_init = HostOptions::SnapshotInitMode::Off;
+            else if (mode == "auto") options.snapshot_init = HostOptions::SnapshotInitMode::Auto;
+            else if (mode == "require") options.snapshot_init = HostOptions::SnapshotInitMode::Require;
+            else throw std::runtime_error("--snapshot-init expects off, auto, or require");
         } else if (is(arg, "--max-steps")) {
             options.max_steps = parse_count(arg, value_of(i, arg, "--max-steps"), 1, std::uint64_t{1} << 62);
         } else if (arg == "--allow-fs") {
@@ -409,6 +450,22 @@ HostOptions read_options(int argc, char** argv) {
         throw std::runtime_error("--web-digest, --web-dev and --web-render require --web-bundle");
     if (options.worker_requests > 1 && options.ready_workers == 0)
         throw std::runtime_error("--worker-requests above one needs a nonzero --ready-workers");
+    if (options.service_mode == HostOptions::ServiceMode::Multicore && !options.scheduler_explicit) {
+        options.scheduler_mode = neura::nvm::SchedulerMode::Parallel;
+    }
+    if (options.scheduler_mode == neura::nvm::SchedulerMode::Parallel && options.worker_jit &&
+        *options.worker_jit != "off")
+        throw std::runtime_error("--worker-jit=on or auto requires --scheduler=reference");
+    if (options.snapshot_init == HostOptions::SnapshotInitMode::Off &&
+        options.isolation == HostOptions::IsolationMode::Process) {
+        if (options.explicit_start && options.zygote)
+            throw std::runtime_error("--snapshot-init=off conflicts with --worker-start=zygote");
+        options.zygote = false;
+    }
+    if (options.scheduler_workers > 0 &&
+        options.scheduler_mode != neura::nvm::SchedulerMode::Parallel) {
+        throw std::runtime_error("--scheduler-workers requires --scheduler=parallel or --service-mode=multicore");
+    }
     if (options.endpoints.empty() && !options.migrate_only) {
         throw std::runtime_error("at least one --listen or --tls-listen is required");
     }
@@ -538,8 +595,36 @@ public:
         neura::util::Sha256 digest;
         digest.update(std::span<const std::uint8_t>(bytes));
         image_digest_ = digest.finish();
-        nvr_check(bytes);
         id_prefix_ = request_id_prefix();
+        client_workers_ = options_.client_workers.value_or((options_.max_workers + 1) / 2);
+        if (options_.isolation == HostOptions::IsolationMode::InProcess) {
+            try {
+                inproc_image_ = std::make_shared<neura::nvr::Image>(neura::nvr::load(bytes));
+            } catch (const neura::nvr::LoadError& error) {
+                throw std::runtime_error(std::string("the image does not load: ") + error.what());
+            }
+            inproc_image_bytes_ = bytes.size();
+            if (options_.scheduler_mode == neura::nvm::SchedulerMode::Parallel) {
+                neura::nvm::ParallelSchedulerConfig config;
+                config.workers = options_.scheduler_workers;
+                scheduler_metrics_ = std::make_shared<neura::nvm::SchedulerMetrics>(neura::nvm::resolve_worker_count(config));
+            }
+            if (options_.snapshot_init != HostOptions::SnapshotInitMode::Off) {
+                inproc_tier_cache_ = std::make_shared<neura::nvm::TierCache>(*inproc_image_);
+                snapshot_init_active_ = true;
+            }
+            if (options_.capabilities.fs) {
+                inproc_fs_pool_ = std::make_shared<neura::nvm::BlockingPool>(4, 256);
+            }
+            return;
+        }
+        nvr_check(bytes);
+        if (options_.snapshot_init == HostOptions::SnapshotInitMode::Require && !options_.zygote) {
+            throw std::runtime_error("--snapshot-init=require needs a zygote or --isolation=in-process");
+        }
+        if (options_.snapshot_init != HostOptions::SnapshotInitMode::Off && options_.zygote) {
+            snapshot_init_active_ = true;
+        }
         if (const char* text = std::getenv("NEURA_SERVER_TEST_REFUSE_ASSIGN")) {
             refusals_left_ = std::strtol(text, nullptr, 10);
         }
@@ -550,7 +635,6 @@ public:
         for (auto& entry : worker_environ_text_) worker_environ_.push_back(entry.data());
         worker_environ_.push_back(nullptr);
 #endif
-        client_workers_ = options_.client_workers.value_or((options_.max_workers + 1) / 2);
 #ifdef _WIN32
         job_ = create_worker_job();
         // WSAPoll waits on sockets only, so the reaper's wake-up is a socket
@@ -584,8 +668,11 @@ public:
             ready_.clear(); // Closing the channels ends the ready workers.
         }
         reaper_.request_stop();
-        wake_reaper();
-        if (reaper_.joinable()) reaper_.join();
+        if (reaper_.joinable()) {
+            wake_reaper();
+            reaper_.join();
+        }
+        inproc_fs_pool_.reset();
 #ifdef _WIN32
         // Closing the job ends the workers that remain (the ready ones the
         // reaper never had); the wake sockets go after the reaper.
@@ -594,7 +681,9 @@ public:
             live_.clear();
         }
         if (job_ != nullptr) ::CloseHandle(job_);
-        for (const auto end : wake_) (void)neura::platform::close_socket(end);
+        for (const auto end : wake_) {
+            if (end != neura::platform::invalid_socket) (void)neura::platform::close_socket(end);
+        }
 #else
         std::lock_guard lock(zygote_mutex_);
         zygote_.reset();
@@ -605,8 +694,6 @@ public:
     // the check without calling a route. True when it answered below 400
     // and exited with status 0.
     bool check_startup() {
-        auto worker = spawn();
-        if (!worker) return false;
         neura::nvm::ServerRequest request;
         request.kind = neura::nvm::ServerRequest::startup_check;
         request.request_id = next_id();
@@ -618,6 +705,21 @@ public:
         request.deadline = std::chrono::duration_cast<std::chrono::nanoseconds>(
                                std::chrono::system_clock::now().time_since_epoch()).count() + timeout.count();
         RecordingWriter writer;
+        if (options_.isolation == HostOptions::IsolationMode::InProcess) {
+            std::atomic<bool> cancelled{false};
+            int run_status = 0;
+            const auto outcome = serve_in_process(
+                request, nullptr, writer, Clock::now() + options_.limits.http.request_timeout, {}, cancelled, &run_status);
+            if (!outcome.done || writer.status >= 400 || run_status != 0) {
+                log(4, request.request_id, "startup check failed",
+                    {{"status", std::to_string(writer.status)}, {"exit_status", std::to_string(run_status)}});
+                return false;
+            }
+            ready_for_requests_ = true;
+            return true;
+        }
+        auto worker = spawn();
+        if (!worker) return false;
         const auto outcome = exchange(*worker, request, nullptr, writer, Clock::now() + options_.limits.http.request_timeout);
 #ifdef _WIN32
         worker->channel.reset();
@@ -723,6 +825,14 @@ public:
         // Assign) is replaced once; no request is run twice. The refused
         // worker is killed and reaped before its replacement starts, so the
         // slot never stands for two processes.
+        if (options_.isolation == HostOptions::IsolationMode::InProcess) {
+            std::atomic<bool> cancelled{false};
+            writer.on_cancel([&cancelled] { cancelled.store(true, std::memory_order_release); });
+            const auto outcome = serve_in_process(request, &request_body, writer, deadline, route, cancelled);
+            writer.on_cancel({});
+            finish_handle_outcome(request, outcome, cancelled.load(std::memory_order_acquire), writer);
+            return;
+        }
         Outcome outcome;
         std::optional<Worker> worker;
         // An HTTP/2 client that resets the stream cancels the request: the
@@ -783,31 +893,7 @@ public:
         worker->channel.reset();
         hand_to_reaper(pid, request.request_id, outcome.done, peer);
         slot_held = false;
-        if (cancelled.load()) {
-            log(3, request.request_id, "the client cancelled the request; worker killed");
-            return;
-        }
-        if (outcome.timed_out) {
-            ++metrics_.timeouts;
-            log(4, request.request_id, "request deadline passed; worker killed");
-        } else if (outcome.too_large) {
-            log(4, request.request_id, "response body exceeds S-7");
-        } else if (outcome.body_failed) {
-            log(3, request.request_id, "the request body could not be read; worker killed");
-        } else if (outcome.client_failed) {
-            log(3, request.request_id, "the client stopped receiving the response; worker killed");
-        } else if (!outcome.done) {
-            log(4, request.request_id, writer.started() ? "worker ended inside its response; connection closed"
-                                                        : "worker ended without a response");
-        }
-        if (writer.started()) {
-            count_response(outcome.done ? static_cast<int>(outcome.status) : 500);
-            return;
-        }
-        if (outcome.body_failed) return; // The connection answers the body's failure.
-        const int status = outcome.timed_out ? 504 : 500;
-        count_response(status);
-        write_buffered(writer, error_response(status));
+        finish_handle_outcome(request, outcome, cancelled.load(), writer);
     }
 
     // GET /livez, /readyz and /metrics on the admin listener.
@@ -1045,6 +1131,14 @@ private:
         if (caps.sql) arguments.emplace_back("--allow-sql");
         if (options_.record_directory) arguments.push_back("--record-dir=" + argument_path(*options_.record_directory));
         arguments.push_back("--max-response-bytes=" + std::to_string(options_.limits.http.response_bytes));
+        if (options_.scheduler_explicit || options_.scheduler_mode == neura::nvm::SchedulerMode::Parallel) {
+            arguments.push_back(std::string("--scheduler=") +
+                                (options_.scheduler_mode == neura::nvm::SchedulerMode::Parallel ? "parallel"
+                                                                                                : "reference"));
+        }
+        if (options_.scheduler_workers > 0) {
+            arguments.push_back("--scheduler-workers=" + std::to_string(options_.scheduler_workers));
+        }
         if (options_.max_steps) arguments.push_back("--max-steps=" + std::to_string(*options_.max_steps));
         if (options_.worker_tier) arguments.push_back("--tier=" + std::to_string(*options_.worker_tier));
         if (options_.worker_jit) arguments.push_back("--jit=" + *options_.worker_jit);
@@ -1578,29 +1672,431 @@ private:
         }
     }
 
+    void finish_handle_outcome(const neura::nvm::ServerRequest& request, const Outcome& outcome, bool cancelled,
+                               http::ResponseWriter& writer) {
+        const bool in_process = options_.isolation == HostOptions::IsolationMode::InProcess;
+        if (cancelled) {
+            log(3, request.request_id, in_process ? "the client cancelled the request"
+                                                  : "the client cancelled the request; worker killed");
+            return;
+        }
+        if (outcome.timed_out) {
+            ++metrics_.timeouts;
+            log(4, request.request_id, in_process ? "request deadline passed"
+                                                  : "request deadline passed; worker killed");
+        } else if (outcome.too_large) {
+            log(4, request.request_id, "response body exceeds S-7");
+        } else if (outcome.body_failed) {
+            log(3, request.request_id, in_process ? "the request body could not be read"
+                                                  : "the request body could not be read; worker killed");
+        } else if (outcome.client_failed) {
+            log(3, request.request_id, in_process ? "the client stopped receiving the response"
+                                                  : "the client stopped receiving the response; worker killed");
+        } else if (!outcome.done) {
+            log(4, request.request_id, writer.started()
+                                           ? (in_process ? "handler ended inside its response; connection closed"
+                                                         : "worker ended inside its response; connection closed")
+                                           : (in_process ? "handler ended without a response"
+                                                         : "worker ended without a response"));
+        }
+        if (writer.started()) {
+            count_response(outcome.done ? static_cast<int>(outcome.status) : 500);
+            return;
+        }
+        if (outcome.body_failed) return; // The connection answers the body's failure.
+        const int status = outcome.timed_out ? 504 : 500;
+        count_response(status);
+        write_buffered(writer, error_response(status));
+    }
+
+    class InProcessServerExchange final : public neura::nvm::ServerExchange {
+    public:
+        InProcessServerExchange(Host& host, const neura::nvm::ServerRequest& request,
+                                neura::nvm::ServerRequest assigned, http::RequestBody* body,
+                                http::ResponseWriter& writer, Clock::time_point deadline, const WebRoute& route,
+                                SessionHost::Request& session_req, Outcome& outcome, std::atomic<bool>& cancelled)
+            : host_(host), request_(request), assigned_(std::move(assigned)), body_(body), writer_(writer),
+              deadline_(deadline), route_(route), session_req_(session_req), outcome_(outcome),
+              cancelled_(cancelled) {}
+
+        std::optional<neura::nvm::ServerRequest> next() override { return assigned_; }
+
+        std::uint32_t read_body(std::size_t max, std::string& out) override {
+            std::lock_guard lock(mutex_);
+            if (cancelled_.load(std::memory_order_acquire)) return neura::nvm::host_error::connection_reset;
+            if (Clock::now() >= deadline_) {
+                outcome_.timed_out = true;
+                return neura::nvm::host_error::timed_out;
+            }
+            while (pending_.size() == offset_ && !body_ended_) {
+                if (!body_) {
+                    body_ended_ = true;
+                    break;
+                }
+                const auto piece = body_->read();
+                if (piece.status == http::RequestBody::Status::Woken) {
+                    if (cancelled_.load(std::memory_order_acquire)) {
+                        body_ended_ = true;
+                        body_broken_ = true;
+                        return neura::nvm::host_error::connection_reset;
+                    }
+                    if (Clock::now() >= deadline_) {
+                        body_ended_ = true;
+                        body_broken_ = true;
+                        outcome_.timed_out = true;
+                        return neura::nvm::host_error::timed_out;
+                    }
+                    continue;
+                }
+                if (piece.status == http::RequestBody::Status::End) {
+                    body_ended_ = true;
+                    break;
+                }
+                if (piece.status == http::RequestBody::Status::Data) {
+                    pending_.append(piece.data);
+                    break;
+                }
+                body_ended_ = true;
+                body_broken_ = true;
+                if (piece.status == http::RequestBody::Status::TimedOut) {
+                    outcome_.timed_out = true;
+                    return neura::nvm::host_error::timed_out;
+                }
+                outcome_.body_failed = true;
+                return neura::nvm::host_error::connection_reset;
+            }
+            if (pending_.size() == offset_ && body_broken_) {
+                return outcome_.timed_out ? neura::nvm::host_error::timed_out
+                                          : neura::nvm::host_error::connection_reset;
+            }
+            const auto count = std::min(max, pending_.size() - offset_);
+            out = pending_.substr(offset_, count);
+            offset_ += count;
+            if (offset_ == pending_.size()) {
+                pending_.clear();
+                offset_ = 0;
+            }
+            return 0;
+        }
+
+        std::uint32_t respond(std::uint32_t status, const neura::nvm::HeaderPairs& headers, std::string_view body,
+                              bool complete) override {
+            std::lock_guard lock(mutex_);
+            if (cancelled_.load(std::memory_order_acquire)) return neura::nvm::host_error::connection_reset;
+            if (Clock::now() >= deadline_) {
+                outcome_.timed_out = true;
+                return neura::nvm::host_error::timed_out;
+            }
+            if (started_) return neura::nvm::host_error::invalid_input;
+            if (complete && body.size() > host_.options_.limits.http.response_bytes) {
+                outcome_.too_large = true;
+                return neura::nvm::host_error::too_large;
+            }
+            neura::nvm::HeaderPairs out_headers = headers;
+            if (const auto code = session_req_.finish(status, out_headers)) {
+                status = static_cast<std::uint32_t>(code);
+                out_headers = {{"Cache-Control", "private, no-store"}, {"Neura-Sensitive", "1"}};
+                complete = true;
+                body = {};
+                discard_body_ = true;
+            }
+            std::vector<http::Header> fields;
+            fields.reserve(out_headers.size());
+            for (auto& [name, value] : out_headers) fields.push_back({std::move(name), std::move(value)});
+            const auto length = complete ? std::optional<std::uint64_t>(body.size()) : std::nullopt;
+            started_ = true;
+            outcome_.status = status;
+            history_ = status == 404 && route_.kind == WebRoute::Kind::History;
+            if (!history_) {
+                if (writer_.start(static_cast<int>(status), fields, length) != http::StreamStatus::Ready) {
+                    outcome_.client_failed = true;
+                    return neura::nvm::host_error::connection_reset;
+                }
+                if (!body.empty() && !discard_body_) {
+                    if (writer_.write(body) != http::StreamStatus::Ready) {
+                        outcome_.client_failed = true;
+                        return neura::nvm::host_error::connection_reset;
+                    }
+                }
+            }
+            return complete ? close_body_unlocked() : 0;
+        }
+
+        std::uint32_t write_body(std::string_view bytes) override {
+            std::lock_guard lock(mutex_);
+            if (cancelled_.load(std::memory_order_acquire)) return neura::nvm::host_error::connection_reset;
+            if (Clock::now() >= deadline_) {
+                outcome_.timed_out = true;
+                return neura::nvm::host_error::timed_out;
+            }
+            if (!started_ || closed_) return neura::nvm::host_error::invalid_input;
+            if (history_ || discard_body_ || bytes.empty()) return 0;
+            if (writer_.write(bytes) != http::StreamStatus::Ready) {
+                outcome_.client_failed = true;
+                return neura::nvm::host_error::connection_reset;
+            }
+            return 0;
+        }
+
+        std::uint32_t close_body() override {
+            std::lock_guard lock(mutex_);
+            return close_body_unlocked();
+        }
+
+        std::optional<std::string> config(std::string_view key) override {
+            if (key.starts_with("sql.") || key.starts_with("auth.") || key.starts_with("sessions.") ||
+                key.find('\0') != key.npos) {
+                return std::nullopt;
+            }
+            return host_.lookup_config(key);
+        }
+
+        std::uint32_t session(neura::nvm::SessionOperation op, std::string_view policy, std::string_view identity,
+                              std::string& principal) override {
+            std::lock_guard lock(mutex_);
+            if (cancelled_.load(std::memory_order_acquire)) return neura::nvm::host_error::connection_reset;
+            if (Clock::now() >= deadline_) {
+                outcome_.timed_out = true;
+                return neura::nvm::host_error::timed_out;
+            }
+            if (op != neura::nvm::SessionOperation::Validate) sensitive_ = true;
+            std::vector<std::uint8_t> call;
+            put32(call, 1);
+            put32(call, worker::session_call_operation);
+            put32(call, static_cast<std::uint32_t>(op));
+            put32(call, static_cast<std::uint32_t>(policy.size()));
+            call.insert(call.end(), policy.begin(), policy.end());
+            call.insert(call.end(), identity.begin(), identity.end());
+            const auto reply = session_req_.answer(call);
+            if (reply.size() < 8) return neura::nvm::host_error::other;
+            const std::uint32_t code = get32(reply, 4);
+            if (code != 0) return code;
+            principal.assign(reinterpret_cast<const char*>(reply.data()) + 8, reply.size() - 8);
+            return 0;
+        }
+
+        void log(std::uint32_t level, std::string_view message, const neura::nvm::HeaderPairs& fields) override {
+            bool sensitive = false;
+            std::vector<std::string> listed;
+            {
+                std::lock_guard lock(mutex_);
+                sensitive = sensitive_;
+                if (!sensitive && !credentials_) {
+                    if (const auto setting = host_.lookup_config("log.credential_cookies")) {
+                        listed = neura::nvm::CredentialHeaders::cookie_names(*setting).value_or(
+                            std::vector<std::string>{});
+                    }
+                    credentials_.emplace(std::move(listed));
+                    credentials_->collect_request(request_.headers);
+                }
+            }
+            if (sensitive) {
+                host_.log(level, request_.request_id, "[redacted]", {});
+                return;
+            }
+            const auto redact = [&](std::string_view text) {
+                const bool cut = text.size() > max_log_record_bytes;
+                if (cut) {
+                    text = text.substr(0, max_log_record_bytes);
+                    while (!text.empty() && (static_cast<unsigned char>(text.back()) & 0xc0) == 0x80) {
+                        text.remove_suffix(1);
+                    }
+                    if (!text.empty() && static_cast<unsigned char>(text.back()) >= 0xc0) text.remove_suffix(1);
+                }
+                return credentials_->redact(text, cut);
+            };
+            neura::nvm::HeaderPairs kept;
+            kept.reserve(std::min<std::size_t>(fields.size(), 64));
+            std::size_t total = 0;
+            for (const auto& [name, value] : fields) {
+                if (total > max_log_record_bytes) {
+                    kept.emplace_back("truncated", "true");
+                    break;
+                }
+                kept.emplace_back(redact(name), redact(value));
+                total += kept.back().first.size() + kept.back().second.size();
+            }
+            host_.log(level, request_.request_id, redact(message), kept);
+        }
+
+        std::uint32_t metric(std::string_view name, std::uint32_t kind, std::int64_t value) override {
+            const auto args = worker::metric_call_arguments(kind, value, name);
+            std::vector<std::uint8_t> call;
+            put32(call, 1);
+            put32(call, worker::metric_call_operation);
+            call.insert(call.end(), args.begin(), args.end());
+            const auto reply = worker::answer_call(call, {}, host_.application_metrics_, host_.metrics_mutex_);
+            if (reply.size() < 8) return neura::nvm::host_error::other;
+            return get32(reply, 4);
+        }
+
+    private:
+        static void put32(std::vector<std::uint8_t>& out, std::uint32_t value) {
+            for (int i = 0; i < 4; ++i) out.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+        }
+
+        static std::uint32_t get32(std::span<const std::uint8_t> in, std::size_t at) {
+            std::uint32_t value = 0;
+            for (int i = 0; i < 4; ++i) value |= static_cast<std::uint32_t>(in[at + i]) << (8 * i);
+            return value;
+        }
+
+        std::uint32_t close_body_unlocked() {
+            if (closed_) return 0;
+            closed_ = true;
+            if (cancelled_.load(std::memory_order_acquire)) return neura::nvm::host_error::connection_reset;
+            if (Clock::now() >= deadline_) {
+                outcome_.timed_out = true;
+                return neura::nvm::host_error::timed_out;
+            }
+            if (!started_) return neura::nvm::host_error::invalid_input;
+            if (history_) {
+                outcome_.status = host_.web_->respond(writer_, route_, host_.options_.limits.http.response_bytes,
+                                                      host_.image_digest_);
+            } else if (writer_.finish() != http::StreamStatus::Ready) {
+                outcome_.client_failed = true;
+                return neura::nvm::host_error::connection_reset;
+            }
+            outcome_.done = true;
+            return 0;
+        }
+
+        std::mutex mutex_;
+        Host& host_;
+        const neura::nvm::ServerRequest& request_;
+        neura::nvm::ServerRequest assigned_;
+        http::RequestBody* body_ = nullptr;
+        http::ResponseWriter& writer_;
+        Clock::time_point deadline_;
+        const WebRoute& route_;
+        SessionHost::Request& session_req_;
+        Outcome& outcome_;
+        std::atomic<bool>& cancelled_;
+        std::string pending_;
+        std::size_t offset_ = 0;
+        bool body_ended_ = false;
+        bool body_broken_ = false;
+        bool started_ = false;
+        bool history_ = false;
+        bool discard_body_ = false;
+        bool closed_ = false;
+        bool sensitive_ = false;
+        std::optional<neura::nvm::CredentialHeaders> credentials_;
+    };
+
+    class InProcessSqlExchange final : public neura::nvm::SqlExchange {
+    public:
+        explicit InProcessSqlExchange(std::shared_ptr<neura::sql::Session> session) : session_(std::move(session)) {}
+
+        neura::nvm::SqlAnswer call(neura::nvm::SqlOperation operation,
+                                   const std::vector<neura::nvm::HostValue>& arguments) override {
+            std::lock_guard lock(session_mutex_);
+            const std::uint32_t id = next_id_++;
+            const auto raw_call = worker::encode_sql_call({id, operation, arguments});
+            const auto raw_return = SqlHost::answer(session_.get(), raw_call);
+            if (auto decoded = worker::decode_sql_return(id, raw_return)) return *decoded;
+            return {neura::nvm::HostCompletion::failed(neura::nvm::HostValue{neura::nvm::host_error::other, {}, {}}),
+                    {}};
+        }
+
+    private:
+        std::shared_ptr<neura::sql::Session> session_;
+        std::mutex session_mutex_;
+        std::uint32_t next_id_ = 1;
+    };
+
+    Outcome serve_in_process(const neura::nvm::ServerRequest& request, http::RequestBody* body,
+                             http::ResponseWriter& writer, Clock::time_point deadline, const WebRoute& route,
+                             std::atomic<bool>& cancelled, int* run_status = nullptr) try {
+        const bool reads = request.kind != neura::nvm::ServerRequest::startup_check &&
+                           (request.method == "GET" || request.method == "HEAD");
+        const auto sql_session = sql_.session(deadline, reads);
+        SessionHost::Request session(sessions_, request);
+        const auto assigned = sessions_.assignment(request);
+        Outcome outcome;
+        InProcessServerExchange exchange(*this, request, assigned, body, writer, deadline, route, session, outcome,
+                                         cancelled);
+        InProcessSqlExchange sql_exchange(sql_session);
+        neura::nvm::Capabilities caps = options_.capabilities;
+        caps.clock = true;
+        caps.entropy = true;
+        caps.native = false;
+        caps.http_server = true;
+        caps.app = true;
+        caps.sql = sql_.enabled();
+        neura::runner::Host run_host(caps, &exchange, options_.limits.http.response_bytes, &sql_exchange);
+        run_host.services.hide_environment([this](std::string_view name) { return secret_variable(name); });
+        if (inproc_fs_pool_) run_host.services.attach_post_fork_fs_pool(inproc_fs_pool_);
+        neura::runner::RunOptions run_options;
+        neura::nvm::TaskDumpRequest local_dump;
+        run_options.limits.task_dump = &local_dump;
+        run_options.limits.request_deadline = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            deadline.time_since_epoch()).count();
+        run_host.services.set_request_deadline(run_options.limits.request_deadline);
+        run_options.limits.block_observer = [deadline, &cancelled](auto, auto) {
+            if (cancelled.load(std::memory_order_relaxed) || Clock::now() >= deadline)
+                throw std::runtime_error("request cancelled or deadline passed");
+        };
+        run_options.limits.scheduler_mode = options_.scheduler_mode;
+        run_options.limits.parallel_config.workers = options_.scheduler_workers;
+        run_options.limits.scheduler_metrics = scheduler_metrics_.get();
+        if (inproc_tier_cache_) run_options.limits.tier_cache = inproc_tier_cache_.get();
+        if (options_.max_steps) run_options.limits.max_steps = *options_.max_steps;
+        if (options_.worker_tier) run_options.limits.tier = *options_.worker_tier;
+        if (options_.worker_jit && !neura::jit::parse_mode(*options_.worker_jit, run_options.limits.jit)) {
+            return outcome;
+        }
+        if (options_.record_directory) {
+            run_options.record = *options_.record_directory / (request.request_id + ".trace");
+            const auto id = request.request_id;
+            run_options.record_refused = [this, id](const std::string& reason) {
+                log(2, id, "no trace recorded", {{"reason", reason}});
+            };
+        }
+        ++metrics_.starts;
+        const std::vector<std::string> arguments;
+        const int status = neura::runner::run(*inproc_image_, run_host, arguments, run_options,
+                                              argument_path(options_.image), inproc_image_bytes_);
+        if (run_status) *run_status = status;
+        if (!outcome.done && Clock::now() >= deadline) outcome.timed_out = true;
+        if (status != 0 && !cancelled.load(std::memory_order_acquire) && !outcome.timed_out) {
+            ++metrics_.abnormal;
+        }
+        return outcome;
+    } catch (...) {
+        if (run_status) *run_status = 70;
+        Outcome failed;
+        failed.timed_out = Clock::now() >= deadline;
+        if (!failed.timed_out && !cancelled.load()) ++metrics_.abnormal;
+        return failed;
+    }
+
+    std::optional<std::string> lookup_config(std::string_view key) const {
+        std::optional<std::string> value;
+        if (options_.env_prefix) {
+            const std::string env_key = *options_.env_prefix + std::string(key);
+#ifdef _WIN32
+            // GetEnvironmentVariableW (W18): names match without case,
+            // and a value that is not text is left out.
+            std::error_code error;
+            value = neura::platform::get_env(env_key, error);
+#else
+            if (const char* text = std::getenv(env_key.c_str())) value = text;
+#endif
+            if (secret_variable(env_key)) value.reset();
+        }
+        if (!value) {
+            if (const auto found = options_.config.find(key); found != options_.config.end()) value = found->second;
+        }
+        return value;
+    }
+
     // A call of the worker that is not SQL (worker_calls.hpp): a
     // configuration lookup gives the environment variable <prefix><key>,
     // unless it holds a secret of the host, or else the file and
     // command-line value.
     std::vector<std::uint8_t> answer_call(const std::vector<std::uint8_t>& body) {
-        const auto lookup = [&](const std::string& key) {
-            std::optional<std::string> value;
-            if (options_.env_prefix) {
-#ifdef _WIN32
-                // GetEnvironmentVariableW (W18): names match without case,
-                // and a value that is not text is left out.
-                std::error_code error;
-                value = neura::platform::get_env(*options_.env_prefix + key, error);
-#else
-                if (const char* text = std::getenv((*options_.env_prefix + key).c_str())) value = text;
-#endif
-                if (secret_variable(*options_.env_prefix + key)) value.reset();
-            }
-            if (!value) {
-                if (const auto found = options_.config.find(key); found != options_.config.end()) value = found->second;
-            }
-            return value;
-        };
+        const auto lookup = [this](const std::string& key) { return lookup_config(key); };
         return worker::answer_call(body, lookup, application_metrics_, metrics_mutex_);
     }
 
@@ -1666,6 +2162,13 @@ private:
         add("neura_requests_waiting", "gauge", "Requests waiting for a worker (S-3).", {{"", waiting}});
         add("neura_ready", "gauge", "1 after the startup check while not draining.",
             {{"", ready_for_requests_.load() && !draining.load() ? 1u : 0u}});
+        add("neura_server_isolation_in_process", "gauge",
+            "1 when running requests in-process rather than worker processes.",
+            {{"", options_.isolation == HostOptions::IsolationMode::InProcess ? 1u : 0u}});
+        add("neura_server_snapshot_init_active", "gauge",
+            "1 when shared pre-initialized image/tier or zygote snapshot initialization is active.",
+            {{"", snapshot_init_active_ ? 1u : 0u}});
+        if (scheduler_metrics_) text += scheduler_metrics_->format_prometheus("neura_server_nvm_");
         std::lock_guard lock(metrics_mutex_);
         for (const auto& [name, entry] : application_metrics_) {
             text += "# TYPE " + name + (entry.kind == 1 ? " counter\n" : " gauge\n");
@@ -1970,6 +2473,12 @@ private:
     std::mutex metrics_mutex_;
     worker::MetricTable application_metrics_;
     std::atomic<bool> ready_for_requests_{false};
+    std::shared_ptr<neura::nvr::Image> inproc_image_;
+    std::size_t inproc_image_bytes_ = 0;
+    std::shared_ptr<neura::nvm::TierCache> inproc_tier_cache_;
+    std::shared_ptr<neura::nvm::BlockingPool> inproc_fs_pool_;
+    std::shared_ptr<neura::nvm::SchedulerMetrics> scheduler_metrics_;
+    bool snapshot_init_active_ = false;
 
     std::mutex log_mutex_;
     std::jthread reaper_;
@@ -2648,6 +3157,12 @@ WorkerOptions read_worker_options(int argc, char** argv) {
             options.response_bytes = std::stoull(std::string(arg.substr(21)));
         } else if (arg.starts_with("--max-steps=")) {
             options.max_steps = std::stoull(std::string(arg.substr(12)));
+        } else if (arg.starts_with("--scheduler=")) {
+            if (const auto parsed = neura::nvm::parse_scheduler_mode(arg.substr(12))) {
+                options.scheduler_mode = *parsed;
+            }
+        } else if (arg.starts_with("--scheduler-workers=")) {
+            options.scheduler_workers = std::stoull(std::string(arg.substr(20)));
         } else if (arg.starts_with("--tier=")) {
             options.tier = static_cast<std::uint8_t>(std::stoul(std::string(arg.substr(7))));
         } else if (arg.starts_with("--jit=")) {

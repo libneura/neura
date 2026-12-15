@@ -1,5 +1,6 @@
 #include "provider_internal.hpp"
 
+#include "blocking_pool.hpp"
 #include "nvr/format.hpp"
 
 #include <algorithm>
@@ -19,8 +20,12 @@
 #include <variant>
 #include <vector>
 #else
+#include <atomic>
 #include <cstddef>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -425,8 +430,8 @@ HostCompletion completion(std::uint32_t error) { return error == 0 ? HostComplet
 
 } // namespace
 
-void add_fs_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities,
-                     const std::vector<ResolvedPath>& prefixes) {
+void add_fs_services(const Adder& add, const OverlapAdder& overlap, StandardServices::Tables& tables,
+                     const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes) {
     auto* files = &tables;
     const auto* granted = &capabilities;
     const auto* allowed = &prefixes;
@@ -790,10 +795,58 @@ std::uint32_t remove_tree(const Checked& root, const std::string& shown) {
     return failure;
 }
 
+#ifdef __linux__
+struct DupFdGuard {
+    std::atomic<int> fd{-1};
+    explicit DupFdGuard(int f) noexcept : fd(f) {}
+    ~DupFdGuard() {
+        const int raw = fd.exchange(-1, std::memory_order_acq_rel);
+        if (raw >= 0) ::close(raw);
+    }
+};
+
+struct InflightFdTable {
+    std::mutex mutex;
+    std::uint64_t next_token = 1;
+    std::unordered_map<std::uint64_t, std::shared_ptr<DupFdGuard>> entries;
+
+    std::uint64_t register_fd(int raw_fd) {
+        auto guard = std::make_shared<DupFdGuard>(raw_fd);
+        std::lock_guard lock(mutex);
+        const std::uint64_t tok = next_token++;
+        entries.emplace(tok, std::move(guard));
+        return tok;
+    }
+
+    std::shared_ptr<DupFdGuard> take(std::uint64_t tok) {
+        std::lock_guard lock(mutex);
+        const auto it = entries.find(tok);
+        if (it == entries.end()) return {};
+        auto guard = std::move(it->second);
+        entries.erase(it);
+        return guard;
+    }
+};
+
+InflightFdTable& inflight_fds() {
+    static InflightFdTable table;
+    return table;
+}
+
+struct InflightFdDropper {
+    std::uint64_t token = 0;
+    explicit InflightFdDropper(std::uint64_t t) noexcept : token(t) {}
+    ~InflightFdDropper() {
+        if (token != 0) (void)inflight_fds().take(token);
+    }
+    void disarm() noexcept { token = 0; }
+};
+#endif
+
 } // namespace
 
-void add_fs_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities,
-                     const std::vector<ResolvedPath>& prefixes) {
+void add_fs_services(const Adder& add, const OverlapAdder& overlap, StandardServices::Tables& tables,
+                     const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes) {
     auto* files = &tables;
     const auto* granted = &capabilities;
     const auto* allowed = &prefixes;
@@ -833,6 +886,10 @@ void add_fs_services(const Adder& add, StandardServices::Tables& tables, const C
         // Under prefixes the last component was resolved too: a link there
         // now was put there after the check.
         if (checked.restricted) flags |= O_NOFOLLOW;
+#ifdef __linux__
+        // An in-process worker must never block opening a FIFO.
+        if (files->fs_pool) flags |= O_NONBLOCK;
+#endif
         const int descriptor = retry_openat(checked.directory, checked.name.c_str(), flags);
         if (descriptor < 0) {
             const int error = errno;
@@ -844,6 +901,12 @@ void add_fs_services(const Adder& add, StandardServices::Tables& tables, const C
             ::close(descriptor);
             return fail(host_error::is_a_directory);
         }
+#ifdef __linux__
+        if (files->fs_pool && !S_ISREG(info.st_mode)) {
+            ::close(descriptor);
+            return fail(host_error::unsupported);
+        }
+#endif
         const auto id = files->next_file++;
         files->files[id] = {descriptor, readable, writable};
         return HostCompletion::ok(int64_value(id));
@@ -1003,6 +1066,187 @@ void add_fs_services(const Adder& add, StandardServices::Tables& tables, const C
         const auto failure = remove_tree(checked, path);
         return failure == 0 ? HostCompletion::ok() : fail(failure);
     });
+
+#ifdef __linux__
+    // Version 2: overlapping + cancellable file read/write executed on isolated `fs_pool`.
+    // A cancelled OS job can outlive its logical answer. Hold admission
+    // against that request until physical completion, including queued jobs.
+    using Jobs = std::vector<std::pair<BlockingPool::Ticket, std::size_t>>;
+    const auto submit_fs_op = [files, jobs = std::make_shared<Jobs>()](
+        int raw_fd, BlockingPool::Work work, HostValue payload, std::int64_t now)
+        -> std::variant<HostCompletion, PendingOperation> {
+        if (!files->fs_pool) {
+            files->fs_pool = std::make_shared<BlockingPool>(4, 256);
+        }
+        auto pool = files->fs_pool;
+        if (!pool->belongs_to_current_process()) return fail(host_error::unsupported);
+        struct stat info {};
+        if (::fstat(raw_fd, &info) != 0) return errno_failure();
+        if (!S_ISREG(info.st_mode)) return fail(host_error::unsupported);
+        std::erase_if(*jobs, [](const auto& job) { return job.first.physically_finished(); });
+        const auto bytes = payload.bytes.empty() ? std::min<std::size_t>(payload.bits, max_read_bytes)
+                                                 : payload.bytes.size();
+        std::size_t remaining = 2 * max_read_bytes;
+        for (const auto& job : *jobs) remaining -= job.second;
+        if (jobs->size() >= 2 || bytes > remaining) return fail(host_error::other);
+
+        const int dup_fd = ::fcntl(raw_fd, F_DUPFD_CLOEXEC, 0);
+        if (dup_fd < 0) return errno_failure();
+
+        const std::uint64_t tok = inflight_fds().register_fd(dup_fd);
+        HostValue job_in;
+        job_in.elements = {HostValue{tok, {}, {}}, std::move(payload)};
+        constexpr auto timeout = std::chrono::seconds(5);
+        auto dropper = std::make_shared<InflightFdDropper>(tok);
+        auto submitted = pool->submit(work, std::move(job_in), BlockingPool::Clock::now() + timeout);
+        if (submitted.status != BlockingPool::Admission::Accepted || !submitted.ticket) {
+            (void)inflight_fds().take(tok);
+            return fail(host_error::other);
+        }
+        PendingOperation op;
+        op.wait_source = submitted.ticket->wait_source();
+        auto ticket = *submitted.ticket;
+        jobs->emplace_back(ticket, bytes);
+        op.deadline = deadline_after(now, std::chrono::duration_cast<std::chrono::nanoseconds>(timeout).count());
+        op.expire = [ticket] {
+            ticket.cancel();
+            return fail(host_error::timed_out);
+        };
+        op.attempt = [ticket, dropper](bool cancelled) mutable -> std::optional<HostCompletion> {
+            if (cancelled) {
+                ticket.cancel();
+            }
+            auto taken = ticket.take();
+            if (!taken) {
+                return std::nullopt;
+            }
+            const std::uint64_t drop_tok = dropper->token;
+            dropper->disarm();
+            if (drop_tok != 0) (void)inflight_fds().take(drop_tok);
+            switch (taken->outcome) {
+            case BlockingPool::Outcome::Completed:
+                return taken->answer.value_or(fail(host_error::other));
+            case BlockingPool::Outcome::Cancelled:
+                return fail(host_error::cancelled);
+            case BlockingPool::Outcome::Expired:
+                return fail(host_error::timed_out);
+            case BlockingPool::Outcome::Stopped:
+            case BlockingPool::Outcome::WorkerFailure:
+                return fail(host_error::other);
+            }
+            return fail(host_error::other);
+        };
+        return op;
+    };
+
+    {
+        HostSignature sig = signature("neura.fs.read", {int64(), int32()}, byte_list());
+        sig.version = 2;
+        overlap(sig,
+            [=](const HostRequest& request) -> HostCompletion {
+                if (!granted->fs) return denied();
+                const auto found = files->files.find(as_int64(request.arguments.at(0)));
+                const auto max = as_int32(request.arguments.at(1));
+                if (found == files->files.end() || max < 1) return fail(host_error::invalid_input);
+                if (!found->second.readable) return fail(host_error::permission_denied);
+                std::string buffer(std::min(static_cast<std::size_t>(max), max_read_bytes), '\0');
+                for (;;) {
+                    const auto count = ::read(found->second.descriptor, buffer.data(), buffer.size());
+                    if (count >= 0) {
+                        buffer.resize(static_cast<std::size_t>(count));
+                        return HostCompletion::ok(bytes_value(std::move(buffer)));
+                    }
+                    if (errno != EINTR) return errno_failure();
+                }
+            },
+            [=](const HostRequest& request) -> std::variant<HostCompletion, PendingOperation> {
+                if (!granted->fs) return denied();
+                const auto found = files->files.find(as_int64(request.arguments.at(0)));
+                const auto max = as_int32(request.arguments.at(1));
+                if (found == files->files.end() || max < 1) return fail(host_error::invalid_input);
+                if (!found->second.readable) return fail(host_error::permission_denied);
+                auto work = [](HostValue input) -> HostCompletion {
+                    const std::uint64_t tok = input.elements.at(0).bits;
+                    const auto req_max = static_cast<std::size_t>(input.elements.at(1).bits);
+                    auto guard = inflight_fds().take(tok);
+                    if (!guard) return fail(host_error::cancelled);
+                    const int fd = guard->fd.load(std::memory_order_acquire);
+                    if (fd < 0) return fail(host_error::cancelled);
+                    std::string buffer(std::min(req_max, max_read_bytes), '\0');
+                    HostCompletion out;
+                    for (;;) {
+                        const auto count = ::read(fd, buffer.data(), buffer.size());
+                        if (count >= 0) {
+                            buffer.resize(static_cast<std::size_t>(count));
+                            out = HostCompletion::ok(bytes_value(std::move(buffer)));
+                            break;
+                        }
+                        if (errno != EINTR) {
+                            out = fail(host_error::from_errno(errno));
+                            break;
+                        }
+                    }
+                    return out;
+                };
+                return submit_fs_op(found->second.descriptor, work, int64_value(max), request.now);
+            });
+    }
+
+    {
+        HostSignature sig = signature("neura.fs.write", {int64(), byte_list()}, int32());
+        sig.version = 2;
+        overlap(sig,
+            [=](const HostRequest& request) -> HostCompletion {
+                if (!granted->fs) return denied();
+                const auto found = files->files.find(as_int64(request.arguments.at(0)));
+                const auto& bytes = request.arguments.at(1).bytes;
+                if (found == files->files.end()) return fail(host_error::invalid_input);
+                if (!found->second.writable) return fail(host_error::permission_denied);
+                if (bytes.empty()) return HostCompletion::ok(int32_value(0));
+                const auto size = std::min<std::size_t>(bytes.size(), INT32_MAX);
+                for (;;) {
+                    const auto count = ::write(found->second.descriptor, bytes.data(), size);
+                    if (count >= 0) return HostCompletion::ok(int32_value(static_cast<std::int32_t>(count)));
+                    if (errno != EINTR) return errno_failure();
+                }
+            },
+            [=](const HostRequest& request) -> std::variant<HostCompletion, PendingOperation> {
+                if (!granted->fs) return denied();
+                const auto found = files->files.find(as_int64(request.arguments.at(0)));
+                const auto& bytes = request.arguments.at(1).bytes;
+                if (found == files->files.end()) return fail(host_error::invalid_input);
+                if (!found->second.writable) return fail(host_error::permission_denied);
+                if (bytes.empty()) return HostCompletion::ok(int32_value(0));
+                auto work = [](HostValue input) -> HostCompletion {
+                    const std::uint64_t tok = input.elements.at(0).bits;
+                    const auto& data = input.elements.at(1).bytes;
+                    auto guard = inflight_fds().take(tok);
+                    if (!guard) return fail(host_error::cancelled);
+                    const int fd = guard->fd.load(std::memory_order_acquire);
+                    if (fd < 0) return fail(host_error::cancelled);
+                    const auto size = std::min<std::size_t>(data.size(), INT32_MAX);
+                    HostCompletion out;
+                    for (;;) {
+                        const auto count = ::write(fd, data.data(), size);
+                        if (count >= 0) {
+                            out = HostCompletion::ok(int32_value(static_cast<std::int32_t>(count)));
+                            break;
+                        }
+                        if (errno != EINTR) {
+                            out = fail(host_error::from_errno(errno));
+                            break;
+                        }
+                    }
+                    return out;
+                };
+                // A write may complete with a prefix, as for write(2).
+                return submit_fs_op(found->second.descriptor, work, bytes_value(bytes.substr(0, max_read_bytes)),
+                                    request.now);
+            });
+    }
+#else
+    (void)overlap;
+#endif
 }
 
 void close_files(StandardServices::Tables& tables) {
@@ -1018,5 +1262,14 @@ void close_files(StandardServices::Tables& tables) {
 namespace neura::nvm {
 
 std::function<void(const std::string&)> fs_checked_hook;
+
+void StandardServices::attach_post_fork_fs_pool([[maybe_unused]] std::shared_ptr<BlockingPool> pool) {
+#ifdef __linux__
+    if (!pool || !pool->belongs_to_current_process() || tables_->fs_pool) {
+        return;
+    }
+    tables_->fs_pool = std::move(pool);
+#endif
+}
 
 } // namespace neura::nvm

@@ -3,6 +3,7 @@
 #include "host.hpp"
 #include "jit/jit.hpp"
 #include "nvr/image.hpp"
+#include "nvm/scheduler_config.hpp"
 
 #include <array>
 #include <atomic>
@@ -30,6 +31,9 @@ class Fleet;
 class TierCache;
 class TierTimes;
 class TaskClock;
+class ParallelTraceRecorder;
+class ParallelTraceReplayer;
+class ResourceBudget;
 struct RunResult;
 
 struct TaskDumpRequest;
@@ -797,6 +801,14 @@ struct RunLimits {
     // Internal only: exercise the real post-primary peer-result refusal.
     bool reject_first_resident_peer_result = false;
     bool reject_first_resident_peer_head = false;
+    // Absolute steady-clock deadline for an embedded server request.
+    std::int64_t request_deadline = PendingOperation::no_deadline;
+    SchedulerMode scheduler_mode = SchedulerMode::Reference;
+    ParallelSchedulerConfig parallel_config{};
+    ParallelTraceRecorder* parallel_trace_recorder = nullptr;
+    ParallelTraceReplayer* parallel_trace_replayer = nullptr;
+    SchedulerMetrics* scheduler_metrics = nullptr;
+    std::shared_ptr<ResourceBudget> resource_budget{};
 };
 
 // Chooses among the runnable tasks at a scheduling decision
@@ -1297,6 +1309,7 @@ public:
                                              std::optional<std::uint64_t> step_budget = std::nullopt);
 
     std::uint64_t steps() const;
+    std::int64_t request_deadline() const;
     std::uint64_t live_heap_cells() const;
     // The largest live heap size reached so far, in the cells of
     // RunLimits::max_heap_cells.
@@ -1356,6 +1369,8 @@ private:
 #endif
 
     friend class ReferenceI32FieldAuthority;
+    friend class ParallelScheduler;
+    friend struct ParallelItem;
     Execution(const nvr::Image&, RunLimits, ReferenceI32FieldAuthority&);
 
     static void validate_entry_arguments(const nvr::Image& image, std::uint32_t entry,

@@ -1328,6 +1328,31 @@ def test_windows_commands(args, image):
           f"the zygote on Windows: {result.returncode} {result.stderr!r}")
 
 
+def test_parallel_isolation(args, image):
+    with tempfile.TemporaryDirectory(dir=args.work) as directory:
+        host = Host(args, image, "--scheduler=parallel", "--scheduler-workers=2", "--isolation=in-process",
+                    "--allow-env", "--config-env-prefix", "SCHED_TEST_",
+                    "--record-dir", directory, "--request-timeout", "4", "--no-startup-check",
+                    env={**os.environ, "SCHED_TEST_auth.staff.token": "test-only-environment-value", "NEURA_VISIBLE_TEST": "public"})
+        try:
+            with ThreadPoolExecutor(2) as workers:
+                statuses = list(workers.map(lambda _: request(host.port, "GET", "/nap")[0], range(2)))
+            check(statuses == [200, 200], f"overlapping in-process requests: {statuses}")
+            hidden = request(host.port, "GET", "/env?SCHED_TEST_auth.staff.token")
+            visible = request(host.port, "GET", "/env?NEURA_VISIBLE_TEST")
+            check(hidden[0] == 404 and visible[2] == b"found public", "in-process environment filtering")
+            request(host.port, "GET", "/hello", headers={"Authorization": "Bearer example"})
+            request(host.port, "GET", "/hello", headers={"Neura-Sensitive": "yes"})
+        finally:
+            host.stop()
+        files = list(Path(directory).glob("*.trace"))
+        check(len(files) == 4, f"only ordinary requests should have traces: {files}")
+        for trace in files:
+            replay = subprocess.run([args.neura, "run", "--replay", trace, image],
+                                    capture_output=True, timeout=30)
+            check(replay.returncode == 0, f"parallel handler replay failed: {replay.stderr}")
+
+
 def test_record_replay(args, image):
     directory = Path(args.work) / "traces"
     shutil.rmtree(directory, ignore_errors=True)
@@ -1656,7 +1681,7 @@ def main():
         return 1
     tests = [test_basic, test_worker_reset, test_limits, test_step_limit, test_streaming, test_streamed_request_body, test_http_body_adapters,
              test_deadline_from_head, test_keep_alive_latency, test_admin, test_dead_ready_worker, test_refused_assignment, test_zygote_restart,
-             test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure, test_record_replay, test_without_host, test_tls,
+             test_process_bound, test_drain_waiting, test_drain_completes_responses, test_startup_check, test_host_memory_failure, test_parallel_isolation, test_record_replay, test_without_host, test_tls,
              test_http2_curl, test_http2_streams, test_http2_reload, test_windows_commands, test_worker_environment,
              test_slow_bodies, test_out_of_descriptors, test_hostile_worker, test_worker_answers,
              test_confinement]

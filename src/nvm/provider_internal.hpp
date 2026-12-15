@@ -77,6 +77,9 @@ struct StandardServices::Tables {
     std::map<std::int64_t, Socket> sockets;
     std::int64_t next_socket = 1;
     std::shared_ptr<BlockingPool> dns_pool;
+    // Separate bounded pool for blocking file I/O so slow disk/FUSE stalls
+    // cannot starve network DNS resolution.
+    std::shared_ptr<BlockingPool> fs_pool;
     // TLS streams of neura.net.tls.*, numbered on their own.
     std::map<std::int64_t, std::unique_ptr<provider::TlsStream, provider::TlsDeleter>> tls;
     std::int64_t next_tls = 1;
@@ -314,8 +317,8 @@ int retry_openat(int directory, const char* name, int flags);
 std::uint32_t nofollow_failure(int directory, const char* name, int error);
 #endif
 
-void add_fs_services(const Adder& add, StandardServices::Tables& tables, const Capabilities& capabilities,
-                     const std::vector<ResolvedPath>& prefixes);
+void add_fs_services(const Adder& add, const OverlapAdder& overlap, StandardServices::Tables& tables,
+                     const Capabilities& capabilities, const std::vector<ResolvedPath>& prefixes);
 // The QUIC services (src/nvm/quic_provider.cpp). Each service shares the
 // provider's background work; every waiting one is cancellable at version 1.
 using QuicAdder = std::function<void(HostSignature, FunctionService::Handler, BackgroundWork*)>;

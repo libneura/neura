@@ -182,6 +182,12 @@ std::vector<GraphShape> layered_shapes(const nvr::Image& image, std::uint64_t ma
     return shapes;
 }
 
+GraphShape layered_shape(const nvr::Graph& graph) {
+    GraphShape shape;
+    order_graph(graph, shape);
+    return shape;
+}
+
 ModelDevice::ModelDevice(const nvr::Image& image, std::uint64_t max_table_bytes)
     : image_(image), tables_(pack_layered(image, max_table_bytes)) {}
 

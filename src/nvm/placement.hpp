@@ -5,6 +5,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -103,7 +104,11 @@ private:
     State state_ = State::Gated;
     std::string reason_;
     std::string device_name_;
-    std::vector<GraphShape> shapes_;
+    // Filled at construction, except for a device rejected there because no
+    // graph can gain: then by the first call that asks for the shapes.
+    mutable std::vector<GraphShape> shapes_;
+    mutable std::once_flag shapes_once_;
+    bool shapes_deferred_ = false;
     std::unique_ptr<GraphDevice> inner_;
     DeviceModel device_model_;
     CpuModel cpu_model_;

@@ -73,8 +73,8 @@ std::string value(const nvr::Value& item) {
            std::to_string(item.index);
 }
 
-template <typename T, typename Format>
-std::string list(const std::vector<T>& items, Format format) {
+template <typename T, typename Allocator, typename Format>
+std::string list(const std::vector<T, Allocator>& items, Format format) {
     std::string result = "[";
     for (const auto& item : items) {
         result += " " + format(item);
@@ -619,7 +619,7 @@ nvr::Image assemble(std::string_view text) {
                 in.error("unknown activation '" + activation + "'");
             }
             node.bias = in.number<std::int64_t>("bias");
-            node.edges = in.list([&] {
+            const auto edges = in.list([&] {
                 const auto token = in.next("edge");
                 const auto star = token.find('*');
                 if (star == std::string::npos) {
@@ -638,6 +638,7 @@ nvr::Image assemble(std::string_view text) {
                 }
                 return edge;
             });
+            node.edges.assign(edges.begin(), edges.end());
             graph.nodes.push_back(std::move(node));
         } else if (record == "import") {
             in.expect_index(static_cast<std::uint32_t>(image.imports.size()), "import");

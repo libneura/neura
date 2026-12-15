@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <memory_resource>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -173,6 +174,7 @@ public:
 
     const std::string& section() const { return section_; }
     const LoadLimits& limits() const { return limits_; }
+    std::size_t size() const { return data_.size(); }
 
 private:
     std::size_t remaining() const { return data_.size() - position_; }
@@ -265,11 +267,11 @@ std::vector<Type> read_types(Reader& in) {
     });
 }
 
-std::vector<Graph> read_graphs(Reader& in) {
-    return in.vector(graph_size, "graph table", [](Reader& r) {
+std::vector<Graph> read_graphs(Reader& in, std::pmr::memory_resource* storage) {
+    return in.vector(graph_size, "graph table", [storage](Reader& r) {
         Graph graph;
         graph.input_lanes = r.u32();
-        graph.nodes = r.vector(node_size, "node list", [](Reader& n) {
+        graph.nodes = r.vector(node_size, "node list", [storage](Reader& n) {
             Node node;
             const auto activation = n.u8();
             if (activation > 1) {
@@ -277,13 +279,18 @@ std::vector<Graph> read_graphs(Reader& in) {
             }
             node.activation = static_cast<Activation>(activation);
             node.bias = n.i64();
-            node.edges = n.vector(edge_size, "edge list", [](Reader& e) {
+            const auto edges = n.count(edge_size, "edge list");
+            std::pmr::vector<Edge> list(storage);
+            list.reserve(edges);
+            for (std::uint32_t i = 0; i < edges; ++i) {
                 Edge edge;
-                edge.source = e.u32();
-                edge.weight = e.i64();
-                return edge;
-            });
-            return node;
+                edge.source = n.u32();
+                edge.weight = n.i64();
+                list.push_back(edge);
+            }
+            // A move keeps the storage; an assignment would copy the list out.
+            Node filled{node.activation, node.bias, std::move(list)};
+            return filled;
         });
         graph.outputs = r.indices("graph outputs");
         return graph;
@@ -2398,7 +2405,11 @@ Image load(std::span<const std::uint8_t> bytes, const LoadLimits& limits) {
         });
     });
     section("GRPH", [&](Reader& in) {
-        image.graphs = read_graphs(in);
+        // The lists start in a block the size of the section: an edge takes
+        // twelve bytes there and sixteen in memory.
+        auto storage = std::make_shared<std::pmr::monotonic_buffer_resource>(in.size() + in.size() / 2);
+        image.graphs = read_graphs(in, storage.get());
+        image.graph_storage.resource = std::move(storage);
         for (const auto& graph : image.graphs) {
             if (std::uint64_t{graph.input_lanes} + graph.nodes.size() > limits.max_graph_wires) {
                 fail(Kind::LimitExceeded, "GRPH: a graph exceeds the wire limit");

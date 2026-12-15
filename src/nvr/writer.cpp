@@ -78,8 +78,8 @@ private:
     std::vector<std::uint8_t> bytes_;
 };
 
-template <typename T, typename Write>
-void vector(Output& out, const std::vector<T>& items, Write write) {
+template <typename T, typename Allocator, typename Write>
+void vector(Output& out, const std::vector<T, Allocator>& items, Write write) {
     out.count(items.size());
     for (const auto& item : items) {
         write(out, item);

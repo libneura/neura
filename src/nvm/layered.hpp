@@ -26,6 +26,9 @@ LayeredTables pack_layered(const nvr::Image& image, std::uint64_t max_table_byte
                            std::uint64_t max_request_bytes = std::numeric_limits<std::uint64_t>::max());
 std::vector<GraphShape> layered_shapes(const nvr::Image& image,
                                       std::uint64_t max_table_bytes = layered_table_limit);
+// The shape of one graph on its own: as layered_shapes gives it when the
+// table has room for the graph.
+GraphShape layered_shape(const nvr::Graph& graph);
 
 class ModelDevice final : public GraphDevice {
 public:

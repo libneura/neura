@@ -7,6 +7,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <memory_resource>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -133,10 +135,13 @@ struct Edge {
     bool operator==(const Edge&) const = default;
 };
 
+// A node's edges come from the default resource, except in a loaded image,
+// whose loader cuts every list from Image::graph_storage. Copies use the
+// default resource again.
 struct Node {
     Activation activation = Activation::Identity;
     std::int64_t bias = 0;
-    std::vector<Edge> edges;
+    std::pmr::vector<Edge> edges;
 
     bool operator==(const Node&) const = default;
 };
@@ -474,6 +479,16 @@ struct Image {
     std::vector<Constant> constants;
     std::vector<Layout> layouts;
     std::vector<Global> globals;
+    // What the edge lists of a loaded image's graphs are cut from: one
+    // growing block in place of an allocation per neuron (a small program's
+    // image has tens of thousands). It stands before `graphs`, which must go
+    // first, and says nothing about what the image is: any two compare equal.
+    // Graphs moved out of a loaded image must not outlive it; copies may.
+    struct GraphStorage {
+        std::shared_ptr<std::pmr::memory_resource> resource;
+        bool operator==(const GraphStorage&) const { return true; }
+    };
+    GraphStorage graph_storage;
     std::vector<Graph> graphs;
     std::vector<Import> imports;
     std::vector<Function> functions;

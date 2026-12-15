@@ -46,6 +46,24 @@ bool can_gain(std::span<const GraphShape> shapes, std::size_t max_jobs, const De
     return false;
 }
 
+// Whether a graph of `image` can gain, without the layering of every graph
+// that layered_shapes does: a graph gains nothing unless its CPU time, which
+// its node and edge counts give, exceeds the device's fixed cost, and for
+// the few graphs that large the exact test is made on the graph's own shape.
+// The table limit, which this leaves out, only ever takes graphs away.
+bool may_gain(const nvr::Image& image, std::size_t max_jobs, const DeviceModel& device, const CpuModel& cpu) {
+    for (const auto& graph : image.graphs) {
+        GraphShape bound;
+        bound.nodes = graph.nodes.size();
+        for (const auto& node : graph.nodes) bound.edges += node.edges.size();
+        // Rounded as can_gain rounds its own, larger, left side.
+        if (static_cast<double>(max_jobs) * (margin * cpu_time(bound, cpu)) <= device.a) continue;
+        const auto shape = layered_shape(graph);
+        if (can_gain(std::span(&shape, 1), max_jobs, device, cpu)) return true;
+    }
+    return false;
+}
+
 struct Candidate {
     std::uint32_t graph;
     double critical;
@@ -226,9 +244,18 @@ struct AutoDevice::Scratch {
 };
 
 AutoDevice::AutoDevice(const nvr::Image& image, Opener opener, AutoOptions options)
-    : image_(image), opener_(std::move(opener)), options_(std::move(options)), shapes_(layered_shapes(image)) {
+    : image_(image), opener_(std::move(opener)), options_(std::move(options)) {
     // Rejecting must not allocate, even when memory has run out.
     reason_.reserve(128);
+    // Most programs are rejected here, at every start: that decision is made
+    // without the shapes of all graphs, which are then left for a caller
+    // that asks for them.
+    if (!may_gain(image_, options_.max_jobs, optimistic_device, nominal_cpu)) {
+        shapes_deferred_ = true;
+        reject("no graph can gain at this batch size");
+        return;
+    }
+    shapes_ = layered_shapes(image_);
     if (!can_gain(shapes_, options_.max_jobs, optimistic_device, nominal_cpu)) {
         reject("no graph can gain at this batch size");
         return;
@@ -248,6 +275,7 @@ const nvr::Image& AutoDevice::image() const { return image_; }
 std::size_t AutoDevice::batch_hint() const { return state_ == State::Rejected ? 1 : options_.max_jobs; }
 
 std::span<const GraphShape> AutoDevice::shapes() const {
+    if (shapes_deferred_) std::call_once(shapes_once_, [&] { shapes_ = layered_shapes(image_); });
     if (inner_) {
         const auto actual = inner_->graph_shapes();
         if (actual.size() == shapes_.size()) return actual;

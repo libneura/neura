@@ -329,6 +329,8 @@ void test_scheduler_config_and_metrics() {
     cfg.workers = 6;
     check(nvm::resolve_worker_count(cfg) == 6, "explicit workers must override auto-detect");
 
+    check(nvm::parse_scheduler_mode("auto") == nvm::SchedulerMode::Auto &&
+          nvm::to_string(nvm::SchedulerMode::Auto) == "auto", "parse and print auto");
     check(nvm::parse_scheduler_mode("reference") == nvm::SchedulerMode::Reference, "parse reference");
     check(nvm::parse_scheduler_mode("parallel") == nvm::SchedulerMode::Parallel, "parse parallel");
     check(!nvm::parse_scheduler_mode("invalid").has_value(), "invalid scheduler mode");
@@ -458,6 +460,25 @@ void test_work_stealing_pool() {
     std::uint32_t streak1 = 0;
     auto r5 = pool.try_pop(1, rng, streak1);
     check(r5.source == nvm::WorkStealingPool::PopSource::Stolen && r5.key == k_l1, "expected worker 1 steal k_l1");
+
+    // The stolen batch stays visible and rotation preserves its count.
+    {
+        nvm::WorkStealingPool busy(2, cfg);
+        for (unsigned i = 0; i < 12; ++i) busy.push_local(0, {i, 1});
+        std::uint32_t local_streak = 0;
+        auto stolen = busy.try_pop(1, rng, local_streak);
+        check(stolen.key && stolen.key->slot == 0 && busy.approx_queued() == 11, "batch steal count");
+        auto next = busy.yield_local(1, *stolen.key, local_streak);
+        check(next && next->slot == 1 && busy.approx_queued() == 11, "local rotation");
+        std::array<bool, 12> seen{};
+        seen[next->slot] = true;
+        for (int i = 0; i < 11; ++i) {
+            auto pop = busy.try_pop(1, rng, local_streak);
+            check(pop.key && pop.key->slot < seen.size() && !seen[pop.key->slot], "duplicate or lost rotated key");
+            seen[pop.key->slot] = true;
+        }
+        check(!busy.approx_queued() && !busy.try_pop(0, rng, local_streak).key, "empty after rotation");
+    }
 
     // Multi-thread Dekker park/wake stress (must not lose wakeups).
     constexpr int kItems = 1000;
@@ -1365,6 +1386,40 @@ void test_trace_v5_record_replay_and_diagnostics() {
         const auto stall = r_ok.diagnose_stall();
         check(stall.kind == nvm::ReplayDiagnostic::Kind::DependencyStall && stall.expected_task == 999,
               "diagnose_stall must identify waiting task 999");
+    }
+
+    // A repeated transfer may refer across chunks and to another
+    // repetition. The literal codec is an independent round-trip oracle.
+    {
+        nvm::ParallelTraceManifest m;
+        m.worker_count = 2;
+        m.chunk_interval = 17;
+        nvm::ParallelTraceRecorder packed(m);
+        nvm::ParallelTraceFile expected;
+        expected.manifest = m;
+        expected.manifest.complete = true;
+        for (std::uint64_t i = 1; i <= 2048; ++i) {
+            nvm::ParallelTraceEvent event{i, nvm::ParallelEventKind::ChannelTransfer, i % 4 + 1,
+                77, i % 3, -1, i, static_cast<std::uint32_t>(i % 2), {}};
+            if (i == 421) event = {i, nvm::ParallelEventKind::HostSubmit, 1, 0, 1, 0, 0, 0, {1, 2}};
+            check(packed.record(event) == i, "compressed trace sequence");
+            expected.events.push_back(event);
+        }
+        packed.record_dispatches(9, 1, 29);
+        for (std::uint64_t seq = 2049; seq < 2078; ++seq)
+            expected.events.push_back({seq, nvm::ParallelEventKind::TaskDispatch, 9, 0, 0, 0, 0, 1, {}});
+        packed.finish();
+        const auto wire = packed.encode();
+        const auto raw = nvm::ParallelTraceRecorder::encode_file(expected);
+        const auto unpacked = nvm::ParallelTraceRecorder::decode(wire);
+        check(wire.size() < raw.size() / 4 && unpacked.ok && packed.event_count() == expected.events.size() &&
+              nvm::ParallelTraceRecorder::encode_file(unpacked.trace) == raw &&
+              nvm::ParallelTraceRecorder::encode_file(packed.snapshot()) == raw, "packed trace lost event data");
+        check(packed.host_snapshot().events.size() == 1 && packed.host_snapshot().events[0].commit_seq == 421,
+              "host recording policy must see literal host events");
+        nvm::ParallelTraceRecorder limited(m, 128);
+        limited.record_dispatches(9, 1, 3);
+        check(limited.overflow_failed() && limited.event_count() == 2, "compression relaxed the event budget");
     }
 
     // 14e. TraceOverflowPolicy: DropOptional, Truncate, FailRun.

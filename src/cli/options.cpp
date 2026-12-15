@@ -276,6 +276,7 @@ Options read_options(int argc, char** argv) {
     }
     const bool runs = options.command == Command::Run || options.command == Command::Test;
     if (runs) options.limits.gc = neura::nvm::GCMode::Auto;
+    if (options.command == Command::Run) options.limits.scheduler_mode = neura::nvm::SchedulerMode::Auto;
     const bool proving = options.command == Command::Prove;
     const bool compiles = proving || options.command == Command::Check || options.command == Command::EmitIr ||
                           options.command == Command::Build || options.command == Command::Test ||
@@ -668,7 +669,7 @@ Options read_options(int argc, char** argv) {
             if (!runs) throw std::runtime_error("--scheduler applies only to run and test");
             const auto val = arg == "--scheduler" ? std::string_view(next()) : arg.substr(12);
             const auto parsed = neura::nvm::parse_scheduler_mode(val);
-            if (!parsed) throw std::runtime_error("--scheduler expects reference or parallel");
+            if (!parsed) throw std::runtime_error("--scheduler expects auto, reference, or parallel");
             options.limits.scheduler_mode = *parsed;
         } else if (arg == "--scheduler-workers" || arg.starts_with("--scheduler-workers=")) {
             if (!runs) throw std::runtime_error("--scheduler-workers applies only to run and test");
@@ -840,9 +841,14 @@ Options read_options(int argc, char** argv) {
         (options.exploration_options || options.schedule)) {
         throw std::runtime_error("--scheduler=parallel cannot be combined with deterministic schedule exploration");
     }
-    if (options.limits.scheduler_mode != neura::nvm::SchedulerMode::Parallel &&
+    if (options.limits.scheduler_mode == neura::nvm::SchedulerMode::Auto &&
+        (options.schedule || options.exploration_options || options.test_coverage || parallel_workers_given ||
+         options.trace_events || options.each)) {
+        options.limits.scheduler_mode = neura::nvm::SchedulerMode::Reference;
+    }
+    if (options.limits.scheduler_mode == neura::nvm::SchedulerMode::Reference &&
         options.limits.parallel_config.workers != 0) {
-        throw std::runtime_error("--scheduler-workers requires --scheduler=parallel");
+        throw std::runtime_error("--scheduler-workers requires --scheduler=auto or --scheduler=parallel");
     }
     if (options.limits.scheduler_mode == neura::nvm::SchedulerMode::Parallel) {
         if (options.trace_events) throw std::runtime_error("--trace-events requires --scheduler=reference");

@@ -185,6 +185,7 @@ public:
     // Convenience helper combining reserve + commit in one call.
     // Returns assigned commit_seq, or 0 if skipped/dropped/failed.
     std::uint64_t record(ParallelTraceEvent event);
+    void record_dispatches(std::uint64_t task, std::uint32_t worker, std::uint32_t count);
 
     bool overflow_failed() const noexcept {
         return overflow_failed_.load(std::memory_order_acquire);
@@ -200,6 +201,8 @@ public:
 
     void finish();
     ParallelTraceFile snapshot() const;
+    // For the pre-persistence policy check. Every host event is literal.
+    ParallelTraceFile host_snapshot() const;
     std::vector<std::uint8_t> encode() const;
     bool write_to_file(const std::filesystem::path& path, std::string* error_out = nullptr) const;
 
@@ -208,6 +211,7 @@ public:
     static std::vector<std::uint8_t> encode_file(const ParallelTraceFile& file);
 
 private:
+    std::uint64_t append_locked(ParallelTraceEvent event, std::size_t bytes);
     void release_reservation(std::size_t bytes) noexcept;
     std::size_t estimate_event_bytes(const ParallelTraceEvent& event) const noexcept;
     void apply_policy(ParallelTraceEvent& event);
@@ -221,6 +225,15 @@ private:
     std::uint64_t committed_bytes_ = 0;
     std::uint64_t reserved_bytes_ = 0;
     std::uint64_t dropped_optional_ = 0;
+    // A missing sequence between literal events consumes one pair in
+    // repeats_: distance to the source event and value_u64 increment.
+    struct Recent {
+        std::size_t literal = 0;
+        std::uint64_t sequence = 0;
+        std::uint64_t value = 0;
+    };
+    std::vector<Recent> recent_;
+    std::vector<std::uint32_t> repeats_;
     std::vector<ParallelTraceEvent> events_;
     std::atomic<bool> overflow_failed_{false};
     std::atomic<bool> truncated_{false};

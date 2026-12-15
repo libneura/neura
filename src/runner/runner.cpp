@@ -581,6 +581,8 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
         events.emplace(*options.trace_events, options.trace_wall_time);
         limits.observer = &*events;
     }
+    if (!options.replay && limits.scheduler_mode == nvm::SchedulerMode::Auto)
+        nvm::resolve_auto_scheduler(image, limits);
     // A replay takes its clock readings from the trace.
     nvm::VirtualTaskClock virtual_clock;
     nvm::TaskClock* clock = options.virtual_time && !options.replay ? &virtual_clock : nullptr;
@@ -617,6 +619,7 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
                                                host.output, host.error);
             }
         } else {
+            limits.scheduler_mode = nvm::SchedulerMode::Reference;
             // Legacy Trace v1-v4 path preserved unchanged.
             const auto expected = read_trace_file(*options.replay);
             begin();
@@ -654,14 +657,14 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
             begin();
             result = nvm::run(image, bindings, arguments, limits, clock);
             end_run(host);
-            const auto file = recorder.snapshot();
+            const auto file = recorder.host_snapshot();
             const auto refusal = !result.completed && limits.request_deadline != nvm::PendingOperation::no_deadline
                 ? std::optional<std::string>("failed or timed out in-process request") : parallel_refusal(image, file);
             if (refusal) {
                 if (options.record_refused) options.record_refused(*refusal);
                 else std::cerr << "neura: --record wrote no trace to " << options.record->string() << ": " << *refusal << '\n';
             } else {
-                write_file(*options.record, nvm::ParallelTraceRecorder::encode_file(file));
+                write_file(*options.record, recorder.encode());
             }
         } else {
             // A trace would hold every secret byte: no secret buffer is created.
@@ -696,6 +699,9 @@ int run(const nvr::Image& image, Host& host, std::span<const std::string> argume
         if (result.peak_tasks != 0) {
             std::cerr << ", peak tasks " << result.peak_tasks << ", peak queued messages "
                       << result.peak_queued_messages << ", peak pending requests " << result.peak_pending_requests;
+            if (options.limits.scheduler_mode == nvm::SchedulerMode::Auto &&
+                limits.scheduler_mode == nvm::SchedulerMode::Parallel)
+                std::cerr << ", scheduler: auto, parallel";
         }
         std::cerr << '\n';
     }

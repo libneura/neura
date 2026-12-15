@@ -4,6 +4,7 @@
 #include "nvm/task_slab.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
@@ -13,6 +14,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace neura::nvm {
@@ -51,6 +53,22 @@ public:
         }
     }
 
+    // Keep a yielded task stealable, behind the other local tasks. A
+    // swap publishes no additional work, so neither the queue count nor
+    // the parking epoch needs to change.
+    std::optional<TaskKey> rotate(TaskKey key) {
+        std::lock_guard lock(mutex_);
+        if (lifo_slot_) {
+            ring_.push_front(key);
+            return std::exchange(lifo_slot_, std::nullopt);
+        }
+        if (ring_.empty()) return std::nullopt;
+        const TaskKey next = ring_.back();
+        ring_.pop_back();
+        ring_.push_front(key);
+        return next;
+    }
+
     // Pops from the owner's hot end (LIFO slot first, then ring back).
     std::optional<TaskKey> pop_back() {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -67,41 +85,22 @@ public:
         return k;
     }
 
-    // Steals the oldest work item from the thief side (ring front first, or
-    // orphaned LIFO slot if ring is empty so no work is ever stranded).
-    std::optional<TaskKey> steal_front() {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (!ring_.empty()) {
-            TaskKey k = ring_.front();
+    // Steal at most half, keeping the victim busy too. A fixed buffer
+    // avoids allocating on an unsuccessful probe.
+    std::size_t steal_batch(std::span<TaskKey> out) {
+        if (out.empty()) return 0;
+        std::lock_guard lock(mutex_);
+        std::size_t count = std::min(out.size(), (ring_.size() + 1) / 2);
+        for (std::size_t i = 0; i < count; ++i) {
+            out[i] = ring_.front();
             ring_.pop_front();
-            return k;
         }
-        if (lifo_slot_.has_value()) {
-            TaskKey k = *lifo_slot_;
+        if (!count && lifo_slot_) {
+            out[0] = *lifo_slot_;
             lifo_slot_.reset();
-            return k;
+            return 1;
         }
-        return std::nullopt;
-    }
-
-    // Steals up to `max_count` oldest items (FIFO order in `out`).
-    std::size_t steal_batch(std::size_t max_count, std::vector<TaskKey>& out) {
-        if (max_count == 0) {
-            return 0;
-        }
-        std::lock_guard<std::mutex> lock(mutex_);
-        std::size_t stolen = 0;
-        while (stolen < max_count && !ring_.empty()) {
-            out.push_back(ring_.front());
-            ring_.pop_front();
-            ++stolen;
-        }
-        if (stolen == 0 && lifo_slot_.has_value()) {
-            out.push_back(*lifo_slot_);
-            lifo_slot_.reset();
-            ++stolen;
-        }
-        return stolen;
+        return count;
     }
 
     std::size_t size() const {
@@ -180,6 +179,31 @@ public:
             // Note: overflow items were already counted in approx_queued_ when pushed locally.
         }
         signal_work_available();
+    }
+
+    // A lone local task can renew its quantum while its peers have
+    // their own workers. Always reconsider global work at the normal
+    // fairness interval, including during sustained local rotations.
+    bool renew_local(std::size_t worker_id, std::uint32_t& streak) {
+        if (worker_count_ == 1 || !config_.enable_work_stealing ||
+            streak >= config_.global_poll_interval || !deques_[worker_id]->empty()) return false;
+        ++streak;
+        return true;
+    }
+
+    std::optional<TaskKey> yield_local(std::size_t worker_id, TaskKey key, std::uint32_t& streak) {
+        if (config_.enable_work_stealing && worker_count_ > 1) {
+            if (streak >= config_.global_poll_interval && !global_size()) streak = 0;
+            if (streak < config_.global_poll_interval) {
+                if (auto next = deques_[worker_id]->rotate(key)) {
+                    ++streak;
+                    record_local_pop(worker_id);
+                    return next;
+                }
+            }
+        }
+        push_global(key);
+        return std::nullopt;
     }
 
     void push_global(TaskKey key) {
@@ -415,11 +439,24 @@ private:
             if (metrics_) {
                 metrics_->worker(self_id).steals_attempted.fetch_add(1, std::memory_order_relaxed);
             }
-            if (auto k = deques_[victim]->steal_front()) {
+            std::array<TaskKey, 8> batch;
+            const auto count = deques_[victim]->steal_batch(
+                std::span(batch).first(std::min(batch.size(), config_.local_deque_capacity)));
+            if (count) {
                 if (metrics_) {
                     metrics_->worker(self_id).steals_succeeded.fetch_add(1, std::memory_order_relaxed);
                 }
-                return k;
+                // try_pop already exhausted this worker's deque. Only the
+                // owner pushes here, so the bounded batch fits. These
+                // entries never left the runnable count.
+                std::vector<TaskKey> overflow;
+                for (auto i = count; i > 1; --i) deques_[self_id]->push_back(batch[i - 1], false, overflow);
+                if (!overflow.empty()) {
+                    std::lock_guard lock(global_mutex_);
+                    for (auto key : overflow) global_queue_.push_back(key);
+                }
+                if (count > 1) wake_many(count - 1);
+                return batch[0];
             }
         }
         return std::nullopt;

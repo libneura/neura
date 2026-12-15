@@ -1,5 +1,6 @@
 """Run real compiled artifacts through the multicore scheduler and Trace v5."""
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -60,6 +61,37 @@ def verify(work):
     assert result.stdout.endswith(b"all finished\n")
 
     benchmarks = source.parent / "benchmarks"
+    # The default and explicit auto choose once, before selecting the
+    # recorder. Exercise native loop exits on a non-divisible quantum and
+    # consume the same events using the block-at-a-time implementation.
+    short = work / "compute.nra"
+    short.write_text((benchmarks / "scheduler" / "spawn-compute.nra").read_text().replace("2000000", "10000"))
+    compute = work / "compute.nvr"
+    invoke("build", short, "-o", compute)
+    reference = invoke("run", "--scheduler=reference", "--stats", compute)
+    steps = re.search(rb"stats: steps (\d+)", reference.stderr).group(1)
+    for mode in ([], ["--scheduler=auto"]):
+        for workers in (1, 4):
+            res = invoke("run", *mode, "--scheduler-workers", str(workers), "--stats",
+                         "--task-quantum", "257", "--record", trace, compute)
+            assert res.stdout == reference.stdout and b"stats: steps " + steps + b"," in res.stderr
+            assert (b"scheduler: auto, parallel" in res.stderr) == (workers > 1)
+            assert trace.read_bytes().startswith(b"NEURA_TRACE_V5") == (workers > 1)
+            replay = invoke("run", "--tier=1", "--task-quantum", "257", "--replay", trace, compute)
+            assert replay.stdout == reference.stdout
+    for workers in (1, 4):
+        for limit in (300000, 300001, 300002):
+            opts = [*parallel, "--scheduler-workers", str(workers), "--max-steps", str(limit)]
+            trapped = invoke("run", *opts, "--stats", "--record", trace, compute, status=152)
+            assert f"stats: steps {limit},".encode() in trapped.stderr
+            replay = invoke("run", "--max-steps", str(limit), "--tier=1", "--replay", trace, compute, status=152)
+            assert b"step limit exceeded" in replay.stderr
+    for flags in (["--gc=concurrent"], ["--max-tasks", "1"]):
+        status = 0 if flags[0] == "--gc=concurrent" else 137
+        res = invoke("run", "--stats", *flags, compute, status=status)
+        assert b"scheduler: auto, parallel" not in res.stderr
+    assert b"scheduler: auto, parallel" not in invoke("run", "--stats", scope).stderr
+
     sha = work / "sha256.nvr"
     invoke("build", benchmarks / "sha256.nra", "-o", sha)
     for argument in ("1024", "bad-integer"):

@@ -124,6 +124,8 @@ neura-server-host [options] <image.nvr>
 | `--request-timeout SECONDS` | S-8, from the end of the request head to the last byte of the response; beyond it the worker is killed, and the answer is 504 if nothing was sent, or the connection is closed | 30 |
 | `--drain-timeout SECONDS` | S-12, how long a drain waits for requests in flight | 30 |
 | `--max-steps N` | NVM steps one request's execution may take (1 to 2^62); past it the execution traps and the answer is 500 | 100,000,000 |
+| `--scheduler auto\|reference\|parallel` | Select the [task scheduler](NVM.md#the-scheduler) once when the host loads the handler image. Explicit `--worker-jit=auto` or `on` keeps auto on reference. | `auto`, or `parallel` for `--service-mode=multicore` |
+| `--scheduler-workers N` | Threads per parallel execution, from 1 to 1,024. Independent of request process count. | available CPUs |
 | `--worker-tier 0\|1\|2`, `--worker-jit off\|on\|auto` | The highest execution tier and the native compilation of each worker, as `neura run --tier` and `--jit` | 2, auto |
 | `--worker-requests N` | Maximum assignments per worker process (1 to 1,000,000). A value above one needs a nonzero `--ready-workers`, and gives up per-request process isolation ([below](#reusing-worker-processes)) | 1 |
 | `--worker-start zygote\|exec` | How workers start (below): forked from a zygote that loaded the image once, or each with `exec` | `zygote` on Linux, `exec` elsewhere |

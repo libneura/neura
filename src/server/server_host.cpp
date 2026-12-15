@@ -151,8 +151,8 @@ constexpr std::string_view usage =
     "  --worker-jit off|on|auto       native compilation of a worker's tier-2 regions (default auto)\n"
     "  --worker-start zygote|exec     fork workers from a process that loaded the image once (zygote,\n"
     "                                 the default on Linux), or start each with exec\n"
-    "  --scheduler reference|parallel NVM task scheduler per execution (default reference)\n"
-    "  --scheduler-workers N          workers for --scheduler=parallel (default: CPU/cgroup auto)\n"
+    "  --scheduler auto|reference|parallel NVM task scheduler (default auto)\n"
+    "  --scheduler-workers N          workers for auto or parallel (default: CPU/cgroup auto)\n"
     "  --service-mode standard|multicore  host service profile (default standard)\n"
     "  --isolation process|in-process isolate each request in a worker process (default) or in-process\n"
     "  --snapshot-init off|auto|require  reuse verified shared image/tier initialization (default auto)\n"
@@ -220,7 +220,7 @@ struct HostOptions {
     bool postgres = false;
     // TLS keys or SQL pools (with their passwords) are loaded: no core files.
     bool holds_secrets = false;
-    neura::nvm::SchedulerMode scheduler_mode = neura::nvm::SchedulerMode::Reference;
+    neura::nvm::SchedulerMode scheduler_mode = neura::nvm::SchedulerMode::Auto;
     bool scheduler_explicit = false;
     std::size_t scheduler_workers = 0;
     enum class ServiceMode { Standard, Multicore } service_mode = ServiceMode::Standard;
@@ -375,7 +375,7 @@ HostOptions read_options(int argc, char** argv) {
         } else if (is(arg, "--scheduler")) {
             const auto mode = value_of(i, arg, "--scheduler");
             const auto parsed = neura::nvm::parse_scheduler_mode(mode);
-            if (!parsed) throw std::runtime_error("--scheduler expects reference or parallel");
+            if (!parsed) throw std::runtime_error("--scheduler expects auto, reference, or parallel");
             options.scheduler_mode = *parsed;
             options.scheduler_explicit = true;
         } else if (is(arg, "--scheduler-workers")) {
@@ -463,8 +463,8 @@ HostOptions read_options(int argc, char** argv) {
         options.zygote = false;
     }
     if (options.scheduler_workers > 0 &&
-        options.scheduler_mode != neura::nvm::SchedulerMode::Parallel) {
-        throw std::runtime_error("--scheduler-workers requires --scheduler=parallel or --service-mode=multicore");
+        options.scheduler_mode == neura::nvm::SchedulerMode::Reference) {
+        throw std::runtime_error("--scheduler-workers requires --scheduler=auto or --scheduler=parallel");
     }
     if (options.endpoints.empty() && !options.migrate_only) {
         throw std::runtime_error("at least one --listen or --tls-listen is required");
@@ -604,6 +604,7 @@ public:
                 throw std::runtime_error(std::string("the image does not load: ") + error.what());
             }
             inproc_image_bytes_ = bytes.size();
+            select_scheduler(*inproc_image_);
             if (options_.scheduler_mode == neura::nvm::SchedulerMode::Parallel) {
                 neura::nvm::ParallelSchedulerConfig config;
                 config.workers = options_.scheduler_workers;
@@ -1008,9 +1009,21 @@ private:
         (void)writer.finish();
     }
 
-    static void nvr_check(const std::vector<std::uint8_t>& bytes) {
+    void select_scheduler(const neura::nvr::Image& image) {
+        if (options_.scheduler_mode != neura::nvm::SchedulerMode::Auto) return;
+        neura::nvm::RunLimits limits;
+        limits.scheduler_mode = options_.worker_jit && *options_.worker_jit != "off"
+            ? neura::nvm::SchedulerMode::Reference : neura::nvm::SchedulerMode::Auto;
+        limits.parallel_config.workers = options_.scheduler_workers;
+        neura::nvm::resolve_auto_scheduler(image, limits);
+        options_.scheduler_mode = limits.scheduler_mode;
+        options_.scheduler_workers = limits.scheduler_mode == neura::nvm::SchedulerMode::Parallel
+            ? limits.parallel_config.workers : 0;
+    }
+
+    void nvr_check(const std::vector<std::uint8_t>& bytes) {
         try {
-            (void)neura::nvr::load(bytes);
+            select_scheduler(neura::nvr::load(bytes));
         } catch (const neura::nvr::LoadError& error) {
             throw std::runtime_error(std::string("the image does not load: ") + error.what());
         }

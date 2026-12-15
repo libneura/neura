@@ -18,7 +18,6 @@ public:
         std::uint32_t current_block = 0;
         std::uint32_t caller_resume_block = 0;
         std::uint32_t return_slot = nvr::absent;
-        std::vector<std::uint32_t> extra_return_slots;
         std::uint32_t base_slot = 0;
         std::uint32_t slot_count = 0;
         std::uint64_t max_steps = 0;
@@ -53,25 +52,29 @@ public:
                     std::uint32_t slot_count,
                     std::uint32_t caller_resume_block = 0,
                     std::uint32_t return_slot = nvr::absent,
-                    std::vector<std::uint32_t> extra_return_slots = {},
                     std::uint64_t max_steps = 0) {
-        const std::size_t base = slots_.size();
-        slots_.resize(base + slot_count, 0);
-        initialized_.resize(base + slot_count, 0);
+        // Reuse the storage of popped frames. Only flags need clearing:
+        // reads and root walks always check them before using a value.
+        const std::size_t base = total_slots();
+        if (base + slot_count > slots_.size()) {
+            slots_.resize(base + slot_count);
+            initialized_.resize(base + slot_count);
+        }
+        if (slot_count) std::fill_n(initialized_.data() + base, slot_count, 0);
 
         Frame frame;
         frame.function = function;
         frame.current_block = entry_block;
         frame.caller_resume_block = caller_resume_block;
         frame.return_slot = return_slot;
-        frame.extra_return_slots = std::move(extra_return_slots);
         frame.base_slot = static_cast<std::uint32_t>(base);
         frame.slot_count = slot_count;
         frame.max_steps = max_steps;
         frame.steps_taken = 0;
         frame.region_depth_on_entry = regions_.size();
         frame.hook_depth_on_entry = hooks_.size();
-        frames_.push_back(std::move(frame));
+        frames_.push_back(frame);
+        if (max_steps) ++limited_frames_;
         return true;
     }
 
@@ -81,14 +84,11 @@ public:
         }
         const Frame popped = std::move(frames_.back());
         frames_.pop_back();
-        if (popped.base_slot <= slots_.size()) {
-            slots_.resize(popped.base_slot);
-            initialized_.resize(popped.base_slot);
-        }
-        if (popped.region_depth_on_entry <= regions_.size()) {
+        if (popped.max_steps) --limited_frames_;
+        if (popped.region_depth_on_entry < regions_.size()) {
             regions_.resize(popped.region_depth_on_entry);
         }
-        if (popped.hook_depth_on_entry <= hooks_.size()) {
+        if (popped.hook_depth_on_entry < hooks_.size()) {
             hooks_.resize(popped.hook_depth_on_entry);
         }
     }
@@ -102,7 +102,9 @@ public:
     const std::vector<Frame>& frames() const noexcept { return frames_; }
     std::vector<Frame>& frames() noexcept { return frames_; }
 
-    std::size_t total_slots() const noexcept { return slots_.size(); }
+    std::size_t total_slots() const noexcept {
+        return frames_.empty() ? 0 : std::size_t{current().base_slot} + current().slot_count;
+    }
 
     bool is_initialized(std::uint32_t local_slot) const noexcept {
         if (frames_.empty()) {
@@ -162,15 +164,14 @@ public:
         }
     }
 
-    // Charges one step against all ancestor frames that declare a positive max_steps
-    // ceiling. Returns false if any frame limit would be exceeded.
+    bool has_step_ceiling() const noexcept { return limited_frames_ != 0; }
+
+    // Charge every ancestor with a positive max_steps ceiling.
     bool charge_step_ceilings(std::uint64_t count = 1) noexcept {
+        if (!has_step_ceiling()) return true;
         for (Frame& frame : frames_) {
-            if (frame.max_steps > 0) {
-                if (count > frame.max_steps - frame.steps_taken) {
-                    return false;
-                }
-            }
+            if (!frame.max_steps) continue;
+            if (count > frame.max_steps - frame.steps_taken) return false;
             frame.steps_taken += count;
         }
         return true;
@@ -271,6 +272,7 @@ public:
 
     void clear() noexcept {
         frames_.clear();
+        limited_frames_ = 0;
         slots_.clear();
         initialized_.clear();
         regions_.clear();
@@ -279,6 +281,7 @@ public:
     }
 
 private:
+    std::size_t limited_frames_ = 0;
     std::vector<Frame> frames_;
     std::vector<std::uint64_t> slots_;
     std::vector<std::uint8_t> initialized_;

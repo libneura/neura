@@ -1,6 +1,8 @@
 #include "nvm/scheduler_config.hpp"
+#include "nvm/machine.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <filesystem>
 #include <fstream>
@@ -201,6 +203,8 @@ ParallelSchedulerConfig ParallelSchedulerConfig::normalized() const noexcept {
 
 std::string_view to_string(SchedulerMode mode) noexcept {
     switch (mode) {
+    case SchedulerMode::Auto:
+        return "auto";
     case SchedulerMode::Reference:
         return "reference";
     case SchedulerMode::Parallel:
@@ -235,6 +239,7 @@ std::string_view to_string(TraceOverflowPolicy policy) noexcept {
 
 std::optional<SchedulerMode> parse_scheduler_mode(std::string_view text) noexcept {
     text = trim_ws(text);
+    if (text == "auto") return SchedulerMode::Auto;
     if (text == "reference") {
         return SchedulerMode::Reference;
     }
@@ -344,6 +349,93 @@ std::size_t resolve_worker_count(const ParallelSchedulerConfig& config) noexcept
         return config.workers;
     }
     return detect_effective_worker_count();
+}
+
+// Recognize short, self-contained arithmetic loops. A loop that only
+// advances its counter between channel operations is not evidence of
+// independent compute work. Bound the search even on a dense graph.
+static bool compute_loop(const nvr::Function& fn) {
+    using Kind = nvr::ExitKind;
+    for (std::size_t end = 0; end < fn.blocks.size(); ++end) {
+        for (const auto& edge : fn.blocks[end].exits) {
+            if (edge.kind != Kind::Continue || !edge.poll || edge.resume >= end) continue;
+            struct Visit { std::uint32_t block; bool work; };
+            std::array<Visit, 32> pending;
+            pending[0] = {edge.resume, false};
+            std::size_t head = 0, tail = 1;
+            while (head < tail) {
+                const auto [block, work] = pending[head++];
+                if (block == end && work) return true;
+                if (block >= end) continue;
+                for (const auto& step : fn.blocks[block].exits) {
+                    if (tail == pending.size()) break;
+                    if (step.kind != Kind::Continue || step.poll || step.resume <= block) continue;
+                    const bool computes = std::ranges::any_of(step.assignments, [](const auto& assignment) {
+                        return assignment.value.kind == nvr::ValueKind::Lanes;
+                    });
+                    pending[tail++] = {step.resume, work || computes};
+                }
+            }
+        }
+    }
+    return false;
+}
+
+// TRNS also occurs in timer-only and map-only images. Inspect spawn
+// targets and the functions called directly by their capture wrappers.
+// Repeated spawns or recursive calls do not repeat the analysis.
+static bool has_worker_loop(const nvr::Image& image) {
+    using Kind = nvr::ExitKind;
+    enum : unsigned char { Spawn = 1, Body = 2 };
+    std::vector<unsigned char> flags(image.functions.size());
+    for (const auto& fn : image.functions) {
+        for (const auto& block : fn.blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind != Kind::Scheduler) continue;
+                using Op = nvr::SchedulerOp;
+                // Timer, cancellation and request races remain opt-in.
+                // A second worker can change their externally visible order.
+                if (exit.scheduler == Op::ScopeCancel || exit.scheduler == Op::ScopeSetDeadline ||
+                    exit.scheduler == Op::TimerOpen || exit.scheduler == Op::Select ||
+                    nvr::is_request_operation(exit.scheduler)) return false;
+                if (exit.scheduler == Op::Spawn) flags[exit.target] |= Spawn;
+            }
+        }
+    }
+    for (std::size_t f = 0; f < flags.size(); ++f) {
+        if (!(flags[f] & Spawn)) continue;
+        for (const auto& block : image.functions[f].blocks) {
+            for (const auto& exit : block.exits) {
+                if (exit.kind == Kind::Call) flags[exit.target] |= Body;
+            }
+        }
+    }
+    for (std::size_t f = 0; f < flags.size(); ++f) {
+        if (flags[f] && compute_loop(image.functions[f])) return true;
+    }
+    return false;
+}
+
+void resolve_auto_scheduler(const nvr::Image& image, RunLimits& limits) {
+    if (limits.scheduler_mode != SchedulerMode::Auto) return;
+    limits.scheduler_mode = SchedulerMode::Reference;
+    if (limits.parallel_trace_recorder || limits.parallel_trace_replayer || limits.resource_budget) {
+        limits.scheduler_mode = SchedulerMode::Parallel;
+        return;
+    }
+    if (!image.transferable_layouts || limits.max_tasks < 2 || limits.parallel_config.workers == 1 ||
+        limits.chooser || limits.observer || limits.schedule || limits.graph_device ||
+        limits.tier_shadow || limits.keep_regions_at_end || limits.observable_stream ||
+        limits.parallel_workers != 1 || limits.scheduler_execution != SchedulerExecution::Reference ||
+        limits.gc == GCMode::Concurrent || limits.background_heap_release || limits.verify_background_mark ||
+        limits.verify_concurrent_object_mark || limits.channel_commit_observer || limits.join_commit_observer ||
+        limits.scalar_pair_evidence || limits.prepared_spawn_evidence || limits.host_scope_tracking ||
+        limits.worker_heap_read_evidence || limits.reference_pair_reservation || limits.scoped_app_request_steps ||
+        !has_worker_loop(image)) return;
+    const auto workers = std::min<std::uint64_t>(resolve_worker_count(limits.parallel_config), limits.max_tasks);
+    if (workers < 2) return;
+    limits.parallel_config.workers = static_cast<std::size_t>(workers);
+    limits.scheduler_mode = SchedulerMode::Parallel;
 }
 
 SchedulerMetrics::SchedulerMetrics(std::size_t workers)

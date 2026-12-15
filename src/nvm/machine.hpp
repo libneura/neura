@@ -803,6 +803,8 @@ struct RunLimits {
     bool reject_first_resident_peer_head = false;
     // Absolute steady-clock deadline for an embedded server request.
     std::int64_t request_deadline = PendingOperation::no_deadline;
+    // Low-level reference embeddings retain their scheduler. Ordinary
+    // CLI runs and server hosts opt into automatic placement by default.
     SchedulerMode scheduler_mode = SchedulerMode::Reference;
     ParallelSchedulerConfig parallel_config{};
     ParallelTraceRecorder* parallel_trace_recorder = nullptr;
@@ -810,6 +812,10 @@ struct RunLimits {
     SchedulerMetrics* scheduler_metrics = nullptr;
     std::shared_ptr<ResourceBudget> resource_budget{};
 };
+
+// Resolve Auto once before choosing an engine or trace protocol. Hosts
+// with a prepared image may retain the resolved mode and worker count.
+void resolve_auto_scheduler(const nvr::Image& image, RunLimits& limits);
 
 // Chooses among the runnable tasks at a scheduling decision
 // (docs/lang/Concurrency.md section 14.4). Every choice is a legal schedule:

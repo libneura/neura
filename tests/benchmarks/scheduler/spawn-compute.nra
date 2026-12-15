@@ -1,0 +1,35 @@
+// Independent arithmetic chains use ordinary tasks. Each reports a checksum
+// into a buffer large enough for the whole group, with no external I/O.
+import Std.Concurrent.Channel as channels;
+import Std.Io.Console as console;
+import Std.Program as program;
+
+const Tasks = 64;
+
+const compute = func(seed: int, results: channels.Sender<int>) {
+    let x = seed;
+    for (let i: int = 0; i < 2000000; i++) {
+        x = (x * 31 + 7) % 1000003;
+    }
+    results.send(x);
+};
+
+export let Main = module : program.Entry (
+    export let main = func(args: string[]) -> program.ExitCode {
+        let (results, answers, _) = channels.open<int>(Tasks);
+        let sum = 0;
+        scope {
+            for (let seed: int = 0; seed < Tasks; seed++) {
+                spawn compute(seed, results);
+            }
+            for (let i: int = 0; i < Tasks; i++) {
+                match (answers.receive()) {
+                    channels.Received.Value(value) => { sum += value; },
+                    _ => { return program.ExitCode.Failure; },
+                }
+            }
+        }
+        console.print_line(sum.to_string());
+        return program.ExitCode.Ok;
+    };
+);

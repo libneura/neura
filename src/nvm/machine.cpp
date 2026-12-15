@@ -22727,6 +22727,7 @@ void SteadyTaskClock::wait_until(std::int64_t deadline) {
 
 RunResult run(const nvr::Image& image, const Bindings& bindings, std::span<const std::string> arguments,
               RunLimits limits, TaskClock* clock) {
+    if (limits.scheduler_mode == SchedulerMode::Auto) resolve_auto_scheduler(image, limits);
     if (limits.scheduler_mode == SchedulerMode::Parallel) {
         return run_parallel(image, bindings, arguments, limits, clock);
     }

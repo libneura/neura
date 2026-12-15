@@ -18,10 +18,12 @@
 #include "nvm/task_region.hpp"
 #include "nvm/task_slab.hpp"
 #include "nvm/tier1.hpp"
+#include "nvm/tier2.hpp"
 #include "nvm/work_stealing_pool.hpp"
 #include "nvr/format.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -403,16 +405,39 @@ struct ParallelScheduler::Impl {
         std::atomic<bool> finished{false};
     };
 
-    struct WorkerScratch {
+    // Published lowerings live as long as the TierCache. Keep each worker's
+    // hot entries local so a settled block never needs the cache mutex.
+    struct BlockPlan {
+        const nvr::Block* source = nullptr;
+        const lift::LoweredBlock* lowered = nullptr;
+        bool settled = false;
+    };
+
+    struct LoopPlan {
+        const nvr::Block* source = nullptr;
+        const tier2::Region* region = nullptr;
+        const jit::Program* native = nullptr;
+        std::uint64_t threshold = 0;
+    };
+
+    struct alignas(64) WorkerScratch {
+        std::array<LoopPlan, 64> loops{};
+        std::vector<std::uint8_t> flags;
+        std::array<BlockPlan, 256> plans{};
+        std::vector<std::uint64_t> arguments;
+        std::uint64_t pending_steps = 0;
+
         std::vector<std::vector<std::uint8_t>> kernel_buffers;
         std::vector<std::int64_t> wires;
         std::vector<std::int64_t> wire_inputs;
+        std::uint64_t receiver = 0;
         std::vector<std::uint64_t> inputs;
         std::vector<std::uint64_t> outputs;
         std::vector<std::uint64_t> registers;
         std::vector<std::uint64_t> temp_roots;
         std::uint64_t rng_state = 0;
         std::uint32_t local_pop_streak = 0;
+        std::optional<TaskKey> next_local;
     };
 
     // Lifted blocks produce whole words. Keep them intact through the exit
@@ -467,6 +492,10 @@ struct ParallelScheduler::Impl {
           regions_(metrics_),
           recorder_(limits.parallel_trace_recorder),
           replayer_(limits.parallel_trace_replayer) {
+        // Replay has one writer. During recording, speculative computation
+        // touches only private scratch. Every frame, heap or channel commit
+        // still holds trace_order_, as do all charges to the run budget.
+        serial_commits_ = worker_count_ == 1 || recorder_ || replayer_;
         // Parallel mutators use their own rendezvous and root enumeration.
         // The concurrent collector requires the reference engine's single writer.
         if (limits_.gc == GCMode::Concurrent || limits_.background_heap_release ||
@@ -516,12 +545,20 @@ struct ParallelScheduler::Impl {
                 (static_cast<std::uint64_t>(i + 1) * 0x9E3779B97F4A7C15ULL);
         }
 
-        if (config_.enable_tier1 && limits_.tier >= 1) {
+        const auto tier = std::min(limits_.tier, tier_ceiling());
+        if (config_.enable_tier1 && tier >= 1) {
             if (limits_.tier_cache) {
+                if (&limits_.tier_cache->image() != &image_)
+                    throw std::invalid_argument("tier cache was created for another image");
                 tier_cache_ = limits_.tier_cache;
             } else {
                 owned_tier_cache_ = std::make_unique<TierCache>(image_);
                 tier_cache_ = owned_tier_cache_.get();
+            }
+            if (tier >= 2 && !limits_.block_observer && !tier_check_enabled()) {
+                const auto available = jit::availability(jit::combine(limits_.jit, jit::environment_mode()));
+                if (!available.error.empty()) throw std::invalid_argument(available.error);
+                native_loops_ = available.enabled;
             }
         }
 
@@ -629,7 +666,7 @@ struct ParallelScheduler::Impl {
         (*pin)->frame_stack.push_frame(
             image_.entry, 0,
             static_cast<std::uint32_t>(entry_fn.frame_types.size()),
-            0, nvr::absent, {}, entry_fn.max_steps);
+            0, nvr::absent, entry_fn.max_steps);
         (*pin)->frame_stack.write_slot(0, arg_array_handle_);
         (*pin)->state = Lifecycle::Runnable;
         metrics_->inc_tasks_spawned();
@@ -649,16 +686,17 @@ struct ParallelScheduler::Impl {
         live_cells_ = (delta <= live_cells_) ? (live_cells_ - delta) : 0;
     }
 
+    [[noreturn]] static void uninitialized(const ParallelFrameStack& fs, std::uint32_t slot) {
+        raise_fault(TrapKind::UninitializedSlot, "uninitialized slot " + std::to_string(slot), 0,
+                    fs.current().function, fs.current().current_block);
+    }
+
     std::uint64_t read_value_from_frame(const ParallelFrameStack& fs, const nvr::Value& val) const {
         switch (val.kind) {
         case nvr::ValueKind::Constant:
             return const_values_.at(val.index);
         case nvr::ValueKind::Slot:
-            if (!fs.is_initialized(val.index)) {
-                raise_fault(TrapKind::UninitializedSlot,
-                            "uninitialized slot " + std::to_string(val.index), 0,
-                            fs.current().function, fs.current().current_block);
-            }
+            if (!fs.is_initialized(val.index)) [[unlikely]] uninitialized(fs, val.index);
             return fs.read_slot(val.index);
         case nvr::ValueKind::Lanes:
             return 0;
@@ -669,36 +707,41 @@ struct ParallelScheduler::Impl {
     std::uint64_t read_value_or_lanes(const ParallelFrameStack& fs,
                                       const nvr::Value& val,
                                       const BlockOutputs& outputs) const {
-        if (val.kind == nvr::ValueKind::Lanes) {
-            const auto& t = image_.types[val.type];
-            std::uint64_t bits = 0;
-            const unsigned lanes = nvr::lane_count(t);
-            std::span<const std::int64_t> values = outputs.lanes;
-            std::vector<std::int64_t> expanded;
-            if (outputs.lowered) {
-                const auto& block = *outputs.lowered;
-                const auto it = std::lower_bound(block.outputs.begin(), block.outputs.end(), val.index,
-                    [](const auto& output, auto lane) { return output.first_lane < lane; });
-                if (it != block.outputs.end() && it->first_lane == val.index && it->lanes == lanes)
-                    return outputs.words[it - block.outputs.begin()] & type_mask(t);
-                expanded.resize(block.output_lanes);
-                lift::write_lanes(block, outputs.selected, outputs.words, expanded);
-                values = expanded;
-            }
-            if (val.index > values.size() || lanes > values.size() - val.index || lanes > 64) {
-                raise_fault(TrapKind::InvalidSelector, "missing graph output lanes");
-            }
-            for (unsigned i = 0; i < lanes; ++i) {
-                const std::int64_t lane = values[val.index + i];
-                if (lane != 0 && lane != 1) {
-                    raise_fault(TrapKind::NonBinaryLane, "graph output lane is not binary", 0,
-                                fs.current().function, fs.current().current_block);
-                }
-                bits |= (static_cast<std::uint64_t>(lane) & 1ULL) << i;
-            }
-            return bits & type_mask(t);
+        if (val.kind != nvr::ValueKind::Lanes) return read_value_from_frame(fs, val);
+        return read_lanes(fs, val, outputs);
+    }
+
+    std::uint64_t read_lanes(const ParallelFrameStack& fs, const nvr::Value& val,
+                             const BlockOutputs& outputs) const {
+        const auto& t = image_.types[val.type];
+        std::uint64_t bits = 0;
+        const unsigned lanes = nvr::lane_count(t);
+        std::span<const std::int64_t> values = outputs.lanes;
+        std::vector<std::int64_t> expanded;
+        if (outputs.lowered) {
+            const auto& block = *outputs.lowered;
+            if (!block.outputs.empty() && block.outputs.front().first_lane == val.index &&
+                block.outputs.front().lanes == lanes) return outputs.words.front() & type_mask(t);
+            const auto it = std::lower_bound(block.outputs.begin(), block.outputs.end(), val.index,
+                [](const auto& output, auto lane) { return output.first_lane < lane; });
+            if (it != block.outputs.end() && it->first_lane == val.index && it->lanes == lanes)
+                return outputs.words[it - block.outputs.begin()] & type_mask(t);
+            expanded.resize(block.output_lanes);
+            lift::write_lanes(block, outputs.selected, outputs.words, expanded);
+            values = expanded;
         }
-        return read_value_from_frame(fs, val);
+        if (val.index > values.size() || lanes > values.size() - val.index || lanes > 64) {
+            raise_fault(TrapKind::InvalidSelector, "missing graph output lanes");
+        }
+        for (unsigned i = 0; i < lanes; ++i) {
+            const std::int64_t lane = values[val.index + i];
+            if (lane != 0 && lane != 1) {
+                raise_fault(TrapKind::NonBinaryLane, "graph output lane is not binary", 0,
+                            fs.current().function, fs.current().current_block);
+            }
+            bits |= (static_cast<std::uint64_t>(lane) & 1ULL) << i;
+        }
+        return bits & type_mask(t);
     }
 
     // Materialize inputs for the graph interpreter.
@@ -734,19 +777,36 @@ struct ParallelScheduler::Impl {
         }
 
         if (tier_cache_) {
-            auto resolution = tier_cache_->lookup(frame.function, frame.current_block);
-            if (!resolution.block && !resolution.settled) {
-                const auto runs = tier_cache_->count(frame.function, frame.current_block);
-                if (runs >= tier_cache_->threshold(frame.function, frame.current_block))
-                    resolution = tier_cache_->resolve(frame.function, frame.current_block, runs);
+            auto& plan = scratch.plans[(frame.function * 31 + frame.current_block) % scratch.plans.size()];
+            if (plan.source != &block) plan = {&block};
+            if (!plan.settled) {
+                auto resolution = tier_cache_->lookup(frame.function, frame.current_block);
+                if (!resolution.settled) {
+                    const auto runs = tier_cache_->count(frame.function, frame.current_block);
+                    if (runs >= tier_cache_->threshold(frame.function, frame.current_block))
+                        resolution = tier_cache_->resolve(frame.function, frame.current_block, runs);
+                }
+                plan.settled = resolution.settled;
+                plan.lowered = resolution.block;
             }
-            if (resolution.block) {
-                const lift::LoweredBlock& lb = *resolution.block;
-                scratch.inputs.resize(block.inputs.size());
+            if (plan.lowered) {
+                const lift::LoweredBlock& lb = *plan.lowered;
+                if (lb.selection == lift::LoweredBlock::Selection::Dispatch) {
+                    const auto tag = static_cast<std::uint32_t>(read_value_from_frame(task.frame_stack, block.inputs[0]));
+                    scratch.receiver = read_value_from_frame(task.frame_stack, block.inputs[1]);
+                    const auto it = std::lower_bound(lb.dispatch.begin(), lb.dispatch.end(), tag,
+                        [](const auto& entry, auto key) { return entry.first < key; });
+                    result.lowered = &lb;
+                    result.selected = it != lb.dispatch.end() && it->first == tag ? it->second : lb.dispatch_default;
+                    result.words = {&scratch.receiver, 1};
+                    return result.selected;
+                }
+                if (scratch.inputs.size() < block.inputs.size()) scratch.inputs.resize(block.inputs.size());
                 for (std::size_t i = 0; i < block.inputs.size(); ++i)
                     scratch.inputs[i] = read_value_from_frame(task.frame_stack, block.inputs[i]);
-                scratch.outputs.resize(lb.outputs.size());
-                scratch.registers.resize(lb.input_widths.size() + lb.code.size() + 4);
+                if (scratch.outputs.size() < lb.outputs.size()) scratch.outputs.resize(lb.outputs.size());
+                const auto needed = lb.input_widths.size() + lb.code.size() + 4;
+                if (scratch.registers.size() < needed) scratch.registers.resize(needed);
                 if (auto selected = lift::execute(lb, scratch.inputs, scratch.outputs, scratch.registers)) {
                     result.lowered = &lb;
                     result.selected = *selected;
@@ -786,12 +846,121 @@ struct ParallelScheduler::Impl {
         return exit_idx;
     }
 
+    struct PreparedLoop {
+        const tier2::Region* region = nullptr;
+        std::uint64_t steps = 0;
+        std::uint32_t next = 0;
+    };
+
+    // A pure loop can run entirely in scratch. No heap access, reference
+    // checks, calls or exits with effects can occur before we commit its
+    // exact step count. On a lost budget race discard the speculative
+    // registers and take the normal per-block path, including the trap.
+    PreparedLoop prepare_loop(std::size_t worker_id, ParallelTask& task, std::uint64_t remaining,
+                              unsigned turns = 1) {
+        auto& fs = task.frame_stack;
+        if (fs.has_step_ceiling() || !task.step_scopes.empty()) return {};
+        auto& scratch = worker_scratches_[worker_id];
+        auto& frame = fs.current();
+        const auto fn = frame.function;
+        const auto b = frame.current_block;
+        const auto* block = &image_.functions[fn].blocks[b];
+        auto& plan = scratch.loops[(fn * 31 + b) % scratch.loops.size()];
+        if (plan.source != block) {
+            plan = {block, nullptr, nullptr, std::max<std::uint64_t>(1, tier_cache_->region_threshold(fn, b))};
+        }
+        if (plan.threshold) {
+            const auto arrivals = tier_cache_->count_region(fn, b);
+            if (arrivals >= plan.threshold) {
+                const auto result = tier_cache_->region(fn, b, arrivals);
+                plan.threshold = result.retry_after;
+                plan.region = result.region;
+                plan.native = nullptr;
+                if (plan.region && !plan.region->program) {
+                    plan.native = tier_cache_->native(*plan.region);
+                }
+            }
+        }
+        if (!plan.native) return {};
+        const auto& region = *plan.region;
+        if (region.uses_float && !lift::float_environment_is_default()) return {};
+        auto& regs = scratch.registers;
+        auto& init = scratch.flags;
+        if (regs.size() < region.register_count) regs.resize(region.register_count);
+        if (init.size() < region.register_count) init.resize(region.register_count);
+        for (std::size_t r = 0; r < region.slots.size(); ++r) {
+            init[r] = fs.is_initialized(region.slots[r]);
+            regs[r] = init[r] ? fs.read_slot(region.slots[r]) : 0;
+        }
+        // This scheduler meters the quantum in blocks. The region's Budget
+        // checkpoints bound the distance to the next GC and shutdown poll
+        // even if an embedder has selected a very large task quantum.
+        const std::uint64_t start = 0;
+        jit::Context ctx;
+        ctx.steps = &start;
+        ctx.max_steps = ctx.allowance = std::min<std::uint64_t>(remaining, 1024);
+        ctx.registers = regs.data();
+        ctx.initialized = init.data();
+        ctx.region = &region;
+        ctx.lift = jit::evaluate_helper;
+        // A loop may reach a state exit (e.g. reading a field after
+        // the last iteration). Leave *before* that block commits.
+        ctx.state = ctx.check_reference = [](jit::Context* c, std::uint32_t, std::uint64_t, std::uint64_t) {
+            c->status = 1;
+            return std::uint64_t{0};
+        };
+        // Recording can grant the same task a short consecutive run of
+        // turns while it only computes into scratch. Recheck the entry
+        // proof and poll for GC at each boundary. Never cross an effect.
+        std::uint64_t done = 0;
+        for (unsigned turn = 0; turn < turns; ++turn) {
+            for (auto r : region.entry_reads) if (!init[r]) return {};
+            for (auto [r, width] : region.entry_canonical) if (regs[r] >> width) return {};
+            for (const auto& c : region.constants) regs[c.reg] = const_values_[c.index] & lift::mask_of(c.width);
+            for (const auto& [r, value] : region.immediates) regs[r] = value;
+            ctx.done = 0;
+            plan.native->run(ctx);
+            done += ctx.done;
+            if (!ctx.done || ctx.next_block != b || ctx.outcome != static_cast<unsigned>(jit::Outcome::Budget) ||
+                gc_requests_.load(std::memory_order_relaxed) || finished_run()) break;
+        }
+        if (!done) {
+            if (ctx.outcome == static_cast<std::uint32_t>(jit::Outcome::StateTraps) ||
+                ctx.outcome == static_cast<std::uint32_t>(jit::Outcome::References))
+                plan.native = nullptr;
+            return {};
+        }
+        return {&region, done, ctx.next_block};
+    }
+
+    std::uint64_t commit_loop(std::size_t worker_id, ParallelTask& task, const PreparedLoop& prepared) {
+        if (!prepared.region || !try_charge(worker_id, prepared.steps)) return 0;
+        auto& fs = task.frame_stack;
+        const auto& scratch = worker_scratches_[worker_id];
+        const auto& region = *prepared.region;
+        note_steps(worker_id, task, prepared.steps);
+        for (auto r : region.written) {
+            if (scratch.flags[r]) fs.write_slot(region.slots[r], scratch.registers[r]);
+            else fs.clear_slot(region.slots[r]);
+        }
+        fs.current().current_block = prepared.next;
+        return prepared.steps;
+    }
+
     void apply_assignments(ParallelFrameStack& fs,
                            const std::vector<nvr::Assignment>& assignments,
                            const BlockOutputs& outputs) const {
         if (assignments.empty()) return;
         if (assignments.size() == 1) {
             fs.write_slot(assignments[0].slot, read_value_or_lanes(fs, assignments[0].value, outputs));
+            return;
+        }
+        if (assignments.size() <= 4) {
+            std::uint64_t staged[4];
+            for (std::size_t i = 0; i < assignments.size(); ++i)
+                staged[i] = read_value_or_lanes(fs, assignments[i].value, outputs);
+            for (std::size_t i = 0; i < assignments.size(); ++i)
+                fs.write_slot(assignments[i].slot, staged[i]);
             return;
         }
         std::vector<std::uint64_t> staged(assignments.size());
@@ -1136,13 +1305,35 @@ struct ParallelScheduler::Impl {
     }
 
     // Executes all 40 StateOps safely under Level 5 `heap_mutex_` (withKernel run unlocked).
+    // Scalar heap reads need no temporary roots: the worker remains
+    // registered throughout, with no allocations or rendezvous. Only
+    // mutators touch the VM heap. The coordinator delivers HostValues and
+    // never dereferences a VM handle.
+    void read_object(ParallelTask& task, const nvr::Exit& exit, const BlockOutputs& outputs) {
+        auto& fs = task.frame_stack;
+        const auto handle = read_value_or_lanes(fs, exit.arguments.front(), outputs);
+        const bool tag = exit.operation == nvr::StateOp::ReadTag;
+        std::unique_lock lock(heap_mutex_, std::defer_lock);
+        if (!serial_commits_) lock.lock();
+        const auto ref = resolve_object_ref_locked(handle, tag ? "read-tag" : "read-field");
+        if (tag) {
+            fs.write_slot(exit.result_slot, heap_.type(ref));
+        } else {
+            if (exit.immediate >= heap_.field_count(ref))
+                raise_fault(TrapKind::InvalidHandle, "field index out of bounds");
+            if (!heap_.initialized(ref, exit.immediate))
+                raise_fault(TrapKind::UninitializedField, "uninitialized field " + std::to_string(exit.immediate));
+            fs.write_slot(exit.result_slot, heap_.field(ref, exit.immediate));
+        }
+    }
+
     void execute_state_op(std::size_t worker_id, ParallelTask& task,
                           const nvr::Exit& exit, const BlockOutputs& outputs) {
         WorkerScratch& scratch = worker_scratches_[worker_id];
         ScopedTempRoots temp_guard(scratch);
 
-        std::vector<std::uint64_t> args;
-        args.reserve(exit.arguments.size());
+        auto& args = scratch.arguments;
+        args.clear();
         for (const auto& a : exit.arguments) {
             const std::uint64_t val = read_value_or_lanes(task.frame_stack, a, outputs);
             args.push_back(val);
@@ -2143,6 +2334,7 @@ struct ParallelScheduler::Impl {
                    std::optional<std::pair<std::uint64_t, std::uint32_t>> take_val = std::nullopt,
                    std::optional<std::uint64_t> select_arm = std::nullopt) {
         bool push_to_pool = false;
+        bool channel_wake = false;
         TaskKey key = t.key;
         {
             std::lock_guard<std::mutex> tlock(t.mutex);
@@ -2179,6 +2371,7 @@ struct ParallelScheduler::Impl {
                 if (!t.frame_stack.empty()) {
                     t.frame_stack.current().current_block = t.resume_block;
                 }
+                channel_wake = t.park_reason == ParkReason::ChannelSend || t.park_reason == ParkReason::ChannelReceive;
                 t.state = Lifecycle::Runnable;
                 metrics_->add_parked_tasks(-1);
                 push_to_pool = true;
@@ -2190,7 +2383,7 @@ struct ParallelScheduler::Impl {
         }
         if (push_to_pool) {
             const std::uint32_t wid = thread_worker_index();
-            enqueue_ready(key, wid);
+            enqueue_ready(key, wid, channel_wake);
         }
         return true;
     }
@@ -2216,6 +2409,14 @@ struct ParallelScheduler::Impl {
             }
             return false;
         }
+        park_locked(task, reason, resume_block, result_slot);
+        return true;
+    }
+
+    // When both the waiter list and the task remain locked, registration
+    // and publication are one transition. No early-wake window is needed.
+    void park_locked(ParallelTask& task, ParkReason reason, std::uint32_t resume_block,
+                     std::uint32_t result_slot) {
         task.state = Lifecycle::Parked;
         task.park_reason = reason;
         task.resume_block = resume_block;
@@ -2227,7 +2428,6 @@ struct ParallelScheduler::Impl {
                 static_cast<std::uint64_t>(reason), resume_block, 0,
                 thread_worker_index(), {}});
         }
-        return true;
     }
 
     // Tracing gives whole task slices and coordinator deliveries a single
@@ -2266,13 +2466,26 @@ struct ParallelScheduler::Impl {
         return answer;
     }
 
-    void enqueue_ready(TaskKey key, std::size_t local = SIZE_MAX) {
+    void enqueue_ready(TaskKey key, std::size_t local = SIZE_MAX, bool channel_wake = false) {
         if (replayer_) {
             auto pin = tasks_.pin(key);
             if (!pin || !replay_ready_.emplace(pin->logical_id.canonical, key).second)
                 throw std::runtime_error("Trace v5 duplicate or retired task");
-        } else if (local < worker_count_) pool_.push_local(local, key, true);
-        else pool_.push_global(key);
+        } else if (local < worker_count_) {
+            // A single worker can consume its next local wake directly.
+            // During recording another worker would have to wait for
+            // this slice to commit before resuming the channel peer.
+            // The owner cannot sleep or skip a yield with a pending key.
+            auto& scratch = worker_scratches_[local];
+            if ((worker_count_ == 1 || (recorder_ && channel_wake)) && !scratch.next_local &&
+                scratch.local_pop_streak < config_.global_poll_interval) {
+                scratch.next_local = key;
+                ++scratch.local_pop_streak;
+                metrics_->worker(local).local_pops.fetch_add(1, std::memory_order_relaxed);
+            } else {
+                pool_.push_local(local, key, true);
+            }
+        } else pool_.push_global(key);
     }
 
     void verify_transferable_value(std::uint64_t val, std::uint32_t type_id) {
@@ -2318,6 +2531,18 @@ struct ParallelScheduler::Impl {
         return it == channels_.end() ? nullptr : it->second;
     }
 
+    // Channel registries and wait queues are mutated by workers. With
+    // a single writer, transfers cannot overlap removal, select or GC.
+    // Cancellation from the coordinator still races at the task's mutex.
+    ChannelState* channel_for_transfer(std::uint64_t h, std::shared_ptr<ChannelState>& keep_alive) {
+        if (serial_commits_) {
+            auto it = channels_.find(h);
+            return it == channels_.end() ? nullptr : it->second.get();
+        }
+        keep_alive = find_channel(h);
+        return keep_alive.get();
+    }
+
     std::shared_ptr<GuardState> find_guard(std::uint64_t h) {
         std::lock_guard<std::mutex> slock(scheduler_mutex_);
         auto it = guards_.find(h);
@@ -2328,8 +2553,38 @@ struct ParallelScheduler::Impl {
         return !task.scope_stack.empty() ? task.scope_stack.back() : task.spawned_in_scope;
     }
 
+    // Only workers charge the execution. With a sole mutator no other
+    // slice can reclaim credits. Read its total only after the worker joins.
+    bool try_charge(std::size_t worker_id, std::uint64_t count) {
+        if (!serial_commits_) return step_slices_[worker_id]->consume(count);
+        if (count > limits_.max_steps - single_steps_) return false;
+        single_steps_ += count;
+        return true;
+    }
+
+    std::uint64_t total_steps() const {
+        return serial_commits_ ? single_steps_ : step_budget_.consumed_approx();
+    }
+
+    void flush_step_metrics(std::size_t worker_id) {
+        auto& pending = worker_scratches_[worker_id].pending_steps;
+        if (pending) {
+            metrics_->worker(worker_id).steps_executed.fetch_add(pending, std::memory_order_relaxed);
+            pending = 0;
+        }
+    }
+
+    void note_steps(std::size_t worker_id, ParallelTask& task, std::uint64_t count) {
+        if (limits_.profile) {
+            function_steps_atomics_[task.frame_stack.current().function].fetch_add(count, std::memory_order_relaxed);
+        }
+        auto& pending = worker_scratches_[worker_id].pending_steps;
+        pending += count;
+        if (pending >= 1024) flush_step_metrics(worker_id);
+    }
+
     void charge_steps(std::size_t worker_id, ParallelTask& task, std::uint64_t count) {
-        if (!step_slices_[worker_id]->consume(count)) {
+        if (!try_charge(worker_id, count)) {
             raise_fault(TrapKind::StepLimit, std::to_string(limits_.max_steps) + " steps");
         }
         if (!task.frame_stack.charge_step_ceilings(count)) {
@@ -2343,10 +2598,7 @@ struct ParallelScheduler::Impl {
                 if (count > scope->step_limit - used) raise_fault(TrapKind::StepLimit, "scope step limit exceeded");
             } while (!scope->steps_used.compare_exchange_weak(used, used + count, std::memory_order_relaxed));
         }
-        if (limits_.profile) {
-            function_steps_atomics_[task.frame_stack.current().function].fetch_add(count, std::memory_order_relaxed);
-        }
-        metrics_->worker(worker_id).steps_executed.fetch_add(count, std::memory_order_relaxed);
+        note_steps(worker_id, task, count);
     }
 
     void publish_value_if_ref(std::uint64_t val, std::uint32_t type_id) {
@@ -2684,7 +2936,7 @@ struct ParallelScheduler::Impl {
             (*cpin)->frame_stack.push_frame(
                 exit.target, 0,
                 static_cast<std::uint32_t>(callee.frame_types.size()),
-                0, nvr::absent, {}, callee.max_steps);
+                0, nvr::absent, callee.max_steps);
             for (std::size_t i = 0; i < args.size(); ++i) {
                 (*cpin)->frame_stack.write_slot(static_cast<std::uint32_t>(i), args[i]);
             }
@@ -2857,7 +3109,8 @@ struct ParallelScheduler::Impl {
         case Op::ChannelSend:
         case Op::ChannelTrySend: {
             const bool is_try = (op == Op::ChannelTrySend);
-            auto ch = find_channel(args[0]);
+            std::shared_ptr<ChannelState> keep_alive;
+            auto* ch = channel_for_transfer(args[0], keep_alive);
             if (!ch) raise_fault(TrapKind::InvalidTaskOperation, "channel send on non-channel");
             if (!assignable_type(image_, exit.arguments[1].type, ch->elem_type)) {
                 raise_fault(TrapKind::InvalidTaskOperation, "channel element type mismatch");
@@ -2866,7 +3119,8 @@ struct ParallelScheduler::Impl {
             publish_value_if_ref(args[1], ch->elem_type);
 
             const bool pre_cancelled = !is_try && task_context_cancelled(task);
-            std::unique_lock<std::mutex> clock(ch->mutex);
+            std::unique_lock clock(ch->mutex, std::defer_lock);
+            if (!serial_commits_) clock.lock();
             if (ch->closed) {
                 task.frame_stack.write_slot(exit.result_slot,
                                             static_cast<std::uint32_t>(nvr::SchedulerOutcome::Closed));
@@ -2925,41 +3179,31 @@ struct ParallelScheduler::Impl {
                 return advance_resume();
             }
 
-            bool cancelled_now = false;
-            {
-                std::lock_guard<std::mutex> tlock(task.mutex);
-                if (pre_cancelled || task.cancel_requested) {
-                    cancelled_now = true;
-                } else {
-                    task.state = Lifecycle::Parking;
-                    task.park_reason = ParkReason::ChannelSend;
-                    ++task.park_epoch;
-                    task.woken_early = false;
-                    task.has_park_send_value = true;
-                    task.park_send_value = args[1];
-                    task.park_send_type = ch->elem_type;
-                    ch->send_waiters.push_back(Waiter{task.key, task.park_epoch, 0, nvr::absent, args[1]});
-                }
-            }
-            clock.unlock();
-            if (cancelled_now) {
+            std::lock_guard tlock(task.mutex);
+            if (pre_cancelled || task.cancel_requested) {
                 task.frame_stack.write_slot(exit.result_slot,
                                             static_cast<std::uint32_t>(nvr::SchedulerOutcome::Cancelled));
                 return advance_resume();
             }
-            if (finalize_park_or_resume(task, ParkReason::ChannelSend, exit.resume, exit.result_slot)) {
-                return false;
-            }
-            return true;
+            ++task.park_epoch;
+            task.woken_early = false;
+            task.has_park_send_value = true;
+            task.park_send_value = args[1];
+            task.park_send_type = ch->elem_type;
+            ch->send_waiters.push_back(Waiter{task.key, task.park_epoch, 0, nvr::absent, args[1]});
+            park_locked(task, ParkReason::ChannelSend, exit.resume, exit.result_slot);
+            return false;
         }
         case Op::ChannelReceive:
         case Op::ChannelTryReceive: {
             const bool is_try = (op == Op::ChannelTryReceive);
-            auto ch = find_channel(args[0]);
+            std::shared_ptr<ChannelState> keep_alive;
+            auto* ch = channel_for_transfer(args[0], keep_alive);
             if (!ch) raise_fault(TrapKind::InvalidTaskOperation, "channel receive on non-channel");
 
             const bool pre_cancelled = !is_try && task_context_cancelled(task);
-            std::unique_lock<std::mutex> clock(ch->mutex);
+            std::unique_lock clock(ch->mutex, std::defer_lock);
+            if (!serial_commits_) clock.lock();
             if (!ch->buffer.empty()) {
                 const std::uint64_t val = ch->buffer.front();
                 ch->buffer.pop_front();
@@ -3036,29 +3280,17 @@ struct ParallelScheduler::Impl {
                 return advance_resume();
             }
 
-            bool cancelled_now = false;
-            {
-                std::lock_guard<std::mutex> tlock(task.mutex);
-                if (pre_cancelled || task.cancel_requested) {
-                    cancelled_now = true;
-                } else {
-                    task.state = Lifecycle::Parking;
-                    task.park_reason = ParkReason::ChannelReceive;
-                    ++task.park_epoch;
-                    task.woken_early = false;
-                    ch->recv_waiters.push_back(Waiter{task.key, task.park_epoch});
-                }
-            }
-            clock.unlock();
-            if (cancelled_now) {
+            std::lock_guard tlock(task.mutex);
+            if (pre_cancelled || task.cancel_requested) {
                 task.frame_stack.write_slot(exit.result_slot,
                                             static_cast<std::uint32_t>(nvr::SchedulerOutcome::Cancelled));
                 return advance_resume();
             }
-            if (finalize_park_or_resume(task, ParkReason::ChannelReceive, exit.resume, exit.result_slot)) {
-                return false;
-            }
-            return true;
+            ++task.park_epoch;
+            task.woken_early = false;
+            ch->recv_waiters.push_back(Waiter{task.key, task.park_epoch});
+            park_locked(task, ParkReason::ChannelReceive, exit.resume, exit.result_slot);
+            return false;
         }
         case Op::TimerOpen: {
             const std::uint64_t obj = args[0];
@@ -4013,7 +4245,7 @@ struct ParallelScheduler::Impl {
         }
         task.frame_stack.push_frame(
             cb_fn, 0, static_cast<std::uint32_t>(fn.frame_types.size()),
-            0, nvr::absent, {}, fn.max_steps);
+            0, nvr::absent, fn.max_steps);
         for (std::size_t i = 0; i < args.size() && i < fn.parameter_count; ++i) {
             const std::uint64_t v = host_to_value(worker_id, task, args[i], fn.frame_types[i], 0);
             task.frame_stack.write_slot(static_cast<std::uint32_t>(i), v);
@@ -4043,7 +4275,7 @@ struct ParallelScheduler::Impl {
                 }
                 task.frame_stack.push_frame(
                     ex.target, 0, static_cast<std::uint32_t>(cfn.frame_types.size()),
-                    ex.resume, ex.result_slot, {}, cfn.max_steps);
+                    ex.resume, ex.result_slot, cfn.max_steps);
                 for (std::size_t i = 0; i < cargs.size(); ++i) {
                     task.frame_stack.write_slot(static_cast<std::uint32_t>(i), cargs[i]);
                 }
@@ -4459,7 +4691,7 @@ struct ParallelScheduler::Impl {
     }
 
     // Core per-task execution loop running a slice of steps on worker `worker_id`.
-    void execute_task_slice(std::size_t worker_id, TaskSlab<ParallelTask>::Pin pin) {
+    void execute_task_slice(std::size_t worker_id, TaskSlab<ParallelTask>::Pin pin, PreparedLoop prepared) {
         ParallelTask& task = *pin;
         metrics_->worker(worker_id).tasks_dispatched.fetch_add(1, std::memory_order_relaxed);
         if (recorder_ || replayer_) {
@@ -4487,13 +4719,32 @@ struct ParallelScheduler::Impl {
                 auto completion = std::move(task.host_completion);
                 apply_host_completion(worker_id, task, task.host_cont, completion);
             }
+            if (prepared.region) {
+                slice_steps = commit_loop(worker_id, task, prepared);
+                // No other event can occur in these pure turns. Record
+                // each boundary so replay can use any execution tier.
+                const auto extra = static_cast<std::uint32_t>(slice_steps / max_slice);
+                if (extra) {
+                    recorder_->record_dispatches(task.logical_id.canonical, static_cast<std::uint32_t>(worker_id), extra);
+                    worker_scratches_[worker_id].local_pop_streak += extra;
+                    metrics_->worker(worker_id).tasks_dispatched.fetch_add(extra, std::memory_order_relaxed);
+                    slice_steps %= max_slice;
+                }
+            }
             BlockOutputs outputs;
+            auto& scratch = worker_scratches_[worker_id];
             while (!task.frame_stack.empty() && !finished_run()) {
                 if (task.continuation) {
                     if (!execute_scheduler_op(worker_id, task, *task.continuation, {})) return;
                     continue;
                 }
-                charge_steps(worker_id, task, 1);
+                if (serial_commits_ && single_steps_ < limits_.max_steps && !limits_.profile &&
+                    !task.frame_stack.has_step_ceiling() && task.step_scopes.empty()) {
+                    ++single_steps_;
+                    if (++scratch.pending_steps >= 1024) flush_step_metrics(worker_id);
+                } else {
+                    charge_steps(worker_id, task, 1);
+                }
                 ++slice_steps;
 
                 // Cooperative GC safepoint check every block.
@@ -4515,9 +4766,15 @@ struct ParallelScheduler::Impl {
                 }
 
                 const auto& block = image_.functions[cur_f.function].blocks[cur_f.current_block];
-                const std::uint32_t exit_idx = evaluate_block(worker_id, task, block, outputs);
-                const auto& exit = block.exits[exit_idx];
-                apply_assignments(task.frame_stack, exit.assignments, outputs);
+                const auto& graph = image_.graphs[block.graph];
+                const bool empty = block.inputs.empty() && graph.outputs.empty() && graph.nodes.empty() &&
+                                   block.exits.size() == 1;
+                const auto& exit = block.exits[empty ? 0 : evaluate_block(worker_id, task, block, outputs)];
+                if (empty) {
+                    outputs.lowered = nullptr;
+                    outputs.lanes.clear();
+                }
+                if (!exit.assignments.empty()) apply_assignments(task.frame_stack, exit.assignments, outputs);
 
                 // A poll checks for rendezvous without forcing a context switch.
                 bool should_yield = slice_steps >= max_slice;
@@ -4525,6 +4782,11 @@ struct ParallelScheduler::Impl {
                 switch (exit.kind) {
                 case nvr::ExitKind::Continue:
                     cur_f.current_block = exit.resume;
+                    if (exit.poll && native_loops_ && !should_yield) {
+                        const auto loop = prepare_loop(worker_id, task, max_slice - slice_steps);
+                        slice_steps += commit_loop(worker_id, task, loop);
+                        should_yield = slice_steps >= max_slice;
+                    }
                     break;
 
                 case nvr::ExitKind::Call: {
@@ -4532,21 +4794,15 @@ struct ParallelScheduler::Impl {
                         raise_fault(TrapKind::FrameLimit, "frame depth limit exceeded");
                     }
                     const auto& callee = image_.functions[exit.target];
-                    std::vector<std::uint64_t> cargs(exit.arguments.size());
-                    for (std::size_t i = 0; i < exit.arguments.size(); ++i) {
+                    const auto count = exit.arguments.size();
+                    auto& cargs = scratch.arguments;
+                    if (cargs.size() < count) cargs.resize(count);
+                    for (std::size_t i = 0; i < count; ++i)
                         cargs[i] = read_value_or_lanes(task.frame_stack, exit.arguments[i], outputs);
-                    }
-                    std::vector<std::uint32_t> extra_slots;
-                    if (!callee.more_results.empty()) {
-                        // In NVR multi-word Call, consecutive slots starting at result_slot receive words.
-                        for (std::size_t m = 0; m < callee.more_results.size(); ++m) {
-                            extra_slots.push_back(exit.result_slot + 1 + static_cast<std::uint32_t>(m));
-                        }
-                    }
                     task.frame_stack.push_frame(
                         exit.target, 0, static_cast<std::uint32_t>(callee.frame_types.size()),
-                        exit.resume, exit.result_slot, std::move(extra_slots), callee.max_steps);
-                    for (std::size_t i = 0; i < cargs.size(); ++i) {
+                        exit.resume, exit.result_slot, callee.max_steps);
+                    for (std::size_t i = 0; i < count; ++i) {
                         task.frame_stack.write_slot(static_cast<std::uint32_t>(i), cargs[i]);
                     }
                     break;
@@ -4560,13 +4816,15 @@ struct ParallelScheduler::Impl {
                     if (!task.scope_stack.empty() && task.frame_stack.depth() == 1) {
                         raise_fault(TrapKind::InvalidTaskOperation, "task returned with open scope");
                     }
-                    std::vector<std::uint64_t> ret_words;
-                    ret_words.reserve(exit.arguments.size());
-                    for (const auto& rv : exit.arguments) {
-                        ret_words.push_back(read_value_or_lanes(task.frame_stack, rv, outputs));
+                    // The caller is a disjoint frame. No temporary vector
+                    // is needed, even for consecutive multi-word results.
+                    std::uint64_t ret_val = 0;
+                    for (std::uint32_t i = 0; i < exit.arguments.size(); ++i) {
+                        const auto word = read_value_or_lanes(task.frame_stack, exit.arguments[i], outputs);
+                        if (i == 0) ret_val = word;
+                        if (cur_f.return_slot != nvr::absent)
+                            task.frame_stack.write_caller_slot(cur_f.return_slot + i, word);
                     }
-                    const std::uint32_t rslot = cur_f.return_slot;
-                    const auto extra_rslots = cur_f.extra_return_slots;
                     const std::uint32_t rblk = cur_f.caller_resume_block;
                     const std::uint32_t res_type = image_.functions[cur_f.function].result_type;
 
@@ -4579,22 +4837,20 @@ struct ParallelScheduler::Impl {
                     task.frame_stack.pop_frame();
 
                     if (task.frame_stack.empty()) {
-                        const std::uint64_t ret_val = ret_words.empty() ? 0 : ret_words[0];
                         finish_task_cleanly(worker_id, std::move(pin), ret_val, res_type);
                         return;
-                    }
-                    if (rslot != nvr::absent && !ret_words.empty()) {
-                        task.frame_stack.write_slot(rslot, ret_words[0]);
-                        for (std::size_t m = 0; m < extra_rslots.size() && (1 + m) < ret_words.size(); ++m) {
-                            task.frame_stack.write_slot(extra_rslots[m], ret_words[1 + m]);
-                        }
                     }
                     task.frame_stack.current().current_block = rblk;
                     break;
                 }
 
                 case nvr::ExitKind::State:
-                    execute_state_op(worker_id, task, exit, outputs);
+                    if ((exit.operation == nvr::StateOp::ReadTag || exit.operation == nvr::StateOp::ReadField) &&
+                        exit.arguments.size() == 1) {
+                        read_object(task, exit, outputs);
+                    } else {
+                        execute_state_op(worker_id, task, exit, outputs);
+                    }
                     task.frame_stack.current().current_block = exit.resume;
                     break;
 
@@ -4629,7 +4885,9 @@ struct ParallelScheduler::Impl {
 
                 if (!task.parked_select_arms.empty()) unlink_select(task);
                 if (should_yield && !task.frame_stack.empty() && !finished_run()) {
-                    if (!recorder_ && !replayer_ && !pool_.approx_queued()) {
+                    if (!recorder_ && !replayer_ &&
+                        !scratch.next_local && (!pool_.approx_queued() ||
+                        pool_.renew_local(worker_id, scratch.local_pop_streak))) {
                         slice_steps = 0;
                         continue;
                     }
@@ -4639,7 +4897,8 @@ struct ParallelScheduler::Impl {
                         task.state = Lifecycle::Runnable;
                     }
                     pin.reset();
-                    enqueue_ready(key);
+                    if (replayer_ || scratch.next_local || worker_count_ == 1) enqueue_ready(key);
+                    else scratch.next_local = pool_.yield_local(worker_id, key, scratch.local_pop_streak);
                     return;
                 }
             }
@@ -4834,43 +5093,72 @@ struct ParallelScheduler::Impl {
             return;
         }
 
-        while (!pool_.stopped() && !finished_run()) {
-            const std::uint64_t epoch = pool_.current_epoch();
-            auto pop = pool_.try_pop(
-                worker_id,
-                worker_scratches_[worker_id].rng_state,
-                worker_scratches_[worker_id].local_pop_streak);
-
-            if (pop.key) {
+        bool active = false;
+        const auto set_active = [&](bool next) {
+            if (active == next) return;
+            active = next;
+            if (active) active_workers_.fetch_add(1, std::memory_order_relaxed);
+            else active_workers_.fetch_sub(1, std::memory_order_relaxed);
+            metrics_->set_active_workers(active_workers_.load(std::memory_order_relaxed));
+        };
+        auto& scratch = worker_scratches_[worker_id];
+        while (!finished_run()) {
+            std::uint64_t epoch = 0;
+            auto next = std::exchange(scratch.next_local, std::nullopt);
+            if (!next) {
+                epoch = pool_.current_epoch();
+                next = pool_.try_pop(worker_id, scratch.rng_state, scratch.local_pop_streak).key;
                 metrics_->set_runnable_tasks_approx(pool_.approx_queued());
-                if (auto pin = tasks_.pin(*pop.key)) {
-                    active_workers_.fetch_add(1, std::memory_order_relaxed);
-                    metrics_->set_active_workers(active_workers_.load(std::memory_order_relaxed));
+            }
+            if (next) {
+                if (auto pin = tasks_.pin(*next)) {
+                    set_active(true);
                     std::unique_lock order(trace_order_, std::defer_lock);
+                    PreparedLoop prepared;
                     if (recorder_) {
-                        rendezvous_.leave(worker_id);
-                        order.lock();
-                        rendezvous_.enter(worker_id);
+                        // Only read the exclusively dequeued task. Its frame
+                        // stays intact and rooted until the dispatch event
+                        // commits. Leave at least one block for the ordinary
+                        // dispatch path and its quantum/GC checks.
+                        if (native_loops_ && worker_count_ > 1 && limits_.task_quantum > 1 &&
+                            !pin->continuation && !pin->has_host_completion && pin->parked_select_arms.empty()) {
+                            const auto turns = scratch.local_pop_streak < config_.global_poll_interval
+                                ? std::min<unsigned>(32, config_.global_poll_interval - scratch.local_pop_streak) : 1;
+                            prepared = prepare_loop(worker_id, *pin, limits_.task_quantum - 1, turns);
+                        }
+                        // A pure dispatch typically holds the lock for
+                        // just its commit. Avoid leaving and rejoining the
+                        // mutator set on each short contention.
+                        for (unsigned i = 0; i < 8 && !order.try_lock(); ++i) {
+                            if (!prepared.region || gc_requests_.load(std::memory_order_relaxed)) break;
+                            std::this_thread::yield();
+                        }
+                        if (!order.owns_lock()) {
+                            // A collector holding the order lock may be
+                            // waiting for this worker to leave the epoch.
+                            rendezvous_.leave(worker_id);
+                            order.lock();
+                            if (!rendezvous_.enter(worker_id)) return;
+                        }
                         if (finished_run()) break;
                     }
-                    execute_task_slice(worker_id, std::move(pin));
-                    active_workers_.fetch_sub(1, std::memory_order_relaxed);
-                    metrics_->set_active_workers(active_workers_.load(std::memory_order_relaxed));
+                    execute_task_slice(worker_id, std::move(pin), prepared);
                 }
                 continue;
             }
 
             if (auto extra = try_pop_parallel_item()) {
                 if (!(*extra)->claimed.exchange(true, std::memory_order_acq_rel)) {
-                    active_workers_.fetch_add(1, std::memory_order_relaxed);
+                    set_active(true);
                     execute_isolated_parallel_item(worker_id, **extra);
-                    active_workers_.fetch_sub(1, std::memory_order_relaxed);
                 }
                 continue;
             }
 
             // Before sleeping in WorkStealingPool, release slice budget & exit mutator epoch
             // so a sleeping worker NEVER stalls stop-the-world GC safepoints!
+            set_active(false);
+            flush_step_metrics(worker_id);
             step_slices_[worker_id]->flush();
             rendezvous_.leave(worker_id);
             const bool woken = pool_.wait_for_work(worker_id, epoch);
@@ -4882,6 +5170,7 @@ struct ParallelScheduler::Impl {
             }
         }
 
+        set_active(false);
         step_slices_[worker_id]->flush();
         rendezvous_.leave(worker_id);
     }
@@ -4896,7 +5185,13 @@ struct ParallelScheduler::Impl {
 
     std::optional<std::int64_t> process_timers(std::int64_t now_ns) {
         std::unique_lock order(trace_order_, std::defer_lock);
-        if (recorder_) order.lock();
+        if (recorder_) {
+            {
+                std::lock_guard lock(scheduler_mutex_);
+                if (timer_deadlines_.empty() && scope_deadlines_.empty()) return std::nullopt;
+            }
+            order.lock();
+        }
         if (finished_run()) return std::nullopt;
         std::optional<std::int64_t> earliest_timer;
         {
@@ -5059,7 +5354,7 @@ struct ParallelScheduler::Impl {
             if (next->kind == ParallelEventKind::TaskDispatch) {
                 auto task = replay_ready_.extract(next->task_canonical);
                 if (task.empty()) throw std::runtime_error("Trace v5 requested a task that is not runnable");
-                execute_task_slice(0, tasks_.pin(task.mapped()));
+                execute_task_slice(0, tasks_.pin(task.mapped()), {});
             } else if (next->kind == ParallelEventKind::ClockRead && !next->task_canonical) {
                 process_timers(next->value_i64);
             } else if (next->kind == ParallelEventKind::HostComplete) {
@@ -5281,6 +5576,8 @@ struct ParallelScheduler::Impl {
             coordinator.join();
         }
 
+        for (std::size_t w = 0; w < worker_count_; ++w) flush_step_metrics(w);
+
         // Traps and process.exit can leave live or parked tasks behind.
         // Remove this run's remaining contribution from shared server gauges.
         metrics_->add_live_tasks(-static_cast<std::int64_t>(live_tasks_));
@@ -5322,7 +5619,7 @@ struct ParallelScheduler::Impl {
             const bool trapped = final_ev.kind == Event::Kind::Trapped;
             observe({0, ParallelEventKind::RunResultHeader, 1, host_requests_.load(),
                      trapped ? 1 + static_cast<std::uint64_t>(final_ev.trap.kind) : 0,
-                     final_ev.status, step_budget_.consumed_approx(), 0,
+                     final_ev.status, total_steps(), 0,
                      encode_host_arguments(std::array<HostValue, 3>{{{final_ev.trap.reason, {}},
                          {final_ev.trap.function, {}}, {final_ev.trap.block, {}}}})});
             if (replayer_ && !replayer_->at_end()) throw std::runtime_error("Trace v5 contains unconsumed events");
@@ -5340,7 +5637,7 @@ struct ParallelScheduler::Impl {
         out.completed = (final_ev.kind == Event::Kind::Completed);
         out.status = final_ev.status;
         out.trap = final_ev.trap;
-        out.steps = step_budget_.consumed_approx();
+        out.steps = total_steps();
         out.host_requests = host_requests_.load(std::memory_order_relaxed);
         out.peak_heap_cells = peak_cells_;
         out.peak_tasks = peak_tasks_.load(std::memory_order_relaxed);
@@ -5446,6 +5743,7 @@ struct ParallelScheduler::Impl {
 
     std::unique_ptr<TierCache> owned_tier_cache_;
     TierCache* tier_cache_ = nullptr;
+    bool native_loops_ = false;
 
     ParallelTraceRecorder* recorder_ = nullptr;
     ParallelTraceReplayer* replayer_ = nullptr;
@@ -5504,6 +5802,8 @@ struct ParallelScheduler::Impl {
     std::vector<std::uint8_t> global_initialized_;
 
     // Per-worker state.
+    bool serial_commits_ = false;
+    std::uint64_t single_steps_ = 0;
     std::vector<WorkerScratch> worker_scratches_;
     std::vector<std::unique_ptr<LocalStepSlice>> step_slices_;
 

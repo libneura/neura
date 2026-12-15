@@ -164,10 +164,12 @@ A program that uses [tasks](Concurrency) builds like any other, into an NVR 1.5 
 
 | Option | Commands | Meaning |
 | --- | --- | --- |
+| `--scheduler auto\|reference\|parallel` | `run`, `test` | Choose at startup, force deterministic FIFO, or force the experimental worker pool. Default `auto` for `run` and `reference` for `test`. |
+| `--scheduler-workers N` | `run`, `test` | Worker count for parallel execution, 1 to 1,024. By default the runtime uses available CPUs, including Linux affinity and quota constraints. Auto uses reference with one worker. |
 | `--max-tasks N` | `run`, `test` | Live tasks. Default 65,536. |
 | `--max-queued-messages N` | `run`, `test` | Values buffered in all channels. Default 1,048,576. |
 | `--max-pending-requests N` | `run`, `test` | Overlapping host requests issued and not yet answered. Default 4,096. |
-| `--task-quantum N` | `run`, `test` | Polls a task may count before its turn ends. Default 1,024. A setting, not a limit: it changes how tasks interleave, and so the order of their output. |
+| `--task-quantum N` | `run`, `test` | Reference polls or parallel blocks per turn. Default 1,024. A setting, not a limit: it changes how tasks interleave, and so the order of their output. |
 | `--parallel-workers N` | `run`, `test` | Threads that evaluate the items of `Parallel.map`, from 1 to 1,024. Default 1. More workers change only wall time and peak process memory. |
 | `--task-dump`, `--task-dump=text`, `--task-dump=json` | `run`, `test` | Print every task, with its stack and what it waits for, before the diagnostic of a trap. Sending `SIGQUIT` to a run prints a dump at any time and the run continues. |
 | `--trace-events <file>` | `run` | Write one JSON object per scheduler event, one per line. `--trace-wall-time` adds wall-clock times, which differ between runs. |
@@ -175,7 +177,11 @@ A program that uses [tasks](Concurrency) builds like any other, into an NVR 1.5 
 
 `--stats` reports the peak heap cells of the run as an upper bound: the same image, arguments, and options complete with `--max-heap-cells` set to that peak. The bound is not tight, since the peak includes garbage that no collection had reclaimed yet and a run may complete in fewer cells ([NVM, heap limit](NVM#garbage-collection)); a parallel item runs in a heap of its own and is counted at its start plus its own peak, and the answers of started host requests held for the run are counted at their most.
 
-For an image with tasks, `--stats` adds the peak numbers of live tasks, queued messages, and pending requests, and `run --profile` adds, for each spawn site, the tasks started there, the steps they executed, and how long they waited for a turn, on a channel or timer, and on host I/O. [Concurrency, section 14](Concurrency#14-tooling) describes the dump, the events, and virtual time. A program that uses tasks cannot use `Std.DynamicForeign` or a C import ([Concurrency, section 16](Concurrency#16-limits)).
+[Auto selection](NVM#the-scheduler) looks for computation in spawned loops. A parallel choice can change the order of effects across tasks. `--stats` includes `scheduler: auto, parallel` when auto selects the worker pool. Schedule exploration, coverage, `--trace-events`, `--parallel-workers` and `--each` keep the reference path under auto. Explicit `--gc=concurrent` also uses reference under auto. A parallel run uses stop-the-world collection.
+
+`--record` writes the format of the selected engine. To require Trace v5 or configure `--trace-policy` or `--trace-overflow`, specify `--scheduler=parallel`. Replay follows the file format. For v5, supply the same limits and quantum as the recording.
+
+For an image with tasks, `--stats` adds the peak numbers of live tasks, queued messages, and pending requests, and on the reference scheduler `run --profile` adds, for each spawn site, the tasks started there, the steps they executed, and how long they waited for a turn, on a channel or timer, and on host I/O. [Concurrency, section 14](Concurrency#14-tooling) describes the dump, the events, and virtual time. A program that uses tasks cannot use `Std.DynamicForeign` or a C import ([Concurrency, section 16](Concurrency#16-limits)).
 
 ### Build and run a project
 

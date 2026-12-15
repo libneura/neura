@@ -167,8 +167,10 @@ The reference scheduler shall remain the default for:
 - Language conformance tests.
 - Compiler correctness validation.
 - Schedule exploration.
-- Ordinary CLI execution unless explicitly configured otherwise.
+- Runs explicitly requesting FIFO behavior through `--scheduler=reference`.
 - Legacy trace replay.
+
+Ordinary CLI runs and server requests default to `--scheduler=auto`. This policy selects one of the two implementations at startup. It does not introduce a third execution engine. See [scheduler selection](../runtime/NVM.md#the-scheduler) for the current heuristic and compatibility rules.
 
 The reference scheduler may receive internal performance improvements, provided its documented scheduling behavior and compatibility guarantees are preserved.
 

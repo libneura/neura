@@ -13,6 +13,7 @@ namespace neura::nvm {
 enum class SchedulerMode {
     Reference,
     Parallel,
+    Auto,
 };
 
 enum class TraceRecordingPolicy {
@@ -30,7 +31,8 @@ enum class TraceOverflowPolicy {
 struct ParallelSchedulerConfig {
     // 0 means auto-detect from CPU affinity + cgroup quota.
     std::size_t workers = 0;
-    std::size_t worker_step_quantum = 64;
+    // Reclaimable credits, independent of the task's scheduling quantum.
+    std::size_t worker_step_quantum = 16384;
     std::size_t global_queue_capacity = 4096;
     std::size_t local_deque_capacity = 512;
     std::uint32_t global_poll_interval = 31;

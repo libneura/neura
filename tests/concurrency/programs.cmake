@@ -95,8 +95,8 @@ foreach(name IN LISTS fixtures)
     must("${name}" build "${source}" -o "${name}.again.nvr")
     same_bytes("${name}: repeated build" "${name}.nvr" "${name}.again.nvr")
 
-    # The recorded output, at the default quantum.
-    neura(run run ${options_${name}} "${name}.nvr")
+    # These golden outputs and repeated schedules require the FIFO oracle.
+    neura(run run --scheduler=reference ${options_${name}} "${name}.nvr")
     if(NOT run_status STREQUAL "${status_${name}}" OR NOT run_stdout STREQUAL "${expected}")
         message(FATAL_ERROR "${name}: expected status ${status_${name}} and the recorded output, got ${run_status}\n${run_stdout}\n${run_stderr}")
     endif()
@@ -113,9 +113,9 @@ foreach(name IN LISTS fixtures)
     # included.
     set(distinct "")
     foreach(quantum IN LISTS quanta)
-        neura(optimized run --stats ${options_${name}} --task-quantum ${quantum} "${name}.nvr")
-        neura(repeated run --stats ${options_${name}} --task-quantum ${quantum} "${name}.nvr")
-        neura(unoptimized run ${options_${name}} --task-quantum ${quantum} "${name}.unoptimized.nvr")
+        neura(optimized run --scheduler=reference --stats ${options_${name}} --task-quantum ${quantum} "${name}.nvr")
+        neura(repeated run --scheduler=reference --stats ${options_${name}} --task-quantum ${quantum} "${name}.nvr")
+        neura(unoptimized run --scheduler=reference ${options_${name}} --task-quantum ${quantum} "${name}.unoptimized.nvr")
         if(NOT optimized_status STREQUAL "${status_${name}}")
             message(FATAL_ERROR "${name}, quantum ${quantum}: status ${optimized_status}\n${optimized_stderr}")
         endif()
